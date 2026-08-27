@@ -18,7 +18,6 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.oidcKeyRegistry]: () => import("../artifacts/lazy/oidc_key_registry.js"),
   [DEFAULT_CONTRACTS.sponsorFPC]: () => import("../artifacts/lazy/sponsor_fpc.js"),
   [DEFAULT_CONTRACTS.assertedToken]: () => import("../artifacts/lazy/oxide_token_contract.js"),
-  [DEFAULT_CONTRACTS.obsidionFPC]: () => import("../artifacts/lazy/obsidion_fpc.js"),
   [DEFAULT_CONTRACTS.obsidionAccountAlpha]: () => import("../artifacts/lazy/alpha_account.js"),
   [DEFAULT_CONTRACTS.obsidionAccountAlphaTest]: () =>
     import("../artifacts/lazy/alpha_account_test.js"),
@@ -27,6 +26,9 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.passwordFPC]: () => import("../artifacts/lazy/password_fpc.js"),
   [DEFAULT_CONTRACTS.claimFpc]: () => import("../artifacts/lazy/claim_fpc.js"),
 }
+
+// ObsidionFPC has no entry: it is excluded from the default contract build, so no artifact
+// exists to load and getHardcodedArtifact throws its named error for it. See docs/fees/fpc.md.
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj

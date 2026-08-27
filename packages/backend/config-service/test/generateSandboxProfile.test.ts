@@ -25,7 +25,6 @@ function liveVersion(profile: ConfigProfile): ConfigVersion {
 
 const L2 = (nibble: string) => `0x${nibble.repeat(64)}`
 const SPONSOR_FPC = L2("1")
-const OBSIDION_FPC = L2("2")
 const OIDC_KEY_REGISTRY = L2("3")
 const CLAIM_FPC = L2("4")
 const PASSWORD_FPC = L2("5")
@@ -61,7 +60,6 @@ function envelopeDoc(): any {
       accountFactory: { address: ACCOUNT_FACTORY },
       adminAccount: { address: ADMIN_ACCOUNT, classId: classIdOf("adminAccount") },
       sponsorFPC: { address: SPONSOR_FPC, classId: classIdOf("sponsorFPC") },
-      obsidionFPC: { address: OBSIDION_FPC, classId: classIdOf("obsidionFPC") },
       oidcKeyRegistry: { address: OIDC_KEY_REGISTRY, classId: classIdOf("oidcKeyRegistry") },
       passwordFPC: { address: PASSWORD_FPC, classId: classIdOf("passwordFPC") },
       claimFpc: {
@@ -188,7 +186,6 @@ describe("sandbox profile document", () => {
   it("carries the envelope's deployed addresses", async () => {
     const { contracts } = liveVersion(await build())
     expect(contracts.sponsorFPC.address).toBe(SPONSOR_FPC)
-    expect(contracts.obsidionFPC.address).toBe(OBSIDION_FPC)
     expect(contracts.oidcKeyRegistry.address).toBe(OIDC_KEY_REGISTRY)
     expect(contracts.claimFpc.address).toBe(CLAIM_FPC)
     expect(contracts.passwordFPC.address).toBe(PASSWORD_FPC)
@@ -200,7 +197,6 @@ describe("sandbox profile document", () => {
     // missing addresses, which is what this pins.
     for (const name of [
       "sponsorFPC",
-      "obsidionFPC",
       "oidcKeyRegistry",
       "claimFpc",
       "paylinkDirect",
@@ -258,6 +254,13 @@ describe("contract entries", () => {
     const { contracts } = liveVersion(await build({ envelope, warn }))
     expect(contracts.passwordFPC).toBeUndefined()
     expect(warn.mock.calls.flat().join("\n")).toContain("passwordFPC")
+  })
+
+  it("omits obsidionFPC and warns, since the envelope does not carry it", async () => {
+    const warn = vi.fn()
+    const { contracts } = liveVersion(await build({ warn }))
+    expect(contracts.obsidionFPC).toBeUndefined()
+    expect(warn.mock.calls.flat().join("\n")).toContain("obsidionFPC")
   })
 
   it("serves ClaimFPC's config meta verbatim from the envelope", async () => {

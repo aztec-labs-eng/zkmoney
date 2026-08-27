@@ -65,7 +65,9 @@ const profile = shouldProfile()
 
 // ── Test suite ──
 
-describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
+// Skipped: obsidion_fpc is excluded from the default contract build, so the artifact this suite
+// deploys does not exist. To run it: `pnpm build-contracts -c obsidion_fpc`, then drop the skip.
+describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   const benchmarkResults: BenchmarkEntry[] = []
   let wallet: ObsidionWalletTest
   let deployerAccount: BaseAccount

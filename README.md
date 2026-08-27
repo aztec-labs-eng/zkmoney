@@ -106,7 +106,9 @@ Simulator vs device is auto-detected via `expo-device` (`Device.isDevice`).
 - **SwiftUI screens** hosted via Expo Modules (NativeUI)
 - **SQLite** for PXE key-value store (replaces LMDB)
 - **iOS Keychain** for master secret key storage (SecureKeys)
-- **Fee payment**: App Attest ZK sponsor (device) or simple SponsorFPC (simulator)
+- **Fee payment**: App Attest ZK sponsor (device) or simple SponsorFPC (simulator). Both route
+  through ObsidionFPC's address, which deployments cut from this tree omit — so neither is
+  currently available; see [Fee sponsorship](./docs/fees/fpc.md#1-obsidionfpc-mobile-app-attest-sponsorship)
 
 ### Alpha Account Contract
 
@@ -140,7 +142,7 @@ cd packages/backend
 pnpm run:deploy:testnet
 ```
 
-The run always covers the whole contract graph: sponsorFPC, obsidionFPC, passwordFPC,
+The run always covers the whole contract graph: sponsorFPC, passwordFPC,
 oidcKeyRegistry, claimFpc, and the canonical PublicChecks publication. The deploy emits its
 manifest-slice envelope, from which the config profiles are built (point services at
 `CONFIG_PROFILE_URL=http://localhost:8083/profiles/<id>.json`).

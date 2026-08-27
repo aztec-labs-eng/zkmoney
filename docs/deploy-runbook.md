@@ -114,8 +114,7 @@ carries it yet, so the deploy starts fresh — no rotation semantics apply.
 
 ### 1.3 Deploy
 
-The run always walks the whole contract graph — `sponsorFPC`, the App-Attest `obsidionFPC` (the
-runtime fee payer), `passwordFPC`, the `oidcKeyRegistry` (seeded with the allowed `aud`s and the
+The run always walks the whole contract graph — `sponsorFPC`, `passwordFPC`, the `oidcKeyRegistry` (seeded with the allowed `aud`s and the
 current Google/Apple JWK sets), `claimFpc` plus its one-shot configure, the canonical
 `PublicChecks` class + instance, and the fee-juice funding steps. There is no per-contract scoping
 and no force flag — the on-chain inventory decides what actually deploys:
@@ -130,12 +129,13 @@ token + portal are **oxide-deployed** — the deployer doesn't touch them; consu
 oxide's env-registry manifest at runtime.
 
 - **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and
-  on device the runtime fee payer is `obsidionFPC`, not `sponsorFPC`, so mainnet bridges no float
-  into it. The admin pays every deploy directly from its bridged fee juice.
+  nothing on device pays through it, so mainnet bridges no float into it. The admin pays every
+  deploy directly from its bridged fee juice. Mobile has no fee payer on a deployment cut from
+  this tree: `obsidionFPC` is not deployed.
 - **`passwordFPC`** funds the oidc-jwk-cron JWK sync; it deploys (and is funded) on testnet and
   mainnet, so `FPC_PASSWORD` is required.
 - **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`);
-  re-enabling it means funding `sponsorFPC` or repointing recovery to `obsidionFPC`.
+  re-enabling it means funding `sponsorFPC`.
 
 `GOOGLE_CLIENT_ID` (the mainnet OAuth client id) is required — `oidcKeyRegistry` bakes it as an
 allowed `aud` and fetches live Google/Apple JWKS at deploy, so the deploy host needs egress to

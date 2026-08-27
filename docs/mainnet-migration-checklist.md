@@ -98,7 +98,9 @@ var fails the build, it does not ship misconfigured.
 
 - `EXPO_PUBLIC_USE_SPONSOR_FPC` unset / `false` — it bypasses the App-Attest / ZK-sponsor fee path.
   It is auto-`true` on the simulator, so a **device** build is required to exercise the real fee
-  path.
+  path. Neither path is currently exercisable: both resolve through the ObsidionFPC address, which
+  a mainnet profile cut from this tree omits. Mobile fee validation is blocked pending the
+  replacement FPC.
 - `EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=false`
 - The deferred **binary-baked security flags** (RNG, `FORCE_TEST_EXPIRY`, `TX_CONFIRMATIONS`) must
   land in **this same binary** before mainnet submission — they cannot be flipped post-build.
@@ -137,13 +139,12 @@ These mainnet L2 contract slots come only from the mainnet L2 deployment, all em
 | Slot              | Owner                                         |
 | ----------------- | --------------------------------------------- |
 | `sponsorFPC`      | mainnet L2 contract deployment (oxide/deploy) |
-| `obsidionFPC`     | mainnet L2 contract deployment (oxide/deploy) |
 | `oidcKeyRegistry` | mainnet L2 contract deployment (oxide/deploy) |
 | `passwordFPC`     | mainnet L2 contract deployment (oxide/deploy) |
 | `adminAccount`    | mainnet L2 contract deployment (oxide/deploy) |
 
-Without `sponsorFPC` the mobile boot's `initFPC()` throws — the manifest publish alone is
-insufficient. (The self-deployed OxideAccountFactory is a separate onboarding blocker — it must be
+`initFPC()` skips `sponsorFPC` with a warning when it is absent, so its absence does not block
+boot. (The self-deployed OxideAccountFactory is a separate onboarding blocker — it must be
 published in the profile document's `accountFactory`, or onboarding fails closed.)
 
 - **Oxide-hosted mainnet relayer live + funded** — owner: **oxide**. Cutover check only; no
@@ -160,9 +161,9 @@ the baked mainnet code path as far as a testnet-pointed build can.
 `EXPO_PUBLIC_ENABLE_MAINNET=true` and all pointers (node, L1 RPC, rollup id, shadow registry, oxide
 manifest) aimed at **testnet**, then `expo run:ios --device`.
 
-**Prerequisite (or it can't boot):** a mainnet-active build reads the **mainnet** L2 contract slots,
-which are empty today, and `initFPC()` throws if `sponsorFPC` is missing. Point the shadow at a
-document whose **mainnet** L2 entries — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`,
+**Prerequisite:** a mainnet-active build reads the **mainnet** L2 contract slots, which are empty
+today. Point the shadow at a
+document whose **mainnet** L2 entries — `sponsorFPC`, `oidcKeyRegistry`,
 `passwordFPC`, `assertedToken`, `adminAccount` — hold the **testnet** addresses (a shadow profile
 served for the build via `EXPO_PUBLIC_CONFIG_PROFILE_URL`, hand-authored from the staging
 document with mainnet := testnet values).
@@ -174,14 +175,15 @@ deposit-**address** generation.
 
 - `TARGET_CHAIN` is compile-derived from `NETWORK`, so a mainnet build is hardwired to chain **1**
   regardless of the testnet pointers.
-- **The L2 send is best-effort only:** a mainnet build's PXE is stamped chain 1 but runs against a
-  Sepolia-backed node, so account setup / send may fail or prove against a mismatched chain context.
-  Treat a green L2 send as a bonus, not a gate.
+- **The L2 send cannot pass:** mobile has no reachable fee payer on a profile without an
+  ObsidionFPC address, so a send fails at fee resolution before the chain-context question arises.
+  (Independently, a mainnet build's PXE is stamped chain 1 but runs against a Sepolia-backed node,
+  so account setup / send would prove against a mismatched chain context anyway.)
 - It **cannot** validate the L1 legs: the deposit switch-chain request and withdrawal message-hash
   bind chain-1, which won't line up with a Sepolia `L1_RPC_URL`.
-- It cannot exercise real BOLD-token L1 contract behavior, gas / finality / reorg, the mainnet
-  fee/FPC path (the simulator forces `USE_SPONSOR_FPC`), or the actual mainnet oxide profile arm (it
-  runs a testnet-ish oxide arm).
+- It cannot exercise real BOLD-token L1 contract behavior, gas / finality / reorg, or the actual
+  mainnet oxide profile arm (it runs a testnet-ish oxide arm). The mainnet fee/FPC path is not
+  exercisable at all — see the fee-payer note above.
 
 **Shadow-uncovered residue → validated at cutover:**
 
@@ -189,8 +191,8 @@ deposit-**address** generation.
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | L1 deposit / withdrawal legs (chain-1 bound)                   | staged-mainnet smoke on real chain-1                                                                                                                                                                                                          |
 | Real BOLD-token L1 behavior, gas / finality / reorg            | staged-mainnet smoke                                                                                                                                                                                                                          |
-| Mainnet fee / FPC path                                         | device build with the real `USE_SPONSOR_FPC` path                                                                                                                                                                                             |
-| Real L2 send                                                   | staged-mainnet smoke                                                                                                                                                                                                                          |
+| Mainnet fee / FPC path                                         | **Blocked** — mobile has no fee payer until the replacement FPC lands                                                                                                                                                                         |
+| Real L2 send (mobile)                                          | **Blocked** — same fee-payer dependency                                                                                                                                                                                                       |
 | Token address == expected BOLD + live decimals                 | on-chain `decimals()` read (`verify-live-decimals`)                                                                                                                                                                                           |
 | Boot read vs oxide-tuple-apply ordering on empty registry rows | staged-mainnet smoke: with the manifest live but registry rows not yet synced, confirm the boot L1-address read resolves _after_ the tuple overlay applies rather than throwing-then-wedging — populate the rows (sync) before enabling flows |
 
@@ -201,5 +203,6 @@ deposit-**address** generation.
 - The mobile mainnet binary must clear **App Store review before** oxide cutover — sequence the
   shadow build early enough to leave review lead time.
 - The deferred binary-baked security items (§2a) must be in that **same** reviewed binary.
-- "Values-and-a-flag" is bounded by the §3 coverage boundary: the L1 legs and real fee path are only
-  proven at the staged-mainnet smoke, not by the shadow.
+- "Values-and-a-flag" is bounded by the §3 coverage boundary: the L1 legs are only proven at the
+  staged-mainnet smoke, not by the shadow. The mobile fee path is not proven anywhere until the
+  replacement FPC lands.
