@@ -6,22 +6,21 @@ import {
   expenseShares,
   groupNets,
   RequestStorage,
-  sanitizeExpenseDescription,
   useContactsDirectory,
   type GroupExpense,
   type GroupLedgerView,
-  type GroupSplitKind,
   type MemberNet,
 } from "@obsidion/front-core"
-import { Card, PrimaryGradientButton, ScreenNavBar, TextField } from "@obsidion/web-ds"
+import { Card, PrimaryGradientButton, ScreenNavBar } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { useBack } from "../../ui/hooks"
 import { sendToContact } from "../contacts/contactPay"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
-import { balanceRows, expenseShareLine, money, myBalanceLine, settlementRows } from "./balanceRows"
-import { composeExpense, exactRemainder, type ExpenseFormInput } from "./expenseForm"
+import { AddCostModal } from "./AddCostModal"
+import { balanceRows, expenseShareLine, heroPosition, money, settlementRows } from "./balanceRows"
+import type { UnsignedExpense } from "./expenseForm"
 import {
   addExpense,
   announceSettledEdge,
@@ -37,11 +36,8 @@ import { syncGroupsFromRequests } from "./groupSync"
 
 type Busy = "add" | "void" | "settle" | "pay" | undefined
 
-const SPLIT_LABEL: Record<GroupSplitKind, string> = {
-  equal: "Equally",
-  shares: "By shares",
-  exact: "Exact amounts",
-}
+/** What happened, and what it means: the two things a group is read for. */
+type Tab = "costs" | "balances"
 
 const emptyLedger = (): GroupLedgerView => ({
   expenses: [],
@@ -52,10 +48,13 @@ const emptyLedger = (): GroupLedgerView => ({
   malformed: 0,
 })
 
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`
+
 /**
- * One group: what everyone has paid for, who is up and who is down, and the one settle-up that
- * moves real money. Nothing here is on chain — the ledger is replicated per device and every entry
- * carries its recorder's signature — until the Pay action, which is an ordinary private transfer.
+ * One group: where the viewer stands, the settle-up when there is one, and behind a tab either the
+ * history of what was paid or what it nets out to. Nothing here is on chain — the ledger is
+ * replicated per device and every entry carries its recorder's signature — until the Pay action,
+ * which is an ordinary private transfer.
  *
  * The route's fragment is either a group id or a roster announcement. Opening an announcement is
  * what materialises the group on a device that has not seen it yet.
@@ -85,17 +84,8 @@ export function GroupScreen() {
   const [group, setGroup] = useState<GroupRecord | null>(() => loadGroup(localStorage, groupId))
   const [ledger, setLedger] = useState<GroupLedgerView>(emptyLedger)
   const [busy, setBusy] = useState<Busy>()
-
-  // Add-expense form.
-  const [payer, setPayer] = useState<string>()
-  const [description, setDescription] = useState("")
-  const [amount, setAmount] = useState("")
-  const [between, setBetween] = useState<string[]>()
-  const [splitKind, setSplitKind] = useState<GroupSplitKind>("equal")
-  const [weights, setWeights] = useState<Record<string, string>>({})
-  // Minted once per composition: re-minting on every keystroke would orphan the entry the form is
-  // describing, and the id and timestamp are both signed over.
-  const [draft, setDraft] = useState(() => ({ id: crypto.randomUUID(), recordedAt: Date.now() }))
+  const [tab, setTab] = useState<Tab>("costs")
+  const [adding, setAdding] = useState(false)
 
   const readLedger = useCallback(() => {
     void ledgerStore()
@@ -163,33 +153,6 @@ export function GroupScreen() {
     netsError = e instanceof Error ? e.message : String(e)
   }
 
-  const payerTag = payer ?? myTag
-  const splitBetween = between ?? roster
-  const formInput: ExpenseFormInput = {
-    groupId,
-    payerTag,
-    description,
-    amount,
-    between: splitBetween,
-    splitKind,
-    weights,
-    recordedBy: myTag,
-    decimals,
-  }
-  const composed = composeExpense(formInput, draft)
-  const remainder =
-    splitKind === "exact" ? exactRemainder(amount, weights, splitBetween, decimals) : undefined
-
-  const resetForm = () => {
-    setDescription("")
-    setAmount("")
-    setWeights({})
-    setBetween(undefined)
-    setSplitKind("equal")
-    setPayer(undefined)
-    setDraft({ id: crypto.randomUUID(), recordedAt: Date.now() })
-  }
-
   const run = async (kind: Busy, fn: () => Promise<unknown>, action: string) => {
     setBusy(kind)
     try {
@@ -204,13 +167,9 @@ export function GroupScreen() {
 
   const round = liveRound(group, myTag, ledger)
   const missingKeys = unverifiableMembers(group).filter((tag) => tag !== myTag)
-
-  const toggleBetween = (tag: string) => {
-    const next = splitBetween.includes(tag)
-      ? splitBetween.filter((t) => t !== tag)
-      : [...roster.filter((t) => splitBetween.includes(t) || t === tag)]
-    setBetween(next)
-  }
+  const hero = heroPosition(nets, decimals, myTag)
+  const spent = ledger.expenses.reduce((sum, e) => sum + e.amount, 0n)
+  const square = !!nets && nets.every((n) => n.net === 0n)
 
   const payEdge = (edge: { toTag: string; amount: bigint }, roundId: string) =>
     run(
@@ -239,267 +198,184 @@ export function GroupScreen() {
       "group:settle-pay",
     )
 
+  const add = (expense: UnsignedExpense) =>
+    void run(
+      "add",
+      async () => {
+        await addExpense(group, myTag, expense)
+        setAdding(false)
+      },
+      "group:add-expense",
+    )
+
   return (
-    <Shell
-      title={title}
-      subtitle={nets ? myBalanceLine(nets, decimals, myTag) : undefined}
-      onBack={back}
-    >
+    <Shell title={title} subtitle={plural(group.members.length, "member")} onBack={back}>
       <div className="ww-pot-hero">
-        <span className="ww-pot-hero__label">Everyone's costs so far</span>
-        <span className="ww-pot-hero__amount">
-          {money(
-            ledger.expenses.reduce((sum, e) => sum + e.amount, 0n),
-            decimals,
-          )}
+        <span className="ww-pot-hero__label">{hero.label}</span>
+        <span
+          className="ww-pot-hero__amount"
+          data-tone={hero.tone}
+          style={hero.figure ? undefined : { fontSize: 24 }}
+        >
+          {hero.amount}
         </span>
         <span className="ww-pot-hero__sub">
-          {group.members.length} members · {ledger.expenses.length}{" "}
-          {ledger.expenses.length === 1 ? "entry" : "entries"}
+          {ledger.expenses.length === 0
+            ? "Nothing added yet"
+            : `${money(spent, decimals)} across ${plural(ledger.expenses.length, "cost")}`}
         </span>
       </div>
 
-      {netsError ? (
+      {missingKeys.length > 0 && (
+        <span className="ww-pot-hint" style={{ display: "block", marginTop: 12 }}>
+          Waiting on {missingKeys.map((t) => `@${t}`).join(", ")} to join. Nothing they add counts
+          until they do.
+        </span>
+      )}
+
+      {netsError && (
         <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-          <div className="ww-pot-label">
-            <span className="zkm-field__label">Balances</span>
-          </div>
           <span className="ww-pot-hint" data-tone="pink">
             These balances don't add up: {netsError}. Ask whoever added the last cost to check the
             group.
           </span>
         </Card>
-      ) : (
+      )}
+
+      {round && (
         <Card radius={16} padding={16} style={{ marginTop: 16 }}>
           <div className="ww-pot-label">
-            <span className="zkm-field__label">Balances</span>
+            <span className="zkm-field__label">Settle up</span>
           </div>
-          {balanceRows(nets!, decimals, myTag, label).map((row) => (
-            <div key={row.tag} className="ww-pot-row">
-              <span className="ww-pot-row__who">{row.label}</span>
-              <span className="ww-pot-row__status">
-                <span data-tone={row.tone}>{row.detail}</span>
-              </span>
-            </div>
-          ))}
-          {missingKeys.length > 0 && (
-            <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-              Waiting on {missingKeys.map((t) => `@${t}`).join(", ")} to join. Nothing they add
-              counts until they do.
+          {round.refusal !== undefined ? (
+            <span className="ww-pot-hint" data-tone="pink">
+              @{round.round.proposedBy} proposed a settle up that doesn't match this group's costs:{" "}
+              {round.refusal}. Nothing has been accepted. Ask them to start it again.
             </span>
+          ) : round.edges.length === 0 ? (
+            <span className="ww-pot-hint">Nothing for you in this round.</span>
+          ) : (
+            <>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {settlementRows(round.edges, decimals, myTag, label).map((row) => (
+                  <div key={`${row.fromTag}-${row.toTag}`} className="ww-pot-row">
+                    <span className="ww-pot-row__who">{row.text}</span>
+                    <span className="ww-pot-row__status">
+                      {row.paid ? (
+                        <span data-tone="green">Paid</span>
+                      ) : row.direction === "owe" ? (
+                        <button
+                          type="button"
+                          className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+                          disabled={!!busy || !deps}
+                          onClick={() =>
+                            void payEdge(
+                              { toTag: row.toTag, amount: row.amount },
+                              round.round.round,
+                            )
+                          }
+                        >
+                          {busy === "pay" ? "Paying…" : "Pay"}
+                        </button>
+                      ) : (
+                        <span>Waiting</span>
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+                Each payment is an ordinary private transfer. Everyone sees it land.
+              </span>
+            </>
           )}
         </Card>
       )}
 
-      <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-        <div className="ww-pot-label">
-          <span className="zkm-field__label">Add what you paid for</span>
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <TextField
-            label="What was it for"
-            placeholder="Dinner"
-            value={description}
-            onChange={(next: string) => setDescription(sanitizeExpenseDescription(next))}
-          />
-          <TextField
-            label="Amount"
-            placeholder="0.00"
-            inputMode="decimal"
-            value={amount}
-            onChange={setAmount}
-          />
-          <div>
-            <div className="ww-pot-label">
-              <span className="zkm-field__label">Who paid</span>
-            </div>
-            <div className="ww-seg" role="group" aria-label="Who paid">
-              {roster.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  className="zkm-btn-reset ww-seg__option"
-                  data-selected={payerTag === tag || undefined}
-                  aria-pressed={payerTag === tag}
-                  onClick={() => setPayer(tag)}
-                >
-                  {tag === myTag ? "You" : label(tag)}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="ww-pot-label">
-              <span className="zkm-field__label">Split</span>
-            </div>
-            <div className="ww-seg" role="group" aria-label="Split">
-              {(["equal", "shares", "exact"] as GroupSplitKind[]).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className="zkm-btn-reset ww-seg__option"
-                  data-selected={splitKind === kind || undefined}
-                  aria-pressed={splitKind === kind}
-                  onClick={() => setSplitKind(kind)}
-                >
-                  {SPLIT_LABEL[kind]}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="ww-pot-label">
-              <span className="zkm-field__label">Split between</span>
-              <span className="ww-pot-label__count">{splitBetween.length}</span>
-            </div>
-            {roster.map((tag) => {
-              const included = splitBetween.includes(tag)
-              return (
-                <div key={tag} className="ww-pot-row">
-                  <button
-                    type="button"
-                    className="zkm-btn-reset zkm-pressable ww-pot-row__who"
-                    aria-pressed={included}
-                    onClick={() => toggleBetween(tag)}
-                    style={{ textAlign: "left", opacity: included ? 1 : 0.45 }}
-                  >
-                    {tag === myTag ? "You" : label(tag)}
-                  </button>
-                  {included && splitKind !== "equal" && (
-                    <div className="ww-pot-row__field">
-                      <TextField
-                        placeholder={splitKind === "shares" ? "1" : "0.00"}
-                        inputMode={splitKind === "shares" ? "numeric" : "decimal"}
-                        value={weights[tag] ?? ""}
-                        onChange={(next: string) =>
-                          setWeights((prev) => ({ ...prev, [tag]: next }))
-                        }
-                      />
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-          {remainder !== undefined && remainder !== 0n && (
-            <div className="ww-pot-row">
-              <span className="ww-pot-row__who ww-pot-muted">
-                {remainder > 0n ? "Still to assign" : "Over the total"}
-              </span>
-              <span className="ww-pot-row__status">
-                <span data-tone="pink">{money(remainder, decimals)}</span>
-              </span>
-            </div>
-          )}
-          {composed.problem && description !== "" && (
-            <span className="ww-pot-hint" data-tone="pink">
-              {composed.problem}
-            </span>
-          )}
+      <div className="ww-links__actions" style={{ marginTop: 16 }}>
+        <PrimaryGradientButton
+          title="Add a cost"
+          isDisabled={!!busy}
+          onClick={() => setAdding(true)}
+        />
+        {!round && !square && !!nets && (
           <PrimaryGradientButton
-            title={busy === "add" ? "Adding…" : "Add cost"}
-            isDisabled={!!busy || !composed.expense}
+            title={busy === "settle" ? "Working it out…" : "Settle up"}
+            buttonStyle="dark"
+            isDisabled={!!busy}
             onClick={() =>
-              composed.expense &&
               void run(
-                "add",
-                async () => {
-                  await addExpense(group, myTag, composed.expense!)
-                  resetForm()
-                },
-                "group:add-expense",
+                "settle",
+                () => proposeSettlement(group, myTag, ledger),
+                "group:settle-propose",
               )
             }
           />
-        </div>
-      </Card>
-
-      <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-        <div className="ww-pot-label">
-          <span className="zkm-field__label">Costs</span>
-          <span className="ww-pot-label__count">{ledger.expenses.length}</span>
-        </div>
-        {ledger.expenses.length === 0 ? (
-          <span className="ww-pot-hint">Nothing yet. Add the first thing someone paid for.</span>
-        ) : (
-          [...ledger.expenses]
-            .reverse()
-            .map((expense) => (
-              <ExpenseRow
-                key={expense.id}
-                expense={expense}
-                decimals={decimals}
-                myTag={myTag}
-                label={label}
-                busy={!!busy}
-                onVoid={() =>
-                  void run("void", () => voidExpense(group, myTag, expense), "group:void-expense")
-                }
-              />
-            ))
         )}
-      </Card>
+      </div>
+      {!round && nets && (
+        <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+          {square
+            ? "Everyone is square. Nothing to settle."
+            : "Nets everyone down to the fewest transfers, then each person pays their part."}
+        </span>
+      )}
 
-      <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-        <div className="ww-pot-label">
-          <span className="zkm-field__label">Settle up</span>
+      <Card radius={16} padding={16} style={{ marginTop: 16 }}>
+        <div className="ww-seg" role="group" aria-label="What to show">
+          {(["costs", "balances"] as Tab[]).map((option) => (
+            <button
+              key={option}
+              type="button"
+              className="zkm-btn-reset ww-seg__option"
+              data-selected={tab === option || undefined}
+              aria-pressed={tab === option}
+              onClick={() => setTab(option)}
+            >
+              {option === "costs" ? "Costs" : "Balances"}
+            </button>
+          ))}
         </div>
-        {round?.refusal ? (
-          <span className="ww-pot-hint" data-tone="pink">
-            @{round.round.proposedBy} proposed a settle up that doesn't match this group's costs:{" "}
-            {round.refusal}. Nothing has been accepted. Ask them to start it again.
-          </span>
-        ) : round?.edges ? (
-          <>
-            {settlementRows(round.edges, decimals, myTag, label).map((row) => (
-              <div key={`${row.fromTag}-${row.toTag}`} className="ww-pot-row">
-                <span className="ww-pot-row__who">{row.text}</span>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 16 }}>
+          {tab === "costs" ? (
+            ledger.expenses.length === 0 ? (
+              <span className="ww-pot-hint">
+                Nothing yet. Add the first thing someone paid for.
+              </span>
+            ) : (
+              [...ledger.expenses]
+                .reverse()
+                .map((expense) => (
+                  <ExpenseRow
+                    key={expense.id}
+                    expense={expense}
+                    decimals={decimals}
+                    myTag={myTag}
+                    label={label}
+                    busy={!!busy}
+                    onVoid={() =>
+                      void run(
+                        "void",
+                        () => voidExpense(group, myTag, expense),
+                        "group:void-expense",
+                      )
+                    }
+                  />
+                ))
+            )
+          ) : nets ? (
+            balanceRows(nets, decimals, myTag, label).map((row) => (
+              <div key={row.tag} className="ww-pot-row">
+                <span className="ww-pot-row__who">{row.label}</span>
                 <span className="ww-pot-row__status">
-                  {row.paid ? (
-                    <span data-tone="green">Paid</span>
-                  ) : row.direction === "owe" ? (
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-pressable ww-pot-row__action"
-                      disabled={!!busy || !deps}
-                      onClick={() =>
-                        void payEdge({ toTag: row.toTag, amount: row.amount }, round.round.round)
-                      }
-                    >
-                      {busy === "pay" ? "Paying…" : "Pay"}
-                    </button>
-                  ) : (
-                    <span>Waiting</span>
-                  )}
+                  <span data-tone={row.tone}>{row.detail}</span>
                 </span>
               </div>
-            ))}
-            <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-              Each payment is an ordinary private transfer. Everyone sees it land.
-            </span>
-          </>
-        ) : nets && nets.every((n) => n.net === 0n) ? (
-          <span className="ww-pot-hint">Everyone is square. Nothing to settle.</span>
-        ) : (
-          <>
-            <span className="ww-pot-hint">
-              Nets everyone down to the fewest transfers, then each person pays their part.
-            </span>
-            <div style={{ marginTop: 12 }}>
-              <PrimaryGradientButton
-                title={busy === "settle" ? "Working it out…" : "Settle up"}
-                isDisabled={!!busy || !nets || !!netsError}
-                onClick={() =>
-                  void run(
-                    "settle",
-                    () => proposeSettlement(group, myTag, ledger),
-                    "group:settle-propose",
-                  )
-                }
-              />
-            </div>
-          </>
-        )}
+            ))
+          ) : (
+            <span className="ww-pot-hint">Nothing to show until the costs add up.</span>
+          )}
+        </div>
       </Card>
 
       <div style={{ marginTop: 16 }}>
@@ -509,11 +385,24 @@ export function GroupScreen() {
           onClick={() => navigate("/pots", { replace: true })}
         />
       </div>
+
+      {adding && (
+        <AddCostModal
+          groupId={groupId}
+          roster={roster}
+          myTag={myTag}
+          decimals={decimals}
+          label={label}
+          busy={busy === "add"}
+          onAdd={add}
+          onClose={() => setAdding(false)}
+        />
+      )}
     </Shell>
   )
 }
 
-/** One cost: who paid, what for, the total, and this member's own share of it. */
+/** One cost: what it was for, who paid, this member's own share, and the total. */
 function ExpenseRow({
   expense,
   decimals,
@@ -538,14 +427,16 @@ function ExpenseRow({
   const payer = normalizeTag(expense.payerTag)
   const mine = normalizeTag(expense.recordedBy) === myTag
   return (
-    <div className="ww-pot-row">
-      <span className="ww-pot-row__who">
-        {payer === myTag ? "You" : label(payer)}{" "}
-        <span className="ww-pot-muted">{expense.description}</span>
+    <div className="ww-links__row">
+      <span className="ww-links__text">
+        <span className="ww-links__title">{expense.description}</span>
+        <span className="ww-links__sub">
+          {payer === myTag ? "You paid" : `${label(payer)} paid`} ·{" "}
+          {expenseShareLine(share, decimals, payer === myTag)}
+        </span>
       </span>
       <span className="ww-pot-row__status">
-        <span>{money(expense.amount, decimals)}</span>
-        <span className="ww-pot-muted">{expenseShareLine(share, decimals, payer === myTag)}</span>
+        <span className="ww-links__title">{money(expense.amount, decimals)}</span>
         {mine && (
           <button
             type="button"

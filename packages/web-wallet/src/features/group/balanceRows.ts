@@ -65,6 +65,35 @@ export function balanceRows(
   })
 }
 
+export interface HeroPosition {
+  /** `"You owe"`, `"You are owed"`, or `"Where you stand"` when there is no figure to give. */
+  label: string
+  /** A money figure, or the position said in words. */
+  amount: string
+  tone?: "green" | "pink"
+  /** False when `amount` is words, which the hero sets in smaller type. */
+  figure: boolean
+}
+
+/**
+ * The group screen's hero: the viewer's own position, first. Nets that would not total are named
+ * as such rather than shown as a figure derived from arithmetic the device has already rejected.
+ */
+export function heroPosition(
+  nets: MemberNet[] | undefined,
+  decimals: number,
+  myTag: string,
+): HeroPosition {
+  if (!nets) return { label: "Where you stand", amount: "Not adding up", figure: false }
+  const mine = nets.find((n) => n.tag === myTag)
+  if (!mine) return { label: "Where you stand", amount: "Not in this group", figure: false }
+  if (mine.net === 0n)
+    return { label: "Where you stand", amount: "Settled up", tone: "green", figure: false }
+  return mine.net > 0n
+    ? { label: "You are owed", amount: money(mine.net, decimals), tone: "green", figure: true }
+    : { label: "You owe", amount: money(mine.net, decimals), tone: "pink", figure: true }
+}
+
 /** The viewer's own line above the panel, and the row a group list shows. */
 export function myBalanceLine(
   nets: MemberNet[],

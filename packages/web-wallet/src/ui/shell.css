@@ -3130,6 +3130,13 @@
   font-weight: 700;
   color: var(--text-primary);
 }
+/* A group's hero is the viewer's own position, so it carries the sign as colour. */
+.ww-pot-hero__amount[data-tone="green"] {
+  color: var(--accent-green);
+}
+.ww-pot-hero__amount[data-tone="pink"] {
+  color: var(--accent-pink);
+}
 .ww-pot-hero__sub {
   font-size: 12px;
   color: var(--text-secondary);
@@ -3277,6 +3284,11 @@
   border-radius: var(--radius-12);
   background: rgba(255, 255, 255, 0.05);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+/* Wraps rather than squeezing when the options are a roster: ten members do not fit one row. */
+.ww-seg--wrap {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
 }
 .zkm-btn-reset.ww-seg__option {
   padding: 8px 12px;

@@ -7,6 +7,7 @@ import { groupNets, settleUp, type GroupExpense } from "@obsidion/front-core"
 import {
   balanceRows,
   expenseShareLine,
+  heroPosition,
   money,
   myBalanceLine,
   settlementRows,
@@ -75,6 +76,44 @@ describe("myBalanceLine", () => {
 
   it("is undefined for somebody outside the roster", () => {
     expect(myBalanceLine(groupNets([], ROSTER), DECIMALS, "nobody")).toBeUndefined()
+  })
+})
+
+describe("heroPosition", () => {
+  it("gives the viewer their own side of it, with the sign carried as colour", () => {
+    expect(heroPosition(groupNets([expense()], ROSTER), DECIMALS, "me")).toEqual({
+      label: "You owe",
+      amount: "$20",
+      tone: "pink",
+      figure: true,
+    })
+    expect(heroPosition(groupNets([expense()], ROSTER), DECIMALS, "alice")).toEqual({
+      label: "You are owed",
+      amount: "$40",
+      tone: "green",
+      figure: true,
+    })
+  })
+
+  it("names a zero position rather than showing a zero figure", () => {
+    expect(heroPosition(groupNets([], ROSTER), DECIMALS, "me")).toMatchObject({
+      amount: "Settled up",
+      figure: false,
+    })
+  })
+
+  it("says so rather than deriving a figure from arithmetic that was rejected", () => {
+    expect(heroPosition(undefined, DECIMALS, "me")).toMatchObject({
+      amount: "Not adding up",
+      figure: false,
+    })
+  })
+
+  it("holds back a position for somebody outside the roster", () => {
+    expect(heroPosition(groupNets([], ROSTER), DECIMALS, "nobody")).toMatchObject({
+      amount: "Not in this group",
+      figure: false,
+    })
   })
 })
 

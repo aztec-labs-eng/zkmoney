@@ -129,6 +129,13 @@ vi.mock("@obsidion/web-ds", () => ({
   }) => (
     <input aria-label={label} value={value ?? ""} onChange={(e) => onChange?.(e.target.value)} />
   ),
+  Icon: () => null,
+  GradientInitialAvatar: () => null,
+  avatarColors: () => [],
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel?: string; onClick?: () => void }) => (
+    <button aria-label={ariaLabel} onClick={onClick} />
+  ),
 }))
 
 const { GroupScreen } = await import("../src/features/group/GroupScreen")
@@ -185,18 +192,38 @@ describe("GroupScreen", () => {
     expect(container.textContent).toContain("This group isn't on this device")
   })
 
-  it("heads the group with its name and the viewer's own balance", async () => {
+  it("leads with the viewer's own balance, over the group's own state", async () => {
     ledgerState.view = ledger({ expenses: [expense()] })
     await render()
     expect(container.querySelector("h1")?.textContent).toBe("Ski trip")
-    expect(container.querySelector("p")?.textContent).toBe("you owe $20")
+    expect(container.querySelector("p")?.textContent).toBe("3 members")
+    const hero = container.querySelector(".ww-pot-hero")!
+    expect(hero.textContent).toContain("You owe")
+    expect(hero.textContent).toContain("$20")
+    expect(hero.textContent).toContain("$60 across 1 cost")
+  })
+
+  it("names a settled-up viewer rather than showing them a zero", async () => {
+    await render()
+    expect(container.querySelector(".ww-pot-hero")!.textContent).toContain("Settled up")
   })
 
   it("lists each cost with its payer and the viewer's own share", async () => {
     ledgerState.view = ledger({ expenses: [expense()] })
     await render()
     expect(container.textContent).toContain("Dinner")
+    expect(container.textContent).toContain("@alice paid")
     expect(container.textContent).toContain("your share $20")
+  })
+
+  it("keeps the history and what it nets out to on separate tabs", async () => {
+    ledgerState.view = ledger({ expenses: [expense()] })
+    await render()
+    expect(container.textContent).toContain("Dinner")
+    expect(container.textContent).not.toContain("is owed $40")
+    await act(async () => button("Balances").click())
+    expect(container.textContent).toContain("is owed $40")
+    expect(container.textContent).not.toContain("Dinner")
   })
 
   it("offers no Remove on somebody else's entry", async () => {
@@ -220,10 +247,21 @@ describe("GroupScreen", () => {
     await render()
     expect(container.textContent).toContain("These balances don't add up")
     expect(container.textContent).not.toContain("is owed")
+    expect(container.querySelector(".ww-pot-hero")!.textContent).toContain("Not adding up")
+  })
+
+  it("opens the add-cost form on demand rather than holding it open", async () => {
+    await render()
+    expect(container.querySelectorAll("input")).toHaveLength(0)
+    expect(button("Add cost")).toBeUndefined()
+    await act(async () => button("Add a cost").click())
+    expect(container.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(button("Add cost")).toBeTruthy()
   })
 
   it("gates Add cost until the entry is one every device would accept", async () => {
     await render()
+    await act(async () => button("Add a cost").click())
     expect(button("Add cost").disabled).toBe(true)
     const [description, amount] = [...container.querySelectorAll("input")]
     await act(async () => {

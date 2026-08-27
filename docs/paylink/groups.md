@@ -15,7 +15,7 @@ on-chain events in a group's life are the ordinary private transfers that settle
 > Source of truth: `packages/front-core/src/core/services/groups/` (the arithmetic and the
 > settlement plan), `packages/front-core/src/core/storages/GroupLedgerStore.ts` (persistence),
 > `packages/sdk/src/xmtp/` (the four wire kinds and their canonical hashes), and the group surfaces
-> under `packages/web-wallet/src/features/paylink/`.
+> under `packages/web-wallet/src/features/group/`.
 
 ## 1. Why nothing is on chain
 
