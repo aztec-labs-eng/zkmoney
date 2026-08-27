@@ -33,6 +33,13 @@ export const REWARD_ACTION_TYPE_IDS = REWARD_ACTION_TYPES.map((t) => t.id)
  * their reward points, ranked ascending. Every this-many net points earned passes one person. */
 export const QUEUE_SPREAD_FACTOR = 100
 
+/** What GET /api/admission answers: a 1-based queue position until an operator grants access. */
+export type AdmissionState =
+  | { status: "queued"; queuePosition: number }
+  | { status: "granted"; queuePosition: null }
+
+export type AdmissionStatus = AdmissionState["status"]
+
 /** Actions the client may self-report via POST /api/actions/:action. The rest are awarded
  * server-side (proof verification, signup attribution, contact-email save, push subscription
  * upload). */

@@ -48,7 +48,7 @@ import {
   recordPushReceipt,
   savePushSubscription,
 } from "./push"
-import { awardReward, CATEGORY_REWARD_TYPE, queuePosition } from "./rewards"
+import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
   proxyCheckAvailability,
@@ -298,10 +298,14 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     })
   })
 
-  /** The signed-in user's queue position (scored sign-up rank; src/api/rewards.ts). */
-  app.get("/api/rewards", async (c) => {
+  /** The signed-in user's admission state (src/api/rewards.ts). */
+  app.get("/api/admission", async (c) => {
     const userId = await requireUserId(c)
-    return c.json({ queuePosition: await queuePosition(db, userId) })
+    const state = await admissionState(db, userId)
+    // Sessions cascade away with their user row; reaching here without one is a delete race.
+    if (!state) throw apiError(404, "Unknown user")
+    c.header("Cache-Control", "private, no-store")
+    return c.json(state)
   })
 
   /** Client-asserted reward actions (share on X); the rest are awarded server-side. */

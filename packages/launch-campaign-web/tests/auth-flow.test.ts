@@ -160,10 +160,10 @@ describe("campaign sign-in (siwe)", () => {
 describe("get-session response minimization", () => {
   it("rejects protected endpoints without a session and for a forged token", async () => {
     const backend = await createTestBackend()
-    const bare = await backend.handler(new Request(`${backend.baseURL}/api/rewards`))
+    const bare = await backend.handler(new Request(`${backend.baseURL}/api/admission`))
     expect(bare.status).toBe(401)
     const forged = await backend.handler(
-      new Request(`${backend.baseURL}/api/rewards`, {
+      new Request(`${backend.baseURL}/api/admission`, {
         headers: { cookie: "better-auth.session_token=forged-token.forged-signature" },
       }),
     )
@@ -278,7 +278,7 @@ describe("sign out", () => {
     jar.store(signOut)
     expect(jar.has("better-auth.session_token")).toBe(false)
     const rewards = await backend.handler(
-      new Request(`${backend.baseURL}/api/rewards`, { headers: { cookie: staleCookie } }),
+      new Request(`${backend.baseURL}/api/admission`, { headers: { cookie: staleCookie } }),
     )
     expect(rewards.status).toBe(401)
     const session = await backend.handler(

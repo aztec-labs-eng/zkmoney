@@ -13,6 +13,7 @@ pnpm build               # Production front-end build to dist/
 pnpm typecheck           # tsc --noEmit
 pnpm test                # Vitest integration tests (a real signer over the siwe flow, in-memory SQLite)
 pnpm db:migrate          # Apply pending migrations (DATABASE_URL -> Postgres, else local SQLite)
+pnpm access -- list      # Operator queue list and access grants (see "Access grants")
 pnpm build:api-lambda    # Bundle the API Lambda (dist-lambda/api-lambda.zip, consumed by iac/launch-campaign)
 ```
 
@@ -77,8 +78,7 @@ Routes:
   (`packages/backend/account-service`), proxied so the browser never dials its port-5060 origin
   directly (`src/api/registration.ts`).
 - `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
-- `GET /api/rewards` (the queue position), `POST /api/actions/:action` — reward actions (see
-  "Reward actions" below).
+- `GET /api/admission` (the admission state: queue position, or granted), `POST /api/actions/:action` — reward actions (see "Reward actions" below). The signed-in client fetches admission immediately, refreshes when a visible tab regains focus after at least one minute, and uses a jittered 5–10 minute fallback while visible; polling stops once access is granted.
 
 Every JSON response carries only the fields the web app consumes; `get-session` in particular is
 shaped by a `customSession` plugin down to `{ user: { id, name, image, handle,
@@ -259,7 +259,19 @@ Awarding is idempotent everywhere: the dedupe unique index on `(user, type, invi
 - **invite-signup** — sign-up attribution (below) awards the inviter, with the new user inlined.
 - **share-tag-on-x, enable-push-notifications** — client-asserted via `POST /api/actions/:action` (whitelist in `lib/rewards/constants.ts`); the share award trusts the compose click until the X post-verification job (ULT-453) lands, and follow-on-x is seeded but not yet awardable for the same reason.
 
-`GET /api/rewards` (session) returns the user's queue position; the action rows and point values stay server-side (`listRewardActions` in `src/api/rewards.ts`) until a UI consumes them.
+`GET /api/admission` (session) returns the user's admission state: `{ "status": "queued", "queuePosition": N }` until an operator grants access (`access_granted_at` on the `user` row, set by operators and never through the API), then `{ "status": "granted", "queuePosition": null }`. Sign-up rank is computed over every user and granted rows drop out afterwards, so a grant closes the gap without reordering anyone. Once signed in the app fetches it (the boot splash holds until it answers, so a granted user never sees the queue hub) and re-polls every 30 s (`src/state/useAdmission.ts`); a `granted` answer swaps the queue hub for the "You're in!" screen and stops the poll. The action rows and point values stay server-side (`listRewardActions` in `src/api/rewards.ts`) until a UI consumes them.
+
+## Access grants
+
+Operators admit people from the queue with `pnpm access` (the `.env`-selected database) or `pnpm access:aws <env>` (the same command run inside the environment's API Lambda as the `lcw.access` task in `src/api/aws/db-admin.ts`, beside `lcw.db-migrate`, so the connection string never leaves AWS; `AWS_PROFILE` defaults to `zkmoney-<env>` and the caller needs `lambda:InvokeFunction`). `list` prints the queued total and a page of 50 in queue order (position, handle, points, sign-up date). `grant` only previews until `--apply` is given: `--next N` takes the first N in queue order, `--handles` takes specific X handles (`@name`, `name`, `name.zk.money`), fails before any write when a handle matches zero or several users, and reports already-granted handles as skipped, so re-running a finished command writes nothing. A grant stamps `access_granted_at` on exactly the rows it prints, in one transaction that re-selects its targets (Postgres takes the transaction-scoped advisory lock `727002`) rather than trusting an earlier preview; granted users leave the queue without reordering anyone (see "Reward actions"). Notifying a batch is a separate step: paste the `handles:` line an apply prints into `pnpm push:broadcast`.
+
+```shell
+pnpm access -- list [--page 2]
+pnpm access -- grant --next 5                                               # preview
+pnpm access -- grant --next 5 --apply
+pnpm access:aws prod -- grant --handles alice,@bob,carol.zk.money --apply
+pnpm push:broadcast -- --title "You're in" --url / --handles <handles printed by the grant>
+```
 
 ## Invite links
 
@@ -414,10 +426,10 @@ integration time via the invite link's OG card; the intents only carry text.
 
 A dev panel (gear button, bottom left) plus URL params drive the mock outcomes. On joined screens,
 clicking the header avatar toggles a dev window that overrides the queue position, the user handle,
-and the admission status (`queued` / `granted` / `denied` — `granted` shows the "You're in!"
-screen). The tools are active in dev builds; production builds exclude them unless
-`VITE_ENABLE_DEV_TOOLS=true` is set at build time. The deploy workflow bakes the flag into preview
-and staging builds; the production slot never gets it.
+and the admission status (`queued` / `granted` — `granted` shows the "You're in!"
+screen; the override sticks until reload). The tools are active in dev builds; production builds
+exclude them unless `VITE_ENABLE_DEV_TOOLS=true` is set at build time. The deploy workflow bakes the
+flag into preview and staging builds; the production slot never gets it.
 
 - `?screen=landing|verified|queue` — jump to a screen
 - `?lookup=not-found|one-role|two-roles` — outcome of the next address lookup
