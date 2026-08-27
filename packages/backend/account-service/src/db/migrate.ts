@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from "fs"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../../../src/secrets/index.js"
-import { createMigrationPool } from "./pool.js"
+import { createPool } from "./pool.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -26,17 +26,21 @@ async function loadTierSecrets(): Promise<void> {
 
 async function migrate() {
   await loadTierSecrets()
-  const pool = createMigrationPool()
+  const pool = createPool()
   const migrationsDir = resolve(__dirname, "migrations")
   const files = readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))
     .sort()
 
+  // One dedicated client, as in zkmoney-api's runner: deploy-time DDL scans live tables and must
+  // not die at the request pool's statement_timeout; the session-level SET covers every file.
+  const client = await pool.connect()
   try {
+    await client.query("SET statement_timeout = 0")
     for (const file of files) {
       const sql = readFileSync(resolve(migrationsDir, file), "utf-8")
       try {
-        await pool.query(sql)
+        await client.query(sql)
         console.log(`Migration ${file} applied successfully`)
       } catch (err: any) {
         if (err.message?.includes("already exists") || err.message?.includes("does not exist")) {
@@ -53,6 +57,7 @@ async function migrate() {
     console.error("Migration failed:", error)
     process.exit(1)
   } finally {
+    client.release()
     await pool.end()
   }
 }

@@ -5,6 +5,11 @@
     "kind": "service",
     "migrations": "src/db/migrate.ts"
   },
-  "zkmoney-api": { "dir": "packages/backend/zkmoney-api", "entry": "app.ts", "kind": "service" },
+  "zkmoney-api": {
+    "dir": "packages/backend/zkmoney-api",
+    "entry": "app.ts",
+    "kind": "service",
+    "migrations": "src/db/migrate.ts"
+  },
   "oidc-jwk-cron": { "dir": "packages/backend/oidc-jwk-cron", "entry": "jwk-cron.ts", "kind": "scheduled" }
 }

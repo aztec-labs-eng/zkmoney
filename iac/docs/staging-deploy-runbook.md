@@ -308,12 +308,12 @@ and writes `/obsidion/staging/account-service/DATABASE_URL`.
 
 ### AS-7 — Apply schema migrations
 
-The roll applies them. `packages/backend/images.json` declares account-service's
-migration entry, so `ecs-roll.sh` runs `src/db/migrate.ts` as a one-off Fargate
-task on the newly registered revision before it updates the service; a non-zero
-exit fails the deploy with the service still on its previous revision. The runner
-resolves `DATABASE_URL` from SSM exactly as the app does, so nothing needs it in
-the task definition.
+The roll applies them. `packages/backend/images.json` declares a migration entry
+for account-service and zkmoney-api, so `ecs-roll.sh` runs `src/db/migrate.ts` as
+a one-off Fargate task on the newly registered revision before it updates the
+service; a non-zero exit fails the deploy with the service still on its previous
+revision. The runner resolves `DATABASE_URL` from SSM exactly as the app does, so
+nothing needs it in the task definition.
 
 Nothing to do here on a normal deploy. Two cases still need the manual path —
 seeding a database before its first roll, and repairing a tier whose schema
@@ -446,12 +446,13 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
    Do NOT rotate casually: a rotation orphans every in-flight created↔claimed
    join for a full 30-day claim window (DESIGN.md §2.3). When you do rotate,
    bump `ANALYTICS_PEPPER_VERSION` alongside it so history stays partitioned.
-4. **Migrate** — as in AS-7, but with the zkmoney-api parameter and package:
-   tunnel RDS through the bastion, rewrite the SSM `DATABASE_URL` host to
-   `localhost:5432`, and run `pnpm --filter @obsidion/zkmoney-api db:migrate`. The
-   migrations are idempotent `CREATE … IF NOT EXISTS`. Run this before the
-   wallet starts emitting (step 6) — until the tables exist, events are dropped
-   by the client's fire-and-forget transport rather than queued.
+4. **Migrate** — the roll does this (AS-7). Before the FIRST roll, run it by hand
+   with the zkmoney-api parameter and package: tunnel RDS through the bastion,
+   rewrite the SSM `DATABASE_URL` host to `localhost:5432`, and run
+   `pnpm --filter @obsidion/zkmoney-api db:migrate`. The migrations are idempotent
+   `CREATE … IF NOT EXISTS`. It must precede the wallet emitting (step 6) — until
+   the tables exist, events are dropped by the client's fire-and-forget transport
+   rather than queued.
 
    To give an analyst read access to the funnel, create a login role and join it
    to the group — never hand out the service's own `DATABASE_URL` credential,
