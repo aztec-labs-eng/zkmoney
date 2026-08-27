@@ -2,15 +2,13 @@
  * Testnet E2E: full Cancel flow against the public Aztec testnet.
  *
  * **Manual / pre-merge gate.** Skipped under `TESTNET_SKIP=1`. Funded via
- * Obsidion's own `sponsorFPC` (resolved through the address-registry
- * server) — fresh keys per run, no L1 fee juice required, no upstream
- * Aztec SponsoredFPC.
+ * Obsidion's own `sponsorFPC` (seeded from the staging profile document) —
+ * fresh keys per run, no L1 fee juice required, no upstream Aztec
+ * SponsoredFPC.
  *
  * Run:
- *   # 1. Start address-registry locally (serves sponsorFPC + others)
- *   pnpm --prefix packages/backend/address-registry start
- *   # 2. Run the suite
- *   pnpm --prefix packages/sdk vitest run test/testnet/cancel-tx.testnet.test.ts
+ *   OXIDE_MANIFEST_URL=<oxide staging.json> OXIDE_VERSION=v5 \
+ *     pnpm --prefix packages/sdk vitest run test/testnet/cancel-tx.testnet.test.ts
  *   #    (TESTNET_SKIP=1 disables in CI; TESTNET_FULL_CANCEL=1 opts into the
  *   #     long setup-then-cancel test that submits a real testnet tx.)
  */
@@ -106,7 +104,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       console.log("[smoke] master-key derivation succeeded")
 
       // 4. Probe BOTH FPCs' L2 fee juice balances:
-      //    - Obsidion's sponsorFPC (from address-registry, 0x0813...)
+      //    - Obsidion's sponsorFPC (from the staging profile, 0x0813...)
       //    - Aztec's canonical SponsoredFPC (sponsored.aztec, 0x02a4...)
       // ObsidionWalletTest.completeFeeOptions defaults to Aztec's
       // SponsoredFPC when the executionPayload doesn't embed a feePayer,

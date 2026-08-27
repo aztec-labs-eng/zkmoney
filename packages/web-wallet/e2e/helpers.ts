@@ -62,7 +62,7 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
 // deposit and runs `AccountRegistry.register`). The e2e funds that address with `cast`, using the
 // sandbox fee token's mint owner (the oxide deployer: anvil #0 — `mint` is owner-gated).
 
-const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8082/oxide/sandbox.json"
+const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
 const MINT_KEY =
   process.env.E2E_MINT_KEY ?? "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"

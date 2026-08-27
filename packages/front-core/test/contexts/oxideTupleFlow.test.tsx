@@ -74,8 +74,6 @@ const {
     setVersion: setVersionMock,
     getVersion: vi.fn(async () => "0.0.1"),
     getNetwork: () => "testnet",
-    getFetchFunction: () => async () => new Response("{}"),
-    getAddressRegistryURL: () => "https://registry.invalid/addresses",
   }
   return {
     fakeOxideClient,
@@ -159,10 +157,7 @@ function mountProvider(options: Record<string, unknown> = {}) {
     return null
   }
   const utils = render(
-    <ContractServiceProvider
-      storage={{} as any}
-      options={{ useHardcodedArtifact: true, ...options } as any}
-    >
+    <ContractServiceProvider storage={{} as any} options={{ ...options } as any}>
       <Probe />
     </ContractServiceProvider>,
   )
@@ -178,7 +173,6 @@ beforeEach(() => {
   getL1AddressesMock.mockResolvedValue({
     token: "0xtok",
     portal: PORTAL_A,
-    factory: "0xfac",
     resolver: "0xres",
   })
 })

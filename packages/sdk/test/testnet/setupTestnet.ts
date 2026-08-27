@@ -3,45 +3,43 @@
  *
  * Mirrors the sandbox `setupTest` but targets the public Aztec testnet
  * (URL pinned in `@obsidion/core/constants`) and pays fees via Obsidion's
- * own `sponsorFPC` (resolved through the address-registry server) so the
- * test account does NOT need pre-funded fee juice. We deliberately do
- * NOT use the upstream Aztec `SponsoredFPC` — that's a separate FPC with
- * its own balance/allowlist semantics.
+ * own `sponsorFPC` — seeded from the committed staging profile document's
+ * live version — so the test account does NOT need pre-funded fee juice.
  *
  * Default behavior:
- *   - Connects to `TESTNET_NODE_URL` from `@obsidion/core/constants`
- *     (https://v4.testnet.rpc.aztec-labs.com).
+ *   - Connects to `TESTNET_NODE_URL` from `@obsidion/core/constants`.
  *   - Generates a fresh K256 signing key + secret key per process via
  *     `Fr.random()` — no operator setup.
- *   - Resolves Obsidion's `sponsorFPC` via the local address-registry
- *     (http://localhost:8082/addresses) and registers it in PXE so the
- *     fee call decodes against the right contract class.
+ *   - Seeds Obsidion's `sponsorFPC` and `passwordFPC` from the profile
+ *     document and registers them in PXE so the fee call decodes against
+ *     the right contract class; the asserted token comes from the oxide
+ *     overlay, never a seed.
  *   - The account is auto-deployed via the sponsor FPC + entrypoint_setup
  *     on its first tx.
  *
- * Pre-req: run the address-registry server locally first:
- *   pnpm --prefix packages/backend/address-registry start
+ * Required env:
+ *   OXIDE_MANIFEST_URL, OXIDE_VERSION — the oxide manifest pointer; the
+ *     token overlay and the TEE signer resolve through it.
  *
  * Optional env:
  *   TESTNET_NODE_URL_OVERRIDE        — point at a fork / staging.
- *   TESTNET_ADDRESS_REGISTRY_URL     — override the registry endpoint.
+ *   TESTNET_PROFILE_PATH             — override the profile document path.
+ *   OXIDE_EXPECTED_GIT_SHA           — same-sha drift pin for the manifest.
+ *   TESTNET_L1_RPC_URL               — L1 JSON-RPC for the TEE binding.
  *   TESTNET_SKIP=1                   — skip every testnet suite.
  */
+import { readFileSync } from "fs"
+import { resolve as resolvePath } from "path"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
-import { type AztecAddress } from "@aztec/stdlib/aztec-address"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import {
   deriveMasterIncomingViewingSecretKey,
   deriveMasterOutgoingViewingSecretKey,
 } from "@aztec/stdlib/keys"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { DomainSeparator } from "@aztec/constants"
-import {
-  TESTNET_NODE_URL,
-  AZTEC_NODE_API_KEY,
-  SERVICE_PORTS,
-  DEFAULT_CONTRACTS,
-} from "@obsidion/core/constants"
+import { TESTNET_NODE_URL, AZTEC_NODE_API_KEY, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 
 import {
   CONTRACT_SERVICE_VERSION,
@@ -100,7 +98,7 @@ export interface TestnetSetupResult {
   authProvider?: EcdsaK256AlphaAuthProvider
   /** Obsidion sponsorFPC payment method, ready to thread through fee opts. */
   sponsoredFeePaymentMethod: ObsidionFeeJuicePaymentMethod
-  /** Obsidion sponsorFPC contract address, resolved from the address registry. */
+  /** Obsidion sponsorFPC contract address, resolved from the profile document. */
   sponsorFpcAddress: AztecAddress
   /** Obsidion passwordFPC contract address (testnet sponsored-fee path). */
   passwordFpcAddress?: AztecAddress
@@ -138,11 +136,20 @@ const TESTNET_FEE_MULTIPLIER = 2n
 
 export async function setupTestnet(options?: SetupTestnetOptions): Promise<TestnetSetupResult> {
   const nodeUrl = process.env.TESTNET_NODE_URL_OVERRIDE ?? TESTNET_NODE_URL
-  const addressRegistryURL =
-    process.env.TESTNET_ADDRESS_REGISTRY_URL ??
-    `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
+  const profilePath =
+    process.env.TESTNET_PROFILE_PATH ??
+    resolvePath(__dirname, "../../../backend/config-service/profiles/staging-v5.json")
+  const oxideManifestUrl = process.env.OXIDE_MANIFEST_URL
+  const oxideVersion = process.env.OXIDE_VERSION
+  if (!oxideManifestUrl || !oxideVersion) {
+    throw new Error(
+      "[setupTestnet] OXIDE_MANIFEST_URL and OXIDE_VERSION are required — the token overlay and " +
+        "the TEE signer resolve through the oxide manifest pointer.",
+    )
+  }
   console.log(`[setupTestnet] node: ${nodeUrl}`)
-  console.log(`[setupTestnet] address registry: ${addressRegistryURL}`)
+  console.log(`[setupTestnet] profile: ${profilePath}`)
+  console.log(`[setupTestnet] oxide manifest: ${oxideManifestUrl} (${oxideVersion})`)
 
   const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   // PXE MUST run with `proverEnabled: true` for testnet — the node's
@@ -166,35 +173,48 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // We do this by attaching the override AFTER the sponsorFPC address
   // is resolved (further down in this function).
 
-  // ContractService must be initialized BEFORE createObsidionAccount.
-  // Point the registry URL at the local address-registry server so we
-  // resolve the Obsidion sponsorFPC deployment (rather than the upstream
-  // Aztec SponsoredFPC, which is a different contract).
+  // ContractService must be initialized BEFORE createObsidionAccount. The harness owns its
+  // address store: the deployed contracts are seeded from the staging profile document's live
+  // version below, so we resolve the Obsidion sponsorFPC deployment (rather than the upstream
+  // Aztec SponsoredFPC, which is a different contract). assertedToken is deliberately NOT
+  // seeded — the profile never carries it, and the ContractService oxide overlay supplies it
+  // from the manifest pointer above.
   ContractService.resetInstance()
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
-  // useHardcodedArtifact: ObsidionWalletTest pulls ObsidionAccountAlphaTest
-  // (a TEST-only artifact) which is not registered on the testnet address
-  // registry. Use the bundled local artifact instead.
+  const profile = JSON.parse(readFileSync(profilePath, "utf-8")) as {
+    current?: string
+    versions?: Record<string, { contracts?: Record<string, { address?: string }> }>
+  }
+  const contracts = profile.versions?.[profile.current ?? ""]?.contracts ?? {}
+  for (const name of [DEFAULT_CONTRACTS.sponsorFPC, DEFAULT_CONTRACTS.passwordFPC]) {
+    const address = contracts[name]?.address
+    if (typeof address === "string" && address.length > 0) {
+      await storage.setContractAddress(name, AztecAddress.fromStringUnsafe(address))
+    }
+  }
+  // local-ledger: ObsidionWalletTest pulls ObsidionAccountAlphaTest (a TEST-only
+  // artifact) which the deployed slots do not describe.
   const contractService = ContractService.getInstance(
     storage,
     wallet.node,
     wallet.pxe,
     Network.TESTNET,
     {
-      useHardcodedArtifact: true,
+      source: "local-ledger",
+      oxideEnvProfile: {
+        manifestUrl: oxideManifestUrl,
+        version: oxideVersion,
+        expectedGitSha: process.env.OXIDE_EXPECTED_GIT_SHA || undefined,
+      },
     },
-    addressRegistryURL,
   )
 
-  // Resolve the Obsidion sponsorFPC address from the registry, then
-  // register the contract instance + artifact in PXE so fee-method calls
-  // decode against the right contract class.
+  // Register the sponsorFPC contract instance + artifact in PXE so fee-method
+  // calls decode against the right contract class.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
   const sponsorFpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (!sponsorFpcAddress) {
-    throw new Error(
-      `[setupTestnet] sponsorFPC not found in address registry at ${addressRegistryURL}`,
-    )
+    throw new Error(`[setupTestnet] sponsorFPC has no address in the profile ${profilePath}`)
   }
   console.log(`[setupTestnet] sponsorFPC: ${sponsorFpcAddress.toString()}`)
 
@@ -222,7 +242,9 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // internally (see getGasSettings — protected, so we mirror the math).
   const minFees = await wallet.node.getCurrentMinFees()
   const maxFeesPerGas = minFees.mul(TESTNET_FEE_MULTIPLIER)
-  const gasSettings = GasSettings.fallback({ maxFeesPerGas })
+  // v5 GasSettings.fallback requires explicit gasLimits — the network's per-tx admission limit.
+  const { txsLimits } = await wallet.node.getNodeInfo()
+  const gasSettings = GasSettings.fallback({ maxFeesPerGas, gasLimits: Gas.from(txsLimits.gas) })
   const sponsoredFeePaymentMethod = new ObsidionFeeJuicePaymentMethod(
     sponsorFpcAddress,
     gasSettings,
@@ -255,11 +277,12 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     const maxFeesPerGas =
       configGas?.maxFeesPerGas ??
       (await this.aztecNode.getCurrentMinFees()).mul(TESTNET_FEE_MULTIPLIER)
+    // Mirror BaseWallet's GasSettings.fallback; v5 requires explicit gasLimits.
+    const { txsLimits: limits } = await this.aztecNode.getNodeInfo()
     const fullGasSettings =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      // Mirror BaseWallet's GasSettings.fallback / GasSettings.forEstimation.
-      // We import at top of this file already.
-      GasSettings.fallback({ maxFeesPerGas })
+      configGas?.gasLimits && configGas?.teardownGasLimits
+        ? configGas
+        : GasSettings.fallback({ maxFeesPerGas, gasLimits: Gas.from(limits.gas) })
 
     if (!feePayer) {
       // Default path: route through Obsidion's sponsorFPC.
@@ -382,7 +405,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
         "[setupTestnet] attachTeeSigner: oxide manifest tuple unavailable after initialize()",
       )
     }
-    const l1RpcUrl = process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET
+    const l1RpcUrl = process.env.TESTNET_L1_RPC_URL ?? process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET
     if (!l1RpcUrl) {
       throw new Error(
         "[setupTestnet] attachTeeSigner needs TESTNET_L1_RPC_URL (L1 JSON-RPC for the testnet binding)",

@@ -29,7 +29,6 @@ import {
   type OxideSignDeps,
   type RegistrationDepositReader,
 } from "@obsidion/front-core"
-import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 
 import { ACCOUNT_SERVICE_URL, L1_RPC_URL, NETWORK } from "../config"
@@ -71,13 +70,7 @@ async function loadRegistrationEnv(): Promise<{
   // deployment rolls, and a stale owner in the user record makes every resolve
   // of the tag revert with `Registry__ResolverNotFound`.
   const resolver = await fetchSignupResolver(publicClient, tuple, NETWORK)
-  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
-  // published registry (prod.json's is zero); on testnet it stays the manifest's.
-  const accountFactory = await resolveOxideAccountFactory({
-    network: NETWORK,
-    tuple,
-    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
-  })
+  const accountFactory = resolveOxideAccountFactory({ tuple })
   const env = oxideEnvFromTuple(tuple, {
     resolver,
     l1ChainId: TARGET_CHAIN.id,

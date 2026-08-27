@@ -35,7 +35,7 @@ import { foundry } from "viem/chains"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 
 const HERE = resolve(new URL(".", import.meta.url).pathname)
-const MANIFEST_JSON = resolve(HERE, "../address-registry/sandbox.json")
+const MANIFEST_JSON = resolve(HERE, "../config-service/generated/oxide/sandbox.json")
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 const NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"
 const VERSION = process.env.OXIDE_VERSION || "v4"

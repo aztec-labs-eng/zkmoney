@@ -63,17 +63,33 @@ pnpm start send-request <tag> 5 --note "lunch"
 | ------------------------------------------------- | ------------------------------------ |
 | `--tag <name>` / `XMTP_BOT_TAG`                   | `sandbox-bot`                        |
 | `--ens-gateway-url` / `ENS_GATEWAY_URL`           | *(empty — deployed legacy gateway only)* |
-| `--address-registry-url` / `ADDRESS_REGISTRY_URL` | `http://localhost:8082`              |
-| `--aztec-node-url` / `AZTEC_NODE_URL`             | `http://localhost:8080`              |
-| `--xmtp-env` / `XMTP_BOT_ENV`                     | `dev` (other: `production`, `local`) |
-| `--network` / `NETWORK`                           | `sandbox` (other: `testnet`)         |
+| `--config-profile-url` / `XMTP_BOT_CONFIG_PROFILE_URL` | **required** — the CLI does not run without it |
+| `--aztec-node-url` / `AZTEC_NODE_URL`             | the document's node URL              |
+| `--l1-rpc-url` / `L1_RPC_URL`                     | the document's L1 RPC                |
+| `--xmtp-env` / `XMTP_BOT_ENV`                     | the document's XMTP env              |
+| `--network` / `NETWORK`                           | the document's network (a disagreeing explicit value is fatal) |
 | `--home` / `XMTP_BOT_HOME`                        | `~/.obsidion-cli`                    |
 
-The CLI auto-loads `.env` files from the repo root, `packages/wallet-web/`, `packages/mobile/wallet-mobile/`, and the current working directory. Frontend-public names are accepted as fallbacks too: `EXPO_PUBLIC_ENS_GATEWAY_URL` / `VITE_ENS_GATEWAY_URL`, `EXPO_PUBLIC_ADDRESS_REGISTRY_URL` / `VITE_ADDRESS_REGISTRY_URL`, and `EXPO_PUBLIC_AZTEC_NODE_URL` / `VITE_AZTEC_NODE_URL`. Explicit flags and unprefixed env vars still take precedence.
+### The document is the config source
 
-When `--network testnet` is set, the Aztec node URL defaults to
-`https://v4.testnet.rpc.aztec-labs.com` (override with `--aztec-node-url` /
-`AZTEC_NODE_URL` if you run a private node). Backend URLs come from the env fallbacks above; without them, the CLI falls back to local development services.
+The CLI boots from a config profile: the node URL, L1 RPC, chain id, contract snapshot, oxide
+pointer and XMTP env all come from that document. The local sandbox stack serves one at
+`http://localhost:8083/profiles/sandbox.json`.
+
+Overrides apply to **endpoints**, not to **identity**. An RPC URL or node URL is local
+infrastructure — your own key, a local anvil — so `--l1-rpc-url` and `--aztec-node-url` still win
+over the document. The oxide manifest pointer and the L1 chain id say *which deployment this is*,
+so they come from the document and nothing overrides them: an env var that could move the pointer
+would recreate the split the single-pointer rule prevents, and would strand the `expectedGitSha`
+that only describes the manifest it shipped with. To point at a different manifest on sandbox,
+edit the sandbox profile — the document stays the single knob.
+
+`XMTP_BOT_CONFIG_EXPECTED_PROFILE_ID` is an optional assertion — when set, a document whose
+`profileId` differs is refused; when unset there is no check, since pointing the CLI at a document by
+URL is itself the intent. `XMTP_BOT_CONFIG_VERSION` pins a version instead of following the
+document's `current`.
+
+The CLI auto-loads `.env` files from the repo root, `packages/wallet-web/`, `packages/mobile/wallet-mobile/`, and the current working directory. Frontend-public names are accepted as fallbacks too: `EXPO_PUBLIC_ENS_GATEWAY_URL` / `VITE_ENS_GATEWAY_URL` and `EXPO_PUBLIC_AZTEC_NODE_URL` / `VITE_AZTEC_NODE_URL`. Explicit flags and unprefixed env vars still take precedence.
 
 ## Testnet quickstart
 
@@ -162,10 +178,10 @@ Same path as `packages/backend/bridge-relayer/`:
 Schnorr admin account derived from the CLI's secret with `salt = Fr.ONE`, and a sponsor FPC chosen
 by:
 
-1. **Our deployed `sponsorFPC`** (preferred) — fetched from `address-registry` via
+1. **Our deployed `sponsorFPC`** (preferred) — taken from the profile snapshot via
    `ContractService`, registered on the PXE, used via `ObsidionFeeJuicePaymentMethod`. Same FPC the
    wallet itself uses.
-2. **Aztec Labs' default `SponsoredFPC`** — fallback only when the registry has no entry. Mirrors
+2. **Aztec Labs' default `SponsoredFPC`** — fallback only when the document has no entry. Mirrors
    the `setupFeePaymentMethod` behavior in `packages/backend/src/deploy.ts`.
 
 The PXE data directory is `pxe-{rollupAddress}` in the CWD (matches the relayer). After a sandbox
@@ -174,10 +190,10 @@ restart the rollup address changes, so a fresh PXE dir is created — no manual 
 ## Funding
 
 `send-payment` calls `ensureFunded` which dispatches
-`obsidionTokenBridge.drip_to_private(amountAtomic)` against the bridge address fetched from
-`address-registry` — the same code path the mobile wallet's `useFaucet` hook uses. If the bridge
-address isn't in the registry, the CLI warns and continues; the operator can faucet manually from
-the mobile wallet to the L2 address logged on first `register`.
+`obsidionTokenBridge.drip_to_private(amountAtomic)` against the bridge address from the profile
+snapshot — the same code path the mobile wallet's `useFaucet` hook uses. If the bridge address is
+absent, the CLI warns and continues; the operator can faucet manually from the mobile wallet to
+the L2 address logged on first `register`.
 
 ## App Attest bypass
 

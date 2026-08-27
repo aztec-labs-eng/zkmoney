@@ -36,7 +36,7 @@ const FIELDS = Object.freeze([
  * reachable when the wallet itself cannot boot. The one-time token gates the
  * mutation endpoints (wallet-origin scripts must not be able to rewrite endpoints).
  */
-function renderSettingsPage({ token, endpoints, sources, registry, probeFailure, defaults = {} }) {
+function renderSettingsPage({ token, endpoints, sources, build, probeFailure, defaults = {} }) {
   const fieldsHtml = FIELDS.map((field) => {
     const value = endpoints[field.key] ?? ""
     const placeholder = defaults[field.key]
@@ -57,24 +57,13 @@ function renderSettingsPage({ token, endpoints, sources, registry, probeFailure,
 ${envWarning}`
   }).join("\n")
 
-  let registryHost
-  try {
-    registryHost = new URL(registry.proxyTarget).host
-  } catch {
-    registryHost = registry.proxyTarget
-  }
-  let backupDate
-  if (registry.snapshot) {
-    const parsed = new Date(registry.snapshot.fetchedAt)
-    backupDate = Number.isNaN(parsed.getTime())
-      ? registry.snapshot.fetchedAt
+  let builtLine = "unknown"
+  if (build?.builtAt) {
+    const parsed = new Date(build.builtAt)
+    builtLine = Number.isNaN(parsed.getTime())
+      ? build.builtAt
       : parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
   }
-  const registryLine = registry.snapshot
-    ? `<code>${escapeHtml(registryHost)}</code> (fallback to bundled backup from ${escapeHtml(
-        backupDate,
-      )} if unreachable)`
-    : `<code>${escapeHtml(registryHost)}</code> (no bundled backup)`
 
   const banner = probeFailure
     ? `<div class="banner">The L1 RPC endpoint from ${escapeHtml(
@@ -187,7 +176,7 @@ ${fieldsHtml}
 </div>
 
 <table>
-  <tr><td>Address registry</td><td>${registryLine}</td></tr>
+  <tr><td>Bundle built</td><td>${escapeHtml(builtLine)}</td></tr>
 </table>
 
 <script>

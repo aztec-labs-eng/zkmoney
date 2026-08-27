@@ -66,13 +66,7 @@ variable "zkmoney_api_track_deployed_image" {
 # ─── account-service ─────────────────────────────────────────────────────────
 
 variable "account_service_enabled_services" {
-  description = "account-service ENABLED_SERVICES. Null takes the default \"domain\" — domain signing only, both tiers, which proves App-Attest with zero funds at risk. Add \"paymaster,bundler\" for the gasless stack; they fail closed until OXIDE_ACCOUNT_PIMLICO_API_KEY (+ the sponsorship policy id) is seeded. Adding \"xauth\" enables browser onboarding: it flips OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS to \"app-attest,x-session\" and requires the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secrets, which must be seeded in the same window or the pre-roll validate gate blocks every deploy."
-  type        = string
-  default     = null
-}
-
-variable "account_service_x_redirect_uri" {
-  description = "Where X returns the user after consent: the tier's wallet origin + /auth/x/callback (null takes that per-tier default). Registered byte-for-byte on the X app or the code exchange is refused — swapping it to http://localhost:5173/auth/x/callback for local testing takes the deployed wallet out of service. Public by nature (it rides in the authorize URL and GET /xauth/info serves it unauthenticated), so a tfvar rather than an SSM secret."
+  description = "account-service ENABLED_SERVICES. Null takes \"domain\" — the NameClaim + SignedTerms signer, the only sub-service the claim server mounts; config.ts refuses any other name at boot."
   type        = string
   default     = null
 }

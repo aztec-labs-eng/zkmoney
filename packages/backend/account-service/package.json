@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-kms": "^3.658.0",
+    "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "cors": "^2.8.5",

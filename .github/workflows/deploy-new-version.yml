@@ -104,7 +104,7 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: .github/scripts/resolve-backend-matrix.sh
 
-      - name: Gates — inputs, publish env, oxide pins, /obsidion/${{ inputs.target }}/*
+      - name: Gates — inputs, publish env, /obsidion/${{ inputs.target }}/*
         env:
           DEPLOY_INFRA: ${{ inputs.infra }}
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
@@ -148,7 +148,7 @@ jobs:
     name: Compile contracts
     needs: guard
     # Every layer but infra consumes the compiled artifacts.
-    if: inputs.contracts || inputs.backend || inputs.web_wallet
+    if: (inputs.contracts || inputs.backend || inputs.web_wallet)
     runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
     steps:
@@ -170,6 +170,7 @@ jobs:
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ github.token }}
 
       - name: Cache compiled Noir contracts
         id: cache-contracts
@@ -328,14 +329,13 @@ jobs:
       - name: Check deploy configuration presence
         env:
           V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
-          V_REGISTRY: ${{ vars.WEB_WALLET_REGISTRY_URL }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
           missing=""
-          for pair in V_NETWORK:WEB_WALLET_NETWORK V_REGISTRY:WEB_WALLET_REGISTRY_URL \
+          for pair in V_NETWORK:WEB_WALLET_NETWORK \
                       V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL V_RPID:WEB_WALLET_PASSKEY_RP_ID \
                       S_NODE:WEB_WALLET_NODE_URL S_L1:WEB_WALLET_L1_RPC_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
@@ -376,7 +376,6 @@ jobs:
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
-          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}

@@ -152,16 +152,14 @@ jobs:
       - name: Check deploy configuration presence
         env:
           V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
-          V_REGISTRY: ${{ vars.WEB_WALLET_REGISTRY_URL }}
-          V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-          S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
-          S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
           missing=""
-          for pair in V_NETWORK:WEB_WALLET_NETWORK V_REGISTRY:WEB_WALLET_REGISTRY_URL \
-                      V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL V_RPID:WEB_WALLET_PASSKEY_RP_ID \
-                      S_NODE:WEB_WALLET_NODE_URL S_L1:WEB_WALLET_L1_RPC_URL; do
+          for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
+                      V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
+                      V_RPID:WEB_WALLET_PASSKEY_RP_ID; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done
@@ -200,9 +198,12 @@ jobs:
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          # The address source. Everything below it is an optional per-field override of what the
+          # served document already carries, so an unset endpoint var is normal, not a gap.
+          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
-          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           # Optional; pairs with the tier's account_service_test_mode tfvar (sandbox-parity
           # onboarding). Unset bakes "" and loadConfig treats anything but "true" as off; on

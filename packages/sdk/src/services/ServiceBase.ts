@@ -501,11 +501,14 @@ export abstract class ServiceContractBase extends ServiceBase {
     }
 
     let contract: ContractBase
-    if (address) {
+    // A service constructed with an explicit address anchors on it even when the caller passes
+    // none — operations must run against the address the service exposes.
+    const anchor = address ?? this.contractAddress
+    if (anchor) {
       contract = await this.contractService.getContractWithArtifactAndAddress(
-        address,
+        anchor,
         this.wallet,
-        await this.contractService.getArtifactForContract(this.contractName),
+        await this.contractService.getArtifactForContract(this.contractName, anchor),
       )
     } else {
       contract = await this.contractService.getContract(this.contractName, this.wallet)

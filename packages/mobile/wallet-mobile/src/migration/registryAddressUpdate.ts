@@ -11,7 +11,7 @@
  * is testable without live HTTP/RPC.
  */
 import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractOxideEnvTuple, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import {
   AccountServiceClient,
   AccountStorage,
@@ -81,9 +81,12 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     if (!accountServiceUrl) throw new Error("registry address update requires ACCOUNT_SERVICE_URL")
 
     const { tuple } = extractOxideEnvTuple(await fetchManifest(manifestUrl), manifestVersion)
-    if (!tuple.registry || !tuple.accountFactory || !tuple.entryPoint) {
-      throw new Error("registry address update: oxide manifest lacks registry/accountFactory/entryPoint")
+    if (!tuple.registry || !tuple.entryPoint) {
+      throw new Error("registry address update: oxide manifest lacks registry/entryPoint")
     }
+    // Mainnet ships a zero accountFactory until oxide's ERC-4337 stack lands there — a zero is
+    // truthy, so it must be rejected here or the prediction below is silently wrong.
+    const factory = requireNonZeroL1Address(tuple.accountFactory, "accountFactory") as Address
     if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
       throw new Error("registry address update: oxide manifest rollupVersion missing/non-numeric")
     }
@@ -93,10 +96,7 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     const masterSecret = await getSecretKey()
     if (!masterSecret) throw new Error("registry address update: master secret unavailable")
     const bootstrap = deriveBootstrapKey(masterSecret)
-    const oxideAccount = await l1.predictAccountAddress(
-      tuple.accountFactory as Address,
-      bootstrap.address as Address,
-    )
+    const oxideAccount = await l1.predictAccountAddress(factory, bootstrap.address as Address)
 
     const accountService = new AccountServiceClient(accountServiceUrl, {
       testMode: accountServiceTestMode,

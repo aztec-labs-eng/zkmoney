@@ -1,6 +1,6 @@
 /**
  * ClaimFPC's `configure` config — the only genuinely ClaimFPC-specific part of its deploy.
- * Everything else (idempotency, fee-juice funding, registry recording) rides the deploy
+ * Everything else (idempotency, fee-juice funding, envelope emission) rides the deploy
  * framework's step graph in src/deploy.ts.
  *
  * The config is one-shot IMMUTABLE, so every input has to match the target chain exactly:
@@ -116,8 +116,8 @@ function canonicalConfigValue(value: unknown): unknown {
 }
 
 /**
- * Fingerprint of the constructor config, recorded in the address registry beside the deployed
- * address so the deploy can tell an existing ClaimFPC apart from a still-correct one.
+ * Fingerprint of the constructor config, published in the profile's claimFpc meta beside the
+ * deployed address so the deploy can tell an existing ClaimFPC apart from a still-correct one.
  *
  * The config is immutable on-chain and every input is deployment-coupled — the oxide token and
  * SIPA broadcaster addresses, the registry's EIP-712 domain separator, the account factory and its

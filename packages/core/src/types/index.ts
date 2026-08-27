@@ -38,16 +38,19 @@ export { FPCPaymentType } from "../constants/index.js"
 export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 export interface ContractServiceOptions {
-  useHardcodedArtifact: boolean
   fetchFunction?: FetchFunction
-  /** Custom address registry URL (defaults to remote registry, use for sandbox local server) */
-  addressRegistryURL?: string
+  /**
+   * Where contract addresses come from.
+   * `"profile"` → the `config` snapshot below, whose one writer is `applyConfig`, so the
+   * address mutators throw. `"local-ledger"` → storage alone, written by the caller (the deploy
+   * tooling's mode: the run records its own deployments).
+   */
+  source: "profile" | "local-ledger"
+  config?: ContractServiceConfig
   /**
    * Oxide env-registry profile override. An explicit profile forces it; `null`
-   * disables the oxide overlay entirely; omitted → resolved from
-   * `OXIDE_ENV_PROFILES[network]`. Regardless of this option, the overlay is
-   * unconditionally disabled when `addressRegistryURL === ""` (the deploy
-   * script's "local registry file is the source of truth" mode).
+   * disables the oxide overlay entirely; omitted → the `config` snapshot's own
+   * `oxide` pointer in profile mode, else no overlay.
    */
   oxideEnvProfile?: OxideEnvProfile | null
   /**
@@ -56,11 +59,9 @@ export interface ContractServiceOptions {
    * compilation (the dual-stack mobile app supplies its vendored v4 set).
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
-  /** Called after L1 addresses are fetched from registry (token, portal, factory) */
   onL1AddressesLoaded?: (addresses: {
     token: string
     portal: string
-    factory: string
     resolver: string
   }) => void
 }
@@ -90,6 +91,27 @@ export interface OxideEnvProfile {
    * out of drift observability.
    */
   expectedGitSha?: string
+}
+
+// ── Config snapshot ──────────────────────────────────────────────────
+
+export interface ContractServiceConfigEntry {
+  address?: string
+  classId: string
+  meta?: Record<string, unknown>
+}
+
+/**
+ * The config a ContractService runs on, as data. Hand-written here rather than derived from the
+ * profile schema because core carries no zod and never imports the config package: the arrow
+ * points the other way, and `@obsidion/config-client` maps a fetched profile onto this shape.
+ */
+export interface ContractServiceConfig {
+  /** Must agree with the network the service was constructed for; a mismatch is rejected. */
+  network: Network
+  /** Keyed by ContractName, so profile keys are translated on the way in, never passed through raw. */
+  contracts: Partial<Record<ContractName, ContractServiceConfigEntry>>
+  oxide: OxideEnvProfile | null
 }
 
 /**

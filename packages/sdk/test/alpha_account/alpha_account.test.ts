@@ -472,15 +472,11 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     // is also defensive against future additions below it).
     ContractService.resetInstance()
     const provingStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
-    ContractService.getInstance(
-      provingStorage,
-      node,
-      provingWallet.pxe,
-      Network.SANDBOX,
-      { useHardcodedArtifact: true },
-      // Disable address-registry HTTP fetch (sandbox has no registry).
-      "",
-    )
+    ContractService.getInstance(provingStorage, node, provingWallet.pxe, Network.SANDBOX, {
+      // The test owns its address store and writes the addresses it needs.
+      source: "local-ledger",
+      oxideEnvProfile: null,
+    })
 
     // Register SponsoredFPC contract on the proving wallet's PXE so the
     // fee payment method resolves (`getDefaultSendOptions` falls back to it

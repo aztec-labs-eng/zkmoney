@@ -157,9 +157,13 @@ export default function SettingsScreen() {
   }, [refreshStatus, reset])
 
   const handleEnroll = useCallback(() => {
-    const manifest = getAppAttestCircuitManifest()
-    const vk = getAppAttestVkBase64()
-    enroll(manifest, vk)
+    // getAppAttestCircuitManifest throws when no manifest is bundled for the canonical
+    // generation. An escaping throw in an onPress handler is fatal in a release build.
+    try {
+      enroll(getAppAttestCircuitManifest(), getAppAttestVkBase64())
+    } catch (err) {
+      Alert.alert("Enrollment unavailable", err instanceof Error ? err.message : String(err))
+    }
   }, [enroll])
 
   const enrolled = state === "enrolled"
