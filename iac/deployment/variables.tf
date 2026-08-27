@@ -66,7 +66,7 @@ variable "zkmoney_api_track_deployed_image" {
 # ─── account-service ─────────────────────────────────────────────────────────
 
 variable "account_service_enabled_services" {
-  description = "account-service ENABLED_SERVICES. Null takes the default \"domain,paymaster,bundler,xauth\" — the full gasless stack plus browser onboarding, both tiers. Set \"domain\" for a phased bring-up that proves App-Attest with zero funds at risk; paymaster/bundler fail closed until OXIDE_ACCOUNT_PIMLICO_API_KEY (+ the sponsorship policy id) is seeded. \"xauth\" also flips OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS to \"app-attest,x-session\" and requires the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secrets, which must be seeded in the same window or the pre-roll validate gate blocks every deploy."
+  description = "account-service ENABLED_SERVICES. Null takes the default \"domain\" — domain signing only, both tiers, which proves App-Attest with zero funds at risk. Add \"paymaster,bundler\" for the gasless stack; they fail closed until OXIDE_ACCOUNT_PIMLICO_API_KEY (+ the sponsorship policy id) is seeded. Adding \"xauth\" enables browser onboarding: it flips OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS to \"app-attest,x-session\" and requires the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secrets, which must be seeded in the same window or the pre-roll validate gate blocks every deploy."
   type        = string
   default     = null
 }

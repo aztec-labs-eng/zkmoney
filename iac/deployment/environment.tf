@@ -84,11 +84,12 @@ module "backend_tier" {
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
-  # Full gasless stack + browser onboarding (xauth) on both tiers. Seed the tier's two X-OAuth
-  # secrets before its account-service roll — the pre-roll validate gate blocks without them.
+  # Domain signing only on both tiers — paymaster/bundler and X browser onboarding stay off, so no
+  # funds are at risk and no X-OAuth secrets are required. Add them back via the tfvar once the
+  # Pimlico key and the tier's two X-OAuth secrets are seeded.
   account_service_enabled_services = coalesce(
     var.account_service_enabled_services,
-    "domain,paymaster,bundler,xauth"
+    "domain"
   )
   # The Registry name domain — fixed per network, like the chain id. oxide's prod.json leaves
   # ensDomain empty by design; the wallet hardcodes zk.money on mainnet the same way.
