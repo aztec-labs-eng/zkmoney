@@ -15,6 +15,7 @@ runs:
       with:
         path: |
           packages/core/dist
+          packages/config-client/dist
           packages/contracts/dist
           packages/proving-progress/dist
           packages/sdk/dist
@@ -29,8 +30,10 @@ runs:
           vendor/oxide/noir-projects/frozen_deposit_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
         key:
-          web-wallet-preview-deps-v1-${{ runner.os }}-${{ hashFiles( 'pnpm-lock.yaml',
+          web-wallet-preview-deps-v2-${{ runner.os }}-${{ hashFiles( 'pnpm-lock.yaml',
           'packages/core/src/**', 'packages/core/package.json', 'packages/core/tsconfig.json',
+          'packages/config-client/src/**', 'packages/config-client/package.json',
+          'packages/config-client/tsconfig.json',
           'packages/contracts/src/**', 'packages/contracts/package.json',
           'packages/contracts/tsconfig.json', 'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
@@ -57,6 +60,9 @@ runs:
       shell: bash
       run: .github/scripts/install-foundry.sh
 
+    # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
+      run: |
+        pnpm --filter @obsidion/config-client build
+        pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build

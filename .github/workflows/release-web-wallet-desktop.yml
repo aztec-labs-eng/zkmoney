@@ -172,7 +172,9 @@ jobs:
         run: pnpm build-contracts
 
       - name: Build @obsidion deps
-        run: cd packages/front-core && pnpm build:sdk && pnpm build
+        run: |
+          pnpm --filter @obsidion/config-client build
+          cd packages/front-core && pnpm build:sdk && pnpm build
 
       # SKIP_MONOREPO_BUILD: install + front-core just ran above (with CI's
       # cache tiers), so build-web.sh only bakes the env, runs the vite build,

@@ -10,7 +10,7 @@
 # export them, or keep them in a local uncommitted copy.
 #
 #   VITE_NODE_URL=… VITE_L1_RPC_URL=… ./scripts/build-web.sh
-#   SKIP_MONOREPO_BUILD=1 …   # skip contracts/front-core; just bake + vite build + copy
+#   SKIP_MONOREPO_BUILD=1 …   # skip contracts/config-client/front-core; just bake + vite build + copy
 set -euo pipefail
 
 PKG_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -58,6 +58,7 @@ if [[ -z "${SKIP_MONOREPO_BUILD:-}" ]]; then
     (cd "$REPO_ROOT" && pnpm build-contracts)
   fi
 
+  (cd "$REPO_ROOT" && pnpm --filter @obsidion/config-client build)
   (cd "$REPO_ROOT/packages/front-core" && pnpm build:sdk && pnpm build)
 fi
 
