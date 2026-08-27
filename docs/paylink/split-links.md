@@ -130,6 +130,15 @@ flat, and sidesteps zero-amount transfers for zero-share members.
   for pot A is invalid on pot B and on another network.
 - **Membership everywhere.** Every entrypoint recomputes `members_hash` from calldata (addresses and
   pubkeys) against the config commitment and resolves the caller's roster index.
+- **Nothing is keyed by the roster.** Every nullifier and note a pot emits is siloed by the escrow
+  address, and the escrow address is a pure function of the creator's paylink master secret
+  (`deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)`). Two creators opening pots over
+  the same member set on the same day share no emission — nor does the sponsored batch that carries
+  them: the ClaimFPC subscription nullifier is keyed by the creator's own L1 OxideAccount, and the
+  account's `intents_hashes` slot is siloed by the acting account and keyed by an authwit hash that
+  binds the escrow address (`computeOuterAuthWitHash(escrow, chainId, version, …)`). Pinned by
+  `packages/sdk/test/paylink/split/two-creators.test.ts` (sponsored rail) and the two-creator case
+  in `happy-path.test.ts` (self-paid).
 
 ## 6. Status derivation (off-chain)
 

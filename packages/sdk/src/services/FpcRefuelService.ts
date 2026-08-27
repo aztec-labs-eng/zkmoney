@@ -158,6 +158,11 @@ export class FpcRefuelService {
     const skimSecretHash = (await computeSecretHash(secret)).toString().toLowerCase()
     const { feeJuice } = await this.node.getProtocolContractAddresses()
 
+    // The consumption nullifier is keyed by (message, claim secret) and the secret is a public
+    // config constant, so it carries no account: two wallets refuelling at once would pick the
+    // same deposit and the loser's tx dies as a duplicate nullifier. Collect every ripe deposit
+    // and take one at random, so concurrent callers usually consume different ones.
+    const ripe: { amount: bigint; leafIndex: bigint }[] = []
     for (const entry of logs) {
       const { amount, key, index, secretHash } = entry.args
       if (amount === undefined || key === undefined || index === undefined) continue
@@ -171,9 +176,10 @@ export class FpcRefuelService {
       )
       const consumed = await this.node.getNullifierMembershipWitness("latest", nullifier)
       if (consumed !== undefined) continue
-      return { amount, leafIndex: index }
+      ripe.push({ amount, leafIndex: index })
     }
-    return undefined
+    if (ripe.length === 0) return undefined
+    return ripe[Math.floor(Math.random() * ripe.length)]!
   }
 
   private async claimSecret(fpc: FpcRefuelTarget): Promise<Fr> {

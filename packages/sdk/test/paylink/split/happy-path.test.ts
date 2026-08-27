@@ -9,6 +9,7 @@
  *   - refund on an expired creator-only pot (refund is mode-independent)
  *   - a 5-member roster paying out and claiming all 5 shares
  *   - same-day slot allocation: same PXE and wiped-wallet (fresh PXE) second/third pots
+ *   - two DIFFERENT creators opening overlapping pots back to back on the same day
  *   - distribute with amounts that don't sum to the pot reverts
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
@@ -427,6 +428,60 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     expect(p3.secret.toBigInt()).not.toBe(p2.secret.toBigInt())
     await waitForPaylinkDepositMined(node, p3)
   }, 1_200_000)
+
+  it("two different creators open overlapping pots back to back on the same day", async () => {
+    // The self-paid twin of test/paylink/split/two-creators.test.ts: two accounts, two paylink
+    // master secrets, mirrored rosters, same day. Nothing either setup emits may collide.
+    const expiresAt = BigInt((await getChainTimestamp(node)) + 86400)
+    const senderPot = await senderService.createSplitLink({
+      members: [senderAccount.getAddress(), receiverAccount.getAddress()],
+      signerPubkeys: [senderPk, receiverPk],
+      threshold: 1,
+      expiresAt,
+      token,
+      masterSecret: Fr.random(),
+    })
+    const receiverPot = await receiverService.createSplitLink(
+      {
+        members: [receiverAccount.getAddress(), senderAccount.getAddress()],
+        signerPubkeys: [receiverPk, senderPk],
+        threshold: 1,
+        expiresAt,
+        token,
+        masterSecret: Fr.random(),
+      },
+      { sendOptions: { fee: { paymentMethod: receiverSponsoredFee } } },
+    )
+    await waitForPaylinkDepositMined(node, senderPot)
+    await waitForPaylinkDepositMined(node, receiverPot)
+
+    const escrowOf = async (svc: PaylinkService, p: PaylinkParams) =>
+      svc.getContractAddress(
+        DEFAULT_CONTRACTS.paylinkSplit,
+        p.initHash,
+        p.secret,
+        p.taggingPublicKey,
+      )
+    expect((await escrowOf(senderService, senderPot)).toString()).not.toBe(
+      (await escrowOf(receiverService, receiverPot)).toString(),
+    )
+
+    // Both escrows are live and independent: the second creator's pot reads back its own config
+    // and takes the first creator's contribution without touching the first pot.
+    const receiverView = await receiverService.getSplitLinkStatus(receiverPot)
+    expect(receiverView.memberCount).toBe(2)
+    expect(receiverView.settled).toBe(false)
+    expect(receiverView.potTotal).toBe(0n)
+
+    await fundBy(senderPot, 100000n)
+    const crossFund = await senderService.fundSplitLink(receiverPot, 100000n, {
+      resolveSpendMetadata,
+      resolveDepositSpendMetadata,
+    })
+    await crossFund.txPromise
+    expect((await senderService.getSplitLinkStatus(senderPot)).potTotal).toBe(100000n)
+    expect((await receiverService.getSplitLinkStatus(receiverPot)).potTotal).toBe(100000n)
+  }, 1_800_000)
 
   it("distribute reverts when the amounts don't sum to the pot", async () => {
     const params = await twoMemberPot(1)
