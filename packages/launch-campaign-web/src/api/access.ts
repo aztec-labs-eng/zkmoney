@@ -135,6 +135,18 @@ async function stamp(tx: Db, targets: GrantTarget[]): Promise<void> {
   if (changes !== ids.length) throw new Error(`updated ${changes} of ${ids.length} rows`)
 }
 
+/**
+ * Grants or revokes access for ONE user, ignoring queue order. Exists for the local dev panel's
+ * off-waitlist toggle: the wallet reads admission from the database (POST /api/admission/verify),
+ * so simulating it client-side alone would never let the user in.
+ */
+export async function setAccessGranted(db: Db, userId: string, granted: boolean): Promise<void> {
+  await dbRun(db, `update "user" set "access_granted_at" = ? where "id" = ?`, [
+    granted ? new Date().toISOString() : null,
+    userId,
+  ])
+}
+
 export async function runAccess(db: Db, argv: string[]): Promise<string> {
   return formatAccessResult(await runAccessCommand(db, parseAccessArgs(argv)))
 }

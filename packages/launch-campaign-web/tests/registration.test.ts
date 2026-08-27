@@ -96,6 +96,24 @@ describe("proxyReserveName", () => {
     }
   })
 
+  it("relays the campaign fee waiver the claim server granted", async () => {
+    const waiver = { signature: `0x${"c1".repeat(65)}`, nonce: "7", deadline: "1790000000" }
+    const { url, server } = await fakeClaimServer(200, {
+      signature: `0x${"ab".repeat(65)}`,
+      nonce: "1",
+      deadline: "1790000000",
+      waiver,
+    })
+    try {
+      const result = await proxyReserveName({ accountServiceUrl: url }, VALID)
+      expect(result.status).toBe(200)
+      // The waiver reaches the client verbatim: Register.tsx reads its presence as "free".
+      expect(result.body).toMatchObject({ waiver })
+    } finally {
+      server.close()
+    }
+  })
+
   it("answers a clean 503 (not a bare crash) when account-service is unreachable", async () => {
     // The proxy dials node:http, so unreachability must be real: an ephemeral port that just
     // closed is guaranteed dead, unlike a fixed port a local sandbox stack may be listening on.
