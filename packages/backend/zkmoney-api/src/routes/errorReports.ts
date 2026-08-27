@@ -17,6 +17,9 @@ export const ErrorReportSchema = z.object({
   app_version: z.string().max(64).optional(),
 })
 
+/** Titles are the wallet's own strings, but the field is client-controlled, so bound the log line. */
+const TITLE_LOG_CHARS = 80
+
 // A user hitting Report is a rare, deliberate act — anything past a trickle is abuse.
 const reportsLimiter = rateLimit({
   windowMs: 60_000,
@@ -50,9 +53,10 @@ export function createErrorReportsRouter(pool: Pool): Router {
     const { title, message, detail, context, session_id, platform, app_version } = parsed.data
     const userAgent = req.headers["user-agent"]?.slice(0, 256) ?? null
     try {
-      await pool.query(
+      const inserted = await pool.query<{ id: string }>(
         `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, user_agent)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id`,
         [
           title,
           message,
@@ -64,9 +68,22 @@ export function createErrorReportsRouter(pool: Pool): Router {
           userAgent,
         ],
       )
+      // Enough to see a report land and know which flow raised it, without putting the free text
+      // in CloudWatch: `message` and `detail` may embed tags or addresses, so only their sizes go.
+      console.log("[error-reports] stored", {
+        id: inserted.rows[0]?.id,
+        title: title.slice(0, TITLE_LOG_CHARS),
+        context: context ?? null,
+        platform: platform ?? null,
+        app_version: app_version ?? null,
+        messageChars: message.length,
+        detailChars: detail?.length ?? 0,
+      })
       res.status(204).end()
     } catch (err) {
-      console.error("[error-reports] insert failed:", err)
+      // Code only, as in /paylink-events: a Postgres error quotes the offending row, which here is
+      // the report's own free text.
+      console.error("[error-reports] insert failed:", (err as { code?: string }).code ?? "unknown")
       res.status(500).json({ error: "internal error" })
     }
   })

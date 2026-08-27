@@ -64,6 +64,35 @@ describe("POST /error-reports", () => {
     ])
   })
 
+  it("logs the report's shape without its free text", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+    try {
+      await post({
+        title: "Sweep failed",
+        message: "These deposit details point to 0xdeadbeef",
+        detail: "at sweep (sipaSweep.ts:165) tag=alice.zk",
+        context: "deposit:sweep",
+        platform: "web",
+      })
+      expect(log).toHaveBeenCalledOnce()
+      const [tag, fields] = log.mock.calls[0] as unknown as [string, Record<string, unknown>]
+      expect(tag).toBe("[error-reports] stored")
+      expect(fields).toMatchObject({
+        title: "Sweep failed",
+        context: "deposit:sweep",
+        platform: "web",
+        messageChars: 41,
+        detailChars: 40,
+      })
+      // The whole point: nothing logged may quote the report body.
+      const line = JSON.stringify(fields)
+      expect(line).not.toContain("0xdeadbeef")
+      expect(line).not.toContain("alice.zk")
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it("rejects a body without title/message and does not insert", async () => {
     const res = await post({ detail: "stack only" })
     expect(res.status).toBe(400)
