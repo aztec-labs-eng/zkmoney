@@ -1,5 +1,10 @@
 {
-  "account-service": { "dir": "packages/backend/account-service", "entry": "app.ts", "kind": "service" },
+  "account-service": {
+    "dir": "packages/backend/account-service",
+    "entry": "app.ts",
+    "kind": "service",
+    "migrations": "src/db/migrate.ts"
+  },
   "zkmoney-api": { "dir": "packages/backend/zkmoney-api", "entry": "app.ts", "kind": "service" },
   "oidc-jwk-cron": { "dir": "packages/backend/oidc-jwk-cron", "entry": "jwk-cron.ts", "kind": "scheduled" }
 }

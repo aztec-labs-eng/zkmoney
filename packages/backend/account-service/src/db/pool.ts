@@ -63,6 +63,15 @@ export function createPool(): pg.Pool {
   return new Pool(poolConfig(LEDGER_POOL_MAX))
 }
 
+/**
+ * The migration pool: one connection, and no statement timeout. DDL that outran
+ * STATEMENT_TIMEOUT_MS would abort halfway through a deploy, and a partially applied schema is a
+ * worse outcome than a slow one.
+ */
+export function createMigrationPool(): pg.Pool {
+  return new Pool({ ...poolConfig(1), statement_timeout: false })
+}
+
 /** The limiter pool, isolated from the ledgers so its volume cannot queue ahead of them. */
 export function createLimiterPool(): pg.Pool {
   return new Pool(poolConfig(LIMITER_POOL_MAX))
