@@ -57,14 +57,20 @@ export async function createKmsAccount(config: KmsAccountConfig): Promise<LocalA
   // Fail fast on a misconfigured key: a wrong curve/usage would otherwise derive
   // a garbage address that only surfaces at the first (money-signing) Sign call.
   if (pkResp.KeySpec !== "ECC_SECG_P256K1") {
-    throw new Error(`KMS key ${keyId} has KeySpec ${pkResp.KeySpec ?? "unknown"}, expected ECC_SECG_P256K1`)
+    throw new Error(
+      `KMS key ${keyId} has KeySpec ${pkResp.KeySpec ?? "unknown"}, expected ECC_SECG_P256K1`,
+    )
   }
   if (pkResp.KeyUsage !== "SIGN_VERIFY") {
-    throw new Error(`KMS key ${keyId} has KeyUsage ${pkResp.KeyUsage ?? "unknown"}, expected SIGN_VERIFY`)
+    throw new Error(
+      `KMS key ${keyId} has KeyUsage ${pkResp.KeyUsage ?? "unknown"}, expected SIGN_VERIFY`,
+    )
   }
   if (!pkResp.SigningAlgorithms?.includes("ECDSA_SHA_256")) {
     throw new Error(
-      `KMS key ${keyId} does not advertise ECDSA_SHA_256 (got ${pkResp.SigningAlgorithms?.join(",") ?? "none"})`,
+      `KMS key ${keyId} does not advertise ECDSA_SHA_256 (got ${
+        pkResp.SigningAlgorithms?.join(",") ?? "none"
+      })`,
     )
   }
 
@@ -206,7 +212,8 @@ function hexToBytes32(hex: Hex): Uint8Array {
 
 function parseSignatureHex(sigHex: Hex): Signature {
   const stripped = sigHex.startsWith("0x") ? sigHex.slice(2) : sigHex
-  if (stripped.length !== 130) throw new Error(`expected 65-byte signature, got ${stripped.length / 2}`)
+  if (stripped.length !== 130)
+    throw new Error(`expected 65-byte signature, got ${stripped.length / 2}`)
   const r = ("0x" + stripped.slice(0, 64)) as Hex
   const s = ("0x" + stripped.slice(64, 128)) as Hex
   const v = parseInt(stripped.slice(128, 130), 16)
