@@ -1099,7 +1099,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     claimWithWaiver()
     await render("/claim/taga?fee=waived")
     await click("landing-signin")
-    await click("Enter now, deposit later")
+    await click("I'll do this later")
 
     expect(container.textContent).toContain("all-set")
     expect(container.textContent).not.toContain("Deposit to register")
@@ -1351,7 +1351,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(text).toContain("Reserved until")
       expect(text).not.toContain("create-modal")
       expect(h.createAccount).not.toHaveBeenCalled()
-      expect(button("Enter now, deposit later")).toBeTruthy()
+      expect(button("I'll do this later")).toBeTruthy()
 
       await click("Deposit 5 DAI")
       expect(h.createAccount).toHaveBeenCalledTimes(1)
@@ -1367,7 +1367,8 @@ describe("deposit terms step — before any passkey prompt", () => {
     })
     await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     expect(container.textContent).toContain("Register @taga")
-    expect(button("Enter now, deposit later")).toBeUndefined()
+    // The hand-off must not trap a user who does not want to deposit yet.
+    expect(button("I'll do this later")).toBeTruthy()
 
     await clickDeposit()
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, undefined, {
@@ -1377,5 +1378,21 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.claimTag).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("@taga is reserved for you")
+  })
+
+  it("the hand-off's I'll do this later enters on the campaign passkey without claiming", async () => {
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
+    expect(container.textContent).toContain("Register @taga")
+
+    await click("I'll do this later")
+
+    // The campaign already made the passkey: assert it, never mint a second one.
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, undefined, {
+      credentialId: "cred-1",
+      pubkeyHex: "ab12",
+    })
+    expect(h.createAccount).not.toHaveBeenCalled()
+    // The name is left for Home to prompt for; entering must not spend a claim on it.
+    expect(h.claimTag).not.toHaveBeenCalled()
   })
 })
