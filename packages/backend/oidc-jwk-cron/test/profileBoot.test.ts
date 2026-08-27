@@ -89,7 +89,6 @@ describe("resolveProfileBoot", () => {
     expect(boot.nodeUrl).toBe(NODE_URL)
     expect(boot.network).toBe("testnet")
     expect(boot.snapshot.contracts.oidcKeyRegistry?.address).toBe(F32(3))
-    expect(boot.snapshot.l1.factory).toBe(FACTORY)
   })
 
   it("pins a version through CONFIG_VERSION, for both the node URL and the snapshot", async () => {

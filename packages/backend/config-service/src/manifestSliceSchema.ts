@@ -15,6 +15,8 @@ const l2Address = z.string().regex(HEX_FIELD, "must be a 32-byte hex address")
 
 const instanceEntry = z.looseObject({ address: l2Address, classId })
 const classOnlyEntry = z.strictObject({ classId })
+// No current writer emits an L1 entry; kept so a legacy envelope's accountFactory (and a future
+// obsidion-owned L1 contract) still parses through the catchall union.
 const l1Entry = z.strictObject({
   address: z.string().regex(HEX_L1_ADDRESS, "must be a 20-byte hex address"),
 })
@@ -41,9 +43,9 @@ export const manifestEnvelopeSchema = z.strictObject({
       .string()
       .refine((value) => !Number.isNaN(Date.parse(value)), "must be a parseable instant"),
   }),
-  // claimFpc and accountFactory are structural: every consumer dies without them, so their
-  // absence is an invalid envelope, not a missing profile entry.
-  contracts: z.object({ claimFpc: claimFpcEntry, accountFactory: l1Entry }).catchall(envelopeEntry),
+  // claimFpc is structural: every consumer dies without it, so its absence is an invalid
+  // envelope, not a missing profile entry.
+  contracts: z.object({ claimFpc: claimFpcEntry }).catchall(envelopeEntry),
   vkeys: z.strictObject({ zkJwtVkeyHash: z.string().regex(HEX_FIELD) }),
 })
 

@@ -76,39 +76,15 @@ describe("oxideEnvFromTuple", () => {
 })
 
 describe("resolveOxideAccountFactory", () => {
-  const MAINNET_FACTORY = "0x00000000000000000000000000000000000000ff"
-
-  it("mainnet: returns the published registry factory (non-zero validated)", async () => {
-    const getRegistryL1Addresses = vi.fn(async () => ({ factory: MAINNET_FACTORY }))
-    const factory = await resolveOxideAccountFactory({
-      network: Network.MAINNET,
-      tuple: DEV_TUPLE,
-      getRegistryL1Addresses,
-    })
-    expect(factory).toBe(MAINNET_FACTORY)
+  it("returns the tuple's factory, validated, on every network", () => {
+    expect(resolveOxideAccountFactory({ tuple: DEV_TUPLE })).toBe(FACTORY)
   })
 
-  it("mainnet: throws on an empty / zero / malformed registry factory", async () => {
-    for (const factory of ["", `0x${"0".repeat(40)}`, "0x1234"]) {
-      await expect(
-        resolveOxideAccountFactory({
-          network: Network.MAINNET,
-          tuple: DEV_TUPLE,
-          getRegistryL1Addresses: async () => ({ factory }),
-        }),
-      ).rejects.toThrow(/factory/)
+  it("throws on an absent / zero / malformed tuple factory", () => {
+    for (const accountFactory of [undefined, "", `0x${"0".repeat(40)}`, "0x1234"]) {
+      const tuple = { ...DEV_TUPLE, accountFactory } as unknown as OxideEnvTuple
+      expect(() => resolveOxideAccountFactory({ tuple })).toThrow(/accountFactory/)
     }
-  })
-
-  it("testnet: returns tuple.accountFactory and never reads the registry", async () => {
-    const getRegistryL1Addresses = vi.fn(async () => ({ factory: MAINNET_FACTORY }))
-    const factory = await resolveOxideAccountFactory({
-      network: Network.TESTNET,
-      tuple: DEV_TUPLE,
-      getRegistryL1Addresses,
-    })
-    expect(factory).toBe(FACTORY)
-    expect(getRegistryL1Addresses).not.toHaveBeenCalled()
   })
 })
 

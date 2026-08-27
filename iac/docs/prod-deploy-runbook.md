@@ -103,9 +103,11 @@ existing). It:
   standard registration schedule (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
-The Registry and factory are not SSM values: account-service resolves both from its profile
-document and the oxide manifest at boot, and the contracts deploy resolves the mainnet factory
-from the previous published profile version.
+The Registry is not an SSM value: account-service resolves it (and the optional
+RegistrationController) from its profile document and the oxide manifest at boot. The account
+factory is oxide's on every network, read from their manifest by the deploy — never seeded. Any
+pre-profile `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` parameters are dead — nothing reads them; delete
+them (a one-off operator action).
 
 Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate). It cross-checks the
 tier's required keys from `iac/secrets/manifest.json` — required now that prod has no `REPLACE`
@@ -135,8 +137,9 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 - **todo** — Deploy contracts to mainnet through `Deploy new version` (target: prod) or
   `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand — the
   full-graph deploy whose manifest-slice envelope the profile publish composes and finalizes as
-  the single store write. The mainnet factory resolves at the gate (previous profile / adopt /
-  `factory provision`); services boot from the published profile document.
+  the single store write. The deploy refuses at the early manifest gate
+  (`check-manifest-factory.sh`) while oxide's mainnet manifest still carries the zero
+  `accountFactory` placeholder; services boot from the published profile document.
 
 ## Phase 6 — On-chain wiring (account-service)
 

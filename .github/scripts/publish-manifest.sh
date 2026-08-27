@@ -15,8 +15,8 @@
 #       $NODE_URL (SSM fallback); targets/<tier>.json's public l1RpcUrl; $PAYLINK_DOMAIN
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
 #       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL/$OXIDE_STACK,
-#       asserted against the envelope's own provenance so the recorded stack and the emitted
-#       accountFactory can only come from the read the deploy bound itself to
+#       asserted against the envelope's own provenance so the recorded stack can only come from
+#       the read the deploy bound itself to
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
 
 set -euo pipefail
@@ -236,8 +236,6 @@ case "${ACTION}" in
         and (.contracts.claimFpc.classId | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
         and (.contracts.claimFpc.meta.configHash | type == "string" and length > 0)
         and (.contracts.claimFpc.meta | has("policyManifest"))
-        and (.contracts.accountFactory | type == "object" and keys == ["address"])
-        and (.contracts.accountFactory.address | type == "string" and test("^0x[0-9a-fA-F]{40}\\z"))
         and (.vkeys.zkJwtVkeyHash | type == "string" and test("^0x[0-9a-fA-F]{64}\\z")))
     ' "${SLICE_FILE}" >/dev/null 2>&1 ||
       { echo "malformed contracts envelope at ${SLICE_FILE}" >&2; exit 1; }

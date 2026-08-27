@@ -4,8 +4,8 @@
  *
  * A class id is a pure function of an artifact, so the deploy computes it from the artifact it
  * actually deployed with rather than inferring it later from an address record. Oxide-owned
- * addresses are reached through the manifest pointer at read time and are never copied here; the
- * one L1 address that crosses over is `accountFactory`, which obsidion owns.
+ * addresses (the account factory included) are reached through the manifest pointer at read time
+ * and are never copied here.
  *
  * Nothing here imports a workspace package at runtime, so the slice can be exercised in a checkout
  * with no built packages and no compiled contract artifacts.
@@ -83,8 +83,6 @@ export interface ClaimFpcMeta {
 }
 
 export interface ManifestSliceInput {
-  /** The L1 initCode target obsidion owns, from the oxide tuple this run read. */
-  accountFactory: string
   classIds: Record<string, string>
   /** Manifest entry → L2 address, holding only what this run deployed. */
   addresses: Record<string, string>
@@ -137,7 +135,7 @@ export function resolveManifestHandoff(options: {
 }
 
 export function buildManifestSlice(input: ManifestSliceInput): ManifestSlice {
-  const contracts: Record<string, unknown> = { accountFactory: { address: input.accountFactory } }
+  const contracts: Record<string, unknown> = {}
 
   for (const name of CLASS_ONLY) {
     contracts[name] = { classId: classIdFor(input.classIds, name) }

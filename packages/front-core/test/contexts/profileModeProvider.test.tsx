@@ -84,7 +84,6 @@ const {
   const getL1AddressesMock = vi.fn(async () => ({
     token: "0xtok",
     portal: "0xportal",
-    factory: "0xfac",
     resolver: "0xres",
   }))
   const fetchMock = vi.fn(async (_url: string) => new Response("{}"))
@@ -266,7 +265,6 @@ const profileOptions = (
     contracts: Object.fromEntries(
       Object.entries(contracts).map(([name, address]) => [name, { address, classId: "0x01" }]),
     ),
-    l1: { factory: "0xfac" },
     oxide: env.client ? { manifestUrl: "https://oxide.invalid/env.json", version: "v4" } : null,
   },
   ...overrides,
@@ -402,7 +400,7 @@ describe("profile mode construction", () => {
 
     await waitFor(() =>
       expect(onL1AddressesLoaded).toHaveBeenCalledWith(
-        expect.objectContaining({ factory: "0xfac" }),
+        expect.objectContaining({ portal: "0xportal" }),
       ),
     )
   })

@@ -47,7 +47,6 @@ const PROFILE: OxideEnvProfile = { manifestUrl: MANIFEST_URL, version: "v4" }
 
 const RAW_ASSERTED = "0x0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const RAW_SPONSOR = "0x0bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-const FACTORY = "0x0000000000000000000000000000000000000fac"
 
 const manifestOnlyFetch =
   (manifestBody: unknown | Error): FetchFunction =>
@@ -64,7 +63,6 @@ function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractSer
   return {
     network: Network.TESTNET,
     contracts: {},
-    l1: { factory: FACTORY },
     oxide: PROFILE,
     ...overrides,
   }
@@ -120,12 +118,11 @@ afterEach(() => {
 })
 
 describe("ContractService oxide overlay", () => {
-  it("overlays manifest token/portal in getL1Addresses; the factory stays snapshot-owned", async () => {
+  it("overlays manifest token/portal in getL1Addresses", async () => {
     const { service } = makeService({ source: "profile", config: makeConfig() })
     const l1 = await service.getL1Addresses()
     expect(l1.token).toBe(ROLLED_TOKEN)
     expect(l1.portal).toBe(ROLLED_PORTAL)
-    expect(l1.factory).toBe(FACTORY)
   })
 
   it("getRegistryL1Addresses returns the raw pre-overlay values while the overlay is active", async () => {
@@ -134,7 +131,6 @@ describe("ContractService oxide overlay", () => {
     expect(await service.getRegistryL1Addresses()).toEqual({
       token: "",
       portal: "",
-      factory: FACTORY,
       resolver: "",
     })
   })
@@ -220,7 +216,6 @@ describe("ContractService oxide overlay", () => {
     const l1 = await service.getL1Addresses()
     expect(l1.token).toBe("")
     expect(l1.portal).toBe("")
-    expect(l1.factory).toBe(FACTORY)
     const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(read?.toString()).toBe(RAW_ASSERTED)
     // Boot-retry was scheduled (no tuple anywhere); dispose via reset so the

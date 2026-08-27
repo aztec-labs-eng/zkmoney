@@ -173,7 +173,6 @@ beforeEach(() => {
   getL1AddressesMock.mockResolvedValue({
     token: "0xtok",
     portal: PORTAL_A,
-    factory: "0xfac",
     resolver: "0xres",
   })
 })

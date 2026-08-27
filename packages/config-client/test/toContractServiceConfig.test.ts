@@ -16,7 +16,6 @@ describe("toContractServiceConfig", () => {
 
     const live = resolveVersion(doc).version
     expect(config.network).toBe(Network.TESTNET)
-    expect(config.l1.factory).toBe(live.contracts.accountFactory!.address)
     expect(config.contracts.oidcKeyRegistry?.address).toBe(live.contracts.oidcKeyRegistry!.address)
   })
 
@@ -52,29 +51,15 @@ describe("toContractServiceConfig", () => {
     const config = toContractServiceConfig(parseConfigProfile(doc))
     expect("stealthPortal" in config.contracts).toBe(false)
     expect("sponsorFPC" in config.contracts).toBe(false)
-    expect("accountFactory" in config.contracts).toBe(false)
   })
 
-  it("rejects a profile whose version lacks an L1 accountFactory", () => {
-    const codeOf = (fn: () => unknown): string => {
-      try {
-        fn()
-      } catch (e) {
-        if (e instanceof ConfigProfileError) return e.code
-        throw e
-      }
-      throw new Error("expected rejection")
+  it("ignores a legacy accountFactory entry — the factory is not this document's", () => {
+    const legacy = stagingDoc()
+    legacy.versions["0.0.2"].contracts.accountFactory = {
+      address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001",
     }
-
-    const missing = stagingDoc()
-    delete missing.versions["0.0.2"].contracts.accountFactory
-    expect(() => toContractServiceConfig(missing)).toThrow(/accountFactory/)
-    expect(codeOf(() => toContractServiceConfig(missing))).toBe("INVALID_PROFILE")
-
-    const wrongLayer = stagingDoc()
-    wrongLayer.versions["0.0.2"].contracts.accountFactory = { classId: "0x" + "2".repeat(64) }
-    expect(() => toContractServiceConfig(wrongLayer)).toThrow(/accountFactory/)
-    expect(codeOf(() => toContractServiceConfig(wrongLayer))).toBe("INVALID_PROFILE")
+    const config = toContractServiceConfig(parseConfigProfile(legacy))
+    expect("accountFactory" in config.contracts).toBe(false)
   })
 
   it("carries per-contract meta through untouched", () => {

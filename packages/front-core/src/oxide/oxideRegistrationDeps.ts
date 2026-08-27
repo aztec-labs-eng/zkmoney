@@ -80,31 +80,20 @@ export async function fetchSignupResolver(
 }
 
 /**
- * The a1 account factory to predict against. On mainnet oxide ships no factory
- * (prod.json's `accountFactory` is zero), so we deploy our own OxideAccountFactory
- * and read it from the config profile document — L1-format + non-zero validated,
- * failing closed rather than predicting a garbage account from a stale/empty slot.
- * On testnet/sandbox the factory is oxide's, carried in the manifest tuple, returned
- * unchanged (validation stays mainnet-only so testnet behavior is byte-for-byte).
+ * The a1 account factory to predict against. Oxide owns the factory on every network and their
+ * manifest tuple is the only source — L1-format + non-zero validated, failing closed rather than
+ * predicting a garbage account from an absent field or mainnet's zero placeholder (which their
+ * manifest ships until their ERC-4337 stack lands there).
  */
-export async function resolveOxideAccountFactory(deps: {
-  network: Network
-  tuple: OxideEnvTuple
-  getRegistryL1Addresses: () => Promise<{ factory: string }>
-}): Promise<Address> {
-  if (deps.network !== Network.MAINNET) {
-    return deps.tuple.accountFactory as Address
-  }
-  const { factory } = await deps.getRegistryL1Addresses()
-  return requireNonZeroL1Address(factory, "l1Addresses.mainnet.factory") as Address
+export function resolveOxideAccountFactory(deps: { tuple: OxideEnvTuple }): Address {
+  return requireNonZeroL1Address(deps.tuple.accountFactory, "accountFactory") as Address
 }
 
 /**
  * Map a resolved OxideEnvTuple into the a1 registration env. The a1 inputs
  * (registry / entryPoint / ensDomain, plus the resolved factory) are required —
  * a missing field means this deployment isn't a1-capable. The factory is supplied
- * (from `resolveOxideAccountFactory`) rather than read off the tuple, since on
- * mainnet it comes from the registry, not the manifest.
+ * (from `resolveOxideAccountFactory`) so it arrives validated, not raw off the tuple.
  */
 export function oxideEnvFromTuple(
   tuple: OxideEnvTuple,

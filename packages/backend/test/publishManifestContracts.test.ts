@@ -152,37 +152,12 @@ describe("contracts publish: the envelope must have contracts in it", () => {
       }),
     ],
     [
-      "accountFactory absent",
-      envelope({
-        contracts: {
-          claimFpc: {
-            address: "0x" + "0c".repeat(32),
-            classId: "0x" + "1c".repeat(32),
-            meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1 } },
-          },
-        },
-      }),
-    ],
-    [
       "a claimFpc address with a trailing newline",
       envelope({
         contracts: {
           accountFactory: { address: "0x" + "f1".repeat(20) },
           claimFpc: {
             address: "0x" + "0c".repeat(32) + "\n",
-            classId: "0x" + "1c".repeat(32),
-            meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1 } },
-          },
-        },
-      }),
-    ],
-    [
-      "accountFactory with an L2-shaped address",
-      envelope({
-        contracts: {
-          accountFactory: { address: "0x" + "f1".repeat(32) },
-          claimFpc: {
-            address: "0x" + "0c".repeat(32),
             classId: "0x" + "1c".repeat(32),
             meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1 } },
           },
@@ -255,6 +230,15 @@ describe("contracts publish: composition", () => {
     })
   })
 
+  it("publishes an envelope without an accountFactory entry — the factory is oxide's", () => {
+    const doc = envelope()
+    delete (doc.contracts as Record<string, unknown>).accountFactory
+    write(doc)
+    const { status, stderr } = runPublish()
+    expect(status, stderr).toBe(0)
+    expect(composed().versions["0.1.0"].contracts).not.toHaveProperty("accountFactory")
+  })
+
   it("merges no envelope key beyond contracts and vkeys", () => {
     write(envelope())
     expect(runPublish().status).toBe(0)
@@ -319,9 +303,12 @@ describe("the handoff the deploy and the publish share", () => {
     for (const source of [deployctl, contractsDeploy, deployCli]) {
       expect(source).toContain("DEPLOY_SOURCE_COMMIT")
     }
-    // The deploy's own tuple read has to resolve the stack the profile records, or the envelope's
-    // accountFactory and the composed oxide block come from different reads.
-    expect(contractsDeploy).toMatch(/export OXIDE_VERSION=.*OXIDE_STACK/)
+    // The deploy's own tuple read has to resolve the stack the profile records, or the envelope
+    // and the composed oxide block come from different reads. The pin must be UNCONDITIONAL
+    // (a pre-set OXIDE_VERSION surviving would validate one tuple and publish against another),
+    // with divergence rejected rather than resolved by precedence.
+    expect(contractsDeploy).toMatch(/export OXIDE_VERSION="\$\{OXIDE_STACK\}"/)
+    expect(contractsDeploy).toMatch(/OXIDE_VERSION.*OXIDE_STACK.*disagree/)
   })
 
   it("allocates the run directory before anything writes into it", () => {

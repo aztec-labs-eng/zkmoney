@@ -25,9 +25,6 @@
         "expectedEntryTimestamp": "2026-08-23T14:26:26.459Z"
       },
       "contracts": {
-        "accountFactory": {
-          "address": "0xda4575ccdd5d8fac91fcca9c0e4d00a390bba1f4"
-        },
         "sponsorFPC": {
           "address": "0x16b85b5f8c8ec5ba3f77327e4994c65396b113244b8149ac7074255685ccc185",
           "classId": "0x16e3bc75390913891be8d91d1f7246bc8193a4db5f97046b727e417487531adc"

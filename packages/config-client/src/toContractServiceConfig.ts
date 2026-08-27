@@ -5,7 +5,7 @@ import type {
   ContractName,
 } from "@obsidion/core/types"
 import { type ConfigProfile, type ProfileNetwork, isL2ContractEntry } from "./schema.js"
-import { ConfigProfileError, resolveVersion } from "./client.js"
+import { resolveVersion } from "./client.js"
 
 /**
  * Profile → ContractService config. Every translation between the two vocabularies lives here, so
@@ -53,17 +53,7 @@ export function toContractServiceConfig(
   profile: ConfigProfile,
   versionIdOverride?: string,
 ): ContractServiceConfig {
-  const { versionId, version } = resolveVersion(profile, versionIdOverride)
-
-  // The schema's document rule enforces this, but `contracts` infers as a generic record, so a
-  // hand-built profile could still reach here without it — bind defensively, never assume.
-  const factory = version.contracts.accountFactory
-  if (!factory || isL2ContractEntry(factory)) {
-    throw new ConfigProfileError(
-      "INVALID_PROFILE",
-      `version "${versionId}" has no L1 accountFactory entry to map`,
-    )
-  }
+  const { version } = resolveVersion(profile, versionIdOverride)
 
   const contracts: Partial<Record<ContractName, ContractServiceConfigEntry>> = {}
   for (const [key, entry] of Object.entries(version.contracts)) {
@@ -80,7 +70,6 @@ export function toContractServiceConfig(
   return {
     network: NETWORKS[profile.network],
     contracts,
-    l1: { factory: factory.address },
     oxide: {
       manifestUrl: version.oxide.manifestUrl,
       version: version.oxide.stack,

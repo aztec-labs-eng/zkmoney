@@ -27,3 +27,12 @@ layers=()
 [ "${#layers[@]}" -eq 0 ] || "${HERE}/publish-manifest.sh" preflight "${TARGET}" "${layers[@]}"
 
 TIER="${TARGET}" iac/scripts/validate-secrets.sh
+
+# The deploy binds oxide's manifest accountFactory immutably into ClaimFPC; refuse before the
+# terraform apply that follows this gate when the selected manifest carries none (mainnet ships a
+# zero placeholder until oxide's ERC-4337 stack lands there). Same gate as deployctl's preflight.
+# Keyed on the target's network, not env presence: an unseeded OXIDE_MANIFEST_URL must fail the
+# gate loudly (the script's own :? expansion does), never skip it.
+if [ "${DEPLOY_CONTRACTS}" = true ] && [ "$(jq -r .network "targets/${TARGET}.json")" != sandbox ]; then
+  "${HERE}/check-manifest-factory.sh"
+fi

@@ -42,7 +42,7 @@ import {
 import { loadOxideManifestTuple } from "@obsidion/front-core/dist/oxide/loadOxideManifestTuple.js"
 import { composeWireNameHash } from "@obsidion/front-core/dist/core/services/wireDomain.js"
 import { buildXmtpBinding, readXmtpBinding, type Network } from "@obsidion/sdk"
-import { XMTP_KV_KEY } from "@obsidion/core/oxide"
+import { XMTP_KV_KEY, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { loadExistingIdentity } from "../identity.ts"
@@ -61,6 +61,32 @@ const MIN_ENTRYPOINT_DEPOSIT = parseEther("0.5")
 export interface RegisterSandboxOptions {
   tag: string
   config: ResolvedConfig
+}
+
+/**
+ * The manifest addresses registration predicts against. The factory check is strict non-zero:
+ * mainnet's pre-ship placeholder is a truthy zero, and letting it through predicts a silently
+ * wrong account.
+ */
+export function sandboxRegistrationAddresses(tuple: {
+  registry?: string
+  ensDomain?: string
+  rollupVersion?: string
+  entryPoint?: string
+  accountFactory?: string
+}): { registry: Address; factory: Address; entryPoint: Address; ensDomain: string } {
+  if (!tuple.registry || !tuple.ensDomain || !/^\d+$/.test(tuple.rollupVersion ?? "")) {
+    throw new Error("oxide manifest lacks registry / ensDomain / rollupVersion — is sandbox up?")
+  }
+  if (!tuple.entryPoint) {
+    throw new Error("oxide manifest lacks entryPoint — is sandbox up?")
+  }
+  return {
+    registry: tuple.registry as Address,
+    factory: requireNonZeroL1Address(tuple.accountFactory, "accountFactory") as Address,
+    entryPoint: tuple.entryPoint as Address,
+    ensDomain: tuple.ensDomain,
+  }
 }
 
 export async function runRegisterSandbox(opts: RegisterSandboxOptions): Promise<void> {
@@ -90,16 +116,8 @@ export async function runRegisterSandbox(opts: RegisterSandboxOptions): Promise<
     expectedGitSha: opts.config.oxidePointer.expectedGitSha,
     network: opts.config.network as Network,
   })
-  if (!tuple.registry || !tuple.ensDomain || !/^\d+$/.test(tuple.rollupVersion ?? "")) {
-    throw new Error("oxide manifest lacks registry / ensDomain / rollupVersion — is sandbox up?")
-  }
-  if (!tuple.accountFactory || !tuple.entryPoint) {
-    throw new Error("oxide manifest lacks accountFactory / entryPoint — is sandbox up?")
-  }
-  const registry = tuple.registry as Address
-  const factory = tuple.accountFactory as Address
-  const entryPoint = tuple.entryPoint as Address
-  const nameHash = composeWireNameHash(opts.tag, tuple.ensDomain)
+  const { registry, factory, entryPoint, ensDomain } = sandboxRegistrationAddresses(tuple)
+  const nameHash = composeWireNameHash(opts.tag, ensDomain)
 
   const botL1 = privateKeyToAccount(SANDBOX_BOT_L1_KEY)
   const walletClient = createWalletClient({

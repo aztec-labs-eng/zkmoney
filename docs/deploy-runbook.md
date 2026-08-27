@@ -4,22 +4,21 @@ title: Mainnet deploy runbook
 
 # Mainnet deploy runbook
 
-Three deploy jobs for the **mainnet** (chain 1) bring-up:
+Two deploy jobs for the **mainnet** (chain 1) bring-up, plus one external dependency:
 
 1. **L2 Obsidion contracts** — the full Obsidion contract graph (the fee-payment contracts, the
    OIDC key registry, ClaimFPC, and the canonical PublicChecks publication), via the unified
    deployer (`pnpm run:deploy:mainnet`). Run locally by a funded operator EOA.
-2. **L1 `OxideAccountFactory`** — the initCode target every gasless onboarding op deploys its
-   account through, via `deploy-and-fund.local.ts --factory-only`. Sponsorship and bundling are
-   Pimlico-hosted, so there is no paymaster to deploy or fund and no bundler EOA to float. Same
-   operator EOA.
+2. **L1 `OxideAccountFactory`** — NOT a deploy job: oxide owns the factory on every network and
+   publishes it in their env-registry manifest. The deploy reads it from there and refuses while
+   mainnet's manifest still carries the zero placeholder; see
+   [Part 2](#part-2--l1-oxideaccountfactory-oxide-owned).
 3. **Web wallet** — the AWS-hosted browser wallet (S3 + CloudFront). Our-side ops, needs prod AWS
    credentials; see [Part 3](#part-3--web-wallet-aws-host--publish).
 
-Part 1's addresses are deterministic and printed per step in the run log; Part 2's provision run
-reports its factory in the workflow log. Hand both address sets back — we publish them through
-the profile pipeline and roll the services.
-Parts 1 and 2 need no AWS access. (Part 1 can also run from CI — `Deploy new version` with the
+Part 1's addresses are deterministic and printed per step in the run log. Hand them back — we
+publish them through the profile pipeline and roll the services.
+Part 1 needs no AWS access. (It can also run from CI — `Deploy new version` with the
 prod `deploy/*` SSM bundle seeded per `iac/secrets/manifest.json`; this runbook documents the
 operator-run path, where the funded key never leaves the operator's machine.)
 
@@ -35,10 +34,10 @@ pnpm i                            # installs deps AND inits the vendor/oxide sub
 node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1-2 min cold)
 ```
 
-That is the **whole** setup for Part 2 — the L1 ERC-4337 script pulls only viem +
-`@oxide/l1-contracts`, so it needs no Aztec toolchain and no SDK build.
+`build-oxide-tee.mjs` builds `@oxide/l1-contracts`, which the deployer's factory validation
+imports (the factory ABI + the local account-address derivation).
 
-Part 1 (the L2 deploy) is heavier — it **compiles Noir contracts**, so it needs the Aztec
+Part 1 (the L2 deploy) is heavier still — it **compiles Noir contracts**, so it needs the Aztec
 toolchain pinned to the SDK version (`v5.2.0`); a mismatched `aztec-nargo` / `bb` produces
 different bytecode and class-ids.
 
@@ -103,7 +102,8 @@ The admin account is an initializerless Schnorr account — no deploy tx; its ad
 ### 1.2 Preview (no transactions)
 
 `--dryRun` prints the resolved network / version / URLs and exits — it deploys and persists
-nothing, though a mainnet dry run still resolves the account factory over S3 + L1 RPC:
+nothing, and touches neither oxide's manifest nor L1 (the manifest read and the factory's
+on-chain validation happen on a real run, before ClaimFPC's config is built):
 
 ```sh
 pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --dryRun
@@ -148,40 +148,28 @@ those endpoints.
 
 ---
 
-## Part 2 — L1 `OxideAccountFactory` (`deployctl factory provision`)
+## Part 2 — L1 `OxideAccountFactory` (oxide-owned)
 
-Sponsorship and bundling are Pimlico-hosted, so the factory is the only L1 contract provisioned —
-no paymaster, no funding, no bundler EOA. Provisioning is deliberately hard: ClaimFPC binds the
-factory and its clone implementation immutably, and a fresh factory derives a different account
-address for every bootstrap key, so the deploy is armed, provision-only, and rerun-guarded — it
-deploys, reports, and stops; nothing adopts the address in the same run.
-(`deploy-and-fund.local.ts`'s other modes serve the self-mode dev stack on anvil/sandbox and are
-not part of the mainnet bring-up; its `--factory-only` refuses mainnet.)
+There is no factory step in this runbook. Oxide owns the `OxideAccountFactory` on every network
+and publishes its address in their env-registry manifest; the deploy reads it from the manifest
+tuple, and wallets resolve the same field at runtime. Sponsorship and bundling are Pimlico-hosted,
+so no obsidion-owned L1 contract exists on mainnet at all — the self-mode `OxidePaymaster` that
+`deploy-and-fund.local.ts` deploys serves the anvil/sandbox dev stack only.
 
-### 2.1 Check run (no transactions)
+Two failure modes stop a deploy by design:
 
-Dispatch **Deploy new version** with `target: prod`, `operation: provision-factory`, the arming
-phrase in `new_factory_arm`, and `factory_dry_run` left on. It reports the deployer, its balance,
-the pending nonce, the predicted factory + implementation addresses, and the gas estimate.
-
-### 2.2 Deploy
-
-Same dispatch with `factory_dry_run` off. The run logs the predictions before broadcasting and the
-transaction hash before waiting, reconciles the receipt against the prediction, verifies the
-deployed factory on-chain, prints it, and exits. A re-run of the same workflow run is refused —
-dispatch fresh.
-
-### 2.3 Adopt the factory into the contracts deploy
-
-The contracts deploy resolves the mainnet factory itself: its gate reads the previous published
-profile version's `accountFactory` (find — don't redeploy), validates it on-chain, and hands the
-result to the deploy. On the first publish — when no previous profile version carries a factory —
-pass the address printed in 2.2 as the adopt input: the `adopt_factory` field on the
-`Deploy new version` dispatch, or `ADOPT_FACTORY` in the environment for a workstation
-`run:deploy:mainnet` (which also needs `CONFIG_STORE_BUCKET` + `CONFIG_PROFILE_ID` for the store
-read). The resolver validates the adopted address on-chain — code at the factory and its
-implementation, and the account-address derivation every client computes — and the profile publish
-records it; every later deploy finds it there. No SSM seeding is involved.
+- **Manifest gate.** Oxide's mainnet manifest ships a ZERO `accountFactory` placeholder until
+  their ERC-4337 stack lands there (their PRs #526/#550/#551). Until they ship the field, every
+  consumer fails loudly: `.github/scripts/check-manifest-factory.sh` refuses the deploy at the
+  earliest gate (run by `deploy-gates.sh` in CI before terraform, and by
+  `contracts-deploy.sh --preflight` for deployctl), and wallet/CLI consumers reject
+  absent/zero/malformed values. A refused mainnet deploy is the gate working — wait for oxide.
+- **Divergence.** The deploy validates the manifest factory on-chain before ClaimFPC's one-shot
+  `configure` bakes it in (`packages/backend/src/accountFactory.ts`: chain id, code at the factory
+  and its implementation, derivation check). If a configured ClaimFPC's bound factory differs from
+  the manifest — oxide moved the factory — the deploy FAILS naming both addresses; the remediation
+  is a coordinated roll: a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new
+  ClaimFPC instance. There is no adoption input and no tiebreaker.
 
 ---
 
@@ -321,11 +309,11 @@ on-chain float or deposit is funded here.
 
 ## Hand off
 
-Send us the deployed addresses from the Part 1 run log plus Part 2's reported factory. We publish
+Send us the deployed addresses from the Part 1 run log. We publish
 them through the profile pipeline and roll the services.
 
 ---
 
-Parts 1–2 are the operator (on-chain deploy + funding) slice; Part 3 is our-side hosting ops. The
+Part 1 is the operator (on-chain deploy + funding) slice; Part 3 is our-side hosting ops. The
 env-parameterized KMS / CI bring-up (secrets, DB bootstrap, cutover, incident response) lives in
 `iac/docs/prod-deploy-runbook.md` and `iac/docs/staging-deploy-runbook.md`.
