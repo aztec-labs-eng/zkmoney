@@ -172,6 +172,7 @@ jobs:
           version: ${{ env.AZTEC_VERSION }}
 
       - name: Cache compiled Noir contracts
+        id: cache-contracts
         uses: actions/cache@v4
         with:
           path: packages/contracts/src/artifacts/target
@@ -179,6 +180,13 @@ jobs:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml') }}
+
+      # Only on a miss, matching the dir test the build step below guards on.
+      - name: Seed nargo dependencies
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-nargo-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Build contracts + codegen
         run: |
