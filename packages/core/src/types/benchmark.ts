@@ -47,10 +47,8 @@ export type BenchmarkSampleStatus = "ok" | "incomplete" | "failed"
  * staged-execution flow (PR #443: one sim + one witgen per send, manual PXE
  * sync). Mining is excluded.
  *
- *   - `sync`:         phase 1 — the explicit `syncPXE` at `sendTx` entry (THE
- *                     sync for the whole send under `autoSync: false`), plus
- *                     the residual prove-stats sync passthrough (~0 now that
- *                     `proveTx` no longer syncs internally)
+ *   - `sync`:         phase 1 — the explicit `pxe.sync()` at `sendTx` entry (THE
+ *                     sync for the whole send under `autoSync: false`)
  *   - `simulation`:   phase 2 — `sendTx`'s single kernelless pre-simulation
  *                     (authwit capture + gas estimation + the offchain-effects
  *                     feed the TEE finalizer consumes)
