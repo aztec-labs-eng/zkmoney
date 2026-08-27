@@ -329,13 +329,16 @@ jobs:
       - name: Check deploy configuration presence
         env:
           V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
           missing=""
-          for pair in V_NETWORK:WEB_WALLET_NETWORK \
+          for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
+                      V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
                       V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL V_RPID:WEB_WALLET_PASSKEY_RP_ID \
                       S_NODE:WEB_WALLET_NODE_URL S_L1:WEB_WALLET_L1_RPC_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
@@ -366,14 +369,22 @@ jobs:
       - name: Install Foundry
         run: .github/scripts/install-foundry.sh
 
+      # web-wallet resolves @obsidion/{config-client,core,sdk,front-core} from built dist (only
+      # @obsidion/web-ds is aliased to source), so build the front-core chain first. The leaf
+      # goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
       - name: Build @obsidion deps
-        run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
+        run: |
+          pnpm --filter @obsidion/config-client build
+          pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
 
       # The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
       # /svc/usage is the same-origin zkmoney-api path the CDN serves.
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          # The address source; the endpoint vars below are optional per-field overrides.
+          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
@@ -442,6 +453,18 @@ jobs:
         with:
           name: profile-infra
           path: packages/backend/config-service/profiles
+
+      # finalize runs the config-service validator over the composed document; it loads
+      # @obsidion/config-client from its built dist.
+      - uses: actions/setup-node@v4
+        if: ${{ inputs.infra || inputs.contracts }}
+        with:
+          node-version: 24
+      - uses: ./.github/actions/setup-pnpm
+        if: ${{ inputs.infra || inputs.contracts }}
+      - name: Build @obsidion/config-client
+        if: ${{ inputs.infra || inputs.contracts }}
+        run: pnpm --filter @obsidion/config-client build
 
       # Only slice layers write the store; a backend- or wallet-only run leaves the profile
       # document untouched.
