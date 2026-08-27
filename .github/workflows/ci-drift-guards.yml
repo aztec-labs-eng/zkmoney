@@ -73,6 +73,9 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The profile id it follows is a staging-environment variable (tier-scoped so a prod dispatch
+    # can never read the staging document).
+    environment: staging
 
     steps:
       - uses: actions/checkout@v4
