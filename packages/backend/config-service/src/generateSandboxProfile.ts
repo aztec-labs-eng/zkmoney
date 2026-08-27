@@ -78,6 +78,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+// The sandbox launcher pins account-service to 5060 (+ PORT_OFFSET); SERVICE_PORTS.accountService
+// is the bare service's default and the wallet proxy's, not what the sandbox stack listens on.
+const SANDBOX_ACCOUNT_SERVICE_PORT = 5060
+
 /**
  * The account-service port is read from its generated .env.sandbox (a PORT_OFFSET band rides
  * along); zkmoney-api is the 5090 sandbox-up.sh starts it on (5070 is resolver-service's here).
@@ -92,7 +96,7 @@ export function sandboxEndpoints(
   return {
     nodeUrl: env.AZTEC_NODE_URL || "http://localhost:8080",
     l1RpcUrl: env.L1_RPC_URL || "http://localhost:8545",
-    accountServiceUrl: `http://localhost:${port ?? SERVICE_PORTS.accountService}`,
+    accountServiceUrl: `http://localhost:${port ?? SANDBOX_ACCOUNT_SERVICE_PORT}`,
     zkmoneyApiUrl: "http://localhost:5090",
     paylinkDomain: env.PAYLINK_DOMAIN || "https://paylink.zk.money",
     oxideManifestUrl: `http://localhost:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
