@@ -107,7 +107,9 @@ export async function runResolve(
   opts: { network: Network; l1RpcUrl?: string; newFactory?: boolean },
 ): Promise<FactoryResolution> {
   const { network } = opts
-  const profileId = required("CONFIG_PROFILE_ID")
+  // No store, no document identity to demand: a bare run resolves `none` and ClaimFPC decides.
+  const bucket = process.env.CONFIG_STORE_BUCKET
+  const profileId = bucket ? required("CONFIG_PROFILE_ID") : process.env.CONFIG_PROFILE_ID
   const sourceCommit = process.env.DEPLOY_SOURCE_COMMIT || undefined
   const runId = process.env.GITHUB_RUN_ID || undefined
   const resolutionPath = dryRun ? undefined : required("FACTORY_RESOLUTION_PATH")
@@ -121,10 +123,7 @@ export async function runResolve(
     return existing
   }
 
-  // A tier with no configured store has no profile to consult — an explicit absence, not
-  // an inference from missing config.
-  const bucket = process.env.CONFIG_STORE_BUCKET
-  const profile = bucket ? await fetchStoreProfile(bucket, profileId, network) : null
+  const profile = bucket && profileId ? await fetchStoreProfile(bucket, profileId, network) : null
 
   if (opts.newFactory) {
     const created = await createFactory(network, dryRun, {

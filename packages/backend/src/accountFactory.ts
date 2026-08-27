@@ -43,10 +43,8 @@ export interface FactoryChainReader {
 /** Identity the consumer re-checks before use — a stale file must never decide a deploy. */
 interface FactoryResolutionIdentity {
   network: Network
-  /** The deployment's own profile id (CONFIG_PROFILE_ID), not the document consulted. */
+  /** The deployment's own profile id (CONFIG_PROFILE_ID). */
   profileId?: string
-  /** The predecessor document consulted on a generation roll, when it differs. */
-  consultedProfileId?: string
   versionId?: string
   sourceCommit?: string
   runId?: string
@@ -132,8 +130,8 @@ export async function validateFactoryOnChain(
 }
 
 /**
- * The previous document's live factory. Absent slots return null (adopt is the remedy); a
- * malformed document fails closed — a shape error must never silently route to another leg.
+ * The profile's factory entry. Absent slots return null (the deploy asks ClaimFPC); a malformed
+ * document fails closed — a shape error must never silently route to another leg.
  */
 export function extractProfileFactory(profile: unknown): { address: string; versionId: string } | null {
   if (profile === null || profile === undefined) return null
@@ -298,9 +296,9 @@ export interface ProvisionChainReader extends FactoryChainReader {
   waitForTransactionReceipt(args: { hash: Hex }): Promise<Receipt>
   getBlockNumber(): Promise<bigint>
   /** Finality confirmation off sandbox; `number` is null while a tag has no block yet. */
-  getBlock?(args: { blockTag: "finalized" }): Promise<{ number: bigint | null }>
+  getBlock(args: { blockTag: "finalized" }): Promise<{ number: bigint | null }>
   /** Re-read after finalization to confirm the receipt's block is still the canonical one. */
-  getTransactionReceipt?(args: { hash: Hex }): Promise<Receipt>
+  getTransactionReceipt(args: { hash: Hex }): Promise<Receipt>
 }
 
 export interface ProvisionInputs {
@@ -341,9 +339,6 @@ async function awaitCanonical(
   if (block === undefined || !receipt.blockHash) {
     throw new Error(`creation ${hash} produced a receipt without a block — cannot confirm finality`)
   }
-  if (!client.getBlock || !client.getTransactionReceipt) {
-    throw new Error("the L1 client cannot confirm finality — refusing to bind an unfinalized factory")
-  }
   const deadline = timeoutMs
   let waited = 0
   for (;;) {
@@ -369,9 +364,9 @@ async function awaitCanonical(
 }
 
 /**
- * Provision-only fresh deploy. The address is a pure function of (deployer, pending nonce) —
- * predicted and logged BEFORE submission, tx hash immediately AFTER, so no failure leaves an
- * unidentified live factory. Never proceeds into ClaimFPC: adoption is a separate run.
+ * Fresh factory deploy. The address is a pure function of (deployer, pending nonce) — predicted
+ * and logged BEFORE submission, tx hash immediately AFTER, so no failure leaves an unidentified
+ * live factory.
  */
 export async function createAccountFactory(inputs: ProvisionInputs): Promise<Address | null> {
   const { client, wallet, deployer, dryRun, network } = inputs

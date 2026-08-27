@@ -25,7 +25,7 @@ import {
   Network,
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
-import { createAccountFactory } from "../src/accountFactory.js"
+import { createAccountFactory, type ProvisionChainReader } from "../src/accountFactory.js"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
@@ -239,19 +239,17 @@ function allRequiredEnvPresent(): boolean {
  * advances a `finalized` tag) but keeps the reconciliation and validation.
  */
 async function createSandboxAccountFactory(
-  walletClient: { deployContract: (args: never) => Promise<Hex> },
-  publicClient: unknown,
-  deployer: { address: string },
+  walletClient: { deployContract: (args: object) => Promise<Hex> },
+  publicClient: ProvisionChainReader,
+  deployer: { address: Address },
 ): Promise<string> {
   const factory = await createAccountFactory({
-    client: publicClient as never,
+    client: publicClient,
     wallet: {
       deployContract: (args) =>
-        (walletClient as unknown as { deployContract: (a: unknown) => Promise<Hex> }).deployContract(
-          { ...args, account: deployer, chain: foundry },
-        ),
+        walletClient.deployContract({ ...args, account: deployer, chain: foundry }),
     },
-    deployer: deployer as { address: `0x${string}` },
+    deployer,
     dryRun: false,
     network: Network.SANDBOX,
     report: (key, value) => console.log(`  accountFactory.${key}=${value}`),
@@ -647,7 +645,12 @@ async function deploySharedContracts(c: {
   // The call stays here, after EntryPoint: the address is a plain CREATE off the deployer's nonce,
   // so moving it would change it. Only this bootstrap creates on sandbox — the obsidion-side
   // resolver validates what lands in the manifest and never makes a second one.
-  const accountFactory = await createSandboxAccountFactory(walletClient, publicClient, deployer)
+  // viem's generic deployContract defeats structural assignment; the wrapper's params are honest.
+  const accountFactory = await createSandboxAccountFactory(
+    walletClient as unknown as { deployContract: (args: object) => Promise<Hex> },
+    publicClient,
+    deployer,
+  )
   const paymaster = await deployOxidePaymaster(
     walletClient,
     publicClient,

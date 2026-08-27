@@ -113,7 +113,7 @@ if (![Network.SANDBOX, Network.TESTNET, Network.MAINNET].includes(network)) {
 async function main() {
   let factoryCandidate: string | undefined
   let ownedResolutionDir: string | undefined
-  if (network === Network.MAINNET) {
+  if (network !== Network.SANDBOX) {
     // The direct CLI path never passes through contracts-deploy.sh, so the same gate resolver
     // runs in-process — no deploy surface bypasses the protocol, dry runs included (a dry run
     // resolves and validates but persists nothing).

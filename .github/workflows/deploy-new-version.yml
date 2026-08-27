@@ -308,9 +308,6 @@ jobs:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_STACK: ${{ vars.OXIDE_STACK }}
-          # Mainnet factory resolution (contracts-deploy.sh prologue): adopt an explicit address,
-          # or name the predecessor profile document on a generation roll. Both prod-only,
-          # enforced credential-free in the guard job.
           NEW_FACTORY: ${{ inputs.new_factory }}
         run: .github/scripts/contracts-stage.sh "${{ inputs.target }}"
 

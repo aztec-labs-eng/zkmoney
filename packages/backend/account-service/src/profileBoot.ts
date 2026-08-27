@@ -61,12 +61,8 @@ function required(env: ProfileBootEnv, key: keyof ProfileBootEnv): string {
  * derived from it. A tier whose factory moves therefore needs this service restarted once the new
  * profile is visible. Exported so the rule is testable directly.
  */
-export function selectAccountFactory(args: {
-  network: Network
-  tuple: OxideEnvTuple
-  version: ConfigVersion
-}): Address {
-  const entry = args.version.contracts.accountFactory
+export function selectAccountFactory(version: ConfigVersion): Address {
+  const entry = version.contracts.accountFactory
   // accountFactory is L1-shaped; the L2 arm has no address to take.
   if (!entry || isL2ContractEntry(entry)) {
     throw new Error("account-service: profile has no L1 accountFactory entry")
@@ -132,7 +128,7 @@ export async function resolveProfileConfig(
 
   // Optional on the tuple — a missing one would otherwise surface deep in a signing path.
   const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
-  const factory = selectAccountFactory({ network, tuple, version })
+  const factory = selectAccountFactory(version)
   const ensDomain = tuple.ensDomain
   if (!ensDomain) {
     throw new Error("account-service: oxide manifest has no ensDomain")

@@ -153,23 +153,16 @@ describe("resolveProfileConfig — refusals", () => {
 
 describe("selectAccountFactory", () => {
   const version = configProfile().versions["0.0.2"]
-  const tuple = { accountFactory: MANIFEST_SHARED.accountFactory } as never
 
-  it("takes the profile's factory on EVERY network, not the manifest tuple's", () => {
+  it("takes the profile's factory, never the manifest tuple's", () => {
     // The two fixtures differ on purpose: this assertion can only pass for one rule. The deploy,
     // this service and the wallet must agree, or the op allowlist rejects every signup.
     expect(MANIFEST_SHARED.accountFactory).not.toBe(PROFILE_ACCOUNT_FACTORY)
-    for (const network of [Network.SANDBOX, Network.TESTNET, Network.MAINNET]) {
-      expect(selectAccountFactory({ network, tuple, version })).toBe(PROFILE_ACCOUNT_FACTORY)
-    }
+    expect(selectAccountFactory(version)).toBe(PROFILE_ACCOUNT_FACTORY)
   })
 
-  it("fails closed on every network when the profile carries no L1 entry", () => {
+  it("fails closed when the profile carries no L1 entry", () => {
     const bare = { ...version, contracts: {} } as never
-    for (const network of [Network.SANDBOX, Network.TESTNET, Network.MAINNET]) {
-      expect(() => selectAccountFactory({ network, tuple, version: bare })).toThrow(
-        /no L1 accountFactory entry/,
-      )
-    }
+    expect(() => selectAccountFactory(bare)).toThrow(/no L1 accountFactory entry/)
   })
 })
