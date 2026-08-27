@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
-import { parseAbi, type Address } from "viem"
+import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
 import { readDepositFee } from "@obsidion/sdk"
@@ -121,16 +121,34 @@ const REGISTRY_PARAMS_ABI = parseAbi([
   "function REGISTRATION_FEE() view returns (uint256)",
 ])
 
-/** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. The
- *  immutables live on the RegistrationController when the pin carries one; pre-split pins hold
- *  them on the registry. */
+const REGISTRY_CONTROLLER_ABI = parseAbi(["function registrationController() view returns (address)"])
+
+/**
+ * Where the schedule immutables live. The registry names its own controller, so it is the source
+ * of truth — a manifest pin can be absent or stale, and staging proved both. A pre-split registry
+ * does not answer the call and holds the immutables itself.
+ */
+export async function scheduleSource(config: WebWalletConfig, client: PublicClient): Promise<Address> {
+  const registry = requireTupleField(await getOxideTuple(config), "registry") as Address
+  try {
+    const controller = await client.readContract({
+      address: registry,
+      abi: REGISTRY_CONTROLLER_ABI,
+      functionName: "registrationController",
+    })
+    if (controller && controller !== zeroAddress) return controller
+  } catch {
+    // Pre-split registry: it holds the immutables itself.
+  }
+  return registry
+}
+
+/** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. */
 export async function readRegistrationAmounts(
   config: WebWalletConfig,
 ): Promise<RegistrationAmounts> {
-  const tuple = await getOxideTuple(config)
-  const address = (tuple.registrationController ??
-    requireTupleField(tuple, "registry")) as Address
   const client = l1PublicClient(config)
+  const address = await scheduleSource(config, client)
   const [minimum, fee] = await Promise.all([
     client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_MIN" }),
     client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_FEE" }),

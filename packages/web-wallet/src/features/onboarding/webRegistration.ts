@@ -23,7 +23,7 @@ import {
   type ResumeOptions,
 } from "@obsidion/front-core"
 import { readNameClaimLog } from "@obsidion/sdk"
-import { loadRegistrationTerms } from "./registrationTerms"
+import { loadRegistrationTerms, scheduleSource } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
 import {
@@ -100,7 +100,9 @@ export async function buildWebDetectionDeps(
       publicClient,
       depositFeeStore: requireTupleField(tuple, "depositFeeStore") as `0x${string}`,
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
-      registrationController: tuple.registrationController as `0x${string}` | undefined,
+      // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
+      // fall back to the registry, whose controller-era build has no schedule immutables.
+      registrationController: await scheduleSource(config, publicClient as never),
       // The record holds no bearer material; the saved terms carry the signed amounts.
       termsFor: (account: string) => {
         const terms = loadRegistrationTerms(account)
