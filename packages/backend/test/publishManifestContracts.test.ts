@@ -130,6 +130,12 @@ describe("contracts publish: the envelope must have contracts in it", () => {
     ["a vkey hash that is not 32 bytes", envelope({ vkeys: { zkJwtVkeyHash: "0xdeadbeef" } })],
     ["oxide.timestamp absent", envelope({ oxide: { manifestUrl: MANIFEST_URL, stack: STACK } })],
     [
+      "oxide.gitSha not a full sha",
+      envelope({
+        oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP, gitSha: "local" },
+      }),
+    ],
+    [
       "claimFpc without its config meta",
       envelope({
         contracts: {
@@ -226,6 +232,23 @@ describe("contracts publish: composition", () => {
     expect(version.oxide).toEqual({
       manifestUrl: MANIFEST_URL,
       stack: STACK,
+      expectedEntryTimestamp: TIMESTAMP,
+    })
+  })
+
+  it("pins the entry's commit too when the envelope names one", () => {
+    const oxideSha = "b".repeat(40)
+    write(
+      envelope({
+        oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP, gitSha: oxideSha },
+      }),
+    )
+    const { status, stderr } = runPublish()
+    expect(status, stderr).toBe(0)
+    expect(composed().versions["0.1.0"].oxide).toEqual({
+      manifestUrl: MANIFEST_URL,
+      stack: STACK,
+      expectedGitSha: oxideSha,
       expectedEntryTimestamp: TIMESTAMP,
     })
   })

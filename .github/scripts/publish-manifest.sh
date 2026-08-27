@@ -231,6 +231,8 @@ case "${ACTION}" in
         and (.oxide.manifestUrl | type == "string" and length > 0)
         and (.oxide.stack | type == "string" and length > 0)
         and (.oxide.timestamp | type == "string" and length > 0)
+        and ((.oxide.gitSha // null) == null
+             or (.oxide.gitSha | type == "string" and test("^[0-9a-f]{40}\\z")))
         and (.contracts | type == "object" and length > 0)
         and (.contracts.claimFpc.address | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
         and (.contracts.claimFpc.classId | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
@@ -256,8 +258,10 @@ case "${ACTION}" in
     doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}" \
       --arg omanifest "${OXIDE_MANIFEST}" --arg ostack "${OXIDE_STACK_VAL}" '
       .versions[$ver] += ({
-        oxide: {manifestUrl: $omanifest, stack: $ostack,
-                expectedEntryTimestamp: $envelope[0].oxide.timestamp}}
+        oxide: ({manifestUrl: $omanifest, stack: $ostack,
+                 expectedEntryTimestamp: $envelope[0].oxide.timestamp}
+                + (if $envelope[0].oxide.gitSha then {expectedGitSha: $envelope[0].oxide.gitSha}
+                   else {} end))}
         + {contracts: $envelope[0].contracts, vkeys: $envelope[0].vkeys})')"
     ;;
 esac

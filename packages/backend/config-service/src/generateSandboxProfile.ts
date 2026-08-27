@@ -164,6 +164,10 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         `(got ${JSON.stringify(expectedEntryTimestamp)})`,
     )
   }
+  // A local oxide build publishes a placeholder sha; only a real commit is a pin.
+  const entryGitSha = currentEntry.gitSha
+  const expectedGitSha =
+    typeof entryGitSha === "string" && /^[0-9a-f]{40}$/.test(entryGitSha) ? entryGitSha : undefined
   if (expectedEntryTimestamp !== envelope.oxide.timestamp) {
     warn(
       `sandbox profile: the oxide manifest was published ${expectedEntryTimestamp}, after the ` +
@@ -243,7 +247,12 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         accountServiceUrl: input.endpoints.accountServiceUrl,
         zkmoneyApiUrl: input.endpoints.zkmoneyApiUrl,
         paylinkDomain: input.endpoints.paylinkDomain,
-        oxide: { manifestUrl: input.endpoints.oxideManifestUrl, stack, expectedEntryTimestamp },
+        oxide: {
+          manifestUrl: input.endpoints.oxideManifestUrl,
+          stack,
+          ...(expectedGitSha ? { expectedGitSha } : {}),
+          expectedEntryTimestamp,
+        },
         contracts,
         vkeys: envelope.vkeys,
       },

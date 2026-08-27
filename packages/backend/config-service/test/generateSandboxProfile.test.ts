@@ -152,6 +152,16 @@ describe("sandbox profile document", () => {
     expect(Date.parse(recorded)).not.toBe(0)
   })
 
+  it("omits the commit pin for a local oxide build", async () => {
+    expect(liveVersion(await build()).oxide).not.toHaveProperty("expectedGitSha")
+  })
+
+  it("pins the entry's commit when the manifest names one", async () => {
+    const manifest = manifestDoc()
+    manifest.versions.v4.current.gitSha = "c".repeat(40)
+    expect(liveVersion(await build({ manifest })).oxide.expectedGitSha).toBe("c".repeat(40))
+  })
+
   it("refuses a manifest with no current entry, so nothing unpinnable is emitted", async () => {
     const manifest = manifestDoc()
     delete manifest.versions.v4.current

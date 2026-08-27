@@ -100,6 +100,24 @@ export interface ManifestOxideProvenance {
   manifestUrl: string
   stack: string
   timestamp: string
+  /** The entry's commit, only when it names one — oxide's local builds publish a placeholder. */
+  gitSha?: string
+}
+
+const FULL_GIT_SHA = /^[0-9a-f]{40}$/
+
+export function manifestOxideProvenance(read: {
+  manifestUrl: string
+  stack: string
+  tuple: { timestamp: string; gitSha: string }
+}): ManifestOxideProvenance {
+  const { manifestUrl, stack, tuple } = read
+  return {
+    manifestUrl,
+    stack,
+    timestamp: tuple.timestamp,
+    ...(FULL_GIT_SHA.test(tuple.gitSha) ? { gitSha: tuple.gitSha } : {}),
+  }
 }
 
 export interface ManifestEnvelope extends ManifestSlice {

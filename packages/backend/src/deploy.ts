@@ -89,6 +89,7 @@ import {
   buildManifestSlice,
   manifestArtifacts,
   manifestClassIds,
+  manifestOxideProvenance,
   resolveManifestHandoff,
   writeManifestEnvelope,
 } from "./manifestSlice.js"
@@ -665,11 +666,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         network,
         slot: version,
         gitSha: manifestHandoff.gitSha,
-        oxide: {
+        oxide: manifestOxideProvenance({
           manifestUrl: oxideManifestUrl,
           stack: oxideStack,
-          timestamp: oxideTuple.timestamp,
-        },
+          tuple: oxideTuple,
+        }),
         ...buildManifestSlice({
           classIds,
           addresses,

@@ -19,6 +19,7 @@ import {
   buildManifestSlice,
   manifestArtifacts,
   manifestClassIds,
+  manifestOxideProvenance,
   resolveManifestHandoff,
   writeManifestEnvelope,
 } from "../src/manifestSlice.js"
@@ -248,5 +249,28 @@ describe("manifest envelope", () => {
 
     expect(readdirSync(runDir)).toEqual(["contracts.json"])
     expect(existsSync(join(runDir, "contracts.json.tmp"))).toBe(false)
+  })
+})
+
+describe("oxide provenance", () => {
+  const read = (gitSha: string) => ({
+    manifestUrl: "https://env-registry.example/staging.json",
+    stack: "v5",
+    tuple: { timestamp: "2026-08-19T12:00:00Z", gitSha },
+  })
+
+  it("carries the entry's commit when it names one", () => {
+    expect(manifestOxideProvenance(read("a".repeat(40)))).toEqual({
+      manifestUrl: "https://env-registry.example/staging.json",
+      stack: "v5",
+      timestamp: "2026-08-19T12:00:00Z",
+      gitSha: "a".repeat(40),
+    })
+  })
+
+  it("drops a placeholder sha rather than publishing a pin nothing can match", () => {
+    for (const placeholder of ["local", "", "A".repeat(40), "abc123"]) {
+      expect(manifestOxideProvenance(read(placeholder))).not.toHaveProperty("gitSha")
+    }
   })
 })

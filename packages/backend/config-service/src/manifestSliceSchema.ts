@@ -42,6 +42,10 @@ export const manifestEnvelopeSchema = z.strictObject({
     timestamp: z
       .string()
       .refine((value) => !Number.isNaN(Date.parse(value)), "must be a parseable instant"),
+    gitSha: z
+      .string()
+      .regex(/^[0-9a-f]{40}$/, "must be a full lowercase commit sha")
+      .optional(),
   }),
   // claimFpc is structural: every consumer dies without it, so its absence is an invalid
   // envelope, not a missing profile entry.
