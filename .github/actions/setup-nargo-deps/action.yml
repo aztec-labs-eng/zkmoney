@@ -20,7 +20,9 @@ runs:
 
     # No restore-keys: a partial-prefix hit would satisfy the cache without
     # holding every pin, and the build would fall back to nargo's full clone.
+    # SKIP_ACTIONS_CACHE from the calling workflow skips the step, forcing the seed build.
     - id: cache
+      if: env.SKIP_ACTIONS_CACHE != 'true'
       uses: actions/cache@v4
       with:
         path: ~/nargo
