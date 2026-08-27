@@ -32,7 +32,7 @@ import { readFileSync } from "fs"
 import { resolve as resolvePath } from "path"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import {
   deriveMasterIncomingViewingSecretKey,
   deriveMasterOutgoingViewingSecretKey,
@@ -242,7 +242,9 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // internally (see getGasSettings — protected, so we mirror the math).
   const minFees = await wallet.node.getCurrentMinFees()
   const maxFeesPerGas = minFees.mul(TESTNET_FEE_MULTIPLIER)
-  const gasSettings = GasSettings.fallback({ maxFeesPerGas })
+  // v5 GasSettings.fallback requires explicit gasLimits — the network's per-tx admission limit.
+  const { txsLimits } = await wallet.node.getNodeInfo()
+  const gasSettings = GasSettings.fallback({ maxFeesPerGas, gasLimits: Gas.from(txsLimits.gas) })
   const sponsoredFeePaymentMethod = new ObsidionFeeJuicePaymentMethod(
     sponsorFpcAddress,
     gasSettings,
@@ -275,11 +277,12 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     const maxFeesPerGas =
       configGas?.maxFeesPerGas ??
       (await this.aztecNode.getCurrentMinFees()).mul(TESTNET_FEE_MULTIPLIER)
+    // Mirror BaseWallet's GasSettings.fallback; v5 requires explicit gasLimits.
+    const { txsLimits: limits } = await this.aztecNode.getNodeInfo()
     const fullGasSettings =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      // Mirror BaseWallet's GasSettings.fallback / GasSettings.forEstimation.
-      // We import at top of this file already.
-      GasSettings.fallback({ maxFeesPerGas })
+      configGas?.gasLimits && configGas?.teardownGasLimits
+        ? configGas
+        : GasSettings.fallback({ maxFeesPerGas, gasLimits: Gas.from(limits.gas) })
 
     if (!feePayer) {
       // Default path: route through Obsidion's sponsorFPC.

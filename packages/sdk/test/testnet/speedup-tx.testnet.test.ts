@@ -13,7 +13,7 @@
  */
 import { describe, it, beforeAll, afterAll, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -99,6 +99,7 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
           walletFeePaymentMethod: setup.sponsoredFeePaymentMethod,
           gasSettings: GasSettings.fallback({
             maxFeesPerGas: (await setup.wallet.node.getCurrentMinFees()).mul(2n),
+            gasLimits: Gas.from((await setup.wallet.node.getNodeInfo()).txsLimits.gas),
           }),
           accountFeePaymentMethodOptions: 0 /* EXTERNAL */,
         } as any,
@@ -164,6 +165,7 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
           walletFeePaymentMethod: setup.sponsoredFeePaymentMethod,
           gasSettings: GasSettings.fallback({
             maxFeesPerGas: (await setup.wallet.node.getCurrentMinFees()).mul(2n),
+            gasLimits: Gas.from((await setup.wallet.node.getNodeInfo()).txsLimits.gas),
           }),
           accountFeePaymentMethodOptions: 0,
         } as any,
