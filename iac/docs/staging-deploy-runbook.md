@@ -199,10 +199,10 @@ done
 
 ---
 
-## Adding account-service (a1 gasless onboarding)
+## Adding account-service (registration claim server)
 
-`account-service` is the ERC-4337 onboarding operator: a domain `NameClaim`
-signer + a Pimlico-hosted paymaster and bundler. Unlike Steps 5–8 this is an
+`account-service` is the registration claim server: the domain `NameClaim`
+signer plus the operator-signed `SignedTerms` that price each name. Unlike Steps 5–8 this is an
 **incremental add to an already-running tier**, so it has its own bring-up
 sequence. It is **security-sensitive**, so several steps are operator-supplied.
 
@@ -216,13 +216,13 @@ sequence. It is **security-sensitive**, so several steps are operator-supplied.
 > matching raw key — recommended for the non-rotatable domainOwner in prod.)
 
 > **Expect a crash-loop from first launch until config is in place — that is the
-> fail-closed design, not a defect.** The three startup preflights refuse to
-> serve until every input is correct; the final re-roll (AS-8) turns it healthy.
+> fail-closed design, not a defect.** Boot refuses until the profile resolves and
+> every required secret is seeded; the final re-roll (AS-8) turns it healthy.
 
-**Operator inputs you need first:** the deployed Sepolia `Registry` and
-`OxideAccountFactory` addresses + a paid Sepolia RPC URL, the domainOwner raw
-private key, and the Pimlico API key + sponsorship-policy id (create the policy
-in the Pimlico dashboard — it is the spend cap) — all seeded in AS-3.
+**Operator inputs you need first:** a paid Sepolia RPC URL and the standard
+registration schedule (tag fee + minimum deposit, fee-token base units) — seeded in
+AS-3. The `Registry` and `RegistrationController` come from the profile's oxide
+manifest; the domainOwner signs from the tier's KMS key.
 
 ### AS-1 — Build the image
 
@@ -237,9 +237,7 @@ cd iac/deployment
 TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
   -var 'account_service_image_tag=<sha>' \
   -var 'account_service_track_deployed_image=false' \
-  -var 'account_service_enabled_services=domain,paymaster,bundler'
-# track=false: brand-new family, flip true in AS-8. Or enabled_services=domain
-# for a phased first deploy.
+# track=false: brand-new family, flip true in AS-8.
 ```
 
 The task starts crash-looping immediately (no config yet). Expected. No KMS keys
@@ -248,18 +246,23 @@ are created — the operator signers come in as raw secrets in AS-3.
 ### AS-3 — Seed the OXIDE_ACCOUNT_* secrets IMMEDIATELY (unblocks the whole tier)
 
 Seed `/obsidion/staging/account-service/*` —
-the L1-wiring values plus the Pimlico credentials. The domainOwner needs no
+the L1 RPC plus the standard registration schedule. The domainOwner needs no
 seeding: it signs from the tier's KMS key (the apply created it; wire-up is
 Terraform's). **Until the shells are seeded, `validate-secrets.sh` fails the
 `build-images` gate for _every_ staging deploy**, not just account-service —
 so seed them in the same window. Read secret values from the staging key
 store into the shell, never paste them inline or into a shared log.
 
-> **The Registry and factory are not SSM values** — the service resolves those, the chain id and
-> the ENS domain from its config profile and the oxide manifest that profile points at, on every
+> **The Registry and RegistrationController are not SSM values** — the service resolves those and
+> the chain id from its config profile and the oxide manifest that profile points at, on every
 > tier. Pre-profile `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` parameters may still exist in SSM; they
 > are unread, and deleting them is optional hygiene gated on no pre-profile image ever rolling
 > back.
+>
+> **A resolved controller makes the standard schedule mandatory.** `config.ts` refuses to boot
+> with `ACCOUNT_REGISTRATION_{FEE,MIN}` unset once the manifest carries a `RegistrationController`
+> — defaulting them would silently sign every registration free. Seed them below even while the
+> staging manifest predates the controller; they are inert until it lands.
 >
 > **`OXIDE_ACCOUNT_L1_RPC_URL` keeps working and still wins.** A keyed endpoint is a credential and
 > the profile is served publicly, so the document can only carry a public node — seed the paid
@@ -274,34 +277,29 @@ for kv in \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
 
-# secret values — prompt for each so the value never lands in shell history
-for name in OXIDE_ACCOUNT_PIMLICO_API_KEY \
-            OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID ; do
-  printf "%s: " "$name"; read -rs pk; echo  # printf+read -rs: zsh's read has no -p prompt flag
+# standard SignedTerms schedule — fee-token base units (18-dp DAI): $5 fee, $10 minimum
+for kv in \
+  ACCOUNT_REGISTRATION_FEE=5000000000000000000 \
+  ACCOUNT_REGISTRATION_MIN=10000000000000000000 ; do
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
-    --name "/obsidion/staging/account-service/$name" --value "$pk"
+    --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
 ```
 
 (`DATABASE_URL` stays `REPLACE` — the validator auto-defers it; it's written in AS-6.)
 
-### AS-4 — Verify the domainOwner key + Pimlico credentials (read-only)
+### AS-4 — Verify the domainOwner key (read-only)
 
 - **domainOwner** — is Registry-authorized to sign `NameClaim`: derive the KMS
   key's address (`node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/deployment
   output -raw domain_owner_alias)"`) and confirm it is the address the Registry trusts.
-- **Pimlico** — the API key resolves and the sponsorship policy is active:
-  check the Pimlico dashboard (or a `pimlico_getUserOperationGasPrice` call
-  against `https://api.pimlico.io/v2/11155111/rpc?apikey=<key>`), and confirm
-  the policy's spend limits are sized to expected onboarding volume.
-
 If the domainOwner is not authorized, do the Registry authorization from the
 domain owner, then re-check.
 
 ### AS-5 — (removed)
 
-There is nothing to fund: sponsorship gas is Pimlico's, capped by the
-sponsorship policy.
+There is nothing to fund: registration is paid by the user's own deposit
+(`docs/proposals/registration-fee.md`); the service only signs.
 
 ### AS-6 — Bootstrap the account-service database (writes `DATABASE_URL`)
 
@@ -357,84 +355,30 @@ aws ecs wait services-stable --region eu-west-2 \
 curl -fsS -o /dev/null -w '%{http_code}\n' https://account.staging.zk.money/health
 ```
 
-Do the re-roll in a **low-traffic window (or FREEZE first — below)**: a roll
-briefly runs two tasks, and two bundler `NonceLock`s can collide on the shared
-EOA (usually a retryable `nonce too low`, but `bundle()` can leave the paymaster
-charged on an execution failure).
+Every mutating route is gated by the wallet's own bootstrap-key signature
+(`x-obsidion-bootstrap-signature`) — browsers and iOS alike, so there is no
+per-platform credential to enable. The CloudFront origin-request policy forwards
+that header; a 401 `missing credentials` on a gated call through the edge means the
+whitelist and the service's `CREDENTIAL_HEADERS` disagree.
 
-### AS-9 — Enable X sign-in (browser onboarding)
-
-Only needed to serve the **web wallet**: browsers cannot do App Attest, so their
-credential is an X-bound session instead. iOS keeps working on the same instance —
-`app-attest` stays accepted alongside `x-session`.
-
-Prerequisite: an X OAuth 2.0 app whose redirect URI is the wallet origin's
-`/auth/x/callback` (`http://localhost:5173/auth/x/callback` for local dev). It
-must match **byte-for-byte** or X refuses the code exchange.
-
-Adding `xauth` to the tfvar is the whole switch — it also flips
-`OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS` to `app-attest,x-session` and declares the
-three `OXIDE_ACCOUNT_X_*` shells. Never set that env var by hand: `config.ts`
-refuses to boot when the two disagree, which is exactly why it is derived.
-
-```sh
-# xauth is staging's default enabled_services branch — no override needed
-cd iac/deployment && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
-```
-
-Apply creates the three shells holding `REPLACE`, and
-`validate-secrets.sh` gates **every** staging deploy on there being none
-— so seed them in the same window, exactly as in AS-3:
-
-```sh
-put() { aws ssm put-parameter --region eu-west-2 --name "/obsidion/staging/account-service/$1" \
-  --type SecureString --value "$2" --overwrite >/dev/null && echo "ok $1"; }
-
-put OXIDE_ACCOUNT_X_CLIENT_ID    '<x app client id>'
-# zsh has no `read -p` (there it means "from coprocess"); this works in both shells.
-printf 'X client secret: ' >&2; read -rs V; echo
-put OXIDE_ACCOUNT_X_CLIENT_SECRET "$V"; unset V
-put OXIDE_ACCOUNT_X_REDIRECT_URI '<wallet origin>/auth/x/callback'
-
-TIER=staging iac/scripts/validate-secrets.sh   # must print ✓ before re-rolling
-```
-
-Then re-roll per AS-8 and smoke the endpoint the wallet actually calls — it 404s
-until `xauth` is mounted:
-
-```sh
-curl -fsS -o /dev/null -w '%{http_code}\n' \
-  -X POST https://account.staging.zk.money/xauth/start \
-  -H 'content-type: application/json' -d '{}'
-```
-
-`/health` also echoes `enabledServices`, so it should now list `xauth`.
-
-To back it out, drop `xauth` from the tfvar and apply — the shells stop being
-declared and `ACCEPTED_CREDENTIALS` reverts to `app-attest`. Terraform leaves the
-SSM parameters behind; delete them by hand.
-
-### Startup preflights (all three must pass for `/health`)
+### Startup gates (all must pass for `/health`)
 
 The task fails closed on boot unless:
 
-1. the L1 has the **EIP-7951 P-256 precompile** at `0x100` (Sepolia post-Osaka: yes);
-2. the **bundler EOA is allowlisted** on the paymaster (AS-4);
-3. `OxidePaymaster.signer` **equals** the paymaster-signer key's address (AS-4).
+1. the profile at `CONFIG_PROFILE_URL` identifies as `CONFIG_EXPECTED_PROFILE_ID` on
+   `NETWORK`, and its oxide manifest agrees with it about the chain id;
+2. the manifest carries a non-zero `Registry`;
+3. with a `RegistrationController` in the manifest, `ACCOUNT_REGISTRATION_{FEE,MIN}` are set (AS-3).
 
-A `/health` 200 means all three passed. A crash-loop past AS-8 means one didn't
-— check `/ecs/obsidion-staging-account-service`.
+A `/health` 200 means all passed. A crash-loop past AS-8 means one didn't — the boot
+log's `account-service.config.resolved` event (or the refusal before it) names the
+side that lost; check `/ecs/obsidion-staging-account-service`.
 
-> **App-Attest posture (security).** The production App-Attest verifier is
-> **implemented**, so the shipped default (no `IS_TEST_MODE`) authenticates real
-> devices and is safe. **Do not set `ALLOW_TEST_MODE=true` while `paymaster` /
-> `bundler` are enabled** — it disables the App-Attest gate, the IP rate limiter,
-> and the per-device signup quota on a funded sponsor. A closed test window that
-> truly needs it must add an edge gate first (a CloudFront-edge
-> `X-Obsidion-Client` shared secret or a WAF IP allowlist). **Phased option:**
-> deploy `account_service_enabled_services = "domain"` first (zero funds at risk)
-> to prove real-device attestation end-to-end, then flip the tfvar to
-> `"domain,paymaster,bundler"` and re-apply.
+> **Test-mode posture (security).** `IS_TEST_MODE` makes the bootstrap-key gate a
+> pass-through and switches the rate limiter off, so any caller can claim any free
+> tag. Staging runs it deliberately (`account_service_test_mode`, sandbox-parity
+> onboarding); prod refuses it three ways (module validation, `environment.tf`, and
+> the always-declared task-def keys).
 
 > **FREEZE incident switch.** On a suspected key compromise the fast first
 > response is `FREEZE` — every mutating handler 503s while `/health` + info stay
@@ -622,12 +566,12 @@ new material, new Ethereum address — so it's a short ceremony, in this order:
   a new `<service>-<sha>` tag and pins it via `-var '<service>_image_tag=<sha>'`.
 - **No key material handling for account-service.** Its one operator signer
   (domainOwner) is an AWS-managed KMS key — created by the apply, no import
-  ceremony, no raw key to seed. Sponsorship gas is Pimlico's — nothing
-  on-chain to fund.
+  ceremony, no raw key to seed. Nothing on-chain to fund: registration is paid by
+  the user's own deposit.
 
 ## Account-service configuration resolution
 
-Account-service is profile-fed on every tier: the Registry, factory, chain id and ENS domain come
+Account-service is profile-fed on every tier: the Registry, RegistrationController and chain id come
 from its config profile and the oxide manifest that profile points at, resolved once at boot —
 re-roll the service after an oxide stack move or a profile cutover (resolution is never refreshed
 in place). Verifying a roll:
@@ -637,20 +581,18 @@ in place). Verifying a roll:
    - against the fetched profile: `profileId`, `versionId`, `network`
    - `l1Rpc` is logged as host + digest, never the URL — the endpoint is a keyed credential. Check the
      host is the paid provider, and compare the digest across deployments to spot a silent change
-   - against the selected manifest: `registry`, `factory`, `ensDomain`, `manifestGitSha`
+   - against the selected manifest: `registry`, `registrationController`, `manifestGitSha`
    - `chainId` against both — that cross-source check is the one worth re-reading by hand
 
    ```sh
    aws logs tail /ecs/obsidion-staging-account-service --since 10m --region eu-west-2 \
      --filter-pattern '"account-service.config.resolved"'
    ```
-2. Exercise **both** dependent surfaces. `config.registry` feeds the op allowlist *and* the EIP-712
-   `verifyingContract`, so sponsorship passing does not prove signing does:
-   - one real `userSignup` through `/paymaster/sponsor`
-   - one `/domain/sign` NameClaim accepted on-chain
+2. Exercise the signing surface: one `/domain/sign` NameClaim accepted on-chain — and, once the
+   manifest carries a controller, confirm the response carries `terms` whose `register()` lands.
 
-The task definition may still carry legacy identity variables (`OXIDE_ACCOUNT_{CHAIN_ID,ENS_DOMAIN}`
-and friends) until an iac change removes them — unread. **`OXIDE_ACCOUNT_L1_RPC_URL` stays.** It is
+The task definition still carries `OXIDE_ACCOUNT_CHAIN_ID` for an image that predates the profile —
+unread by a profile-fed one. **`OXIDE_ACCOUNT_L1_RPC_URL` stays.** It is
 the one value the env deliberately wins on: the profile is served publicly so its `l1RpcUrl` can
 only be a public node, and removing the secret would move a funded operator onto that shared node
 on the next boot.

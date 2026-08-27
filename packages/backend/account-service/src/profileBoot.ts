@@ -107,9 +107,11 @@ export async function resolveProfileConfig(
 
   // Optional on the tuple — a missing one would otherwise surface deep in a signing path.
   const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
+  // Absent or zero (oxide's placeholder) means no controller; anything else must be a real address
+  // or it would only fail later, inside SignedTerms typed-data construction.
   const registrationController =
     tuple.registrationController && !isAllZeroHex(tuple.registrationController)
-      ? (tuple.registrationController as Address)
+      ? (requireNonZeroL1Address(tuple.registrationController, "registrationController") as Address)
       : undefined
 
   return Object.freeze({

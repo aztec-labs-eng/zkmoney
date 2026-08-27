@@ -39,13 +39,13 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
   `node iac/scripts/kms-eoa-address.mjs "$(TF_DATA_DIR=.terraform-prod terraform
   -chdir=iac/deployment output -raw domain_owner_alias)"`.
 - **todo** — Retire the paymaster-signer KMS key + bundler SSM param (created by an earlier slice;
-  sponsorship + bundling are Pimlico-hosted, so neither is used): the next `terraform apply`
+  the claim server neither sponsors nor bundles, so neither is used): the next `terraform apply`
   schedules the `account_service_paymaster_signer` KMS deletion (7-day window), and the seeded
   `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` param can be deleted with
   `aws ssm delete-parameter`.
-- **todo** — Seed the Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
-  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`) via `iac/scripts/seed-secrets.sh prod` after
-  creating the sponsorship policy in the Pimlico dashboard — it is the spend cap.
+- **todo** — Seed the standard registration schedule (`ACCOUNT_REGISTRATION_FEE`,
+  `ACCOUNT_REGISTRATION_MIN`, fee-token base units) via `iac/scripts/seed-secrets.sh prod` —
+  mandatory at boot once the mainnet oxide manifest carries the `RegistrationController`.
 
 > The KMS-signing PoC keys (`module.eoa` / `module.eoa_byok`) are gone from the config; the apply
 > that drops them schedules a 7-day KMS deletion (their funded EOA is preserved offline). See the
@@ -100,8 +100,7 @@ existing). It:
 - **generates** `common/ADMIN_SECRET_KEY` and `common/FPC_PASSWORD` if unset, backing up any
   freshly generated value to a 0600 file;
 - **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
-  Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
-  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
+  standard registration schedule (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
 The Registry and factory are not SSM values: account-service resolves both from its profile
@@ -149,9 +148,6 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 
 ## Phase 7 — Cut the release
 
-- **todo** — Phased first launch (recommended): `account_service_enabled_services = "domain"` first
-  — proves App-Attest with nothing sponsorable — then flip to `"domain,paymaster,bundler"` once the
-  Pimlico credentials are seeded.
 - **todo** — Dispatch `release-prod.yml`: fast-forwards `main` to `next`'s tip (reviewer-gated;
   no tag is cut).
 - **todo** — Dispatch `deploy-new-version.yml` (target: prod, `contracts` unticked) from `main`;

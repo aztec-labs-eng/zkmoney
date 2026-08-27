@@ -126,40 +126,23 @@ variable "account_service_track_deployed_image" {
 }
 
 variable "account_service_enabled_services" {
-  description = "account-service ENABLED_SERVICES. Full a1 gasless path is \"domain,paymaster,bundler\"; \"domain\" for a phased first deploy; adding \"xauth\" enables browser onboarding and declares the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secret shells — seed them in the same window or the pre-roll validate gate blocks every deploy."
+  description = "account-service ENABLED_SERVICES. \"domain\" — the NameClaim + SignedTerms signer — is the only sub-service the claim server mounts; config.ts refuses any other name at boot."
   type        = string
 }
 
 variable "account_service_chain_id" {
-  description = "OXIDE_ACCOUNT_CHAIN_ID (11155111 = Sepolia, 1 = mainnet). Unset in the service, config.ts defaults to 31337 — which would also bypass auth."
-  type        = string
-}
-
-variable "account_service_ens_domain" {
-  description = "Wire ENS domain for the x-session name binding (/domain/sign only signs claims for namehash(<handle>.<this domain>)). Fixed per network, like the chain id. null = the tier serves no browser onboarding: the OXIDE_ACCOUNT_{ACCEPTED_CREDENTIALS,X_REDIRECT_URI,ENS_DOMAIN} env trio is omitted and the CloudFront edge doesn't forward the x-obsidion-session header trio."
-  type        = string
-  default     = null
-}
-
-variable "account_service_x_redirect_uri" {
-  description = "Where X returns the user after consent — must match the X app registration byte-for-byte. Public by nature (rides in the authorize URL; served unauthenticated by GET /xauth/info), so a tfvar rather than an SSM secret. Only read when account_service_ens_domain is set."
-  type        = string
-  default     = null
-}
-
-variable "account_service_x_min_account_age_days" {
-  description = "OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS — the age floor /xauth/session enforces on the X account behind a session (the price on the Sybil anchor). \"0\" disables the check outright, including its fail-closed refusal of an account whose created_at is unreadable. Only read when account_service_ens_domain is set."
+  description = "OXIDE_ACCOUNT_CHAIN_ID (11155111 = Sepolia, 1 = mainnet). Unread by a profile-fed image (the profile supplies the chain id); kept for an image that predates the profile, where an unset value defaults to 31337 and would also bypass auth."
   type        = string
 }
 
 variable "account_service_test_mode" {
-  description = "Run account-service with IS_TEST_MODE + ALLOW_TEST_MODE: the credential gate (X session / App Attest) becomes a pass-through and rate limits switch off, so any caller can claim any free tag — sandbox-parity onboarding for test tiers. A full auth bypass on a funded paymaster; refused on prod (validated here AND pinned false in environment.tf)."
+  description = "Run account-service with IS_TEST_MODE + ALLOW_TEST_MODE: the bootstrap-key credential gate becomes a pass-through and rate limits switch off, so any caller can claim any free tag — sandbox-parity onboarding for test tiers. A full auth bypass on the registration signer; refused on prod (validated here AND pinned false in environment.tf)."
   type        = bool
   default     = false
 
   validation {
     condition     = !(var.account_service_test_mode && var.env == "prod")
-    error_message = "account_service_test_mode is forbidden on prod — it disables the credential gate and rate limits on a funded paymaster."
+    error_message = "account_service_test_mode is forbidden on prod — it disables the credential gate and rate limits on the registration signer."
   }
 }
 

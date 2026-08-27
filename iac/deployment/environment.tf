@@ -91,27 +91,11 @@ module "backend_tier" {
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
-  # Full gasless stack + browser onboarding (xauth) on both tiers. Seed the tier's two X-OAuth
-  # secrets before its account-service roll — the pre-roll validate gate blocks without them.
-  account_service_enabled_services = coalesce(
-    var.account_service_enabled_services,
-    "domain,paymaster,bundler,xauth"
-  )
-  # The Registry name domain — fixed per network, like the chain id. oxide's prod.json leaves
-  # ensDomain empty by design; the wallet hardcodes zk.money on mainnet the same way.
-  account_service_ens_domain = var.environment == "prod" ? "zk.money" : "oxidestaging.eth"
-  # Staging drops the X account-age floor to a day so a test handle is usable almost immediately;
-  # prod keeps the 365-day price on the Sybil anchor. Non-zero on purpose — 0 would also skip the
-  # fail-closed refusal of an unreadable created_at, and staging is where that branch gets exercised.
-  account_service_x_min_account_age_days = var.environment == "prod" ? "365" : "1"
-  account_service_x_redirect_uri = coalesce(
-    var.account_service_x_redirect_uri,
-    var.environment == "prod"
-    ? "https://wallet.zk.money/auth/x/callback"
-    : "https://wallet.staging.zk.money/auth/x/callback"
-  )
-  # Sandbox-parity onboarding escape hatch (any tag, no X / App Attest, no rate limits). Prod
-  # never — it is a full auth bypass on a funded paymaster (the module refuses it there too).
+  # "domain" is the whole claim server; config.ts refuses any other sub-service name.
+  account_service_enabled_services = coalesce(var.account_service_enabled_services, "domain")
+  # Sandbox-parity onboarding escape hatch (any tag, no bootstrap-key credential, no rate limits).
+  # Prod never — it is a full auth bypass on the registration signer (the module refuses it there
+  # too).
   account_service_test_mode = var.environment == "prod" ? false : true
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).

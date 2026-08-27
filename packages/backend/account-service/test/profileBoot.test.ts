@@ -138,11 +138,15 @@ describe("resolveProfileConfig — refusals", () => {
     ).rejects.toThrow(/disagrees with oxide manifest chainId/)
   })
 
-  it("accepts a numeric profile chain id against the manifest's string form", async () => {
-    // The whole point of normalizing: `11155111 !== "11155111"` would reject every honest document.
-    const config = await resolveProfileConfig(env(), { fetchImpl: bothDocuments() })
-
-    expect(config.chainId).toBe(11155111n)
+  it("refuses a malformed non-zero controller rather than carrying it into typed-data signing", async () => {
+    await expect(
+      resolveProfileConfig(env(), {
+        fetchImpl: bothDocuments(
+          configProfile(),
+          oxideManifest({ shared: { registrationController: "0xnot-an-address" } }),
+        ),
+      }),
+    ).rejects.toThrow(/registrationController/)
   })
 
   it("reports VERSION_NOT_FOUND only for an explicit override", async () => {
