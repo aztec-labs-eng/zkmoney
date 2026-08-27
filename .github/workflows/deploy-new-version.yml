@@ -10,9 +10,7 @@
 # additionally behind required reviewers — expect up to three approval waves: prepare, the
 # build/contracts fan-out, finalize), and a credential-free guard job refuses prod off main's tip
 # before any approval is asked. `scripts/deployctl all deploy --promote` remains the
-# workstation-parity path; each job here drives the same layer scripts it does. Every job runs on
-# gantry's ephemeral spot runners, so a reclaim mid-apply or mid-roll re-enters the layer script
-# from the top on the single retry.
+# workstation-parity path; each job here drives the same layer scripts it does.
 
 name: Deploy new version
 
@@ -67,7 +65,7 @@ jobs:
   # Ungated and credential-free, so both refusals land BEFORE anyone approves the environment.
   guard:
     name: Guard (${{ inputs.target }})
-    runs-on: gantry-x64-8cpu
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # Same tip-of-main rule as deploy-infra's apply-prod-app: the production environment's
@@ -92,7 +90,7 @@ jobs:
   prepare:
     name: Gates + infra (${{ inputs.target }})
     needs: guard
-    runs-on: gantry-x64-8cpu
+    runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
     outputs:
@@ -261,7 +259,7 @@ jobs:
     name: Deploy contracts (${{ inputs.target }})
     needs: [prepare, toolchain]
     if: inputs.contracts
-    runs-on: gantry-aztec-8cpu
+    runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 90
     steps:
@@ -284,7 +282,7 @@ jobs:
           path: packages/contracts/src/artifacts
 
       # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored
-      # oxide L1 contracts; the aztec AMI bakes the pinned Foundry, so this only puts it on PATH.
+      # oxide L1 contracts; ubuntu-latest bakes no Foundry the way the gantry AMI does.
       - name: Install Foundry
         run: .github/scripts/install-foundry.sh
 
@@ -326,7 +324,7 @@ jobs:
     name: Build web wallet (${{ inputs.target }})
     needs: [prepare, toolchain]
     if: inputs.web_wallet
-    runs-on: gantry-aztec-8cpu
+    runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
     steps:
@@ -371,7 +369,7 @@ jobs:
           path: packages/contracts/src/artifacts
 
       # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored
-      # oxide L1 contracts; the aztec AMI bakes the pinned Foundry, so this only puts it on PATH.
+      # oxide L1 contracts; ubuntu-latest bakes no Foundry the way the gantry AMI does.
       - name: Install Foundry
         run: .github/scripts/install-foundry.sh
 
@@ -422,7 +420,7 @@ jobs:
     # Every selected layer must have SUCCEEDED — a layer job that is skipped (which a failed
     # toolchain also causes) satisfies this only when its input is off.
     if: ${{ !cancelled() && needs.prepare.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
-    runs-on: gantry-x64-8cpu
+    runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
     steps:
