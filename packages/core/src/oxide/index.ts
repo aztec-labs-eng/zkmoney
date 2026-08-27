@@ -98,8 +98,9 @@ export interface ExtractOxideEnvTupleOptions {
    * Enforce the strict mainnet (`prod.json`) schema: the a1/SIPA/fee address
    * surface present as well-formed NON-ZERO addresses and a numeric
    * `rollupVersion`. `accountFactory`/`entryPoint`/`ensDomain` are NOT required
-   * here — the app hardcodes entryPoint/ensDomain and reads the self-deployed
-   * factory from the profile document. Off for testnet/staging/dev/sandbox,
+   * here — the app hardcodes entryPoint/ensDomain, and the factory (oxide's on
+   * every network) is demanded non-zero by its consumers, not by the parser,
+   * so a pre-ship prod.json still parses. Off for testnet/staging/dev/sandbox,
    * which tolerate the leaner tuple.
    */
   requireProdSchema?: boolean

@@ -1,8 +1,5 @@
 const L2 = (n: string) => `0x${n.repeat(64).slice(0, 64)}`
 
-/** The schema requires an L1 accountFactory entry; nothing in this service reads it. */
-const PROFILE_ACCOUNT_FACTORY = "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
-
 export function configProfile(
   overrides: {
     shared?: Record<string, unknown>
@@ -39,7 +36,6 @@ export function configProfile(
           expectedEntryTimestamp: "2026-08-01T10:00:00.000Z",
         },
         contracts: {
-          accountFactory: { address: PROFILE_ACCOUNT_FACTORY },
           oidcKeyRegistry: { address: L2("a"), classId: L2("b") },
         },
         ...overrides.version,
