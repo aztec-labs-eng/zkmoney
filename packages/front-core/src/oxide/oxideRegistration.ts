@@ -496,7 +496,9 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   const runBroadcast = () =>
     deps.broadcast(payload).then(
       async () => {
-        await pendingStore.upsert(oxideAccount, { broadcast: true }).catch(() => {})
+        await pendingStore
+          .upsert(oxideAccount, { broadcast: true, lastBroadcastAt: Date.now() })
+          .catch(() => {})
         return true
       },
       (err) => {
@@ -654,11 +656,13 @@ async function resumeTickBody(
 
   // ── Re-broadcast branch: the relayer never heard about the SIPA, or the funded deposit is not
   //    getting swept. Needs sign deps (re-derive consent, re-request the claim). ──
+  // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
+  // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time, for
+  // as long as the sweep is failing, which is exactly when it never stops. A SIPA that cannot be
+  // swept (an unallowlisted fee beneficiary, say) is a permanent condition, not a slow relayer.
+  const lastNudge = record.lastBroadcastAt ?? record.fundedAt
   const fundedTooLong =
-    funded &&
-    !swept &&
-    record.fundedAt !== undefined &&
-    now() - record.fundedAt > AWAITING_SWEEP_WINDOW_MS
+    funded && !swept && lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
   const needsBroadcast = !record.broadcast || fundedTooLong
   if (!needsBroadcast) return backoff(RESUME_DETECT_POLL_MS)
   if (escalated && !opts.force) return backoff(RESUME_TRANSIENT_RETRY_MS)
@@ -738,7 +742,7 @@ async function resumeTickBody(
     const consentSig = await consentFor(signDeps.masterSecret, derivation, env)
     await signDeps.broadcast(assemblePayload(derivation, claim, consentSig))
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
-    await pendingStore.upsert(account, { broadcast: true }).catch(() => {})
+    await pendingStore.upsert(account, { broadcast: true, lastBroadcastAt: now() }).catch(() => {})
   } catch (err) {
     return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
   }
