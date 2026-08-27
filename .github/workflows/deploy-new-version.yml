@@ -170,6 +170,7 @@ jobs:
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ github.token }}
 
       - name: Cache compiled Noir contracts
         id: cache-contracts
