@@ -17,7 +17,9 @@ runs:
     - shell: bash
       run: .github/scripts/setup-pnpm.sh
 
-    - uses: actions/cache@v4
+    # Skipped when the calling workflow sets SKIP_ACTIONS_CACHE; the install below still runs.
+    - if: env.SKIP_ACTIONS_CACHE != 'true'
+      uses: actions/cache@v4
       with:
         path: ${{ env.STORE_PATH }}
         # Explicit paths, not '**/pnpm-lock.yaml': the post-job save re-evaluates this

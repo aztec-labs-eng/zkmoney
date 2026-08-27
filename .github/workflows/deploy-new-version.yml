@@ -62,6 +62,10 @@ env:
   # composed document goes to gitignored scratch instead — landing an artifact on the tracked file
   # would trip deployctl's clean-worktree refusal.
   MANIFEST_DIR: .deploy-state/profiles
+  # TEMPORARY: every actions/cache step in this workflow and the composite actions it calls is
+  # skipped while the gantry move is being proven, so each job takes the cold path. Remove this
+  # line to restore caching; nothing else reads it.
+  SKIP_ACTIONS_CACHE: "true"
 
 jobs:
   # Ungated and credential-free, so both refusals land BEFORE anyone approves the environment.
@@ -180,6 +184,7 @@ jobs:
 
       - name: Cache compiled Noir contracts
         id: cache-contracts
+        if: env.SKIP_ACTIONS_CACHE != 'true'
         uses: actions/cache@v4
         with:
           path: packages/contracts/src/artifacts/target
