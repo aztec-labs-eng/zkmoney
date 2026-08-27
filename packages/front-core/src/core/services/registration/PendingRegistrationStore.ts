@@ -7,7 +7,7 @@
  * swept", not a bundler receipt: the record tracks the registration SIPA the sender funds and the
  * deposit/sweep bookmarks, and a relayer (or the self-custody router) does the on-chain sweep.
  *
- * The record holds NO bearer material: the NameClaim, the consent signature, and the fee waiver are
+ * The record holds NO bearer material: the NameClaim, the consent signature, and the signed terms are
  * never persisted — they are re-derivable (consentSig, deterministic in the master secret) or
  * re-requestable (the NameClaim, re-issued by the claim server), so the record stays valid in plain
  * (unencrypted) storage on every platform. Writes are strict: a failed adapter write rejects the

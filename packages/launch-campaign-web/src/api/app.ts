@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { setCookie } from "hono/cookie"
+import { cors } from "hono/cors"
 import { HTTPException } from "hono/http-exception"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
 import { toHex, type Hex } from "viem"
@@ -26,6 +27,7 @@ import {
   OG_IMAGE_WIDTH,
 } from "../../lib/invite/constants"
 import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
+import { parseAdmissionVerifyRequest, verifyAdmissionByAddress } from "./admissionVerify"
 import type { Auth, CampaignContext } from "./auth"
 import { dbTransaction, type Db } from "./db"
 import {
@@ -48,7 +50,7 @@ import {
   recordPushReceipt,
   savePushSubscription,
 } from "./push"
-import { awardReward, CATEGORY_REWARD_TYPE, queuePosition } from "./rewards"
+import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
   proxyCheckAvailability,
@@ -298,10 +300,27 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     })
   })
 
-  /** The signed-in user's queue position (scored sign-up rank; src/api/rewards.ts). */
-  app.get("/api/rewards", async (c) => {
+  /** The signed-in user's admission state (src/api/rewards.ts). */
+  app.get("/api/admission", async (c) => {
     const userId = await requireUserId(c)
-    return c.json({ queuePosition: await queuePosition(db, userId) })
+    const state = await admissionState(db, userId)
+    // Sessions cascade away with their user row; reaching here without one is a delete race.
+    if (!state) throw apiError(404, "Unknown user")
+    c.header("Cache-Control", "private, no-store")
+    return c.json(state)
+  })
+
+  /** Admission for the wallet (src/api/admissionVerify.ts): signature-authenticated and
+   * cookie-free, so it is CORS-open for the wallet origin. */
+  app.use("/api/admission/verify", cors())
+  app.post("/api/admission/verify", async (c) => {
+    const req = parseAdmissionVerifyRequest(await c.req.json().catch(() => null))
+    if (!req) throw apiError(400, "Invalid admission verify payload")
+    const result = await verifyAdmissionByAddress(db, req)
+    if (result.kind === "unauthorized") throw apiError(401, "Unauthorized")
+    if (result.kind === "unknown-address") throw apiError(404, "Unknown address")
+    c.header("Cache-Control", "private, no-store")
+    return c.json(result.state)
   })
 
   /** Client-asserted reward actions (share on X); the rest are awarded server-side. */

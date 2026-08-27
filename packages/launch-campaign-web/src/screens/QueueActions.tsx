@@ -6,7 +6,6 @@ import { Backdrop, UserHeader, XGlyph } from "../components/Chrome"
 import { walletHandoffUrl } from "../registration/handoff"
 import { depositAmountLabel } from "../registration/registrationFee"
 import { useApp } from "../state/app"
-import { useQueuePosition } from "../state/useQueuePosition"
 
 type RowStatus =
   | { kind: "cta"; label: string; icon: ReactNode; highlight?: boolean; onClick: () => void }
@@ -68,8 +67,7 @@ const shareBoxIcon = (
 
 /** Screen 3: queue position + the four queue-jump action rows. */
 export function QueueActions() {
-  const { user, verifiedRoles, tagShared, openFlow } = useApp()
-  const position = useQueuePosition()
+  const { user, queuePosition, verifiedRoles, tagShared, openFlow } = useApp()
   if (!user) return null
 
   const joinedBadge = (count: number) =>
@@ -89,9 +87,9 @@ export function QueueActions() {
       <main className="lcw-queue__content">
         <div className="lcw-queue__position">
           <p className="lcw-queue__label">QUEUE POSITION</p>
-          {/* Real position only: a placeholder until /api/rewards answers, never the mock. */}
+          {/* Real position only: a placeholder until /api/admission answers, never the mock. */}
           <p className="lcw-queue__number">
-            {position === null ? "…" : `#${position.toLocaleString("en-US")}`}
+            {queuePosition === null ? "…" : `#${queuePosition.toLocaleString("en-US")}`}
           </p>
           {/* "You moved up +X spots today!" is hidden until movement tracking is real. */}
           {/* Fixed until a real wait estimate exists. */}

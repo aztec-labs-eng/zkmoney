@@ -31,16 +31,28 @@ describe("registration deposit floor", () => {
     expect(await reader.floor(TOKEN, "0xacc1")).toBe(11n * DAI)
   })
 
-  it("drops the fee for an account whose claim carries a waiver", async () => {
+  it("prices the floor off an account's signed terms, immutables for everyone else", async () => {
     const { client: publicClient } = client({ min: 10n * DAI, fee: 1n * DAI, skim: DAI / 4n })
     const reader = createRegistrationDepositReader({
       publicClient,
       depositFeeStore: FEE_STORE,
       registry: REGISTRY,
-      isFeeWaived: (account) => account === "0xwaived",
+      termsFor: (account) =>
+        account === "0xsigned" ? { fee: 0n, minDeposit: 2n * DAI } : undefined,
     })
-    expect(await reader.floor(TOKEN, "0xwaived")).toBe(10n * DAI)
+    expect(await reader.floor(TOKEN, "0xsigned")).toBe(2n * DAI)
     expect(await reader.floor(TOKEN, "0xother")).toBe(11n * DAI)
+  })
+
+  it("a fully-waived signed schedule still floors at the bridge skim", async () => {
+    const { client: publicClient } = client({ min: 10n * DAI, fee: 1n * DAI, skim: DAI / 4n })
+    const reader = createRegistrationDepositReader({
+      publicClient,
+      depositFeeStore: FEE_STORE,
+      registry: REGISTRY,
+      termsFor: () => ({ fee: 0n, minDeposit: 0n }),
+    })
+    expect(await reader.floor(TOKEN, "0xwaived")).toBe(DAI / 4n)
   })
 
   it("never floors below the bridge skim on a fee-less deployment", async () => {
@@ -80,8 +92,8 @@ describe("registration deposit floor", () => {
       depositFeeStore: FEE_STORE,
       registry: REGISTRY,
     })
-    // The mirrored constants hold the sandbox profile (10 / 1 DAI), so even the fallback floors 11.
-    expect(await reader.floor(TOKEN, "0xacc1")).toBe(11n * DAI)
+    // The mirrored constants hold the campaign spec (10 min + 5 fee DAI), so the fallback floor is 15.
+    expect(await reader.floor(TOKEN, "0xacc1")).toBe(15n * DAI)
     values.fail = false
     expect(await reader.floor(TOKEN, "0xacc1")).toBe(11n * DAI)
   })

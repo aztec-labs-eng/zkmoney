@@ -97,13 +97,11 @@ describe("proxyReserveName", () => {
   })
 
   it("answers a clean 503 (not a bare crash) when account-service is unreachable", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new Error("ECONNREFUSED")
-      }),
-    )
-    const result = await proxyReserveName(DEPS, VALID)
+    // The proxy dials node:http, so unreachability must be real: an ephemeral port that just
+    // closed is guaranteed dead, unlike a fixed port a local sandbox stack may be listening on.
+    const { url, server } = await fakeClaimServer(200, {})
+    await new Promise((resolve) => server.close(resolve))
+    const result = await proxyReserveName({ accountServiceUrl: url }, VALID)
     expect(result.status).toBe(503)
     expect(result.retryAfterSec).toBeGreaterThan(0)
   })

@@ -253,6 +253,9 @@ export function extractOxideEnvTuple(
       shared.accountRegistry ?? current.accountRegistry ?? shared.registry ?? current.registry,
     ),
     accountFactory: optionalString(shared.accountFactory ?? current.accountFactory),
+    registrationController: optionalString(
+      shared.registrationController ?? current.registrationController,
+    ),
     paymaster: optionalString(shared.paymaster ?? current.paymaster),
     entryPoint: optionalString(shared.entryPoint ?? current.entryPoint),
     ensDomain: optionalString(shared.ensDomain ?? current.ensDomain),

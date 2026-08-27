@@ -100,8 +100,14 @@ export async function buildWebDetectionDeps(
       publicClient,
       depositFeeStore: requireTupleField(tuple, "depositFeeStore") as `0x${string}`,
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
-      // The record holds no waiver; the saved terms are where this wallet keeps it.
-      isFeeWaived: (account) => loadRegistrationTerms(account)?.feeWaived === true,
+      registrationController: tuple.registrationController as `0x${string}` | undefined,
+      // The record holds no bearer material; the saved terms carry the signed amounts.
+      termsFor: (account: string) => {
+        const terms = loadRegistrationTerms(account)
+        return terms?.fee !== undefined && terms.minDeposit !== undefined
+          ? { fee: BigInt(terms.fee), minDeposit: BigInt(terms.minDeposit) }
+          : undefined
+      },
     }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
@@ -209,7 +215,9 @@ export function cacheConfirmedNameClaim(
 
 export function applyIdentityOutcome(outcome: OxideResumeOutcome): void {
   const identity = loadWalletIdentity()
-  if (outcome === "needs_recovery" && identity?.pending) markRecoveryNotice(identity.handle)
+  if (outcome === "needs_recovery" && identity?.pending && identity.handle) {
+    markRecoveryNotice(identity.handle)
+  }
   if (outcome === "taken" || outcome === "failed" || outcome === "needs_recovery") {
     retractPendingWalletIdentity()
   }

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, type BrowserContext, type Page } from "@playwright/test"
+import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
 
@@ -85,10 +86,12 @@ function readUint(address: string, fn: string): bigint {
 }
 
 /** What a registration deposit must cover: the deployment's minimum + fee (the signed terms the
- *  test-mode account-service issues mirror these immutables). */
+ *  test-mode account-service issues mirror these immutables). The sandbox deploys the schedule at
+ *  0; a deposit only counts as funded when non-zero, so fund the wallet's quote instead. */
 async function registrationTotal(shared: ManifestShared): Promise<bigint> {
   const source = shared.registrationController ?? shared.accountRegistry
-  return readUint(source, "REGISTRATION_MIN") + readUint(source, "REGISTRATION_FEE")
+  const onChain = readUint(source, "REGISTRATION_MIN") + readUint(source, "REGISTRATION_FEE")
+  return onChain > 0n ? onChain : REGISTRATION_MIN + REGISTRATION_FEE
 }
 
 function mint(token: string, to: string, amount: bigint): void {

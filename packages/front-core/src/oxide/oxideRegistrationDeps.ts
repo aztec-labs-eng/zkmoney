@@ -255,7 +255,7 @@ const REGISTRATION_IMMUTABLES_ABI = [
 
 /**
  * L1 deposit/sweep reads for the detection tick. The `floor` prices the registry's own requirement
- * (`REGISTRATION_MIN` + `REGISTRATION_FEE` unless the account's claim carries a waiver), never below
+ * (the signed terms when held, else `REGISTRATION_MIN` + `REGISTRATION_FEE`), never below
  * the token's bridge skim so a fee-less deployment's dust deposit still doesn't read funded. The
  * immutables come from the chain (read once, cached); the mirrored constants only answer a failed
  * read. The floor is a progress signal — the Registry read is the authoritative confirmation.
@@ -263,21 +263,26 @@ const REGISTRATION_IMMUTABLES_ABI = [
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
   depositFeeStore: Address
-  /** AccountRegistry whose immutables price the floor. */
+  /** AccountRegistry — holds the schedule immutables on pre-controller-split pins. */
   registry: Address
-  /** Whether this account's claim waives the fee (the record holds no bearer material). */
-  isFeeWaived?: (account: string) => boolean
+  /** The blessed RegistrationController; when present its immutables price the default floor
+   *  (the schedule moved off the registry at the controller split). */
+  registrationController?: Address
+  /** This account's signed-terms amounts when the wallet holds them (the record has no bearer
+   *  material); undefined prices the floor off the immutable schedule. */
+  termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
 }): RegistrationDepositReader {
+  const scheduleHolder = deps.registrationController ?? deps.registry
   let immutables: Promise<{ min: bigint; fee: bigint }> | undefined
   const registrationImmutables = () =>
     (immutables ??= Promise.all([
       deps.publicClient.readContract({
-        address: deps.registry,
+        address: scheduleHolder,
         abi: REGISTRATION_IMMUTABLES_ABI,
         functionName: "REGISTRATION_MIN",
       }),
       deps.publicClient.readContract({
-        address: deps.registry,
+        address: scheduleHolder,
         abi: REGISTRATION_IMMUTABLES_ABI,
         functionName: "REGISTRATION_FEE",
       }),
@@ -300,11 +305,14 @@ export function createRegistrationDepositReader(deps: {
     readSweeps: async (sipa) =>
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
-      const [{ min, fee }, skim] = await Promise.all([
-        registrationImmutables(),
+      const terms = deps.termsFor?.(account)
+      const [schedule, skim] = await Promise.all([
+        terms
+          ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
+          : registrationImmutables(),
         readDepositFee(deps.publicClient, deps.depositFeeStore, token),
       ])
-      const owed = min + (deps.isFeeWaived?.(account) ? 0n : fee)
+      const owed = schedule.min + schedule.fee
       return owed > skim ? owed : skim
     },
   }

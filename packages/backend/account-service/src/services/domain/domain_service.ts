@@ -1,7 +1,7 @@
 /**
  * DomainService — signs the EIP-712 `NameClaim` that authorizes an L1 account to claim a Registry
- * name, plus (C6) the campaign fee waiver issued beside it. The single most sensitive signature
- * this service produces; every sign is mediated by the durable two-phase claim ledger so
+ * name, plus the operator-signed registration terms issued beside it. The single most sensitive
+ * signature this service produces; every sign is mediated by the durable two-phase claim ledger so
  * retries/crashes can't mint a second live grant or strand a device behind a dead authorization.
  *
  * Every claim is gated by the name-policy store FIRST: blocked names are refused outright, and a
@@ -23,7 +23,7 @@ import type {
   ReservationOutcome,
 } from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
-import { buildFeeWaiverTypedData } from "./feeWaiver.js"
+import { buildSignedTermsTypedData } from "./registrationTerms.js"
 
 // A chain-read blip clears in a block or two, so the client should come straight back.
 const RETRY_AFTER_CLOCK_SEC = 15
@@ -41,11 +41,13 @@ export interface SignNameOutput {
   nonce: string
   deadline: string
   /**
-   * Present when this name is fee-free under the campaign waiver policy (registration-fee.md).
-   * `nonce`/`deadline`/`signature` are exactly the `FeeWaiver` calldata struct `register()` expects
-   * (oxide PR #504) — the caller passes this straight through.
+   * Present whenever terms signing is configured (OXIDE_REGISTRATION_CONTROLLER). Exactly the
+   * operator-signed `SignedTerms` struct `register()` verifies — it DEFINES the registration fee
+   * and minimum deposit for this name (the reduced schedule for free-first-Y grants, the standard
+   * one otherwise); the caller passes it straight through. Absent, the contract's immutable
+   * schedule applies. Amounts and uint256s are decimal strings — JSON has no bigint.
    */
-  waiver?: { signature: Hex; nonce: string; deadline: string }
+  terms?: { fee: string; minDeposit: string; nonce: string; deadline: string; signature: Hex }
 }
 
 export class DomainService {
@@ -128,14 +130,16 @@ export class DomainService {
 
     // The global name-availability gate runs FIRST, ahead of the per-device claim ledger: a
     // blocked or already-reserved-elsewhere name must fail before a nonce is spent or a signature
-    // produced. The reservation deadline mirrors what a fresh claim would get — see
-    // PgNamePolicyStore.checkAndReserve for why that is safe even on a replay/redrive.
+    // produced. The deadline passed here is the reservation HOLD (campaign spec: a reserved tag is
+    // held while its owner queues, 15 days at most) — the store anchors it at the first reserve
+    // and a re-sign inside a live hold never extends it. The NameClaim's own deadline stays the
+    // short validity window; re-signing refreshes the claim, not the hold.
     let availability: ReservationOutcome
     try {
       availability = await this.policy.checkAndReserve(
         input.nameHash,
         input.keyId,
-        BigInt(nowSeconds + this.config.validityWindowSeconds),
+        BigInt(nowSeconds + this.config.reservationHoldSeconds),
         nowSeconds,
       )
     } catch {
@@ -223,46 +227,58 @@ export class DomainService {
       claim = { signature, nonce: reservation.nonce, deadline: reservation.deadline }
     }
 
-    const waiver = await this.maybeIssueWaiver(input.nameHash, input.userAddress, claim.deadline)
+    const terms = await this.maybeSignTerms(input.nameHash, input.userAddress, claim.deadline)
     return {
       signature: claim.signature,
       nonce: claim.nonce.toString(),
       deadline: claim.deadline.toString(),
-      ...(waiver ? { waiver } : {}),
+      ...(terms ? { terms } : {}),
     }
   }
 
   /**
-   * Grants a free-registration waiver when the campaign cap allows it. Degrades to "no waiver"
-   * rather than failing the whole sign — the NameClaim above is the essential grant, the waiver is
-   * a bonus the caller can be missing without being blocked from registering (at the standard fee).
+   * Signs the terms the store quotes for this name: the reduced schedule while the campaign cap
+   * has room, the standard one after. Degrades to "no terms" rather than failing the whole sign —
+   * the NameClaim above is the essential grant, and absent terms the contract's immutable schedule
+   * still lets the caller register. The signature binds the persisted nonce and amounts, so a
+   * re-sign after a config change re-quotes the ORIGINAL schedule with a fresh deadline.
    */
-  private async maybeIssueWaiver(
+  private async maybeSignTerms(
     nameHash: Hex,
     owner: Address,
     deadline: bigint,
-  ): Promise<{ signature: Hex; nonce: string; deadline: string } | undefined> {
-    if (this.config.freeWaiverMax <= 0) return undefined
+  ): Promise<SignNameOutput["terms"]> {
+    const registrationController = this.config.registrationController
+    if (!registrationController) return undefined
     try {
       const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
-      const grant = await this.policy.tryGrantWaiver(
+      const grant = await this.policy.getOrCreateTerms(
         nameHash,
         freshNonce,
-        this.config.freeWaiverMax,
+        { fee: this.config.registrationFee, minDeposit: this.config.registrationMin },
+        { fee: this.config.waivedFee, minDeposit: this.config.waivedMin },
+        this.config.reducedTermsMax,
       )
-      if (grant.kind === "cap-reached") return undefined
-      const typedData = buildFeeWaiverTypedData({
+      const typedData = buildSignedTermsTypedData({
         chainId: this.config.chainId,
-        accountRegistry: this.config.registry,
+        registrationController,
         nameHash,
         owner,
+        fee: grant.fee,
+        minDeposit: grant.minDeposit,
         nonce: grant.nonce,
         deadline,
       })
       const signature = await this.signer.signTypedData(typedData)
-      return { signature, nonce: grant.nonce.toString(), deadline: deadline.toString() }
+      return {
+        fee: grant.fee.toString(),
+        minDeposit: grant.minDeposit.toString(),
+        nonce: grant.nonce.toString(),
+        deadline: deadline.toString(),
+        signature,
+      }
     } catch (err) {
-      console.error("[domain] waiver issuance failed, continuing without one:", err)
+      console.error("[domain] terms issuance failed, continuing without terms:", err)
       return undefined
     }
   }

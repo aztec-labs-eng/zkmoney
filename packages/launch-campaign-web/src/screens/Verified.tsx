@@ -6,10 +6,9 @@ import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import { useInviteUrl, useOgCardUrl } from "../invites"
 import { IS_PRODUCTION } from "../mocks"
-import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
-import { useQueuePosition } from "../state/useQueuePosition"
+import { usePostRewardAction } from "../state/useAdmission"
 
 /** Cap on holding the reveal for the share card: card generation runs ~10s server-side after
  * sign-up, but its polling only gives up after ~60s, far too long to sit on a spinner. Past the
@@ -24,10 +23,10 @@ const CARD_HOLD_MAX_MS = 15_000
  * once the card settled or the hold cap expired.
  */
 export function Verified() {
-  const { user, arriveAtQueue } = useApp()
-  const position = useQueuePosition()
+  const { user, queuePosition, arriveAtQueue } = useApp()
   const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
   const ogCard = useOgCardUrl()
+  const rewardAction = usePostRewardAction()
   const [cardReady, setCardReady] = useState(false)
   const [holdExpired, setHoldExpired] = useState(false)
   useEffect(() => {
@@ -44,7 +43,7 @@ export function Verified() {
     // not gate the button (that left it permanently disabled whenever /api/invites/mine was unset).
     if (IS_PRODUCTION && !ready) return
     if (IS_PRODUCTION) openXCompose(shareUrl)
-    postRewardAction("share-tag-on-x")
+    rewardAction.mutate("share-tag-on-x")
     arriveAtQueue(true)
   }
 
@@ -58,7 +57,7 @@ export function Verified() {
           <div className="lcw-verified__text">
             {/* Real position only; a non-breaking space holds the line while it loads. */}
             <p className="lcw-verified__position">
-              {position === null ? " " : `Position #${position.toLocaleString("en-US")}`}
+              {queuePosition === null ? " " : `Position #${queuePosition.toLocaleString("en-US")}`}
             </p>
             <h1 className="lcw-verified__headline">You&rsquo;re on the list!</h1>
             <p className="lcw-verified__subhead">

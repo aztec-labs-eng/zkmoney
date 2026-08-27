@@ -433,7 +433,7 @@ describe("basic auth skips shared-invite surfaces", () => {
     for (const url of [
       "https://zk.money/",
       "https://zk.money/invite/not-a-code",
-      "https://zk.money/api/rewards",
+      "https://zk.money/api/admission",
     ]) {
       const res = middleware(new Request(url))
       expect(res?.status).toBe(401)

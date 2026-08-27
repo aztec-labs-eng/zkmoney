@@ -22,6 +22,7 @@ import {
   encodeRegistrationProofs,
   encodeSweep,
   type DomainAuthArg,
+  type SignedTermsArg,
   type SipaDeployArgs,
   type SweepArgs,
 } from "@oxide/l1-contracts"
@@ -362,7 +363,7 @@ export function buildSipaSweepCall(params: {
  * The registration self-sweep call: the SAME deploy-and-sweep a relayer runs for a RegistrationSIPA
  * (the register-deploy-and-sweep inside `RegistrationSIPA._execute`), submitted by the user as their
  * own relayer. Mirrors {@link buildSipaSweepCall} for a plain deposit, but reveals the registration
- * record as `intentData` and packs the consent/domain/waiver as `proofs`. Naming the user's own L1
+ * record as `intentData` and packs the consent/domain/terms as `proofs`. Naming the user's own L1
  * address as `relayer` returns the pool tip to them; the on-chain registration fee still comes out
  * of the deposit — bypassing the relayer changes who submits, not what is charged.
  */
@@ -377,8 +378,8 @@ export function buildRegistrationSweepCall(params: {
   registrationData: Hex
   consentSig: Hex
   domainAuth: DomainAuthArg
-  /** {@link EMPTY_FEE_WAIVER} for a paid registration. */
-  feeWaiver: DomainAuthArg
+  /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
+  signedTerms: SignedTermsArg
   token: Address
   /** Credited the pool tip — the user's own L1 address for a self-sweep. */
   relayer: Address
@@ -398,7 +399,7 @@ export function buildRegistrationSweepCall(params: {
       proofs: encodeRegistrationProofs({
         consentSig: params.consentSig,
         domainAuth: params.domainAuth,
-        feeWaiver: params.feeWaiver,
+        signedTerms: params.signedTerms,
       }),
     },
     multicall3: params.multicall3,
@@ -414,10 +415,11 @@ export function buildRegistrationSweepCall(params: {
 export { encodeSweep } from "@oxide/l1-contracts"
 export type { SipaDeployArgs, SweepArgs } from "@oxide/l1-contracts"
 
-/** The registration sweep's domain-auth / fee-waiver struct (oxide `DomainAuthArg`). */
+/** The registration sweep's domain-auth struct (oxide `DomainAuthArg`). */
 export type SweepSigStruct = DomainAuthArg
-/** No waiver: a paid registration carries an empty domain-auth. */
-export const EMPTY_FEE_WAIVER: SweepSigStruct = { nonce: 0n, deadline: 0n, signature: "0x" }
+/** The operator-signed terms struct and its "no terms" marker (the immutable schedule applies). */
+export { EMPTY_SIGNED_TERMS } from "@oxide/l1-contracts"
+export type { SignedTermsArg } from "@oxide/l1-contracts"
 
 /** The per-transaction deposit ceiling `sweepable` measures against, for callers that name it in UI. */
 export { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"

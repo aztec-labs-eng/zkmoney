@@ -10,7 +10,7 @@ import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
-import { SecureNameNoticeCard } from "../../features/onboarding/SecureNameNoticeCard"
+import { RegisterNameCard, SecureNameNoticeCard } from "../../features/onboarding/SecureNameNoticeCard"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
@@ -119,6 +119,7 @@ export function HomeScreen() {
     <>
       <LostRegistrationNoticeCard />
       <SecureNameNoticeCard />
+      <RegisterNameCard />
       {claiming && identity && (
         // The only place web offers the manual completion path — unreachable from here
         // otherwise, and an escalated claim has no background driver left behind it.

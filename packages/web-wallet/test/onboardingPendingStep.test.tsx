@@ -1065,14 +1065,20 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
 })
 
 describe("pending step — the deposit gate (registration-fee.md Campaign)", () => {
-  const WAIVER = { signature: "0x00", nonce: "1", deadline: "9999999999" }
+  const TERMS = {
+    fee: "0",
+    minDeposit: "10000000000000000000",
+    nonce: "1",
+    deadline: "9999999999",
+    signature: "0x00",
+  }
 
   const claimWithWaiver = () =>
     h.claimTag.mockImplementation(async (tag: string) => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return {
         kind: "pending",
-        claim: { ...CLAIM, deadline: "4102444800", waiver: WAIVER },
+        claim: { ...CLAIM, deadline: "4102444800", terms: TERMS },
         oxideAccount: ACCOUNT,
       }
     })
@@ -1106,6 +1112,8 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       account: ACCOUNT,
       tag: "taga",
       deadline: 4102444800,
+      fee: "0",
+      minDeposit: "10000000000000000000",
       feeWaived: true,
     })
   })

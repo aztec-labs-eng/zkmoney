@@ -70,16 +70,19 @@ export function createWebRegistrationBroadcaster(
       nonce: String(payload.domainAuth.nonce),
       deadline: String(payload.domainAuth.deadline),
       signature: payload.domainAuth.signature,
-      // The waiver rides the record as plain JSON so a later manual sweep keeps the fee-free
-      // floor (read back, typed, in registrationSweep.ts).
-      ...(payload.feeWaiver.signature !== "0x"
+      // The signed terms ride the record so a later manual sweep prices the same floor.
+      ...(payload.signedTerms.signature !== "0x"
         ? {
-            waiverSignature: payload.feeWaiver.signature,
-            waiverNonce: String(payload.feeWaiver.nonce),
-            waiverDeadline: String(payload.feeWaiver.deadline),
+            terms: {
+              fee: String(payload.signedTerms.fee),
+              minDeposit: String(payload.signedTerms.minDeposit),
+              nonce: String(payload.signedTerms.nonce),
+              deadline: String(payload.signedTerms.deadline),
+              signature: payload.signedTerms.signature,
+            },
           }
         : {}),
-    } as Parameters<ReturnType<(typeof NameClaimStore)["get"]>["put"]>[0])
+    })
 
     const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
       wallet,
@@ -130,7 +133,7 @@ export function createWebRegistrationBroadcaster(
           proofs: encodeRegistrationProofs({
             consentSig: payload.consentSig,
             domainAuth: payload.domainAuth,
-            feeWaiver: payload.feeWaiver,
+            signedTerms: payload.signedTerms,
           }),
         },
       }).request()

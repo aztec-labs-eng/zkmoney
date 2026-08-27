@@ -11,19 +11,33 @@ import type {
   AvailabilityStatus,
   PgNamePolicyStore,
   ReservationOutcome,
-  WaiverGrant,
+  TermsGrant,
 } from "../src/stores/PgNamePolicyStore.js"
 import { HttpError } from "../src/httpError.js"
 import { createApp } from "../app.js"
 import { domainOnlyConfig } from "./harness/config.js"
+
+const TERMS_CONTRACT = `0x${"33".repeat(20)}` as Address
 
 const CONFIG: DomainConfig = {
   registry: `0x${"11".repeat(20)}` as Address,
   chainId: 31337n,
   validityWindowSeconds: 3600,
   reservationLeaseSeconds: 120,
+  reservationHoldSeconds: 1_296_000,
   maxClaimAttempts: 5,
-  freeWaiverMax: 0,
+  registrationFee: 1_000n,
+  registrationMin: 10_000n,
+  waivedFee: 0n,
+  waivedMin: 0n,
+  reducedTermsMax: 0,
+}
+
+/** CONFIG with terms signing on: the terms contract set and the reduced cap open. */
+const TERMS_CONFIG: DomainConfig = {
+  ...CONFIG,
+  registrationController: TERMS_CONTRACT,
+  reducedTermsMax: 500,
 }
 
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
@@ -36,7 +50,7 @@ function makeService(
   opts?: {
     checkAndReserve?: ReservationOutcome
     checkAvailability?: AvailabilityStatus
-    tryGrantWaiver?: WaiverGrant
+    getOrCreateTerms?: TermsGrant
     config?: DomainConfig
   },
 ) {
@@ -58,8 +72,9 @@ function makeService(
   const checkAndReserve = vi.fn(
     async (): Promise<ReservationOutcome> => opts?.checkAndReserve ?? "ok",
   )
-  const tryGrantWaiver = vi.fn(
-    async (): Promise<WaiverGrant> => opts?.tryGrantWaiver ?? { kind: "cap-reached" },
+  const getOrCreateTerms = vi.fn(
+    async (): Promise<TermsGrant> =>
+      opts?.getOrCreateTerms ?? { nonce: 999n, fee: 1_000n, minDeposit: 10_000n, reduced: false },
   )
   const checkAvailability = vi.fn(
     async (): Promise<AvailabilityStatus> => opts?.checkAvailability ?? "available",
@@ -67,14 +82,14 @@ function makeService(
   const policy = {
     checkAndReserve,
     checkAvailability,
-    tryGrantWaiver,
+    getOrCreateTerms,
   } as unknown as PgNamePolicyStore
   const signer = {
     signTypedData: vi.fn(async () => SIG),
     address: USER,
   } as unknown as OperatorSigner
   const service = new DomainService(opts?.config ?? CONFIG, signer, claims, policy, nowSeconds)
-  return { service, reserve, checkAndReserve, checkAvailability, tryGrantWaiver }
+  return { service, reserve, checkAndReserve, checkAvailability, getOrCreateTerms }
 }
 
 afterEach(() => {
@@ -203,7 +218,7 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
     expect(reserve).not.toHaveBeenCalled()
   })
 
-  it("checks availability with this keyId and a deadline matching the validity window", async () => {
+  it("reserves with this keyId and the 15-day hold deadline", async () => {
     const { service, checkAndReserve } = makeService()
     const before = Math.floor(Date.now() / 1000)
     await service.signName({ keyId: "device-1", nameHash: NAME_HASH, userAddress: USER })
@@ -212,7 +227,8 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
     expect(nameHash).toBe(NAME_HASH)
     expect(keyId).toBe("device-1")
     expect(nowSeconds).toBeGreaterThanOrEqual(before)
-    expect(deadline).toBe(BigInt(nowSeconds + CONFIG.validityWindowSeconds))
+    // The reservation deadline is the HOLD (15-day cap), not the claim's short validity window.
+    expect(deadline).toBe(BigInt(nowSeconds + CONFIG.reservationHoldSeconds))
   })
 
   it("503s on a name-policy store failure rather than proceeding", async () => {
@@ -262,53 +278,68 @@ describe("DomainService — availability probe (unauthenticated, read-only)", ()
   })
 })
 
-describe("DomainService — campaign fee waiver (C6)", () => {
-  it("omits the waiver when the campaign cap is disabled (freeWaiverMax = 0)", async () => {
-    const { service, tryGrantWaiver } = makeService()
+describe("DomainService — signed registration terms", () => {
+  it("carries no terms when no terms contract is configured", async () => {
+    const { service, getOrCreateTerms } = makeService()
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
-    expect(out.waiver).toBeUndefined()
-    // Never even asked: max <= 0 short-circuits before the store is touched.
-    expect(tryGrantWaiver).not.toHaveBeenCalled()
+    expect(out.terms).toBeUndefined()
+    // Never even asked: an unset registrationController short-circuits before the store is touched.
+    expect(getOrCreateTerms).not.toHaveBeenCalled()
   })
 
-  it("attaches a waiver signed over (nameHash, owner, nonce, deadline) when the cap allows it", async () => {
+  it("attaches signed terms carrying the store's persisted schedule and nonce", async () => {
     const { service } = makeService(undefined, undefined, {
-      tryGrantWaiver: { kind: "eligible", nonce: 999n },
-      config: { ...CONFIG, freeWaiverMax: 500 },
+      getOrCreateTerms: { nonce: 999n, fee: 0n, minDeposit: 0n, reduced: true },
+      config: TERMS_CONFIG,
     })
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
-    expect(out.waiver).toBeDefined()
-    expect(out.waiver?.signature).toBe(SIG)
-    // The nonce is the store's persisted grant nonce, passed straight through for the caller to
-    // submit on-chain — not re-derived or dropped.
-    expect(out.waiver?.nonce).toBe("999")
-    // The waiver rides the SAME deadline as the NameClaim it accompanies.
-    expect(out.waiver?.deadline).toBe(out.deadline)
+    expect(out.terms).toBeDefined()
+    expect(out.terms?.signature).toBe(SIG)
+    // Amounts and nonce come from the durable grant, passed straight through for the caller to
+    // submit on-chain — not re-derived from config at sign time.
+    expect(out.terms?.fee).toBe("0")
+    expect(out.terms?.minDeposit).toBe("0")
+    expect(out.terms?.nonce).toBe("999")
+    // The terms ride the SAME deadline as the NameClaim they accompany.
+    expect(out.terms?.deadline).toBe(out.deadline)
   })
 
-  it("omits the waiver once the cap is reached, without failing the claim", async () => {
+  it("quotes the standard schedule once the reduced cap is spent, still signed", async () => {
     const { service } = makeService(undefined, undefined, {
-      tryGrantWaiver: { kind: "cap-reached" },
-      config: { ...CONFIG, freeWaiverMax: 500 },
+      getOrCreateTerms: { nonce: 7n, fee: 1_000n, minDeposit: 10_000n, reduced: false },
+      config: TERMS_CONFIG,
     })
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
     expect(out.signature).toBe(SIG)
-    expect(out.waiver).toBeUndefined()
+    expect(out.terms?.fee).toBe("1000")
+    expect(out.terms?.minDeposit).toBe("10000")
   })
 
-  it("degrades to no waiver, without failing the claim, when the waiver store errors", async () => {
-    const { service } = makeService(undefined, undefined, {
-      config: { ...CONFIG, freeWaiverMax: 500 },
+  it("passes both schedules and the cap to the store, which decides", async () => {
+    const { service, getOrCreateTerms } = makeService(undefined, undefined, {
+      config: TERMS_CONFIG,
     })
+    await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    expect(getOrCreateTerms).toHaveBeenCalledWith(
+      NAME_HASH,
+      expect.any(BigInt),
+      { fee: TERMS_CONFIG.registrationFee, minDeposit: TERMS_CONFIG.registrationMin },
+      { fee: TERMS_CONFIG.waivedFee, minDeposit: TERMS_CONFIG.waivedMin },
+      TERMS_CONFIG.reducedTermsMax,
+    )
+  })
+
+  it("degrades to no terms, without failing the claim, when the terms store errors", async () => {
+    const { service } = makeService(undefined, undefined, { config: TERMS_CONFIG })
     ;(
-      service as unknown as { policy: { tryGrantWaiver: ReturnType<typeof vi.fn> } }
-    ).policy.tryGrantWaiver = vi.fn(async () => {
+      service as unknown as { policy: { getOrCreateTerms: ReturnType<typeof vi.fn> } }
+    ).policy.getOrCreateTerms = vi.fn(async () => {
       throw new Error("connection reset")
     })
     vi.spyOn(console, "error").mockImplementation(() => {})
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
     expect(out.signature).toBe(SIG)
-    expect(out.waiver).toBeUndefined()
+    expect(out.terms).toBeUndefined()
     vi.restoreAllMocks()
   })
 })

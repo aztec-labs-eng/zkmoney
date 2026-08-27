@@ -14,6 +14,7 @@ function clearAccountEnv() {
     if (
       k.startsWith("OXIDE_ACCOUNT_") ||
       k.startsWith("ACCOUNT_") ||
+      k === "OXIDE_REGISTRATION_CONTROLLER" ||
       k === "ENABLED_SERVICES" ||
       k === "IS_TEST_MODE" ||
       k === "ALLOW_RAW_KEYS" ||
@@ -62,16 +63,53 @@ describe("loadConfig — accepted credentials", () => {
   })
 })
 
-describe("loadConfig — campaign fee waiver cap", () => {
-  it("defaults to 0 (disabled), so a tier must opt IN to issuing free registrations", () => {
+describe("loadConfig — registration terms", () => {
+  it("defaults the reduced cap to 0 (disabled), so a tier must opt IN to reduced-schedule grants", () => {
     setDevLiveEnv()
-    expect(loadConfig().freeWaiverMax).toBe(0)
+    expect(loadConfig().reducedTermsMax).toBe(0)
   })
 
-  it("takes an explicit cap", () => {
+  it("takes an explicit cap (env stays ACCOUNT_FREE_WAIVER_MAX for deploy compatibility)", () => {
     setDevLiveEnv()
     process.env.ACCOUNT_FREE_WAIVER_MAX = "500"
-    expect(loadConfig().freeWaiverMax).toBe(500)
+    expect(loadConfig().reducedTermsMax).toBe(500)
+  })
+
+  it("leaves terms issuance off without OXIDE_REGISTRATION_CONTROLLER, schedules defaulting to 0", () => {
+    setDevLiveEnv()
+    const config = loadConfig()
+    expect(config.registrationController).toBeUndefined()
+    expect(config.registrationFee).toBe(0n)
+    expect(config.registrationMin).toBe(0n)
+    expect(config.waivedFee).toBe(0n)
+    expect(config.waivedMin).toBe(0n)
+  })
+
+  it("with a terms contract set, requires the standard schedule and parses all four amounts", () => {
+    setDevLiveEnv()
+    process.env.OXIDE_REGISTRATION_CONTROLLER = `0x${"44".repeat(20)}`
+    expect(() => loadConfig()).toThrow(/ACCOUNT_REGISTRATION_FEE/)
+    process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
+    expect(() => loadConfig()).toThrow(/ACCOUNT_REGISTRATION_MIN/)
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = "0"
+    process.env.ACCOUNT_WAIVED_REGISTRATION_MIN = "0"
+    const config = loadConfig()
+    expect(config.registrationController).toBe(`0x${"44".repeat(20)}`)
+    expect(config.registrationFee).toBe(1_000_000_000_000_000_000n)
+    expect(config.registrationMin).toBe(10_000_000_000_000_000_000n)
+    expect(config.waivedFee).toBe(0n)
+    expect(config.waivedMin).toBe(0n)
+  })
+
+  it("refuses a negative or non-integer amount", () => {
+    setDevLiveEnv()
+    process.env.OXIDE_REGISTRATION_CONTROLLER = `0x${"44".repeat(20)}`
+    process.env.ACCOUNT_REGISTRATION_FEE = "-1"
+    process.env.ACCOUNT_REGISTRATION_MIN = "10"
+    expect(() => loadConfig()).toThrow(/non-negative/)
+    process.env.ACCOUNT_REGISTRATION_FEE = "1.5"
+    expect(() => loadConfig()).toThrow(/base-10 integer/)
   })
 })
 
