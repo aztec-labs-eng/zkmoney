@@ -75,19 +75,30 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      - name: Cache contract artifacts
-        id: cache-contracts
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
         uses: actions/cache@v4
         with:
-          path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+          path: ~/.cache/obsidion-noir
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v1-
 
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
+
+      # exclude-args names every package restored above, so only the misses compile.
       - name: Build contracts
-        if: steps.cache-contracts.outputs.cache-hit != 'true'
-        run: bash scripts/build_contracts.sh
+        if: steps.noir.outputs.all-hit != 'true'
+        run: bash scripts/build_contracts.sh ${{ steps.noir.outputs.exclude-args }}
+
+      # Unconditional: a store restored through the prefix key can carry objects
+      # this commit no longer wants, and save prunes them.
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
 
       - name: Check the profile pair is configured
         # An unset repo variable becomes an empty env var, and the resolver would then report the
