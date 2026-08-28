@@ -27,14 +27,13 @@ function BootSplash() {
 }
 
 function Shell() {
-  const { screen, flow, queueStatus, devWindowOpen, completingSignIn, booting } = useApp()
+  const { screen, flow, admissionStatus, devWindowOpen, completingSignIn, booting } = useApp()
   if (booting) return <BootSplash />
   return (
     <>
       {screen === "landing" && (completingSignIn ? <SigningIn /> : <Landing />)}
       {screen === "verified" && <Verified />}
-      {/* "denied" has no designed state yet; it keeps the queue hub. */}
-      {screen === "queue" && (queueStatus === "granted" ? <Granted /> : <QueueActions />)}
+      {screen === "queue" && (admissionStatus === "granted" ? <Granted /> : <QueueActions />)}
       {flow === "verify-zk" && <VerifyFlow flavor="zk" />}
       {flow === "verify-aztec" && <VerifyFlow flavor="aztec" />}
       {flow === "share-tag" && <ShareTagFlow />}

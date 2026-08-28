@@ -90,6 +90,14 @@ export function WithdrawScreen() {
     fireEvent("withdraw_opened")
   }, [])
 
+  // Connecting is itself a pick: fill the row, leaving anything typed or prefilled alone.
+  const connected = l1.account
+  useEffect(() => {
+    if (!connected) return
+    setRecipient((r) => r || connected)
+    setWalletName((n) => n || l1.walletName || "")
+  }, [connected])
+
   const pick = (wallet: SavedL1Wallet) => {
     setRecipient(wallet.address)
     setWalletName(wallet.name === L1_PLACEHOLDER_NAME ? "" : wallet.name)
@@ -213,8 +221,8 @@ export function WithdrawScreen() {
             type="button"
             className="zkm-btn-reset zkm-pressable ww-deposit__connect"
             onClick={() => {
-              if (!l1.account) return void l1.connect()
-              setRecipient(l1.account)
+              if (!connected) return void l1.connect()
+              setRecipient(connected)
               setWalletName(l1.walletName ?? "")
             }}
           >

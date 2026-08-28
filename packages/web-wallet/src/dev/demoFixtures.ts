@@ -38,7 +38,7 @@ export const DEMO_PASSKEY_PUBKEY_HEX = "c1".repeat(64)
 export const DEMO_L2_ADDRESS = `0x${"1f".repeat(32)}`
 export const DEMO_COMPLETE_ADDRESS = `0x${"ab".repeat(288)}`
 
-/** L2 asserted token — the address TokenStorage and BalanceStorage agree on. */
+/** L2 oxide token — the address TokenStorage and BalanceStorage agree on. */
 export const DEMO_L2_TOKEN = `0x${"5c".repeat(32)}`
 export const DEMO_L1_TOKEN = "0xb0de1000000000000000000000000000000b01d0" as Address
 
@@ -183,7 +183,9 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
       ageMs: STUCK_SWEEP_MS + 20 * MINUTE,
       fee: DEMO_FEE,
     },
-    { seed: "d3", phase: "sweeping" as const, amount: "42", ageMs: 4 * MINUTE, fee: DEMO_FEE },
+    // Clearly inside the STUCK_SWEEP_MS window: seeded AT the threshold it reads stuck by the
+    // time anything evaluates it (the check is >= against a later Date.now()).
+    { seed: "d3", phase: "sweeping" as const, amount: "42", ageMs: 2 * MINUTE, fee: DEMO_FEE },
     {
       seed: "d4",
       phase: "recovered" as const,

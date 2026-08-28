@@ -86,7 +86,7 @@ The sender uses XMTP to announce a transfer; the recipient verifies the claim ag
 - **Codec:** `packages/sdk/src/xmtp/AztecSendTransferCodec.ts`; UTF-8 JSON, Zod-validated on encode and decode.
 - **Payload:** `senderTag`, token address, base-unit `amount`, `decimals`, `networkId`, required `txHash`, and optional `tokenSymbol` and `memo`.
 
-AssertedToken delivers both the private note and `TransferEvent` with `MessageDelivery::onchain_constrained()`. The recipient discovers the event through PXE sync, finds it by `txHash`, and checks the decoded event against the notification claims with `TokenService.verifyTransferClaims`. The XMTP payload does not contain event ciphertext.
+OxideToken delivers both the private note and `TransferEvent` with `MessageDelivery::onchain_constrained()`. The recipient discovers the event through PXE sync, finds it by `txHash`, and checks the decoded event against the notification claims with `TokenService.verifyTransferClaims`. The XMTP payload does not contain event ciphertext.
 
 ### Send and receive
 
@@ -96,7 +96,7 @@ During pre-send tag resolution, the wallet resolves the recipient's current sign
 
 The XMTP message can arrive before the transaction is mined or before the recipient's PXE has scanned its block. In that case, the receiver returns a pending receive hint to the driver. The driver stores the hint, and the poller retries verification. The wallet does not show unverified claims as completed transfers.
 
-The repository targets Aztec v5.1.0. `HandshakeRegistry` is the upstream standard contract imported from `@aztec/standard-contracts/handshake-registry` for constrained-delivery flows; it does not provide wallet discovery. Current XMTP transfer notifications use the v2 `txHash` to identify the AssertedToken event delivered through the constrained on-chain path.
+The repository targets Aztec v5.1.0. `HandshakeRegistry` is the upstream standard contract imported from `@aztec/standard-contracts/handshake-registry` for constrained-delivery flows; it does not provide wallet discovery. Current XMTP transfer notifications use the v2 `txHash` to identify the OxideToken event delivered through the constrained on-chain path.
 
 ## Payment requests
 

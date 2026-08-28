@@ -1,14 +1,15 @@
 import { loadOxideManifestTuple as load } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
-import { NETWORK, OXIDE_ENV_OVERRIDE } from "../../config"
+import { getOxideEnvProfile, NETWORK } from "../../config"
 
-/** Binds the app's pinned-manifest config to front-core's shared loader (mainnet gate + overlay). */
+/** Binds the resolved manifest pointer to front-core's shared loader (mainnet gate + overlay). */
 export function loadOxideManifestTuple(): Promise<OxideEnvTuple> {
+  const oxide = getOxideEnvProfile()
   return load({
-    manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-    version: OXIDE_ENV_OVERRIDE.version,
+    manifestUrl: oxide.manifestUrl,
+    version: oxide.version,
     network: NETWORK,
-    expectedGitSha: OXIDE_ENV_OVERRIDE.expectedGitSha,
+    expectedGitSha: oxide.expectedGitSha,
   })
 }

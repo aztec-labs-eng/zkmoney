@@ -25,7 +25,11 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-const EXPECTED_CLASS_ID = "0x2f4e65597d1b2a834d686367cf2cb551f6b3439d68b28ddac336133f9ab5318c"
+// Pinned at the vendor@09d12e57 SIPA-intent rework: the broadcaster collapses to one generic
+// `broadcast_sipa(recipient, shared_secret_salt, intent_hash_hi/lo, implementation, …, intent_payload)`
+// and `broadcast_registration_sipa` is gone — the source change moves the class id. VERIFY_ONCHAIN_CLASS_ID
+// can't confirm here yet: the intent-shape instance isn't deployed to staging.
+const EXPECTED_CLASS_ID = "0x25a1f775b0b8bbf64e2f3c6e98f83f27713448f5f77bff7be650fb0c624a8599"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

@@ -21,18 +21,21 @@ export function InvitationStep({
   onUnlock,
   onLogIn,
   onCancelSignIn,
+  onSkipName,
 }: {
   initialHandle?: string
   busy: boolean
-  /** Sign-in failure or an already-claimed handle; renders under the input. */
+  /** A claim-status failure or an already-claimed handle; renders under the input. */
   notice?: InviteNotice
   /** Landing-layout content above the field — the paylink summary on /link. */
   header?: ReactNode
   onUnlock: (handle: string) => void
   /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
   onLogIn?: () => void
-  /** Abandons an in-flight X sign-in popup. */
+  /** Abandons whatever made this step busy. */
   onCancelSignIn: () => void
+  /** Nameless entry: create the account with no name and register one later from Home. */
+  onSkipName?: () => void
 }) {
   const [typed, setTyped] = useState(initialHandle ?? "")
   const valid = isValidTag(typed)
@@ -126,8 +129,8 @@ export function InvitationStep({
       <form className="ww-invite__inputrow" onSubmit={submit}>
         <input
           className="ww-invite__input"
-          aria-label="Your X handle"
-          placeholder="Your X handle"
+          aria-label="Your handle"
+          placeholder="Your handle"
           value={typed}
           autoFocus={!initialHandle}
           onChange={(e) => setTyped(e.target.value.replace(/^@/, ""))}
@@ -157,6 +160,19 @@ export function InvitationStep({
           I already have an account{" "}
           <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
             Log in
+          </button>
+        </p>
+      )}
+      {onSkipName && (
+        <p className="ww-invite__footer">
+          Not ready to pick a name?{" "}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-invite__link"
+            onClick={onSkipName}
+            disabled={busy}
+          >
+            Enter without one
           </button>
         </p>
       )}

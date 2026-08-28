@@ -19,7 +19,11 @@ import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { stubGasSettingsFallback, stubNodeInfo, installCancelBuildCryptoStubs } from "../utils/obsidionWalletStubs.js"
+import {
+  stubGasSettingsFallback,
+  stubNodeInfo,
+  installCancelBuildCryptoStubs,
+} from "../utils/obsidionWalletStubs.js"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
 import {
@@ -111,8 +115,7 @@ function buildStubWallet(opts: BuildOpts = {}): StubBuild {
   }
 
   const stubPxe: any = {
-    // Manual-sync discipline: wallet sync points call `pxe.sync()` (patched
-    // @aztec/pxe). Stubs provide a no-op so wallet methods can run.
+    // Manual-sync discipline: wallet sync points call `pxe.sync()`. Stubs provide a no-op so wallet methods can run.
     sync: vi.fn(async () => {}),
     proveTx: vi.fn(async (req: any) => {
       capturedRequests.push(req)

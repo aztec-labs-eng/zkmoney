@@ -1,6 +1,7 @@
-import { Network } from "@obsidion/sdk"
+// `Network` comes from core, not sdk: sdk only re-exports core's enum, and taking it from there
+// would drag the sdk build into anything importing this seam.
+import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
-import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 export interface LoadOxideManifestOpts {
@@ -12,6 +13,8 @@ export interface LoadOxideManifestOpts {
   network: Network
   /** Required on MAINNET: the manifest gitSha must match (fatal on mismatch). */
   expectedGitSha?: string
+  /** Injectable for tests; defaults to global fetch. */
+  fetchImpl?: typeof fetch
 }
 
 /**
@@ -23,7 +26,7 @@ export interface LoadOxideManifestOpts {
  * reads the real values from this single seam. On testnet/sandbox it behaves as a bare extract.
  */
 export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promise<OxideEnvTuple> {
-  const response = await fetch(opts.manifestUrl)
+  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
   if (!response.ok) {
     throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
   }

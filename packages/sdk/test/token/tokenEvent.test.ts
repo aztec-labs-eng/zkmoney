@@ -6,13 +6,13 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 import {
-  AssertedTokenContract,
+  OxideTokenContract,
   TokenService,
   type TransferEvent,
 } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { TIMEOUT } from "../utils/index.js"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 
 describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => {
   let wallet: ObsidionWalletTest
@@ -30,7 +30,7 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
   const transferHuman = "25"
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "500" })
+    const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "500" })
     wallet = sandbox.wallet
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
@@ -94,7 +94,7 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
       // verifyTransferClaims wraps, and asserting it independently guards
       // against the verifier returning `true` for the wrong reason.
       const events = await wallet.getPrivateEvents<TransferEvent>(
-        AssertedTokenContract.events.Transfer,
+        OxideTokenContract.events.Transfer,
         {
           contractAddress: tokenService.tokenAddress,
           txHash,

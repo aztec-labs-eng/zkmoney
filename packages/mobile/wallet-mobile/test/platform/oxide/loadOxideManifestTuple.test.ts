@@ -58,11 +58,11 @@ async function loadWith(network: Network, manifest: unknown, ok = true) {
   vi.resetModules()
   vi.doMock("../../../src/config", () => ({
     NETWORK: network,
-    OXIDE_ENV_OVERRIDE: {
+    getOxideEnvProfile: () => ({
       manifestUrl: "https://oxide.example/manifest.json",
       version: "v4",
       expectedGitSha: PROD_SHA,
-    },
+    }),
   }))
   vi.stubGlobal(
     "fetch",
@@ -90,7 +90,7 @@ describe("loadOxideManifestTuple — mainnet overlay", () => {
     expect(tuple.registry).toBe("0xee17cff830cd8344d3908c2e07f1a57d9605efb6")
     expect(tuple.portal).toBe("0x1E6142c98D83c8D14b09668d90583E940A646458")
     expect(tuple.pool).toBe("0x55021D52991974d60cdee55CB009C1b9d36c515A")
-    // accountFactory keeps its zero manifest value — U4 sources the real one from the registry.
+    // accountFactory parses even as the zero pre-ship placeholder; consumers demand non-zero.
     expect(tuple.accountFactory).toBe(ZERO_L1)
   })
 

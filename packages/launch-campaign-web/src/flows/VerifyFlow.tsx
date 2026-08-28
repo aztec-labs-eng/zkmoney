@@ -28,6 +28,7 @@ import {
 } from "../eligibility"
 import { ROLE_ORDER, type RoleId } from "../mocks"
 import { useApp } from "../state/app"
+import { useInvalidateAdmission } from "../state/useAdmission"
 import { useAppKit } from "../wallet/appkit"
 
 const HELPER_SIGN_ACTIVE =
@@ -43,9 +44,10 @@ const FLAVOR: Record<
   zk: {
     role: "past-zk-user",
     title: "Past zk.money user",
-    subtext: "Sign with the wallet address you used on zk.money",
+    subtext:
+      "Past zk.money users get free access. Sign with the wallet address you used on zk.money.",
     chipTitle: "Past zk.money user",
-    chipSub: "Early access",
+    chipSub: "Free early access",
     art: verifyCoinsZk,
   },
   aztec: {
@@ -112,6 +114,7 @@ function VerifyChip({ flavor }: { flavor: VerifyFlavor }) {
  */
 export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   const { closeFlow, openFlow, markRolesVerified } = useApp()
+  const invalidateAdmission = useInvalidateAdmission()
   const f = FLAVOR[flavor]
 
   const [step, setStep] = useState<Step>({ id: "entry" })
@@ -252,6 +255,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
       setStep({ id: "submitting" })
       const { awarded } = await submitClaim(result)
       if (awarded) {
+        void invalidateAdmission()
         markRolesVerified([f.role])
         setStep({ id: "success" })
       } else {
@@ -328,7 +332,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
           </h2>
           <p>
             {zkSuccess
-              ? "You've unlocked Early access. Watch for your invitation soon."
+              ? "You've unlocked free early access. Watch for your invitation soon."
               : "You've jumped the queue. Watch for your invitation soon."}
           </p>
           <GlassPill onClick={closeFlow}>
