@@ -136,6 +136,18 @@ if [ -f "$MANIFEST" ]; then
   fi
 fi
 
+# A surviving manifest points at a live deployment. The oxide deploy is not safe to replay over it:
+# deterministic L2 accounts collide with their existing initialization nullifiers after the new L1
+# contracts have already been deployed, leaving the sandbox in a partially updated state.
+if [ "$FORCE_DEPLOY" = "1" ] && [ -f "$MANIFEST" ]; then
+  echo "Cannot --force-deploy over a live sandbox: deterministic L2 accounts would collide (Existing nullifier)."
+  echo "For a cold redeploy, run:"
+  echo ""
+  echo "  pnpm sandbox:down --wipe"
+  echo "  pnpm sandbox:up"
+  exit 1
+fi
+
 # ── 3. Vendored oxide packages + generated noir-contracts.js ────────────────
 say "building vendored @oxide/* (idempotent)"
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
