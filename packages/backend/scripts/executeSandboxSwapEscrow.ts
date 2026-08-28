@@ -14,10 +14,7 @@
  */
 import { readFileSync } from "fs"
 import { resolve } from "path"
-import {
-  SwapEscrowAbi,
-  SwapEscrowFactoryAbi,
-} from "@oxide/l1-contracts"
+import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import {

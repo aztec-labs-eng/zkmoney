@@ -2,11 +2,7 @@ import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
-import {
-  addVirtualAuthenticator,
-  forwardBrowserProblems,
-  onboard,
-} from "./helpers"
+import { addVirtualAuthenticator, forwardBrowserProblems, onboard } from "./helpers"
 
 // The wallet-side swap withdrawal rail: fund a real sandbox account, select a swap output,
 // submit the sponsored burn, wait for the L1 release, then complete the swap and assert the output
