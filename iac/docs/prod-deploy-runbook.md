@@ -192,7 +192,11 @@ Reverse the deferral in this order:
    so the flipped flag adds `oidc-jwk-cron` on the next deploy.
 3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then a
    `deploy-new-version.yml` (target: prod) dispatch builds + rolls it (register-only for
-   scheduled tasks).
+   scheduled tasks). The first apply of a brand-new family MUST pass
+   `-var 'oidc_jwk_cron_track_deployed_image=false'` alongside a real
+   `-var 'oidc_jwk_cron_image_tag=<sha>'`, same as account-service in Phase 2 — the track data
+   source errors before any revision exists. Drop both overrides after that roll; the var defaults
+   to `true`, so every later apply reuses the CI-rolled image.
 
 Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment
 state list | grep -i jwk` shows what will be created.
