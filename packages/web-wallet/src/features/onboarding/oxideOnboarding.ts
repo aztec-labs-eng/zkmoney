@@ -54,6 +54,7 @@ import {
 } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 export type ClaimStatus = "reserved" | "claimed"
@@ -470,6 +471,8 @@ export async function enterWithPasskey(
   })
   const msk = recovered.candidates.first
   if (!msk) throw new Error("the passkey returned no key material — cannot re-derive the account")
+  // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
+  const remembered = usertagFor(config.rpId, recovered.credentialId)
 
   // Reverse lookup: the MSK's bootstrap key CREATE2-predicts the OxideAccount,
   // and the Registry's `users[account]` record proves whether it claimed a tag —
@@ -492,9 +495,11 @@ export async function enterWithPasskey(
     address: account.getAddress().toString(),
     ensDomain,
   }
-  // Naming the claim: the caller-supplied handle (from the claim link),
-  // verified against the on-chain nameHash — a wrong one confirms manually.
-  const matched = handle ? tagMatches(claim, handle) : null
+  // Naming the claim: the caller-supplied handle (from the claim link) or the tag this
+  // credential claimed on this browser, each verified against the on-chain nameHash — a wrong
+  // or missing one confirms manually.
+  const matched =
+    (handle && tagMatches(claim, handle)) || (remembered && tagMatches(claim, remembered)) || null
   if (matched) {
     return { entered: true, handle: matched, address: claim.address, account }
   }
