@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest"
 import { DOC_PAGES, docNav, resolveRoute } from "../src/docs"
 
-const EXPECTED_ROUTES = ["/docs", "/guide", "/how-it-works"]
+const EXPECTED_ROUTES = [
+  "/docs",
+  "/docs/how-it-works",
+  "/docs/limits",
+  "/docs/security-and-exit",
+  "/guide",
+  "/how-it-works",
+]
 
 const EXPECTED_NAV = [
-  { group: "zk.money", labels: ["Start here"] },
+  {
+    group: "zk.money",
+    labels: ["Start here", "How it works", "Limits and availability", "Security and exit"],
+  },
   { group: "Desktop app", labels: ["User guide", "How the desktop app works"] },
 ]
 
@@ -73,6 +83,17 @@ describe("docNav", () => {
     for (const group of docNav()) {
       for (const item of group.items) {
         expect(resolveRoute(item.path).kind).toBe("doc")
+      }
+    }
+  })
+})
+
+describe("bundled markdown", () => {
+  it("has no internal link that leads nowhere", () => {
+    for (const [path, page] of Object.entries(DOC_PAGES)) {
+      const links = [...page.markdown.matchAll(/\]\((\/[^)\s]*)\)/g)].map((match) => match[1])
+      for (const link of links) {
+        expect(resolveRoute(link).kind, `${path} links to ${link}`).not.toBe("not-found")
       }
     }
   })
