@@ -375,9 +375,14 @@ side that lost; check `/ecs/obsidion-staging-account-service`.
 
 > **Test-mode posture (security).** `IS_TEST_MODE` makes the bootstrap-key gate a
 > pass-through and switches the rate limiter off, so any caller can claim any free
-> tag. Staging runs it deliberately (`account_service_test_mode`, sandbox-parity
-> onboarding); prod refuses it three ways (module validation, `environment.tf`, and
-> the always-declared task-def keys).
+> tag — and a test-mode wallet presents the placeholder keyId `test`, breaking the
+> campaign↔wallet same-keyId hand-off. Both tiers run with it off
+> (`account_service_test_mode = false`; sandbox/CI only); prod additionally refuses
+> it three ways (module validation, `environment.tf`, and the always-declared
+> task-def keys). The paired wallet-build knob is
+> `WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE` on the `staging` and `Preview` GitHub
+> Environments — leave it unset (testnet builds fail closed to the real gate); a
+> test-mode wallet against a real-mode tier 401s on every gated route.
 
 > **FREEZE incident switch.** On a suspected key compromise the fast first
 > response is `FREEZE` — every mutating handler 503s while `/health` + info stay
