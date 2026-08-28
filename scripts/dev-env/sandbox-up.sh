@@ -214,15 +214,19 @@ say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
   echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
 # The obsidion contracts come from the envelope the deploy just wrote; the oxide token is
 # oxide's, reached through its manifest (the envelope cannot express it by design).
-node -e "
-const env = require('$ENVELOPE_JSON')
-const missing = ['sponsorFPC','oidcKeyRegistry','claimFpc'].filter(k => !env?.contracts?.[k]?.address)
-if (env?.slot !== '$DEPLOY_VERSION') missing.push('envelope slot ' + env?.slot + ' != $DEPLOY_VERSION')
-const manifest = require('$MANIFEST')
+node -e '
+const [envelopePath, deployVersion, manifestPath] = process.argv.slice(1)
+const env = require(envelopePath)
+const missing = ["sponsorFPC", "oidcKeyRegistry", "claimFpc"].filter(key => !env?.contracts?.[key]?.address)
+if (env?.slot !== deployVersion) missing.push("envelope slot " + env?.slot + " != " + deployVersion)
+const manifest = require(manifestPath)
 const stack = Object.keys(manifest?.versions ?? {})[0]
-if (!manifest?.versions?.[stack]?.current?.l2Token) missing.push('oxideToken (manifest l2Token)')
-if (missing.length) { console.error('missing sandbox addresses: ' + missing.join(', ')); process.exit(1) }
-"
+if (!manifest?.versions?.[stack]?.current?.l2Token) missing.push("oxideToken (manifest l2Token)")
+if (missing.length) {
+  console.error("missing sandbox addresses: " + missing.join(", "))
+  process.exit(1)
+}
+' "$ENVELOPE_JSON" "$DEPLOY_VERSION" "$MANIFEST"
 say "obsidion contracts OK"
 
 # ── 4b. Resolver broadcaster fee juice ──────────────────────────────────────
