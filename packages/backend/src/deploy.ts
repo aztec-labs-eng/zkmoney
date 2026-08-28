@@ -98,7 +98,7 @@ import {
 import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import {
-  DEFAULT_REGISTRY_PATH,
+  registryPathForNetwork,
   saveDeploymentProgress,
   saveL1AccountFactory,
 } from "./registryRecord.js"
@@ -281,7 +281,7 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
     l1RpcUrl,
     l1ChainId,
     adminSecretKey,
-    registryPath: options.registryPath ?? DEFAULT_REGISTRY_PATH,
+    registryPath: options.registryPath ?? registryPathForNetwork(network),
     l1FunderKey,
     googleClientIds,
     appleAud: process.env.APPLE_AUD || "xyz.obsidion.mobile",

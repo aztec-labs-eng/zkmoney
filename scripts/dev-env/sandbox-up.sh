@@ -192,7 +192,7 @@ if ! grep -q '^ADMIN_SECRET_KEY=' "$BACKEND_DIR/.env" 2>/dev/null; then
   (cd "$BACKEND_DIR" && umask 077 && node -e "import('@aztec/foundation/curves/bn254').then(m => require('fs').appendFileSync('.env', 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))")
 fi
 
-REGISTRY_JSON="$BACKEND_DIR/address-registry/deployed-contracts.json"
+REGISTRY_JSON="$BACKEND_DIR/address-registry/deployed-contracts.sandbox.json"
 # Deploy into the version slot clients actually read: address-registry serves CONTRACT_SERVICE_VERSION
 # from /addresses/latest.json and every ContractService stamps the same constant as its local version,
 # so a slot deployed under any other key is invisible to the wallet.

@@ -33,7 +33,7 @@
  *     --verify is a read-only L1 check. --force redeploys when OXIDE_ACCOUNT_PAYMASTER is set.
  */
 
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -70,7 +70,11 @@ const NETWORK_FOR_CHAIN: Record<string, string> = {
   "1": "mainnet",
 }
 
-const REGISTRY_PATH = resolve(SCRIPT_DIR, "../../address-registry/deployed-contracts.json")
+/** Sandbox slots live in the gitignored overlay address-registry merges over the tracked ledger. */
+function registryPathFor(network: string): string {
+  const file = network === "sandbox" ? "deployed-contracts.sandbox.json" : "deployed-contracts.json"
+  return resolve(SCRIPT_DIR, `../../address-registry/${file}`)
+}
 
 function reqEnv(name: string): string {
   const v = process.env[name]
@@ -110,18 +114,25 @@ const eq = (a: Address, b: Address): boolean => a.toLowerCase() === b.toLowerCas
  * registry file is the single deploy handoff. Additive: preserves token/portal and every other slot
  * (sync-from-oxide later overwrites only token/portal, so factory/paymaster survive a sync).
  */
-function writeRegistry(chainId: bigint, factory: Address, paymaster?: Address): string {
+function writeRegistry(
+  chainId: bigint,
+  factory: Address,
+  paymaster?: Address,
+): { network: string; registryPath: string } {
   const network = NETWORK_FOR_CHAIN[chainId.toString()]
   if (!network) throw new Error(`no deployed-contracts.json network name for chain-id ${chainId}`)
-  const registry = JSON.parse(readFileSync(REGISTRY_PATH, "utf8")) as Record<string, any>
+  const registryPath = registryPathFor(network)
+  const registry = (
+    existsSync(registryPath) ? JSON.parse(readFileSync(registryPath, "utf8")) : {}
+  ) as Record<string, any>
   const l1Addresses = (registry.l1Addresses ??= {})
   l1Addresses[network] = {
     ...(l1Addresses[network] ?? {}),
     factory,
     ...(paymaster ? { paymaster } : {}),
   }
-  writeFileSync(REGISTRY_PATH, `${JSON.stringify(registry, null, 2)}\n`)
-  return network
+  writeFileSync(registryPath, `${JSON.stringify(registry, null, 2)}\n`)
+  return { network, registryPath }
 }
 
 export interface Funding {
@@ -301,8 +312,8 @@ async function main() {
     })
     const factory = await deployOxideAccountFactory(wallet, publicClient)
     console.log(`factory   ${factory}`)
-    const network = writeRegistry(chainId, factory)
-    console.log(`\nwrote factory into l1Addresses.${network} of ${REGISTRY_PATH}.`)
+    const { network, registryPath } = writeRegistry(chainId, factory)
+    console.log(`\nwrote factory into l1Addresses.${network} of ${registryPath}.`)
     console.log(
       "hand that file back — it is the single deploy handoff; we seed the addresses into SSM.",
     )
@@ -421,8 +432,8 @@ async function main() {
     funding,
   })
 
-  const network = writeRegistry(chainId, factory, paymaster)
-  console.log(`\nwrote factory + paymaster into l1Addresses.${network} of ${REGISTRY_PATH}.`)
+  const { network, registryPath } = writeRegistry(chainId, factory, paymaster)
+  console.log(`\nwrote factory + paymaster into l1Addresses.${network} of ${registryPath}.`)
   console.log(
     "hand that file back — it is the single deploy handoff; we seed the addresses into SSM.",
   )

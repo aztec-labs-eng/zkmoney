@@ -3847,6 +3847,8 @@ key are ignored, not migrated; which network its value belonged to is unknowable
 and that unknowability is why it was removed. Backend services read from `address-registry:8082` on boot and
 resolve contracts by network + name.
 
+Sandbox slots never enter the tracked ledger. A sandbox deploy signs with an `ADMIN_SECRET_KEY` that `sandbox-up.sh` generates per machine, so the deterministic addresses it derives are deterministic per developer rather than per repo — committing them churns the file for everyone else, and a stale committed value is worse than an empty one because it resolves. Every sandbox writer (`deploy.ts` via `registryPathForNetwork`, `deploySandboxOxide.ts`, `account-service`'s local deploy script) targets the gitignored sibling `deployed-contracts.sandbox.json`, address-registry deep-merges it over the ledger on each request, and `sandbox-down.sh --wipe` deletes it. Nothing else changes for readers: the merged document is what `/addresses/<version>.json` and the catch-all serve.
+
 The top-level version key doubles as the per-generation selector: each generation resolves the slot
 named by its own compiled-in `CONTRACT_SERVICE_VERSION`, so coexisting generations MUST use distinct
 versions — the v4 snapshot stays at `0.0.2` while the v5 stack uses `0.0.3`, keeping their

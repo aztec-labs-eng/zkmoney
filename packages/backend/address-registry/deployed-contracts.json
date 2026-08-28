@@ -55,10 +55,6 @@
       "portal": "0xa2d6695b8DEA539dCaE87479E67De3875D652700",
       "factory": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
     },
-    "sandbox": {
-      "token": "0x04c89607413713ec9775e14b954286519d836fef",
-      "portal": "0x8198f5d8f8cffe8f9c413d98a0a55aeb8ab9fbb7"
-    },
     "mainnet": {
       "token": "0x6440f144b7e50D6a8439336510312d2F54beB01D",
       "portal": "0x1E6142c98D83c8D14b09668d90583E940A646458",
@@ -106,12 +102,6 @@
         "sandbox": ""
       },
       "artifactHash": ""
-    },
-    "l1Addresses": {
-      "sandbox": {
-        "token": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
-        "portal": "0x5DD3FF86421efB63589300EdDb7900C63AF6e95e"
-      }
     },
     "passwordFPC": {
       "address": {

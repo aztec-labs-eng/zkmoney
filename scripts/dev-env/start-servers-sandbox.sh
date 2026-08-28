@@ -197,7 +197,7 @@ fi
 # deploy PERSISTS it; paylink addresses never reach the registry file, so gating on one of those
 # re-ran the whole deploy on every warm launch.
 OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$CONTRACT_VERSION}"
-REGISTRY_PATH="$BACKEND_DIR/address-registry/deployed-contracts.json"
+REGISTRY_PATH="$BACKEND_DIR/address-registry/deployed-contracts.sandbox.json"
 NEEDS_OBSIDION="$NEEDS_DEPLOY"
 if [ "$FORCE_DEPLOY" = "1" ] || [ ! -f "$REGISTRY_PATH" ]; then
   NEEDS_OBSIDION=1

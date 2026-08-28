@@ -8,10 +8,22 @@
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { execFileSync } from "node:child_process"
-import { isNetworkScoped } from "@obsidion/core/constants"
+import { Network, isNetworkScoped } from "@obsidion/core/constants"
 import type { DeployOptions, ContractInfoByVersion } from "./deploy.types.js"
 
 export const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
+
+/**
+ * Sandbox addresses never reach the tracked ledger. Each machine's deploy signs with its own
+ * locally generated ADMIN_SECRET_KEY, so the deterministic addresses it derives are deterministic
+ * per developer, not per repo — committing them churns the file for everyone else. They go to this
+ * gitignored sibling instead, which address-registry merges over the ledger when serving.
+ */
+export const SANDBOX_REGISTRY_PATH = "./address-registry/deployed-contracts.sandbox.json"
+
+export function registryPathForNetwork(network: string): string {
+  return network === Network.SANDBOX ? SANDBOX_REGISTRY_PATH : DEFAULT_REGISTRY_PATH
+}
 
 /**
  * Checkpoint the registry to S3 after each save; gated on REGISTRY_S3_BUCKET
@@ -58,7 +70,7 @@ function checkpointRegistryToS3(registryPath: string, version: string): void {
  * fallback beside it.
  */
 export function saveL1AccountFactory(factory: string, options: DeployOptions): void {
-  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+  const registryPath = options.registryPath || registryPathForNetwork(options.network)
 
   let registry: ContractInfoByVersion = {}
   try {
@@ -91,7 +103,7 @@ export function saveDeploymentProgress(
   configHash?: string,
   metadata?: Record<string, unknown>,
 ): void {
-  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+  const registryPath = options.registryPath || registryPathForNetwork(options.network)
 
   let registry: ContractInfoByVersion = {}
   try {
