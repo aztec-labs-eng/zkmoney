@@ -19,11 +19,11 @@ Five dashboards, one per funnel. Panels are Trends/Funnel insights over the name
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Onboarding funnel | Funnel, per-step drop-off, breakdown by `named` on the last step — the spine is only what EVERY completion emits: the handle check and the tag events are branch steps, since nameless entries (and passkey hand-offs) skip both | `onboarding_started` → `onboarding_account_created` → `onboarding_completed` |
+| Onboarding funnel | Funnel, per-step drop-off, breakdown by `named` on the last step — the spine is only what EVERY completion emits: the handle check and the tag events are branch steps, since nameless entries skip both and passkey hand-offs skip the handle check (a named hand-off still claims) | `onboarding_started` → `onboarding_account_created` → `onboarding_completed` |
 | Handle checks | Trends, breakdown by `claim_status` (`reserved` vs `claimed`) — the availability check on the invite step; not a spine step because nameless and hand-off entries never run it | `onboarding_handle_checked` |
 | Tag branch | Funnel over the named completions only (`onboarding_completed` filtered `named = true`) | `onboarding_account_created` → `onboarding_tag_claimed` (or `onboarding_tag_custody`) → `onboarding_completed` |
 | Oxide stage laps | Trends, avg of `prev_stage_ms` broken down by `stage` (`derive` / `claim` / `broadcast`) | `onboarding_oxide_stage` |
-| Onboarding failures | Trends, breakdown by `code`, filtered `action` in (`unlock_access`, `claim_tag`, `enter_passkey`, `create_account`, `check_pending`, `pending_retry`, `reregister_check`, `identity:unlock`) — the onboarding/entry action names | `action_failed` |
+| Onboarding failures | Trends, breakdown by `code`, filtered `action` in (`unlock_access`, `claim_tag`, `enter`, `enter_passkey`, `create_account`, `check_pending`, `pending_retry`, `reregister_check`, `identity:unlock`) — the onboarding/entry action names (`enter` is the returning-user passkey entry) | `action_failed` |
 | Tag custody → confirmed lag | Trends, avg `custody_to_confirmed_ms` | `onboarding_tag_claimed` |
 
 ### 2. Send (contact send + pay-a-request)

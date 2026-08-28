@@ -102,6 +102,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "deposit:recover",
     "deposit:self-sweep",
     "deposit:send",
+    // Returning-user passkey entry (EnterAppScreen); distinct from the onboarding hand-off's enter_passkey.
+    "enter",
     "enter_passkey",
     "identity:unlock",
     "paylink:cancel",
@@ -146,6 +148,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "request",
     "withdraw",
     "deposit",
+    // screening_blocked from the recovery/self-sweep modal (DepositExitModal).
+    "deposit-exit",
     "paylink-create",
     "paylink-claim",
     "paylink-reclaim",
