@@ -16,7 +16,11 @@ import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { Address } from "viem"
 import { createPublicClient, parseUnits } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import {
+  DEFAULT_DECIMALS,
+  SWAP_ON_WITHDRAW_RELAYER_TIP,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
 import {
   ContractService,
   ensureContractRegisteredInPXE,
@@ -190,7 +194,7 @@ async function submitSponsoredWithdrawalFlow(
         l1PublicClient(getConfig()),
         requireTupleField(tuple, "portal") as Address,
       ),
-      relayerTip: BigInt(requireTupleField(tuple, "swapRelayerTip")),
+      relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
     })
     swap = {
       plan,

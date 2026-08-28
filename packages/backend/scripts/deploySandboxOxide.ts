@@ -355,12 +355,6 @@ async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<Et
   return address
 }
 
-// The escrow tip is the relayer's whole payout for deploying and running the swap, so it has to
-// clear the gas break-even a profit-policy relayer prices — a few DAI at anvil prices against the
-// $3,000 feed stub (oxide's own e2e uses 100 DAI for margin). Published in the manifest, not baked
-// into the wallet: the break-even moves with gas and with a policy oxide owns.
-const SWAP_RELAYER_TIP = 5n * ONE_TOKEN
-
 // Mock output per 1e18 DAI in: 0.99 tokens (off parity so a rate mixup shows in amounts) and
 // 1/3000 ETH (the price-feed stub's $3,000).
 const SWAP_STABLE_RATE = 99n * 10n ** 16n
@@ -1102,14 +1096,9 @@ deployment and only writes config from those supplied addresses.`)
           // The relayer's env-registry parse hard-requires this alongside operationExecutor.
           // Sandbox refuels the FPC directly (see the portal's fpcFunder arg above), so zero.
           fpcFunder: ZERO_L1,
-          // Paired on purpose: a factory without a tip offers no swap routes, so publish both or
-          // neither.
-          ...(outputs.swapEscrowFactory
-            ? {
-                swapEscrowFactory: outputs.swapEscrowFactory,
-                swapRelayerTip: SWAP_RELAYER_TIP.toString(),
-              }
-            : {}),
+          // Omitted rather than zero-filled where the swap stack was skipped: the wallet reads a
+          // published factory as "this network offers swap routes".
+          ...(outputs.swapEscrowFactory ? { swapEscrowFactory: outputs.swapEscrowFactory } : {}),
           l2Token: outputs.l2Token,
           l2SipaBroadcaster: outputs.l2SipaBroadcaster,
           enclaveUrl,

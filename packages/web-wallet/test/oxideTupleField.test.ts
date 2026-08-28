@@ -28,7 +28,7 @@ describe("requireTupleField", () => {
     expect(() => requireTupleField(tuple({ portal: "   " }), "portal")).toThrow(/lacks portal/)
   })
 
-  it("keeps a legitimately falsy non-string value", () => {
-    expect(requireTupleField(tuple({ swapRelayerTip: "0" }), "swapRelayerTip")).toBe("0")
+  it("keeps a value that is present but falsy-looking", () => {
+    expect(requireTupleField(tuple({ rollupVersion: "0" }), "rollupVersion")).toBe("0")
   })
 })

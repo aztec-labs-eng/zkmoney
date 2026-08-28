@@ -73,7 +73,6 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({
     swapEscrowFactory: `0x${"fa".repeat(20)}`,
-    swapRelayerTip: (5n * 10n ** 18n).toString(),
   }),
   // The ETH route probes the recipient for code; a codeless answer keeps the warning silent.
   l1PublicClient: () => ({ getCode: async () => "0x" }),

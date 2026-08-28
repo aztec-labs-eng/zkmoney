@@ -101,13 +101,6 @@ export function requireNonZeroL2Address(value: unknown, field: string): string {
   return v
 }
 
-/** Raw base-unit amount: decimal digits only, and not zero. */
-export function requirePositiveDecimalString(value: unknown, field: string): string {
-  const v = requirePattern(value, /^\d+$/, field)
-  if (/^0+$/.test(v)) throw new OxideManifestValidationError(`oxide env registry: ${field} is zero`)
-  return v
-}
-
 function requireHttpUrl(value: unknown, field: string): string {
   if (typeof value !== "string") {
     throw new OxideManifestValidationError(`oxide env registry: ${field} is not a string`)
@@ -180,9 +173,6 @@ export function assertProdOxideTuple(
     // and nothing can ever deploy at an address derived from zero.
     if (tuple.swapEscrowFactory !== undefined) {
       requireNonZeroL1Address(tuple.swapEscrowFactory, "swapEscrowFactory")
-    }
-    if (tuple.swapRelayerTip !== undefined) {
-      requirePositiveDecimalString(tuple.swapRelayerTip, "swapRelayerTip")
     }
   }
   if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
@@ -288,7 +278,6 @@ export function extractOxideEnvTuple(
     frozenNotesRefundVkSha256: optionalString(current.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(current.frozenDepositRefundVkSha256),
     swapEscrowFactory: optionalString(current.swapEscrowFactory),
-    swapRelayerTip: optionalString(current.swapRelayerTip),
     fpcBeneficiary: optionalString(current.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(current.fpcBeneficiarySalt),
   }

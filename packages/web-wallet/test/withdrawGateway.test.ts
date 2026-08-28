@@ -5,16 +5,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { SWAP_ON_WITHDRAW_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
-// The escrow tip is the relayer's whole payout, published per deployment rather than baked into
-// the wallet.
-const SWAP_RELAYER_TIP = (5n * 10n ** 18n).toString()
 const SWAP_TUPLE = {
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
-  swapRelayerTip: SWAP_RELAYER_TIP,
   portal: `0x${"70".repeat(20)}`,
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
@@ -162,7 +158,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
 
     expect(record.swapOutput).toBe("USDC")
     expect(record.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(record.swapRelayerTip).toBe(SWAP_RELAYER_TIP)
+    expect(record.swapRelayerTip).toBe(SWAP_ON_WITHDRAW_RELAYER_TIP.toString())
     expect(record.phase).toBe("l2_mined")
 
     // ONE sponsored tx: the escrow deploy fits the smallest broadcast tier and the interaction is
