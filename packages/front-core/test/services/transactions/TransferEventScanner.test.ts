@@ -42,6 +42,8 @@ function harness(opts: {
   head?: number | (() => number)
   /** PXE synced block; unset means the source has no anchorBlock. */
   anchor?: () => number
+  /** Range-aware event source; wins over `events`. */
+  list?: (fromBlock: number, toBlockExclusive: number) => ScannedTransferEvent[]
   resolve?: (tag: string) => Promise<{ l2Address: string } | null>
   /** Hashes already held by a row of some OTHER action (a paylink claim/refund). */
   otherRowHashes?: string[]
@@ -51,7 +53,9 @@ function harness(opts: {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
   const registered: { tag: string; l2Address: string }[] = []
-  const listIncoming = vi.fn(async () => opts.events ?? [])
+  const listIncoming = vi.fn(async (a: number, b: number) =>
+    opts.list ? opts.list(a, b) : (opts.events ?? []),
+  )
   const source: TransferEventSource = {
     headBlock: async () => (typeof opts.head === "function" ? opts.head() : opts.head ?? 100),
     listIncoming,
@@ -59,9 +63,13 @@ function harness(opts: {
     ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
   }
   const scheduler = makeScheduler()
+  const storage = memStorage()
+  /** The persisted cursor, read straight from storage — call args are not proof of state. */
+  const cursor = async () =>
+    Number(await storage.getItem(`@obsidion/transfer-scan/cursor/v1/net/${ME}`))
   const scanner = new TransferEventScanner({
     source,
-    storage: memStorage(),
+    storage,
     transactionStore: {
       hasTxHash: async (h) =>
         (opts.otherRowHashes ?? []).includes(h.toLowerCase()) || rows.has(h.toLowerCase()),
@@ -85,7 +93,7 @@ function harness(opts: {
     now: () => 777,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  return { scanner, ctx, adds, registered, listIncoming, scheduler }
+  return { scanner, ctx, adds, registered, listIncoming, scheduler, cursor }
 }
 
 describe("TransferEventScanner", () => {
@@ -193,24 +201,62 @@ describe("TransferEventScanner", () => {
     h.scanner.stop()
   })
 
-  it("never persists the cursor past the PXE anchor, and catches up once the anchor does", async () => {
-    // Head is the node tip; PXE (pinned during a send) has only synced to 40. Persisting the
-    // cursor at head would skip blocks 41..100 for good once the margin is outrun.
+  it("never persists the cursor past the PXE anchor, and ingests the gap once it catches up", async () => {
+    // Head is the node tip; PXE (pinned during a send) has only synced to 40. A transfer sits at
+    // block 70 — beyond the anchor, so PXE cannot return it yet, and below head minus the reorg
+    // margin, so a cursor persisted at head would skip it for good.
     let anchor = 40
-    const h = harness({ events: [], head: 100, anchor: () => anchor })
+    const h = harness({
+      head: 1_000,
+      anchor: () => anchor,
+      list: (a, b) => {
+        const e = event({ blockNumber: 70 })
+        return e.blockNumber >= a && e.blockNumber < b && e.blockNumber <= anchor ? [e] : []
+      },
+    })
     await h.scanner.start(h.ctx)
-    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
+    expect(h.adds).toHaveLength(0)
+    expect(await h.cursor()).toBe(40)
 
-    // Anchor unchanged: the tick rescans (cursor held at 40) rather than idling at head.
+    // Anchor unchanged: the background tick rescans (re-triggering the sync) rather than idling.
+    const calls = h.listIncoming.mock.calls.length
     await h.scheduler.advance(5_000)
     await new Promise((r) => setTimeout(r, 0)) // let the fired tick fully settle
-    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
+    expect(h.listIncoming.mock.calls.length).toBe(calls + 1)
+    expect(await h.cursor()).toBe(40)
 
-    // Send finished, sync caught up: the cursor now advances to head.
-    anchor = 100
+    // Send finished, sync caught up: the block-70 payment lands and the cursor reaches head.
+    anchor = 1_000
     await h.scanner.tickNow()
+    expect(h.adds).toHaveLength(1)
+    expect(await h.cursor()).toBe(1_000)
+    h.scanner.stop()
+  })
+
+  it("rewinds the cursor when the anchor regresses below it (PXE store rebuilt)", async () => {
+    let anchor = 500
+    const events: ScannedTransferEvent[] = []
+    const h = harness({
+      head: 500,
+      anchor: () => anchor,
+      list: (a, b) =>
+        events.filter((e) => e.blockNumber >= a && e.blockNumber < b && e.blockNumber <= anchor),
+    })
+    await h.scanner.start(h.ctx)
+    expect(await h.cursor()).toBe(500)
+
+    // PXE store wiped: the anchor regresses far below the cursor. Without the rewind, blocks below
+    // cursor minus the margin would never be listed again once PXE re-syncs.
+    anchor = 0
     await h.scanner.tickNow()
-    expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
+    expect(await h.cursor()).toBe(0)
+
+    // PXE re-syncs and re-decrypts a transfer the old cursor had already passed.
+    events.push(event({ blockNumber: 100 }))
+    anchor = 500
+    await h.scanner.tickNow()
+    expect(h.adds).toHaveLength(1)
+    expect(await h.cursor()).toBe(500)
     h.scanner.stop()
   })
 

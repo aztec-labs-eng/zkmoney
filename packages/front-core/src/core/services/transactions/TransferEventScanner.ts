@@ -12,13 +12,17 @@
  * so a failure retries only its own chunk, never the whole history. The cursor never persists past
  * the source's `anchorBlock` (PXE's synced block): head is the node tip, but `listIncoming` only
  * sees what PXE has decrypted, and PXE lags whenever a send pins the sync — advancing to head would
- * skip every block in the gap. A registry outage holds the chunk's cursor so the range is retried;
- * after `MAX_INGEST_ATTEMPTS` failures the registry lookup — the only shed-able dependency — is
- * dropped and the row is written with the raw sender address, because PXE already validated the
- * event itself: it must be recorded, never skipped. Each tick rescans `REORG_MARGIN` blocks behind
- * the cursor (the store's txHash dedup makes that free), and a head that regressed below the
- * cursor rewinds it, so a rebuild deeper than the margin is still rescanned rather than skipped
- * over.
+ * skip every block in the gap. The anchor is sampled BEFORE each list: it is monotone, so a
+ * pre-read never exceeds the list's true coverage, while a post-read could claim blocks a mid-tick
+ * sync added that the list never saw. While the anchor trails head the tick keeps rescanning
+ * instead of idling, which re-triggers the very sync that advances the anchor. An anchor below the
+ * cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it so the
+ * re-decrypted blocks are rescanned, just like a head that regressed below the cursor. A registry
+ * outage holds the chunk's cursor so the range is retried; after `MAX_INGEST_ATTEMPTS` failures
+ * the registry lookup — the only shed-able dependency — is dropped and the row is written with the
+ * raw sender address, because PXE already validated the event itself: it must be recorded, never
+ * skipped. Each tick rescans `REORG_MARGIN` blocks behind the cursor (the store's txHash dedup
+ * makes that free).
  *
  * Every await that leaves the device is bounded by a timeout, so no hung RPC or registry fetch can
  * wedge the tick latch; consecutive failed ticks back off exponentially. While head is static the
@@ -152,7 +156,7 @@ export class TransferEventScanner {
   /** Returns true when every chunk up to head completed (cursor at head). */
   private async scan(ctx: TransferScanContext): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock")
-    const cursor = await this.loadCursor(ctx)
+    let cursor = await this.loadCursor(ctx)
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
     // the cursor back to the surviving head, else the blocks between them are never rescanned and
@@ -160,6 +164,15 @@ export class TransferEventScanner {
     if (cursor !== undefined && head < cursor) {
       logger.warn(`${LOG_PREFIX} head ${head} regressed below cursor ${cursor}; rewinding`)
       await this.saveCursor(ctx, head)
+      cursor = head
+    }
+
+    let anchor = await this.readAnchor(head)
+    // PXE rebuilt below the cursor: rewind so its re-decrypted blocks are rescanned.
+    if (cursor !== undefined && anchor < cursor) {
+      logger.warn(`${LOG_PREFIX} anchor ${anchor} below cursor ${cursor}; rewinding`)
+      await this.saveCursor(ctx, anchor)
+      cursor = anchor
     }
 
     let from = Math.max(1, Math.min(cursor ?? 1, head) - TRANSFER_SCAN_REORG_MARGIN)
@@ -180,20 +193,19 @@ export class TransferEventScanner {
       const complete = await this.scanChunk(ctx, from, chunkEnd)
       if (!this.running || this.context !== ctx) return true
       if (!complete) return false
-      // `listIncoming` syncs PXE, but a send pins that sync, so PXE can sit behind head. Cap the
-      // cursor at the anchor — blocks past it were never decrypted and would be skipped for good.
-      const anchor = this.opts.source.anchorBlock
-        ? await this.bounded(this.opts.source.anchorBlock(), "anchorBlock")
-        : chunkEnd
       const scannedTo = Math.min(chunkEnd, anchor)
       if (scannedTo >= from) await this.saveCursor(ctx, scannedTo)
-      // Not a failure (no backoff), but leave lastScannedHead stale so the next tick rescans —
-      // each rescan re-triggers the sync that pulls the anchor toward head.
-      if (anchor < chunkEnd) return true
+      if (anchor < chunkEnd) return true // not a failure; the next tick rescans and re-syncs
       from = chunkEnd + 1
+      anchor = await this.readAnchor(head) // pre-list read for the next chunk
     }
     this.lastScannedHead = head
     return true
+  }
+
+  private readAnchor(head: number): Promise<number> {
+    if (!this.opts.source.anchorBlock) return Promise.resolve(head)
+    return this.bounded(this.opts.source.anchorBlock(), "anchorBlock")
   }
 
   private async scanChunk(ctx: TransferScanContext, from: number, to: number): Promise<boolean> {
@@ -207,9 +219,7 @@ export class TransferEventScanner {
         await this.ingest(event, ctx, attempts >= MAX_INGEST_ATTEMPTS)
         this.ingestAttempts.delete(event.txHash)
       } catch (err) {
-        // Hold the cursor so the chunk is retried: the failure is registry / store / network, and
-        // PXE already validated the event, so it may not be dropped. Repeated failures shed the
-        // registry lookup (see attributeSender) rather than the event.
+        // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
         this.ingestAttempts.set(event.txHash, attempts + 1)
         complete = false
         logger.warn(`${LOG_PREFIX} ingest deferred for ${event.txHash} (attempt ${attempts + 1}):`, err)

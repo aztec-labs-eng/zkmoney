@@ -32,7 +32,8 @@ export interface TransferEventSource {
   blockTimestampMs?(blockNumber: number): Promise<number | undefined>
   /**
    * PXE's synced block — the highest block whose events `listIncoming` can actually see. The
-   * scanner never persists its cursor past this. Absent means head is authoritative.
+   * scanner never persists its cursor past this. 0 before the first sync; rejects on an
+   * operational fault so the tick fails and backs off. Absent means head is authoritative.
    */
   anchorBlock?(): Promise<number>
 }
@@ -71,8 +72,11 @@ export function createTransferEventSource(deps: {
       try {
         const header = await deps.wallet.pxe.getSyncedBlockHeader()
         return Number(header.globalVariables.blockNumber.toString())
-      } catch {
-        return 0 // pre-first-sync: PXE has decrypted nothing yet
+      } catch (err) {
+        // PXE throws this shape only before the first sync ("not-yet-synchronized PXE"); anything
+        // else is a real store/backend fault and must fail the tick, not masquerade as anchor 0.
+        if (err instanceof Error && err.message.includes("not-yet-synchronized")) return 0
+        throw err
       }
     },
     async blockTimestampMs(blockNumber) {
