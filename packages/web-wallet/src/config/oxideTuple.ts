@@ -45,7 +45,7 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
   field: K,
 ): NonNullable<OxideEnvTuple[K]> {
   const value = tuple[field]
-  if (value === undefined || value === null) {
+  if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
     throw new Error(`oxide manifest lacks ${String(field)}`)
   }
   return value

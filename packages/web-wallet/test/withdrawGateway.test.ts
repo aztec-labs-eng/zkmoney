@@ -29,15 +29,13 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 // An empty tuple resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
 // override the tuple per-test via mockTuple.
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({}))
+// Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
+// thin-manifest tests below assert the message and the rejection rule production actually has.
 // The plan reads the portal's FPC funding cut, so the client answers that one immutable.
-vi.mock("../src/config/oxideTuple", () => ({
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => mockTuple(),
   l1PublicClient: () => ({ readContract: async () => 0n }),
-  requireTupleField: (tuple: Record<string, string>, field: string) => {
-    const value = tuple[field]
-    if (!value) throw new Error(`oxide manifest is missing ${field}`)
-    return value
-  },
 }))
 vi.mock("../src/features/onboarding/accountSetup", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
