@@ -6,7 +6,6 @@ import { expect, test } from "@playwright/test"
 
 test("invitation page gates Unlock access on a valid handle", async ({ page }) => {
   await page.goto("/claim")
-  await page.getByRole("button", { name: "No thanks" }).click()
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText("EARLY ACCESS")).toBeVisible()
 
@@ -36,7 +35,7 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
     navigator.credentials.get = () => new Promise(() => {})
   })
   await page.goto("/claim")
-  await page.getByRole("button", { name: "No thanks" }).click()
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await page.getByRole("button", { name: "Log in" }).click()
   await expect(page).toHaveURL(/\/enter$/)
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 360_000 })
@@ -52,7 +51,7 @@ test("a browser without passkey support is detected and explained", async ({ pag
   })
   const handle = `np${Date.now().toString(36)}`
   await page.goto(`/claim/${handle}`)
-  await page.getByRole("button", { name: "No thanks" }).click()
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   // Unlock access adopts the typed handle directly and opens the deposit terms, where the
   // ceremony would start — so that is where the capability check has to bite.
   await page.getByRole("button", { name: /Unlock access/ }).click()

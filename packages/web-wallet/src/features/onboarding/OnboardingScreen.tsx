@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
 import {
@@ -24,6 +24,7 @@ import {
   loadWalletIdentity,
   saveWalletIdentity,
 } from "../identity/walletIdentity"
+import { peekClaimStash } from "../paylink/claimStash"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   buildRetrySignDeps,
@@ -145,7 +146,14 @@ const claimErrorMessage = (err: unknown): string => withCause("Couldn't claim yo
  * record leads with the status check instead. Start-over renders only while
  * abandonment can succeed.
  */
-export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
+export function OnboardingScreen({
+  embedded = false,
+  inviteHeader,
+}: {
+  embedded?: boolean
+  /** Landing-layout content above the invitation step (the /link paylink summary). */
+  inviteHeader?: ReactNode
+}) {
   const { handle: routeHandle } = useParams()
   const { pathname } = useLocation()
   const [params] = useSearchParams()
@@ -170,6 +178,8 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const next = useNextRoute()
   // Omit empty `next` so a direct /claim visit doesn't write `{ next: undefined }` into history.
   const go = (to: string) => navigate(to, { replace: true, ...(next ? { state: { next } } : {}) })
+  // A stashed inbound paylink claims on Home (ClaimLinkModal), not on /link's split layout.
+  const intoWallet = () => go(peekClaimStash() ? "/" : next ?? "/")
 
   // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
   // is unconfirmed either way, and this step is where web offers the retry, the status check, and
@@ -267,11 +277,13 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     if (record) oxideAccountRef.current = record.account
   }, [record])
 
-  // Opt-in consent, prompted once and persisted either way. The funnel starts at the decision, so a
-  // granting user's first event is not dropped behind the modal. `asked` only ever goes false→true,
-  // so this effect fires exactly once.
+  // Consent lands at the end of signup, so every onboarding event above fires behind a closed
+  // gate and never leaves the device. This marks the start of the measurable session — the
+  // wallet — not the start of onboarding. `asked` only goes false→true, so it fires once.
   const { value: asked, setValue: setAsked } = useConfigValue("analyticsAsked")
   const { setValue: setConsent } = useConfigValue("analyticsConsent")
+  // The consent prompt is the last thing between a finished signup and the wallet.
+  const [consentPending, setConsentPending] = useState(false)
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     if (!asked) return
@@ -694,7 +706,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     })
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
-    go(next ?? "/")
+    intoWallet()
   }
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
@@ -767,7 +779,8 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
     if (latest?.phase === "confirmed") {
       const identity = loadWalletIdentity()
-      go(identity && identity.handle === latest.tag ? next ?? "/" : "/enter")
+      if (identity && identity.handle === latest.tag) intoWallet()
+      else go("/enter")
       return true
     }
     return false
@@ -943,7 +956,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
     const timer = setTimeout(() => {
       const identity = loadWalletIdentity()
-      if (identity && identity.handle === record.tag) go(next ?? "/")
+      if (identity && identity.handle === record.tag) intoWallet()
       else go("/enter")
     }, CONFIRM_SETTLE_MS)
     return () => clearTimeout(timer)
@@ -956,16 +969,26 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     return () => clearInterval(timer)
   }, [step])
 
+  /**
+   * The single exit from signup into the wallet. Consent is asked here and nowhere earlier: by
+   * this point the account exists, so the question lands on someone who has finished rather than
+   * over the page they arrived on. Everything the gate would have covered has already run, so a
+   * grant here starts reporting from the wallet onward, not from onboarding.
+   */
+  const finishOnboarding = () => (asked ? intoWallet() : setConsentPending(true))
+
   // "All set!" holds briefly, then the carousel — except embedded surfaces (the /request pane),
-  // which return straight to their flow instead of hijacking it with the carousel.
+  // which return straight to their flow instead of hijacking it with the carousel. Either way the
+  // next thing after it is the exit above.
   useEffect(() => {
     if (step !== "allset") return
     const timer = setTimeout(() => {
-      if (embedded) go(next ?? "/")
+      if (embedded) finishOnboarding()
       else setStep("carousel")
     }, ALL_SET_MS)
     return () => clearTimeout(timer)
-  }, [step, embedded, next])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- finishOnboarding is stable per render
+  }, [step, embedded, next, asked])
 
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
   const pendingTag = record?.tag ?? handle
@@ -1116,16 +1139,23 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     if (busy && busyStage) return BUSY_LABELS[busyStage]
     return `Register @${pendingTag}`
   })()
+  // Rendered beside every terminal step, including the carousel, which returns early.
+  const consentModal = consentPending ? (
+    <AnalyticsConsentModal
+      onChoose={(granted) => {
+        setConsentPending(false)
+        void (async () => {
+          await setConsent(granted)
+          await setAsked(true)
+          fireEvent("onboarding_started", { has_claim_link: !!routeHandle })
+          intoWallet()
+        })()
+      }}
+    />
+  ) : null
+
   const modals = (
     <>
-      {!asked && (
-        <AnalyticsConsentModal
-          onChoose={(granted) => {
-            void setConsent(granted)
-            void setAsked(true)
-          }}
-        />
-      )}
       {/* One frame from the terms through the ceremony + claim: the spinner sits under the terms. */}
       {(step === "terms" || step === "create") && (
         <DepositTermsModal
@@ -1259,6 +1289,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       <InvitationStep
         initialHandle={routeHandle ?? openRecord?.tag ?? undefined}
         busy={inviteBusy}
+        header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
@@ -1273,13 +1304,15 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       <>
         {invitation}
         {modals}
+        {consentModal}
       </>
     )
   }
   if (step === "carousel") {
     return (
       <InvitationChrome topBar={false}>
-        <OnboardingCarousel handle={handle} onDone={() => go(next ?? "/")} />
+        <OnboardingCarousel handle={handle} onDone={finishOnboarding} />
+        {consentModal}
       </InvitationChrome>
     )
   }
@@ -1287,6 +1320,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     <InvitationChrome>
       {invitation}
       {modals}
+      {consentModal}
     </InvitationChrome>
   )
 }
