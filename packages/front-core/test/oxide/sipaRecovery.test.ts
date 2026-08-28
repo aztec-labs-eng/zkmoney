@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   deriveRecoveryPrivateKey: vi.fn(),
   buildRecoverErc20Digest: vi.fn(),
   signSipaRecovery: vi.fn(),
-  encodeRecoverErc20Call: vi.fn(),
+  buildSipaRecoverCall: vi.fn(),
 }))
 
 vi.mock("../../src/core/services/deposits/sipa/recoverySignature", () => ({
@@ -17,7 +17,7 @@ vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
   deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,
 }))
 vi.mock("@obsidion/sdk", () => ({
-  encodeRecoverErc20Call: mocks.encodeRecoverErc20Call,
+  buildSipaRecoverCall: mocks.buildSipaRecoverCall,
 }))
 vi.mock("@aztec/aztec.js/fields", () => ({
   Fr: { fromHexString: (value: string) => ({ toString: () => value }) },
@@ -47,6 +47,11 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     target: TARGET,
     token: TOKEN,
     chainId: 11155111,
+    deployment: {
+      readDeployed: vi.fn(async () => true),
+      candidates: [],
+      predict: vi.fn(async () => "0x0000000000000000000000000000000000000000"),
+    },
     sendTransaction: vi.fn(async () => HASH),
     waitForReceipt: vi.fn(async () => true),
     store,
@@ -62,7 +67,7 @@ beforeEach(() => {
   mocks.deriveRecoveryPrivateKey.mockReturnValue(0xfeedn)
   mocks.buildRecoverErc20Digest.mockReturnValue(Buffer.alloc(32, 1))
   mocks.signSipaRecovery.mockReturnValue(`0x${"cd".repeat(65)}`)
-  mocks.encodeRecoverErc20Call.mockReturnValue({ to: SIPA, data: "0xdeadbeef" })
+  mocks.buildSipaRecoverCall.mockReturnValue({ to: SIPA, data: "0xdeadbeef" })
 })
 
 describe("runSipaRecovery", () => {
@@ -76,12 +81,15 @@ describe("runSipaRecovery", () => {
       expect.objectContaining({ toString: expect.any(Function) }),
     )
     expect(mocks.signSipaRecovery).toHaveBeenCalledWith(expect.any(Buffer), 0xfeedn)
-    expect(mocks.encodeRecoverErc20Call).toHaveBeenCalledWith(
+    expect(mocks.buildSipaRecoverCall).toHaveBeenCalledWith(
       expect.objectContaining({
-        sipa: SIPA,
-        target: TARGET,
-        token: TOKEN,
-        nonce: `0x${"07".repeat(32)}`,
+        deployed: true,
+        recover: expect.objectContaining({
+          sipa: SIPA,
+          target: TARGET,
+          token: TOKEN,
+          nonce: `0x${"07".repeat(32)}`,
+        }),
       }),
     )
     expect(send).toHaveBeenCalledWith(SIPA, "0xdeadbeef")
@@ -118,8 +126,44 @@ describe("runSipaRecovery", () => {
       },
     })
     await runSipaRecovery(deps)
-    expect(mocks.encodeRecoverErc20Call).toHaveBeenCalledWith(
-      expect.objectContaining({ token: recordToken }),
+    expect(mocks.buildSipaRecoverCall).toHaveBeenCalledWith(
+      expect.objectContaining({ recover: expect.objectContaining({ token: recordToken }) }),
+    )
+  })
+
+  it("fails closed on an undeployed SIPA no candidate predicts, without submitting", async () => {
+    const { deps, store, send } = makeDeps({
+      deployment: {
+        readDeployed: vi.fn(async () => false),
+        candidates: [{ registry: TARGET, args: { resweepable: true } }],
+        predict: vi.fn(async () => "0x9999999999999999999999999999999999999999"),
+      },
+    })
+    await expect(runSipaRecovery(deps)).rejects.toThrow(/has not been deployed/)
+    expect(send).not.toHaveBeenCalled()
+    expect(store.upsert).not.toHaveBeenCalled()
+  })
+
+  it("deploy-and-recovers an undeployed SIPA through the predicted candidate", async () => {
+    const candidate = { registry: TARGET, args: { resweepable: false } }
+    const decoy = { registry: TARGET, args: { resweepable: true } }
+    const predict = vi.fn(async (c: { args: { resweepable: boolean } }) =>
+      c.args.resweepable ? "0x9999999999999999999999999999999999999999" : SIPA,
+    )
+    const { deps } = makeDeps({
+      deployment: {
+        readDeployed: vi.fn(async () => false),
+        candidates: [decoy, candidate],
+        predict,
+      },
+    })
+    await runSipaRecovery(deps)
+    expect(mocks.buildSipaRecoverCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deployed: false,
+        registry: candidate.registry,
+        deployArgs: candidate.args,
+      }),
     )
   })
 })

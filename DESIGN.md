@@ -3252,7 +3252,17 @@ sends before signing (`amount > depositFee` — the pool hard-reverts at or belo
 third-party sender has no client guard), and `recoverable` records surface the `recoverERC20` exit
 (`runSipaRecovery`: recovery key derived on-device from the stealth scalar + note secret,
 fail-closed on an address mismatch, EIP-191 signature, submitted through the connected wallet to the
-user's own L1 address, record flips `recovered` on confirmation).
+user's own L1 address, record flips `recovered` on confirmation). Recovery is deploy-aware: relayers
+deploy a SIPA only as part of a sweep, so the `recoverable` population is typically counterfactual —
+and `recoverERC20` sent to a codeless address confirms while moving nothing. An undeployed SIPA is
+therefore deployed and recovered atomically (`buildSipaRecoverCall`, Multicall3 `aggregate3`, the
+sweep builder's shape), with the CREATE2 origin picked by prediction from candidates the caller
+supplies (`sipaDeployArgCandidates`: per manifest generation × both `resweepable` variants, since
+the flag is not persisted; each candidate rebuilds the clone commitment from its registry's
+`depositSIPAImplementation()` plus the record's recipient hash via `buildDepositIntent`); no
+candidate matching the record's address fails closed instead of submitting. The
+chain-backed proof is `packages/sdk/test/services/sipaRecovery.test.ts` — the codeless no-op, the
+atomic deploy-and-recover, and the direct deployed path, all against a freshly deployed L1 stack.
 
 **Deposit fee display (net vs gross).** Depositing costs two things: the relayer's L1 fee, which
 lives on-chain in oxide's `DepositFeeStore` and is read from there (`readDepositFee`), and

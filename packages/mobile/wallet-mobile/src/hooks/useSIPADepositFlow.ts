@@ -48,6 +48,7 @@ import {
   deriveStealthKey,
   getGenerationSipaBroadcasterArtifact,
   runSipaRecovery,
+  sipaDeployArgCandidates,
   SIPADepositStore,
   setupSipaDiscovery,
   syncSipaDeposits,
@@ -55,7 +56,9 @@ import {
 } from "@obsidion/front-core"
 import {
   Network,
+  predictSIPA,
   readDepositFee,
+  readDepositSIPAImplementation,
   readSipaFundingStatus,
   resolveSipaAddress,
   SIPABroadcasterContract,
@@ -719,12 +722,44 @@ export function useSIPADepositFlow({
       if (!tuple?.token) return
       try {
         const stealthKey = await getStealthKey()
+        const deployments =
+          tuple.registry && tuple.pool && tuple.depositFeeStore && tuple.rollupVersion
+            ? [
+                {
+                  registry: tuple.registry as Address,
+                  pool: tuple.pool as Address,
+                  depositFeeStore: tuple.depositFeeStore as Address,
+                  rollupVersion: BigInt(tuple.rollupVersion),
+                  implementation: await readDepositSIPAImplementation(
+                    publicClient as never,
+                    tuple.registry as Address,
+                  ),
+                },
+              ]
+            : []
         const hash = await runSipaRecovery({
           record,
           stealthKey,
           target,
           token: tuple.token as Address,
           chainId: TARGET_CHAIN.id,
+          deployment: {
+            readDeployed: async (sipa) =>
+              ((await publicClient.getCode({ address: sipa as Hex })) ?? "0x") !== "0x",
+            candidates: sipaDeployArgCandidates(record, deployments),
+            predict: (candidate) =>
+              predictSIPA(
+                publicClient as never,
+                candidate.registry,
+                candidate.args.implementation,
+                candidate.args.intentHash,
+                candidate.args.recoveryAddress,
+                candidate.args.rollupVersion,
+                candidate.args.depositPool,
+                candidate.args.depositFeeStore,
+                candidate.args.resweepable,
+              ),
+          },
           sendTransaction: (to, data) => walletConnect.sendL1Transaction(to, data),
           waitForReceipt: async (txHash) => {
             const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash as Hex })
