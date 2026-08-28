@@ -1,3 +1,5 @@
+import { isDemoMode } from "../dev/demoFlag"
+
 /** Every event the web wallet emits, grouped by funnel. */
 export type AnalyticsEvent =
   // ── PXE boot ──
@@ -91,8 +93,9 @@ export function bindAnalyticsConsent(getter: () => boolean) {
   consentGranted = getter
 }
 
+/** Demo mode (`?demo`) reads false regardless of consent: fixture-driven UI reviews and recordings must never pollute real metrics. */
 export function analyticsEnabled(): boolean {
-  return !!analyticsUrl && consentGranted()
+  return !!analyticsUrl && !isDemoMode() && consentGranted()
 }
 
 /**
