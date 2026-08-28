@@ -22,7 +22,7 @@ pnpm run:deploy -n testnet
 pnpm recompile:paylinks
 
 # One-off: publish Aztec PublicChecks (needed for paylink claim) without a full deploy
-pnpm publish:public-checks -n testnet --version 0.0.3
+pnpm publish:public-checks -n testnet
 ```
 
 ## Network Defaults
@@ -63,7 +63,6 @@ contract's address and redeploys just it.
 | Step                                           | What it does                                                                          |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `sponsorFPC`                                   | Deploy our Sponsored FPC                                                              |
-| `passwordFPC`                                  | Deploy PasswordFPC (testnet/mainnet only; password baked from `FPC_PASSWORD`)         |
 | `oidcKeyRegistry`                              | Deploy the OIDC key registry                                                          |
 | `oidc:aud:*` / `oidc:jwks:*`                   | Seed the allowed `aud`s + current Google/Apple JWK sets (add-only; rotation is cron's)|
 | `claimFpc`                                     | Deploy ClaimFPC (universal deploy at a fixed salt; checked against the address pin)   |
@@ -100,7 +99,7 @@ on-chain. Check D in `check-paylink-freshness.ts` enforces the vkey hash in CI.
 | Contract          | Description                                              |
 | ----------------- | -------------------------------------------------------- |
 | `sponsorFPC`      | Sponsored Fee Payment Contract (unconditional sponsor)   |
-| `passwordFPC`     | Password-gated FPC (testnet/mainnet; pays the JWK cron)  |
+| `passwordFPC`     | Password-gated FPC (testnet/mainnet; pays the deploy and the JWK cron) |
 | `oidcKeyRegistry` | OIDC key registry for email paylink JWT verification     |
 | `claimFpc`        | Skim-funded FPC sponsoring paylink claims                |
 
@@ -165,11 +164,21 @@ while everything unchanged no-ops. To redeploy everything, use a fresh `--versio
 ### Fee Payment
 
 Sandbox deploys pay through Aztec's canonical SponsoredFPC (free in sandbox). Testnet/mainnet
-deploys pay real fee juice from the admin account, which self-funds by bridging from L1
-(`L1_PRIVATE_KEY`) whenever its balance drops below the threshold. The `fund:*` steps bridge a float
-into each FPC the same way; mainnet deliberately leaves `sponsorFPC` unfunded. An interrupted L1→L2
-bridge claim resumes from `.deploy-state/<network>/state.json` (gitignored); CI
-round-trips that file through S3.
+deploys pay through `passwordFPC`, which the run bootstraps before the step graph: fee juice is
+bridged from L1 (`L1_PRIVATE_KEY`) to the FPC's counterfactual address, and one batch claims it and
+deploys the contract, paid for by the contract being deployed. The admin signs every deploy
+transaction and holds no fee juice. `passwordFPC` is therefore not a step in the table above, and
+is not topped up by the deploy at all: a dry reserve fails the run rather than bridging, since
+nobody runs a deploy in order to refill an FPC. The contract carries a `refuel` entrypoint for an
+operator top-up tool. The remaining `fund:*` steps bridge a float into each other FPC;
+mainnet deliberately leaves `sponsorFPC` unfunded. An interrupted L1→L2 bridge claim resumes from
+`.deploy-state/<network>/state.json` for the graph's own bridges and from
+`passwordFpcBootstrap.json` beside it for the bootstrap's (both gitignored); CI round-trips them
+through S3. The bootstrap's record is a marker before the L1 send and the claim once it mines, so a
+crash in between strands that deposit and the next run refuses until an operator clears the marker;
+every record is checked against the fee-juice message nullifier, and one that is still live — for
+this FPC once it is whole, for another address, or for another chain — refuses the run by name
+rather than being dropped.
 
 ### Deployment Record
 

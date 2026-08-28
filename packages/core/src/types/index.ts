@@ -41,7 +41,7 @@ export interface ContractServiceOptions {
   fetchFunction?: FetchFunction
   /**
    * Where contract addresses come from.
-   * `"profile"` → the `config` snapshot below, whose one writer is `applyConfig`, so the
+   * `"profile"` → the `config` snapshot below, which is fixed at construction, so the
    * address mutators throw. `"local-ledger"` → storage alone, written by the caller (the deploy
    * tooling's mode: the run records its own deployments).
    */
@@ -62,12 +62,8 @@ export interface ContractServiceOptions {
   onL1AddressesLoaded?: (addresses: {
     token: string
     portal: string
-    resolver: string
   }) => void
 }
-
-/** @deprecated Use ContractServiceOptions instead */
-export type ArtifactOptions = ContractServiceOptions
 
 // ── Oxide env-registry ───────────────────────────────────────────────
 
@@ -137,7 +133,7 @@ export interface OxideEnvTuple {
   portal: string
   /** L1 ERC-20 token address (20-byte hex). */
   token: string
-  /** L2 asserted-token address (32-byte hex). */
+  /** L2 oxide-token address (32-byte hex). */
   l2Token: string
   /** Public TEE proxy /rpc endpoint for this version's enclave. */
   enclaveUrl: string
@@ -186,38 +182,30 @@ export interface OxideEnvTuple {
   fpcBeneficiarySalt?: string
 }
 
-/** Persisted last-good tuple — the middle tier of the fallback chain. */
-export interface CachedOxideTuple {
-  tuple: OxideEnvTuple
-  /** The pinned version key the tuple was fetched under (the fetch input). */
-  manifestVersion: string
-  /** Epoch ms of the successful live fetch that produced this tuple. */
-  fetchedAt: number
-}
 
-// IContractServiceStorage.ts
+/**
+ * What a ContractService needs from storage in every mode: a per-process memo for artifact
+ * promises. Artifacts are multi-MB JSON behind dynamic imports, and PXE keys them by class id
+ * and instances by address, so it cannot answer name→artifact — the memo earns its place.
+ *
+ * Profile mode needs nothing beyond this, which is why both wallet implementations are memo-only.
+ */
 export interface IContractServiceStorage {
-  getLocalVersion(): Promise<string>
-  setLocalVersion(version: string): Promise<void>
   getArtifactCache(): Map<ContractName, Promise<ContractArtifact>>
   setArtifactCache(contract: ContractName, artifactPromise: Promise<ContractArtifact>): void
+}
+
+/**
+ * The extra surface `source: "local-ledger"` needs: the caller writes its own deployments and
+ * reads them back. Deploy tooling and the sdk/backend test harnesses run on this; no shipped
+ * wallet does.
+ */
+export interface ILocalLedgerStorage extends IContractServiceStorage {
   getContractAddressMap(): Promise<Map<ContractName, AztecAddress>>
   getContractAddress(name: ContractName): Promise<AztecAddress | null>
   setContractAddress(name: ContractName, address: AztecAddress): Promise<void>
-  getArtifactHashCache(): Promise<Map<ContractName, string>>
-  setArtifactHashCache(name: ContractName, hash: string): Promise<void>
-  removeContract(name: ContractName): Promise<void>
-  clearContractAddressMap(): Promise<void>
-  clear(): Promise<void>
-  clearAll(): Promise<void>
-  /**
-   * Optional cache tier for the oxide env-registry tuple (whole-tuple,
-   * atomic — see OxideEnvTuple). Implementations without these methods get
-   * no cache tier; the manifest client treats their absence as "no cache".
-   */
-  getOxideTupleCache?(): Promise<CachedOxideTuple | null>
-  setOxideTupleCache?(cache: CachedOxideTuple): Promise<void>
 }
+
 
 // ── Auth ─────────────────────────────────────────────────────────────
 

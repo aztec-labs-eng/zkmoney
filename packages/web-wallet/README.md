@@ -182,7 +182,7 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key  |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                                   |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | `https://account.staging.zk.money`                                                                                              |
-| `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `wallet.staging.zk.money` — MUST equal the CDN alias; passkeys bind to it permanently                                           |
+| `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `wallet.staging.zk.money` — MUST be the CDN alias or a registrable-domain suffix of it (e.g. `staging.zk.money`, which shares passkeys with PR previews); passkeys bind to it permanently |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                          |
 | `WEB_WALLET_OXIDE_MANIFEST_URL`          | var    | `VITE_OXIDE_MANIFEST_URL`          | unset on staging (testnet has a baked profile); REQUIRED on production (mainnet bakes none)                                     |
@@ -252,8 +252,12 @@ it at `https://wallet-pr-<n>.staging.zk.money` — one shared preview distributi
 to the staging wallet bucket's `previews/wallet-pr-<n>/` prefix, sharing staging's backend,
 deployed contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml` builds,
 `deploy-web-wallet-preview.yml` publishes over `workflow_run`, `cleanup-web-wallet-preview.yml`
-deletes the prefix on close or `ui` removal). The RP ID is the preview host, so each preview onboards fresh
-passkeys; X/Google sign-in stay bound to the canonical origin and won't complete on a preview; a
+deletes the prefix on close or `ui` removal). The RP ID is the preview zone (`staging.zk.money`), a
+registrable-domain suffix of every preview host, so one passkey and its account work across all
+previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
+keeps its own `wallet.staging.zk.money` RP, so its passkeys don't cross into previews unless ops
+also points `WEB_WALLET_PASSKEY_RP_ID` at the zone. X/Google sign-in stay bound to the canonical
+origin and won't complete on a preview; a
 PR that changes Noir contracts or the backend API previews against staging's deployed ones. The
 label is an explicit UI-only contract: previews restore cached compiled dependencies instead of
 compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may

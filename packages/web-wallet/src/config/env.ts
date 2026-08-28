@@ -50,7 +50,7 @@ export type WebWalletConfig = {
    */
   accountServiceTestMode: boolean
   /**
-   * TEE enclave base URL (co-signer for asserted-token operations); `/rpc` is
+   * TEE enclave base URL (co-signer for oxide-token operations); `/rpc` is
    * appended. Empty means "use the manifest's own enclaveUrl verbatim".
    */
   enclaveUrl: string
@@ -164,6 +164,14 @@ function resolvePredicateConfig(
   env: Record<string, string | undefined>,
   network: Network,
 ): PredicateScreeningConfig | undefined {
+  // Kill switch for tiers whose vars keep the policy configured (staging). Mainnet never
+  // runs unscreened, so an explicit disable there is a misconfiguration, not a choice.
+  if (env.VITE_PREDICATE_DISABLED === "true") {
+    if (network === Network.MAINNET) {
+      throw new Error("VITE_PREDICATE_DISABLED=true turns off L1 address screening — not valid on mainnet")
+    }
+    return undefined
+  }
   const apiKey = env.VITE_PREDICATE_API_KEY
   const verificationHash = env.VITE_PREDICATE_VERIFICATION_HASH
   const chain = env.VITE_PREDICATE_CHAIN

@@ -16,9 +16,12 @@ import {
   buildRegistrationSelfSweepCall,
   createRegistrationSipaDeriver,
   NameClaimStore,
+  SIPADepositStore,
   signRegistrationConsent,
+  type AddressScreener,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getConfig, l1Transport } from "../../config/env"
 import { oxideEnvFor } from "../../config/oxideTuple"
 import { readSipaDeployed, sweepManifestFrom } from "../deposit/sipaSweep"
@@ -32,7 +35,6 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getPendingStore } from "./webRegistration"
 import type { OnboardingKeys } from "./oxideOnboarding"
 
-
 /** A registration deposit the user can push through by hand: pending, and not already swept. */
 export function canManualRegistrationSweep(
   record: Pick<PendingRegistrationRecord, "phase" | "sweptAt" | "sweepTxHash">,
@@ -44,6 +46,35 @@ export function canManualRegistrationSweep(
   )
 }
 
+/**
+ * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
+ * deposit rail's exit surface routes on this: a registration SIPA's create2 binds the registration
+ * intent (registration implementation, non-resweepable), so only the registration sweep can ever
+ * move it — the plain deposit sweep fails its address parity check by construction.
+ */
+export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
+  const needle = sipaAddress.toLowerCase()
+  return (
+    getPendingStore()
+      .list()
+      .find((r) => r.sipaAddress.toLowerCase() === needle) ?? null
+  )
+}
+
+/** A blocked verdict throws Predicate's own message, stopping the sweep before signing. */
+export async function assertScreened(
+  screen: AddressScreener["screen"] | undefined,
+  address: Address,
+): Promise<void> {
+  if (!screen) return
+  const verdict = await screen(address)
+  if (!verdict.compliant) {
+    throw new Error(
+      verdict.reason?.message ?? "This address can't be used here. Use a different one.",
+    )
+  }
+}
+
 export interface ManualRegistrationSweepOptions {
   /** Recovered account keys — the caller runs the passkey assertion so the prompt has UI context. */
   keys: Pick<OnboardingKeys, "secretKey">
@@ -51,6 +82,9 @@ export interface ManualRegistrationSweepOptions {
   destination?: Address
   /** Injected-wallet mode: pins the submitting account. */
   from?: Hex
+  /** Screens the paid address once the channel resolves it; a blocked verdict stops the sweep before signing. */
+  screen?: AddressScreener["screen"]
+  onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
 }
 
@@ -133,6 +167,7 @@ export async function manualRegistrationSweep(
 
   const l1Client: PublicClient = createPublicClient({ transport: l1Transport(config) })
   const channel = await registrationSweepChannel(record, l1Client, opts)
+  await assertScreened(opts.screen, channel.target)
   const manifest = sweepManifestFrom(tuple)
   const deployed = await readSipaDeployed(l1Client, record.sipaAddress as Address)
   const call = buildRegistrationSelfSweepCall(
@@ -165,7 +200,21 @@ export async function manualRegistrationSweep(
       `Sweep transaction ${hash} failed. A relayer may have swept this deposit first, or the deposit is below the registration total. Check the amounts and try again.`,
     )
   }
-  await getPendingStore().upsert(record.account, { sweepTxHash: hash })
+  // The receipt is authoritative: the detection tick and the rail's sync loop reconcile from the
+  // Sweep event, so a failed local stamp must not report a landed sweep as failed. The rail stamp
+  // clears the stuck-sweep affordance on the deposit surface too; the phase is re-read because a
+  // sync pass may have advanced it while the receipt was awaited.
+  try {
+    await getPendingStore().upsert(record.account, { sweepTxHash: hash })
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.load()
+    const deposit = rail.get(record.sipaAddress as Address)
+    if (deposit) {
+      await rail.upsert(deposit.sipaAddress, { phase: deposit.phase, sweepTxHash: hash })
+    }
+  } catch (err) {
+    console.warn("[registrationSweep] sweep landed but the local stamp failed", err)
+  }
   return hash
 }
 
@@ -194,6 +243,7 @@ async function registrationSweepChannel(
         ["Network tip to", opts.destination],
       ],
     },
+    onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
   })
 }

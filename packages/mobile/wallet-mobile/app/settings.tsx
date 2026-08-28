@@ -86,7 +86,7 @@ export default function SettingsScreen() {
   const fetchTokenDebug = useCallback(async () => {
     try {
       const contractService = ContractService.getInstance()
-      const tokenAddress = await contractService.getContractAddress("assertedToken")
+      const tokenAddress = await contractService.getContractAddress("oxideToken")
       const fpcAddr = await contractService.getContractAddress("obsidionFPC")
       setTokenDebug({
         address: tokenAddress?.toString() ?? "not found",
@@ -105,7 +105,7 @@ export default function SettingsScreen() {
     setRefreshingBalance(true)
     try {
       const contractService = ContractService.getInstance()
-      const tokenAddress = await contractService.getContractAddress("assertedToken")
+      const tokenAddress = await contractService.getContractAddress("oxideToken")
       if (!tokenAddress) {
         logger.warn("[Settings] token address not found")
         return

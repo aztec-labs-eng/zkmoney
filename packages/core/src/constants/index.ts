@@ -29,12 +29,9 @@ export const DEFAULT_CONTRACTS = {
   // token contract identity — the ticker is strictly a display symbol
   // (WALLET_TOKEN_SYMBOL below), never a ContractName, and does not move
   // when the ticker does.
-  assertedToken: "assertedToken",
+  oxideToken: "oxideToken",
   oidcKeyRegistry: "oidcKeyRegistry",
   sponsorFPC: "sponsorFPC",
-  fpcContract: "fpcContract",
-  fpcUSDContract: "fpcUSDContract",
-  fpcEURContract: "fpcEURContract",
   obsidionFPC: "obsidionFPC",
   // Campaign sponsorship for clients without App Attest: eligibility is the
   // user's NameClaim + bootstrap-key binding, not a device attestation.
@@ -47,12 +44,9 @@ export const DEFAULT_CONTRACTS = {
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
-  DEFAULT_CONTRACTS.assertedToken,
+  DEFAULT_CONTRACTS.oxideToken,
   DEFAULT_CONTRACTS.oidcKeyRegistry,
   DEFAULT_CONTRACTS.sponsorFPC,
-  DEFAULT_CONTRACTS.fpcContract,
-  DEFAULT_CONTRACTS.fpcUSDContract,
-  DEFAULT_CONTRACTS.fpcEURContract,
   DEFAULT_CONTRACTS.obsidionFPC,
   DEFAULT_CONTRACTS.claimFpc,
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
@@ -68,8 +62,6 @@ export const DEFAULT_CONTRACTS_NAME = [
  * FPC Payment Types - specifies which FPC contract to use for fee payments
  */
 export enum FPCPaymentType {
-  USDC = "USDC",
-  EURC = "EURC",
   SPONSOR_FPC = "sponsorFPC",
   OBSIDION_FPC = "obsidionFPC",
   PASSWORD_FPC = "passwordFPC",
@@ -83,10 +75,6 @@ import type { ContractName } from "../types/index.js"
  */
 export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
   switch (paymentType) {
-    case FPCPaymentType.USDC:
-      return DEFAULT_CONTRACTS.fpcUSDContract
-    case FPCPaymentType.EURC:
-      return DEFAULT_CONTRACTS.fpcEURContract
     case FPCPaymentType.SPONSOR_FPC:
       return DEFAULT_CONTRACTS.sponsorFPC
     case FPCPaymentType.OBSIDION_FPC:
@@ -203,7 +191,7 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
   network === Network.SANDBOX ? relayerFee : relayerFee + FEE_JUICE_FUNDING_FEE
 
 /**
- * Length of the `meta` passthrough on the asserted token's `transfer` (aztec-nr's
+ * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
  * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's
  * `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
@@ -221,6 +209,10 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 /** Fixed sandbox configure-password (sandbox chains are disposable; its hash is baked into the
  * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"
+
+/** Fixed sandbox PasswordFPC password, so the self-funded bootstrap can be exercised on a sandbox
+ * chain without an operator secret. Same disposable-chain reasoning as the ClaimFPC one above. */
+export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
 
 /**
  * ClaimFPC flat per-batch gas caps, per dimension — the budget an OPEN sponsorship policy runs on.
@@ -300,7 +292,7 @@ export function tokenDecimalsForNetwork(network: Network): number {
   return decimals
 }
 
-/** Display symbol for the wallet's single asset. Never a `ContractName` — that is `assertedToken`. */
+/** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
 /**

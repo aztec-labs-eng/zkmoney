@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   getAuthService: vi.fn(),
   realNavigation: false,
   useRealLandingStep: false,
+  asked: true,
   aztec: { obsidionWallet: { wallet: true } },
   config: {
     network: "testnet",
@@ -66,7 +67,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     setObsidionAccount: h.setObsidionAccount,
   }),
   useAztecContext: () => h.aztec,
-  useConfigValue: () => ({ value: true, setValue: vi.fn() }),
+  useConfigValue: () => ({ value: h.asked, setValue: vi.fn() }),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -151,7 +152,12 @@ vi.mock("@obsidion/web-ds", () => ({
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("../src/features/onboarding/AnalyticsConsentModal", () => ({
-  AnalyticsConsentModal: () => null,
+  AnalyticsConsentModal: ({ onChoose }: { onChoose: (granted: boolean) => void }) => (
+    <div>
+      <button onClick={() => onChoose(true)}>Share anonymous data</button>
+      <button onClick={() => onChoose(false)}>No thanks</button>
+    </div>
+  ),
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -400,6 +406,7 @@ beforeEach(async () => {
   await getPendingStore().load()
   h.realNavigation = false
   h.useRealLandingStep = false
+  h.asked = true
   h.getClaimStatus.mockResolvedValue("reserved")
   h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
   h.createAccount.mockResolvedValue(fakeAccount)
@@ -875,13 +882,42 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
 
     // Identity saved BEFORE the carousel: closing the tab mid-carousel loses nothing.
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
-    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_completed", expect.anything())
+    // `named` mirrors the identity write: a handle was saved, so this is a named completion.
+    expect(h.fireEvent).toHaveBeenCalledWith(
+      "onboarding_completed",
+      expect.objectContaining({ named: true }),
+    )
     expect(container.textContent).toContain("all-set")
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1_600))
     })
     await click("Let's go!")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("Let's go! asks for analytics consent before entering the wallet", async () => {
+    h.asked = false
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_600))
+    })
+    await click("Let's go!")
+    expect(h.navigate).not.toHaveBeenCalled()
+    await click("Share anonymous data")
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_started", { has_claim_link: true })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
@@ -1099,7 +1135,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     claimWithWaiver()
     await render("/claim/taga?fee=waived")
     await click("landing-signin")
-    await click("Enter now, deposit later")
+    await click("I'll do this later")
 
     expect(container.textContent).toContain("all-set")
     expect(container.textContent).not.toContain("Deposit to register")
@@ -1351,7 +1387,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(text).toContain("Reserved until")
       expect(text).not.toContain("create-modal")
       expect(h.createAccount).not.toHaveBeenCalled()
-      expect(button("Enter now, deposit later")).toBeTruthy()
+      expect(button("I'll do this later")).toBeTruthy()
 
       await click("Deposit 5 DAI")
       expect(h.createAccount).toHaveBeenCalledTimes(1)
@@ -1367,7 +1403,8 @@ describe("deposit terms step — before any passkey prompt", () => {
     })
     await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     expect(container.textContent).toContain("Register @taga")
-    expect(button("Enter now, deposit later")).toBeUndefined()
+    // The hand-off must not trap a user who does not want to deposit yet.
+    expect(button("I'll do this later")).toBeTruthy()
 
     await clickDeposit()
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, undefined, {
@@ -1377,5 +1414,30 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.claimTag).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("@taga is reserved for you")
+  })
+
+  it("the hand-off's I'll do this later enters on the campaign passkey without claiming", async () => {
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
+    expect(container.textContent).toContain("Register @taga")
+
+    await click("I'll do this later")
+
+    // The campaign already made the passkey: assert it, never mint a second one.
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, undefined, {
+      credentialId: "cred-1",
+      pubkeyHex: "ab12",
+    })
+    expect(h.createAccount).not.toHaveBeenCalled()
+    // The name is left for Home to prompt for; entering must not spend a claim on it.
+    expect(h.claimTag).not.toHaveBeenCalled()
+    // Entering nameless from a prefilled claim link must not persist the URL's tag as a claimed
+    // name — a handle here would wave the nameless wallet past NameGate.
+    const identity = loadWalletIdentity()
+    expect(identity).not.toBeNull()
+    expect(identity?.handle).toBeUndefined()
+    expect(h.fireEvent).toHaveBeenCalledWith(
+      "onboarding_completed",
+      expect.objectContaining({ named: false }),
+    )
   })
 })

@@ -396,7 +396,7 @@ export class PaylinkService extends ServiceBase {
   /**
    * Refund a paylink — pre-claim (during the grace period) or post-claim
    * (after the claim window closes). Both flavours mint a destination note
-   * back to the depositor via the asserted-token
+   * back to the depositor via the oxide-token
    * `transfer(paylink, depositor, amount)` invoked inside
    * `execute_refund`.
    *
@@ -522,7 +522,7 @@ export class PaylinkService extends ServiceBase {
 
     // Paylink deposit nullifies sender notes via the inner
     // `transfer(sender, paylink, amount)` call inside the
-    // asserted token. `prepareDepositSubmit` wraps `buildTeeOperation` with a
+    // oxide token. `prepareDepositSubmit` wraps `buildTeeOperation` with a
     // `kind: 'outerCall'` op so the seed / TEE notes / TEE metadata /
     // strict-mode capsules are populated for the inner call — without this,
     // the token contract's `capsules::load(...).unwrap()` reverts on

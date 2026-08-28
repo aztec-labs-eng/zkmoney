@@ -26,7 +26,8 @@ import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry } from "./features/identity/admission"
-import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
+import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
+import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
@@ -53,7 +54,8 @@ import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
-import { AppShell, OnboardingLayout, SidebarLayout } from "./ui/AppShell"
+import { AppShell, SidebarLayout } from "./ui/AppShell"
+import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -99,7 +101,7 @@ function createAppServices() {
     screener: config.predicate
       ? new PredicateScreeningService(config.predicate)
       : passThroughScreener,
-    // TEE co-signer for asserted-token operations. Portal comes from the oxide
+    // TEE co-signer for oxide-token operations. Portal comes from the oxide
     // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
       // Same seed as mobile: without it TokenStorage stays empty on web and
@@ -227,6 +229,17 @@ function WalletGate() {
   )
 }
 
+/**
+ * Routes whose only rail is ClaimFPC-sponsored. Eligibility comes from the NameClaim, so a nameless
+ * account cannot pay for any of them. The block lands here, on the attempt, and says why — rather
+ * than hiding the action up front or letting the flow fail at the fee once it is filled in.
+ */
+export function NameGate() {
+  const identity = loadWalletIdentity()
+  if (identity && !identity.handle) return <NameRequiredScreen />
+  return <Outlet />
+}
+
 export function App({ boot }: { boot: WebBootConfig }) {
   const [services] = useState(createAppServices)
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
@@ -303,25 +316,25 @@ export function App({ boot }: { boot: WebBootConfig }) {
                               <Route index element={<HomeScreen />} />
                               <Route path="activity" element={<ActivityScreen />} />
                               <Route path="settings" element={<SettingsScreen />} />
-                              <Route path="links/new" element={<NewLinkScreen />} />
-                              <Route path="requests/new" element={<NewRequestLinkScreen />} />
-                              <Route path="deposit" element={<DepositScreen />} />
                               <Route path="receive" element={<ReceiveScreen />} />
-                              <Route path="send" element={<SendScreen />} />
                               <Route path="contacts" element={<ContactsScreen />} />
                               <Route path="connect" element={<ConnectReceiveScreen />} />
                               <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
-                              <Route
-                                path="contacts/:idOrTag/send"
-                                element={<ContactPayScreen mode="send" />}
-                              />
-                              <Route path="withdraw" element={<WithdrawScreen />} />
+                              <Route element={<NameGate />}>
+                                <Route path="links/new" element={<NewLinkScreen />} />
+                                <Route path="requests/new" element={<NewRequestLinkScreen />} />
+                                <Route path="deposit" element={<DepositScreen />} />
+                                <Route path="send" element={<SendScreen />} />
+                                <Route
+                                  path="contacts/:idOrTag/send"
+                                  element={<ContactPayScreen mode="send" />}
+                                />
+                                <Route path="withdraw" element={<WithdrawScreen />} />
+                              </Route>
                             </Route>
                           </Route>
                           {/* Link view is identity-free but needs the asset layer to claim. */}
-                          <Route element={<OnboardingLayout />}>
-                            <Route path="link" element={<LinkViewScreen />} />
-                          </Route>
+                          <Route path="link" element={<LinkViewScreen />} />
                         </Route>
                       </Route>
                       {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}

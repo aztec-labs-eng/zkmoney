@@ -114,9 +114,8 @@ export interface ExtractOxideEnvTupleOptions {
 
 /**
  * Apply the strict mainnet gate to an already-extracted tuple. Split out from
- * extractOxideEnvTuple so the cached-tuple path — which restores a persisted
- * OxideEnvTuple without re-parsing the raw manifest — can reuse the exact same
- * checks, so a stale/mismatched cached tuple cannot go live on mainnet.
+ * extractOxideEnvTuple so a caller holding a tuple it did not parse itself runs
+ * the exact same checks, and no unvetted tuple can go live on mainnet.
  */
 export function assertProdOxideTuple(
   tuple: OxideEnvTuple,

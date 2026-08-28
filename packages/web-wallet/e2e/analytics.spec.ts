@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test"
+import { addVirtualAuthenticator, onboard } from "./helpers"
 
 // The consent gate end to end, through the REAL modal → config → fireEvent
-// transport: granting fires the funnel entry to the ingest API; declining
-// persists and nothing ever reaches the wire. The ingest is the fake origin
-// baked by playwright.config.ts — intercepted here, so no server runs.
+// transport. The prompt is the last step of signup ("Let's go!" on the carousel),
+// so these specs drive onboard() and intercept the ingest baked by
+// playwright.config.ts — nothing listens on it.
+const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "content-type",
@@ -18,16 +20,17 @@ async function interceptEvents(page: Page, onRequest: (method: string, body?: un
   })
 }
 
-test("consent granted: the funnel entry posts to the ingest API", async ({ page }) => {
+test("consent granted: the funnel entry posts to the ingest API", async ({ context, page }) => {
+  test.setTimeout(FLOW_TIMEOUT + 420_000)
   const events: Record<string, unknown>[] = []
   await interceptEvents(page, (method, body) => {
     if (method === "POST") events.push(body as Record<string, unknown>)
   })
+  await addVirtualAuthenticator(context, page)
 
-  await page.goto("/claim/consenttest")
-  await page.getByRole("button", { name: "Share anonymous data" }).click()
+  await onboard(page, `ag${Date.now().toString(36)}`, FLOW_TIMEOUT, { consent: "grant" })
 
-  // The funnel starts at the decision: onboarding_started fires once asked flips.
+  // The funnel starts at the decision: onboarding_started fires once the prompt is answered.
   await expect.poll(() => events.map((e) => e.event)).toContain("onboarding_started")
   expect(events.find((e) => e.event === "onboarding_started")).toMatchObject({
     platform: "web",
@@ -36,22 +39,24 @@ test("consent granted: the funnel entry posts to the ingest API", async ({ page 
   })
 })
 
-test("consent declined: nothing is ever sent and the decline persists", async ({ page }) => {
+test("consent declined: nothing is ever sent and the decline persists", async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(FLOW_TIMEOUT + 420_000)
   const attempts: string[] = []
   await interceptEvents(page, (method) => attempts.push(method))
+  await addVirtualAuthenticator(context, page)
 
-  await page.goto("/claim/consenttest")
+  await onboard(page, `ad${Date.now().toString(36)}`, FLOW_TIMEOUT, { consent: "decline" })
   const share = page.getByRole("button", { name: "Share anonymous data" })
-  await expect(share).toBeVisible()
-  await page.getByRole("button", { name: "No thanks" }).click()
-  await expect(share).toBeHidden()
+  await expect(share).toHaveCount(0)
+  expect(attempts).toEqual([])
 
-  // Decline persisted: reload re-runs the funnel-entry effect with asked=true,
-  // no re-prompt — and by the time the landing re-renders, any wrongly fired
-  // request would have been intercepted above. The reload re-parses the whole
-  // production bundle, which takes ~15s on a loaded CI runner — hence the fat window.
-  await page.reload()
+  // Decline persisted: /claim with asked=true does not re-prompt, and the closed gate
+  // still sends nothing. The invitation page itself does not wait on a PXE reboot.
+  await page.goto("/claim")
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 30_000 })
-  await expect(share).toBeHidden()
+  await expect(share).toHaveCount(0)
   expect(attempts).toEqual([])
 })

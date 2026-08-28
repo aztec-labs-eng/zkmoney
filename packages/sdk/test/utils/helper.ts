@@ -16,7 +16,6 @@ import {
   getSponsoredFeePaymentMethod,
   NodeContractServiceStorage,
   TestTokenContract,
-  CONTRACT_SERVICE_VERSION,
   ObsidionAccount,
   EcdsaK256AlphaAuthProvider,
   Network,
@@ -42,7 +41,7 @@ dotenv.config()
 // the bridge token, so TestToken exposes OxideToken's `transfer`/`balance_of`/
 // `Transfer`-event surface over plain notes plus a minter-gated
 // `mint_to_private`. TEE-path suites exercise the real bridge token via
-// `assertedTokenOxideSandbox.ts`.
+// `oxideTokenSandbox.ts`.
 const getTokenArtifact = async () => {
   const artifactJson = await import(
     "../../../contracts/src/artifacts/target/test_token/test_token-TestToken.json"
@@ -89,7 +88,7 @@ export const setupTest = async (): Promise<TestSetupResult> => {
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
+  const storage = new NodeContractServiceStorage(Network.SANDBOX)
 
   // clear the contract service instance if exits
   ContractService.resetInstance()

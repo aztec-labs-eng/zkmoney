@@ -6,7 +6,7 @@
  * testnet deploy historically did not.
  *
  * Usage:
- *   pnpm publish:public-checks -n testnet --version 0.0.3
+ *   pnpm publish:public-checks -n testnet
  *
  * Requires ADMIN_SECRET_KEY and a funded sponsorFPC in the config profile document.
  */
@@ -43,7 +43,6 @@ const DEFAULT_PROFILES: Partial<Record<string, string>> = {
 const { values } = parseArgs({
   options: {
     network: { type: "string", short: "n", default: Network.TESTNET },
-    version: { type: "string", default: "0.0.3" },
     nodeUrl: { type: "string" },
     profile: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
@@ -55,11 +54,10 @@ const { values } = parseArgs({
 if (values.help) {
   console.log(`Publish PublicChecks on an Aztec network.
 
-Usage: pnpm publish:public-checks -n testnet --version 0.0.3
+Usage: pnpm publish:public-checks -n testnet
 
 Options:
   -n, --network     sandbox | testnet | mainnet (default: testnet)
-  --version         version slot for the local contract-service storage (default: 0.0.3)
   --nodeUrl         override node URL
   --profile         path to the config profile document (default per network)
 `)
@@ -67,7 +65,6 @@ Options:
 }
 
 const network = values.network as Network
-const version = String(values.version)
 const nodeUrl =
   (values.nodeUrl as string | undefined) ||
   (network === Network.TESTNET
@@ -111,7 +108,7 @@ async function main() {
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
 
   ContractService.resetInstance()
-  const storage = new NodeContractServiceStorage(version, network)
+  const storage = new NodeContractServiceStorage(network)
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
     source: "local-ledger",
     oxideEnvProfile: null,

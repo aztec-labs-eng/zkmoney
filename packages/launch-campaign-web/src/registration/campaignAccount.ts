@@ -40,11 +40,12 @@ const PASSKEY_HINT_KEY = "lcw.passkey-hint"
 function rpId(): string {
   // Byte-for-byte the wallet's own rule (`VITE_PASSKEY_RP_ID ?? "localhost"`, web-wallet config/env).
   // The passkey MUST share the wallet's rpId so the wallet re-derives the same credential: "localhost"
-  // in dev (rpId ignores the port, so a :3000 credential works on the wallet's :5173), and the
-  // deployment sets VITE_PASSKEY_RP_ID="auth.zk.money" in prod (the same rpId the wallet uses via
-  // WebAuthn related-origins) — NEVER window.location.hostname (the campaign subdomain), which would
-  // bind the credential to a host the wallet can't assert against. Prod also needs campaign.zk.money
-  // + wallet.zk.money in @obsidion/auth-web's /.well-known/webauthn related-origins list.
+  // in dev (rpId ignores the port, so a :3000 credential works on the wallet's :5173), and deploys
+  // bake the wallet's value (staging: "staging.zk.money" via deploy-launch-campaign.yml's
+  // STAGING_PASSKEY_RP_ID, kept equal to the wallet deploy's WEB_WALLET_PASSKEY_RP_ID — a registrable
+  // suffix of both origins, so no related-origins document is involved). NEVER
+  // window.location.hostname (the campaign subdomain), which would bind the credential to a host the
+  // wallet can't assert against.
   return import.meta.env.VITE_PASSKEY_RP_ID || "localhost"
 }
 

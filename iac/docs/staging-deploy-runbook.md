@@ -380,9 +380,14 @@ side that lost; check `/ecs/obsidion-staging-account-service`.
 
 > **Test-mode posture (security).** `IS_TEST_MODE` makes the bootstrap-key gate a
 > pass-through and switches the rate limiter off, so any caller can claim any free
-> tag. Staging runs it deliberately (`account_service_test_mode`, sandbox-parity
-> onboarding); prod refuses it three ways (module validation, `environment.tf`, and
-> the always-declared task-def keys).
+> tag — and a test-mode wallet presents the placeholder keyId `test`, breaking the
+> campaign↔wallet same-keyId hand-off. Both tiers run with it off
+> (`account_service_test_mode = false`; sandbox/CI only); prod additionally refuses
+> it three ways (module validation, `environment.tf`, and the always-declared
+> task-def keys). The paired wallet-build knob is
+> `WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE` on the `staging` and `Preview` GitHub
+> Environments — leave it unset (testnet builds fail closed to the real gate); a
+> test-mode wallet against a real-mode tier 401s on every gated route.
 
 > **FREEZE incident switch.** On a suspected key compromise the fast first
 > response is `FREEZE` — every mutating handler 503s while `/health` + info stay
@@ -409,8 +414,10 @@ side that lost; check `/ecs/obsidion-staging-account-service`.
 ## Adding zkmoney-api (analytics ingest)
 
 Same incremental-add shape as account-service. `rds-bootstrap.sh` writes
-`DATABASE_URL`; the one operator-seeded secret is `ANALYTICS_PEPPER` (the
-paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
+`DATABASE_URL`; `seed-secrets.sh` covers the rest of the bundle — it generates
+`ANALYTICS_PEPPER` (the paylink-analytics join-key pepper), `METRICS_KEY`, and
+`POSTHOG_PAYLINK_PEPPER`, and prompts for the optional `POSTHOG_API_KEY` (see
+step 3c). Steps mirror AS-1 → AS-8:
 
 1. **Build the image** — dispatch `deploy-backend-staging` with
    `services: zkmoney-api`; the roll step skips green (no service yet). Note the
@@ -446,13 +453,21 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
    Do NOT rotate casually: a rotation orphans every in-flight created↔claimed
    join for a full 30-day claim window (DESIGN.md §2.3). When you do rotate,
    bump `ANALYTICS_PEPPER_VERSION` alongside it so history stays partitioned.
-4. **Migrate** — the roll does this (AS-7). Before the FIRST roll, run it by hand
-   with the zkmoney-api parameter and package: tunnel RDS through the bastion,
-   rewrite the SSM `DATABASE_URL` host to `localhost:5432`, and run
-   `pnpm --filter @obsidion/zkmoney-api db:migrate`. The migrations are idempotent
-   `CREATE … IF NOT EXISTS`. It must precede the wallet emitting (step 6) — until
-   the tables exist, events are dropped by the client's fire-and-forget transport
-   rather than queued.
+3c. **(Optional) arm PostHog** — the seeder generates `POSTHOG_PAYLINK_PEPPER`
+   unconditionally, so the PostHog dual-write (DESIGN.md §2.3) arms on a single
+   value: answer the `zkmoney-api/POSTHOG_API_KEY` prompt with the project API
+   key, or leave it empty — forwarding stays off, Postgres is unaffected, and
+   the key can be seeded later (`seed-secrets.sh` skips live values, so a
+   re-run only fills the gap). The host defaults to PostHog US Cloud; set
+   `POSTHOG_HOST` in the task definition to override. Rotating the paylink
+   pepper re-keys every exported link id — PostHog paylink funnels break across
+   the rotation; Postgres history is untouched.
+4. **Migrate** — as in AS-7, but with the zkmoney-api parameter and package:
+   tunnel RDS through the bastion, rewrite the SSM `DATABASE_URL` host to
+   `localhost:5432`, and run `pnpm --filter @obsidion/zkmoney-api db:migrate`. The
+   migrations are idempotent `CREATE … IF NOT EXISTS`. Run this before the
+   wallet starts emitting (step 6) — until the tables exist, events are dropped
+   by the client's fire-and-forget transport rather than queued.
 
    To give an analyst read access to the funnel, create a login role and join it
    to the group — never hand out the service's own `DATABASE_URL` credential,

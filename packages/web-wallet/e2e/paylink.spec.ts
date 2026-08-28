@@ -39,7 +39,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   // into localStorage, where the gateway redeems them (free utility sim) and
   // the paylink deposit claims them lazily in-tx.
   const fundOut = execSync(
-    `pnpm exec tsx scripts/fundSandboxAssertedDeposit.ts ${address} ${FUND_AMOUNT}`,
+    `pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${address} ${FUND_AMOUNT}`,
     { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
   ).toString()
   const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)

@@ -24,7 +24,6 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import {
   ContractService,
-  CONTRACT_SERVICE_VERSION,
   NodeContractServiceStorage,
   Network,
   getSponsoredFPCInstance,
@@ -36,9 +35,9 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { TestTokenContract, DepositContract } from "@obsidion/contracts"
-import { AssertedTokenContract } from "../../src/index.js"
+import { OxideTokenContract } from "../../src/index.js"
 import { TIMEOUT, deployTestToken, shouldProfile } from "../utils/index.js"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
@@ -56,7 +55,7 @@ import { emptyTransferMeta } from "@obsidion/core/constants"
 // msg_sender`, so the consumer emits the `poseidon2(account, inner_hash)`
 // replay nullifier) and their authwit counts:
 //   - token transfer-on-behalf / deposit_private — 1 authwit
-//   - paylink deposit (AssertedToken transfer-on-behalf) — 1 authwit
+//   - paylink deposit (OxideToken transfer-on-behalf) — 1 authwit
 // Flows that transfer `from == msg_sender` consume no account intent:
 // paylink claim/refund, token withdraw.
 //
@@ -80,19 +79,19 @@ async function deployDepositContract(
 let obsidionWallet: ObsidionWalletTest
 let deployer: BaseAccount
 let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-let assertedToken: AssertedTokenContract
-let fundPrivateBalance: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["fundPrivateBalance"]
+let oxideToken: OxideTokenContract
+let fundPrivateBalance: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["fundPrivateBalance"]
 let tee: ReturnType<typeof createAlphaTeeHelpers>
 
 beforeAll(async () => {
   // These suites exercise the real bridge token, so bring up the full sandbox
   // TEE-portal stack (portal + registered signer).
-  const sandbox = await setupAssertedTokenSandbox()
+  const sandbox = await setupOxideTokenSandbox()
 
   obsidionWallet = sandbox.wallet
   deployer = sandbox.accounts[0]!
   sponsoredFeePaymentMethod = sandbox.sponsoredFeePaymentMethod
-  assertedToken = sandbox.tokenContract
+  oxideToken = sandbox.tokenContract
   fundPrivateBalance = sandbox.fundPrivateBalance
 
   tee = createAlphaTeeHelpers(teeContextFromSandbox(sandbox))
@@ -125,15 +124,15 @@ async function createAlphaTestAccount(): Promise<{
 }
 
 /**
- * Helper: fund an account's private balance on the shared AssertedToken via an
+ * Helper: fund an account's private balance on the shared OxideToken via an
  * L1 deposit stored as a lazy-claim deposit (consumed on the account's first spend).
  */
 async function deployAndFundToken(
   targetAddress: AztecAddress,
   amount: bigint = BigInt(10e18),
-): Promise<AssertedTokenContract> {
+): Promise<OxideTokenContract> {
   await fundPrivateBalance({ amount, recipient: targetAddress })
-  return assertedToken
+  return oxideToken
 }
 
 // ============================================================================
@@ -256,7 +255,7 @@ describe("Alpha Account: entrypoint", () => {
 describe("Alpha Account: entrypoint_setup_with_intent", () => {
   let alphaAccount: ObsidionAccount
   let authProvider: EcdsaK256AlphaAuthProvider
-  let tokenContract: AssertedTokenContract
+  let tokenContract: OxideTokenContract
   let depositContract: DepositContract
 
   it(
@@ -327,7 +326,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
 describe("Alpha Account: entrypoint_with_intent", () => {
   let alphaAccount: ObsidionAccount
   let authProvider: EcdsaK256AlphaAuthProvider
-  let tokenContract: AssertedTokenContract
+  let tokenContract: OxideTokenContract
   let depositContract: DepositContract
 
   it(
@@ -471,7 +470,7 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     // workers (this describe is the last block in the file; the restore
     // is also defensive against future additions below it).
     ContractService.resetInstance()
-    const provingStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
+    const provingStorage = new NodeContractServiceStorage(Network.SANDBOX)
     ContractService.getInstance(provingStorage, node, provingWallet.pxe, Network.SANDBOX, {
       // The test owns its address store and writes the addresses it needs.
       source: "local-ledger",

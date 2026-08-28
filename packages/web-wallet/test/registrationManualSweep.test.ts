@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest"
-import { canManualRegistrationSweep } from "../src/features/onboarding/registrationSweep"
+import { beforeEach, describe, expect, it } from "vitest"
+import type { Address, Hex } from "viem"
+import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  assertScreened,
+  canManualRegistrationSweep,
+  registrationRecordForSipa,
+} from "../src/features/onboarding/registrationSweep"
+import { getPendingStore } from "../src/features/onboarding/webRegistration"
 
 describe("canManualRegistrationSweep", () => {
   const base = { phase: "awaiting_deposit", sweptAt: undefined, sweepTxHash: undefined } as const
@@ -14,5 +21,63 @@ describe("canManualRegistrationSweep", () => {
     expect(canManualRegistrationSweep({ ...base, sweptAt: 1 })).toBe(false)
     expect(canManualRegistrationSweep({ ...base, phase: "confirmed" })).toBe(false)
     expect(canManualRegistrationSweep({ ...base, phase: "failed_taken" })).toBe(false)
+  })
+})
+
+describe("assertScreened", () => {
+  const ADDR = "0x00000000000000000000000000000000000000aa" as Address
+
+  it("passes silently with no screener or a compliant verdict", async () => {
+    await assertScreened(undefined, ADDR)
+    await assertScreened(async () => ({ compliant: true }), ADDR)
+  })
+
+  it("throws Predicate's message on a blocked verdict", async () => {
+    await expect(
+      assertScreened(
+        async () => ({ compliant: false, reason: { code: "blocked", message: "Address blocked" } }),
+        ADDR,
+      ),
+    ).rejects.toThrow("Address blocked")
+    await expect(assertScreened(async () => ({ compliant: false }), ADDR)).rejects.toThrow(
+      "This address can't be used here",
+    )
+  })
+})
+
+describe("registrationRecordForSipa", () => {
+  const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
+  const SIPA = "0x00000000000000000000000000000000000000c3" as Address
+
+  function record(): Omit<PendingRegistrationRecord, "account"> {
+    return {
+      tag: "alice",
+      nameHash: `0x${"77".repeat(32)}` as Hex,
+      l2Address: `0x${"cd".repeat(32)}` as Hex,
+      l1ChainId: 11155111,
+      sipaAddress: SIPA,
+      beneficiaryId: 1,
+      depositToken: "0x00000000000000000000000000000000000000d4" as Address,
+      broadcast: true,
+      phase: "awaiting_deposit",
+      retries: 0,
+      startTime: Date.now(),
+    }
+  }
+
+  beforeEach(() => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+  })
+
+  it("finds the pending registration behind a rail-tracked SIPA, case-insensitively", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record())
+    expect(registrationRecordForSipa(SIPA)?.tag).toBe("alice")
+    expect(registrationRecordForSipa(SIPA.toUpperCase() as Address)?.tag).toBe("alice")
+  })
+
+  it("returns null for an address no registration owns", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record())
+    expect(registrationRecordForSipa("0x00000000000000000000000000000000000000ee")).toBeNull()
   })
 })

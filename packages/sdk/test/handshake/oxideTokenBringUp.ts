@@ -1,11 +1,11 @@
 /**
- * Shared alpha-account AssertedToken bring-up for the leg-2 and stretch tests. Mirrors
- * `setupAssertedTokenSandbox` but drives every L2-sending role with fresh alpha accounts: the
+ * Shared alpha-account OxideToken bring-up for the leg-2 and stretch tests. Mirrors
+ * `setupOxideTokenSandbox` but drives every L2-sending role with fresh alpha accounts: the
  * Schnorr fixture accounts cannot execute payloads with public calls through this wallet
  * ("Failed to get a note" in the entrypoint — breakage that currently affects the shared harness
  * on a fresh sandbox), while alpha accounts handle them fine.
  *
- * Shape: L1 Nitro/TEE portal stack, fresh alpha relayer + sender on PXE A, AssertedToken deploy,
+ * Shape: L1 Nitro/TEE portal stack, fresh alpha relayer + sender on PXE A, OxideToken deploy,
  * TEE signer registration, L1 deposit → L2 claim funding the sender, then PXE B with a fresh
  * recipient and the token registered. `publishHandshakeRegistry` is for the constrained-delivery
  * stretch: under the flip even the deploy/claim sends route through the registry, so it must be
@@ -22,16 +22,16 @@ import { parseUnits } from "viem"
 import { DEFAULT_CONTRACTS, ObsidionAccount, TokenService } from "../../src/index.js"
 import { setupTest, setupAdditionalPXE } from "../utils/helper.js"
 import {
-  initializePortalAndRegisterTeeForAssertedToken,
+  initializePortalAndRegisterTeeForOxideToken,
   l1DepositAndClaimPrivateBalance,
   tryDeploySandboxTeePortalStack,
-} from "../utils/assertedTokenOxideSandbox.js"
+} from "../utils/oxideTokenSandbox.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { createFreshAccount, ensureHandshakeRegistryPublished, TxTally } from "./helpers.js"
 
 export const SPIKE_DECIMALS = 6
 
-export interface AssertedTokenSpike {
+export interface OxideTokenSpike {
   node: AztecNode
   walletA: ObsidionWalletTest
   walletB: ObsidionWalletTest
@@ -43,11 +43,11 @@ export interface AssertedTokenSpike {
   tokenAddress: AztecAddress
 }
 
-export async function bringUpAssertedTokenSpike(options: {
+export async function bringUpOxideTokenSpike(options: {
   fundHuman: string
   publishHandshakeRegistry?: boolean
   tally?: TxTally
-}): Promise<AssertedTokenSpike> {
+}): Promise<OxideTokenSpike> {
   const recordInfra = (label: string) => options.tally?.record("infra", label)
 
   const setup = await setupTest()
@@ -66,7 +66,7 @@ export async function bringUpAssertedTokenSpike(options: {
   const oxideStack = await tryDeploySandboxTeePortalStack(node, teeSigner)
   if (!oxideStack) {
     throw new Error(
-      "AssertedToken spike requires Anvil on L1 (part of `aztec start --local-network`).",
+      "OxideToken spike requires Anvil on L1 (part of `aztec start --local-network`).",
     )
   }
   recordInfra("L1 oxide stack: Nitro + TEEPortal deploy (one-time)")
@@ -89,7 +89,7 @@ export async function bringUpAssertedTokenSpike(options: {
     SPIKE_DECIMALS,
     { deployerAccount: relayerAlpha },
   )
-  recordInfra("AssertedToken deploy (one-time, alpha-signed, sponsored)")
+  recordInfra("OxideToken deploy (one-time, alpha-signed, sponsored)")
 
   teeSigner = teeSigner.withPortalContext({
     l1Portal: TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal),
@@ -98,12 +98,12 @@ export async function bringUpAssertedTokenSpike(options: {
     rollupVersion,
   })
   senderTokenService.setTeeSigner(teeSigner)
-  await contractService.setContractAddress(DEFAULT_CONTRACTS.assertedToken, tokenContract.address)
+  await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenContract.address)
 
   const bridgeArtifact = await contractService.getArtifactForContract(
-    DEFAULT_CONTRACTS.assertedToken,
+    DEFAULT_CONTRACTS.oxideToken,
   )
-  await initializePortalAndRegisterTeeForAssertedToken({
+  await initializePortalAndRegisterTeeForOxideToken({
     teeSigner,
     oxideStack,
     l2BridgeAddress: tokenContract.address,
@@ -141,7 +141,7 @@ export async function bringUpAssertedTokenSpike(options: {
   // passing one would trigger the relayer-sender registration side effect.
   const tokenInstance = await node.getContract(tokenContract.address)
   if (!tokenInstance) {
-    throw new Error("deployed AssertedToken instance not found on the node")
+    throw new Error("deployed OxideToken instance not found on the node")
   }
   await walletB.pxe.registerContractClass(bridgeArtifact)
   await walletB.pxe.registerContract(tokenInstance)

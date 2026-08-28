@@ -105,6 +105,7 @@ describe("configResolvedEvent", () => {
       l1RpcSource: "profile",
       registry: MANIFEST_SHARED.accountRegistry,
       registrationController: MANIFEST_SHARED.registrationController,
+      registrationControllerSource: "manifest",
     })
   })
 })

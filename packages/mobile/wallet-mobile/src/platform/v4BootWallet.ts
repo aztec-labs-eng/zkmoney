@@ -107,8 +107,16 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
   // front-core's v5 ContractService (which the provider creates). Without this
   // the v4 account manager throws "getInstance requires storage or network".
   // Its own storage instance (not the provider's) so the in-memory artifact
-  // cache can't serve a v5 artifact to the v4 loader; AsyncStorage keys are
-  // shared and version-reconciled to the canonical 0.0.2.
+  // cache can't serve a v5 artifact to the v4 loader.
+  //
+  // KNOWN BROKEN: this whole boot path resolves nothing. The frozen v4 service is compiled
+  // against a storage contract MobileContractServiceStorage no longer honours — it reads a
+  // persisted address map, an artifact-hash cache, and a local version stamp, all of which
+  // went away with the config-profile cutover, and nothing writes the stamp any more. Booting
+  // a device into the v4 generation therefore yields empty addresses rather than an error.
+  // Reviving it means restoring the full persisted surface the frozen build duck-types
+  // against, not just one method. The v4 EXIT path is unaffected: it builds its own
+  // NodeContractServiceStorage from the frozen generation's own version.
   const v4ContractStorage = new MobileContractServiceStorage(args.network)
   const v4ContractService = (V4ContractService.getInstance as any)(
     v4ContractStorage,

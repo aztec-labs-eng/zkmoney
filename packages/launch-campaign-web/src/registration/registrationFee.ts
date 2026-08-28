@@ -43,11 +43,17 @@ export const REGISTRATION_TOKEN_DECIMALS = Number(
 /** What a deposit must cover to register instantly: floor + fee, in the token's base units. */
 export const REGISTRATION_DEPOSIT_TOTAL = REGISTRATION_MIN + REGISTRATION_FEE
 
-/** "Deposit 25 DAI" once amounts are configured; null while the total is still 0 (nothing to quote). */
-export function depositAmountLabel(): string | null {
-  if (REGISTRATION_DEPOSIT_TOTAL <= 0n) return null
-  return `Deposit ${formatUnits(
-    REGISTRATION_DEPOSIT_TOTAL,
-    REGISTRATION_TOKEN_DECIMALS,
-  )} ${REGISTRATION_TOKEN_SYMBOL}`
+/** What the operator signed for one name: the floor plus the fee it defines, already authoritative. */
+export function signedTermsLabel(terms: { fee: string; minDeposit: string }): string | null {
+  const total = BigInt(terms.minDeposit) + BigInt(terms.fee)
+  if (total <= 0n) return null
+  return `Deposit ${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+}
+
+/** "Deposit 25 DAI" once amounts are configured; null while the total is still 0 (nothing to quote).
+ * An earned tag waives the fee, so only the activation minimum is quoted. */
+export function depositAmountLabel(tagEarned = false): string | null {
+  const total = tagEarned ? REGISTRATION_MIN : REGISTRATION_DEPOSIT_TOTAL
+  if (total <= 0n) return null
+  return `Deposit ${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
 }

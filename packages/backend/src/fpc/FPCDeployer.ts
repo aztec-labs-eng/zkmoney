@@ -6,10 +6,8 @@ import {
   DEFAULT_CONTRACTS,
   SponsorFPCContract,
   getSponsoredFPCInstance,
-  getFPCContractName,
   ClaimFPCContract,
   ContractService,
-  fetchAcceptedAsset,
   ObsidionFeeJuicePaymentMethod,
   PasswordFPCContract,
   claimFpcPasswordHash,
@@ -70,67 +68,6 @@ export class FPCDeployer {
   private sponsoredFPCAddress: AztecAddress | null = null
 
   constructor(private wallet: ObsidionWalletBackend, private contractService?: ContractService) {}
-
-  /**
-   * Get full FPC details by payment type
-   * Fetches address from ContractService, then loads instance and artifact
-   *
-   * @param paymentType - Payment type identifier
-   * @param sender - this is simulated, just for the sake of it :()
-   * @returns Complete FPC details or undefined if not found
-   */
-  async getFPC(
-    paymentType: FPCPaymentType,
-    sender: AztecAddress,
-  ): Promise<RegisteredFPC | undefined> {
-    // Get FPC address from ContractService
-    assert(this.contractService, "Contract service is required")
-    const fpcContractName = getFPCContractName(paymentType)
-    const fpcAddress = await this.contractService.getContractAddress(fpcContractName)
-    if (!fpcAddress) {
-      return undefined
-    }
-
-    try {
-      // Load artifact and instance
-      const artifact = await this.contractService.getArtifactForContract("fpcContract")
-      const instance = await this.wallet.node.getContract(fpcAddress)
-
-      if (!instance) {
-        console.warn(`FPC instance not found for ${paymentType} at ${fpcAddress.toString()}`)
-        return undefined
-      }
-
-      // Get the accepted asset by calling the FPC contract
-      // TODO: make this for public too
-      const assetAddress = await fetchAcceptedAsset(this.wallet, fpcAddress, sender)
-
-      return {
-        address: fpcAddress,
-        assetAddress,
-        paymentType,
-        instance,
-        artifact,
-      }
-    } catch (error) {
-      console.error(`Error loading FPC details for ${paymentType}:`, error)
-      return undefined
-    }
-  }
-
-  /**
-   * Get the asset address accepted by an FPC
-   *
-   * @param paymentType - Payment type identifier
-   * @returns Asset address or undefined if FPC not found
-   */
-  async getAssetAddress(
-    paymentType: FPCPaymentType,
-    sender: AztecAddress,
-  ): Promise<AztecAddress | undefined> {
-    const fpc = await this.getFPC(paymentType, sender)
-    return fpc?.assetAddress
-  }
 
   /**
    * Deploy a Sponsored FPC contract

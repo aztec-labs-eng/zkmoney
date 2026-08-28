@@ -28,10 +28,7 @@ const field32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "expected 32-byte 0x-hex
 const fullGitSha = z.string().regex(/^[0-9a-f]{40}$/, "expected full 40-char lowercase git sha")
 const isoInstant = z.iso.datetime({ offset: true })
 /** Compared by Date.parse ms-equality: cap precision, or distinct values could compare equal. */
-const isoInstantMs = isoInstant.refine(
-  (v) => !/\.\d{4,}/.test(v),
-  "at most millisecond precision",
-)
+const isoInstantMs = isoInstant.refine((v) => !/\.\d{4,}/.test(v), "at most millisecond precision")
 const httpUrl = z.url({ protocol: /^https?$/ })
 
 const profileId = z
@@ -66,7 +63,11 @@ const l2ContractEntry = z.strictObject({
 const contractEntry = z.union([l1ContractEntry, l2ContractEntry])
 
 /** Derived per link/user from the class — the document check rejects an address row on these. */
-export const PER_INSTANCE_CONTRACTS = ["paylinkDirect", "paylinkEmail", "alphaAccount"] as const
+export const PER_INSTANCE_CONTRACTS = [
+  "paylinkDirect",
+  "paylinkEmail",
+  "obsidionAccountAlpha",
+] as const
 
 export type ConfigContractEntry = z.infer<typeof contractEntry>
 export type ConfigL1ContractEntry = z.infer<typeof l1ContractEntry>
@@ -205,7 +206,9 @@ export const configProfileSchema = baseSchema.check((ctx) => {
   if (!Object.hasOwn(p.versions, p.current)) {
     ctx.issues.push({
       code: "custom",
-      message: `current "${p.current}" is not a version in this document (${Object.keys(p.versions).join(", ")})`,
+      message: `current "${p.current}" is not a version in this document (${Object.keys(
+        p.versions,
+      ).join(", ")})`,
       input: p.current,
       path: ["current"],
     })

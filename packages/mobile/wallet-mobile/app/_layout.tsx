@@ -789,7 +789,7 @@ function TxLifecycleBoot() {
   // was backgrounded. Idempotent — `resumeAll` dedupes via `activeProbes`.
   // Also fires a single-flight oxide-manifest refresh: the enclave may have
   // rolled while backgrounded; if the applied tuple changes, the front-core
-  // subscriptions (useAsset reconnect / provider reset flow) react.
+  // subscribers (useAsset reconnect) react.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
       if (next !== "active") return
@@ -880,8 +880,8 @@ function WithdrawalTrackingBoot() {
     const client = ContractService.getInstance().getOxideClient()
     const seed = client?.getCurrentTuple()
     if (seed) wire(seed)
-    // A cached tuple can apply before this subscriber attaches (hence the seed
-    // above); subscribe() covers the live-fetch apply on a cold cache.
+    // A tuple can already be applied when this subscriber attaches (hence the
+    // seed above); subscribe() covers every apply after that.
     const unsubscribe = client?.subscribe(wire)
 
     return () => {

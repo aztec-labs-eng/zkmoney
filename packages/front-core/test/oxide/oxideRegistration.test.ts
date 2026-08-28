@@ -18,6 +18,7 @@ import { AccountServiceError } from "../../src/oxide/accountServiceClient"
 import {
   startOxideRegistrationSession,
   resumeOxideRegistration,
+  AWAITING_SWEEP_WINDOW_MS,
   type OxideRegistrationEnv,
   type PendingRegistrationStoreLike,
   type RegistrationDerivation,
@@ -267,6 +268,7 @@ function resumeDeps(record: Partial<PendingRegistrationRecord>, over: Partial<Re
   store.records.set(OWNER.toLowerCase(), full)
   const deposits: RegistrationDepositReader = {
     readFunding: vi.fn(async () => []),
+    readBalance: vi.fn(async () => 0n),
     readSweeps: vi.fn(async () => []),
     floor: vi.fn(async () => 10n),
   }
@@ -277,6 +279,17 @@ function resumeDeps(record: Partial<PendingRegistrationRecord>, over: Partial<Re
   }
   const deps = { env: ENV, l1, deposits, pendingStore: store, now: () => 5_000, ...over }
   return { deps: deps as never, store, deposits, l1 }
+}
+
+/** The lazily-loaded sign deps a re-broadcast cycle needs, over an injected broadcaster. */
+function signDepsWith(broadcast: ReturnType<typeof vi.fn>) {
+  return async () => ({
+    masterSecret: MSK,
+    accountService: { signDomain: vi.fn(async () => CLAIM) },
+    beneficiaryId: 1,
+    deriveRegistrationSipa: vi.fn(async () => DERIVATION),
+    broadcast,
+  })
 }
 
 describe("resumeOxideRegistration", () => {
@@ -308,17 +321,45 @@ describe("resumeOxideRegistration", () => {
 
   it("re-broadcasts an un-broadcast record when sign deps are available", async () => {
     const broadcast = vi.fn(async () => {})
-    const getSignDeps = async () => ({
-      masterSecret: MSK,
-      accountService: { signDomain: vi.fn(async () => CLAIM) },
-      beneficiaryId: 1,
-      deriveRegistrationSipa: vi.fn(async () => DERIVATION),
-      broadcast,
-    })
-    const { deps, store } = resumeDeps({ broadcast: false }, { getSignDeps })
+    const { deps, store } = resumeDeps(
+      { broadcast: false },
+      { getSignDeps: signDepsWith(broadcast) },
+    )
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
     expect(store.get(OWNER)!.broadcast).toBe(true)
+  })
+
+  // The nudge is paced off the last broadcast, not `fundedAt`: `fundedAt` never moves, so keying
+  // on it re-broadcasts on every poll once the window passes, a client proof each time, for as
+  // long as the sweep keeps failing.
+  it("does not re-nudge a funded record inside the window since its last broadcast", async () => {
+    const broadcast = vi.fn(async () => {})
+    // Funded long ago, nudged since: keyed on `fundedAt` this poll would re-broadcast.
+    const { deps, deposits } = resumeDeps(
+      { fundedAt: 0, lastBroadcastAt: 1_000 },
+      { getSignDeps: signDepsWith(broadcast), now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS },
+    )
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
+    ])
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(broadcast).not.toHaveBeenCalled()
+  })
+
+  it("re-nudges a funded record once the window has passed, re-stamping it", async () => {
+    const broadcast = vi.fn(async () => {})
+    const nudgedAt = 1_000 + AWAITING_SWEEP_WINDOW_MS + 1
+    const { deps, store, deposits } = resumeDeps(
+      { fundedAt: 0, lastBroadcastAt: 1_000 },
+      { getSignDeps: signDepsWith(broadcast), now: () => nudgedAt },
+    )
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
+    ])
+    await resumeOxideRegistration(deps)
+    expect(broadcast).toHaveBeenCalledOnce()
+    expect(store.get(OWNER)!.lastBroadcastAt).toBe(nudgedAt)
   })
 
   it("stays pending (zero budget) on an un-broadcast record with no sign deps", async () => {

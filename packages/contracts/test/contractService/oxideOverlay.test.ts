@@ -16,7 +16,6 @@ import { dirname, resolve } from "path"
 import {
   ContractService,
   NodeContractServiceStorage,
-  CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   Network,
   OxideTupleUnresolvedError,
@@ -75,10 +74,7 @@ function makeService(opts: {
   source?: "profile" | "local-ledger"
   config?: ContractServiceConfig
 }) {
-  const storage = new NodeContractServiceStorage(
-    CONTRACT_SERVICE_VERSION,
-    opts.network ?? Network.TESTNET,
-  )
+  const storage = new NodeContractServiceStorage(opts.network ?? Network.TESTNET)
   const service = ContractService.getInstance(
     storage,
     undefined,
@@ -100,7 +96,7 @@ async function makeSeededLedgerService(opts: {
 }) {
   const built = makeService({ source: "local-ledger", ...opts })
   await built.storage.setContractAddress(
-    DEFAULT_CONTRACTS.assertedToken,
+    DEFAULT_CONTRACTS.oxideToken,
     AztecAddress.fromStringUnsafe(RAW_ASSERTED),
   )
   await built.storage.setContractAddress(
@@ -125,19 +121,9 @@ describe("ContractService oxide overlay", () => {
     expect(l1.portal).toBe(ROLLED_PORTAL)
   })
 
-  it("getRegistryL1Addresses returns the raw pre-overlay values while the overlay is active", async () => {
-    const { service } = makeService({ source: "profile", config: makeConfig() })
-    await service.getL1Addresses() // tuple applied
-    expect(await service.getRegistryL1Addresses()).toEqual({
-      token: "",
-      portal: "",
-      resolver: "",
-    })
-  })
-
-  it("overlays tuple.l2Token for assertedToken; other contracts untouched", async () => {
+  it("overlays tuple.l2Token for oxideToken; other contracts untouched", async () => {
     const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    const asserted = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    const asserted = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(asserted?.toString()).toBe(ROLLED_L2_TOKEN)
 
     const sponsorFPC = await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
@@ -146,26 +132,11 @@ describe("ContractService oxide overlay", () => {
 
   it("storage keeps RAW ledger values while reads return overlaid ones", async () => {
     const { service, storage } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
-    const stored = await storage.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
+    const stored = await storage.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.toString()).toBe(ROLLED_L2_TOKEN)
     expect(stored?.toString()).toBe(RAW_ASSERTED)
     expect(read?.toString()).not.toBe(stored?.toString())
-  })
-
-  it("getRegistryContractAddress returns the stored raw value alongside an active overlay", async () => {
-    const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
-    const raw = await service.getRegistryContractAddress(DEFAULT_CONTRACTS.assertedToken)
-    expect(raw?.toString()).toBe(RAW_ASSERTED)
-  })
-
-  it("getContractAddresses substitutes the overlaid value, never a mixed view", async () => {
-    const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken) // ensure loaded
-    const all = (await service.getContractAddresses()).map((a) => a.toString())
-    expect(all).toContain(ROLLED_L2_TOKEN)
-    expect(all).not.toContain(RAW_ASSERTED)
   })
 
   it("sandbox (no profile): oxide client never constructed, reads are raw ledger values", async () => {
@@ -173,8 +144,8 @@ describe("ContractService oxide overlay", () => {
     expect(service.getOxideClient()).toBeNull()
 
     const local = AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN)
-    await storage.setContractAddress(DEFAULT_CONTRACTS.assertedToken, local)
-    const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    await storage.setContractAddress(DEFAULT_CONTRACTS.oxideToken, local)
+    const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.equals(local)).toBe(true)
   })
 
@@ -183,28 +154,28 @@ describe("ContractService oxide overlay", () => {
     expect(service.getOxideClient()).toBeNull()
 
     const local = AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN)
-    await storage.setContractAddress(DEFAULT_CONTRACTS.assertedToken, local)
-    const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    await storage.setContractAddress(DEFAULT_CONTRACTS.oxideToken, local)
+    const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.equals(local)).toBe(true)
   })
 
   it("local-ledger with an explicit profile still overlays: source and overlay are independent", async () => {
     const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
     expect(service.getOxideClient()).not.toBeNull()
-    const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.toString()).toBe(ROLLED_L2_TOKEN)
   })
 
   it("explicit oxideEnvProfile: null disables the overlay on testnet", async () => {
     const { service } = await makeSeededLedgerService({ oxideEnvProfile: null })
     expect(service.getOxideClient()).toBeNull()
-    const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.toString()).toBe(RAW_ASSERTED)
   })
 
   it("manifest down with no cache: whole-source fallback to the raw source values", async () => {
     const config = makeConfig()
-    config.contracts[DEFAULT_CONTRACTS.assertedToken] = {
+    config.contracts[DEFAULT_CONTRACTS.oxideToken] = {
       address: RAW_ASSERTED,
       classId: "0x" + "07".repeat(32),
     }
@@ -216,7 +187,7 @@ describe("ContractService oxide overlay", () => {
     const l1 = await service.getL1Addresses()
     expect(l1.token).toBe("")
     expect(l1.portal).toBe("")
-    const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.toString()).toBe(RAW_ASSERTED)
     // Boot-retry was scheduled (no tuple anywhere); dispose via reset so the
     // timer cannot fire into a dead test context.
@@ -225,7 +196,7 @@ describe("ContractService oxide overlay", () => {
 
   // Mainnet has no state where the token address is legitimately unknowable, so the profile
   // read fails where the cause is instead of a generic "no address" far downstream.
-  it("mainnet profile mode, manifest down, no cache: assertedToken read throws", async () => {
+  it("mainnet profile mode, manifest down, no cache: oxideToken read throws", async () => {
     const { service } = makeService({
       network: Network.MAINNET,
       source: "profile",
@@ -233,40 +204,19 @@ describe("ContractService oxide overlay", () => {
       manifest: new Error("manifest unreachable"),
     })
     const rejection = await service
-      .getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+      .getContractAddress(DEFAULT_CONTRACTS.oxideToken)
       .then(() => null)
       .catch((e: unknown) => e)
     expect(rejection).toBeInstanceOf(OxideTupleUnresolvedError)
-    expect(String(rejection)).toMatch(/mainnet assertedToken is unresolved/)
+    expect(String(rejection)).toMatch(/mainnet oxideToken is unresolved/)
     // Only the token fails closed — other profile reads keep the soft path.
     await expect(service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)).resolves.toBeUndefined()
     ContractService.resetInstance()
   })
 
-  it("mainnet outage keeps enumeration and reverse lookup soft — only the name lookup throws", async () => {
-    const { service } = makeService({
-      network: Network.MAINNET,
-      source: "profile",
-      config: makeConfig({ network: Network.MAINNET }),
-      manifest: new Error("manifest unreachable"),
-    })
-    const all = await service.getContractAddresses()
-    expect(all.map((a) => a.toString())).not.toContain(ROLLED_L2_TOKEN)
-    // Any rejection proves the reverse lookup found no name for the token — a match would
-    // resolve through the bundled artifact and succeed — but it must not be the mainnet
-    // guard's rejection, which belongs to the name lookup alone.
-    const rejection = await service
-      .getArtifactForAddress(AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN))
-      .then(() => null)
-      .catch((e: unknown) => e)
-    expect(rejection).not.toBeNull()
-    expect(rejection).not.toBeInstanceOf(OxideTupleUnresolvedError)
-    ContractService.resetInstance()
-  })
-
-  it("mainnet profile mode with a document assertedToken row: the row is honored, no throw", async () => {
+  it("mainnet profile mode with a snapshot oxideToken row: the row is honored, no throw", async () => {
     const config = makeConfig({ network: Network.MAINNET })
-    config.contracts[DEFAULT_CONTRACTS.assertedToken] = {
+    config.contracts[DEFAULT_CONTRACTS.oxideToken] = {
       address: RAW_ASSERTED,
       classId: "0x" + "07".repeat(32),
     }
@@ -276,26 +226,26 @@ describe("ContractService oxide overlay", () => {
       config,
       manifest: new Error("manifest unreachable"),
     })
-    const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.toString()).toBe(RAW_ASSERTED)
     ContractService.resetInstance()
   })
 
-  it("off mainnet the same outage degrades softly: assertedToken reads undefined", async () => {
+  it("off mainnet the same outage degrades softly: oxideToken reads undefined", async () => {
     const { service } = makeService({
       source: "profile",
       config: makeConfig(),
       manifest: new Error("manifest unreachable"),
     })
     await expect(
-      service.getContractAddress(DEFAULT_CONTRACTS.assertedToken),
+      service.getContractAddress(DEFAULT_CONTRACTS.oxideToken),
     ).resolves.toBeUndefined()
     ContractService.resetInstance()
   })
 
   it("resetInstance() disposes the client; a fresh instance overlays again", async () => {
     const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     const firstClient = service.getOxideClient()
     expect(firstClient?.getCurrentTuple()).not.toBeNull()
 
@@ -309,7 +259,7 @@ describe("ContractService oxide overlay", () => {
     expect(notified).toBe(0)
 
     const { service: fresh } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    const read = await fresh.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    const read = await fresh.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.toString()).toBe(ROLLED_L2_TOKEN)
     expect(fresh.getOxideClient()).not.toBe(firstClient)
   })

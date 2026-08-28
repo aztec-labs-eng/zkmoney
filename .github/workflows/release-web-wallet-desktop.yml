@@ -109,32 +109,24 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      # Same cache key as ci-sandbox.yml / deploy-web-wallet.yml, so a release
-      # from a commit CI already built restores instead of recompiling.
-      - name: Cache contract artifacts
-        id: cache-contracts
+      # Same store as ci-sandbox.yml / deploy-web-wallet.yml, so a release from a commit
+      # CI already built restores instead of recompiling. all-hit replaces the old
+      # artifacts-on-disk probe: a partial restore leaves JSON in target/ but still needs
+      # nargo for the misses, which that probe read as "nothing to build".
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
         uses: actions/cache@v4
         with:
-          path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
-            'vendor/oxide/noir-projects/**/src/**/*.nr', 'vendor/oxide/noir-projects/**/Nargo.toml')
-            }}
+          path: ~/.cache/obsidion-noir
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v1-
 
-      - name: Check contract artifacts presence
-        id: artifacts
-        run: |
-          if compgen -G "packages/contracts/src/artifacts/target/*/*.json" > /dev/null; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -155,21 +147,27 @@ jobs:
 
       - name: Install Foundry (needed by Aztec installer)
         if:
-          steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+          steps.noir.outputs.all-hit != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Aztec
         if:
-          steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+          steps.noir.outputs.all-hit != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
         run:
           VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
           env.AZTEC_VERSION }})
 
+      # exclude-args names every package restored above, so only the misses compile.
       - name: Build contracts
-        if: steps.artifacts.outputs.present != 'true'
-        run: pnpm build-contracts
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      # Unconditional: a store restored through the prefix key can carry objects
+      # this commit no longer wants, and save prunes them.
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
 
       - name: Build @obsidion deps
         run: |

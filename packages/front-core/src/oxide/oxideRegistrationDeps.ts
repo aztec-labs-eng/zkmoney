@@ -27,6 +27,7 @@ import {
   fetchSipaResolverRecords,
   readDepositFee,
   readFundingTransfers,
+  readSipaFundingStatus,
   readRegistrationSIPAImplementation,
   readSweepEvents,
   resolverSelectionPolicy,
@@ -291,6 +292,14 @@ export function createRegistrationDepositReader(deps: {
         amount: t.amount,
         txHash: t.txHash,
       })),
+    readBalance: async (sipa, token) =>
+      (
+        await readSipaFundingStatus(deps.publicClient, {
+          sipa,
+          token,
+          depositFeeStore: deps.depositFeeStore,
+        })
+      ).balance,
     readSweeps: async (sipa) =>
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {

@@ -1,5 +1,5 @@
 /**
- * ClaimFPC sponsorship × TEE-attested AssertedToken: the composition the web
+ * ClaimFPC sponsorship × TEE-attested OxideToken: the composition the web
  * paylink rail runs on. A DIRECT paylink holding the REAL (oxide/asserted)
  * token is created AND claimed under ClaimFPC sponsorship, with the TEE
  * signing pipeline riding the wallet's staged execution (single sim) —
@@ -56,7 +56,7 @@ import {
 import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -72,8 +72,8 @@ import { emptyTransferMeta } from "@obsidion/core/constants"
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))
 
-describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", () => {
-  let sandbox: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>
+describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () => {
+  let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
@@ -87,7 +87,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
   const PAYLINK_AMOUNT = 10n ** 18n
 
   beforeAll(async () => {
-    sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
+    sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
     const { wallet } = sandbox
 
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
@@ -160,7 +160,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         }),
       )
 
-      // ── Sponsored CREATE on the asserted token ─────────────────────────────
+      // ── Sponsored CREATE on the oxide token ─────────────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
       const paylinkKeys = await derivePaylinkKeys({
         secretKey: Fr.random(),
@@ -340,7 +340,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         fixture,
       })
 
-      // ── Sponsored email CREATE on the asserted token ──────────────────────
+      // ── Sponsored email CREATE on the oxide token ──────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
       const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
       const paylinkKeys = await derivePaylinkKeys({

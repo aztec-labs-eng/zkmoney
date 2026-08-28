@@ -15,7 +15,7 @@ export type AnalyticsEvent =
   | "onboarding_tag_claimed"
   | "onboarding_tag_custody"
   | "onboarding_oxide_stage"
-  | "onboarding_email_step"
+  // `named` separates tag-claiming completions from nameless wallets, which skip the tag events.
   | "onboarding_completed"
   // Screen-action failures, reported by useAsyncAction for any named action.
   | "action_failed"
@@ -56,10 +56,12 @@ export type AnalyticsEvent =
   | "withdraw_finalized"
   // Self-finalize: the user broadcast the portal call themselves instead of waiting on the relayer.
   | "withdrawal_self_finalized"
-  // ── SIPA deposit funnel (ULT-502) ── The resolve pair times the address derivation; the
-  // publish pair times the sponsored broadcast behind it (the headline number). Stage laps ride
-  // deposit_resolve_stage. No event ever carries the address.
+  // ── SIPA deposit funnel (ULT-502) ── `deposit_address_shown` fires when an address becomes
+  // visible (`pooled` separates the instant pool hit from the Generate fallback); the resolve pair
+  // times the fallback's derivation and the publish pair the sponsored broadcast behind it. Stage
+  // laps ride deposit_resolve_stage. No event ever carries the address.
   | "deposit_sheet_opened"
+  | "deposit_address_shown"
   | "address_resolve_started"
   | "deposit_resolve_stage"
   | "address_resolve_succeeded"

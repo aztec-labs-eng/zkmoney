@@ -26,7 +26,7 @@ import {
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
-import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
+import { OxideTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
 import {
@@ -102,7 +102,7 @@ const DEFAULT_RESOLVER_PRIVATE_KEY =
   "0xf623912686577ff1637a96581f2954966a96a8b4bc5710bb4ff52ff70af524b7"
 const ZERO_L1 = "0x0000000000000000000000000000000000000000"
 // Portal caps in RAW token units, so they have to use the decimals of the token they gate —
-// TestERC20, which is 18-dp (the L2 AssertedToken mirrors it below). At a 6-dp scale the global cap
+// TestERC20, which is 18-dp (the L2 OxideToken mirrors it below). At a 6-dp scale the global cap
 // came to 5e11 raw units, a fraction of a single token, and every realistic deposit reverted
 // `Caps__GlobalLimitSurpassed`. 1 token/s, 500k global.
 const ONE_TOKEN = 10n ** 18n
@@ -642,7 +642,7 @@ async function deploySharedContracts(c: {
   )
   // Deploy the fee token before the registry: the AccountRegistry constructor binds FEE_TOKEN as an
   // immutable (registration deposits must arrive in it), so it must exist first. Sandbox uses the 18-dp
-  // TestERC20 the L2 AssertedToken mirrors.
+  // TestERC20 the L2 OxideToken mirrors.
   const tokenHash = await walletClient.deployContract({
     account: deployer,
     chain: foundry,
@@ -890,7 +890,7 @@ async function deployLocalOxideSandbox(params: {
   // manifest entry at boot.
   const operationExecutor = await deployOperationExecutor(extendedClient)
 
-  console.log("Deploying L2 AssertedToken and SIPABroadcaster...")
+  console.log("Deploying L2 OxideToken and SIPABroadcaster...")
   const {
     node: deployNode,
     wallet,
@@ -898,7 +898,7 @@ async function deployLocalOxideSandbox(params: {
     paymentMethod,
   } = await createAztecDeploymentWallet(params.aztecNodeUrl)
   await ensureSponsoredFpcPublished({ node: deployNode, wallet, from, paymentMethod })
-  const assertedTokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
+  const oxideTokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken)
   // Mirror the L1 token's decimals (TestERC20 is 18-dp) so L1/L2 units stay aligned.
   const l1TokenDecimals = Number(
     await publicClient.readContract({
@@ -907,9 +907,9 @@ async function deployLocalOxideSandbox(params: {
       functionName: "decimals",
     }),
   )
-  const { contract: l2Token } = await AssertedTokenContract.deploy(
+  const { contract: l2Token } = await OxideTokenContract.deploy(
     wallet,
-    assertedTokenArtifact,
+    oxideTokenArtifact,
     AztecEthAddress.fromString(portalContract.address.toString()),
     "DAI",
     "DAI",

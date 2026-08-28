@@ -65,7 +65,8 @@ const shareBoxIcon = (
   </svg>
 )
 
-/** Screen 3: queue position + the four queue-jump action rows. */
+/** Screen 3, still on the waitlist: queue position, the queue-jump actions, then the one
+ * self-serve way off it. The other way off is the next batch, which an operator grants. */
 export function QueueActions() {
   const { user, queuePosition, verifiedRoles, tagShared, openFlow } = useApp()
   if (!user) return null
@@ -76,8 +77,8 @@ export function QueueActions() {
   const zkVerified = verifiedRoles.includes("past-zk-user")
   const aztecVerified = verifiedRoles.includes("aztec-sale")
 
-  // "Deposit N DAI" (REGISTRATION_MIN + REGISTRATION_FEE) once the deposit terms are configured;
-  // "Skip the line" until then, so the row never shows a bare "Deposit 0".
+  // Buying the tag is the paid way off the waitlist, so it is quoted at the full schedule: the
+  // free tag belongs to the batch route (Granted). "Skip the line" stands in until terms exist.
   const depositSubtext = depositAmountLabel() ?? "Skip the line"
 
   return (
@@ -98,26 +99,12 @@ export function QueueActions() {
           </p>
         </div>
         <div className="lcw-queue__actions-wrapper">
-          <div className="lcw-queue__actions">
-            <ActionRow
-              icon={depositIcon}
-              title="Deposit for instant access"
-              subtext={depositSubtext}
-              status={{
-                kind: "cta",
-                label: "Deposit",
-                icon: walletIcon,
-                highlight: true,
-                onClick: () => window.open(walletHandoffUrl(user.handle), "_blank", "noopener"),
-              }}
-            />
-          </div>
-          <h2 className="lcw-queue__heading">Additional ways to earn early access</h2>
+          <h2 className="lcw-queue__heading">Jump the queue</h2>
           <div className="lcw-queue__actions">
             <ActionRow
               icon={<span className="lcw-row__zk">zk</span>}
               title="Past zk.money user"
-              subtext="Free early access"
+              subtext="Queue jump"
               status={
                 zkVerified
                   ? { kind: "done", label: "Verified" }
@@ -177,6 +164,21 @@ export function QueueActions() {
                 label: "Invite",
                 icon: shareBoxIcon,
                 onClick: () => openFlow("invite"),
+              }}
+            />
+          </div>
+          <h2 className="lcw-queue__heading">Come off the waitlist</h2>
+          <div className="lcw-queue__actions">
+            <ActionRow
+              icon={depositIcon}
+              title="Buy your tag for instant access"
+              subtext={depositSubtext}
+              status={{
+                kind: "cta",
+                label: "Buy",
+                icon: walletIcon,
+                highlight: true,
+                onClick: () => window.open(walletHandoffUrl(user.handle), "_blank", "noopener"),
               }}
             />
           </div>

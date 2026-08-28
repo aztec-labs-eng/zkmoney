@@ -38,7 +38,7 @@ const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntr
       "paylinkDirect",
       "paylinkEmail",
       "obsidionAccountAlpha",
-      "assertedToken",
+      "oxideToken",
     ] as const
   ).map((contract) => [contract, tagged(contract)]),
 )
@@ -55,7 +55,7 @@ const CLASS_IDS: Record<string, string> = {
   claimFpc: CLASS(6),
   paylinkDirect: CLASS(7),
   paylinkEmail: CLASS(8),
-  alphaAccount: CLASS(9),
+  obsidionAccountAlpha: CLASS(9),
 }
 
 const POLICY_MANIFEST = { version: 1, depth: 6, root: "0x0a", entries: [] }
@@ -93,15 +93,15 @@ describe("manifest artifact mapping", () => {
       claimFpc: tagged("claimFpc"),
       paylinkDirect: tagged("paylinkDirect"),
       paylinkEmail: tagged("paylinkEmail"),
-      alphaAccount: tagged("obsidionAccountAlpha"),
+      obsidionAccountAlpha: tagged("obsidionAccountAlpha"),
     })
   })
 
-  it("reaches for no asserted-token artifact — that address is oxide's, never copied", () => {
+  it("reaches for no oxide-token artifact — that address is oxide's, never copied", () => {
     const artifacts = manifestArtifacts(CATALOG)
 
-    expect(Object.keys(artifacts)).not.toContain("assertedToken")
-    expect(Object.values(artifacts)).not.toContainEqual(tagged("assertedToken"))
+    expect(Object.keys(artifacts)).not.toContain("oxideToken")
+    expect(Object.values(artifacts)).not.toContainEqual(tagged("oxideToken"))
   })
 
   it("fails loudly when a catalog artifact is missing", () => {
@@ -125,7 +125,7 @@ describe("manifest slice", () => {
         passwordFPC: { address: L2(6), classId: CLASS(5) },
         paylinkDirect: { classId: CLASS(7) },
         paylinkEmail: { classId: CLASS(8) },
-        alphaAccount: { classId: CLASS(9) },
+        obsidionAccountAlpha: { classId: CLASS(9) },
       },
       vkeys: { zkJwtVkeyHash: hex(0x2e, 32) },
     })
@@ -134,7 +134,7 @@ describe("manifest slice", () => {
   it("gives the class-only entries a class id and no address", () => {
     const { contracts } = buildManifestSlice(testnetInput())
 
-    for (const name of ["paylinkDirect", "paylinkEmail", "alphaAccount"]) {
+    for (const name of ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"]) {
       expect(contracts[name]).not.toHaveProperty("address")
       expect(contracts[name]).toHaveProperty("classId")
     }
@@ -157,16 +157,16 @@ describe("manifest slice", () => {
   it("never emits the oxide-owned token", () => {
     const { contracts } = buildManifestSlice(testnetInput())
 
-    expect(Object.keys(contracts)).not.toContain("assertedToken")
+    expect(Object.keys(contracts)).not.toContain("oxideToken")
   })
 
   it("refuses an address for anything it does not publish an instance of", () => {
     const poisoned = testnetInput({
-      addresses: { ...testnetInput().addresses, assertedToken: L2(9) },
-      classIds: { ...CLASS_IDS, assertedToken: CLASS(10) },
+      addresses: { ...testnetInput().addresses, oxideToken: L2(9) },
+      classIds: { ...CLASS_IDS, oxideToken: CLASS(10) },
     })
 
-    expect(() => buildManifestSlice(poisoned)).toThrow(/assertedToken/)
+    expect(() => buildManifestSlice(poisoned)).toThrow(/oxideToken/)
   })
 
   it("fails loudly when a deployed contract has no class id", () => {

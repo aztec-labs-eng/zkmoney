@@ -46,7 +46,7 @@ describe("resolveWithdrawalWiring", () => {
     })
   })
 
-  it("binds l2Portal to the L2 asserted-token, NOT the L1 portal", () => {
+  it("binds l2Portal to the L2 oxide-token, NOT the L1 portal", () => {
     // The load-bearing invariant: a wrong l2Portal yields a withdrawalId that
     // $isWithdrawalSpent never flips, hanging every withdrawal silently.
     const wiring = resolveWithdrawalWiring(makeTuple(), L1_CHAIN_ID)

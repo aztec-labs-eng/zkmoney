@@ -8,7 +8,6 @@ import React from "react"
 import { render, waitFor, act } from "@testing-library/react"
 
 const {
-  CANONICAL,
   ADDR,
   refs,
   env,
@@ -17,25 +16,16 @@ const {
   storageStore,
   getItemMock,
   setItemMock,
-  adapterClearMock,
   getInstanceMock,
   registerContractMock,
-  removeContractMock,
-  setVersionMock,
-  balanceClearMock,
-  tokenClearMock,
   getL1AddressesMock,
   fetchMock,
 } = vi.hoisted(() => {
-  const CANONICAL = "2.5.5"
   // Leading zero nibble keeps every fixture below the BN254 field modulus.
   const address = (nibble: string) => `0x0${nibble.repeat(63)}`
   const ADDR = {
-    token: address("1"),
-    rolledToken: address("2"),
     sponsorFPC: address("3"),
     paylinkDirect: address("4"),
-    movedPaylinkDirect: address("5"),
     oidcKeyRegistry: address("6"),
   }
 
@@ -44,57 +34,30 @@ const {
 
   const oxideClient = {
     tuple: null as any,
-    listeners: new Set<(t: any) => void>(),
     failureMode: null as string | null,
-    /** Set to a promise to hold initialize() open and make concurrent callers observable. */
-    gate: null as Promise<void> | null,
-    initializeCalls: 0,
     getCurrentTuple() {
       return this.tuple
     },
-    subscribe(listener: (t: any) => void) {
-      this.listeners.add(listener)
-      return () => this.listeners.delete(listener)
-    },
-    async initialize() {
-      this.initializeCalls += 1
-      if (this.gate) await this.gate
-    },
+    async initialize() {},
     getResolutionState() {
       return { failureMode: this.failureMode }
     },
-    applyTuple(tuple: any) {
-      this.tuple = tuple
-      for (const listener of [...this.listeners]) listener(tuple)
-    },
     reset() {
       this.tuple = null
-      this.listeners.clear()
       this.failureMode = null
-      this.gate = null
-      this.initializeCalls = 0
     },
   }
 
   const registerContractMock = vi.fn(async () => {})
-  const removeContractMock = vi.fn(async () => {})
-  const setVersionMock = vi.fn(async () => {})
-  const balanceClearMock = vi.fn(async () => {})
-  const tokenClearMock = vi.fn(async () => {})
   const getL1AddressesMock = vi.fn(async () => ({
     token: "0xtok",
     portal: "0xportal",
-    resolver: "0xres",
   }))
   const fetchMock = vi.fn(async (_url: string) => new Response("{}"))
 
   const env = {
     network: "testnet" as string,
-    storedVersion: CANONICAL,
     client: null as any,
-    /** Registry mode's persisted address map, and profile mode's registry-era baseline. */
-    registryMap: new Map<string, string>(),
-    registryArtifactHashes: {} as Record<string, string>,
     /** Preinstalled singleton — the v4 exit path's adoptInstance. */
     adopted: null as any,
     singleton: null as any,
@@ -103,41 +66,22 @@ const {
 
   const overlaidToken = () => (env.client?.getCurrentTuple()?.l2Token as string | undefined) ?? null
 
-  /** Mirrors ContractService: profile answers from snapshot ∪ overlay, registry from storage. */
+  /** Mirrors ContractService: the snapshot unioned with the oxide overlay. */
   const makeService = (options: any) => {
-    const profile = options?.source === "profile"
     const snapshot: Record<string, string> = {}
     for (const [name, entry] of Object.entries((options?.config?.contracts ?? {}) as any)) {
       const address = (entry as any)?.address
       if (address) snapshot[name] = address
     }
-    const raw = (contract: string) => (profile ? snapshot[contract] : env.registryMap.get(contract))
     return {
       getOxideClient: () => env.client,
       getNetwork: () => env.network,
-      getVersion: async () => env.storedVersion,
-      setVersion: setVersionMock,
       getL1Addresses: getL1AddressesMock,
       registerContractWithName: registerContractMock,
-      getArtifactHashForContract: async (contract: string) =>
-        profile ? undefined : env.registryArtifactHashes[contract],
-      getRegistryContractAddress: async (contract: string) => {
-        const address = raw(contract)
-        return address ? refs.toAddress!(address) : undefined
-      },
       getContractAddress: async (contract: string) => {
         const address =
-          contract === "assertedToken" ? overlaidToken() ?? raw(contract) : raw(contract)
+          contract === "oxideToken" ? overlaidToken() ?? snapshot[contract] : snapshot[contract]
         return address ? refs.toAddress!(address) : undefined
-      },
-      removeContract: async (contract: string) => {
-        if (profile) {
-          throw new Error(
-            "removeContract is unavailable in profile mode — addresses come from the config " +
-              "snapshot, which only applyConfig replaces.",
-          )
-        }
-        await removeContractMock(contract)
       },
     }
   }
@@ -157,21 +101,16 @@ const {
   const setItemMock = vi.fn(async (key: string, value: string) => {
     storageStore.set(key, value)
   })
-  const adapterClearMock = vi.fn(async () => {
-    storageStore.clear()
-  })
   // Stable across renders: a fresh context value each render would restart the provider's effects.
   const storageContextValue = {
     storageAdapter: {
       getItem: getItemMock,
       setItem: setItemMock,
       removeItem: vi.fn(async () => {}),
-      clear: adapterClearMock,
     },
   }
 
   return {
-    CANONICAL,
     ADDR,
     refs,
     env,
@@ -180,13 +119,8 @@ const {
     storageStore,
     getItemMock,
     setItemMock,
-    adapterClearMock,
     getInstanceMock,
     registerContractMock,
-    removeContractMock,
-    setVersionMock,
-    balanceClearMock,
-    tokenClearMock,
     getL1AddressesMock,
     fetchMock,
   }
@@ -205,8 +139,6 @@ vi.mock("src/core", async () => {
   return {
     ...actual,
     NetworkStorage: { get: () => ({ getNetwork: async () => ({ type: env.network }) }) },
-    BalanceStorage: { get: () => ({ clear: balanceClearMock }) },
-    TokenStorage: { get: () => ({ clear: tokenClearMock }) },
   }
 })
 
@@ -214,7 +146,7 @@ vi.mock("../../src/core/migration/generationRegistry", async () => {
   const actual = await vi.importActual<typeof import("../../src/core/migration/generationRegistry")>(
     "../../src/core/migration/generationRegistry",
   )
-  return { ...actual, canonicalContractServiceVersion: () => CANONICAL }
+  return actual
 })
 
 vi.mock("../../src/contexts/useAztecContext", () => {
@@ -230,7 +162,7 @@ vi.mock("../../src/contexts/useStorageContext", () => ({
 }))
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME, Network } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS, Network } from "@obsidion/sdk"
 import {
   ContractServiceProvider,
   useContractServiceContext,
@@ -239,21 +171,6 @@ import {
 refs.toAddress = (hex: string) => AztecAddress.fromStringUnsafe(hex)
 
 const RECORD_KEY = "@obsidion/profile-addresses/last-seen/testnet"
-
-const canonical = (hex: string) => AztecAddress.fromStringUnsafe(hex).toString()
-
-const makeTuple = (overrides: Record<string, string> = {}) => ({
-  version: "v4",
-  gitSha: "abc",
-  timestamp: "2026-06-01T00:00:00.000Z",
-  portal: "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1",
-  token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
-  l2Token: ADDR.token,
-  enclaveUrl: "http://enclave-A/rpc",
-  pcr0: "f00",
-  rollupVersion: "1",
-  ...overrides,
-})
 
 const profileOptions = (
   contracts: Partial<Record<string, string>>,
@@ -278,14 +195,6 @@ const snapshotContracts = (overrides: Record<string, string> = {}) => ({
   ...overrides,
 })
 
-const movedPaylinkOptions = () =>
-  profileOptions(snapshotContracts({ [DEFAULT_CONTRACTS.paylinkDirect]: ADDR.movedPaylinkDirect }))
-
-const storedRecord = (): Record<string, string> | null => {
-  const raw = storageStore.get(RECORD_KEY)
-  return raw ? JSON.parse(raw) : null
-}
-
 const recordWrites = () => setItemMock.mock.calls.filter(([key]) => key === RECORD_KEY)
 const recordReads = () => getItemMock.mock.calls.filter(([key]) => key === RECORD_KEY)
 
@@ -305,11 +214,10 @@ class Boundary extends React.Component<
   }
 }
 
+/** The artifact memo the provider hands through; this test never resolves an artifact. */
 const contractStorage = {
-  getContractAddressMap: async () =>
-    new Map(
-      [...env.registryMap.entries()].map(([name, address]) => [name, refs.toAddress!(address)]),
-    ),
+  getArtifactCache: () => new Map(),
+  setArtifactCache: () => {},
 }
 
 function boot(options: Record<string, unknown>, { strict = false } = {}) {
@@ -344,41 +252,12 @@ beforeEach(() => {
   oxideClient.reset()
   storageStore.clear()
   env.network = "testnet"
-  env.storedVersion = CANONICAL
   env.client = null
-  env.registryMap = new Map()
-  env.registryArtifactHashes = {}
   env.adopted = null
   env.singleton = null
   env.constructionArgs = []
   fetchMock.mockImplementation(async () => {
     throw new Error("no network in these tests")
-  })
-})
-
-describe("non-profile construction", () => {
-  it("patch bump has no reconciliation source — no dialog, no fetch, nothing recorded", async () => {
-    env.storedVersion = "2.5.4"
-    env.registryMap.set(DEFAULT_CONTRACTS.paylinkDirect, ADDR.paylinkDirect)
-    env.registryMap.set(DEFAULT_CONTRACTS.oidcKeyRegistry, ADDR.oidcKeyRegistry)
-
-    const { probe } = boot({})
-
-    await settle()
-    expect(probe.current.resetConfirmation.isOpen).toBe(false)
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(recordWrites()).toHaveLength(0)
-  })
-
-  it("first-tuple anchor: nothing stored for the token → no dialog", async () => {
-    env.client = oxideClient
-    oxideClient.tuple = makeTuple({ l2Token: ADDR.rolledToken })
-
-    const { probe } = boot({})
-
-    await waitFor(() => expect(oxideClient.initializeCalls).toBeGreaterThan(0))
-    await settle()
-    expect(probe.current.resetConfirmation.isOpen).toBe(false)
   })
 })
 
@@ -434,134 +313,10 @@ describe("profile mode construction", () => {
     await waitFor(() => expect(errors).toHaveLength(1))
     expect(errors[0].message).toMatch(/Mainnet oxide manifest is incompatible/)
   })
-})
-
-describe("profile-boot reconciliation", () => {
-  it("fresh install: records what it resolved, no reset prompt", async () => {
-    env.client = oxideClient
-    oxideClient.tuple = makeTuple()
-
-    const { probe } = boot(profileOptions(snapshotContracts()))
-
-    await waitFor(() => expect(recordWrites()).toHaveLength(1))
-    expect(storedRecord()).toEqual({
-      [DEFAULT_CONTRACTS.assertedToken]: canonical(ADDR.token),
-      [DEFAULT_CONTRACTS.sponsorFPC]: canonical(ADDR.sponsorFPC),
-      [DEFAULT_CONTRACTS.paylinkDirect]: canonical(ADDR.paylinkDirect),
-      [DEFAULT_CONTRACTS.oidcKeyRegistry]: canonical(ADDR.oidcKeyRegistry),
-    })
-    expect(probe.current.resetConfirmation.isOpen).toBe(false)
-  })
-
-  it("a profile without an oxide pointer reconciles tuple-less", async () => {
-    const { probe } = boot(profileOptions(snapshotContracts()))
-
-    await waitFor(() => expect(recordWrites()).toHaveLength(1))
-    expect(storedRecord()).not.toHaveProperty(DEFAULT_CONTRACTS.assertedToken)
-    expect(probe.current.resetConfirmation.isOpen).toBe(false)
-  })
-
-  it("the cutover boot: no record but a populated registry-era map opens the reset", async () => {
-    env.registryMap.set(DEFAULT_CONTRACTS.paylinkDirect, ADDR.movedPaylinkDirect)
-    env.registryMap.set(DEFAULT_CONTRACTS.oidcKeyRegistry, ADDR.oidcKeyRegistry)
-
-    const { probe } = boot(profileOptions(snapshotContracts()))
-
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    expect(probe.current.resetConfirmation.type).toBe("patch")
-    expect(probe.current.resetConfirmation.contractsChanged).toEqual([
-      DEFAULT_CONTRACTS.paylinkDirect,
-    ])
-    expect(recordWrites()).toHaveLength(0)
-  })
-
-  it("waits for the tuple before recording anything, then records once it arrives", async () => {
-    env.client = oxideClient // pointer present, manifest not yet fetched
-
-    const { probe } = boot(profileOptions(snapshotContracts()))
-
-    await waitFor(() => expect(oxideClient.initializeCalls).toBeGreaterThan(0))
-    await settle()
-    expect(recordWrites()).toHaveLength(0)
-    expect(probe.current.resetConfirmation.isOpen).toBe(false)
-
-    await act(async () => {
-      oxideClient.applyTuple(makeTuple())
-    })
-
-    await waitFor(() => expect(recordWrites()).toHaveLength(1))
-    expect(storedRecord()).toHaveProperty(DEFAULT_CONTRACTS.assertedToken, canonical(ADDR.token))
-  })
-
-  it("a token address that moved since the recorded boot opens the reset", async () => {
-    env.client = oxideClient
-    oxideClient.tuple = makeTuple({ l2Token: ADDR.rolledToken })
-    storageStore.set(
-      RECORD_KEY,
-      JSON.stringify({
-        [DEFAULT_CONTRACTS.assertedToken]: canonical(ADDR.token),
-        [DEFAULT_CONTRACTS.sponsorFPC]: canonical(ADDR.sponsorFPC),
-      }),
-    )
-
-    const { probe } = boot(profileOptions(snapshotContracts()))
-
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    expect(probe.current.resetConfirmation.contractsChanged).toEqual([
-      DEFAULT_CONTRACTS.assertedToken,
-    ])
-  })
-
-  it("prompts on a snapshot change with no app-version bump", async () => {
-    expect(env.storedVersion).toBe(CANONICAL) // no bump to hang the diff off
-    storageStore.set(
-      RECORD_KEY,
-      JSON.stringify({ [DEFAULT_CONTRACTS.paylinkDirect]: canonical(ADDR.paylinkDirect) }),
-    )
-
-    const { probe } = boot(movedPaylinkOptions())
-
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    expect(probe.current.resetConfirmation.contractsChanged).toEqual([
-      DEFAULT_CONTRACTS.paylinkDirect,
-    ])
-  })
-
-  it("StrictMode double-mount plus a patch bump run one reconciliation", async () => {
-    env.storedVersion = "2.5.4" // a second trigger for the same operation
-    env.client = oxideClient
-    oxideClient.tuple = makeTuple()
-    let releaseInitialize: () => void = () => {}
-    oxideClient.gate = new Promise<void>((resolve) => {
-      releaseInitialize = resolve
-    })
-    storageStore.set(
-      RECORD_KEY,
-      JSON.stringify({ [DEFAULT_CONTRACTS.paylinkDirect]: canonical(ADDR.paylinkDirect) }),
-    )
-
-    const { probe } = boot(movedPaylinkOptions(), { strict: true })
-
-    // Both triggers are now waiting on the same held-open operation.
-    await settle()
-    await act(async () => {
-      releaseInitialize()
-    })
-
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    await settle()
-    expect(recordReads()).toHaveLength(1)
-    expect(probe.current.resetConfirmation.contractsChanged).toEqual([
-      DEFAULT_CONTRACTS.paylinkDirect,
-    ])
-  })
-
-  it("an adopted instance runs no profile machinery whatever the props say", async () => {
+  it("an adopted instance is used as-is, whatever the props say", async () => {
     env.adopted = {
       getOxideClient: () => null,
       getNetwork: () => env.network,
-      getVersion: async () => CANONICAL,
-      setVersion: setVersionMock,
       getContractAddress: async () => refs.toAddress!(ADDR.sponsorFPC),
       registerContractWithName: registerContractMock,
     }
@@ -574,152 +329,6 @@ describe("profile-boot reconciliation", () => {
     expect(env.constructionArgs).toHaveLength(0)
     expect(recordReads()).toHaveLength(0)
     expect(recordWrites()).toHaveLength(0)
-    expect(probe.current.resetConfirmation.isOpen).toBe(false)
-  })
-})
-
-describe("profile-mode reset confirmation", () => {
-  const seedRecord = (overrides: Record<string, string> = {}) =>
-    storageStore.set(
-      RECORD_KEY,
-      JSON.stringify({
-        [DEFAULT_CONTRACTS.paylinkDirect]: canonical(ADDR.paylinkDirect),
-        ...overrides,
-      }),
-    )
-
-  it("confirming records the accepted addresses without calling removeContract", async () => {
-    seedRecord()
-    const { probe } = boot(movedPaylinkOptions())
-
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    await act(async () => {
-      await probe.current.handleResetConfirm()
-    })
-
-    expect(removeContractMock).not.toHaveBeenCalled()
-    expect(setVersionMock).toHaveBeenCalledWith(CANONICAL)
-    expect(storedRecord()).toHaveProperty(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      canonical(ADDR.movedPaylinkDirect),
-    )
-    expect(probe.current.resetConfirmation.isOpen).toBe(false)
   })
 
-  it("confirming a moved token clears the balance and token caches", async () => {
-    env.client = oxideClient
-    oxideClient.tuple = makeTuple({ l2Token: ADDR.rolledToken })
-    seedRecord({ [DEFAULT_CONTRACTS.assertedToken]: canonical(ADDR.token) })
-
-    const { probe } = boot(profileOptions(snapshotContracts()))
-
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    await act(async () => {
-      await probe.current.handleResetConfirm()
-    })
-
-    expect(balanceClearMock).toHaveBeenCalled()
-    expect(tokenClearMock).toHaveBeenCalled()
-    expect(removeContractMock).not.toHaveBeenCalled()
-    expect(storedRecord()).toHaveProperty(
-      DEFAULT_CONTRACTS.assertedToken,
-      canonical(ADDR.rolledToken),
-    )
-  })
-
-  it("declining leaves the record unwritten, so the next boot prompts again", async () => {
-    seedRecord()
-    const first = boot(movedPaylinkOptions())
-
-    await waitFor(() => expect(first.probe.current.resetConfirmation.isOpen).toBe(true))
-    act(() => {
-      first.probe.current.handleResetCancel()
-    })
-    expect(recordWrites()).toHaveLength(0)
-    first.unmount()
-
-    const second = boot(movedPaylinkOptions())
-    await waitFor(() => expect(second.probe.current.resetConfirmation.isOpen).toBe(true))
-    expect(second.probe.current.resetConfirmation.contractsChanged).toEqual([
-      DEFAULT_CONTRACTS.paylinkDirect,
-    ])
-  })
-
-  it("an in-session env redeploy prompts and its confirmation records the new tuple", async () => {
-    env.client = oxideClient
-    oxideClient.tuple = makeTuple()
-    seedRecord({ [DEFAULT_CONTRACTS.assertedToken]: canonical(ADDR.token) })
-
-    const { probe } = boot(profileOptions(snapshotContracts()))
-
-    await waitFor(() => expect(recordWrites()).toHaveLength(1))
-    expect(probe.current.resetConfirmation.isOpen).toBe(false)
-
-    await act(async () => {
-      oxideClient.applyTuple(
-        makeTuple({ l2Token: ADDR.rolledToken, timestamp: "2026-06-02T00:00:00.000Z" }),
-      )
-    })
-
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    expect(probe.current.resetConfirmation.contractsChanged).toEqual([
-      DEFAULT_CONTRACTS.assertedToken,
-    ])
-
-    await act(async () => {
-      await probe.current.handleResetConfirm()
-    })
-    expect(storedRecord()).toHaveProperty(
-      DEFAULT_CONTRACTS.assertedToken,
-      canonical(ADDR.rolledToken),
-    )
-  })
-})
-
-describe("profile mode version bumps", () => {
-  it("major clears the whole catalog, without fetching", async () => {
-    env.storedVersion = "1.5.5"
-    const { probe } = boot(profileOptions(snapshotContracts()))
-
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    expect(probe.current.resetConfirmation.type).toBe("major")
-    expect(probe.current.resetConfirmation.contractsChanged).toEqual([...DEFAULT_CONTRACTS_NAME])
-    expect(fetchMock).not.toHaveBeenCalled()
-
-    await act(async () => {
-      await probe.current.handleResetConfirm()
-    })
-    expect(removeContractMock).not.toHaveBeenCalled()
-    expect(setVersionMock).toHaveBeenCalledWith(CANONICAL)
-  })
-
-  it("minor clears storage, without fetching", async () => {
-    env.storedVersion = "2.4.5"
-    const { probe } = boot(profileOptions(snapshotContracts()))
-
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    expect(probe.current.resetConfirmation.type).toBe("minor")
-
-    await act(async () => {
-      await probe.current.handleResetConfirm()
-    })
-    expect(adapterClearMock).toHaveBeenCalled()
-    expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  it("patch defers to the reconciliation instead of fetching the registry", async () => {
-    env.storedVersion = "2.5.4"
-    storageStore.set(
-      RECORD_KEY,
-      JSON.stringify({ [DEFAULT_CONTRACTS.paylinkDirect]: canonical(ADDR.paylinkDirect) }),
-    )
-
-    const { probe } = boot(movedPaylinkOptions())
-
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(probe.current.resetConfirmation.contractsChanged).toEqual([
-      DEFAULT_CONTRACTS.paylinkDirect,
-    ])
-  })
 })

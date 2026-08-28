@@ -112,7 +112,7 @@ export function hasPendingDeposits(): boolean {
 }
 
 /**
- * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-asserted`
+ * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-oxide`
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */

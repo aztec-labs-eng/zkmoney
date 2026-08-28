@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import type { Address } from "viem"
-import { useAztecContext, type PendingRegistrationRecord } from "@obsidion/front-core"
+import { useAztecContext, useScreener, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { readFundingTransfers, readSweepEvents } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
@@ -225,6 +225,7 @@ const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
  */
 function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   const { obsidionWallet } = useAztecContext()
+  const screener = useScreener()
   const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
   const [destination, setDestination] = useState("")
   const [error, setError] = useState<string>()
@@ -244,7 +245,14 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
       setStage("passkey")
       const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address)
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
-      await manualRegistrationSweep(record, { keys, ...opts, onStage: setStage })
+      // The paid address (typed destination or the connected account) is only known once the
+      // channel resolves, so it is screened at submit rather than in the form.
+      await manualRegistrationSweep(record, {
+        keys,
+        ...opts,
+        screen: (a) => screener.screen(a),
+        onStage: setStage,
+      })
       setStage("idle")
     } catch (err) {
       setStage("idle")
