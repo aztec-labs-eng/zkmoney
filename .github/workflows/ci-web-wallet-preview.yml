@@ -140,7 +140,10 @@ jobs:
       - uses: ./.github/actions/setup-web-wallet-preview-deps
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
-      # step env IS the baked config. The RP ID is the preview host — passkeys are per-preview.
+      # step env IS the baked config. The RP ID is the preview zone — a registrable-domain suffix
+      # of every wallet-pr-<n>.<zone> host, so one passkey (and its account) works on every preview
+      # via WebAuthn's ordinary suffix rule, no related-origins file. Scope tradeoff: any
+      # <anything>.<zone> origin can assert these credentials, previews running PR code included.
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
@@ -153,9 +156,7 @@ jobs:
           # this value independently from the canonical staging wallet build.
           VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
           VITE_L1_RPC_URL: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
-          VITE_PASSKEY_RP_ID:
-            wallet-pr-${{ github.event.pull_request.number }}.${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE
-            }}
+          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
           VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_PREVIEW_OXIDE_MANIFEST_URL }}
