@@ -68,6 +68,14 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => l1Wallet,
 }))
+// The picker gates the swap routes on the manifest, so the screen tests need a swap-capable tuple
+// to exercise all four outputs.
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({
+    swapEscrowFactory: `0x${"fa".repeat(20)}`,
+    swapRelayerTip: (5n * 10n ** 18n).toString(),
+  }),
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545" }),
 }))

@@ -9,8 +9,12 @@ import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
+// The escrow tip is the relayer's whole payout, published per deployment rather than baked into
+// the wallet.
+const SWAP_RELAYER_TIP = (5n * 10n ** 18n).toString()
 const SWAP_TUPLE = {
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
+  swapRelayerTip: SWAP_RELAYER_TIP,
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2SipaBroadcaster: `0x${"1b".repeat(32)}`,
@@ -157,7 +161,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
 
     expect(record.swapOutput).toBe("USDC")
     expect(record.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(record.swapRelayerTip).toBe("0")
+    expect(record.swapRelayerTip).toBe(SWAP_RELAYER_TIP)
     expect(record.phase).toBe("l2_mined")
 
     // ONE sponsored tx: the escrow deploy fits the smallest broadcast tier and the interaction is

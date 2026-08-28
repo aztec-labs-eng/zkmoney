@@ -1,3 +1,4 @@
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SwapOnWithdrawOutput } from "@obsidion/sdk"
 import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
@@ -21,6 +22,19 @@ export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] 
   { id: "USDT", symbol: "USDT", name: "Tether", icon: usdtIcon, direct: false },
   { id: "ETH", symbol: "ETH", name: "Ether", icon: ethIcon, direct: false },
 ]
+
+/**
+ * The choices to actually offer. The swap routes need BOTH manifest fields: the factory the burn
+ * pays a counterfactual escrow of, and the tip that is the relayer's whole payout for deploying it.
+ * Without a tip no relayer executes the swap under any policy, so offering the route would park the
+ * user's DAI in an escrow with no in-app way out. Fail closed instead — DAI always works.
+ */
+export function withdrawalReceiveAssets(
+  tuple: Pick<OxideEnvTuple, "swapEscrowFactory" | "swapRelayerTip">,
+): readonly WithdrawalReceiveAssetOption[] {
+  const swapReady = tuple.swapEscrowFactory != null && tuple.swapRelayerTip != null
+  return swapReady ? WITHDRAWAL_RECEIVE_ASSETS : WITHDRAWAL_RECEIVE_ASSETS.filter((o) => o.direct)
+}
 
 export function withdrawalReceiveAsset(id: WithdrawalReceiveAsset): WithdrawalReceiveAssetOption {
   const option = WITHDRAWAL_RECEIVE_ASSETS.find((candidate) => candidate.id === id)
