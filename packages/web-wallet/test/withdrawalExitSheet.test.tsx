@@ -109,4 +109,41 @@ describe("WithdrawalExitModal", () => {
     expect(h.selfFinalize).toHaveBeenCalledOnce()
     expect(container.textContent).toContain("Withdrawal released")
   })
+
+  // A swap burn paid a counterfactual escrow, so this transaction releases DAI there and the
+  // recipient is paid in their chosen asset only after a relayer runs the swap. The direct copy
+  // claimed the funds reached the named recipient, which is false in both amount and asset — and
+  // most misleading exactly here, where the user is self-finalizing because no relayer ran.
+  describe("a swap withdrawal", () => {
+    const swapRecord = {
+      ...record,
+      swapOutput: "USDC",
+      swapEscrow: `0x${"ee".repeat(20)}`,
+    } as WithdrawalRecord
+
+    beforeEach(async () => {
+      await act(async () => {
+        root.render(<WithdrawalExitModal record={swapRecord} onClose={vi.fn()} />)
+      })
+    })
+
+    it("names the escrow as the release target, not the recipient", () => {
+      const text = container.textContent!
+      expect(text).toContain("Released to")
+      expect(text).toMatch(/releases the DAI to the swap escrow/)
+      expect(text).not.toMatch(/funds go to the address the withdrawal already named/)
+    })
+
+    it("says the recipient is paid by the later swap, not by this transaction", () => {
+      expect(container.textContent).toMatch(/swap into your chosen asset is a separate step/)
+    })
+
+    it("does not claim the recipient received the funds on success", async () => {
+      await act(async () => button("Finalize this withdrawal")!.click())
+      const text = container.textContent!
+      expect(text).toContain("released to the swap escrow")
+      expect(text).toMatch(/paid in USDC once a relayer runs the swap/)
+      expect(text).not.toMatch(/210 DAI released to 0x/)
+    })
+  })
 })
