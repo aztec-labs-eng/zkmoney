@@ -5,7 +5,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, afterEach, describe, expect, it, vi, beforeAll } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
@@ -67,6 +67,7 @@ const { saveWalletIdentity } = await import("../src/features/identity/walletIden
 const { hideOneTimeAddressWarning, isOneTimeAddressWarningHidden } = await import(
   "../src/features/deposit/OneTimeAddressWarning"
 )
+const { seedBootConfig } = await import("./seedBootConfig")
 
 function button(container: HTMLElement, text: string) {
   return [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
@@ -89,6 +90,8 @@ function warningGotIt(container: HTMLElement) {
 }
 
 describe("DepositScreen — one-time address warning", () => {
+  beforeAll(seedBootConfig)
+
   let container: HTMLDivElement
   let root: Root
 

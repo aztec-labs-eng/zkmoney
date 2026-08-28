@@ -1,18 +1,15 @@
 /**
  * OxideEnvRegistryClient — unit tests.
  *
- * The client is pure HTTP + in-memory state + an optional storage cache tier,
- * so everything here runs offline with an injected fetchFunction. The fixture
- * (`fixtures/manifest.json`) is the CANONICAL manifest fixture — the
- * address-registry sync-script tests read the same file by repo-relative path
- * to assert validator parity, so schema changes here are felt in both suites.
+ * The client is pure HTTP plus in-memory state, so everything here runs offline
+ * with an injected fetchFunction. The fixture
+ * (`fixtures/manifest.json`) is the CANONICAL manifest fixture.
  *
  * Covered invariants (plan U2):
  *   - atomic frozen tuple with stable identity across identical re-fetches
  *   - monotonic apply (R13): older-timestamp tuples are discarded
  *   - manifest-incompatible vs fetch-failed classification, fail-closed
- *   - initialize() lifecycle: cache hydration before live fetch; boot retry
- *     only when no tuple exists from any tier
+ *   - initialize() lifecycle, with a boot retry only while no tuple exists
  *   - single-flight refresh; dispose() cancels timers and silences in-flight
  */
 
@@ -26,9 +23,7 @@ import {
   extractOxideEnvTuple,
 } from "../../src/services/OxideEnvRegistryClient.js"
 import type {
-  CachedOxideTuple,
   FetchFunction,
-  IContractServiceStorage,
   OxideEnvProfile,
   OxideEnvTuple,
 } from "@obsidion/core/types"
@@ -56,18 +51,6 @@ const fetchThrowing = (): FetchFunction => {
   return async () => {
     throw new Error("network down")
   }
-}
-
-/** Minimal storage stub exposing only the optional tuple-cache methods. */
-function makeCacheStorage(initial: CachedOxideTuple | null = null) {
-  let cache = initial
-  const storage = {
-    getOxideTupleCache: vi.fn(async () => cache),
-    setOxideTupleCache: vi.fn(async (next: CachedOxideTuple) => {
-      cache = next
-    }),
-  } as unknown as IContractServiceStorage
-  return { storage, getCache: () => cache }
 }
 
 function clone(value: unknown): any {
@@ -194,9 +177,8 @@ describe("OxideEnvRegistryClient", () => {
     return client
   }
 
-  it("applies a valid manifest: frozen tuple, cache updated, one notification", async () => {
-    const { storage, getCache } = makeCacheStorage()
-    const client = makeClient({ fetchFunction: fetchReturning(fixture), storage })
+  it("applies a valid manifest: frozen tuple, one notification", async () => {
+    const client = makeClient({ fetchFunction: fetchReturning(fixture) })
     const seen: OxideEnvTuple[] = []
     client.subscribe((t) => seen.push(t))
 
@@ -208,8 +190,7 @@ describe("OxideEnvRegistryClient", () => {
     expect(seen).toHaveLength(1)
     expect(seen[0]).toBe(tuple)
     expect(client.getResolutionState()).toMatchObject({ source: "live", failureMode: null })
-    expect(getCache()?.tuple.enclaveUrl).toBe("http://54.235.34.228:8080/rpc")
-    expect(getCache()?.manifestVersion).toBe("v4")
+    expect(tuple?.enclaveUrl).toBe("http://54.235.34.228:8080/rpc")
   })
 
   it("identical re-fetch: no notification, stable tuple reference", async () => {
@@ -308,26 +289,6 @@ describe("OxideEnvRegistryClient", () => {
       // And the drift was surfaced.
       expect(driftWarnings()).toHaveLength(1)
     })
-
-    it("warns at boot when a cache-hydrated tuple is already a rolled cut (live re-fetch unchanged)", async () => {
-      // boot-against-an-already-rolled-cut: the cache holds the rolled tuple and
-      // the live re-fetch returns the SAME tuple (changed === false), so the WARN
-      // must come from the cache-hydration path — not be skipped with the live log.
-      const profile: OxideEnvProfile = { ...PROFILE, expectedGitSha: "0".repeat(40) }
-      const cachedTuple = extractOxideEnvTuple(fixture, "v4").tuple
-      const { storage } = makeCacheStorage({
-        tuple: cachedTuple,
-        manifestVersion: "v4",
-        fetchedAt: 1000,
-      })
-      const client = makeClient({ profile, fetchFunction: fetchReturning(fixture), storage })
-
-      await client.initialize()
-
-      expect(client.getCurrentTuple()?.gitSha).toBe(FIXTURE_GIT_SHA)
-      expect(driftWarnings()).toHaveLength(1) // once at boot, and deduped on the unchanged live apply
-    })
-
     it("is silent when the live gitSha matches expectedGitSha (full-sha)", async () => {
       const profile: OxideEnvProfile = { ...PROFILE, expectedGitSha: FIXTURE_GIT_SHA }
       const client = makeClient({ profile, fetchFunction: fetchReturning(fixture) })
@@ -354,24 +315,7 @@ describe("OxideEnvRegistryClient", () => {
       expect(driftWarnings()).toHaveLength(0)
     })
   })
-
-  it("network failure with a cached tuple serves the cache", async () => {
-    const { tuple } = extractOxideEnvTuple(fixture, "v4")
-    const cached: CachedOxideTuple = { tuple, manifestVersion: "v4", fetchedAt: 123 }
-    const { storage } = makeCacheStorage(cached)
-    const client = makeClient({ fetchFunction: fetchThrowing(), storage })
-
-    await client.initialize()
-
-    expect(client.getCurrentTuple()?.enclaveUrl).toBe(tuple.enclaveUrl)
-    expect(client.getResolutionState()).toMatchObject({
-      source: "cache",
-      failureMode: "fetch-failed",
-      fetchedAt: 123,
-    })
-  })
-
-  it("network failure with no cache: null tuple, fetch-failed state", async () => {
+  it("network failure: null tuple, fetch-failed state", async () => {
     vi.useFakeTimers()
     const client = makeClient({ fetchFunction: fetchThrowing() })
     await client.initialize()
@@ -379,48 +323,18 @@ describe("OxideEnvRegistryClient", () => {
     expect(client.getResolutionState()).toMatchObject({ source: null, failureMode: "fetch-failed" })
   })
 
-  it("manifest-incompatible (unknown schema) keeps serving the cached tuple, fail-closed", async () => {
-    const { tuple } = extractOxideEnvTuple(fixture, "v4")
-    const cached: CachedOxideTuple = { tuple, manifestVersion: "v4", fetchedAt: 1 }
-    const { storage, getCache } = makeCacheStorage(cached)
+  it("manifest-incompatible (unknown schema) applies nothing, fail-closed", async () => {
     const bad = { ...clone(fixture), schemaVersion: "4" }
-    const client = makeClient({ fetchFunction: fetchReturning(bad), storage })
+    const client = makeClient({ fetchFunction: fetchReturning(bad) })
     const seen: OxideEnvTuple[] = []
-
-    await client.initialize()
     client.subscribe((t) => seen.push(t))
-    await client.refresh()
-
-    expect(client.getCurrentTuple()?.portal).toBe(tuple.portal)
-    expect(client.getResolutionState().failureMode).toBe("manifest-incompatible")
-    // Fail-closed: the bad manifest neither updated the cache nor notified.
-    expect(getCache()?.fetchedAt).toBe(1)
-    expect(seen).toHaveLength(0)
-  })
-
-  it("mainnet: a transient fetch failure does not mask a known-incompatible cached tuple", async () => {
-    // hydrate finds the cached tuple incompatible under the prod gate (gitSha
-    // mismatch), then the live fetch fails transiently. The actionable
-    // "manifest-incompatible" must survive — not be downgraded to "fetch-failed",
-    // which the mainnet boot brick ignores, letting a proven-bad build boot quietly.
-    vi.useFakeTimers()
-    const { tuple } = extractOxideEnvTuple(fixture, "v4")
-    const cached: CachedOxideTuple = { tuple, manifestVersion: "v4", fetchedAt: 1 }
-    const { storage } = makeCacheStorage(cached)
-    const profile: OxideEnvProfile = { ...PROFILE, expectedGitSha: "1".repeat(40) }
-    const client = makeClient({
-      profile,
-      requireProdSchema: true,
-      fetchFunction: fetchThrowing(),
-      storage,
-    })
 
     await client.initialize()
 
     expect(client.getCurrentTuple()).toBeNull()
     expect(client.getResolutionState().failureMode).toBe("manifest-incompatible")
+    expect(seen).toHaveLength(0)
   })
-
   it("pinned version key missing classifies as manifest-incompatible", async () => {
     const client = makeClient({
       profile: { ...PROFILE, version: "v99" },
@@ -431,18 +345,36 @@ describe("OxideEnvRegistryClient", () => {
     expect(client.getResolutionState().failureMode).toBe("manifest-incompatible")
   })
 
-  it("malformed addresses fail closed: no cache write, no notification", async () => {
+  it("mainnet: a later transient failure does not downgrade a proven-incompatible manifest", async () => {
+    // The boot brick fires only on "manifest-incompatible" with no tuple. Letting a subsequent
+    // network failure relabel that "fetch-failed" would boot a build whose pinned manifest is
+    // already known bad, quietly, on retry.
+    let call = 0
+    const badThenDown: FetchFunction = async () => {
+      call += 1
+      if (call === 1) return jsonResponse({ ...clone(fixture), schemaVersion: "4" })
+      throw new Error("network down")
+    }
+    const client = makeClient({ requireProdSchema: true, fetchFunction: badThenDown })
+
+    await client.refresh()
+    expect(client.getResolutionState().failureMode).toBe("manifest-incompatible")
+
+    await client.refresh()
+    expect(client.getCurrentTuple()).toBeNull()
+    expect(client.getResolutionState().failureMode).toBe("manifest-incompatible")
+  })
+
+  it("malformed addresses fail closed: no notification", async () => {
     const bad = clone(fixture)
     bad.versions.v4.current.portal = "0x1234"
-    const { storage, getCache } = makeCacheStorage()
-    const client = makeClient({ fetchFunction: fetchReturning(bad), storage })
+    const client = makeClient({ fetchFunction: fetchReturning(bad) })
     const seen: OxideEnvTuple[] = []
     client.subscribe((t) => seen.push(t))
 
     await client.refresh()
 
     expect(client.getCurrentTuple()).toBeNull()
-    expect(getCache()).toBeNull()
     expect(seen).toHaveLength(0)
     expect(client.getResolutionState().failureMode).toBe("manifest-incompatible")
   })
@@ -457,34 +389,6 @@ describe("OxideEnvRegistryClient", () => {
     expect(client.getCurrentTuple()).toBeNull()
     expect(client.getResolutionState().failureMode).toBe("fetch-failed")
   })
-
-  it("initialize(): cached tuple visible immediately, live fetch applies after (lifecycle)", async () => {
-    const { tuple } = extractOxideEnvTuple(fixture, "v4")
-    const cached: CachedOxideTuple = { tuple, manifestVersion: "v4", fetchedAt: 5 }
-    const { storage } = makeCacheStorage(cached)
-
-    let releaseFetch!: () => void
-    const gate = new Promise<void>((r) => (releaseFetch = r))
-    const gatedFetch: FetchFunction = async () => {
-      await gate
-      const rolled = clone(fixture)
-      rolled.versions.v4.current.timestamp = "2026-06-01T00:00:00.000Z"
-      rolled.versions.v4.current.enclaveUrl = "http://10.9.9.9:8080/rpc"
-      return jsonResponse(rolled)
-    }
-    const client = makeClient({ fetchFunction: gatedFetch, storage })
-
-    const initPromise = client.initialize()
-    // Cache hydration is awaited before the live fetch resolves:
-    await vi.waitFor(() => expect(client.getCurrentTuple()).not.toBeNull())
-    expect(client.getResolutionState().source).toBe("cache")
-
-    releaseFetch()
-    await initPromise
-    expect(client.getCurrentTuple()?.enclaveUrl).toBe("http://10.9.9.9:8080/rpc")
-    expect(client.getResolutionState().source).toBe("live")
-  })
-
   it("double-initialize is a no-op (single underlying lifecycle)", async () => {
     let calls = 0
     const counting: FetchFunction = async () => {
@@ -497,7 +401,7 @@ describe("OxideEnvRegistryClient", () => {
     expect(calls).toBe(1)
   })
 
-  it("boot retry: fetch fails with no cache, a later retry applies without external trigger", async () => {
+  it("boot retry: a failed fetch retries and applies without an external trigger", async () => {
     vi.useFakeTimers()
     let attempt = 0
     const flaky: FetchFunction = async () => {
@@ -520,25 +424,6 @@ describe("OxideEnvRegistryClient", () => {
     expect(seen).toHaveLength(1)
     expect(client.getResolutionState().source).toBe("live")
   })
-
-  it("no boot retry is scheduled when a cached tuple exists", async () => {
-    vi.useFakeTimers()
-    const { tuple } = extractOxideEnvTuple(fixture, "v4")
-    const cached: CachedOxideTuple = { tuple, manifestVersion: "v4", fetchedAt: 5 }
-    const { storage } = makeCacheStorage(cached)
-    let calls = 0
-    const counting: FetchFunction = async () => {
-      calls += 1
-      throw new Error("down")
-    }
-    const client = makeClient({ fetchFunction: counting, storage })
-
-    await client.initialize()
-    expect(calls).toBe(1)
-    await vi.advanceTimersByTimeAsync(300_000)
-    expect(calls).toBe(1) // cached tuple = working state; no self-polling
-  })
-
   it("dispose() cancels pending retries — no notification ever fires", async () => {
     vi.useFakeTimers()
     const client = makeClient({ fetchFunction: fetchThrowing() })
@@ -581,23 +466,6 @@ describe("OxideEnvRegistryClient", () => {
     expect(client.getCurrentTuple()).toBeNull()
     expect(seen).toHaveLength(0)
   })
-
-  it("works with a storage lacking the optional cache methods (no cache tier)", async () => {
-    const bareStorage = {} as IContractServiceStorage
-    const client = makeClient({ fetchFunction: fetchReturning(fixture), storage: bareStorage })
-    await client.initialize()
-    expect(client.getCurrentTuple()).not.toBeNull()
-  })
-
-  it("ignores a cached tuple pinned under a different version key", async () => {
-    const { tuple } = extractOxideEnvTuple(fixture, "v4")
-    const cached: CachedOxideTuple = { tuple, manifestVersion: "v3", fetchedAt: 5 }
-    const { storage } = makeCacheStorage(cached)
-    const client = makeClient({ fetchFunction: fetchThrowing(), storage })
-    await client.initialize()
-    expect(client.getCurrentTuple()).toBeNull()
-  })
-
   it("unsubscribe stops notifications", async () => {
     const rolled = clone(fixture)
     rolled.versions.v4.current.timestamp = "2026-06-01T00:00:00.000Z"

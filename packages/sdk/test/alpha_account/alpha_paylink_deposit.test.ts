@@ -3,14 +3,14 @@
  *
  * Replicates the exact mobile wallet flow:
  *   - ObsidionAccountAlphaTest (K256) as sender
- *   - AssertedToken as the token
+ *   - OxideToken as the token
  *   - PaylinkEmail.deposit as the deposit method (with authwit)
  *
  * This isolates whether the PaylinkEmail deposit + alpha account authwit
  * interaction works in Node.js (WASM ACVM) vs failing on mobile (native JSI ACVM).
  *
- * Uses `setupAssertedTokenSandbox` to provision the L1 portal + TEE
- * registration + asserted-token contract (same fixture as paylink/email
+ * Uses `setupOxideTokenSandbox` to provision the L1 portal + TEE
+ * registration + oxide-token contract (same fixture as paylink/email
  * happy-path / failures), then creates an ObsidionAccount on the same wallet
  * and funds it via an L1 deposit recorded as a lazy-claim deposit into the alpha's address. The
  * deposit tx itself runs as the alpha account's first tx (entrypoint_setup
@@ -45,7 +45,7 @@ import {
   DEFAULT_ACCOUNT_INDEX,
   getChainTimestamp,
 } from "../utils/index.js"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer.js"
 import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/zkJwtFixtureHelpers.js"
 
@@ -58,13 +58,13 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
   let paylinkService: PaylinkService
   let token: AztecAddress
   let oidcKeyRegistryAddress: AztecAddress
-  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
+  let teeSigner: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
     // 1. Sandbox bring-up: deploys the L1 portal + TEE stack, registers the
-    //    TEE signer on L2, deploys asserted-token, and L1-claims an
+    //    TEE signer on L2, deploys oxide-token, and L1-claims an
     //    initial private balance into `accounts[DEFAULT_ACCOUNT_INDEX]`.
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: DEFAULT_ACCOUNT_INDEX,
       holderAccountIndex: DEFAULT_ACCOUNT_INDEX,
       initialFundHuman: "1000",

@@ -19,8 +19,9 @@ export function isNetworkScoped(value: object): boolean {
 
 // ── Contracts catalog ─────────────────────────────────────────────────
 
-// Keys the address registry (`registry[version][contract].address[network]`). Each generation must
-// resolve its own slot, so this MUST differ from the frozen v4 snapshot's baked "0.0.2".
+// The deployment slot: the deploy salt's preimage and every ContractService's local version
+// stamp. Each generation must resolve its own slot, so this MUST differ from the frozen v4
+// snapshot's baked "0.0.2".
 export const CONTRACT_SERVICE_VERSION = "0.0.3"
 
 export const DEFAULT_CONTRACTS = {
@@ -28,12 +29,9 @@ export const DEFAULT_CONTRACTS = {
   // token contract identity — the ticker is strictly a display symbol
   // (WALLET_TOKEN_SYMBOL below), never a ContractName, and does not move
   // when the ticker does.
-  assertedToken: "assertedToken",
+  oxideToken: "oxideToken",
   oidcKeyRegistry: "oidcKeyRegistry",
   sponsorFPC: "sponsorFPC",
-  fpcContract: "fpcContract",
-  fpcUSDContract: "fpcUSDContract",
-  fpcEURContract: "fpcEURContract",
   obsidionFPC: "obsidionFPC",
   // Campaign sponsorship for clients without App Attest: eligibility is the
   // user's NameClaim + bootstrap-key binding, not a device attestation.
@@ -46,12 +44,9 @@ export const DEFAULT_CONTRACTS = {
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
-  DEFAULT_CONTRACTS.assertedToken,
+  DEFAULT_CONTRACTS.oxideToken,
   DEFAULT_CONTRACTS.oidcKeyRegistry,
   DEFAULT_CONTRACTS.sponsorFPC,
-  DEFAULT_CONTRACTS.fpcContract,
-  DEFAULT_CONTRACTS.fpcUSDContract,
-  DEFAULT_CONTRACTS.fpcEURContract,
   DEFAULT_CONTRACTS.obsidionFPC,
   DEFAULT_CONTRACTS.claimFpc,
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
@@ -67,25 +62,19 @@ export const DEFAULT_CONTRACTS_NAME = [
  * FPC Payment Types - specifies which FPC contract to use for fee payments
  */
 export enum FPCPaymentType {
-  USDC = "USDC",
-  EURC = "EURC",
   SPONSOR_FPC = "sponsorFPC",
   OBSIDION_FPC = "obsidionFPC",
   PASSWORD_FPC = "passwordFPC",
 }
 
 // Type-only import: erased at runtime; does not pull anything heavy.
-import type { ContractName, OxideEnvProfile } from "../types/index.js"
+import type { ContractName } from "../types/index.js"
 
 /**
  * Maps FPC payment type to the corresponding contract name
  */
 export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
   switch (paymentType) {
-    case FPCPaymentType.USDC:
-      return DEFAULT_CONTRACTS.fpcUSDContract
-    case FPCPaymentType.EURC:
-      return DEFAULT_CONTRACTS.fpcEURContract
     case FPCPaymentType.SPONSOR_FPC:
       return DEFAULT_CONTRACTS.sponsorFPC
     case FPCPaymentType.OBSIDION_FPC:
@@ -202,7 +191,7 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
   network === Network.SANDBOX ? relayerFee : relayerFee + FEE_JUICE_FUNDING_FEE
 
 /**
- * Length of the `meta` passthrough on the asserted token's `transfer` (aztec-nr's
+ * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
  * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's
  * `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
@@ -299,7 +288,7 @@ export function tokenDecimalsForNetwork(network: Network): number {
   return decimals
 }
 
-/** Display symbol for the wallet's single asset. Never a `ContractName` — that is `assertedToken`. */
+/** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
 /**
@@ -421,15 +410,11 @@ export const AZTEC_API_KEY_HEADER = "x-api-key"
 // node is open, which is what sandbox is.
 export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 
-// ── Registry URLs ────────────────────────────────────────────────────
-
-export const ADDRESS_REGISTRY_URL =
-  _env("ADDRESS_REGISTRY_URL") || "https://addresses.zk.money/addresses/latest.json"
-
 // ── Oxide env-registry ───────────────────────────────────────────────
-// Builds bake ONLY this pointer (manifest URL + pinned version key); the
+// The oxide pointer (manifest URL + pinned version key) arrives via the config
+// profile's version — or an explicit env selector in wallet-mobile — and the
 // oxide-owned values behind it (enclaveUrl, portal, token, l2Token) roll at
-// runtime and are fetched as one atomic tuple by OxideEnvRegistryClient in
+// runtime, fetched as one atomic tuple by OxideEnvRegistryClient in
 // @obsidion/contracts.
 //
 // "v5" is the canonical post-cutover stream (its tuple's rollupVersion matches
@@ -438,21 +423,10 @@ export const ADDRESS_REGISTRY_URL =
 // are personal dev streams: never pin those, and never follow "latest".
 //
 // dev.json must NEVER ship in a released binary — wallet-mobile's release
-// guard throws on it in non-dev builds. staging.json is the shipped manifest;
-// dev.json is reachable only via the local-smoke escape hatch in
+// guard throws on it in non-dev builds. It is reachable only via the
+// EXPO_PUBLIC_OXIDE_ENV=dev selector plus the local-smoke escape hatch in
 // wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
-export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
-  // `version` and `expectedGitSha` here are FALLBACKS: wallet-mobile derives both from the
-  // canonical GENERATIONS entry (same rule boot uses), so the manifest band always matches the
-  // booted rollup and cutover needs no edit here. Per-band shas live on the GENERATIONS entries.
-  [Network.TESTNET]: {
-    manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
-    version: "v5",
-  },
-  // Only testnet has a baked default. Sandbox uses the local-smoke override;
-  // mainnet's profile is env-supplied (EXPO_PUBLIC_OXIDE_*_MAINNET, Design B),
-  // so neither is baked here.
-}
+export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4", "v5"]
 
 // Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
 // design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on
@@ -461,28 +435,6 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 // only ships via an app release, not a manifest rotation.
 export const MAINNET_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
 export const MAINNET_ENS_DOMAIN = "zk.money"
-
-// The `dev` env profile — oxide's live v4 deployment on Sepolia. It is NOT in
-// OXIDE_ENV_PROFILES (that map holds the shipped per-network default, staging);
-// it is selected only when EXPO_PUBLIC_OXIDE_ENV=dev (wallet-mobile config.ts),
-// and the release guard blocks it from a shipped binary unless the local-smoke
-// escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
-// `expectedGitSha` is the FULL 40-char deploy sha of the deployed STAGING cut; the
-// boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
-// against it full-to-full. This dev override carries the v4 staging cut (the
-// shipped testnet profile pins the v5 stream's own cut); each moves only when
-// its deployment rolls.
-// The `vendor/oxide` pin is separate: it may sit on a NEWER deploy cut than
-// this sha when that cut is interface-identical (same contract sources → same
-// class-ids/VKs), which serves multiple live deployments from one pin (§5.5).
-// So do NOT sync these shas to the vendor pin — bump each only when its own
-// deployment rolls. dev.json may deploy a different cut, in which case a dev
-// boot fires the drift WARN by design.
-export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
-  manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
-  version: "v5",
-  expectedGitSha: "49f7819abbe323170efcfcc205aa7a3ac8d35669",
-}
 
 // ── Service ports ────────────────────────────────────────────────────
 // Default ports for backend services. Each service composes
@@ -494,25 +446,10 @@ export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
 // blocklist, so browsers AND undici `fetch` refuse them outright.
 
 export const SERVICE_PORTS = {
-  senderDiscovery: 5050,
   accountService: 8060,
   zkmoneyApi: 5070,
-  addressRegistry: 8082,
   configService: 8083,
 } as const
-
-// ── BEGIN AUTO-GEN: contract class ids ──
-// AUTO-GENERATED by packages/backend/src/paylinkCodegen.ts. Do NOT add imports or
-// runtime computation inside this section — the regenerator rewrites it
-// verbatim and only inert literals survive. Refresh via
-// `pnpm recompile:paylinks` from packages/backend (class ids change only
-// when the paylink Noir source changes).
-
-export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
-  paylinkEmail: "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
-}
-// ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
 // AUTO-GENERATED by packages/backend/src/paylinkCodegen.ts (refreshZkJwtVkeyHash). The zkJWT

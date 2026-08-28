@@ -73,8 +73,9 @@ export function makeResolveTag(
   return (tag: string) =>
     resolveTagViaRegistry(tag, {
       publicClient,
-      manifestUrl: config.oxideManifestUrl,
-      version: config.oxideManifestVersion,
+      manifestUrl: config.oxidePointer.manifestUrl,
+      version: config.oxidePointer.version,
+      expectedGitSha: config.oxidePointer.expectedGitSha,
       network: config.network as Network,
       chainId: config.l1ChainId,
     })

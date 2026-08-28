@@ -13,7 +13,7 @@ const WIRE_PROTOCOL_VERSION = 4
 export interface ExitRequestInputs {
   /** The frozen generation manifest entry (carries portal + version). */
   frozen: GenerationManifestEntry
-  /** L2 AssertedToken address (0x 32-byte hex) — not carried by the manifest entry. */
+  /** L2 OxideToken address (0x 32-byte hex) — not carried by the manifest entry. */
   l2TokenAddress: string
   /** Account secret key, 0x-prefixed Fr hex. */
   secretKey: string

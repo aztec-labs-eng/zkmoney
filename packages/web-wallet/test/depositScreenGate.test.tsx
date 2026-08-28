@@ -1,7 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, afterEach, describe, expect, it, vi, beforeAll } from "vitest"
 import {
   PendingRegistrationStore,
   ScreeningProvider,
@@ -81,6 +81,7 @@ const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import
   "../src/features/onboarding/webRegistration"
 )
 const { getConfig } = await import("../src/config/env")
+import { seedBootConfig } from "./seedBootConfig"
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
@@ -88,6 +89,8 @@ const { getConfig } = await import("../src/config/env")
  * every derivation costs a proof and a sponsored-broadcast slot.
  */
 describe("DepositScreen — claiming gate", () => {
+  beforeAll(seedBootConfig)
+
   let container: HTMLDivElement
   let root: Root
 

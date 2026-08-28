@@ -10,7 +10,7 @@
  */
 import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
-import { depositAmounts, type SIPADepositRecord } from "@obsidion/front-core"
+import { depositAmounts, useAztecContext, type SIPADepositRecord } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -25,6 +25,12 @@ import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
+import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
+import {
+  canManualRegistrationSweep,
+  manualRegistrationSweep,
+  registrationRecordForSipa,
+} from "../onboarding/registrationSweep"
 import { useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
 import { selfSweep } from "./sipaSweep"
@@ -52,6 +58,9 @@ const STUCK_COPY =
 const SWEEP_COPY =
   "No relayer has picked this deposit up. You can finish it yourself: the funds continue into your private balance, the network tip comes back to your wallet, and you pay only the gas. If a relayer sweeps first this transaction fails harmlessly."
 
+const REGISTRATION_SWEEP_COPY =
+  "No relayer has picked this deposit up. You can finish it yourself: the sweep registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. If a relayer sweeps first this transaction fails harmlessly."
+
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
@@ -78,7 +87,10 @@ export function DepositExitModal({
   const config = getConfig()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const { obsidionWallet } = useAztecContext()
   const { copied, copy } = useCopy()
+  // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ.
+  const registration = registrationRecordForSipa(record.sipaAddress)
 
   const [destination, setDestination] = useState("")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -109,14 +121,35 @@ export function DepositExitModal({
       onHelperOpened: setSubmitUrl,
       onStage: setStage,
     }
+    // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
+    // The registration is re-read at submit: the detection tick can settle it (swept, failed_taken)
+    // while the sheet is open, and a stale record would sign a doomed sweep.
+    const runRegistrationSweep = async () => {
+      if (!obsidionWallet) throw new Error("The wallet is still starting. Try again in a moment.")
+      const reg = registrationRecordForSipa(record.sipaAddress)
+      if (!reg || !canManualRegistrationSweep(reg)) {
+        throw new Error(
+          "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
+        )
+      }
+      const keys = await reusePasskeyAccount(obsidionWallet, reg.l2Address)
+      return manualRegistrationSweep(reg, { keys, ...opts })
+    }
     try {
       const hash =
-        next === "sweep" ? await selfSweep(record, opts) : await recoverDeposit(record, opts)
+        next === "recover"
+          ? await recoverDeposit(record, opts)
+          : registration
+          ? await runRegistrationSweep()
+          : await selfSweep(record, opts)
       setTxHash(hash)
       setPhase("done")
       // Reason and timing only — the paid address is as identifying as the deposit address.
       if (next === "sweep")
-        fireEvent("deposit_self_swept", { duration_ms: elapsed(), reason: "stuck" })
+        fireEvent("deposit_self_swept", {
+          duration_ms: elapsed(),
+          reason: registration ? "registration" : "stuck",
+        })
       else fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: reason ?? "stuck" })
     } catch (e) {
       setPhase("form")
@@ -158,7 +191,9 @@ export function DepositExitModal({
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
               {canSweep
-                ? SWEEP_COPY
+                ? registration
+                  ? REGISTRATION_SWEEP_COPY
+                  : SWEEP_COPY
                 : reason === "unsweepable"
                 ? unsweepableCopy(record)
                 : STUCK_COPY}
@@ -302,7 +337,9 @@ export function DepositExitModal({
                 }}
               >
                 {action === "sweep"
-                  ? `${amount} is on its way into your private balance. It should arrive within a few minutes.`
+                  ? registration
+                    ? `Your name is registering, and what is left of ${amount} after the fee is on its way into your private balance.`
+                    : `${amount} is on its way into your private balance. It should arrive within a few minutes.`
                   : `${amount} sent to ${target ? short(target) : "your wallet"}.`}
               </p>
             </div>

@@ -1,7 +1,5 @@
 import type {
-  CachedOxideTuple,
   FetchFunction,
-  IContractServiceStorage,
   OxideEnvProfile,
   OxideEnvTuple,
 } from "@obsidion/core/types"
@@ -9,18 +7,13 @@ import type {
 // The canonical manifest validator + extractor live in the leaf package
 // (@obsidion/core/oxide), which carries zero @aztec/* weight, so strict
 // full-tuple consumers can share one copy. Re-exported here for consumers that
-// import them from this module. The address-registry sync patcher keeps its own
-// deliberately LENIENT extractor (addresses only, tolerant of a missing
-// enclaveUrl); a parity fixture asserts the two agree on the shared address
-// fields.
+// import them from this module.
 import {
   OxideManifestValidationError,
-  assertProdOxideTuple,
   extractOxideEnvTuple,
-  resolveOxideEnvProfile,
 } from "@obsidion/core/oxide"
 
-export { OxideManifestValidationError, extractOxideEnvTuple, resolveOxideEnvProfile }
+export { OxideManifestValidationError, extractOxideEnvTuple }
 
 // OxideEnvRegistryClient — runtime consumer of oxide's hosted env-registry
 // manifest (schema v2 or v3). Resolves one atomic tuple per fetch: the
@@ -44,13 +37,13 @@ export { OxideManifestValidationError, extractOxideEnvTuple, resolveOxideEnvProf
 
 const DEFAULT_FETCH_TIMEOUT_MS = 15_000
 
-// Boot-retry backoff (only runs while NO tuple is available from any tier —
-// a cached tuple is a working state and relies on consumer-driven triggers).
+// Boot-retry backoff — runs only while no tuple has been applied; once one has,
+// refreshes are consumer-driven.
 const RETRY_INITIAL_DELAY_MS = 2_000
 const RETRY_MAX_DELAY_MS = 60_000
 const RETRY_JITTER_RATIO = 0.2
 
-export type OxideResolutionSource = "live" | "cache" | null
+export type OxideResolutionSource = "live" | null
 export type OxideFailureMode = "fetch-failed" | "manifest-incompatible" | null
 
 export interface OxideResolutionState {
@@ -58,7 +51,7 @@ export interface OxideResolutionState {
   source: OxideResolutionSource
   /** Most recent refresh failure classification; null after a success. */
   failureMode: OxideFailureMode
-  /** Epoch ms of the last successful LIVE fetch (cache hydration keeps the cached value). */
+  /** Epoch ms of the last successful fetch. */
   fetchedAt: number | null
 }
 
@@ -74,13 +67,11 @@ export interface OxideEnvRegistryClientDeps {
   profile: OxideEnvProfile
   /** Injectable fetch (tests / RN custom fetch); defaults to global fetch. */
   fetchFunction?: FetchFunction
-  /** Storage providing the optional tuple-cache tier; absence = no cache. */
-  storage?: IContractServiceStorage
   /** Fetch timeout override (ms). */
   timeoutMs?: number
   /**
    * Mainnet: enforce the strict prod manifest schema + fatal same-sha gitSha on
-   * every applied tuple (fresh AND cache), so a wrong/partial manifest fails
+   * every applied tuple, so a wrong/partial manifest fails
    * closed instead of degrading to empty registry rows with real funds. Off
    * (default) keeps the lenient tuple + non-blocking gitSha-drift WARN used on
    * testnet/staging.
@@ -91,7 +82,6 @@ export interface OxideEnvRegistryClientDeps {
 export class OxideEnvRegistryClient {
   private readonly profile: OxideEnvProfile
   private readonly fetchImpl: FetchFunction
-  private readonly storage?: IContractServiceStorage
   private readonly timeoutMs: number
   private readonly requireProdSchema: boolean
 
@@ -115,7 +105,6 @@ export class OxideEnvRegistryClient {
   constructor(deps: OxideEnvRegistryClientDeps) {
     this.profile = deps.profile
     this.fetchImpl = deps.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
-    this.storage = deps.storage
     this.timeoutMs = deps.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS
     this.requireProdSchema = deps.requireProdSchema ?? false
   }
@@ -137,9 +126,9 @@ export class OxideEnvRegistryClient {
   /**
    * Listener fires only when a tuple is APPLIED with changed field values —
    * never for failed fetches, identical re-fetches, or discarded stale tuples.
-   * Consumers seed initial state from getCurrentTuple(); because a cached
-   * tuple can be applied before any subscriber exists, reconciliation logic
-   * must also run on the seeded value, not only inside the listener.
+   * Consumers seed initial state from getCurrentTuple(); because a tuple can
+   * be applied before any subscriber exists, logic that reacts to one must
+   * also run on the seeded value, not only inside the listener.
    */
   subscribe(listener: (tuple: OxideEnvTuple) => void): () => void {
     this.subscribers.add(listener)
@@ -149,17 +138,15 @@ export class OxideEnvRegistryClient {
   }
 
   /**
-   * Boot entry point (idempotent): hydrate the cache tier first — a cached
-   * tuple becomes visible immediately — then attempt one live refresh; if that
-   * fails with NO tuple available from any tier, self-schedule capped-backoff
-   * retries until the first success. Construction never fetches; this is the
+   * Boot entry point (idempotent): attempt one live refresh; if that fails
+   * with no tuple applied, self-schedule capped-backoff retries until the
+   * first success. Construction never fetches; this is the
    * only implicit-retry surface the client owns (consumer-driven triggers —
    * enclave failure, app foreground, relayer interval — call refresh()).
    */
   async initialize(): Promise<void> {
     if (this.initPromise) return this.initPromise
     this.initPromise = (async () => {
-      await this.hydrateFromCache()
       await this.refresh()
       if (!this.appliedTuple && !this.disposed) {
         this.scheduleRetry()
@@ -171,8 +158,8 @@ export class OxideEnvRegistryClient {
   /**
    * Fetch + validate + monotonically apply the manifest. Single-flight:
    * concurrent calls share one in-flight fetch. Never throws — failures are
-   * classified on getResolutionState() and the fallback chain keeps serving
-   * the applied tuple (cache) or nothing (callers then use registry values).
+   * classified on getResolutionState(); a failure leaves whatever tuple was
+   * already applied in place, or none, and callers fall back to the snapshot.
    */
   async refresh(): Promise<void> {
     if (this.disposed) return
@@ -213,8 +200,8 @@ export class OxideEnvRegistryClient {
               `(pinned version "${this.profile.version}") — app update may be required: ${error.message}`,
           )
         } else {
-          // A transient fetch failure must not mask a known-incompatible cached
-          // manifest: on mainnet the boot brick fires only on "manifest-incompatible"
+          // A transient fetch failure must not mask a manifest already proven
+          // incompatible: on mainnet the boot brick fires only on "manifest-incompatible"
           // with no applied tuple, so downgrading that to "fetch-failed" here would
           // let a build with a proven-bad pinned manifest boot quietly and retry
           // instead of failing loud. Keep the actionable classification. Scoped to
@@ -226,7 +213,7 @@ export class OxideEnvRegistryClient {
           }
           console.warn(
             `[OxideEnvRegistryClient] manifest fetch failed (${(error as Error)?.message}); ` +
-              `serving ${this.appliedTuple ? `${this.source} tuple` : "no tuple (registry fallback)"}`,
+              `serving ${this.appliedTuple ? `${this.source} tuple` : "no tuple"}`,
           )
         }
       } finally {
@@ -251,50 +238,6 @@ export class OxideEnvRegistryClient {
     this.subscribers.clear()
   }
 
-  private async hydrateFromCache(): Promise<void> {
-    if (!this.storage?.getOxideTupleCache) return
-    try {
-      const cached = await this.storage.getOxideTupleCache()
-      if (!cached || this.disposed || this.appliedTuple) return
-      if (cached.manifestVersion !== this.profile.version) {
-        console.warn(
-          `[OxideEnvRegistryClient] cached tuple is for version "${cached.manifestVersion}", ` +
-            `pinned is "${this.profile.version}" — ignoring cache`,
-        )
-        return
-      }
-      const timestampMs = Date.parse(cached.tuple.timestamp)
-      if (Number.isNaN(timestampMs)) return
-      // Mainnet: a cached tuple restored from storage skips the raw-manifest
-      // parse, so re-apply the same prod gate here — a stale/mismatched cached
-      // tuple (wrong gitSha, missing prod field) must not go live warn-only.
-      if (this.requireProdSchema) {
-        try {
-          assertProdOxideTuple(cached.tuple, {
-            requireProdSchema: true,
-            expectedGitSha: this.profile.expectedGitSha,
-          })
-        } catch (error) {
-          this.failureMode = "manifest-incompatible"
-          console.error(
-            `[OxideEnvRegistryClient] discarding cached mainnet tuple — ${(error as Error).message}`,
-          )
-          return
-        }
-      }
-      this.appliedTuple = Object.freeze({ ...cached.tuple })
-      this.appliedTimestampMs = timestampMs
-      this.source = "cache"
-      this.fetchedAt = cached.fetchedAt
-      // A cached tuple can already be a rolled cut (boot-against-an-already-
-      // rolled-cut) — drift-check it here, not only on a live apply.
-      this.warnOnGitShaDrift(this.appliedTuple)
-      this.notify(this.appliedTuple)
-    } catch (error) {
-      console.warn("[OxideEnvRegistryClient] tuple cache read failed:", error)
-    }
-  }
-
   private applyLive(tuple: OxideEnvTuple, timestampMs: number): void {
     // Monotonic apply (R13): a tuple older than the applied one is stale-edge
     // noise (CloudFront edges can briefly disagree post-roll) — never applied,
@@ -313,10 +256,8 @@ export class OxideEnvRegistryClient {
     this.source = "live"
     this.fetchedAt = Date.now()
     this.cancelRetry()
-    void this.persistCache()
-    // Drift-check on EVERY apply, not only when `changed`: the
-    // boot-against-an-already-rolled-cut case applies a live tuple that equals
-    // the cache-hydrated one (changed === false), and it must still warn.
+    // Drift-check on EVERY apply, not only when `changed`: a re-fetch that
+    // returns the tuple already applied (changed === false) must still warn.
     // warnOnGitShaDrift dedups so a steady-state poll loop stays quiet.
     if (this.appliedTuple) this.warnOnGitShaDrift(this.appliedTuple)
     if (changed && this.appliedTuple) {
@@ -335,8 +276,8 @@ export class OxideEnvRegistryClient {
    * running cut has rolled away from the vendored/pinned artifacts. Loud but
    * NON-BLOCKING — the tuple still applies; this only tells the operator to
    * re-pin (vendor/oxide + the profile's expectedGitSha) before trusting a
-   * smoke. Called on EVERY apply (live AND cache hydration) so a rolled cut is
-   * visible even when the live re-fetch is unchanged, and deduped on the warned
+   * smoke. Called on EVERY apply so a rolled cut stays visible even when a
+   * re-fetch returns the tuple already applied, and deduped on the warned
    * gitSha so a steady-state poll loop does not spam. Skipped when the manifest
    * omits gitSha (the parser defaults it to "") so an absent value is a no-op,
    * not a false mismatch; staging carries no expectedGitSha and is silent.
@@ -351,20 +292,6 @@ export class OxideEnvRegistryClient {
         `expectedGitSha=${expectedGitSha} — the deployment rolled away from the vendored pin; ` +
         `re-pin vendor/oxide + the profile's expectedGitSha before trusting a smoke (non-blocking).`,
     )
-  }
-
-  private async persistCache(): Promise<void> {
-    if (!this.storage?.setOxideTupleCache || !this.appliedTuple || this.fetchedAt === null) return
-    try {
-      const cache: CachedOxideTuple = {
-        tuple: this.appliedTuple,
-        manifestVersion: this.profile.version,
-        fetchedAt: this.fetchedAt,
-      }
-      await this.storage.setOxideTupleCache(cache)
-    } catch (error) {
-      console.warn("[OxideEnvRegistryClient] tuple cache write failed:", error)
-    }
   }
 
   private notify(tuple: OxideEnvTuple): void {

@@ -10,7 +10,7 @@
  *   - OBSIDION_FPC address missing (Branch 1 fallthrough → Branch 2 typed throw)
  *
  * Uses a mock PXE / mock node (no sandbox), mirroring the style of
- * `pending-tx-store-di.test.ts`. The contract address registry is mocked via
+ * `pending-tx-store-di.test.ts`. The contract address store is mocked via
  * `ContractService.getInstance()` substitution.
  */
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -23,7 +23,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import { ClientFeeService, type SponsorZkProvider } from "../../src/services/ClientFeeService.js"
 import { FeeUnavailableError } from "../../src/obsidion/FeeUnavailableError.js"
-import { FPCPaymentType, Visibility } from "@obsidion/core/constants"
 import { ContractService } from "@obsidion/contracts"
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
@@ -76,8 +75,7 @@ function makeWallet(feeService: ClientFeeService | null) {
 
 // Pass an explicit gasSettings on every call so we don't hit the node stub's
 // `getCurrentMinFees` path (which would need a full GasFees fixture).
-const passOpts = (extra?: Partial<{ fpcPaymentType: FPCPaymentType; visibility: Visibility }>) =>
-  ({ gasSettings: stubGas, ...(extra ?? {}) }) as any
+const passOpts = () => ({ gasSettings: stubGas }) as any
 
 const OBSIDION_FPC_ADDR = AztecAddress.fromBigIntUnsafe(0x10n)
 const SPONSOR_FPC_ADDR = AztecAddress.fromBigIntUnsafe(0x20n)
@@ -91,7 +89,7 @@ beforeEach(() => {
   contractServiceGetAddress = async (name: string) => {
     if (name.toLowerCase().includes("obsidion")) return OBSIDION_FPC_ADDR
     if (name.toLowerCase().includes("sponsor")) return SPONSOR_FPC_ADDR
-    // USDC / EURC / any other FPC contract — return a sentinel address.
+    // Any other contract name — return a sentinel address.
     return AztecAddress.fromBigIntUnsafe(0x30n)
   }
   vi.spyOn(ContractService, "getInstance").mockImplementation(
@@ -216,53 +214,22 @@ describe("ObsidionWallet.getDefaultSendOptions — typed fail-closed", () => {
     expect((caught as FeeUnavailableError).reason).toBe("feeService-not-configured")
   })
 
-  it("USDC public path returns a payment method regardless of feeService state", async () => {
-    const wallet = makeWallet(null) // even with no feeService, USDC path is unchanged
-    const result = await wallet.getDefaultSendOptions(
-      from,
-      passOpts({ fpcPaymentType: FPCPaymentType.USDC, visibility: Visibility.PUBLIC }),
-    )
-    expect(result.fee?.paymentMethod).toBeDefined()
-  })
-
-  it("USDC private path returns a payment method (different constructor than public)", async () => {
-    const wallet = makeWallet(null)
-    const result = await wallet.getDefaultSendOptions(
-      from,
-      passOpts({ fpcPaymentType: FPCPaymentType.USDC, visibility: Visibility.PRIVATE }),
-    )
-    expect(result.fee?.paymentMethod).toBeDefined()
-    // Sanity that the public/private branch isn't accidentally wired to the same
-    // constructor in a future refactor: PrivateFeePaymentMethod and
-    // PublicFeePaymentMethod have different class names.
-    const cls = result.fee?.paymentMethod?.constructor.name
-    expect(cls).toBe("PrivateFeePaymentMethod")
-  })
-
-  it("unrelated runtime errors (missing USDC FPC address) do NOT wrap in FeeUnavailableError", async () => {
-    // Negative-direction assertion: the typed-error guarantee applies to
-    // sponsor-zk paths only. A missing USDC FPC address should propagate as
-    // the original `Error("FPC address not found...")`, NOT a typed
-    // FeeUnavailableError. If a future refactor broadens the typed throw, this
-    // test catches it.
-    contractServiceGetAddress = async (name: string) => {
-      if (name.toLowerCase().includes("obsidion")) return OBSIDION_FPC_ADDR
-      if (name.toLowerCase().includes("sponsor")) return SPONSOR_FPC_ADDR
-      // USDC absent
-      return undefined
-    }
-    const wallet = makeWallet(null)
+  it("a missing obsidionFPC address throws the typed error, not a generic one", async () => {
+    // The sponsor rail is the only rail. With feeService wired but no obsidionFPC
+    // address to hand it, the failure must still be typed — a generic Error here
+    // would mean the fail-closed guarantee had been narrowed to the no-feeService
+    // case alone.
+    contractServiceGetAddress = async () => undefined
+    const feeService = new ClientFeeService()
+    feeService.setSponsorZkProvider(makeStubProvider({ method: new FakeFeeMethod(OBSIDION_FPC_ADDR) }))
+    const wallet = makeWallet(feeService)
     let caught: unknown
     try {
-      await wallet.getDefaultSendOptions(
-        from,
-        passOpts({ fpcPaymentType: FPCPaymentType.USDC, visibility: Visibility.PUBLIC }),
-      )
+      await wallet.getDefaultSendOptions(from, passOpts())
     } catch (err) {
       caught = err
     }
-    expect(caught).toBeInstanceOf(Error)
-    expect(caught).not.toBeInstanceOf(FeeUnavailableError)
-    expect((caught as Error).message).toMatch(/FPC address not found/)
+    expect(caught).toBeInstanceOf(FeeUnavailableError)
+    expect((caught as FeeUnavailableError).reason).toBe("feeService-not-configured")
   })
 })

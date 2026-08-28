@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Resolve which registry slot to deploy into. The checkout's CONTRACT_SERVICE_VERSION is the
-# default because that is the slot clients built from this commit will read; an override is
+# Resolve which deployment slot to deploy into — the deploy salt's preimage, and the value every
+# ContractService built from this commit stamps locally. The checkout's CONTRACT_SERVICE_VERSION
+# is the default because that is the slot clients built from this commit read; an override is
 # allowed but warned about, since nothing built here would read it.
 #
 # The resolved slot goes to STDOUT so a caller can capture it; the human messages go to stderr, and

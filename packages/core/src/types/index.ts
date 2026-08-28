@@ -38,16 +38,19 @@ export { FPCPaymentType } from "../constants/index.js"
 export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 export interface ContractServiceOptions {
-  useHardcodedArtifact: boolean
   fetchFunction?: FetchFunction
-  /** Custom address registry URL (defaults to remote registry, use for sandbox local server) */
-  addressRegistryURL?: string
+  /**
+   * Where contract addresses come from.
+   * `"profile"` → the `config` snapshot below, which is fixed at construction, so the
+   * address mutators throw. `"local-ledger"` → storage alone, written by the caller (the deploy
+   * tooling's mode: the run records its own deployments).
+   */
+  source: "profile" | "local-ledger"
+  config?: ContractServiceConfig
   /**
    * Oxide env-registry profile override. An explicit profile forces it; `null`
-   * disables the oxide overlay entirely; omitted → resolved from
-   * `OXIDE_ENV_PROFILES[network]`. Regardless of this option, the overlay is
-   * unconditionally disabled when `addressRegistryURL === ""` (the deploy
-   * script's "local registry file is the source of truth" mode).
+   * disables the oxide overlay entirely; omitted → the `config` snapshot's own
+   * `oxide` pointer in profile mode, else no overlay.
    */
   oxideEnvProfile?: OxideEnvProfile | null
   /**
@@ -56,17 +59,11 @@ export interface ContractServiceOptions {
    * compilation (the dual-stack mobile app supplies its vendored v4 set).
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
-  /** Called after L1 addresses are fetched from registry (token, portal, factory) */
   onL1AddressesLoaded?: (addresses: {
     token: string
     portal: string
-    factory: string
-    resolver: string
   }) => void
 }
-
-/** @deprecated Use ContractServiceOptions instead */
-export type ArtifactOptions = ContractServiceOptions
 
 // ── Oxide env-registry ───────────────────────────────────────────────
 
@@ -92,6 +89,27 @@ export interface OxideEnvProfile {
   expectedGitSha?: string
 }
 
+// ── Config snapshot ──────────────────────────────────────────────────
+
+export interface ContractServiceConfigEntry {
+  address?: string
+  classId: string
+  meta?: Record<string, unknown>
+}
+
+/**
+ * The config a ContractService runs on, as data. Hand-written here rather than derived from the
+ * profile schema because core carries no zod and never imports the config package: the arrow
+ * points the other way, and `@obsidion/config-client` maps a fetched profile onto this shape.
+ */
+export interface ContractServiceConfig {
+  /** Must agree with the network the service was constructed for; a mismatch is rejected. */
+  network: Network
+  /** Keyed by ContractName, so profile keys are translated on the way in, never passed through raw. */
+  contracts: Partial<Record<ContractName, ContractServiceConfigEntry>>
+  oxide: OxideEnvProfile | null
+}
+
 /**
  * The resolved env-registry tuple. The attestation-coupled
  * `enclaveUrl` ↔ `portal` ↔ `pcr0` triple is ATOMIC and is always sourced from
@@ -115,7 +133,7 @@ export interface OxideEnvTuple {
   portal: string
   /** L1 ERC-20 token address (20-byte hex). */
   token: string
-  /** L2 asserted-token address (32-byte hex). */
+  /** L2 oxide-token address (32-byte hex). */
   l2Token: string
   /** Public TEE proxy /rpc endpoint for this version's enclave. */
   enclaveUrl: string
@@ -164,38 +182,30 @@ export interface OxideEnvTuple {
   fpcBeneficiarySalt?: string
 }
 
-/** Persisted last-good tuple — the middle tier of the fallback chain. */
-export interface CachedOxideTuple {
-  tuple: OxideEnvTuple
-  /** The pinned version key the tuple was fetched under (the fetch input). */
-  manifestVersion: string
-  /** Epoch ms of the successful live fetch that produced this tuple. */
-  fetchedAt: number
-}
 
-// IContractServiceStorage.ts
+/**
+ * What a ContractService needs from storage in every mode: a per-process memo for artifact
+ * promises. Artifacts are multi-MB JSON behind dynamic imports, and PXE keys them by class id
+ * and instances by address, so it cannot answer name→artifact — the memo earns its place.
+ *
+ * Profile mode needs nothing beyond this, which is why both wallet implementations are memo-only.
+ */
 export interface IContractServiceStorage {
-  getLocalVersion(): Promise<string>
-  setLocalVersion(version: string): Promise<void>
   getArtifactCache(): Map<ContractName, Promise<ContractArtifact>>
   setArtifactCache(contract: ContractName, artifactPromise: Promise<ContractArtifact>): void
+}
+
+/**
+ * The extra surface `source: "local-ledger"` needs: the caller writes its own deployments and
+ * reads them back. Deploy tooling and the sdk/backend test harnesses run on this; no shipped
+ * wallet does.
+ */
+export interface ILocalLedgerStorage extends IContractServiceStorage {
   getContractAddressMap(): Promise<Map<ContractName, AztecAddress>>
   getContractAddress(name: ContractName): Promise<AztecAddress | null>
   setContractAddress(name: ContractName, address: AztecAddress): Promise<void>
-  getArtifactHashCache(): Promise<Map<ContractName, string>>
-  setArtifactHashCache(name: ContractName, hash: string): Promise<void>
-  removeContract(name: ContractName): Promise<void>
-  clearContractAddressMap(): Promise<void>
-  clear(): Promise<void>
-  clearAll(): Promise<void>
-  /**
-   * Optional cache tier for the oxide env-registry tuple (whole-tuple,
-   * atomic — see OxideEnvTuple). Implementations without these methods get
-   * no cache tier; the manifest client treats their absence as "no cache".
-   */
-  getOxideTupleCache?(): Promise<CachedOxideTuple | null>
-  setOxideTupleCache?(cache: CachedOxideTuple): Promise<void>
 }
+
 
 // ── Auth ─────────────────────────────────────────────────────────────
 

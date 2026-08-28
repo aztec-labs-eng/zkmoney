@@ -12,7 +12,7 @@ import { addVirtualAuthenticator } from "./helpers"
  */
 const LIVE = Boolean(process.env.INTENT_E2E)
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 900_000)
-const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8082/oxide/sandbox.json"
+const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
 // The sandbox fee token's mint owner (the oxide deployer): anvil #0. `mint` is owner-gated.
 const MINT_KEY =
@@ -89,8 +89,9 @@ test.describe("registration intent — fund, sweep, rediscover, claim", () => {
 
     mint(await manifestToken(), address, await registrationTotal())
 
-    // Instant access on the covered quote, then the sweep credits through note discovery.
-    await page.getByRole("button", { name: /^Next/ }).first().click({ timeout: 240_000 })
+    // Instant access on the covered quote, then the sweep credits through note discovery. The
+    // relayer's deposit poll runs every ~4 min, so the wait must outlast one full cycle.
+    await page.getByRole("button", { name: /^Next/ }).first().click({ timeout: 600_000 })
     await page.getByRole("button", { name: /^Next/ }).first().click({ timeout: 30_000 })
     await page.getByRole("button", { name: /Let's go!/ }).click({ timeout: 30_000 })
     await page.getByText("Balance", { exact: true }).waitFor({ timeout: 180_000 })
