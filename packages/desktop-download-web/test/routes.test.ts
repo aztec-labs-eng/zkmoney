@@ -4,6 +4,7 @@ import { DOC_PAGES, docNav, resolveRoute } from "../src/docs"
 const EXPECTED_ROUTES = [
   "/docs",
   "/docs/how-it-works",
+  "/docs/guides",
   "/docs/limits",
   "/docs/security-and-exit",
   "/guide",
@@ -13,7 +14,13 @@ const EXPECTED_ROUTES = [
 const EXPECTED_NAV = [
   {
     group: "zk.money",
-    labels: ["Start here", "How it works", "Limits and availability", "Security and exit"],
+    labels: [
+      "Start here",
+      "How it works",
+      "Using zk.money",
+      "Limits and availability",
+      "Security and exit",
+    ],
   },
   { group: "Desktop app", labels: ["User guide", "How the desktop app works"] },
 ]

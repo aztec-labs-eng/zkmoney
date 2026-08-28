@@ -1,4 +1,5 @@
 import docsHowItWorksMd from "../content/how-it-works.md?raw"
+import docsGuidesMd from "../content/guides.md?raw"
 import docsIndexMd from "../content/index.md?raw"
 import docsLimitsMd from "../content/limits.md?raw"
 import docsSecurityMd from "../content/security-and-exit.md?raw"
@@ -44,6 +45,11 @@ export const DOC_PAGES: Record<string, DocPage> = {
     title: "How zk.money works",
     markdown: docsHowItWorksMd,
     nav: { group: "zk.money", label: "How it works" },
+  },
+  "/docs/guides": {
+    title: "Using zk.money",
+    markdown: docsGuidesMd,
+    nav: { group: "zk.money", label: "Using zk.money" },
   },
   "/docs/limits": {
     title: "Limits and availability — zk.money",
