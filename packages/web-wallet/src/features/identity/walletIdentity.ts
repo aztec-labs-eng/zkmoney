@@ -1,5 +1,6 @@
 import { getConfig } from "../../config/env"
 import { hasMskRootBreadcrumb } from "../../platform/auth/WebPasskeyIdentityMap"
+import { clearAdmission } from "./admission"
 
 export type WalletIdentity = {
   /** Absent until a name is registered: the wallet runs nameless and tag surfaces prompt for one. */
@@ -37,6 +38,8 @@ export function saveWalletIdentity(identity: WalletIdentity): void {
 
 export function clearWalletIdentity(): void {
   localStorage.removeItem(STORAGE_KEY)
+  // The cached grant was proved for this identity; a successor proves its own.
+  clearAdmission()
 }
 
 /** L1 confirmed: drop the pending marker so tag surfaces render settled ownership. */
