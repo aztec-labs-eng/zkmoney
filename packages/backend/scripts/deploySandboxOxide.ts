@@ -366,7 +366,9 @@ const SWAP_RELAYER_TIP = 5n * ONE_TOKEN
 const SWAP_STABLE_RATE = 99n * 10n ** 16n
 const SWAP_ETH_RATE = 10n ** 18n / 3000n
 const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
-const SWAP_ROUTER_ETH_LIQUIDITY = parseEther("100")
+// Sized off the deployment's own ceiling: 100 ETH covered only 300k DAI of cumulative ETH-route
+// volume, below CAPS_GLOBAL_LIMIT, so the router ran dry before the portal ever refused a deposit.
+const SWAP_ROUTER_ETH_LIQUIDITY = (CAPS_GLOBAL_LIMIT * SWAP_ETH_RATE) / ONE_TOKEN
 
 /**
  * Swap-on-withdraw stack: mock output tokens + a pre-funded MockUniversalRouter stand in for
