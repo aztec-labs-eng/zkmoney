@@ -377,7 +377,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           mode: "per-call",
           ...resolveClaimFpcPerCallPins(oxideTuple),
           artifacts: {
-            token: await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken),
+            token: await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken),
             paylinkDirect: paylinkDirectArtifact,
             paylinkEmail: paylinkEmailArtifact,
             account: alphaAccountArtifact,

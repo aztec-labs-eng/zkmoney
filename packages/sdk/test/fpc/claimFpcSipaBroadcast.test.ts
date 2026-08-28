@@ -62,9 +62,9 @@ import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
 import { DEFAULT_CONTRACTS, L1_RPC_URL } from "@obsidion/core/constants"
 import {
   OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
-  setupAssertedTokenSandbox,
-  type AssertedTokenSandbox,
-} from "../utils/assertedTokenOxideSandbox.js"
+  setupOxideTokenSandbox,
+  type OxideTokenSandbox,
+} from "../utils/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
@@ -92,9 +92,9 @@ const SETUP_TIMEOUT = 900_000
 // without an `implementation`, and the 3-arg `encodeSweep` — all replaced by the generic intent
 // shape (`buildSipaBroadcast`, `predictSIPA(implementation, intentHash, …)`, `encodeSweep(token,
 // relayer, subsidyManager, intentData, proofs)`). The rewrite must be validated against the
-// asserted-token oxide sandbox this suite spins up, which is out of scope for the unit run.
+// oxide-token sandbox this suite spins up, which is out of scope for the unit run.
 describe.skip("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
-  let sandbox: AssertedTokenSandbox
+  let sandbox: OxideTokenSandbox
   let admin: BaseAccount
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
@@ -162,7 +162,7 @@ describe.skip("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   }
 
   beforeAll(async () => {
-    sandbox = await setupAssertedTokenSandbox()
+    sandbox = await setupOxideTokenSandbox()
     admin = sandbox.accounts[0]!
     const { wallet, node, sponsoredFeePaymentMethod } = sandbox
 

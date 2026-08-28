@@ -184,7 +184,7 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 }
 
 /**
- * The per-call sponsorable set: asserted-token spends the wallet needs to move value (including the
+ * The per-call sponsorable set: oxide-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
  * email paylink create/claim pairs plus the email post-expiry refund, the alpha account's setup +
  * intent-authorization entrypoints, and the vendored `broadcast_sipa`.

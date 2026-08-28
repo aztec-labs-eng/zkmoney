@@ -1,5 +1,5 @@
 /**
- * Asserted-token tests that drive oxide DA (TEE-attested transfers / withdraws) require the
+ * Oxide-token tests that drive oxide DA (TEE-attested transfers / withdraws) require the
  * TEE Grumpkin pubkey to appear in L2 `approved_signers` (`consume_signer_registration`),
  * otherwise note discovery rejects the operation's notes and `balance_of_private` stays 0.
  *
@@ -30,7 +30,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
 import {
-  type AssertedTokenContract,
+  type OxideTokenContract,
   type ContractService,
   DEFAULT_CONTRACTS,
   Network,
@@ -55,7 +55,7 @@ import { ensurePublicChecksPublished } from "./standardContracts.js"
 export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
 
-/** L1 RPC for the asserted-token sandbox; override to run beside another anvil. */
+/** L1 RPC for the oxide-token sandbox; override to run beside another anvil. */
 const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || L1_RPC_URL.LOCAL
 
 export type SandboxTeePortalStack = {
@@ -148,7 +148,7 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   sharedSecretFr: Fr
   l1ChainId: bigint
   teeSigner: LocalTeeSigner
-  tokenContract: AssertedTokenContract
+  tokenContract: OxideTokenContract
 }): Promise<void> {
   const { oxideStack, wallet, feePaymentMethod, claimSender } = params
   const portalAddr = params.oxideStack.l1Deployment.tokenPortal as Address
@@ -208,7 +208,7 @@ export async function l1DepositAndClaimPrivateBalance(params: {
     .simulate({ from: params.recipient })
 }
 
-export async function initializePortalAndRegisterTeeForAssertedToken(params: {
+export async function initializePortalAndRegisterTeeForOxideToken(params: {
   teeSigner: LocalTeeSigner
   oxideStack: SandboxTeePortalStack
   l2BridgeAddress: AztecAddress
@@ -247,13 +247,13 @@ export async function initializePortalAndRegisterTeeForAssertedToken(params: {
 }
 
 /**
- * Everything an asserted-token oxide test needs after `beforeAll`: a wallet with three
+ * Everything an oxide-token test needs after `beforeAll`: a wallet with three
  * Schnorr fixture accounts registered, the Nitro/TEE L1 stack deployed and the TEE
  * signer registered on L2, a deployed token, an opening private balance funded via
  * L1 deposit + a stored unclaimed deposit (consumed on first spend), and a
- * `SpendMetadataResolver` wired against the same fixture keys. See {@link setupAssertedTokenSandbox}.
+ * `SpendMetadataResolver` wired against the same fixture keys. See {@link setupOxideTokenSandbox}.
  */
-export type AssertedTokenSandbox = {
+export type OxideTokenSandbox = {
   wallet: ObsidionWalletTest
   node: AztecNode
   contractService: ContractService
@@ -261,7 +261,7 @@ export type AssertedTokenSandbox = {
   /** All `setupTest` accounts, ordered as returned by `getInitialTestAccountsData`. */
   accounts: BaseAccount[]
   tokenService: TokenService
-  tokenContract: AssertedTokenContract
+  tokenContract: OxideTokenContract
   /** TEE signer already `withPortalContext`-ed against the deployed token. */
   teeSigner: LocalTeeSigner
   oxideStack: SandboxTeePortalStack
@@ -283,7 +283,7 @@ export type AssertedTokenSandbox = {
   }): Promise<void>
 }
 
-export type AssertedTokenSandboxOptions = {
+export type OxideTokenSandboxOptions = {
   /** Index into `accounts` used as `TokenService.create` holder. Default `2`. */
   holderAccountIndex?: number
   /** Index into `accounts` used as deployer / TEE registrar / initial-fund claimSender. Default `0`. */
@@ -307,17 +307,17 @@ export type AssertedTokenSandboxOptions = {
 }
 
 /**
- * One-shot bring-up for asserted-token oxide tests: spins up `setupTest`, deploys the
+ * One-shot bring-up for oxide-token tests: spins up `setupTest`, deploys the
  * Nitro/TEE L1 stack, deploys the token, registers the TEE signer on L2, and funds the
  * relayer's private balance via L1 deposit + a stored unclaimed deposit.
  *
- * Throws if Anvil isn't reachable on `L1_RPC_URL.LOCAL` — every asserted-token oxide
- * test requires the L1 portal, so failing fast here is preferable to letting individual
+ * Throws if Anvil isn't reachable on `L1_RPC_URL.LOCAL` — every oxide-token test
+ * requires the L1 portal, so failing fast here is preferable to letting individual
  * specs ad-hoc null-check `oxideStack`.
  */
-export async function setupAssertedTokenSandbox(
-  opts: AssertedTokenSandboxOptions = {},
-): Promise<AssertedTokenSandbox> {
+export async function setupOxideTokenSandbox(
+  opts: OxideTokenSandboxOptions = {},
+): Promise<OxideTokenSandbox> {
   const {
     holderAccountIndex = 2,
     relayerAccountIndex = 0,
@@ -336,7 +336,7 @@ export async function setupAssertedTokenSandbox(
   const holderAccount = accounts[holderAccountIndex]
   if (!relayerAccount || !holderAccount) {
     throw new Error(
-      `setupAssertedTokenSandbox: setupTest produced ${accounts.length} account(s); ` +
+      `setupOxideTokenSandbox: setupTest produced ${accounts.length} account(s); ` +
         `need indices ${relayerAccountIndex} (relayer) and ${holderAccountIndex} (holder)`,
     )
   }
@@ -352,7 +352,7 @@ export async function setupAssertedTokenSandbox(
   const oxideStack = await tryDeploySandboxTeePortalStack(node, teeSigner, opts.registration)
   if (!oxideStack) {
     throw new Error(
-      "Asserted-token oxide tests require Anvil on L1 (same host as `aztec start --local-network`). " +
+      "Oxide-token tests require Anvil on L1 (same host as `aztec start --local-network`). " +
         "Could not reach L1 RPC — need TEEPortal deploy + registerTeeSigner + L1 deposit → stored unclaimed deposit funding.",
     )
   }
@@ -415,12 +415,12 @@ export async function setupAssertedTokenSandbox(
   })
   tokenService.setTeeSigner(teeSigner)
 
-  await contractService.setContractAddress(DEFAULT_CONTRACTS.assertedToken, tokenContract.address)
+  await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenContract.address)
 
   const bridgeArtifact = await contractService.getArtifactForContract(
-    DEFAULT_CONTRACTS.assertedToken,
+    DEFAULT_CONTRACTS.oxideToken,
   )
-  await initializePortalAndRegisterTeeForAssertedToken({
+  await initializePortalAndRegisterTeeForOxideToken({
     teeSigner,
     oxideStack,
     l2BridgeAddress: tokenContract.address,
@@ -431,7 +431,7 @@ export async function setupAssertedTokenSandbox(
   })
 
   const bridgeSharedSecret = Fr.random()
-  const fundPrivateBalance: AssertedTokenSandbox["fundPrivateBalance"] = ({
+  const fundPrivateBalance: OxideTokenSandbox["fundPrivateBalance"] = ({
     amount,
     recipient,
     claimSender,

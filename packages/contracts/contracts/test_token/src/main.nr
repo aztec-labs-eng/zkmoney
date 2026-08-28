@@ -29,7 +29,7 @@ pub contract TestToken {
     pub global TRANSFER_META_LEN: u32 = MAX_EVENT_SERIALIZED_LEN - 3;
 
     // Same shape as OxideToken::Transfer -- event selectors derive from type name + field types, so consumers
-    // decoding with the asserted token's ABI see these events.
+    // decoding with the oxide token's ABI see these events.
     #[event]
     struct Transfer {
         pub from: AztecAddress,

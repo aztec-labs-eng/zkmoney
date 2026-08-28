@@ -17,7 +17,7 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
 > = {
   [DEFAULT_CONTRACTS.oidcKeyRegistry]: () => import("../artifacts/lazy/oidc_key_registry.js"),
   [DEFAULT_CONTRACTS.sponsorFPC]: () => import("../artifacts/lazy/sponsor_fpc.js"),
-  [DEFAULT_CONTRACTS.assertedToken]: () => import("../artifacts/lazy/oxide_token_contract.js"),
+  [DEFAULT_CONTRACTS.oxideToken]: () => import("../artifacts/lazy/oxide_token_contract.js"),
   [DEFAULT_CONTRACTS.obsidionAccountAlpha]: () => import("../artifacts/lazy/alpha_account.js"),
   [DEFAULT_CONTRACTS.obsidionAccountAlphaTest]: () =>
     import("../artifacts/lazy/alpha_account_test.js"),
@@ -140,7 +140,7 @@ export const getHardcodedArtifact = async (
     // Without this, loadContractArtifact(null) dies far away with an opaque
     // "Cannot read properties of null (reading 'name')" — name the contract
     // instead. (Historic trap: "USDC" stopped being a ContractName when the
-    // legacy token identity was removed; the token artifact is assertedToken.)
+    // legacy token identity was removed; the token artifact is oxideToken.)
     throw new Error(
       `No hardcoded artifact for contract "${contract}" — is it a valid ContractName?`,
     )

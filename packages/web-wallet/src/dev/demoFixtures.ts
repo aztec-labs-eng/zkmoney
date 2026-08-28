@@ -38,7 +38,7 @@ export const DEMO_PASSKEY_PUBKEY_HEX = "c1".repeat(64)
 export const DEMO_L2_ADDRESS = `0x${"1f".repeat(32)}`
 export const DEMO_COMPLETE_ADDRESS = `0x${"ab".repeat(288)}`
 
-/** L2 asserted token — the address TokenStorage and BalanceStorage agree on. */
+/** L2 oxide token — the address TokenStorage and BalanceStorage agree on. */
 export const DEMO_L2_TOKEN = `0x${"5c".repeat(32)}`
 export const DEMO_L1_TOKEN = "0xb0de1000000000000000000000000000000b01d0" as Address
 

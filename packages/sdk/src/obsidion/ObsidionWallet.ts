@@ -997,7 +997,7 @@ export class ObsidionWallet extends BaseWallet {
        * `estimate(pre-sim) + finalize.gasDelta`, and the proven tx is
        * checked against them before submission.
        *
-       * The oxide/TEE asserted-token dispatch (`buildTeeOperation`) is the
+       * The oxide/TEE oxide-token dispatch (`buildTeeOperation`) is the
        * canonical producer; it threads this through
        * `BuildTeeOperationSendOpts` → `sendAndWait` → here.
        */

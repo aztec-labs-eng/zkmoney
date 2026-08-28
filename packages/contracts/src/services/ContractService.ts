@@ -238,7 +238,7 @@ export class ContractService {
     const tuple = await this.resolveOxideTuple()
     if (!tuple) return addresses
     const overlaid = new Map(addresses)
-    overlaid.set(DEFAULT_CONTRACTS.assertedToken, AztecAddress.fromStringUnsafe(tuple.l2Token))
+    overlaid.set(DEFAULT_CONTRACTS.oxideToken, AztecAddress.fromStringUnsafe(tuple.l2Token))
     return overlaid
   }
 
@@ -317,7 +317,7 @@ export class ContractService {
 
   /** Overlay value for a contract name, or undefined when none applies. */
   private async oxideOverlayAddress(contract: ContractName): Promise<AztecAddress | undefined> {
-    if (contract !== DEFAULT_CONTRACTS.assertedToken) {
+    if (contract !== DEFAULT_CONTRACTS.oxideToken) {
       return undefined
     }
     const tuple = await this.resolveOxideTuple()
@@ -403,18 +403,18 @@ export class ContractService {
       // other networks degrade softly, and reverse lookup stays soft everywhere.
       if (
         address === undefined &&
-        contract === DEFAULT_CONTRACTS.assertedToken &&
+        contract === DEFAULT_CONTRACTS.oxideToken &&
         this.network === Network.MAINNET
       ) {
         throw new OxideTupleUnresolvedError(
-          "mainnet assertedToken is unresolved: no oxide tuple (manifest unreachable or " +
+          "mainnet oxideToken is unresolved: no oxide tuple (manifest unreachable or " +
             "incompatible, or no pointer configured)",
         )
       }
       return address
     }
 
-    // Local ledger. Oxide-owned contracts (assertedToken → manifest l2Token) are still overlaid at
+    // Local ledger. Oxide-owned contracts (oxideToken → manifest l2Token) are still overlaid at
     // read time, so a live manifest outranks whatever this run wrote; with no tuple the ledger's
     // own value answers.
     const overlay = await this.oxideOverlayAddress(contract)

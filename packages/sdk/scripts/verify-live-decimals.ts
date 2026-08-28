@@ -69,10 +69,10 @@ async function readL1Decimals(token: Address): Promise<number> {
 
 async function readL2Decimals(l2Token: string): Promise<number> {
   const nodeUrl = process.env.AZTEC_NODE_URL ?? DEFAULT_AZTEC_NODE_URL
-  const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
+  const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken)
   const slot = artifact.storageLayout.decimals?.slot
   if (!slot) {
-    throw new Error("assertedToken artifact exposes no `decimals` storage slot — layout drift")
+    throw new Error("oxideToken artifact exposes no `decimals` storage slot — layout drift")
   }
   const node = createAztecNodeClient(nodeUrl)
   const raw = await node.getPublicStorageAt("latest", AztecAddress.fromStringUnsafe(l2Token), slot)

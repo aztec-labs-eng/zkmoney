@@ -23,7 +23,7 @@
     "oxide:sandbox:pin-generations": "tsx scripts/pinGenerationsSandbox.ts",
     "transfer:anvil": "tsx scripts/transferAnvil.ts",
     "publish:public-checks": "rm -rf pxe-* && tsx scripts/publishPublicChecks.ts",
-    "sandbox:fund-asserted": "tsx scripts/fundSandboxAssertedDeposit.ts",
+    "sandbox:fund-oxide": "tsx scripts/fundSandboxOxideDeposit.ts",
     "sandbox:drive-blocks": "tsx scripts/driveSandboxBlocks.ts",
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
     "test": "vitest run",

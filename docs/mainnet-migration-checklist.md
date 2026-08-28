@@ -140,7 +140,7 @@ Per-service template: `packages/backend/account-service/.env.mainnet.example`.
 
 ### 2c. Runtime-fetched / data op — no rebuild
 
-- oxide manifest content (enclave, portal, l2Token, token, `assertedToken`) — resolved live from
+- oxide manifest content (enclave, portal, l2Token, token, `oxideToken`) — resolved live from
   the published manifest; never copied into the ledger.
 
 ### 2d. Cutover blockers — must have owners
@@ -175,7 +175,7 @@ manifest) aimed at **testnet**, then `expo run:ios --device`.
 **Prerequisite:** a mainnet-active build reads the **mainnet** L2 contract slots, which are empty
 today. Point the shadow at a
 document whose **mainnet** L2 entries — `sponsorFPC`, `oidcKeyRegistry`,
-`passwordFPC`, `assertedToken`, `adminAccount` — hold the **testnet** addresses (a shadow profile
+`passwordFPC`, `oxideToken`, `adminAccount` — hold the **testnet** addresses (a shadow profile
 served for the build via `EXPO_PUBLIC_CONFIG_PROFILE_URL`, hand-authored from the staging
 document with mainnet := testnet values).
 

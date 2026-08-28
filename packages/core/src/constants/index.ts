@@ -29,7 +29,7 @@ export const DEFAULT_CONTRACTS = {
   // token contract identity — the ticker is strictly a display symbol
   // (WALLET_TOKEN_SYMBOL below), never a ContractName, and does not move
   // when the ticker does.
-  assertedToken: "assertedToken",
+  oxideToken: "oxideToken",
   oidcKeyRegistry: "oidcKeyRegistry",
   sponsorFPC: "sponsorFPC",
   obsidionFPC: "obsidionFPC",
@@ -44,7 +44,7 @@ export const DEFAULT_CONTRACTS = {
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
-  DEFAULT_CONTRACTS.assertedToken,
+  DEFAULT_CONTRACTS.oxideToken,
   DEFAULT_CONTRACTS.oidcKeyRegistry,
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.obsidionFPC,
@@ -191,7 +191,7 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
   network === Network.SANDBOX ? relayerFee : relayerFee + FEE_JUICE_FUNDING_FEE
 
 /**
- * Length of the `meta` passthrough on the asserted token's `transfer` (aztec-nr's
+ * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
  * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's
  * `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
@@ -288,7 +288,7 @@ export function tokenDecimalsForNetwork(network: Network): number {
   return decimals
 }
 
-/** Display symbol for the wallet's single asset. Never a `ContractName` — that is `assertedToken`. */
+/** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
 /**

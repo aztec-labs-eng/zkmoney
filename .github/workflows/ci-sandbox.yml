@@ -77,7 +77,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: packages/contracts/src/artifacts/target
-          # vendor/oxide/noir-projects/** is included because asserted_token is
+          # vendor/oxide/noir-projects/** is included because oxide_token is
           # compiled from there (build_contracts.sh SEARCH_ROOTS); without it an
           # oxide-only bump that leaves the lockfiles untouched would not rotate
           # the key and would serve a stale artifact from a cache hit.

@@ -1,5 +1,5 @@
 /**
- * TEE-attested asserted-token operations under ClaimFPC sponsorship — the
+ * TEE-attested oxide-token operations under ClaimFPC sponsorship — the
  * composition of `buildTeeOperation` (single-sim staged execution, TEE
  * signing, capsule assembly, `publish_da`) with `buildClaimSponsorPayload`
  * (NO_FROM entrypoint batches).

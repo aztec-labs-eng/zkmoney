@@ -28,7 +28,6 @@ const CONTRACT_KEYS: Record<string, ContractName> = {
 }
 
 const KNOWN: ReadonlySet<string> = new Set<string>([
-  "assertedToken",
   "oidcKeyRegistry",
   "sponsorFPC",
   "obsidionFPC",

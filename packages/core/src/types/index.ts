@@ -133,7 +133,7 @@ export interface OxideEnvTuple {
   portal: string
   /** L1 ERC-20 token address (20-byte hex). */
   token: string
-  /** L2 asserted-token address (32-byte hex). */
+  /** L2 oxide-token address (32-byte hex). */
   l2Token: string
   /** Public TEE proxy /rpc endpoint for this version's enclave. */
   enclaveUrl: string

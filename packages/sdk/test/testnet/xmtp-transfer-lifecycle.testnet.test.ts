@@ -249,7 +249,7 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
 
     await sdk.ContractService.getInstance().registerContractWithAddress(
       senderTokenService.tokenAddress,
-      "assertedToken",
+      "oxideToken",
     )
     receiverTokenService = await sdk.TokenService.create(
       receiverSetup.wallet,

@@ -41,7 +41,7 @@ dotenv.config()
 // the bridge token, so TestToken exposes OxideToken's `transfer`/`balance_of`/
 // `Transfer`-event surface over plain notes plus a minter-gated
 // `mint_to_private`. TEE-path suites exercise the real bridge token via
-// `assertedTokenOxideSandbox.ts`.
+// `oxideTokenSandbox.ts`.
 const getTokenArtifact = async () => {
   const artifactJson = await import(
     "../../../contracts/src/artifacts/target/test_token/test_token-TestToken.json"
