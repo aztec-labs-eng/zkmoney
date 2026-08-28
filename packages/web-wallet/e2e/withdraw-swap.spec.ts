@@ -9,12 +9,22 @@ import {
 } from "./helpers"
 
 // The wallet-side swap withdrawal rail: fund a real sandbox account, select a swap output,
-// submit the sponsored burn, and wait for the sandbox oxide-relayer to release the output on L1.
-// Oxide's router/pool math and route coverage belong to its upstream Forge tests; this spec only
-// verifies that the browser wires the quote, escrow broadcast, burn, and finalization together.
+// submit the sponsored burn, wait for the L1 release, then complete the swap and assert the output
+// actually reached the recipient. Oxide's router/pool math and route coverage belong to its upstream
+// Forge tests; this spec verifies that the browser wires the quote, escrow broadcast, burn, and
+// finalization together.
+//
+// The swap is completed by calling SwapEscrowFactory.deploy directly — the permissionless
+// self-execution path the factory documents — because the sandbox relayer cannot do it at the
+// current vendor pin: under --allow-unprofitable its L1-operation submitter accepts a zero-payout
+// quote, fires the deploy while the escrow is still unfunded, and marks that no-op executed for
+// good. Asserting only the "Paid" phase would pass with the swap never happening, which is exactly
+// how that went unnoticed.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
 const FUND_AMOUNT = (100n * 10n ** 18n).toString()
+// Above the processor tip plus the manifest's relayer tip, so the escrow has something to swap.
+const WITHDRAW_AMOUNT = "20"
 // The second deterministic Anvil account is a valid, distinct L1 withdrawal recipient.
 const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 
@@ -52,7 +62,7 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
 
   // WithdrawToWalletModal predates the shared Modal component and is a plain modal div.
   const amountDialog = page.locator(".ww-modal.ww-deposit-warning")
-  await amountDialog.getByLabel("Amount", { exact: true }).fill("2")
+  await amountDialog.getByLabel("Amount", { exact: true }).fill(WITHDRAW_AMOUNT)
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toBeVisible({ timeout: 60_000 })
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toContainText("USDC")
 
@@ -62,6 +72,41 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
   await confirm.click()
 
   // The detail sheet is fed by WithdrawalTrackingService and changes to Paid only after the
-  // relayer's real L1 transaction, so this is deliberately stronger than a UI success toast.
+  // relayer's real L1 transaction, so this is deliberately stronger than a UI success toast. It
+  // proves the burn was released to the escrow — not that the swap ran.
   await expect(page.getByText("Paid", { exact: true })).toBeVisible({ timeout: 600_000 })
+
+  // The persisted record is the documented recovery handle: with the recipient it rebuilds the
+  // factory deploy args by hand.
+  const swap = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.endsWith("@obsidion/withdrawals/records"))
+    const records = JSON.parse(localStorage.getItem(key!) ?? "[]") as Array<{
+      swapOutput?: string
+      swapEscrow?: string
+      swapNonce?: string
+      swapRelayerTip?: string
+      recipient: string
+    }>
+    return records.find((r) => r.swapOutput)
+  })
+  expect(swap, "the withdrawal record must carry the escrow plan").toBeTruthy()
+  expect(swap!.swapEscrow).toBeTruthy()
+  expect(swap!.swapNonce).toBeTruthy()
+
+  const ROUTE = { USDC: 0, USDT: 1, ETH: 2 } as const
+  const route = ROUTE[swap!.swapOutput as keyof typeof ROUTE]
+  const out = execSync(
+    `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${route} ${swap!.recipient} ` +
+      `${swap!.swapRelayerTip} ${swap!.swapNonce}`,
+    { cwd: BACKEND_DIR, stdio: "pipe", timeout: 300_000 },
+  ).toString()
+
+  // The escrow must have been funded by the release, and the swap must have paid the recipient.
+  const escrowDai = out.match(/ESCROW_DAI: (\d+)/)
+  expect(escrowDai, `no ESCROW_DAI in:\n${out.slice(-800)}`).toBeTruthy()
+  expect(BigInt(escrowDai![1]!)).toBeGreaterThan(0n)
+
+  const delta = out.match(/SWAP_OUTPUT_DELTA: (\d+)/)
+  expect(delta, `no SWAP_OUTPUT_DELTA in:\n${out.slice(-800)}`).toBeTruthy()
+  expect(BigInt(delta![1]!)).toBeGreaterThan(0n)
 })
