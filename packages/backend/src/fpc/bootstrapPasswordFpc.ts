@@ -6,13 +6,23 @@
  * address and the deploying transaction claims it and spends from it, with the FPC naming itself
  * fee payer from inside its own constructor.
  *
+ * The bridge is the framework's own: `L1FeeJuicePortalManager` generates the claim secret and
+ * returns it after the deposit mines, so the window between broadcasting the deposit and recording
+ * its claim is unprotected — a crash there strands `bridgeAmount`. A marker written before the send
+ * makes a retry on the same state refuse rather than bridge again; it holds no secret, so the
+ * deposit behind it is not recoverable from the record.
+ *
+ * Every record carries the chain incarnation it was made against and is reconciled against the
+ * fee-juice message nullifier on each run: spent records are dropped, a live one for another
+ * address or for an instance that is already whole refuses the run by name.
+ *
  * Creation and crash-resume only. Refilling a live FPC is an operator action with its own script:
  * nobody runs a deploy in order to top up an FPC, and folding it in would make every deploy carry a
  * bridge it almost never needs.
  */
 import { BatchCall } from "@aztec/aztec.js/contracts"
 import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
-import { generateClaimSecret } from "@aztec/aztec.js/ethereum"
+import { L1FeeJuicePortalManager, type L2AmountClaim } from "@aztec/aztec.js/ethereum"
 import { Fr } from "@aztec/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -27,19 +37,8 @@ import {
   type ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import { computeSecretHash, siloNullifier } from "@aztec/stdlib/hash"
+import { siloNullifier } from "@aztec/stdlib/hash"
 import { computeFeeJuiceMessageNullifier } from "@aztec/stdlib/messaging"
-import { ExecutionPayload } from "@aztec/stdlib/tx"
-import { FeeJuicePortalAbi } from "@aztec/l1-artifacts/FeeJuicePortalAbi"
-import {
-  encodeFunctionData,
-  getContract,
-  keccak256,
-  parseAbiItem,
-  parseEventLogs,
-  type Hex,
-} from "viem"
-import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import {
   computeFpcPasswordHash,
   getBlockBaseMaxFees,
@@ -47,16 +46,14 @@ import {
   PasswordFPCPaymentMethod,
 } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import type { BootstrapClaimStore } from "./bootstrapClaimStore.js"
+import {
+  isClaimRecord,
+  type BootstrapClaimStore,
+  type ChainIdentity,
+  type ClaimRecord,
+} from "./bootstrapClaimStore.js"
 
 const log = createLogger("backend:passwordfpc-bootstrap")
-
-const DEPOSIT_TO_AZTEC_PUBLIC = parseAbiItem(
-  "event DepositToAztecPublic(bytes32 indexed to, uint256 amount, bytes32 secretHash, bytes32 key, uint256 index)",
-)
-
-/** How far back to scan L1 for a deposit whose receipt never reached disk. */
-const L1_RECOVERY_SCAN_BLOCKS = 50_000n
 
 /** What the on-chain instance is missing. Each part is published or run separately. */
 export interface BootstrapInventory {
@@ -112,22 +109,16 @@ export interface BootstrapDeps {
   node: AztecNode
   wallet: ObsidionWalletBackend
   admin: Account
-  l1: ExtendedViemWalletClient
   store: BootstrapClaimStore
-  /** Sandbox/testnet only: top the L1 funder up before a deposit. Omitted in production. */
-  ensureL1Balance?: (amount: bigint) => Promise<void>
+  /** The chain incarnation records are bound to; a mismatch refuses the run. */
+  chain: ChainIdentity
+  /** Bridge fee juice to `recipient`; returns once the L1 deposit has mined. */
+  bridge: (recipient: AztecAddress, amount: bigint) => Promise<L2AmountClaim>
   /**
    * Block until an L1→L2 message is consumable. Tx-driven chains need blocks driven; wall-clock
    * chains only need polling — the caller knows which it is.
    */
   awaitMessageReady: (messageHash: Fr) => Promise<void>
-}
-
-export interface BootstrapResult {
-  instance: ContractInstanceWithAddress
-  artifact: ContractArtifact
-  /** True when this run published or initialised the instance, as opposed to finding it whole. */
-  created: boolean
 }
 
 /** Derive the counterfactual. Universal deploy: the address must not depend on who sends. */
@@ -143,21 +134,11 @@ export async function derivePasswordFpcInstance(
   })
 }
 
-/**
- * Everything the address derives from. A record carrying a different fingerprint belongs to a
- * different FPC, so its bridged funds are not ours to claim — keyed by network/slot rather than by
- * address, precisely so a superseded record stays visible instead of vanishing with its address.
- */
-export function bootstrapFingerprint(
-  instance: ContractInstanceWithAddress,
-  params: BootstrapParams,
-): string {
-  return [
-    instance.currentContractClassId.toString(),
-    instance.address.toString(),
-    params.salt.toString(),
-    params.maxFee.toString(),
-  ].join(":")
+export interface BootstrapResult {
+  instance: ContractInstanceWithAddress
+  artifact: ContractArtifact
+  /** True when this run published or initialised the instance, as opposed to finding it whole. */
+  created: boolean
 }
 
 /**
@@ -172,104 +153,153 @@ export async function bootstrapPasswordFpc(
 ): Promise<BootstrapResult> {
   const adminAddress = deps.admin.getAddress()
   const instance = await derivePasswordFpcInstance(params, adminAddress)
-  const fingerprint = bootstrapFingerprint(instance, params)
-  log.info(`PasswordFPC counterfactual ${instance.address.toString()}`)
+  const address = instance.address.toString()
+  log.info(`PasswordFPC counterfactual ${address}`)
 
   // The FPC must be known to this PXE before anything simulates against it.
   await deps.wallet.registerContract(instance, params.artifact)
 
-  // Everything from inventory through clearing the claim runs under one lock: two concurrent
-  // deploys that both inventoried an incomplete instance would otherwise each bridge, and the
-  // loser's deposit would be stranded behind a batch that no longer applies.
-  return await deps.store.withLock(async () => {
-    // Reconcile persistence FIRST, before any balance or inventory decides anything. A record left
-    // by a bootstrap that mined but died before clearing must be dropped here — otherwise it
-    // survives forever and a later derivation change reports it as an orphan, deadlocking deploys
-    // on a deposit that was actually spent.
-    await reconcileClaim(deps, instance, fingerprint)
+  // Reconcile every record before the inventory decides anything: a spent one is noise, a live one
+  // for another address is real money, and a marker means a deposit may exist whose secret is gone.
+  const pending = await reconcileRecords(deps, address)
 
-    // A record under a different fingerprint belongs to a PasswordFPC this run will never deploy
-    // again — its deposit is real money that nothing else will ever claim. Refuse rather than
-    // bridge past it. Checked after reconciliation so a spent record is never mistaken for one.
-    const orphans = await deps.store.foreign(fingerprint)
-    if (orphans.length > 0) {
-      const lines = orphans.map(
-        (o) => `  ${o.claim.amount} to ${o.claim.recipient} (fingerprint ${o.fingerprint})`,
-      )
+  const inventory = await inventoryPasswordFpc(deps, instance, params)
+  const action = planBootstrap(inventory, params.threshold)
+
+  if (action.kind !== "build") {
+    if (pending) {
       throw new Error(
-        `the claim store holds ${orphans.length} deposit(s) for a different PasswordFPC derivation:\n` +
-          `${lines.join("\n")}\n` +
-          `Something address-affecting changed (password, class id, max fee, admin or slot). Claim ` +
-          `or write those off before bridging again — the deploy will not abandon them silently.`,
+        `PasswordFPC ${address} needs no deployment, but an unclaimed deposit of ` +
+          `${pending.claimAmount} is still outstanding for it. Consume it (refuel) or clear the ` +
+          `record before re-running — a whole instance proves some batch claimed some deposit, ` +
+          `not this one.`,
       )
     }
-
-    const inventory = await inventoryPasswordFpc(deps, instance, params)
-    const action = planBootstrap(inventory, params.threshold)
-    // Survives reconciliation only if it is a real, unconsumed deposit.
-    const pending = await deps.store.load(fingerprint)
-
-    if (action.kind !== "build") {
-      // The instance needs nothing, but a live deposit is addressed to it. Say so — silently
-      // returning would leave bridged juice that only an operator now knows to claim.
-      if (pending) {
-        throw new Error(
-          `PasswordFPC ${instance.address.toString()} needs no deployment, but an unclaimed ` +
-            `deposit of ${pending.amount} is still outstanding for it. Claim it (refuel) or clear ` +
-            `the record before re-running.`,
-        )
-      }
-      if (action.kind === "empty") {
-        throw new Error(
-          `PasswordFPC ${instance.address.toString()} is live but its reserve is empty, and every ` +
-            `step of this deploy pays through it. Top it up (refuel) before re-running.`,
-        )
-      }
-      if (inventory.balance < params.threshold) {
-        log.warn(
-          `PasswordFPC reserve ${inventory.balance} is below the ${params.threshold} threshold — ` +
-            `this deploy will proceed, but top it up before it runs dry.`,
-        )
-      }
-      log.info(`PasswordFPC is whole with ${inventory.balance} fee juice — nothing to do`)
-      return { instance, artifact: params.artifact, created: false }
-    }
-
-    // An incomplete instance that already holds fee juice means a previous batch consumed its
-    // claim (the credit is non-revertible) and then reverted. Bridging again would double-fund it
-    // and the replayed initializer would revert anyway, so stop and let an operator look.
-    if (inventory.balance > 0n && !pending) {
+    if (action.kind === "empty") {
       throw new Error(
-        `PasswordFPC ${instance.address.toString()} is incomplete but already holds ` +
-          `${inventory.balance} fee juice — a previous bootstrap consumed its claim and then ` +
-          `failed. Bridging again would double-fund it; inspect the instance before re-running.`,
+        `PasswordFPC ${address} is live but its reserve is empty, and every step of this deploy ` +
+          `pays through it. Top it up (refuel) before re-running.`,
       )
     }
+    if (inventory.balance < params.threshold) {
+      log.warn(
+        `PasswordFPC reserve ${inventory.balance} is below the ${params.threshold} threshold — ` +
+          `this deploy will proceed, but top it up before it runs dry.`,
+      )
+    }
+    log.info(`PasswordFPC is whole with ${inventory.balance} fee juice — nothing to do`)
+    return { instance, artifact: params.artifact, created: false }
+  }
 
-    const claim = await obtainClaim(deps, params, instance, fingerprint)
-    await sendBootstrapBatch(deps, params, instance, claim, action)
-    await deps.store.clear(fingerprint)
-    return { instance, artifact: params.artifact, created: true }
-  })
+  // An incomplete instance holding fee juice means a batch consumed its claim and then reverted.
+  // Bridging again would double-fund it; completing it without a claim is the operator tool's job.
+  if (inventory.balance > 0n && !pending) {
+    throw new Error(
+      `PasswordFPC ${address} is incomplete but already holds ${inventory.balance} fee juice — a ` +
+        `previous bootstrap consumed its claim and then failed. Bridging again would double-fund ` +
+        `it; completing it needs an operator tool that runs the constructor and publications from ` +
+        `the existing balance. A fresh registry slot is the workaround.`,
+    )
+  }
+
+  const claim = pending ?? (await bridgeAndRecord(deps, params, instance.address, address))
+  await deps.awaitMessageReady(Fr.fromHexString(claim.messageHash))
+
+  await sendBootstrapBatch(deps, params, instance, toPendingClaim(claim), action)
+  await deps.store.clear(address)
+  return { instance, artifact: params.artifact, created: true }
 }
 
-/** Drop a persisted claim whose message the chain shows as already consumed. */
-async function reconcileClaim(
-  deps: BootstrapDeps,
-  instance: ContractInstanceWithAddress,
-  fingerprint: string,
-): Promise<void> {
-  const existing = await deps.store.load(fingerprint)
-  if (!existing?.messageHash) return
-  const consumed = await isClaimConsumed(
-    deps.node,
-    Fr.fromHexString(existing.messageHash),
-    Fr.fromHexString(existing.claimSecret),
-  )
-  if (consumed) {
-    log.info("persisted claim was already consumed on chain — dropping it")
-    await deps.store.clear(fingerprint)
+function toPendingClaim(record: ClaimRecord): PendingClaim {
+  return {
+    claimAmount: BigInt(record.claimAmount),
+    claimSecret: Fr.fromHexString(record.claimSecret),
+    messageLeafIndex: BigInt(record.messageLeafIndex),
   }
+}
+
+/**
+ * Drop records the chain shows as spent; refuse on anything still live that this run cannot
+ * consume. Returns our own live claim, if there is one.
+ */
+async function reconcileRecords(
+  deps: BootstrapDeps,
+  address: string,
+): Promise<ClaimRecord | undefined> {
+  let ours: ClaimRecord | undefined
+  for (const { address: recorded, record } of await deps.store.all()) {
+    if (!sameChain(record.chain, deps.chain)) {
+      throw new Error(
+        `the claim store holds a record for ${recorded} made against another chain ` +
+          `(rollup ${record.chain.rollupAddress}, portal ${record.chain.portal}, L1 chain ` +
+          `${record.chain.l1ChainId}); this run targets rollup ${deps.chain.rollupAddress}, ` +
+          `portal ${deps.chain.portal}, L1 chain ${deps.chain.l1ChainId}. Reconnect to the ` +
+          `recorded deployment and consume it there, or clear the record once that deployment is ` +
+          `written off.`,
+      )
+    }
+    if (!isClaimRecord(record)) {
+      throw new Error(
+        `a bridge for ${recorded} started at ${record.startedAt} and never recorded its claim. ` +
+          `The deposit may exist, and the marker holds no secret to consume it with: check the L1 ` +
+          `funder's history, then clear the record — writing the deposit off if it was broadcast.`,
+      )
+    }
+    if (
+      await isClaimConsumed(
+        deps.node,
+        Fr.fromHexString(record.messageHash),
+        Fr.fromHexString(record.claimSecret),
+      )
+    ) {
+      log.info(`claim for ${recorded} was already consumed on chain — dropping the record`)
+      await deps.store.clear(recorded)
+      continue
+    }
+    if (recorded !== address) {
+      throw new Error(
+        `the claim store holds an unconsumed deposit of ${record.claimAmount} for ${recorded}, a ` +
+          `PasswordFPC this run will never deploy. Something address-affecting changed (password, ` +
+          `class id, max fee, admin or slot). Consume or write it off before bridging again — the ` +
+          `deploy will not abandon it silently.`,
+      )
+    }
+    ours = record
+  }
+  return ours
+}
+
+function sameChain(a: ChainIdentity, b: ChainIdentity): boolean {
+  return (
+    a.l1ChainId === b.l1ChainId &&
+    a.l1GenesisHash.toLowerCase() === b.l1GenesisHash.toLowerCase() &&
+    a.rollupAddress.toLowerCase() === b.rollupAddress.toLowerCase() &&
+    a.portal.toLowerCase() === b.portal.toLowerCase()
+  )
+}
+
+/**
+ * Bridge, recording a marker first. The portal manager mints the secret internally and returns it
+ * only after the deposit mines, so the marker is all that stands between a crash in that window and
+ * a retry bridging a second time.
+ */
+async function bridgeAndRecord(
+  deps: BootstrapDeps,
+  params: BootstrapParams,
+  recipient: AztecAddress,
+  address: string,
+): Promise<ClaimRecord> {
+  await deps.store.stage(address, { chain: deps.chain, startedAt: new Date().toISOString() })
+  const claim = await deps.bridge(recipient, params.bridgeAmount)
+  const record: ClaimRecord = {
+    chain: deps.chain,
+    claimAmount: claim.claimAmount.toString(),
+    claimSecret: claim.claimSecret.toString(),
+    messageLeafIndex: claim.messageLeafIndex.toString(),
+    messageHash: claim.messageHash,
+  }
+  await deps.store.stage(address, record)
+  return record
 }
 
 async function inventoryPasswordFpc(
@@ -312,257 +342,11 @@ async function feeJuiceBalance(
   return BigInt(result.toString())
 }
 
-/** A claim this run may spend: resumed from disk when one is pending, otherwise freshly bridged. */
+/** The shape `sendBootstrapBatch` spends. */
 interface PendingClaim {
   claimAmount: bigint
   claimSecret: Fr
   messageLeafIndex: bigint
-}
-
-async function obtainClaim(
-  deps: BootstrapDeps,
-  params: BootstrapParams,
-  instance: ContractInstanceWithAddress,
-  fingerprint: string,
-): Promise<PendingClaim> {
-  // The caller already holds the store lock for the whole inventory-through-clear sequence.
-  {
-    const existing = await deps.store.load(fingerprint)
-    if (existing) {
-      // The record is only ours if it was made against this portal and chain; a changed RPC or
-      // rollup would otherwise have us scan the wrong portal and overwrite a live record.
-      const chainId = await deps.l1.getChainId()
-      const { l1ContractAddresses } = await deps.node.getNodeInfo()
-      const portalNow = l1ContractAddresses.feeJuicePortalAddress.toString().toLowerCase()
-      if (existing.l1ChainId !== chainId || existing.portal.toLowerCase() !== portalNow) {
-        throw new Error(
-          `the staged claim was made against chain ${existing.l1ChainId} portal ${existing.portal}, ` +
-            `but this run targets chain ${chainId} portal ${portalNow}. Resolve it there first.`,
-        )
-      }
-      const secret = Fr.fromHexString(existing.claimSecret)
-      const resolved = existing.messageHash
-        ? {
-            messageHash: Fr.fromHexString(existing.messageHash),
-            messageLeafIndex: BigInt(existing.messageLeafIndex!),
-          }
-        : // Broadcast succeeded but the receipt never reached disk: the deposit is identified by
-          // its secret hash, so L1 logs can still resolve it.
-          await recoverDeposit(
-            deps,
-            instance.address,
-            existing.claimSecretHash,
-            BigInt(existing.amount),
-            existing.l1BlockAtStage ? BigInt(existing.l1BlockAtStage) : undefined,
-          )
-
-      if (resolved) {
-        if (await isClaimConsumed(deps.node, resolved.messageHash, secret)) {
-          log.info("persisted claim already consumed on chain — dropping it")
-          await deps.store.clear(fingerprint)
-        } else {
-          log.info(`resuming persisted claim (leaf ${resolved.messageLeafIndex})`)
-          await deps.awaitMessageReady(resolved.messageHash)
-          return {
-            claimAmount: BigInt(existing.amount),
-            claimSecret: secret,
-            messageLeafIndex: resolved.messageLeafIndex,
-          }
-        }
-      } else if (existing.depositTxHash) {
-        // Broadcast, but no mined log yet. Re-sending would mine a SECOND message at a different
-        // inbox index — same secret, different messageHash — and the record can only ever claim
-        // one. So wait on the transaction we know about instead.
-        log.warn(`deposit ${existing.depositTxHash} broadcast but unresolved — waiting on it`)
-        const receipt = await deps.l1.waitForTransactionReceipt({
-          hash: existing.depositTxHash as Hex,
-        })
-        if (receipt.status !== "success") {
-          throw new Error(
-            `deposit ${existing.depositTxHash} reverted; clear ${fingerprint} from the claim store to bridge again`,
-          )
-        }
-        const [event] = parseEventLogs({
-          abi: FeeJuicePortalAbi,
-          eventName: "DepositToAztecPublic",
-          logs: receipt.logs,
-        })
-        if (!event) throw new Error(`deposit ${existing.depositTxHash} mined without its event`)
-        const { key, index } = event.args as { key: Hex; index: bigint }
-        await deps.store.enrich(fingerprint, {
-          messageHash: key,
-          messageLeafIndex: index.toString(),
-        })
-        await deps.awaitMessageReady(Fr.fromHexString(key))
-        return { claimAmount: BigInt(existing.amount), claimSecret: secret, messageLeafIndex: index }
-      } else {
-        // Staged but never broadcast, so no deposit exists and the secret is still unused.
-        log.warn("staged claim was never broadcast — bridging with the same secret")
-        return await depositAndPersist(deps, params, instance, fingerprint, secret)
-      }
-    }
-    return await depositAndPersist(deps, params, instance, fingerprint)
-  }
-}
-
-async function depositAndPersist(
-  deps: BootstrapDeps,
-  params: BootstrapParams,
-  instance: ContractInstanceWithAddress,
-  fingerprint: string,
-  reuseSecret?: Fr,
-): Promise<PendingClaim> {
-  const [generated, generatedHash] = await generateClaimSecret()
-  const claimSecret = reuseSecret ?? generated
-  const claimSecretHash = reuseSecret ? await computeSecretHash(reuseSecret) : generatedHash
-
-  const { l1ContractAddresses } = await deps.node.getNodeInfo()
-  const portalAddress = l1ContractAddresses.feeJuicePortalAddress.toString() as Hex
-
-  // Staged BEFORE the L1 send: a message is claimed by its secret, not by its recipient, so a
-  // crash between broadcast and persistence would strand the deposit permanently.
-  await deps.store.stage(fingerprint, {
-    claimSecret: claimSecret.toString(),
-    claimSecretHash: claimSecretHash.toString(),
-    recipient: instance.address.toString(),
-    amount: params.bridgeAmount.toString(),
-    portal: portalAddress,
-    l1ChainId: await deps.l1.getChainId(),
-    // Anchors the recovery scan: a fixed lookback silently stops finding an old deposit.
-    l1BlockAtStage: (await deps.l1.getBlockNumber({ cacheTime: 0 })).toString(),
-  })
-
-  await deps.ensureL1Balance?.(params.bridgeAmount)
-  const resolved = await approveAndDeposit(
-    deps,
-    params,
-    instance.address,
-    portalAddress,
-    claimSecretHash,
-    // Persisted the instant the deposit is broadcast, before it mines: a pending deposit is
-    // invisible to a log scan, and a retry that re-sent it would create a second message that the
-    // single stored record could never claim.
-    async (hash) => await deps.store.enrich(fingerprint, { depositTxHash: hash }),
-  )
-
-  await deps.store.enrich(fingerprint, {
-    messageHash: resolved.messageHash.toString(),
-    messageLeafIndex: resolved.messageLeafIndex.toString(),
-  })
-  await deps.awaitMessageReady(resolved.messageHash)
-
-  return {
-    claimAmount: params.bridgeAmount,
-    claimSecret,
-    messageLeafIndex: resolved.messageLeafIndex,
-  }
-}
-
-async function approveAndDeposit(
-  deps: BootstrapDeps,
-  params: BootstrapParams,
-  recipient: AztecAddress,
-  portalAddress: Hex,
-  secretHash: Fr,
-  onBroadcast: (hash: Hex) => Promise<void>,
-): Promise<{ messageHash: Fr; messageLeafIndex: bigint }> {
-  const { l1ContractAddresses } = await deps.node.getNodeInfo()
-  const token = getContract({
-    address: l1ContractAddresses.feeJuiceAddress.toString() as Hex,
-    abi: [
-      parseAbiItem("function approve(address spender, uint256 amount) returns (bool)"),
-      parseAbiItem("function balanceOf(address account) view returns (uint256)"),
-    ],
-    client: deps.l1,
-  })
-  const held = await token.read.balanceOf([deps.l1.account.address])
-  if (held < params.bridgeAmount) {
-    throw new Error(
-      `L1 funder ${deps.l1.account.address} holds ${held} fee juice, needs ${params.bridgeAmount}`,
-    )
-  }
-  const approveHash = await token.write.approve([portalAddress, params.bridgeAmount])
-  const approveReceipt = await deps.l1.waitForTransactionReceipt({ hash: approveHash })
-  if (approveReceipt.status !== "success") {
-    throw new Error(`fee-juice approve reverted (${approveHash})`)
-  }
-
-  const args = [recipient.toString(), params.bridgeAmount, secretHash.toString()] as const
-  // Simulate first: a reverted deposit would otherwise surface much later as a missing L1 log,
-  // pointing at the wrong thing entirely.
-  await deps.l1.simulateContract({
-    address: portalAddress,
-    abi: FeeJuicePortalAbi,
-    functionName: "depositToAztecPublic",
-    args,
-    account: deps.l1.account,
-  })
-
-  log.info(`depositing ${params.bridgeAmount} to ${recipient.toString()}`)
-  // Signed locally so the hash can be persisted BEFORE the transaction reaches any node. Sending
-  // first and recording the returned hash leaves a window where the RPC has accepted a deposit
-  // that nothing on disk knows about — and a retry would then bridge a second, unclaimable one.
-  const request = await deps.l1.prepareTransactionRequest({
-    to: portalAddress,
-    data: encodeFunctionData({ abi: FeeJuicePortalAbi, functionName: "depositToAztecPublic", args }),
-  } as never)
-  const signed = await deps.l1.signTransaction(request as never)
-  const depositHash = keccak256(signed)
-  await onBroadcast(depositHash)
-  await deps.l1
-    .sendRawTransaction({ serializedTransaction: signed })
-    .catch(async (err: unknown) => {
-      // "already known" means a previous attempt broadcast this exact signed transaction.
-      if (!/already known|known transaction/i.test(String(err))) throw err
-      log.warn(`deposit ${depositHash} was already in the mempool — waiting on it`)
-    })
-  const depositReceipt = await deps.l1.waitForTransactionReceipt({ hash: depositHash })
-  if (depositReceipt.status !== "success") {
-    throw new Error(`fee-juice deposit reverted (${depositHash}) — nothing was bridged`)
-  }
-
-  // Read the message out of the receipt rather than querying logs: the client's block number lags
-  // the receipt, so a log query bounded by it can miss the block the deposit just landed in.
-  const [event] = parseEventLogs({
-    abi: FeeJuicePortalAbi,
-    eventName: "DepositToAztecPublic",
-    logs: depositReceipt.logs,
-  })
-  if (!event) {
-    throw new Error(`deposit ${depositHash} mined without a DepositToAztecPublic event`)
-  }
-  const { key, index } = event.args as { key: Hex; index: bigint }
-  return { messageHash: Fr.fromHexString(key), messageLeafIndex: index }
-}
-
-/** Resolve a deposit from L1 logs by its exact secret hash, recipient and amount. */
-async function recoverDeposit(
-  deps: BootstrapDeps,
-  recipient: AztecAddress,
-  secretHash: string,
-  amount: bigint,
-  fromBlock?: bigint,
-): Promise<{ messageHash: Fr; messageLeafIndex: bigint } | undefined> {
-  const { l1ContractAddresses } = await deps.node.getNodeInfo()
-  const latest = await deps.l1.getBlockNumber({ cacheTime: 0 })
-  const fallback = latest > L1_RECOVERY_SCAN_BLOCKS ? latest - L1_RECOVERY_SCAN_BLOCKS : 0n
-  const logs = await deps.l1.getLogs({
-    address: l1ContractAddresses.feeJuicePortalAddress.toString() as Hex,
-    event: DEPOSIT_TO_AZTEC_PUBLIC,
-    args: { to: recipient.toString() as Hex },
-    fromBlock: fromBlock ?? fallback,
-    // Not the fetched number: the client's view of the tip can lag a block that already mined.
-    toBlock: "latest",
-  })
-  const wanted = secretHash.toLowerCase()
-  for (const entry of logs) {
-    const { amount: logged, key, index, secretHash: loggedHash } = entry.args
-    if (key === undefined || index === undefined) continue
-    if (loggedHash?.toLowerCase() !== wanted) continue
-    if (logged !== amount) continue
-    return { messageHash: Fr.fromHexString(key), messageLeafIndex: index }
-  }
-  return undefined
 }
 
 async function isClaimConsumed(node: AztecNode, messageHash: Fr, secret: Fr): Promise<boolean> {
@@ -585,22 +369,23 @@ export async function bootstrapGasSettings(node: AztecNode, headroom = 1): Promi
 }
 
 /**
- * The batch that brings the FPC into existence and pays for itself.
+ * The calls that bring the FPC into existence and pay for themselves.
  *
  * Order is load-bearing. Sequencers admit only allow-listed public calls while setup is open, and
  * the fee-juice claim is on that list while ordinary publications are not — so the claim goes
  * first, and the publications must land after `constructor_and_pay` closes setup, which is why
  * they are deferred out of the deploy request rather than left inside it.
+ *
+ * Exported so a test can append a call and submit the payload itself.
  */
-async function sendBootstrapBatch(
-  deps: BootstrapDeps,
+export async function bootstrapBatchCalls(
+  deps: Pick<BootstrapDeps, "wallet" | "admin">,
   params: BootstrapParams,
   instance: ContractInstanceWithAddress,
   claim: PendingClaim,
   action: Extract<BootstrapAction, { kind: "build" }>,
-): Promise<void> {
+): Promise<unknown[]> {
   const sender = deps.admin.getAddress()
-  const gasSettings = await bootstrapGasSettings(deps.node)
   const passwordHash = await computeFpcPasswordHash(params.password)
 
   const feeJuice = await FeeJuiceContract.at(
@@ -643,6 +428,19 @@ async function sendBootstrapBatch(
   if (action.publishInstance) {
     calls.push(publishInstance(deps.wallet, instance))
   }
+  return calls
+}
+
+async function sendBootstrapBatch(
+  deps: BootstrapDeps,
+  params: BootstrapParams,
+  instance: ContractInstanceWithAddress,
+  claim: PendingClaim,
+  action: Extract<BootstrapAction, { kind: "build" }>,
+): Promise<void> {
+  const sender = deps.admin.getAddress()
+  const gasSettings = await bootstrapGasSettings(deps.node)
+  const calls = await bootstrapBatchCalls(deps, params, instance, claim, action)
 
   log.info(`sending bootstrap batch (${calls.length} calls) from ${sender.toString()}`)
   await new BatchCall(deps.wallet, calls as never).send({

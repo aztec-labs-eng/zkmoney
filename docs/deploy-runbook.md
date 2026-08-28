@@ -135,7 +135,14 @@ oxide's env-registry manifest at runtime.
   nothing on device pays through it, so mainnet bridges no float into it. Mobile has no fee payer
   on a deployment cut from this tree: `obsidionFPC` is not deployed.
 - **`passwordFPC`** pays for the deploy itself and funds the oidc-jwk-cron JWK sync. It is
-  bootstrapped before the step graph rather than deployed by it. The deploy creates it but never
+  bootstrapped before the step graph rather than deployed by it. Its bridge record
+  (`.deploy-state/<network>/passwordFpcBootstrap.json`, round-tripped through S3) is a marker
+  before the L1 send and the claim once it mines: a run that finds a marker refuses rather than
+  bridging again — check the funder's L1 history, then clear the record, writing the deposit off if
+  one was broadcast, since the marker holds no secret. A record whose claim is still unconsumed
+  refuses too: consume it (the operator `refuel` tool) or clear it deliberately. An instance whose
+  bootstrap claimed and then failed is left funded and unpublished; completing it needs that same
+  tool, and a fresh `--version` slot is the workaround. The deploy creates it but never
   refills it — a dry reserve fails the run — so `FPC_PASSWORD` is required on testnet and mainnet,
   and a job that only needs to cover fees can be handed `FPC_PASSWORD` and nothing else.
 - **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`);

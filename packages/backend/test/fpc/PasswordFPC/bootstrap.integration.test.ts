@@ -28,20 +28,24 @@ import {
   L1_CHAIN_ID,
   L1_RPC_URL,
 } from "@obsidion/core/constants"
-import {
-  PasswordFPCPaymentMethod,
-  registerSponsoredFPC,
-  waitForSandboxL1ToL2Message,
-} from "@obsidion/sdk"
+import { L1FeeJuicePortalManager, type L2AmountClaim } from "@aztec/aztec.js/ethereum"
+import { waitForTx } from "@aztec/aztec.js/node"
+import { BatchCall } from "@aztec/aztec.js/contracts"
+import { createLogger } from "@aztec/foundation/log"
+import { TxExecutionResult } from "@aztec/stdlib/tx"
+import { PasswordFPCBootstrapPaymentMethod, PasswordFPCPaymentMethod } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { FeeJuiceBridgeHandler } from "../../../src/fpc/FeeJuiceBridgeHandler.js"
 import {
   fileBootstrapClaimStore,
-  type StagedClaim,
+  type BootstrapClaimStore,
+  type ChainIdentity,
+  type ClaimRecord,
 } from "../../../src/fpc/bootstrapClaimStore.js"
 import {
-  bootstrapFingerprint,
+  bootstrapBatchCalls,
+  bootstrapGasSettings,
   bootstrapPasswordFpc,
   derivePasswordFpcInstance,
   passwordFpcFeePolicy,
@@ -49,6 +53,7 @@ import {
   type BootstrapParams,
   type BootstrapResult,
 } from "../../../src/fpc/bootstrapPasswordFpc.js"
+import { warpUntilMessageReady } from "../../../src/fpc/bootstrapPasswordFpcForDeploy.js"
 import { setupFeesTestHarnessWithBridge } from "../utils.js"
 
 const PASSWORD = "sandbox-bootstrap-password"
@@ -63,6 +68,8 @@ const SALT = Fr.random()
 describe("PasswordFPC self-funded bootstrap", () => {
   let wallet: ObsidionWalletTest
   let bridgeHandler: FeeJuiceBridgeHandler
+  let portalManager: L1FeeJuicePortalManager
+  let chain: ChainIdentity
   let deps: BootstrapDeps
   let params: BootstrapParams
   let admin: AztecAddress
@@ -71,6 +78,8 @@ describe("PasswordFPC self-funded bootstrap", () => {
   let feeJuiceContract: Awaited<ReturnType<typeof setupFeesTestHarnessWithBridge>>["feeJuiceContract"]
 
   const feeJuiceOf = async (owner: AztecAddress) => await bridgeHandler.getL2Balance(owner, admin)
+  const freshStore = (): BootstrapClaimStore =>
+    fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-bootstrap-")))
 
   beforeAll(async () => {
     const harness = await setupFeesTestHarnessWithBridge()
@@ -78,9 +87,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
     bridgeHandler = harness.bridgeHandler
     feeJuiceContract = harness.feeJuiceContract
     admin = harness.deployerAccount.getAddress()
-
-    // The sandbox block-advancer pays through SponsoredFPC, which resolves off PXE registration.
-    await registerSponsoredFPC(wallet.pxe as never)
 
     const pre = await import(
       "../../../../contracts/src/artifacts/target/password_fpc/password_fpc-PasswordFPC.json"
@@ -94,35 +100,61 @@ describe("PasswordFPC self-funded bootstrap", () => {
       artifact: loadContractArtifact(pre as unknown as NoirCompiledContract),
     }
 
+    // The harness does not expose its L1 client, so the suite builds the same anvil #0 one the
+    // sandbox deploy uses.
+    const l1 = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
+      ANVIL_TEST_MNEMONIC,
+      0,
+      L1_RPC_URL.LOCAL,
+      L1_CHAIN_ID.LOCAL,
+    )
+    portalManager = await L1FeeJuicePortalManager.new(
+      wallet.node as never,
+      l1,
+      createLogger("test:passwordfpc-bootstrap"),
+    )
+    const info = await wallet.node.getNodeInfo()
+    const genesis = await l1.getBlock({ blockNumber: 0n } as never)
+    chain = {
+      l1ChainId: L1_CHAIN_ID.LOCAL.toString(),
+      l1GenesisHash: genesis.hash,
+      rollupAddress: info.l1ContractAddresses.rollupAddress.toString(),
+      portal: info.l1ContractAddresses.feeJuicePortalAddress.toString(),
+    }
+
     deps = {
       node: wallet.node,
       wallet: wallet as unknown as ObsidionWalletBackend,
       admin: harness.deployerAccount as never,
-      l1: FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
-        ANVIL_TEST_MNEMONIC,
-        0,
-        L1_RPC_URL.LOCAL,
-        L1_CHAIN_ID.LOCAL,
-      ),
-      store: fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-bootstrap-"))),
-      ensureL1Balance: async (amount) => {
+      store: freshStore(),
+      chain,
+      bridge: async (recipient, amount) => {
         // The faucet mints a fixed amount per call, which need not reach the bridge amount alone.
         while ((await bridgeHandler.getL1Balance()) < amount) await bridgeHandler.mintOnL1()
+        return await portalManager.bridgeTokensPublic(recipient, amount, false)
       },
-      // Sandbox mines only when a transaction arrives, so blocks have to be driven.
-      awaitMessageReady: async (messageHash) => {
-        await waitForSandboxL1ToL2Message(
-          wallet as never,
-          harness.deployerAccount as never,
-          messageHash,
-          { timeoutSeconds: 600 },
-        )
-      },
+      // Sandbox mines only when a transaction arrives, so its clock is warped instead.
+      awaitMessageReady: async (messageHash) =>
+        await warpUntilMessageReady(wallet.node as never, AZTEC_NODE_URL, messageHash),
     }
 
     adminBefore = await feeJuiceOf(admin)
     first = await bootstrapPasswordFpc(deps, params)
   }, 900_000)
+
+  const recordOf = (claim: L2AmountClaim): ClaimRecord => ({
+    chain,
+    claimAmount: claim.claimAmount.toString(),
+    claimSecret: claim.claimSecret.toString(),
+    messageLeafIndex: claim.messageLeafIndex.toString(),
+    messageHash: claim.messageHash,
+  })
+
+  /** Bridge to `recipient` and hand back the claim, without recording or consuming it. */
+  const bridgeOnly = async (recipient: AztecAddress): Promise<L2AmountClaim> => {
+    while ((await bridgeHandler.getL1Balance()) < BRIDGE_AMOUNT) await bridgeHandler.mintOnL1()
+    return await portalManager.bridgeTokensPublic(recipient, BRIDGE_AMOUNT, false)
+  }
 
   it("creates the instance on a chain that had nothing at that address", async () => {
     expect(first.created).toBe(true)
@@ -181,13 +213,26 @@ describe("PasswordFPC self-funded bootstrap", () => {
       salt: Fr.random(),
       stateDir: mkdtempSync(join(tmpdir(), "fpc-deploy-state-")),
       accounts: { admin: { secret, salt: Fr.ZERO } },
+      // Two units in distinct layers: same-layer units run concurrently and would collide on the
+      // wallet's single-prove guard, and one unit alone would not prove the payment method is
+      // dispensed for every transaction rather than once.
       steps: {
-        probe: {
+        probe1: {
           kind: "contract",
           mode: "publish",
           contract: { artifact: depositArtifact, at: (a, w) => DepositContract.at(a, depositArtifact, w) },
           deployer: (r) => r.account("admin"),
           initializerArgs: () => [],
+          salt: Fr.random(),
+        },
+        probe2: {
+          kind: "contract",
+          mode: "publish",
+          contract: { artifact: depositArtifact, at: (a, w) => DepositContract.at(a, depositArtifact, w) },
+          deployer: (r) => r.account("admin"),
+          initializerArgs: () => [],
+          salt: Fr.random(),
+          dependsOn: ["probe1"],
         },
       },
       fees: (await passwordFpcFeePolicy(wallet.node, first, PASSWORD)) as never,
@@ -195,14 +240,14 @@ describe("PasswordFPC self-funded bootstrap", () => {
 
     expect(await feeJuiceOf(graphAdmin)).toBe(0n)
     expect(await feeJuiceOf(first.instance.address)).toBeLessThan(fpcBefore)
-  }, 600_000)
+  }, 900_000)
 
   it("resumes a crashed bootstrap without bridging a second time", async () => {
-    // The invariant the whole claim record exists for. The first attempt bridges and then dies
-    // before it can claim; the retry must reuse that deposit rather than send another one, because
-    // a message is claimed by its secret and a fresh secret could never reach the first deposit.
+    // The invariant the record exists for. The first attempt bridges and then dies before it can
+    // claim; the retry must reuse that deposit rather than send another one, because a message is
+    // claimed by its secret and a fresh secret could never reach the first deposit.
     const crashParams = { ...params, salt: Fr.random() }
-    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-crash-")))
+    const store = freshStore()
     const crashDeps: BootstrapDeps = {
       ...deps,
       store,
@@ -214,12 +259,11 @@ describe("PasswordFPC self-funded bootstrap", () => {
 
     const derived = await derivePasswordFpcInstance(crashParams, admin)
     expect(await feeJuiceOf(derived.address)).toBe(0n) // bridged, but never claimed
-    const staged = await store.load(bootstrapFingerprint(derived, crashParams))
-    expect(staged?.claimSecret).toBeDefined()
-    expect(staged?.depositTxHash).toBeDefined()
+    const staged = await store.load(derived.address.toString())
+    expect(staged && "messageHash" in staged).toBe(true)
 
     const l1BeforeRetry = await bridgeHandler.getL1Balance()
-    const resumed = await bootstrapPasswordFpc({ ...crashDeps, store, awaitMessageReady: deps.awaitMessageReady }, crashParams)
+    const resumed = await bootstrapPasswordFpc({ ...deps, store }, crashParams)
 
     expect(resumed.created).toBe(true)
     expect(resumed.instance.address.toString()).toBe(derived.address.toString())
@@ -228,33 +272,210 @@ describe("PasswordFPC self-funded bootstrap", () => {
     expect(await feeJuiceOf(derived.address)).toBeGreaterThan(0n)
   }, 900_000)
 
-  it("clears a record whose claim already landed, instead of deadlocking on it", async () => {
-    // A bootstrap that mined and then died before clearing leaves a spent record. Left in place it
-    // would later be reported as a foreign deposit and block every deploy over juice already spent.
-    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-spent-")))
-    const spentParams = { ...params, salt: Fr.random() }
-    const recorded: StagedClaim[] = []
-    const recording = {
-      ...store,
-      stage: async (fp: string, c: StagedClaim) => {
-        recorded.push(c)
-        return await store.stage(fp, c)
-      },
-      enrich: async (fp: string, f: Partial<StagedClaim>) => {
-        Object.assign(recorded[recorded.length - 1]!, f)
-        return await store.enrich(fp, f)
+  it("refuses to bridge again when a previous run never recorded its claim", async () => {
+    // A marker holds no secret, so its deposit is not recoverable. Bridging past it would write it
+    // off silently; refusing makes that an operator's decision.
+    const markerParams = { ...params, salt: Fr.random() }
+    const store = freshStore()
+    const markerDeps: BootstrapDeps = {
+      ...deps,
+      store,
+      bridge: async (recipient, amount) => {
+        await deps.bridge(recipient, amount)
+        throw new Error("simulated crash after the deposit, before the record")
       },
     }
-    const built = await bootstrapPasswordFpc({ ...deps, store: recording }, spentParams)
-    const fp = bootstrapFingerprint(built.instance, spentParams)
-    expect(await store.load(fp)).toBeUndefined() // cleared on success
+    await expect(bootstrapPasswordFpc(markerDeps, markerParams)).rejects.toThrow(/simulated crash/)
+
+    const derived = await derivePasswordFpcInstance(markerParams, admin)
+    const staged = await store.load(derived.address.toString())
+    expect(staged && "startedAt" in staged).toBe(true)
+
+    const l1Before = await bridgeHandler.getL1Balance()
+    await expect(bootstrapPasswordFpc({ ...deps, store }, markerParams)).rejects.toThrow(
+      /never recorded its claim/,
+    )
+    expect(await bridgeHandler.getL1Balance()).toBe(l1Before)
+
+    await store.clear(derived.address.toString())
+    const cleared = await bootstrapPasswordFpc({ ...deps, store }, markerParams)
+    expect(cleared.created).toBe(true)
+  }, 900_000)
+
+  it("clears a record whose claim already landed, instead of deadlocking on it", async () => {
+    // A bootstrap that mined and then died before clearing leaves a spent record. Left in place it
+    // would later be reported as an outstanding deposit and block every deploy over spent juice.
+    const store = freshStore()
+    const spentParams = { ...params, salt: Fr.random() }
+    let captured: L2AmountClaim | undefined
+    const capturing: BootstrapDeps = {
+      ...deps,
+      store,
+      bridge: async (recipient, amount) => {
+        captured = await deps.bridge(recipient, amount)
+        return captured
+      },
+    }
+    const built = await bootstrapPasswordFpc(capturing, spentParams)
+    const address = built.instance.address.toString()
+    expect(await store.load(address)).toBeUndefined() // cleared on success
 
     // Put the spent record back, as a crash between mining and clear would have left it.
-    await store.stage(fp, recorded[recorded.length - 1]!)
+    await store.stage(address, recordOf(captured!))
     const after = await bootstrapPasswordFpc({ ...deps, store }, spentParams)
 
     expect(after.created).toBe(false)
-    expect(await store.load(fp)).toBeUndefined() // reconciled away, not treated as outstanding
+    expect(await store.load(address)).toBeUndefined() // reconciled away, not treated as outstanding
+  }, 900_000)
+
+  it("refuses a whole instance that still has an unconsumed deposit", async () => {
+    // A whole instance proves SOME batch claimed SOME deposit, not this one. Dropping the record on
+    // that inference would discard the only secret to a live deposit.
+    const store = freshStore()
+    const live = await bridgeOnly(first.instance.address)
+    await store.stage(first.instance.address.toString(), recordOf(live))
+
+    await expect(bootstrapPasswordFpc({ ...deps, store }, params)).rejects.toThrow(
+      /unclaimed deposit/,
+    )
+    expect(await store.load(first.instance.address.toString())).toBeDefined()
+  }, 900_000)
+
+  it("drops a spent record left under another address", async () => {
+    // A crash after the batch mined on a superseded slot must not deadlock every later slot.
+    const store = freshStore()
+    const spentParams = { ...params, salt: Fr.random() }
+    let captured: L2AmountClaim | undefined
+    await bootstrapPasswordFpc(
+      {
+        ...deps,
+        store,
+        bridge: async (recipient, amount) => {
+          captured = await deps.bridge(recipient, amount)
+          return captured
+        },
+      },
+      spentParams,
+    )
+    const spentAddress = (await derivePasswordFpcInstance(spentParams, admin)).address.toString()
+    await store.stage(spentAddress, recordOf(captured!))
+
+    const run = await bootstrapPasswordFpc({ ...deps, store }, params)
+    expect(run.created).toBe(false)
+    expect(await store.load(spentAddress)).toBeUndefined()
+  }, 900_000)
+
+  it("refuses an unconsumed deposit recorded for another address", async () => {
+    const store = freshStore()
+    const orphanParams = { ...params, salt: Fr.random() }
+    const orphan = await derivePasswordFpcInstance(orphanParams, admin)
+    const live = await bridgeOnly(orphan.address)
+    await store.stage(orphan.address.toString(), recordOf(live))
+
+    await expect(bootstrapPasswordFpc({ ...deps, store }, params)).rejects.toThrow(
+      /a PasswordFPC this run will never deploy/,
+    )
+  }, 900_000)
+
+  it.each([
+    ["l1ChainId", { l1ChainId: "1" }],
+    ["l1GenesisHash", { l1GenesisHash: `0x${"ab".repeat(32)}` }],
+    ["rollupAddress", { rollupAddress: `0x${"cd".repeat(20)}` }],
+    ["portal", { portal: `0x${"ef".repeat(20)}` }],
+  ])("refuses a record whose %s belongs to another chain", async (_field, override) => {
+    const store = freshStore()
+    await store.stage(first.instance.address.toString(), {
+      ...recordOf(await bridgeOnly(first.instance.address)),
+      chain: { ...chain, ...override },
+    })
+    await expect(bootstrapPasswordFpc({ ...deps, store }, params)).rejects.toThrow(
+      /made against another chain/,
+    )
+  }, 900_000)
+
+  it("keeps a record whose message has not appeared, rather than clearing it", async () => {
+    // A readiness timeout says nothing about why: a lagging node looks exactly like a record from a
+    // discarded chain. Clearing on that inference would delete a live deposit's only secret.
+    const store = freshStore()
+    const stuckParams = { ...params, salt: Fr.random() }
+    const stuck = await derivePasswordFpcInstance(stuckParams, admin)
+    const address = stuck.address.toString()
+    await store.stage(address, {
+      ...recordOf(await bridgeOnly(stuck.address)),
+      messageLeafIndex: "9999999",
+      messageHash: `0x${"12".repeat(32)}`,
+    })
+
+    const l1Before = await bridgeHandler.getL1Balance()
+    await expect(
+      bootstrapPasswordFpc(
+        {
+          ...deps,
+          store,
+          awaitMessageReady: async (messageHash) =>
+            await warpUntilMessageReady(wallet.node as never, AZTEC_NODE_URL, messageHash, 5),
+        },
+        stuckParams,
+      ),
+    ).rejects.toThrow()
+    expect(await store.load(address)).toBeDefined()
+    expect(await bridgeHandler.getL1Balance()).toBe(l1Before)
+  }, 900_000)
+
+  it("refuses an instance whose bootstrap claimed and then failed", async () => {
+    // Call ① is non-revertible, so a later revert leaves the FPC funded and unpublished. Bridging
+    // again would double-fund it, and completing it needs a tool this deploy does not carry.
+    const store = freshStore()
+    const failedParams = { ...params, salt: Fr.random() }
+    const instance = await derivePasswordFpcInstance(failedParams, admin)
+    await wallet.registerContract(instance, failedParams.artifact)
+
+    const claim = await bridgeOnly(instance.address)
+    await store.stage(instance.address.toString(), recordOf(claim))
+    await warpUntilMessageReady(wallet.node as never, AZTEC_NODE_URL, Fr.fromHexString(claim.messageHash))
+
+    // The real payload plus a public call that always reverts: check_balance asserts the caller
+    // holds at least the amount, and nobody holds u128 max.
+    const calls = await bootstrapBatchCalls(
+      { wallet: wallet as unknown as ObsidionWalletBackend, admin: deps.admin },
+      failedParams,
+      instance,
+      {
+        claimAmount: claim.claimAmount,
+        claimSecret: claim.claimSecret,
+        messageLeafIndex: claim.messageLeafIndex,
+      },
+      // The class is already on chain from the first bootstrap (same artifact, same class id);
+      // publishing it again would be a duplicate nullifier and the tx would never reach the revert.
+      { kind: "build", publishClass: false, publishInstance: true, initialise: true },
+    )
+    calls.push(feeJuiceContract.methods.check_balance((1n << 128n) - 1n))
+
+    const gasSettings = await bootstrapGasSettings(wallet.node as never)
+    const payload = await new BatchCall(wallet as never, calls as never).request({
+      fee: { paymentMethod: new PasswordFPCBootstrapPaymentMethod(instance.address, gasSettings) },
+    } as never)
+    // `sendTx` pre-simulates public execution and would reject this before submission, so the
+    // proven transaction goes straight to the node.
+    const proven = await wallet.proveTx(payload as never, {
+      from: admin,
+      fee: { gasSettings },
+    } as never)
+    await wallet.node.sendTx(proven as never)
+    const receipt = await waitForTx(wallet.node as never, proven.getTxHash(), {
+      dontThrowOnRevert: true,
+    } as never)
+
+    expect(receipt.executionResult).toBe(TxExecutionResult.REVERTED)
+    expect(await feeJuiceOf(instance.address)).toBeGreaterThan(0n)
+    expect(await wallet.node.getContract(instance.address)).toBeUndefined()
+
+    const l1Before = await bridgeHandler.getL1Balance()
+    await expect(bootstrapPasswordFpc({ ...deps, store }, failedParams)).rejects.toThrow(
+      /consumed its claim and then failed/,
+    )
+    expect(await bridgeHandler.getL1Balance()).toBe(l1Before)
+    expect(await store.load(instance.address.toString())).toBeUndefined() // spent record dropped
   }, 900_000)
 
   it("rejects a payment whose declared fee exceeds the FPC's immutable max_fee", async () => {

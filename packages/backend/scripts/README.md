@@ -174,7 +174,11 @@ operator top-up tool. The remaining `fund:*` steps bridge a float into each othe
 mainnet deliberately leaves `sponsorFPC` unfunded. An interrupted L1→L2 bridge claim resumes from
 `.deploy-state/<network>/state.json` for the graph's own bridges and from
 `passwordFpcBootstrap.json` beside it for the bootstrap's (both gitignored); CI round-trips them
-through S3.
+through S3. The bootstrap's record is a marker before the L1 send and the claim once it mines, so a
+crash in between strands that deposit and the next run refuses until an operator clears the marker;
+every record is checked against the fee-juice message nullifier, and one that is still live — for
+this FPC once it is whole, for another address, or for another chain — refuses the run by name
+rather than being dropped.
 
 ### Deployment Record
 

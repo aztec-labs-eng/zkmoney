@@ -20,38 +20,21 @@ pub contract PasswordFPC {
     use fee_juice_interface::FeeJuice;
     use fpc_lib::MAX_AUTHORIZATION_TTL_SECONDS;
 
-    /// Ceiling on what a single `refuel` may cost the reserve.
-    ///
-    /// This bounds the DECLARED fee, not the fee actually paid, so it has to clear whatever gas
-    /// limits the caller declares. A caller that declares the network's transaction ceiling is
-    /// asking for far more than a refuel uses — measured at 14.19 FJ on testnet — so the ceiling
-    /// sits above that rather than near real cost. Callers should still declare tight limits
-    /// (as `claimFpcRefuelFee` does for ClaimFPC); this is the backstop, not the budget.
-    ///
-    /// Still 20x under `max_fee`, so someone who learns a claim secret burns a bounded slice of a
-    /// deposit rather than all of it.
+    /// Ceiling on a `refuel`'s DECLARED fee, so it sits well above real cost rather than near it.
+    /// 20x under `max_fee`: it bounds what someone who learns a claim secret can burn.
     global REFUEL_MAX_FEE: u128 = 50000000000000000000; // 50 FJ
 
     #[storage]
     struct Storage<Context> {
-        // Public immutable storage. Delivering a private note from the constructor fails with
-        // "Public keys not registered for account" (the note recipient's keys aren't registered
-        // at deploy time), so the password *hash* lives in public state. This is safe because
-        // FPC_PASSWORD is a high-entropy CSPRNG secret (enforced by assertFpcPassword): the
-        // poseidon2 pre-image cannot be brute-forced from the public hash. The hash is the only
-        // sensitive value; admin and max_fee are not secret.
+        // The password HASH is public because a constructor cannot deliver a private note: the
+        // recipient's keys are not registered yet. Safe only because the password is a
+        // high-entropy secret (`assertFpcPassword`), so the pre-image cannot be brute-forced.
         admin: PublicImmutable<AztecAddress, Context>,
         password: PublicImmutable<Field, Context>,
         max_fee: PublicImmutable<u128, Context>,
     }
 
-    ///////////////////////////////////////
-    ///////  Account Contract Logic  //////
-    ///////////////////////////////////////
-
-    // Constructs the contract.
-    // `password` gates *who* may pay fees; `max_fee` is a generous per-tx ceiling
-    // (parity with ObsidionFPC) enforced in private before becoming the fee payer.
+    /// `password` gates who may pay fees; `max_fee` is the per-tx ceiling.
     #[external("private")]
     #[initializer]
     fn constructor(password: str<31>, max_fee: u128) {
@@ -61,14 +44,12 @@ pub contract PasswordFPC {
         self.enqueue(PasswordFPC::at(self.address)._set_storage(admin, password_hash, max_fee));
     }
 
-    /// Bootstrap constructor: becomes the fee payer of the transaction that deploys it, so fee
-    /// juice bridged to this deterministic address and claimed earlier in the same payload funds
-    /// the reserve that transaction spends from. Lets a fresh chain get an FPC with no pre-funded
-    /// account.
+    /// Becomes the fee payer of the transaction deploying it, so juice bridged to this
+    /// deterministic address and claimed earlier in the same payload funds the reserve that
+    /// transaction spends from — an FPC on a chain with no pre-funded account.
     ///
-    /// Takes the password HASH, not the password: the caller derives the address from these
-    /// arguments, and the deploying entrypoint is not the admin, so `admin` is explicit rather
-    /// than `msg_sender()`.
+    /// Takes the password HASH: the caller derives the address from these arguments, and the
+    /// deploying entrypoint is not the admin, so `admin` is explicit rather than `msg_sender()`.
     #[external("private")]
     #[initializer]
     #[allow_phase_change]
@@ -76,20 +57,13 @@ pub contract PasswordFPC {
         assert_fee_within_max(self.context.gas_settings(), max_fee);
         self.context.set_as_fee_payer();
         self.context.end_setup();
+
+        // Enqueued after `end_setup`: the app phase admits any public call, unlike setup.
         self.enqueue(PasswordFPC::at(self.address)._set_storage(admin, password_hash, max_fee));
     }
 
-    /// Consume an L1->L2 fee-juice message addressed to this FPC and credit the reserve, paying
-    /// for the claim out of the juice it claims. That is what makes it usable at a balance of
-    /// zero, which is the only case an ordinary password-paid transaction cannot serve.
-    ///
-    /// Permissionless by construction: the message content hash binds recipient and amount, so
-    /// the sole possible effect of anyone calling it is funding this FPC, once, before the
-    /// message nullifier closes it. Losing a claim race costs nothing — the duplicate is dropped
-    /// on the nullifier before fees are charged.
-    ///
-    /// Top-of-stack only. Wrapped in an account transaction, the fee cap would subsidise the
-    /// wrapper's other calls.
+    /// Claim an L1->L2 fee-juice message addressed to this FPC, paying for the claim out of the
+    /// juice it claims — the one thing that works at a balance of zero.
     #[external("private")]
     #[allow_phase_change]
     fn refuel(amount: u128, claim_secret: Field, message_leaf_index: Field) {
@@ -124,10 +98,6 @@ pub contract PasswordFPC {
         self.storage.max_fee.initialize(max_fee);
     }
 
-    ///////////////////////////////////////
-    ///////  FPC Contract Logic  //////
-    ///////////////////////////////////////
-
     #[external("private")]
     #[allow_phase_change]
     fn fee_entrypoint_private(max_fee: u128, nonce: Field, password: str<31>) {
@@ -144,11 +114,8 @@ pub contract PasswordFPC {
         self.context.this_address()
     }
 
-    /// Asserts the transaction's max possible fee is within the FPC's allowance (`max_fee`).
-    ///
-    /// Done in private (not public teardown) so a transaction that would exceed the allowance
-    /// cannot have its private portion proven, and therefore cannot be included by a sequencer
-    /// with the FPC on the hook for more than `max_fee`. Mirrors ObsidionFPC::assert_fee_within_max.
+    /// Checked in private, not public teardown: a transaction over the allowance cannot be proven,
+    /// so a sequencer can never include one with the FPC on the hook for more than `max_fee`.
     #[contract_library_method]
     fn assert_fee_within_max(gas_settings: GasSettings, max_fee: u128) {
         let total_gas = gas_settings.gas_limits + gas_settings.teardown_gas_limits;

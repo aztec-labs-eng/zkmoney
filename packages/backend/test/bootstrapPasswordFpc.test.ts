@@ -7,19 +7,14 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { GasSettings } from "@aztec/stdlib/gas"
-import {
-  bootstrapFingerprint,
-  planBootstrap,
-  type BootstrapInventory,
-  type BootstrapParams,
-} from "../src/fpc/bootstrapPasswordFpc.js"
+import { planBootstrap, type BootstrapInventory } from "../src/fpc/bootstrapPasswordFpc.js"
 import {
   BOOTSTRAP_CLAIM_FILE,
   fileBootstrapClaimStore,
-  type StagedClaim,
+  type ChainIdentity,
+  type ClaimRecord,
+  type Marker,
 } from "../src/fpc/bootstrapClaimStore.js"
 import { assertWithinFpcMaxFee } from "../src/fpc/bootstrapPasswordFpcForDeploy.js"
 
@@ -74,39 +69,6 @@ describe("planBootstrap", () => {
   })
 })
 
-describe("bootstrapFingerprint", () => {
-  const params = (maxFee: bigint, salt: Fr): BootstrapParams => ({
-    salt,
-    password: "irrelevant-here",
-    maxFee,
-    threshold: 0n,
-    bridgeAmount: 0n,
-    artifact: {} as BootstrapParams["artifact"],
-  })
-  const instance = (address: AztecAddress, classId: Fr) =>
-    ({ address, currentContractClassId: classId }) as never
-
-  it("changes when the class id moves", async () => {
-    const address = await AztecAddress.random()
-    const a = bootstrapFingerprint(instance(address, new Fr(1n)), params(10n, new Fr(7n)))
-    const b = bootstrapFingerprint(instance(address, new Fr(2n)), params(10n, new Fr(7n)))
-    expect(a).not.toBe(b)
-  })
-
-  it("changes when the registry slot salt moves", async () => {
-    const address = await AztecAddress.random()
-    const a = bootstrapFingerprint(instance(address, new Fr(1n)), params(10n, new Fr(7n)))
-    const b = bootstrapFingerprint(instance(address, new Fr(1n)), params(10n, new Fr(8n)))
-    expect(a).not.toBe(b)
-  })
-
-  it("is stable for identical derivations", async () => {
-    const address = await AztecAddress.random()
-    const args = [instance(address, new Fr(1n)), params(10n, new Fr(7n))] as const
-    expect(bootstrapFingerprint(...args)).toBe(bootstrapFingerprint(...args))
-  })
-})
-
 describe("CI state round-trip", () => {
   it("names the claim file in the deploy script that persists it", () => {
     // The claim secret is only recoverable if CI carries this file between runs; it lives beside
@@ -151,146 +113,120 @@ describe("assertWithinFpcMaxFee", () => {
 })
 
 describe("fileBootstrapClaimStore", () => {
-  const staged = (): StagedClaim => ({
-    claimSecret: "0x01",
-    claimSecretHash: "0x02",
-    recipient: "0x03",
-    amount: "1000",
-    portal: "0xportal",
-    l1ChainId: 31337,
+  const CHAIN: ChainIdentity = {
+    l1ChainId: "31337",
+    l1GenesisHash: `0x${"11".repeat(32)}`,
+    rollupAddress: `0x${"22".repeat(20)}`,
+    portal: `0x${"33".repeat(20)}`,
+  }
+  const ADDR = `0x${"44".repeat(32)}`
+  const OTHER = `0x${"55".repeat(32)}`
+  const marker: Marker = { chain: CHAIN, startedAt: "2026-08-28T00:00:00.000Z" }
+  const claim: ClaimRecord = {
+    chain: CHAIN,
+    claimAmount: "1000",
+    claimSecret: `0x${"66".repeat(32)}`,
+    messageLeafIndex: "7",
+    messageHash: `0x${"77".repeat(32)}`,
+  }
+
+  const freshDir = () => mkdtempSync(join(tmpdir(), "fpc-store-"))
+  const filePath = (dir: string) => join(dir, BOOTSTRAP_CLAIM_FILE)
+  const writeRaw = (dir: string, body: string) => {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(filePath(dir), body)
+  }
+
+  it("returns nothing for an address it holds no record for", async () => {
+    expect(await fileBootstrapClaimStore(freshDir()).load(ADDR)).toBeUndefined()
   })
 
-  it("returns nothing for an unknown fingerprint", async () => {
-    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
-    expect(await store.load("nope")).toBeUndefined()
-  })
-
-  it("persists the secret before any message data exists", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
+  it("creates the state directory on the first write", async () => {
+    const dir = join(freshDir(), "nested", "deeper")
     const store = fileBootstrapClaimStore(dir)
-    await store.stage("fp", staged())
-
-    const loaded = await store.load("fp")
-    expect(loaded?.claimSecret).toBe("0x01")
-    // The secret has to survive on its own: the message hash is not knowable until L1 mines.
-    expect(loaded?.messageHash).toBeUndefined()
+    await store.stage(ADDR, marker)
+    expect(await store.load(ADDR)).toEqual(marker)
   })
 
-  it("enriches a staged record with the message data once it exists", async () => {
-    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
-    await store.stage("fp", staged())
-    await store.enrich("fp", { messageHash: "0xaa", messageLeafIndex: "42" })
-
-    const loaded = await store.load("fp")
-    expect(loaded).toMatchObject({ claimSecret: "0x01", messageHash: "0xaa", messageLeafIndex: "42" })
+  it("replaces a marker with the claim record once the deposit mines", async () => {
+    const store = fileBootstrapClaimStore(freshDir())
+    await store.stage(ADDR, marker)
+    await store.stage(ADDR, claim)
+    expect(await store.load(ADDR)).toEqual(claim)
   })
 
-  it("refuses to enrich a record that was never staged", async () => {
-    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
-    await expect(store.enrich("fp", { messageHash: "0xaa" })).rejects.toThrow(/no staged claim/)
+  it("persists every field as a JSON string", async () => {
+    const dir = freshDir()
+    await fileBootstrapClaimStore(dir).stage(ADDR, claim)
+    const onDisk = JSON.parse(readFileSync(filePath(dir), "utf8")).claims[ADDR]
+    for (const value of [...Object.values(onDisk.chain), onDisk.claimAmount, onDisk.claimSecret, onDisk.messageLeafIndex, onDisk.messageHash]) {
+      expect(typeof value).toBe("string")
+    }
   })
 
-  it("keeps records for other fingerprints when one is cleared", async () => {
-    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
-    await store.stage("a", staged())
-    await store.stage("b", staged())
-    await store.clear("a")
-
-    expect(await store.load("a")).toBeUndefined()
-    expect(await store.load("b")).toBeDefined()
+  it("lists records held under other addresses", async () => {
+    const store = fileBootstrapClaimStore(freshDir())
+    await store.stage(ADDR, claim)
+    await store.stage(OTHER, marker)
+    const all = await store.all()
+    expect(all.map((e) => e.address).sort()).toEqual([ADDR, OTHER].sort())
   })
 
-  it("refuses a second concurrent bootstrap rather than racing to strand a deposit", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
-    const store = fileBootstrapClaimStore(dir)
-    await store.withLock(async () => {
-      await expect(store.withLock(async () => "inner")).rejects.toThrow(/another PasswordFPC/)
-    })
+  it("keeps records for other addresses when one is cleared", async () => {
+    const store = fileBootstrapClaimStore(freshDir())
+    await store.stage(ADDR, claim)
+    await store.stage(OTHER, claim)
+    await store.clear(ADDR)
+    expect(await store.load(ADDR)).toBeUndefined()
+    expect(await store.load(OTHER)).toEqual(claim)
   })
 
-  it("releases the lock after the guarded work finishes", async () => {
-    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
-    await store.withLock(async () => "first")
-    await expect(store.withLock(async () => "second")).resolves.toBe("second")
+  it("refuses a file it cannot open, rather than reporting no record", async () => {
+    const dir = freshDir()
+    mkdirSync(filePath(dir))
+    await expect(fileBootstrapClaimStore(dir).load(ADDR)).rejects.toThrow(/refusing to treat it as empty/)
   })
 
-  it("releases the lock when the guarded work throws", async () => {
-    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
-    await expect(
-      store.withLock(async () => {
-        throw new Error("boom")
-      }),
-    ).rejects.toThrow("boom")
-    await expect(store.withLock(async () => "after")).resolves.toBe("after")
+  it("refuses a corrupt file rather than reporting no record", async () => {
+    const dir = freshDir()
+    writeRaw(dir, "{ not json")
+    await expect(fileBootstrapClaimStore(dir).load(ADDR)).rejects.toThrow(/unreadable/)
   })
 
-  it("treats an unreadable lock as held, not stale — it may be mid-write by a live run", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
-    const store = fileBootstrapClaimStore(dir)
-    writeFileSync(join(dir, "passwordFpcBootstrap.json.lock"), "")
-
-    await expect(store.withLock(async () => "entered")).rejects.toThrow(/another PasswordFPC/)
+  it("names the migration when the file was written by an earlier build", async () => {
+    const dir = freshDir()
+    writeRaw(dir, JSON.stringify({ claims: { "0xabc:0xdef": { claimSecretHash: "0x1" } } }))
+    await expect(fileBootstrapClaimStore(dir).load(ADDR)).rejects.toThrow(/earlier build/)
   })
 
-  it("does not delete a lock that was broken and re-taken by someone else", async () => {
-    // A run that overran the staleness window must not unlink its successor's lock on the way out.
-    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
-    const store = fileBootstrapClaimStore(dir)
-    const lockPath = join(dir, "passwordFpcBootstrap.json.lock")
-
-    await store.withLock(async () => {
-      writeFileSync(lockPath, JSON.stringify({ at: Date.now(), token: "someone-else" }))
-    })
-    expect(JSON.parse(readFileSync(lockPath, "utf8")).token).toBe("someone-else")
-  })
-
-  it("refuses to read a state file it cannot open, rather than reporting no claim", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
-    const store = fileBootstrapClaimStore(dir)
-    // A directory where the file should be: readable path, unreadable content (EISDIR).
-    mkdirSync(join(dir, "passwordFpcBootstrap.json"))
-
-    await expect(store.load("fp")).rejects.toThrow(/cannot read|unreadable/)
-  })
-
-  it("breaks a lock left behind by a run that is long gone", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
-    const store = fileBootstrapClaimStore(dir)
-    const lockPath = join(dir, "passwordFpcBootstrap.json.lock")
-    writeFileSync(lockPath, JSON.stringify({ at: Date.now() - 60 * 60 * 1000, pid: 1 }))
-
-    await expect(store.withLock(async () => "recovered")).resolves.toBe("recovered")
-  })
-
-  it("refuses to read a corrupt state file rather than reporting no claim", async () => {
-    // Fail closed: "no claim" would mint a fresh secret and bridge again, permanently forgetting
-    // whatever secret the damaged file held.
-    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
-    const store = fileBootstrapClaimStore(dir)
-    await store.stage("fp", staged())
-    writeFileSync(join(dir, "passwordFpcBootstrap.json"), "{ not json")
-
-    await expect(store.load("fp")).rejects.toThrow(/unreadable/)
-  })
-
-  it("reports records held under a different derivation instead of orphaning them", async () => {
-    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
-    await store.stage("old-derivation", staged())
-
-    const orphans = await store.foreign("new-derivation")
-    expect(orphans).toHaveLength(1)
-    expect(orphans[0]!.fingerprint).toBe("old-derivation")
-    expect(await store.foreign("old-derivation")).toEqual([])
+  it.each([
+    ["a top-level array", "[]"],
+    ["an unexpected top-level key", JSON.stringify({ claims: {}, extra: 1 })],
+    ["claims as an array", JSON.stringify({ claims: [] })],
+    ["claims as null", JSON.stringify({ claims: null })],
+    ["an empty record", JSON.stringify({ claims: { [ADDR]: {} } })],
+    ["a non-address key", JSON.stringify({ claims: { "0x01": { chain: CHAIN, startedAt: marker.startedAt } } })],
+    ["a record missing a field", JSON.stringify({ claims: { [ADDR]: { chain: CHAIN, claimAmount: "1", claimSecret: claim.claimSecret, messageLeafIndex: "1" } } })],
+    ["a record mixing both variants", JSON.stringify({ claims: { [ADDR]: { ...claim, startedAt: marker.startedAt } } })],
+    ["a record with an extra field", JSON.stringify({ claims: { [ADDR]: { ...claim, note: "x" } } })],
+    ["a non-string field", JSON.stringify({ claims: { [ADDR]: { ...claim, claimAmount: 1000 } } })],
+    ["a non-decimal amount", JSON.stringify({ claims: { [ADDR]: { ...claim, claimAmount: "0x10" } } })],
+    ["a zero amount", JSON.stringify({ claims: { [ADDR]: { ...claim, claimAmount: "0" } } })],
+    ["a malformed portal address", JSON.stringify({ claims: { [ADDR]: { ...claim, chain: { ...CHAIN, portal: "0x00" } } } })],
+    ["an unparseable timestamp", JSON.stringify({ claims: { [ADDR]: { chain: CHAIN, startedAt: "never" } } })],
+  ])("refuses %s rather than reporting no record", async (_label, body) => {
+    const dir = freshDir()
+    writeRaw(dir, body)
+    await expect(fileBootstrapClaimStore(dir).load(ADDR)).rejects.toThrow(
+      /does not match the bootstrap record shape/,
+    )
   })
 
   it("keeps the previous contents when a write is interrupted", async () => {
-    // Writes go to a sibling and rename, so a reader never observes a half-written file.
-    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
+    const dir = freshDir()
     const store = fileBootstrapClaimStore(dir)
-    await store.stage("fp", staged())
-    await store.enrich("fp", { depositTxHash: "0xdead" })
-
-    expect((await store.load("fp"))?.depositTxHash).toBe("0xdead")
-    expect(readFileSync(join(dir, "passwordFpcBootstrap.json"), "utf8").endsWith("\n")).toBe(true)
+    await store.stage(ADDR, claim)
+    writeFileSync(`${filePath(dir)}.${process.pid}.tmp`, "{ torn")
+    expect(await store.load(ADDR)).toEqual(claim)
   })
 })

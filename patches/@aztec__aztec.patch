@@ -1,32 +1,30 @@
 diff --git a/dest/deploy/fees.js b/dest/deploy/fees.js
-index bc92ef02d57255b0526a45fa4710b819cf78c4f6..9a59a90bb256e4eaf163c7ecb0cf69ea91613e58 100644
+index bc92ef02d57255b0526a45fa4710b819cf78c4f6..64acd3a0fe1f7f99549d34cbff1caf2e740661f0 100644
 --- a/dest/deploy/fees.js
 +++ b/dest/deploy/fees.js
-@@ -54,6 +54,13 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
+@@ -54,6 +54,12 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
              kind: 'sponsored'
          };
      }
-+    // An FPC pays, so the sending account's own balance is irrelevant — reading it would only
-+    // plan a bridge to an account that must never hold Fee Juice.
++    // An FPC pays: the sending account's balance is irrelevant and must never be bridged to.
 +    if (policy.kind === 'payment-method') {
 +        return {
-+            kind: 'fpc-paid'
++            kind: 'sponsored'
 +        };
 +    }
      const balance = await publicFeeJuiceBalance(wallet, account, account);
      return balance >= policy.threshold ? {
          kind: 'funded',
-@@ -168,6 +175,21 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
+@@ -168,6 +174,20 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
              }
          };
      }
-+    // Caller-supplied FPC payment methods. The run builds a fresh wallet + PXE, and the only thing
-+    // that registers a contract in it is the deploy graph — an FPC deployed outside the graph is
-+    // unknown here, so register it or its fee entrypoint cannot execute.
++    // Caller-supplied FPC payment methods. Only the deploy graph registers contracts in this run's
++    // fresh PXE, so an FPC deployed outside it must be registered here to be callable.
 +    //
-+    // Deliberately no gasSettings override, unlike the sponsored branch above: an explicit session
-+    // gasSettings overrides the payment method's own, but the FPC call's max_fee was already fixed
-+    // from the payment method, so a widened cap reverts the FPC's own assert on every tx.
++    // No gasSettings override, unlike the sponsored branch above: a session gasSettings overrides
++    // the payment method's, but the FPC call's max_fee is already fixed from it, so a widened cap
++    // reverts the FPC's own assert on every tx.
 +    const paymentMethodFees = new Map();
 +    for (const { address, policy } of accounts){
 +        if (policy.kind !== 'payment-method') continue;
@@ -38,16 +36,16 @@ index bc92ef02d57255b0526a45fa4710b819cf78c4f6..9a59a90bb256e4eaf163c7ecb0cf69ea
      // Bridge fee-juice top-ups. The L1 sends stay sequential — a shared funder key would collide on
      // nonces — but the L1→L2 availability waits (the minutes-long part on a real network) run
      // concurrently afterwards. Warp-mode waits run inline instead: warping manipulates global time,
-@@ -241,6 +263,8 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
+@@ -241,6 +261,8 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
          const key = address.toString();
          sessions.set(key, {
              sponsored: policy.kind === 'sponsored',
-+            // Like sponsored: dispensed for every tx, not one-shot like a claim.
++            // Dispensed for every tx, not one-shot like a claim.
 +            paymentMethodFee: paymentMethodFees.get(key),
              claim: claims.get(key)
          });
      }
-@@ -248,6 +272,12 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
+@@ -248,6 +270,12 @@ const DEFAULT_LOCAL_L1_CHAIN_ID = 31337;
          next: (account)=>{
              const key = account.toString();
              const session = sessions.get(key);
@@ -60,33 +58,6 @@ index bc92ef02d57255b0526a45fa4710b819cf78c4f6..9a59a90bb256e4eaf163c7ecb0cf69ea
              if (session?.sponsored) {
                  return {
                      fee: sponsoredFee ?? {},
-diff --git a/dest/deploy/reporter.d.ts b/dest/deploy/reporter.d.ts
-index fcca318d16e4816171275a2296155486b6d13d12..d6dffa8796116029532eae131c3ed35812ea907c 100644
---- a/dest/deploy/reporter.d.ts
-+++ b/dest/deploy/reporter.d.ts
-@@ -31,6 +31,9 @@ export type AccountFunding = {
-     kind: 'idle';
- } | {
-     kind: 'sponsored';
-+} | {
-+    /** A caller-supplied FPC pays; the account's own balance is never read and never bridged to. */
-+    kind: 'fpc-paid';
- } | {
-     kind: 'funded';
-     balance: bigint;
-diff --git a/dest/deploy/reporter.js b/dest/deploy/reporter.js
-index 864c054005ae74a66fc1445a64e8d06d0c67b4ef..cd8b304d9a52b29f893158a3b1fb9b64a204f054 100644
---- a/dest/deploy/reporter.js
-+++ b/dest/deploy/reporter.js
-@@ -16,6 +16,8 @@ function describeFunding(f) {
-             return 'idle (no work)';
-         case 'sponsored':
-             return 'sponsored';
-+        case 'fpc-paid':
-+            return 'paid by FPC (no bridge)';
-         case 'funded':
-             return `funded (${feeJuice(f.balance)})`;
-         case 'not-funded':
 diff --git a/dest/deploy/runner.js b/dest/deploy/runner.js
 index 60950dcfd508083184bdfc726c8f28b42b29dffd..a89bfc07ecf5568af8b97087fad82db8b60ac1fe 100644
 --- a/dest/deploy/runner.js
@@ -120,7 +91,7 @@ index 60950dcfd508083184bdfc726c8f28b42b29dffd..a89bfc07ecf5568af8b97087fad82db8
                      label: batch.length === 1 ? `action ${batch[0]}` : `batch [${batch.join(', ')}]`,
                      kind: 'action',
 diff --git a/dest/deploy/types.d.ts b/dest/deploy/types.d.ts
-index 2e0bb02106bdb40e21bcf57917e2818f3a78468c..5bc4d46f6cb63a029b2b23a3ba01cd73945f4ac0 100644
+index 2e0bb02106bdb40e21bcf57917e2818f3a78468c..72a24436a95b22d068475434a45a2738f67ea53c 100644
 --- a/dest/deploy/types.d.ts
 +++ b/dest/deploy/types.d.ts
 @@ -9,7 +9,8 @@
@@ -133,17 +104,14 @@ index 2e0bb02106bdb40e21bcf57917e2818f3a78468c..5bc4d46f6cb63a029b2b23a3ba01cd73
  import type { Fr } from '@aztec/aztec.js/fields';
  import type { AztecNode } from '@aztec/aztec.js/node';
  import type { Wallet } from '@aztec/aztec.js/wallet';
-@@ -32,6 +33,18 @@ export type FeePolicy = {
+@@ -32,6 +33,15 @@ export type FeePolicy = {
      l1FunderKey?: `0x${string}`;
      l1RpcUrl?: string;
      l1ChainId?: number;
 +} | {
 +    /**
-+     * An already-deployed FPC pays for every tx, through a payment method the caller supplies.
-+     * Reads no balance and plans no bridge, so the sending account never needs Fee Juice of its
-+     * own. `instance` and `artifact` are required: the run builds a fresh PXE, and the only thing
-+     * that registers a contract in it is the deploy graph — an FPC deployed outside the graph
-+     * would be unknown, and its fee entrypoint unexecutable.
++     * A deployed FPC pays every tx: no balance is read and no bridge planned, so the sending
++     * account never needs Fee Juice. `instance`/`artifact` register it in the run's fresh PXE.
 +     */
 +    kind: 'payment-method';
 +    paymentMethod: FeePaymentMethod;

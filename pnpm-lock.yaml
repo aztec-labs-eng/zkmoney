@@ -14,7 +14,7 @@ packageExtensionsChecksum: 9ad9c02fb8e71929100e8bca8fe22a89
 
 patchedDependencies:
   '@aztec/aztec':
-    hash: cxflog4o2ouiyum5uv5qcu465a
+    hash: wza5yyre4zk7hluyidh6ka6teu
     path: patches/@aztec__aztec.patch
 
 importers:
@@ -43,7 +43,7 @@ importers:
         version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/aztec':
         specifier: v5.2.0
-        version: 5.2.0(patch_hash=cxflog4o2ouiyum5uv5qcu465a)(@aztec/noir-test-contracts.js@5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10))(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.1(@swc/core@1.15.40)(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+        version: 5.2.0(patch_hash=wza5yyre4zk7hluyidh6ka6teu)(@aztec/noir-test-contracts.js@5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10))(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.1(@swc/core@1.15.40)(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/aztec.js':
         specifier: v5.2.0
         version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -57,9 +57,6 @@ importers:
         specifier: v5.2.0
         version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation':
-        specifier: v5.2.0
-        version: 5.2.0
-      '@aztec/l1-artifacts':
         specifier: v5.2.0
         version: 5.2.0
       '@aztec/noir-contracts.js':
@@ -14150,7 +14147,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/aztec@5.2.0(patch_hash=cxflog4o2ouiyum5uv5qcu465a)(@aztec/noir-test-contracts.js@5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10))(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.1(@swc/core@1.15.40)(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/aztec@5.2.0(patch_hash=wza5yyre4zk7hluyidh6ka6teu)(@aztec/noir-test-contracts.js@5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10))(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.1(@swc/core@1.15.40)(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aztec/accounts': 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/archiver': 5.2.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(jest@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.1(@swc/core@1.15.40)(@types/node@18.19.130)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)

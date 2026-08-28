@@ -105,7 +105,8 @@ fi
 # A bridge claim lives off-chain between "bridged on L1" and "claimed on L2"; losing these files
 # between runs strands the bridged funds. Everything else re-derives from the chain. Two files, two
 # bridging paths: the framework's graph funding (state.json) and the PasswordFPC bootstrap
-# (passwordFpcBootstrap.json), which holds the claim secret for its own float.
+# (passwordFpcBootstrap.json), which holds either a pre-send marker or, once the deposit has mined,
+# the claim record carrying the secret.
 STATE_DIR="packages/backend/.deploy-state/${NETWORK}"
 STATE_FILES=(state.json passwordFpcBootstrap.json)
 STATE_PREFIX="deploy-state/${NETWORK}"
