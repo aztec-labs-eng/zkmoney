@@ -10,6 +10,21 @@ import {
   sessionId,
   viewportBucket,
 } from "../src/lib/analytics"
+import { resetDemoFlagForTests } from "../src/dev/demoFlag"
+import { sendErrorReport } from "../src/errors/shareErrorReport"
+
+/** Latches ?demo=<scenario> for the callback, then restores a clean flag. */
+async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
+  window.history.replaceState({}, "", "/?demo=activity")
+  resetDemoFlagForTests()
+  try {
+    await run()
+  } finally {
+    window.history.replaceState({}, "", "/")
+    sessionStorage.removeItem("webwallet.demo")
+    resetDemoFlagForTests()
+  }
+}
 
 describe("fireEvent", () => {
   it("is a no-op without VITE_ZKMONEY_API_URL", () => {
@@ -110,6 +125,47 @@ describe("consent gate", () => {
   it("still requires the URL even with consent granted", () => {
     bindAnalyticsConsent(() => true)
     expect(analyticsEnabled()).toBe(false)
+  })
+})
+
+// Demo mode drives UI reviews and recordings off fixture data; none of it may reach PostHog or
+// Postgres, even on an origin whose user granted consent.
+describe("demo mode", () => {
+  it("disables analytics regardless of consent", async () => {
+    bindAnalyticsConsent(() => true)
+    try {
+      await inDemoMode(() => expect(analyticsEnabled()).toBe(false))
+    } finally {
+      bindAnalyticsConsent(() => false)
+    }
+  })
+
+  it("fireEvent never fetches", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    bindAnalyticsConsent(() => true)
+    try {
+      await inDemoMode(() => {
+        fireEvent("send_submitted", { flow: "send" })
+        expect(fetchSpy).not.toHaveBeenCalled()
+      })
+    } finally {
+      bindAnalyticsConsent(() => false)
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it("sendErrorReport stubs a success without posting", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    try {
+      await inDemoMode(async () => {
+        await expect(
+          sendErrorReport({ title: "Demo", message: "fixture error" }),
+        ).resolves.toBe(true)
+        expect(fetchSpy).not.toHaveBeenCalled()
+      })
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })
 
