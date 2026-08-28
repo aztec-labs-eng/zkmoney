@@ -96,6 +96,7 @@ export function createDomainRouter(
           keyId: `${ctx.credentialKind ?? "test"}:${req.body.keyId}`,
           nameHash: req.body.nameHash,
           userAddress: req.body.userAddress,
+          subjectProven: Boolean(ctx.credentialKind),
         })
         res.json(out)
       } catch (err) {

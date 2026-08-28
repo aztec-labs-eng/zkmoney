@@ -5,8 +5,9 @@
  *
  * The security-critical existing-row decision (conflict / replay / inflight /
  * re-drive / reissue / exhausted) lives in `decideRow`: an issued+in-window claim
- * replays; while it is live a same-(device,name) repeat for a different subject is
- * refused (conflict), never re-signed — only a post-expiry repeat reissues.
+ * replays for its own subject; a live same-(device,name) repeat for a different
+ * subject re-binds only under a gate-proven keyId (else conflict); a post-expiry
+ * repeat reissues to whoever asks.
  *
  * Rows are transient: `cleanupExpired` drops them past deadline + grace (the chain
  * enforces expiry, nonce burn, and name uniqueness on its own), which also makes
@@ -47,6 +48,10 @@ export interface ReserveParams {
   validityWindowSeconds: number
   leaseSeconds: number
   maxAttempts: number
+  /** The credential gate verified the caller owns `keyId` (bootstrap signature / App Attest —
+   *  everything but test mode's pass-through). A proven key may re-bind its own live grant.
+   *  Absent = false: unproven callers keep the conflict rule. */
+  subjectProven?: boolean
 }
 
 type RowDecisionKind = "conflict" | "replay" | "inflight" | "redrive" | "reissue" | "exhausted"
@@ -60,19 +65,28 @@ interface ExistingRowState {
 }
 
 /**
- * The existing-row decision. A repeat carrying a different subject can never re-bind onto a
- * LIVE grant (conflict) — but once the window has lapsed the stored signature is unusable
- * on-chain (the Registry enforces the deadline in block time), so holding the row against the
- * new address protects nothing: it only wedges a device that re-derived a different account
- * (wallet reset under a surviving keyId) until the retention sweep. An expired row therefore
- * reissues to whichever subject asks, adopting its address; the attempts cap still applies, so
- * a takeover spends from the same per-(device,name) budget. An issued+in-window grant replays.
- * A live lease means a first attempt is mid-sign (inflight). An abandoned lease with the window
- * still open re-drives the same reservation; anything expired reissues a fresh one; all cap on
- * attempts.
+ * The existing-row decision. A repeat carrying a different subject re-binds a LIVE grant only
+ * when the credential gate proved the caller owns the keyId (`subjectProven`): the key holder
+ * controls both addresses, so re-binding is not a takeover — the launch campaign binds its
+ * reservation claim to the bootstrap EOA and the wallet then re-binds the same (device, name) to
+ * the predicted OxideAccount. An unproven repeat (test mode's pass-through gate) still conflicts.
+ * Once the window has lapsed the stored signature is unusable on-chain (the Registry enforces the
+ * deadline in block time), so any subject reissues; the attempts cap applies throughout, so a
+ * re-bind or takeover spends from the same per-(device,name) budget. An issued+in-window grant
+ * replays for its own subject. A live lease means a first attempt is mid-sign (inflight) — that
+ * holds for a different proven subject too. An abandoned lease with the window still open
+ * re-drives the same reservation; anything expired reissues a fresh one.
  */
-function decideRow(s: ExistingRowState, maxAttempts: number): { kind: RowDecisionKind } {
-  if (!s.subjectMatches && s.inWindow) return { kind: "conflict" }
+function decideRow(
+  s: ExistingRowState,
+  maxAttempts: number,
+  subjectProven: boolean,
+): { kind: RowDecisionKind } {
+  if (!s.subjectMatches && s.inWindow) {
+    if (!subjectProven) return { kind: "conflict" }
+    if (s.status === "reserved" && s.leaseLive) return { kind: "inflight" }
+    return { kind: s.attempts >= maxAttempts ? "exhausted" : "reissue" }
+  }
   if (!s.subjectMatches) return { kind: s.attempts >= maxAttempts ? "exhausted" : "reissue" }
   if (s.status === "issued" && s.inWindow) return { kind: "replay" }
   if (s.status === "reserved" && s.leaseLive) return { kind: "inflight" }
@@ -209,6 +223,7 @@ export class PgClaimStore {
         attempts: Number(row.attempts),
       },
       p.maxAttempts,
+      p.subjectProven ?? false,
     )
 
     switch (decision.kind) {

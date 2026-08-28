@@ -34,6 +34,10 @@ export interface SignNameInput {
   keyId: string
   nameHash: Hex
   userAddress: Address
+  /** The gate verified the caller owns `keyId` — lets a live claim re-bind to a new address
+   *  (campaign EOA reservation → wallet OxideAccount). Absent/false (test mode's pass-through
+   *  gate): the conflict rule stands. */
+  subjectProven?: boolean
 }
 
 export interface SignNameOutput {
@@ -171,6 +175,7 @@ export class DomainService {
         validityWindowSeconds: this.config.validityWindowSeconds,
         leaseSeconds: this.config.reservationLeaseSeconds,
         maxAttempts: this.config.maxClaimAttempts,
+        subjectProven: input.subjectProven,
       })
     } catch {
       throw new HttpError(503, "claim ledger unavailable")

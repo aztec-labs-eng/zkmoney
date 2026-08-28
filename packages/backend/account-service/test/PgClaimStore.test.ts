@@ -180,6 +180,43 @@ describe("PgClaimStore", () => {
     )
   })
 
+  it("a proven subject re-binds a LIVE issued claim — the campaign→wallet hand-off", async () => {
+    // Campaign leg: claim issued to the bootstrap EOA (ADDR_A).
+    const first = await store.reserve(params({ freshNonce: 700n, userAddress: ADDR_A }))
+    if (first.kind !== "reserved") throw new Error("expected reserved")
+    await store.finalize(KEY, NAME, first.nonce, first.deadline, SIG)
+
+    // Wallet leg: same key, the predicted OxideAccount (ADDR_B), gate-proven → fresh reservation.
+    const rebind = await store.reserve(
+      params({ freshNonce: 701n, userAddress: ADDR_B, subjectProven: true }),
+    )
+    expect(rebind.kind).toBe("reserved")
+    if (rebind.kind !== "reserved") throw new Error("expected reserved")
+    expect(rebind.nonce).toBe(701n)
+
+    // The row now belongs to B: B finalizes + replays.
+    const freshSig = ("0x" + "ee".repeat(65)) as Hex
+    expect((await store.finalize(KEY, NAME, rebind.nonce, rebind.deadline, freshSig)).kind).toBe(
+      "finalized",
+    )
+    const replay = await store.reserve(
+      params({ freshNonce: 702n, userAddress: ADDR_B, subjectProven: true }),
+    )
+    expect(replay.kind).toBe("issued")
+    if (replay.kind === "issued") expect(replay.signature).toBe(freshSig)
+  })
+
+  it("a proven subject still gets inflight over a mid-sign lease, and unproven stays conflict", async () => {
+    await store.reserve(params({ freshNonce: 703n, userAddress: ADDR_A })) // reserved, lease live
+    expect(
+      (await store.reserve(params({ freshNonce: 704n, userAddress: ADDR_B, subjectProven: true })))
+        .kind,
+    ).toBe("inflight")
+    expect(
+      (await store.reserve(params({ freshNonce: 705n, userAddress: ADDR_B }))).kind,
+    ).toBe("conflict")
+  })
+
   it("a different userAddress takes over an EXPIRED row — the wallet-reset unwedge", async () => {
     // The stored grant is past its deadline, so it authorizes nothing on-chain; holding the row
     // against the new address would only wedge the (device, name) pair until the retention sweep.

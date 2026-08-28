@@ -187,6 +187,19 @@ describe("DomainService — typed 409 reasons", () => {
     ).rejects.toMatchObject({ status: 409, options: { details: { reason: "claim_inflight" } } })
   })
 
+  it("forwards subjectProven to the ledger", async () => {
+    const { service } = makeService()
+    await service.signName({
+      keyId: "d",
+      nameHash: NAME_HASH,
+      userAddress: USER,
+      subjectProven: true,
+    })
+    const reserve = (service as unknown as { claims: { reserve: ReturnType<typeof vi.fn> } })
+      .claims.reserve
+    expect(reserve).toHaveBeenCalledWith(expect.objectContaining({ subjectProven: true }))
+  })
+
   it("marks a superseded finalize with its own reason", async () => {
     const { service } = makeService()
     ;(
