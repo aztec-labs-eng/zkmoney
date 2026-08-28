@@ -31,7 +31,7 @@ export interface PasswordFpcSource {
 export interface PasswordFpcResolverDeps {
   contractService: {
     getContractAddress(name: ContractName): Promise<AztecAddress | undefined>
-    getArtifactForContract(name: ContractName): Promise<ContractArtifact>
+    getArtifactForContract(name: ContractName, knownAddress?: AztecAddress): Promise<ContractArtifact>
   }
   node: { getContract(address: AztecAddress): Promise<ContractInstanceWithAddress | undefined> }
   pxe: {
@@ -59,7 +59,10 @@ export async function resolvePasswordFpc(
     )
   }
 
-  const artifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.passwordFPC)
+  const artifact = await deps.contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.passwordFPC,
+    address,
+  )
   const instance = await deps.node.getContract(address)
   if (!instance) {
     throw new Error(`PasswordFPC ${address.toString()} in registry not found on-chain`)

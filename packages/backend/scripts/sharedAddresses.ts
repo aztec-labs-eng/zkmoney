@@ -21,6 +21,8 @@ export interface SharedAddresses {
   resolverProofVerifier: string
   zkTranscriptLib?: string
   nitroValidator: string
+  /** RegistrationController blessed on the registry. Absent when adopting a v4 band (pre-controller). */
+  registrationController?: string
 }
 
 const SHARED_ADOPT_FIELDS = [

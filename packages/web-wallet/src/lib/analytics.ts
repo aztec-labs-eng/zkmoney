@@ -7,7 +7,7 @@ export type AnalyticsEvent =
   | "tx_timing"
   // ── Onboarding funnel ──
   | "onboarding_started"
-  | "onboarding_signin_completed"
+  | "onboarding_handle_checked"
   | "onboarding_account_created"
   // `tag_claimed` means CONFIRMED on the Registry; `tag_custody` means the bundler holds the op
   // (optimistic path). The confirmed event for a submitted op fires from the detection tick with
@@ -15,7 +15,7 @@ export type AnalyticsEvent =
   | "onboarding_tag_claimed"
   | "onboarding_tag_custody"
   | "onboarding_oxide_stage"
-  | "onboarding_email_step"
+  // `named` separates tag-claiming completions from nameless wallets, which skip the tag events.
   | "onboarding_completed"
   // Screen-action failures, reported by useAsyncAction for any named action.
   | "action_failed"
@@ -56,10 +56,12 @@ export type AnalyticsEvent =
   | "withdraw_finalized"
   // Self-finalize: the user broadcast the portal call themselves instead of waiting on the relayer.
   | "withdrawal_self_finalized"
-  // ── SIPA deposit funnel (ULT-502) ── The resolve pair times the address derivation; the
-  // publish pair times the sponsored broadcast behind it (the headline number). Stage laps ride
-  // deposit_resolve_stage. No event ever carries the address.
+  // ── SIPA deposit funnel (ULT-502) ── `deposit_address_shown` fires when an address becomes
+  // visible (`pooled` separates the instant pool hit from the Generate fallback); the resolve pair
+  // times the fallback's derivation and the publish pair the sponsored broadcast behind it. Stage
+  // laps ride deposit_resolve_stage. No event ever carries the address.
   | "deposit_sheet_opened"
+  | "deposit_address_shown"
   | "address_resolve_started"
   | "deposit_resolve_stage"
   | "address_resolve_succeeded"
@@ -100,7 +102,7 @@ export function analyticsEnabled(): boolean {
  * identifier" is the honest phrasing.
  */
 export const ANALYTICS_CONSENT_COPY =
-  "Share anonymous usage events — onboarding progress, timings, and payment-link activity as amount ranges (like “under $50”) tied to an anonymized link identifier. Never exact amounts, addresses, or tags. You can change this any time in Settings."
+  "Share anonymous data on usage events — like onboarding progress, timings, and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. You can update this anytime in settings."
 
 export const ANALYTICS_SETTINGS_COPY =
   "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
@@ -293,7 +295,6 @@ export type FailureCode =
   | "signin_cancelled"
   | "signin_timeout"
   | "popup_blocked"
-  | "handle_missing"
   | "wallet_locked"
   | "wallet_not_ready"
   | "passkey_no_key_material"
@@ -312,7 +313,6 @@ const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/sign-in was cancelled/, "signin_cancelled"],
   [/sign-in timed out/, "signin_timeout"],
   [/popup was blocked/, "popup_blocked"],
-  [/choose your @tag/, "handle_missing"],
   [/wallet is locked/, "wallet_locked"],
   [/wallet not ready/, "wallet_not_ready"],
   [/returned no key material/, "passkey_no_key_material"],

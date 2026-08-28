@@ -17,17 +17,13 @@
 name: CI — Web Wallet Preview
 
 on:
-  push:
+  # The warm job restores the contract-artifacts cache the CI workflow saves for the same commit,
+  # so it runs after that workflow completes — on a plain `push` the two race and every key
+  # rotation missed.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [next]
-    paths:
-      - packages/front-core/**
-      - packages/sdk/**
-      - packages/core/**
-      - packages/proving-progress/**
-      - packages/contracts/**
-      - pnpm-lock.yaml
-      - .github/workflows/ci-web-wallet-preview.yml
-      - .github/actions/setup-web-wallet-preview-deps/**
   pull_request:
     types: [opened, synchronize, reopened, labeled]
     paths:
@@ -36,6 +32,7 @@ on:
       - packages/design-system/**
       - packages/sdk/**
       - packages/core/**
+      - packages/config-client/**
       - packages/proving-progress/**
       - packages/contracts/**
       - pnpm-lock.yaml
@@ -54,11 +51,13 @@ concurrency:
 jobs:
   warm-dependencies:
     name: Warm preview dependencies
-    if: github.event_name == 'push'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Init oxide submodule
         env:
@@ -72,6 +71,8 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-web-wallet-preview-deps
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
   guard:
     # Label opt-in + one-time-setup preflight.
@@ -90,7 +91,8 @@ jobs:
           V_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
           V_NODE: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
           V_NODE_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
-          V_REGISTRY: ${{ vars.WEB_WALLET_PREVIEW_REGISTRY_URL }}
+          V_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
+          V_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
           V_L1: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           V_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
@@ -100,7 +102,8 @@ jobs:
           missing=""
           for pair in V_NETWORK:WEB_WALLET_PREVIEW_NETWORK V_NODE:WEB_WALLET_PREVIEW_NODE_URL \
                       V_NODE_KEY:WEB_WALLET_PREVIEW_NODE_API_KEY \
-                      V_REGISTRY:WEB_WALLET_PREVIEW_REGISTRY_URL \
+                      V_PROFILE_URL:WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL \
+                      V_PROFILE_ID:WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID \
                       V_ACCOUNT:WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL \
                       V_L1:WEB_WALLET_PREVIEW_L1_RPC_URL V_ZONE:WEB_WALLET_PREVIEW_HOST_ZONE \
                       V_PREDICATE_HASH:WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH \
@@ -137,23 +140,27 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-web-wallet-preview-deps
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
-      # step env IS the baked config. The RP ID is the preview host — passkeys are per-preview.
+      # step env IS the baked config. The RP ID is the preview zone — a registrable-domain suffix
+      # of every wallet-pr-<n>.<zone> host, so one passkey (and its account) works on every preview
+      # via WebAuthn's ordinary suffix rule, no related-origins file. Scope tradeoff: any
+      # <anything>.<zone> origin can assert these credentials, previews running PR code included.
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
           VITE_NODE_URL: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
           VITE_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
-          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_PREVIEW_REGISTRY_URL }}
+          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
+          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
           # Pairs with staging's account_service_test_mode tfvar. The GitHub Environment scopes
           # this value independently from the canonical staging wallet build.
           VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
           VITE_L1_RPC_URL: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
-          VITE_PASSKEY_RP_ID:
-            wallet-pr-${{ github.event.pull_request.number }}.${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE
-            }}
+          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
           VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_PREVIEW_OXIDE_MANIFEST_URL }}

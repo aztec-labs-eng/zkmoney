@@ -1,27 +1,370 @@
+// @vitest-environment node
+/**
+ * Deposit-gated registration machine (registration-fee.md) + the D2 registration-SIPA payload
+ * encoding. Every collaborator is injected, so the full session/detection sequence runs without
+ * HTTP / RPC / native passkeys.
+ */
+
 import { describe, expect, it, vi } from "vitest"
-import type { Hex } from "viem"
+import { type Address, type Hex, keccak256, recoverAddress, zeroAddress } from "viem"
 
-import { waitForUserOpReceipt } from "../../src/oxide/oxideRegistration"
+import {
+  encodeRegistrationData,
+  registrationCommitment,
+  consentDigest,
+} from "../../src/oxide/oxideRegistrationData"
+import { deriveBootstrapKey, signRegistrationConsent } from "../../src/oxide/oxideAccountKeys"
+import { AccountServiceError } from "../../src/oxide/accountServiceClient"
+import {
+  startOxideRegistrationSession,
+  resumeOxideRegistration,
+  AWAITING_SWEEP_WINDOW_MS,
+  type OxideRegistrationEnv,
+  type PendingRegistrationStoreLike,
+  type RegistrationDerivation,
+  type RegistrationDepositReader,
+} from "../../src/oxide/oxideRegistration"
+import type {
+  PendingRegistrationPhase,
+  PendingRegistrationRecord,
+} from "../../src/core/services/registration"
+import type { RegistrationRecord } from "@obsidion/core/types"
 
-const USER_OP_HASH = `0x${"ab".repeat(32)}` as Hex
-const RECEIPT = { txHash: `0x${"dd".repeat(32)}` as Hex, success: true }
+const MSK = { toString: () => `0x${"ab".repeat(32)}` }
+const REGISTRY = "0x10ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
+const FEE_TOKEN = "0x6504692a7e5535ba2786fe4575c2363f7e87b0a4" as Address
+const FACTORY = "0x00000000000000000000000000000000000000f0" as Address
+const RESOLVER = "0x00000000000000000000000000000000000000e0" as Address
+const OWNER = "0x00000000000000000000000000000000000000a1" as Address
+const SIPA = "0x00000000000000000000000000000000000000b2" as Address
+const L2 = `0x${"cd".repeat(32)}` as Hex
 
-describe("waitForUserOpReceipt", () => {
-  it("polls until the receipt appears", async () => {
-    const receipt = vi
-      .fn()
-      .mockResolvedValueOnce({ receipt: null })
-      .mockResolvedValueOnce({ receipt: null })
-      .mockResolvedValue({ receipt: RECEIPT })
-    const out = await waitForUserOpReceipt({ receipt }, USER_OP_HASH, async () => {})
-    expect(out).toEqual(RECEIPT)
-    expect(receipt).toHaveBeenCalledTimes(3)
+const RECORD: RegistrationRecord = {
+  nameHash: `0x${"11".repeat(32)}`,
+  owner: OWNER,
+  publicKey: { x: 5n, y: 7n },
+  l2Address: L2,
+  resolver: RESOLVER,
+  rollupVersion: 4127419662n,
+  beneficiaryId: 1n,
+  recipientCommitment: `0x${"ef".repeat(32)}`,
+}
+
+const ENV: OxideRegistrationEnv = {
+  registry: REGISTRY,
+  factory: FACTORY,
+  ensDomain: "zk.money",
+  resolver: RESOLVER,
+  rollupVersion: 4127419662n,
+  l1ChainId: 31337,
+  feeToken: FEE_TOKEN,
+}
+
+// ── D2: payload encoding + consent ────────────────────────────────────────────
+
+describe("registrationData encoding", () => {
+  it("encodes nine static words and commits to their keccak256", () => {
+    const data = encodeRegistrationData(RECORD)
+    // 9 static words (publicKey is two) => 288 bytes => 576 hex chars + 0x.
+    expect(data).toHaveLength(2 + 576)
+    expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 
-  it("throws once the timeout elapses with no receipt", async () => {
-    const receipt = vi.fn().mockResolvedValue({ receipt: null })
-    await expect(
-      waitForUserOpReceipt({ receipt }, USER_OP_HASH, async () => {}, 0),
-    ).rejects.toThrow(/not included within/)
+  it("changing the beneficiaryId changes the commitment (a different SIPA address)", () => {
+    const other = registrationCommitment({ ...RECORD, beneficiaryId: 2n })
+    expect(other).not.toBe(registrationCommitment(RECORD))
+  })
+
+  it("consentDigest binds the chain and the registry", () => {
+    const data = encodeRegistrationData(RECORD)
+    const base = consentDigest(data, 31337, REGISTRY)
+    expect(consentDigest(data, 31338, REGISTRY)).not.toBe(base)
+    expect(consentDigest(data, 31337, FACTORY)).not.toBe(base)
+  })
+})
+
+describe("signRegistrationConsent", () => {
+  it("is a raw ECDSA over the consent digest, recovering to the bootstrap key", async () => {
+    const data = encodeRegistrationData(RECORD)
+    const sig = await signRegistrationConsent(MSK, data, 31337, REGISTRY)
+    const recovered = await recoverAddress({ hash: consentDigest(data, 31337, REGISTRY), signature: sig })
+    expect(recovered.toLowerCase()).toBe(deriveBootstrapKey(MSK).address.toLowerCase())
+  })
+})
+
+// ── Fakes ─────────────────────────────────────────────────────────────────────
+
+class FakeStore implements PendingRegistrationStoreLike {
+  records = new Map<string, PendingRegistrationRecord>()
+  current(): PendingRegistrationRecord | null {
+    for (const r of this.records.values()) {
+      if (r.phase !== "confirmed" && r.phase !== "failed_taken" && r.phase !== "failed_terminal") return r
+    }
+    return null
+  }
+  get(account: string): PendingRegistrationRecord | null {
+    return this.records.get(account.toLowerCase()) ?? null
+  }
+  async upsert(
+    account: string,
+    patch: Partial<PendingRegistrationRecord>,
+    fallback?: Omit<PendingRegistrationRecord, "account">,
+  ): Promise<PendingRegistrationRecord> {
+    const key = account.toLowerCase()
+    const existing = this.records.get(key)
+    const next = existing
+      ? { ...existing, ...patch, account }
+      : ({ ...(fallback as object), ...patch, account } as PendingRegistrationRecord)
+    this.records.set(key, next)
+    return next
+  }
+  async close(account: string, phase: PendingRegistrationPhase): Promise<PendingRegistrationRecord> {
+    return this.upsert(account, { phase })
+  }
+  async remove(account: string): Promise<void> {
+    this.records.delete(account.toLowerCase())
+  }
+}
+
+const DERIVATION: RegistrationDerivation = {
+  sipaAddress: SIPA,
+  sipaArgs: {
+    recipientCommitment: `0x${"00".repeat(32)}`,
+    recoveryAddress: zeroAddress,
+    rollupVersion: ENV.rollupVersion,
+    depositPool: zeroAddress,
+    depositFeeStore: zeroAddress,
+    resweepable: false,
+    registration: registrationCommitment(RECORD),
+  },
+  registrationData: encodeRegistrationData(RECORD),
+  registration: registrationCommitment(RECORD),
+  stealthScalar: 42n,
+}
+
+const CLAIM = { signature: `0x${"cc".repeat(65)}` as Hex, nonce: "1", deadline: "9999999999" }
+
+function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
+  const store = new FakeStore()
+  const broadcast = vi.fn(async () => {})
+  const signDomain = vi.fn(async () => CLAIM)
+  const l1 = {
+    predictAccountAddress: vi.fn(async () => OWNER),
+    readUserAddress: vi.fn(async () => zeroAddress as Address),
+    getUser: vi.fn(async () => ({ nameHash: `0x${"00".repeat(32)}` as Hex, l2Address: L2, rollupVersion: 0n })),
+  }
+  const deps = {
+    tag: "alice",
+    env: ENV,
+    masterSecret: MSK,
+    l2Address: L2,
+    accountService: { signDomain },
+    beneficiaryId: 1,
+    l1,
+    deriveRegistrationSipa: vi.fn(async () => DERIVATION),
+    broadcast,
+    pendingStore: store,
+    now: () => 1_000,
+    ...over,
+  }
+  return { deps: deps as never, store, broadcast, signDomain, l1 }
+}
+
+// ── Session ─────────────────────────────────────────────────────────────────
+
+describe("startOxideRegistrationSession", () => {
+  it("short-circuits when the name is already registered to our account", async () => {
+    const { deps, l1 } = sessionDeps()
+    l1.readUserAddress.mockResolvedValue(OWNER)
+    const out = await startOxideRegistrationSession(deps)
+    expect(out.status).toBe("registered")
+  })
+
+  it("reports taken when the name resolves to another account", async () => {
+    const { deps, l1 } = sessionDeps()
+    l1.readUserAddress.mockResolvedValue("0x00000000000000000000000000000000000000ff" as Address)
+    const out = await startOxideRegistrationSession(deps)
+    expect(out.status).toBe("taken")
+  })
+
+  it("derives the SIPA, claims, broadcasts, and returns the deposit address", async () => {
+    const { deps, store, broadcast, signDomain } = sessionDeps()
+    const out = await startOxideRegistrationSession(deps)
+    expect(out.status).toBe("awaiting_deposit")
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.sipaAddress).toBe(SIPA)
+    expect(out.depositToken).toBe(FEE_TOKEN)
+    expect(out.payload.registrationData).toBe(DERIVATION.registrationData)
+    expect(out.payload.consentSig).toMatch(/^0x[0-9a-f]+$/)
+    expect(signDomain).toHaveBeenCalledWith({ nameHash: expect.any(String), userAddress: OWNER })
+    expect(broadcast).toHaveBeenCalledOnce()
+    const rec = store.get(OWNER)!
+    expect(rec.phase).toBe("awaiting_deposit")
+    expect(rec.sipaAddress).toBe(SIPA)
+    expect(rec.beneficiaryId).toBe(1)
+    expect(rec.broadcast).toBe(true)
+  })
+
+  it("deferred: returns the address before the broadcast lands, then stamps the record", async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { deps, store } = sessionDeps({
+      deferBroadcast: true,
+      broadcast: vi.fn(() => gate),
+    })
+    const out = await startOxideRegistrationSession(deps)
+    expect(out.status).toBe("awaiting_deposit")
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    // Returned while the broadcast is still in flight: the record says so.
+    expect(store.get(OWNER)!.broadcast).toBe(false)
+    release()
+    expect(await out.broadcastDone).toBe(true)
+    expect(store.get(OWNER)!.broadcast).toBe(true)
+  })
+
+  it("deferred: a failed broadcast resolves broadcastDone false and leaves the record resumable", async () => {
+    const { deps, store } = sessionDeps({
+      deferBroadcast: true,
+      broadcast: vi.fn(async () => {
+        throw new Error("proving died")
+      }),
+    })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(await out.broadcastDone).toBe(false)
+    expect(store.get(OWNER)!.broadcast).toBe(false)
+  })
+
+  it("drops the record and reports taken when the claim server refuses a reserved name", async () => {
+    const { deps, store, signDomain } = sessionDeps()
+    signDomain.mockRejectedValue(
+      new AccountServiceError(409, "reserved", { reason: "name_reserved" }),
+    )
+    const out = await startOxideRegistrationSession(deps)
+    expect(out.status).toBe("taken")
+    expect(store.get(OWNER)).toBeNull()
+  })
+})
+
+// ── Detection ───────────────────────────────────────────────────────────────
+
+function resumeDeps(record: Partial<PendingRegistrationRecord>, over: Partial<Record<string, unknown>> = {}) {
+  const store = new FakeStore()
+  const full: PendingRegistrationRecord = {
+    account: OWNER,
+    tag: "alice",
+    nameHash: RECORD.nameHash,
+    l2Address: L2,
+    l1ChainId: 31337,
+    sipaAddress: SIPA,
+    beneficiaryId: 1,
+    depositToken: FEE_TOKEN,
+    broadcast: true,
+    phase: "awaiting_deposit",
+    retries: 0,
+    startTime: 0,
+    ...record,
+  }
+  store.records.set(OWNER.toLowerCase(), full)
+  const deposits: RegistrationDepositReader = {
+    readFunding: vi.fn(async () => []),
+    readBalance: vi.fn(async () => 0n),
+    readSweeps: vi.fn(async () => []),
+    floor: vi.fn(async () => 10n),
+  }
+  const l1 = {
+    predictAccountAddress: vi.fn(async () => OWNER),
+    readUserAddress: vi.fn(async () => zeroAddress as Address),
+    getUser: vi.fn(async () => ({ nameHash: `0x${"00".repeat(32)}` as Hex, l2Address: L2, rollupVersion: 0n })),
+  }
+  const deps = { env: ENV, l1, deposits, pendingStore: store, now: () => 5_000, ...over }
+  return { deps: deps as never, store, deposits, l1 }
+}
+
+/** The lazily-loaded sign deps a re-broadcast cycle needs, over an injected broadcaster. */
+function signDepsWith(broadcast: ReturnType<typeof vi.fn>) {
+  return async () => ({
+    masterSecret: MSK,
+    accountService: { signDomain: vi.fn(async () => CLAIM) },
+    beneficiaryId: 1,
+    deriveRegistrationSipa: vi.fn(async () => DERIVATION),
+    broadcast,
+  })
+}
+
+describe("resumeOxideRegistration", () => {
+  it("confirms when the Registry resolves the name to our account", async () => {
+    const { deps, store, l1 } = resumeDeps({})
+    l1.readUserAddress.mockResolvedValue(OWNER)
+    expect(await resumeOxideRegistration(deps)).toBe("confirmed")
+    expect(store.get(OWNER)!.phase).toBe("confirmed")
+  })
+
+  it("reports taken when the name resolves to another account", async () => {
+    const { deps, store, l1 } = resumeDeps({})
+    l1.readUserAddress.mockResolvedValue("0x00000000000000000000000000000000000000ff" as Address)
+    expect(await resumeOxideRegistration(deps)).toBe("taken")
+    expect(store.get(OWNER)!.phase).toBe("failed_taken")
+  })
+
+  it("marks the record funded when a deposit at/above the floor lands", async () => {
+    const { deps, store, deposits } = resumeDeps({})
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
+    ])
+    const out = await resumeOxideRegistration(deps)
+    expect(out).toBe("pending")
+    const rec = store.get(OWNER)!
+    expect(rec.phase).toBe("funded")
+    expect(rec.fundedAt).toBeDefined()
+  })
+
+  it("re-broadcasts an un-broadcast record when sign deps are available", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps, store } = resumeDeps(
+      { broadcast: false },
+      { getSignDeps: signDepsWith(broadcast) },
+    )
+    await resumeOxideRegistration(deps)
+    expect(broadcast).toHaveBeenCalledOnce()
+    expect(store.get(OWNER)!.broadcast).toBe(true)
+  })
+
+  // The nudge is paced off the last broadcast, not `fundedAt`: `fundedAt` never moves, so keying
+  // on it re-broadcasts on every poll once the window passes, a client proof each time, for as
+  // long as the sweep keeps failing.
+  it("does not re-nudge a funded record inside the window since its last broadcast", async () => {
+    const broadcast = vi.fn(async () => {})
+    // Funded long ago, nudged since: keyed on `fundedAt` this poll would re-broadcast.
+    const { deps, deposits } = resumeDeps(
+      { fundedAt: 0, lastBroadcastAt: 1_000 },
+      { getSignDeps: signDepsWith(broadcast), now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS },
+    )
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
+    ])
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(broadcast).not.toHaveBeenCalled()
+  })
+
+  it("re-nudges a funded record once the window has passed, re-stamping it", async () => {
+    const broadcast = vi.fn(async () => {})
+    const nudgedAt = 1_000 + AWAITING_SWEEP_WINDOW_MS + 1
+    const { deps, store, deposits } = resumeDeps(
+      { fundedAt: 0, lastBroadcastAt: 1_000 },
+      { getSignDeps: signDepsWith(broadcast), now: () => nudgedAt },
+    )
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
+    ])
+    await resumeOxideRegistration(deps)
+    expect(broadcast).toHaveBeenCalledOnce()
+    expect(store.get(OWNER)!.lastBroadcastAt).toBe(nudgedAt)
+  })
+
+  it("stays pending (zero budget) on an un-broadcast record with no sign deps", async () => {
+    const { deps, store } = resumeDeps({ broadcast: false })
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(store.get(OWNER)!.broadcast).toBe(false)
   })
 })

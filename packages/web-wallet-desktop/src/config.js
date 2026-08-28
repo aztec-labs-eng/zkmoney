@@ -37,8 +37,9 @@ function validateHostname(hostname) {
 // user-data dir > nothing (the bundle/config default applies). Kept deliberately
 // narrow — only endpoints that don't define trust anchors belong here: node and
 // L1 RPC are state views, the enclave target is transport (the TEE must still
-// pass attestation). The registry and oxide-manifest URLs stay non-editable
-// until those documents are signed.
+// pass attestation). The config-profile and oxide-manifest URLs stay
+// non-editable: the profile is the wallet's address authority, and an editable
+// pointer would swap that authority rather than retarget a state view.
 const ENDPOINT_KEYS = Object.freeze({
   l1RpcUrl: "OBSIDION_L1_RPC_URL",
   nodeUrl: "OBSIDION_NODE_URL",

@@ -9,7 +9,6 @@ import {
 } from "@aztec/standard-contracts/handshake-registry"
 import {
   ContractService,
-  CONTRACT_SERVICE_VERSION,
   EcdsaK256AlphaAuthProvider,
   Network,
   NodeContractServiceStorage,
@@ -56,12 +55,11 @@ export async function createFreshAccount(wallet: ObsidionWalletTest): Promise<{
   // references in previously created managers keep pointing at their original instance.
   ContractService.resetInstance()
   ContractService.getInstance(
-    new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX),
+    new NodeContractServiceStorage(Network.SANDBOX),
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,
-    { useHardcodedArtifact: true },
-    "",
+    { source: "local-ledger", oxideEnvProfile: null },
   )
 
   const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()

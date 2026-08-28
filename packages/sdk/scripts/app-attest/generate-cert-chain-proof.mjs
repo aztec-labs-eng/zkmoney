@@ -78,7 +78,7 @@ function uint8ToHex(arr) {
  * bb-rn.js uses. The `bb` CLI's on-disk proof serializer trips an internal
  * bigfield-limb assertion for this circuit on bb 4.3.0-nightly.20260421, while
  * the direct bbapi path returns raw field bytes and works fine. Writes outputs
- * in the layout obsidionFpcFixture / sponsorZk.integration.test consumes:
+ * in the layout obsidionFpcFixture consumes:
  *   target/vk/vk                       — binary (N × 32 bytes)
  *   target/proof/proof.json            — { proof: string[] hex }
  *   target/proof/public_inputs.json    — { public_inputs: string[] hex }

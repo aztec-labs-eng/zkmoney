@@ -187,8 +187,8 @@ export interface GenerationManifestEntry {
    * This generation's contract-service registry version (the `registry[version]`
    * slot its deployed contracts live under). Sourced from the generation, not the
    * live-core `CONTRACT_SERVICE_VERSION` constant — a v4-canonical device must
-   * read the v4 slot ("0.0.2"), not the current stack's ("0.0.3"). Consumed via
-   * `canonicalContractServiceVersion()`.
+   * read the v4 slot ("0.0.2"), not the current stack's ("0.0.3"). The v4 exit
+   * runtime reads it off the frozen generation's entry.
    */
   contractServiceVersion?: string
 }

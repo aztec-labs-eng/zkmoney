@@ -4,19 +4,7 @@
 
 export type ClientAssertedAction = "share-tag-on-x"
 
-export function postRewardAction(action: ClientAssertedAction): void {
-  void fetch(`/api/actions/${action}`, { method: "POST" }).catch(() => {})
-}
-
-/** The signed-in user's real queue position from /api/rewards; null when signed out, the
- * backend is unreachable, or the response has no position. */
-export async function fetchQueuePosition(): Promise<number | null> {
-  try {
-    const res = await fetch("/api/rewards", { headers: { accept: "application/json" } })
-    if (!res.ok) return null
-    const { queuePosition } = (await res.json()) as { queuePosition?: number | null }
-    return typeof queuePosition === "number" ? queuePosition : null
-  } catch {
-    return null
-  }
+export async function postRewardAction(action: ClientAssertedAction): Promise<void> {
+  const res = await fetch(`/api/actions/${action}`, { method: "POST" })
+  if (!res.ok) throw new Error(`reward action failed: ${res.status}`)
 }

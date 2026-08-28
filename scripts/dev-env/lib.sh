@@ -11,7 +11,7 @@ say() { echo ">>> $*"; }
 # Every backend/chain port the sandbox stack binds. 8081 is Metro (mobile only);
 # listing it here is harmless on web (nothing binds it) and lets one teardown
 # cover both surfaces.
-SANDBOX_PORTS=(8080 8081 8082 8545 5001 5060 5070 5071 5090)
+SANDBOX_PORTS=(8080 8081 8083 8545 5001 5060 5070 5071 5090)
 
 # PIDs LISTENING on a port. Deliberately NOT plain `lsof -ti:PORT`: that also
 # returns processes with an *established* connection to the port — e.g. a browser

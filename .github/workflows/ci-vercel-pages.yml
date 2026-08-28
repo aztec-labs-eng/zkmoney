@@ -67,15 +67,13 @@ jobs:
           # an install lifecycle script could read it.
           persist-credentials: false
 
-      # Installs the pnpm version pinned by root package.json `packageManager`.
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "pnpm"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
 
       # Root install without the oxide submodule, like ci-core/ci-backend.
       - name: Install dependencies

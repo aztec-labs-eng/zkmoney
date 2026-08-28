@@ -39,7 +39,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   // into localStorage, where the gateway redeems them (free utility sim) and
   // the paylink deposit claims them lazily in-tx.
   const fundOut = execSync(
-    `pnpm exec tsx scripts/fundSandboxAssertedDeposit.ts ${address} ${FUND_AMOUNT}`,
+    `pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${address} ${FUND_AMOUNT}`,
     { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
   ).toString()
   const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)
@@ -52,9 +52,8 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
 
   // Create: payment-link card → amount → confirm → sponsored deposit (one
   // passkey signature covers the escrow's funding pull; the proof runs
-  // in-browser). This is the account's FIRST tx, so the deferred ClaimFPC
-  // subscribe (+ account setup) is BATCHED into this very tx via
-  // subscribe_with_name_claim — asserted below by the consumed record.
+  // in-browser). The ClaimFPC subscribe (+ account setup) landed with the
+  // registration broadcast during onboarding, so this tx rides `sponsor`.
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
@@ -69,9 +68,9 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await page.getByRole("button", { name: "Create paylink" }).click()
   // Success is the created link's own detail sheet over Activity.
   await raceErrorModal(page, "Additional information")
-  // The batched subscribe landed with the create tx — the sponsored CLAIM below is what proves it,
-  // since `sponsor` reverts without a subscription note. The artifacts are deliberately KEPT: the
-  // subscription nullifier is siloed per FPC instance, so they subscribe again on the next one.
+  // `sponsor` reverts without a subscription note, so the sponsored create + claim landing is what
+  // proves the subscribe. The NameClaim artifacts are deliberately KEPT: the subscription
+  // nullifier is siloed per FPC instance, so they subscribe again on the next one.
   expect(await hasCachedNameClaim(page, address)).toBe(true)
 
   // View: the link is self-contained in the fragment. Amounts render at the
@@ -102,29 +101,34 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await page.getByRole("button", { name: "Create paylink" }).click()
   await raceErrorModal(page, "Additional information")
 
-  // View: flavor + email hint decode from the fragment alone; claiming is
-  // handed off to the app.
+  // View: flavor + email hint decode from the fragment alone; claiming is handed off to the app.
+  // The e2e build shortens EMAIL claim windows to 90s of CHAIN time
+  // (VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS), and a sandbox with a live block ticker warps the chain
+  // clock ~72s per block — so the window can already be gone by this view. The open-window
+  // assertions run only while it holds (CI runs --no-ticker, so it always holds there).
   await openCopiedLink(page)
-  await expect(page.getByText("locked to friend@example.com")).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
-  // CopyableLinkRow (aria-label) plus the footer CTA both expose "Copy link"; pin the primary button.
-  await expect(
-    page.getByRole("button", { name: "Copy link" }).filter({ hasText: "Copy link" }),
-  ).toBeVisible()
+  const expiredNotice = page.getByText("expired unclaimed")
+  const lockedHint = page.getByText("locked to friend@example.com")
+  await expect(lockedHint.or(expiredNotice).first()).toBeVisible({ timeout: 60_000 })
+  if (!(await expiredNotice.isVisible())) {
+    await expect(page.getByText("Unclaimed", { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
+    // CopyableLinkRow (aria-label) plus the footer CTA both expose "Copy link"; pin the primary button.
+    await expect(
+      page.getByRole("button", { name: "Copy link" }).filter({ hasText: "Copy link" }),
+    ).toBeVisible()
 
-  // ── Reclaim: the e2e build shortens EMAIL claim windows to 90s
-  // (VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS). The window is defined in CHAIN time and the
-  // CI sandbox runs --no-ticker, so drive the expiry ourselves: each mined block warps
-  // the sandbox clock ~72s, so three empty blocks land well past the window. Then
-  // reload (the MSK is memory-lost, so the creator re-unlocks with the passkey) and
+    // ── Drive the expiry: each mined block warps the sandbox clock ~72s, so three empty blocks
+    // land well past the window.
+    execSync("pnpm sandbox:drive-blocks", {
+      cwd: BACKEND_DIR,
+      stdio: "pipe",
+      timeout: 300_000,
+      env: { ...process.env, DRIVE_BLOCKS_COUNT: "3" },
+    })
+  }
+  // ── Reclaim: reload (the MSK is memory-lost, so the creator re-unlocks with the passkey) and
   // reclaim the escrow — a ClaimFPC-sponsored, sender-authorized refund_post_claim.
-  execSync("pnpm sandbox:drive-blocks", {
-    cwd: BACKEND_DIR,
-    stdio: "pipe",
-    timeout: 300_000,
-    env: { ...process.env, DRIVE_BLOCKS_COUNT: "3" },
-  })
   await page.reload()
   await expect(page.getByText("expired unclaimed")).toBeVisible({ timeout: 60_000 })
   await page.getByRole("button", { name: "Sign in with passkey" }).click()

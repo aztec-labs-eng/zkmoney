@@ -3,8 +3,6 @@ import { loadServerEnv } from "../src/api/env"
 
 const valid = {
   BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-1234",
-  X_CLIENT_ID: "id",
-  X_CLIENT_SECRET: "secret",
 }
 
 describe("loadServerEnv", () => {
@@ -14,6 +12,7 @@ describe("loadServerEnv", () => {
     expect(env.baseURL).toBe("http://localhost:3000")
     expect(env.db.databaseUrl).toBeUndefined()
     expect(env.db.sqlitePath).toBe(".data/launch-campaign.sqlite")
+    expect(env.accountServiceUrl).toBe("http://localhost:8060")
     expect(env.inviteBaseUrl).toBe("http://localhost:3000/invite")
     expect(env.inviteCookieDomain).toBeUndefined()
     expect(env.og.bucket).toBeUndefined()
@@ -77,14 +76,32 @@ describe("loadServerEnv", () => {
       AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
       BETTER_AUTH_URL: "https://campaign.zk.money",
       DATABASE_URL: "postgresql://user:pass@host/db",
+      ACCOUNT_SERVICE_URL: "https://account.zk.money",
     })
     expect(deployed.og.localDir).toBeUndefined()
   })
 
   it("lists every missing variable at once", () => {
-    expect(() => loadServerEnv({})).toThrowError(
-      /BETTER_AUTH_SECRET.*\n.*X_CLIENT_ID.*\n.*X_CLIENT_SECRET/s,
-    )
+    expect(() => loadServerEnv({})).toThrowError(/BETTER_AUTH_SECRET/)
+  })
+
+  it("requires ACCOUNT_SERVICE_URL in deployed environments (no localhost fallback)", () => {
+    expect(() =>
+      loadServerEnv({
+        ...valid,
+        AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+        BETTER_AUTH_URL: "https://campaign.zk.money",
+        DATABASE_URL: "postgresql://user:pass@host/db",
+      }),
+    ).toThrowError(/ACCOUNT_SERVICE_URL is required/)
+    const env = loadServerEnv({
+      ...valid,
+      AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+      BETTER_AUTH_URL: "https://campaign.zk.money",
+      DATABASE_URL: "postgresql://user:pass@host/db",
+      ACCOUNT_SERVICE_URL: "https://account.staging.zk.money",
+    })
+    expect(env.accountServiceUrl).toBe("https://account.staging.zk.money")
   })
 
   it("rejects a short secret", () => {
@@ -95,13 +112,19 @@ describe("loadServerEnv", () => {
 
   it("requires DATABASE_URL and an https BETTER_AUTH_URL in deployed environments", () => {
     expect(() =>
-      loadServerEnv({ ...valid, AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test", BETTER_AUTH_URL: "http://campaign.zk.money" }),
+      loadServerEnv({
+        ...valid,
+        AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+        BETTER_AUTH_URL: "http://campaign.zk.money",
+        ACCOUNT_SERVICE_URL: "https://account.zk.money",
+      }),
     ).toThrowError(/DATABASE_URL.*required|https/s)
     const env = loadServerEnv({
       ...valid,
       AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
       BETTER_AUTH_URL: "https://campaign.zk.money",
       DATABASE_URL: "postgresql://user:pass@host/db",
+      ACCOUNT_SERVICE_URL: "https://account.zk.money",
     })
     expect(env.deployed).toBe(true)
     expect(env.db.databaseUrl).toBe("postgresql://user:pass@host/db")

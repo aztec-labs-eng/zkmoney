@@ -24,7 +24,7 @@ import { renderSVG } from "uqr"
 import { showReportableError } from "../../errors/errorModal"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { requestAmountLabel } from "../../ui/format"
-import { useBack } from "../../ui/hooks"
+import { useBack, useLinkSharing } from "../../ui/hooks"
 import {
   DEPOSIT_STAGE_LABEL,
   getSipaDepositGateway,
@@ -33,7 +33,6 @@ import {
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { createAndStoreRequestLink } from "./requestLinkCreation"
-import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
 const MS_PER_DAY = 86_400_000
 
@@ -59,7 +58,7 @@ export function NewRequestLinkScreen() {
   const [stage, setStage] = useState<DepositStage>()
   const [error, setError] = useState<string>()
   const [result, setResult] = useState<MintedRequestLink>()
-  const { copied, copy, share } = useRequestLinkSharing(result?.url)
+  const { copied, copy, share } = useLinkSharing(result?.url)
 
   const parsedAmount = amount.trim() ? Number(amount) : 0
   const validAmount = !amount.trim() || (Number.isFinite(parsedAmount) && parsedAmount >= 0)

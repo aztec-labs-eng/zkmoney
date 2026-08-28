@@ -75,6 +75,7 @@ export function ConnectReceiveScreen() {
       addOrMergeContact: (entry) => ContactStorage.get().addOrMergeContact(entry),
       queueConnectBack: (entry) => PendingConnectBackStorage.get().enqueue(entry),
       connectBackVersion: CONNECT_BACK_VERSION,
+      ownTag: loadWalletIdentity()?.handle,
     })
     setAdding(false)
     if (result.kind === "added") {

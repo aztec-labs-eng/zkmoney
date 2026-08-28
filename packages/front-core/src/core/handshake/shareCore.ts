@@ -1,6 +1,8 @@
 import type { Address } from "viem"
+import type { Network } from "@obsidion/core/constants"
 import { encodeInline, type HandshakeInlinePacket } from "./handshakeInlineCodec"
-import { buildHandshakeLink, HANDSHAKE_LINK_HOST } from "./connectLink"
+import { buildHandshakeLink } from "./connectLink"
+import { normalizeTag } from "../../utils/normalizeTag"
 
 /**
  * Pure generate-side core for the serverless QR / link contact handshake. The platform React hooks
@@ -13,12 +15,15 @@ export const CONNECT_FORMAT_VERSION = "1.0"
 
 /** Collaborators the pure mint core needs — injected so the flow is testable. */
 export interface MintQRHandshakeShareDeps {
-  /** The owner's tag, used as the link `name` (omitted when absent). */
-  name: string | undefined
+  /** The owner's tag, carried in the packet (omitted when absent). */
+  tag: string | undefined
   /** The owner's own XMTP handle (Ethereum-format address) — connect-back target. */
   ownXmtpHandle: Address
   /** Chain segment of the packet `version` (e.g. "testnet"). */
-  chain: string
+  chain: Network
+  /** Wallet origin to mint on — `mintableOrigin(location.origin, network)` on web, `walletBaseUrl`
+   *  on mobile, which has no origin of its own. */
+  baseUrl: string
   /** Optional own L2 (Aztec) address for direct display / payment. */
   l2Address?: string
   /** Optional own L1 stealth address (web-fallback deposit target). */
@@ -51,11 +56,13 @@ export async function mintQRHandshakeShare(deps: MintQRHandshakeShareDeps): Prom
   }
   if (deps.l2Address) packet.l2Address = deps.l2Address
   if (deps.stealthAddress) packet.stealthAddress = deps.stealthAddress
+  // `encodeInline` validates the tag against the registry charset and throws on anything else.
+  if (deps.tag) packet.tag = normalizeTag(deps.tag)
 
   const encoded = encodeInline(packet)
   // Record only AFTER a successful encode — a malformed packet throws above and
   // never reaches here, so there is no orphaned local record.
   await deps.record(uuid)
 
-  return buildHandshakeLink(HANDSHAKE_LINK_HOST, deps.name, encoded)
+  return buildHandshakeLink(deps.baseUrl, encoded)
 }

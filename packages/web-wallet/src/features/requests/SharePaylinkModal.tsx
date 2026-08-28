@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react"
 import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -7,18 +6,17 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
-import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { requestAmountLabel, rowTimestamp } from "../../ui/format"
+import { useLinkSharing } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
-import { CancelRequestConfirmModal, RequestCancelledModal } from "../contacts/RequestDetailModal"
-import { cancelRequestById } from "../contacts/requestActions"
 import { linkExpiryLabel, requestShareStatus, shareDisplayUrl } from "./shareView"
-import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted
- * link row: share/copy the link while it's unclaimed, see who paid once it's fulfilled, cancel it
- * (through the shared confirm sheet).
+ * link row: share/copy the link while it's unpaid, and see who paid once it's fulfilled.
+ *
+ * The sheet offers no cancel. A minted request link is a bearer document whose SIPA is already
+ * broadcast, so nothing local can revoke it — the feed row owns removing the row.
  */
 export function SharePaylinkModal({
   request,
@@ -32,112 +30,50 @@ export function SharePaylinkModal({
   onClose: () => void
 }) {
   const url = buildRequestShareUrl(request, requesterTag, location.origin) ?? undefined
-  const { copied, copy, share } = useRequestLinkSharing(url)
+  const { copied, copy, share } = useLinkSharing(url)
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
-  const [phase, setPhase] = useState<"view" | "confirm" | "cancelled">("view")
-  const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    if (phase !== "cancelled") return
-    const t = setTimeout(onClose, 1600)
-    return () => clearTimeout(t)
-  }, [phase, onClose])
-
-  // `request` is a snapshot; a cancel refused by storage means the row settled meanwhile, and the
-  // live feed behind this sheet already shows how.
-  const cancel = () => {
-    if (busy) return
-    setBusy(true)
-    void cancelRequestById(request.id)
-      .then((applied) => {
-        if (applied) {
-          setPhase("cancelled")
-          return
-        }
-        showErrorModal({
-          title: "Paylink not cancelled",
-          message: "This paylink was already paid or closed, so there is nothing to cancel.",
-          context: "request-link:cancel",
-        })
-        onClose()
-      })
-      .catch((cause) =>
-        showReportableError(cause, "request-link:cancel", {
-          message: "The paylink wasn't cancelled — try again.",
-        }),
-      )
-      .finally(() => setBusy(false))
-  }
-
-  if (phase === "cancelled") return <RequestCancelledModal />
-  if (phase === "confirm") {
-    return <CancelRequestConfirmModal busy={busy} onConfirm={cancel} onClose={onClose} />
-  }
+  const amountLabel = requestAmountLabel(request.amount)
+  // An any-amount link has no figure to promise, so it states who bears the fee and stops there.
+  const quotable = request.amount > 0
 
   return (
     <Modal variant="create" label="Request via paylink" onClose={onClose}>
       <div className="ww-create-modal__body">
-        <div className="ww-create-modal__head">
-          <span className="ww-create-modal__badge">
+        <div className="ww-share-modal__head">
+          <span className="ww-share-modal__badge">
             <Icon name="link" size={32} color="#fff" />
           </span>
-          <div className="ww-share-modal__title">
-            <GradientText size={24} weight={700}>
-              Request via paylink
+          <div className="ww-share-modal__hero">
+            <GradientText size={50} weight={700}>
+              {amountLabel}
             </GradientText>
-            {url && (
-              <button
-                type="button"
-                className="zkm-btn-reset ww-share-modal__link"
-                aria-label="Copy paylink"
-                onClick={() => void copy()}
-              >
-                {shareDisplayUrl(url)}
-                <Icon name={copied ? "check" : "copy"} size={12} />
-              </button>
-            )}
+            <div className="ww-share-modal__meta">
+              {url && (
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-share-modal__link"
+                  aria-label="Copy link"
+                  onClick={() => void copy()}
+                >
+                  {shareDisplayUrl(url)}
+                  <Icon name={copied ? "check" : "copy"} size={16} />
+                </button>
+              )}
+              <span className="ww-share-modal__date">{rowTimestamp(request.createdAt)}</span>
+            </div>
           </div>
-        </div>
-
-        <div className="ww-review-card">
-          <ConfirmationSheetDetailRow label="Type" value="Receive" />
-          <ConfirmationSheetDetailRow
-            label="Requested amount"
-            value={requestAmountLabel(request.amount)}
-          />
-          {request.note && <ConfirmationSheetDetailRow label="Note" value={request.note} />}
-          <ConfirmationSheetDetailRow
-            label="Date created"
-            value={rowTimestamp(request.createdAt)}
-          />
-          {payer && request.status === "fulfilled" && (
-            <ConfirmationSheetDetailRow label="Paid by" value={payer.displayName} />
-          )}
-          <div className="ww-review-card__divider" />
-          <ConfirmationSheetDetailRow
-            label="Status"
-            value={<StatusBadge label={status.label} badgeStyle={status.badgeStyle} />}
-          />
-          {status.active && expiry && (
-            <ConfirmationSheetDetailRow label="Link expiry" value={expiry} />
-          )}
         </div>
 
         {status.active &&
           (url ? (
             <div className="ww-share-modal__buttons">
               <PrimaryGradientButton
-                title="Share"
+                title={copied ? "Copied!" : "Copy link"}
                 buttonStyle="dark"
-                trailingIcon="share-forward"
-                onClick={() => void share()}
-              />
-              <PrimaryGradientButton
-                title={copied ? "Copied!" : "Copy paylink"}
-                trailingIcon="copy"
                 onClick={() => void copy()}
               />
+              <PrimaryGradientButton title="Share" onClick={() => void share()} />
             </div>
           ) : (
             <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
@@ -145,33 +81,59 @@ export function SharePaylinkModal({
             </span>
           ))}
 
+        <div className="ww-review-card">
+          <ConfirmationSheetDetailRow
+            label="Status"
+            value={<StatusBadge label={status.label} badgeStyle={status.badgeStyle} />}
+          />
+          {request.note && <ConfirmationSheetDetailRow label="Note" value={request.note} />}
+          {status.active && expiry && (
+            <ConfirmationSheetDetailRow label="Link expiry" value={expiry} />
+          )}
+          {payer && request.status === "fulfilled" && (
+            <ConfirmationSheetDetailRow label="Paid by" value={payer.displayName} />
+          )}
+          {status.active && (
+            <>
+              <ConfirmationSheetDetailRow label="Fee" value="Paid by sender" />
+              {quotable && (
+                <>
+                  <div className="ww-review-card__divider" />
+                  <ConfirmationSheetDetailRow label="Received" value={amountLabel} />
+                </>
+              )}
+            </>
+          )}
+        </div>
+
+        {status.active && quotable && (
+          <p className="ww-fee-note">
+            <Icon name="info-circle" size={16} />
+            <span>
+              You receive {amountLabel}. The fee is added to the sender's total if they pay from an
+              external wallet.
+            </span>
+          </p>
+        )}
+
         {status.active && (
-          <>
-            <div className="ww-info-section">
-              <GradientText size={16} weight={700}>
-                Additional information
-              </GradientText>
-              <div className="ww-info-card">
-                <span className="ww-info-card__icon">
-                  <Icon name="calendar-x" size={24} />
+          <div className="ww-info-section">
+            <GradientText size={16} weight={700}>
+              Additional information
+            </GradientText>
+            <div className="ww-info-card">
+              <span className="ww-info-card__icon">
+                <Icon name="calendar-x" size={24} />
+              </span>
+              <span className="ww-info-card__text">
+                <span className="ww-info-card__title">Link expiry</span>
+                <span className="ww-info-card__body">
+                  After expiry, this paylink can no longer be used. To request again, generate a new
+                  paylink.
                 </span>
-                <span className="ww-info-card__text">
-                  <span className="ww-info-card__title">Link expiry</span>
-                  <span className="ww-info-card__body">
-                    After expiry, this paylink can no longer be used. To request again, generate a
-                    new paylink.
-                  </span>
-                </span>
-              </div>
+              </span>
             </div>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-cancel-paylink"
-              onClick={() => setPhase("confirm")}
-            >
-              Cancel paylink
-            </button>
-          </>
+          </div>
         )}
       </div>
     </Modal>

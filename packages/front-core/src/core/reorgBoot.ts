@@ -6,10 +6,10 @@
  */
 
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { syncPXE } from "@obsidion/sdk"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { IStorageAdapter } from "./storages/adapter"
-import { manifestCanonicalVersion } from "./migration"
+import { EncryptedStorageAdapter } from "./storages/EncryptedStorageAdapter"
+import { isFrozenGenerationVersion } from "./migration"
 import {
   AppNotificationStore,
   ReorgMonitor,
@@ -57,11 +57,12 @@ export function createReorgMonitor({
         notificationStore: AppNotificationStore.get(storage),
       }).handleOutcome(outcome))
 
-  // Freeze probe: rollupVersion drifting from this build's canonical generation means the active
-  // generation froze. One mismatch only arms a pending signal (a lone bad read must not
-  // terminal-fail every watched payment); a second consecutive mismatch confirms — latched, no
+  // Freeze probe: the node reporting a rollupVersion the manifest lists as FROZEN means the
+  // active generation froze. A version the manifest does not know (sandbox, staging previews,
+  // fresh deploys) is not a freeze. One hit only arms a pending signal (a lone bad read must not
+  // terminal-fail every watched payment); a second consecutive hit confirms — latched, no
   // unfreeze — and runs the once-per-launch freeze sweep so persisted rows get terminal demotes
-  // + exit-required notices even on a cold launch into a frozen generation. A matching probe
+  // + exit-required notices even on a cold launch into a frozen generation. A non-frozen probe
   // disarms; a probe error keeps the latched state.
   let frozen = false
   let pendingFreezeSignal = false
@@ -70,7 +71,7 @@ export function createReorgMonitor({
     if (frozen) return true
     try {
       const info = await wallet.node.getNodeInfo()
-      if (Number(info.rollupVersion) === manifestCanonicalVersion()) {
+      if (!isFrozenGenerationVersion(Number(info.rollupVersion))) {
         pendingFreezeSignal = false
         return false
       }
@@ -101,12 +102,16 @@ export function createReorgMonitor({
     transactionStorage: TransactionStorage.get(storage),
     withdrawalStorage: WithdrawalStorage.get(storage),
     sipaDepositStore: SIPADepositStore.get(storage),
-    raceStorage: TxRaceStorage.get(storage),
+    // Encrypted at rest (replacement hash + cancel/speedup kind). A plain adapter is refused —
+    // the client must already have constructed the singleton (mobile: PXE init; web: NotificationsMount).
+    raceStorage: EncryptedStorageAdapter.isEncrypted(storage)
+      ? TxRaceStorage.get(storage)
+      : TxRaceStorage.get(),
     // Withdrawal finalization re-check: re-arm the phase watcher; it re-reads the burn receipt and
     // $isWithdrawalSpent. Un-bootstrapped (sandbox / cold manifest) throws into the monitor's
     // guarded catch.
     rerunWithdrawalFinalization: () => WithdrawalTrackingService.get().resumeAll(),
-    kickPxeSync: () => syncPXE(wallet.pxe),
+    kickPxeSync: () => wallet.pxe.sync(),
     isFrozen,
     onOutcome: handleOutcome,
   })
