@@ -71,6 +71,8 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-web-wallet-preview-deps
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
   guard:
     # Label opt-in + one-time-setup preflight.
@@ -138,6 +140,8 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-web-wallet-preview-deps
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config. The RP ID is the preview zone — a registrable-domain suffix
