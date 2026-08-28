@@ -69,7 +69,7 @@ function envelopeDoc(): any {
       },
       paylinkDirect: { classId: classIdOf("paylinkDirect") },
       paylinkEmail: { classId: classIdOf("paylinkEmail") },
-      alphaAccount: { classId: classIdOf("alphaAccount") },
+      obsidionAccountAlpha: { classId: classIdOf("obsidionAccountAlpha") },
     },
     vkeys: { zkJwtVkeyHash: VKEY_HASH },
   }
@@ -211,7 +211,7 @@ describe("sandbox profile document", () => {
       "claimFpc",
       "paylinkDirect",
       "paylinkEmail",
-      "alphaAccount",
+      "obsidionAccountAlpha",
     ]) {
       const entry = contracts[name]
       expect(entry && isL2ContractEntry(entry) && entry.classId).toMatch(/^0x[0-9a-f]{64}$/)

@@ -52,7 +52,7 @@ describe("document rules", () => {
   })
 
   it("rejects an address on a per-instance contract, naming the row", () => {
-    for (const name of ["paylinkDirect", "paylinkEmail", "alphaAccount"]) {
+    for (const name of ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"]) {
       const doc = stagingDoc()
       doc.versions["0.0.2"].contracts[name] = {
         address: "0x" + "1".repeat(64),

@@ -18,16 +18,16 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import type { ContractName } from "@obsidion/core/types"
 
-/** Manifest entry → the catalog contract whose artifact fixes its class id. */
-const CATALOG_ARTIFACTS = {
-  sponsorFPC: "sponsorFPC",
-  oidcKeyRegistry: "oidcKeyRegistry",
-  passwordFPC: "passwordFPC",
-  claimFpc: "claimFpc",
-  paylinkDirect: "paylinkDirect",
-  paylinkEmail: "paylinkEmail",
-  alphaAccount: "obsidionAccountAlpha",
-} as const satisfies Record<string, ContractName>
+/** Catalog contracts the manifest publishes; each entry's class id comes from that artifact. */
+const CATALOG_ENTRIES = [
+  "sponsorFPC",
+  "oidcKeyRegistry",
+  "passwordFPC",
+  "claimFpc",
+  "paylinkDirect",
+  "paylinkEmail",
+  "obsidionAccountAlpha",
+] as const satisfies readonly ContractName[]
 
 /**
  * The admin's class is an Aztec account contract, not a catalog entry. It lives here so the
@@ -36,7 +36,7 @@ const CATALOG_ARTIFACTS = {
 export const ADMIN_ACCOUNT_ARTIFACT = SchnorrInitializerlessAccountContractArtifact
 
 /** Entries pinned by class alone — no canonical instance is ever deployed for them. */
-const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "alphaAccount"] as const
+const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"] as const
 
 /**
  * Entries the deploy can publish an instance of. An address for anything else is refused rather
@@ -45,7 +45,7 @@ const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "alphaAccount"] as const
  */
 const INSTANCE_ENTRIES: ReadonlySet<string> = new Set([
   "adminAccount",
-  ...Object.keys(CATALOG_ARTIFACTS).filter(
+  ...CATALOG_ENTRIES.filter(
     (name) => !(CLASS_ONLY as readonly string[]).includes(name),
   ),
 ])
@@ -55,10 +55,10 @@ export function manifestArtifacts(
   catalog: Partial<Record<ContractName, ContractArtifact>>,
 ): Record<string, ContractArtifact> {
   const artifacts: Record<string, ContractArtifact> = { adminAccount: ADMIN_ACCOUNT_ARTIFACT }
-  for (const [name, contract] of Object.entries(CATALOG_ARTIFACTS)) {
-    const artifact = catalog[contract]
+  for (const name of CATALOG_ENTRIES) {
+    const artifact = catalog[name]
     if (!artifact) {
-      throw new Error(`no artifact supplied for manifest entry "${name}" (${contract})`)
+      throw new Error(`no artifact supplied for manifest entry "${name}"`)
     }
     artifacts[name] = artifact
   }

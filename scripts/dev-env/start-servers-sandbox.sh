@@ -202,14 +202,16 @@ fi
 # manifest). One run:deploy covers the whole graph, funding included; it is idempotent against the
 # CHAIN (deterministic addresses + on-chain inventory), so a rerun self-heals partial deploys and a
 # fresh chain redeploys everything without any force flag. The gate is the deploy's persisted
-# envelope: its slot must match this checkout's version and carry a deployed sponsorFPC.
+# envelope: its slot must match this checkout's version, carry a deployed sponsorFPC, and spell its
+# account entry the way this checkout's profile generator reads it — an envelope written before a
+# contract-key rename would otherwise skip the deploy and fail the generator instead.
 OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$CONTRACT_VERSION}"
 ENVELOPE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json"
 NEEDS_OBSIDION="$NEEDS_DEPLOY"
 if [ "$FORCE_DEPLOY" = "1" ] || [ ! -f "$ENVELOPE_PATH" ]; then
   NEEDS_OBSIDION=1
 elif [ "$NEEDS_OBSIDION" = "0" ] && \
-   ! node -e "const e=require('$ENVELOPE_PATH');process.exit(e?.slot==='$OBSIDION_VERSION'&&e?.contracts?.sponsorFPC?.address ? 0 : 1)" 2>/dev/null; then
+   ! node -e "const e=require('$ENVELOPE_PATH');process.exit(e?.slot==='$OBSIDION_VERSION'&&e?.contracts?.sponsorFPC?.address&&e?.contracts?.obsidionAccountAlpha ? 0 : 1)" 2>/dev/null; then
   NEEDS_OBSIDION=1
 fi
 if [ "$NEEDS_OBSIDION" = "1" ]; then

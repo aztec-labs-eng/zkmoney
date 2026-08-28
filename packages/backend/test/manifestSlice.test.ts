@@ -55,7 +55,7 @@ const CLASS_IDS: Record<string, string> = {
   claimFpc: CLASS(6),
   paylinkDirect: CLASS(7),
   paylinkEmail: CLASS(8),
-  alphaAccount: CLASS(9),
+  obsidionAccountAlpha: CLASS(9),
 }
 
 const POLICY_MANIFEST = { version: 1, depth: 6, root: "0x0a", entries: [] }
@@ -93,7 +93,7 @@ describe("manifest artifact mapping", () => {
       claimFpc: tagged("claimFpc"),
       paylinkDirect: tagged("paylinkDirect"),
       paylinkEmail: tagged("paylinkEmail"),
-      alphaAccount: tagged("obsidionAccountAlpha"),
+      obsidionAccountAlpha: tagged("obsidionAccountAlpha"),
     })
   })
 
@@ -125,7 +125,7 @@ describe("manifest slice", () => {
         passwordFPC: { address: L2(6), classId: CLASS(5) },
         paylinkDirect: { classId: CLASS(7) },
         paylinkEmail: { classId: CLASS(8) },
-        alphaAccount: { classId: CLASS(9) },
+        obsidionAccountAlpha: { classId: CLASS(9) },
       },
       vkeys: { zkJwtVkeyHash: hex(0x2e, 32) },
     })
@@ -134,7 +134,7 @@ describe("manifest slice", () => {
   it("gives the class-only entries a class id and no address", () => {
     const { contracts } = buildManifestSlice(testnetInput())
 
-    for (const name of ["paylinkDirect", "paylinkEmail", "alphaAccount"]) {
+    for (const name of ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"]) {
       expect(contracts[name]).not.toHaveProperty("address")
       expect(contracts[name]).toHaveProperty("classId")
     }

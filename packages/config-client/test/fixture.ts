@@ -35,7 +35,7 @@ export function stagingDoc(): any {
         },
         contracts: {
           adminAccount: { address: F32(11), classId: F32(111) },
-          alphaAccount: { classId: F32(112) },
+          obsidionAccountAlpha: { classId: F32(112) },
           oidcKeyRegistry: { address: F32(13), classId: F32(113) },
           sponsorFPC: { address: F32(14), classId: F32(114) },
         },
@@ -60,7 +60,7 @@ export function stagingDoc(): any {
           // A second L1 entry — L1 rows never reach a snapshot's L2 map.
           stealthPortal: { address: "0x11196a10ae4ceff9d44b40e254c039e6dd974111" },
           adminAccount: { address: F32(1), classId: F32(101) },
-          alphaAccount: { classId: F32(102) },
+          obsidionAccountAlpha: { classId: F32(102) },
           oidcKeyRegistry: { address: F32(3), classId: F32(103) },
           sponsorFPC: { address: F32(4), classId: F32(104) },
           claimFpc: {
