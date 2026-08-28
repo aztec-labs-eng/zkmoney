@@ -9,7 +9,7 @@ The reporting layer for the wallet-first usage metrics (ULT-733, closing the ULT
 | PostHog dashboards | `/events` passthrough (near-realtime) + degraded paylink copy (~24h delay, day-truncated, HMAC'd link ids) | PostHog project members |
 | Postgres k=5 views | `paylink_events` weekly aggregates, k=5 floor | `zkmoney_reporting` role only |
 
-PostHog event names: `/events` rows arrive under their wallet event name (`distinct_id` = the wallet's persistent anonymous device id). Degraded paylink rows arrive as `paylink_funnel` with a `stage` property (`created` / `link_opened` / `claimed` / `refunded`) and `distinct_id` = the peppered link id — deliberately a different id space, never joinable to a device.
+PostHog event names: `/events` rows arrive under their wallet event name (`distinct_id` = the wallet's persistent anonymous device id). Cohort caveat: on 2026-08-28 (ULT-740) the device id became a derivation of a local base id and every existing device's id rotated once — devices first seen before that date reappear as new devices, so retention curves spanning the cutover undercount. Degraded paylink rows arrive as `paylink_funnel` with a `stage` property (`created` / `link_opened` / `claimed` / `refunded`) and `distinct_id` = the peppered link id — deliberately a different id space, never joinable to a device.
 
 ## Dashboards
 
