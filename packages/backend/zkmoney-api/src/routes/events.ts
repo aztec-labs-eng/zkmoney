@@ -98,12 +98,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "contact:request",
     "contact:request-cancel",
     "contact:send",
-    "create",
     "create_account",
     "deposit:recover",
     "deposit:self-sweep",
     "deposit:send",
-    "enter",
     "enter_passkey",
     "identity:unlock",
     "paylink:cancel",
@@ -153,8 +151,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "paylink-reclaim",
     // BenchmarkFlow's refund leg (tx_timing).
     "paylink-refund",
-    "ellipsis",
-    "hidden",
   ),
   fresh: BOOL,
   fulfills_request: BOOL,
@@ -171,20 +167,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   pooled: BOOL,
   prev_stage_ms: INT,
   proving_ms: INT,
-  reason: enumOf(
-    "ambiguous",
-    "confirm",
-    "needs_signin",
-    "recipient-not-reachable",
-    "registration",
-    "rejected",
-    "stuck",
-    "threw",
-    "unclaimed",
-    "unsweepable",
-  ),
-  retry: BOOL,
+  // RecoveryReason plus the registration self-sweep (DepositExitModal).
+  reason: enumOf("registration", "stuck", "unsweepable"),
   simulation_ms: INT,
+  // Time from a withdrawal's L2 confirm to its L1 leg becoming finalizable (withdrawFunnel).
+  since_confirm_ms: INT,
   source: enumOf("contact", "link"),
   stage: enumOf(
     // Proving flows (signing-in/proving-jwt are the email-claim legs).

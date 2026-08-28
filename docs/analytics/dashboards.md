@@ -19,10 +19,11 @@ Five dashboards, one per funnel. Panels are Trends/Funnel insights over the name
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Onboarding funnel | Funnel, per-step drop-off, breakdown by `named` on the last step — the tag step is deliberately NOT a spine step: nameless wallets complete without ever emitting a tag event | `onboarding_started` → `onboarding_handle_checked` → `onboarding_account_created` → `onboarding_completed` |
+| Onboarding funnel | Funnel, per-step drop-off, breakdown by `named` on the last step — the spine is only what EVERY completion emits: the handle check and the tag events are branch steps, since nameless entries (and passkey hand-offs) skip both | `onboarding_started` → `onboarding_account_created` → `onboarding_completed` |
+| Handle checks | Trends, breakdown by `claim_status` (`reserved` vs `claimed`) — the availability check on the invite step; not a spine step because nameless and hand-off entries never run it | `onboarding_handle_checked` |
 | Tag branch | Funnel over the named completions only (`onboarding_completed` filtered `named = true`) | `onboarding_account_created` → `onboarding_tag_claimed` (or `onboarding_tag_custody`) → `onboarding_completed` |
 | Oxide stage laps | Trends, avg of `prev_stage_ms` broken down by `stage` (`derive` / `claim` / `broadcast`) | `onboarding_oxide_stage` |
-| Onboarding failures | Trends, breakdown by `code`, filtered `action` in (`unlock_access`, `claim_tag`, `enter_passkey`, `create`, `create_account`, `enter`, `check_pending`, `pending_retry`, `reregister_check`, `identity:unlock`) — the onboarding/entry action names | `action_failed` |
+| Onboarding failures | Trends, breakdown by `code`, filtered `action` in (`unlock_access`, `claim_tag`, `enter_passkey`, `create_account`, `check_pending`, `pending_retry`, `reregister_check`, `identity:unlock`) — the onboarding/entry action names | `action_failed` |
 | Tag custody → confirmed lag | Trends, avg `custody_to_confirmed_ms` | `onboarding_tag_claimed` |
 
 ### 2. Send (contact send + pay-a-request)
@@ -43,6 +44,7 @@ Five dashboards, one per funnel. Panels are Trends/Funnel insights over the name
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Withdraw funnel | Funnel | `withdraw_opened` → `withdraw_confirmed` → `withdraw_submitted` → `withdraw_finalization_ready` → `withdraw_finalized` |
+| Ready lag | Trends, percentiles of `since_confirm_ms` (L2 confirm → L1 leg finalizable) | `withdraw_finalization_ready` |
 | L1 wait distribution | Trends, percentiles of `l1_wait_ms` | `withdraw_finalized` |
 | Self-finalize share | HogQL: `withdrawal_self_finalized` / `withdraw_finalized` per week | both |
 | Withdraw failures | Trends, breakdown by `code`, `action` = `withdraw:submit` | `action_failed` |
@@ -53,11 +55,11 @@ Five dashboards, one per funnel. Panels are Trends/Funnel insights over the name
 | --- | --- | --- |
 | Deposit funnel | Funnel — the spine is display → funded → swept, agnostic to where the address came from | `deposit_sheet_opened` → `deposit_address_shown` → `deposit_funded` → `deposit_swept` |
 | Address source split | Trends, breakdown by `pooled` on `deposit_address_shown` (pool hit vs Generate fallback) and by `funding` on `deposit_funded` (connected-wallet send vs external transfer caught by the funding poll) | `deposit_address_shown`, `deposit_funded` |
-| Generate fallback | Funnel over the empty-pool path only (fires solely on a Generate click) | `address_resolve_started` → `address_resolve_succeeded` → `address_published` |
+| Generate fallback | Funnel over the empty-pool path only — a Generate click, or the connected-wallet CTA when no address exists yet | `address_resolve_started` → `address_resolve_succeeded` → `address_published` |
 | Resolve stage laps | Trends, avg `prev_stage_ms` by `stage` | `deposit_resolve_stage` |
 | Publish latency | Trends, percentiles of `duration_ms` | `address_published` |
 | Resolve/publish failures | Trends | `address_resolve_failed`, `address_publish_failed` |
-| Recovery + self-sweep | Trends, breakdown by `reason` (`registration` = manual registration sweep, `stuck` = plain deposit) | `deposit_recovered`, `deposit_self_swept` |
+| Recovery + self-sweep | Trends, breakdown by `reason` (`registration` = manual registration sweep, `stuck` = plain deposit, `unsweepable` = recovered because the relayer can never sweep it) | `deposit_recovered`, `deposit_self_swept` |
 
 ### 5. Paylink (degraded copy + landing beacon)
 

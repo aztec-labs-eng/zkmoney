@@ -443,11 +443,14 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           mode: passkeyEntry ? "enter" : "create",
         })
       }
-      await finishSignup()
+      await finishSignup("")
     } catch (err) {
       if (gen !== opGen.current) return
-      fireEvent("action_failed", { action: "create_account", code: failureCode(err) })
-      setModalError(passkeyErrorMessage(err))
+      fireEvent("action_failed", {
+        action: passkeyEntry ? "enter_passkey" : "create_account",
+        code: failureCode(err),
+      })
+      setModalError(passkeyEntry ? enterErrorMessage(err) : passkeyErrorMessage(err))
     } finally {
       if (gen === opGen.current) {
         setModalBusy(false)
@@ -503,16 +506,20 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
    * The signup is complete once the account-service holds the op: save the
    * identity NOW (before the carousel), so cancelling or closing anything from
    * here on cannot strand a claimed tag without a wallet identity.
+   *
+   * The handle is a parameter, never the `handle` state: enterNameless completes inside a render
+   * closure that may still hold a prefilled handle, and persisting it would give the nameless
+   * wallet a name it never claimed (waving it past NameGate).
    */
-  const completeSignup = () => {
+  const completeSignup = (effectiveHandle: string) => {
     const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
     const stillPending = rec !== null && rec.phase !== "confirmed"
     fireEvent("onboarding_completed", {
       total_duration_ms: Math.round(performance.now() - startedAtRef.current),
-      named: !!handle,
+      named: !!effectiveHandle,
     })
     saveWalletIdentity({
-      ...(handle ? { handle } : {}),
+      ...(effectiveHandle ? { handle: effectiveHandle } : {}),
       address: addressRef.current!,
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
@@ -532,13 +539,13 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
    * stays up with the line note (WalletGate would bounce the identity anyway), and a nameless
    * attempt steers back to the name step, since skipping the line needs a name to deposit for.
    */
-  const finishSignup = async () => {
+  const finishSignup = async (effectiveHandle: string) => {
     const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
-    if (registrationAdmits(rec?.phase ?? "")) return completeSignup()
+    if (registrationAdmits(rec?.phase ?? "")) return completeSignup(effectiveHandle)
     let position: number | null | undefined
     if (keysRef.current) {
       const check = await checkAdmission(deriveBootstrapKey(keysRef.current.secretKey))
-      if (check.status === "granted") return completeSignup()
+      if (check.status === "granted") return completeSignup(effectiveHandle)
       if (check.status === "queued") position = check.queuePosition
     }
     if (rec) {
@@ -604,7 +611,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
     if (outcome.kind === "custody") {
-      completeSignup()
+      completeSignup(handle)
       return
     }
     saveRegistrationTerms({
@@ -619,7 +626,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     setFreshClaim(outcome.claim)
     watchDeferredBroadcast(outcome.broadcastDone)
     if (outcome.claim.terms?.fee === "0" && !depositIntentRef.current) {
-      await finishSignup()
+      await finishSignup(handle)
       return
     }
     setStep("pending")
@@ -743,7 +750,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
     const latest = getPendingStore().get(pinned.account)
     if (outcome === "confirmed") {
-      if (keysRef.current && !recoveredRef.current) completeSignup()
+      if (keysRef.current && !recoveredRef.current) completeSignup(handle)
       else enterWithRecordIdentity(latest ?? pinned)
       return true
     }
@@ -895,7 +902,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       // Deposit landed: the wizard can end — a reloaded tab enters on the record's identity.
       if (latest && hasCustody(latest)) {
         if (keysRef.current && !recoveredRef.current) {
-          completeSignup()
+          completeSignup(handle)
           return
         }
         enterWithRecordIdentity(latest)
@@ -924,7 +931,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
     if (record.phase !== "confirmed" && record.phase !== "funded") return
     if (keysRef.current && !recoveredRef.current) {
-      completeSignup()
+      completeSignup(handle)
       return
     }
     if (record.phase === "funded") {
@@ -1082,7 +1089,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   })()
   const enterDepositLater = () => {
     if (!record) return
-    if (keysRef.current) return void finishSignup()
+    if (keysRef.current) return void finishSignup(handle)
     // Record-only session (reloaded tab): no key to sign an admission check with, so entry
     // rides the cached grant or the paid skip; otherwise the line note explains the wait.
     if (registrationAdmits(record.phase)) return enterWithRecordIdentity(record)

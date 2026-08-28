@@ -278,6 +278,34 @@ describe("DepositScreen — claiming gate", () => {
     }
   })
 
+  it("emits deposit_funded once even when two slow polls settle together", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    vi.useFakeTimers()
+    try {
+      await render()
+      const generate = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Generate",
+      )
+      await act(async () => generate!.click())
+
+      // Two ticks elapse while both reads hang, then both settle funded at once.
+      const settlers: Array<(b: bigint) => void> = []
+      const hang = () => new Promise<bigint>((resolve) => settlers.push(resolve))
+      readL1TokenBalance.mockImplementationOnce(hang).mockImplementationOnce(hang)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(settlers).toHaveLength(2)
+      await act(async () => settlers.forEach((s) => s(5n)))
+
+      expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_funded")).toHaveLength(1)
+      expect(navigate).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("offers disconnect only while a wallet is connected", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()

@@ -179,12 +179,18 @@ describe("POST /events", () => {
         session_id: sid,
         props: { action: "unlock_access", code: "unknown", stage: "derive", mode: "enter", reason: "registration" },
       })
+      await post2({
+        event: "withdraw_finalization_ready",
+        session_id: sid,
+        props: { since_confirm_ms: 60_000 },
+      })
       expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
         { duration_ms: 10, claim_status: "reserved" },
         { total_duration_ms: 10, named: false },
         { pooled: true },
         { funding: "external", amount_bucket: "<50" },
         { action: "unlock_access", code: "unknown", stage: "derive", mode: "enter", reason: "registration" },
+        { since_confirm_ms: 60_000 },
       ])
 
       // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.
@@ -195,7 +201,9 @@ describe("POST /events", () => {
       await post2({
         event: "action_failed",
         session_id: sid,
-        props: { action: "signin", code: "handle_missing", mode: "reuse", stage: "sponsor" },
+        // "create"/"enter" are onboarding modes, never action values; "rejected" was never an
+        // analytics reason; "ellipsis" was a flow value with no emitter; retry has no prop emitter.
+        props: { action: "create", code: "handle_missing", mode: "reuse", stage: "sponsor", reason: "rejected", flow: "ellipsis", retry: true },
       })
       expect(capture).toHaveBeenCalledWith({
         event: "action_failed",
