@@ -67,6 +67,43 @@ async function requestWithdrawalQuote(
   return new SwapOnWithdrawQuoteReader(client, config.network).quoteExactInput(output, swapInput)
 }
 
+/**
+ * The atomic floor a swap withdrawal has to clear: the processor tip plus everything the escrow's
+ * own deductions take, so `planSwapOnWithdraw` has something left to swap. Zero for a direct DAI
+ * withdrawal, and zero until the manifest answers — the form then only applies its own minimum, and
+ * a too-small swap would still be caught at plan time.
+ */
+export function useSwapMinimumAtomic(receiveAsset: WithdrawalReceiveAsset): bigint {
+  const [floor, setFloor] = useState(0n)
+
+  useEffect(() => {
+    if (receiveAsset === "DAI") {
+      setFloor(0n)
+      return
+    }
+    let active = true
+    void (async () => {
+      try {
+        const config = getConfig()
+        const tuple = await getOxideTuple(config)
+        const cut = await fpcFundingCut(
+          l1PublicClient(config),
+          requireTupleField(tuple, "portal") as Address,
+        )
+        const tip = BigInt(requireTupleField(tuple, "swapRelayerTip"))
+        if (active) setFloor(WITHDRAW_PROCESSOR_TIP + cut + tip)
+      } catch {
+        if (active) setFloor(0n)
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [receiveAsset])
+
+  return floor
+}
+
 /** Debounced, stale-safe quote state for one exact source-asset amount. */
 export function useWithdrawalQuote({
   receiveAsset,
