@@ -3290,7 +3290,8 @@ don't need it, and CI's web-wallet-e2e passes `--no-ticker` (§4.3) so its clock
 day.
 
 The sandbox dev-env orchestration is unified under `scripts/dev-env/` (shared by web + mobile):
-`sandbox-up.sh` (headless full-stack bring-up, `--no-ticker` above), `sandbox-down.sh` (teardown —
+`sandbox-up.sh` (headless full-stack bring-up, `--no-ticker` above; it consumes `--force-deploy`
+itself so the backend launcher is not invoked for a duplicate deployment), `sandbox-down.sh` (teardown —
 kills LISTENERS only via `lib.sh`, so a browser tab connected to the aztec node/dev server is never
 reaped with the stack; default keeps per-sandbox state, `--wipe` drops postgres volumes + generated
 state, `--wipe-app` uninstalls the booted iOS simulator app), `start-servers-sandbox.sh` (the
