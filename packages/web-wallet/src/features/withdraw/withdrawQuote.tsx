@@ -15,6 +15,7 @@ import {
 import { formatUnits, parseUnits, type Address, type PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { tokenAmount } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 
 export type WithdrawalQuoteState =
@@ -187,7 +188,7 @@ export function WithdrawalEstimate({
       case "unavailable":
         return "Estimate unavailable"
       case "ready":
-        return `${formatUnits(state.amountOut, state.decimals)} ${option.symbol}`
+        return `${tokenAmount(formatUnits(state.amountOut, state.decimals))} ${option.symbol}`
     }
   })()
 
