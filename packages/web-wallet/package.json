@@ -16,7 +16,8 @@
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test smoke",
     "test:e2e:onboarding": "playwright test onboarding",
-    "test:e2e:paylink": "playwright test paylink"
+    "test:e2e:paylink": "playwright test paylink",
+    "test:e2e:withdraw-swap": "playwright test withdraw-swap"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",
