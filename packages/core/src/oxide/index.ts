@@ -2,8 +2,8 @@
 // (schema v2 or v3). Lives in the leaf package so every consumer shares ONE
 // canonical validator with zero `@aztec/*` runtime weight:
 //   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
-//   - the address-registry `sync-from-oxide` patcher
-//   - the standalone web-faucet Vercel function
+//   - front-core's loadOxideManifestTuple (wallet-side fetch seam)
+//   - account-service's own loader (backend-side; cannot take front-core's weight)
 //
 // The manifest's `versions.<pinned>.current` block carries the ATOMIC tuple:
 // attestation couples `enclaveUrl` ↔ `portal` ↔ `pcr0` (the enclave is verified
@@ -17,7 +17,6 @@
 // same manifest fetch because they are not part of the enclave↔portal↔pcr0
 // attestation triple.
 
-import { OXIDE_ENV_PROFILES, type Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
 
 /**
@@ -38,34 +37,6 @@ const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
 /** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
 export class OxideManifestValidationError extends Error {}
-
-/**
- * Resolve which oxide env profile (if any) applies. Single source of truth
- * for the precedence, shared by ContractService and wallet-mobile's release
- * guard so the guard inspects the exact URL the runtime will fetch:
- *
- *   1. `addressRegistryURL === ""` → none, UNCONDITIONALLY. That is the
- *      deploy script's "local registry file is the source of truth" mode —
- *      an overlay there would make getContractAddress report addresses that
- *      aren't in the local registry and the deploy would skip contracts that
- *      aren't actually on-chain.
- *   2. explicit override: a profile forces it; `null` disables.
- *   3. default: `OXIDE_ENV_PROFILES[network]` — only testnet has a baked
- *      default. Sandbox and mainnet get their profile from the override arm
- *      (step 2): sandbox via the local-smoke selector, mainnet env-supplied
- *      (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B).
- */
-export function resolveOxideEnvProfile(
-  network: Network | undefined,
-  override: OxideEnvProfile | null | undefined,
-  addressRegistryURL: string,
-): OxideEnvProfile | null {
-  if (addressRegistryURL === "") return null
-  if (override === null) return null
-  if (override) return override
-  if (!network) return null
-  return OXIDE_ENV_PROFILES[network] ?? null
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -127,8 +98,9 @@ export interface ExtractOxideEnvTupleOptions {
    * Enforce the strict mainnet (`prod.json`) schema: the a1/SIPA/fee address
    * surface present as well-formed NON-ZERO addresses and a numeric
    * `rollupVersion`. `accountFactory`/`entryPoint`/`ensDomain` are NOT required
-   * here — the app hardcodes entryPoint/ensDomain and reads the self-deployed
-   * factory from the address registry. Off for testnet/staging/dev/sandbox,
+   * here — the app hardcodes entryPoint/ensDomain, and the factory (oxide's on
+   * every network) is demanded non-zero by its consumers, not by the parser,
+   * so a pre-ship prod.json still parses. Off for testnet/staging/dev/sandbox,
    * which tolerate the leaner tuple.
    */
   requireProdSchema?: boolean
@@ -142,9 +114,8 @@ export interface ExtractOxideEnvTupleOptions {
 
 /**
  * Apply the strict mainnet gate to an already-extracted tuple. Split out from
- * extractOxideEnvTuple so the cached-tuple path — which restores a persisted
- * OxideEnvTuple without re-parsing the raw manifest — can reuse the exact same
- * checks, so a stale/mismatched cached tuple cannot go live on mainnet.
+ * extractOxideEnvTuple so a caller holding a tuple it did not parse itself runs
+ * the exact same checks, and no unvetted tuple can go live on mainnet.
  */
 export function assertProdOxideTuple(
   tuple: OxideEnvTuple,
@@ -253,6 +224,9 @@ export function extractOxideEnvTuple(
       shared.accountRegistry ?? current.accountRegistry ?? shared.registry ?? current.registry,
     ),
     accountFactory: optionalString(shared.accountFactory ?? current.accountFactory),
+    registrationController: optionalString(
+      shared.registrationController ?? current.registrationController,
+    ),
     paymaster: optionalString(shared.paymaster ?? current.paymaster),
     entryPoint: optionalString(shared.entryPoint ?? current.entryPoint),
     ensDomain: optionalString(shared.ensDomain ?? current.ensDomain),

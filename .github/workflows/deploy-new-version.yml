@@ -56,6 +56,10 @@ concurrency:
 env:
   AZTEC_VERSION: 5.2.0 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
+  # profiles/<id>.json is COMMITTED source (tests and publishPublicChecks read it), so the run's
+  # composed document goes to gitignored scratch instead — landing an artifact on the tracked file
+  # would trip deployctl's clean-worktree refusal.
+  MANIFEST_DIR: .deploy-state/profiles
 
 jobs:
   # Ungated and credential-free, so both refusals land BEFORE anyone approves the environment.
@@ -104,7 +108,7 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: .github/scripts/resolve-backend-matrix.sh
 
-      - name: Gates — inputs, publish env, oxide pins, /obsidion/${{ inputs.target }}/*
+      - name: Gates — inputs, publish env, /obsidion/${{ inputs.target }}/*
         env:
           DEPLOY_INFRA: ${{ inputs.infra }}
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
@@ -137,7 +141,7 @@ jobs:
         if: inputs.infra
         with:
           name: profile-infra
-          path: packages/backend/config-service/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+          path: .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
           retention-days: 1
           if-no-files-found: error
 
@@ -148,7 +152,7 @@ jobs:
     name: Compile contracts
     needs: guard
     # Every layer but infra consumes the compiled artifacts.
-    if: inputs.contracts || inputs.backend || inputs.web_wallet
+    if: (inputs.contracts || inputs.backend || inputs.web_wallet)
     runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
     steps:
@@ -170,20 +174,40 @@ jobs:
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ github.token }}
 
-      - name: Cache compiled Noir contracts
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
         uses: actions/cache@v4
         with:
-          path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+          path: ~/.cache/obsidion-noir
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v1-
 
-      - name: Build contracts + codegen
-        run: |
-          [ -d packages/contracts/src/artifacts/target ] || pnpm build-contracts
-          pnpm codegen
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
+
+      - name: Seed nargo dependencies
+        if: steps.noir.outputs.all-hit != 'true'
+        uses: ./.github/actions/setup-nargo-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      - name: Build contracts
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      # Always: the committed .ts wrappers are regenerated from target/ so the
+      # drift assertion below compares them against this commit.
+      - name: Codegen TS artifacts
+        run: pnpm codegen
+
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
 
       # A poisoned artifact cache would otherwise surface downstream as a clean-worktree refusal
       # or a wrong-class-id deploy, after the environment approval.
@@ -287,7 +311,7 @@ jobs:
         if: inputs.infra
         with:
           name: profile-infra
-          path: packages/backend/config-service/profiles
+          path: .deploy-state/profiles
 
       - name: Deploy contract graph + compose slice
         env:
@@ -299,7 +323,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: profile-contracts
-          path: packages/backend/config-service/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+          path: .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
           retention-days: 1
           if-no-files-found: error
 
@@ -320,14 +344,16 @@ jobs:
       - name: Check deploy configuration presence
         env:
           V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
-          V_REGISTRY: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
           missing=""
-          for pair in V_NETWORK:WEB_WALLET_NETWORK V_REGISTRY:WEB_WALLET_REGISTRY_URL \
+          for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
+                      V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
                       V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL V_RPID:WEB_WALLET_PASSKEY_RP_ID \
                       S_NODE:WEB_WALLET_NODE_URL S_L1:WEB_WALLET_L1_RPC_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
@@ -358,17 +384,24 @@ jobs:
       - name: Install Foundry
         run: .github/scripts/install-foundry.sh
 
+      # web-wallet resolves @obsidion/{config-client,core,sdk,front-core} from built dist (only
+      # @obsidion/web-ds is aliased to source), so build the front-core chain first. The leaf
+      # goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
       - name: Build @obsidion deps
-        run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
+        run: |
+          pnpm --filter @obsidion/config-client build
+          pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
 
       # The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
       # /svc/usage is the same-origin zkmoney-api path the CDN serves.
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          # The address source; the endpoint vars below are optional per-field overrides.
+          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
-          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
@@ -429,12 +462,24 @@ jobs:
         if: inputs.contracts
         with:
           name: profile-contracts
-          path: packages/backend/config-service/profiles
+          path: .deploy-state/profiles
       - uses: actions/download-artifact@v4
         if: ${{ !inputs.contracts && inputs.infra }}
         with:
           name: profile-infra
-          path: packages/backend/config-service/profiles
+          path: .deploy-state/profiles
+
+      # finalize runs the config-service validator over the composed document; it loads
+      # @obsidion/config-client from its built dist.
+      - uses: actions/setup-node@v4
+        if: ${{ inputs.infra || inputs.contracts }}
+        with:
+          node-version: 24
+      - uses: ./.github/actions/setup-pnpm
+        if: ${{ inputs.infra || inputs.contracts }}
+      - name: Build @obsidion/config-client
+        if: ${{ inputs.infra || inputs.contracts }}
+        run: pnpm --filter @obsidion/config-client build
 
       # Only slice layers write the store; a backend- or wallet-only run leaves the profile
       # document untouched.

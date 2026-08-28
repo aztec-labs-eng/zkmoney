@@ -1,7 +1,8 @@
 /**
  * The note typed on the pay form must reach its carriers — for a request the XMTP announce +
  * RequestStorage, for a send the on-chain `Transfer.meta` (via sendTokenSponsored's memo option)
- * and the atomic TransactionStorage write (a second post-settlement write could fail after funds
+ * and the TransactionStorage row the rail writes before proving and advances in place (a second
+ * post-settlement write could fail after funds
  * moved).
  */
 import { describe, expect, it, vi } from "vitest"
@@ -12,6 +13,7 @@ const h = vi.hoisted(() => ({
   addTokenTransaction: vi.fn(async (..._args: unknown[]) => {}),
   sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
   markRequestPaidById: vi.fn(async (_id: string, _txHash: string) => true),
+  updateTransaction: vi.fn(async (..._args: unknown[]) => true),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -19,12 +21,24 @@ vi.mock("@obsidion/front-core", () => ({
     announce = h.announce
   },
   RequestStorage: { get: () => ({ add: h.requestAdd }) },
-  TransactionStorage: { get: () => ({ addTokenTransaction: h.addTokenTransaction }) },
+  TransactionStorage: {
+    get: () => ({
+      addTokenTransaction: h.addTokenTransaction,
+      updateTransaction: h.updateTransaction,
+    }),
+  },
   ContactStorage: { get: () => ({}) },
   getActiveNetworkId: () => "0xrollup",
   resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
 }))
 vi.mock("@obsidion/sdk", () => ({ nextOperationId: () => "op" }))
+vi.mock("@obsidion/core/constants", () => ({
+  QueueStatus: { MINING: "mining", SUCCESS: "success", FAILED: "failed" },
+}))
+vi.mock("@obsidion/proving-progress", () => ({
+  ProvingStage: { Mining: "mining" },
+  provingProgress: { on: () => {}, off: () => {} },
+}))
 vi.mock("@aztec/stdlib/aztec-address", () => ({
   AztecAddress: { fromStringUnsafe: (s: string) => s },
 }))
@@ -99,6 +113,8 @@ describe("contact pay note", () => {
     )
     const args = h.addTokenTransaction.mock.calls[0]
     expect(args[args.length - 1]).toBe("dinner")
+    // Written pending, before the proof — the chat needs a bubble to advance while it runs.
+    expect(args[2]).toBe("pending")
     // The note also rides the on-chain meta, with the sender tag.
     expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({
       memo: "dinner",

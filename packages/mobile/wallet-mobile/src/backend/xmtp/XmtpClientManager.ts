@@ -288,14 +288,18 @@ export class XmtpClientManager {
    */
   async sendConnectBack(
     peerXmtp: string,
-    content: { version: number; uuid: string },
+    content: { version: number; uuid: string; tag?: string },
   ): Promise<SendConnectBackResult> {
     const reachability = await this.canMessage([peerXmtp])
     if (!isReachable(reachability, peerXmtp)) {
       return { ok: false, reason: "recipient-not-reachable" }
     }
 
-    const payload = buildConnectBack({ version: content.version, uuid: content.uuid })
+    const payload = buildConnectBack({
+      version: content.version,
+      uuid: content.uuid,
+      tag: content.tag,
+    })
     const dm = await this.findOrCreateDm(peerXmtp)
     logger.log("[XmtpClientManager] sendConnectBack", {
       peerXmtp,

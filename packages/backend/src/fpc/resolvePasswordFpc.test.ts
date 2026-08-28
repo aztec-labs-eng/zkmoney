@@ -47,6 +47,11 @@ describe("resolvePasswordFpc — fail-closed PasswordFPC resolution", () => {
     expect(result.address.equals(FPC_ADDRESS)).toBe(true)
     expect(result.password).toBe(VALID_PASSWORD)
     expect(register).toHaveBeenCalledOnce()
+    // The artifact fetch is anchored on the resolved address, never re-derived.
+    expect(deps.contractService.getArtifactForContract).toHaveBeenCalledWith(
+      expect.anything(),
+      FPC_ADDRESS,
+    )
   })
 
   it("throws on a missing password (and never registers / never returns a fallback)", async () => {

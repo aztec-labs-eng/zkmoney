@@ -914,7 +914,7 @@ export function usePaymentFlow({
         }
         const tokenAddress =
           serviceTokenAddress ??
-          (await ContractService.getInstance().getContractAddress("assertedToken"))?.toString()
+          (await ContractService.getInstance().getContractAddress("oxideToken"))?.toString()
         if (!tokenAddress) throw new Error("Token address unavailable")
 
         const tokenInTx = {
@@ -1348,7 +1348,7 @@ export function usePaymentFlow({
       // page returns to a fresh state.
       refreshTransactions()
       const walletAsset = resolveAssetConstants(NETWORK as Network).DAI
-      const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+      const tokenAddr = await ContractService.getInstance().getContractAddress("oxideToken")
       if (tokenAddr) {
         loadAssets({
           bypassLoadingCheck: true,

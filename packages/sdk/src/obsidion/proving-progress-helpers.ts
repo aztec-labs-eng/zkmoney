@@ -1,6 +1,7 @@
 import type { Logger } from "@aztec/foundation/log"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { TxExecutionRequest, TxProvingResult } from "@aztec/stdlib/tx"
+import type { PXE } from "@aztec/pxe/client/lazy"
 import {
   ProvingStage,
   provingProgress,
@@ -8,12 +9,6 @@ import {
 } from "@obsidion/proving-progress"
 
 import { makeAbortError } from "./cancel/abort.js"
-import { syncPXE } from "./pxeSync.js"
-
-type ProveTxFn = (
-  txRequest: TxExecutionRequest,
-  opts: { scopes: AztecAddress[]; senderForTags?: AztecAddress },
-) => Promise<TxProvingResult>
 
 /**
  * Defensive abort-check helper used by the wallet's `withProvingScope` body
@@ -32,8 +27,8 @@ export function throwIfCancelled(): void {
 }
 
 /**
- * Wraps a PXE proveTx call so progress emits land at the wallet boundary
- * rather than inside a forked PXE.
+ * Wraps a PXE proveTx call to emit proving progress. PXE reports no progress
+ * itself, so the stages come from our own call boundaries.
  *
  * Emits `simulating` start immediately before `pxe.proveTx`. The matching
  * `simulating` complete + `witgen` + `proving` events fire from the injected
@@ -49,14 +44,14 @@ export function throwIfCancelled(): void {
  * (no native injection) symmetrically.
  */
 export async function proveTxWithProgress(
-  pxe: { proveTx: ProveTxFn; sync?: () => Promise<void> },
+  pxe: Pick<PXE, "proveTx" | "sync">, // Only list the functions we use to make stubbing in tests easy
   txRequest: TxExecutionRequest,
   proveOpts: { scopes: AztecAddress[]; senderForTags?: AztecAddress },
   opts?: {
     perfLog?: boolean
     logger?: Logger
     /**
-     * Sync the PXE before proving (manual-sync discipline, see `pxeSync.ts`).
+     * Sync the PXE before proving.
      * Prove paths that run OUTSIDE `ObsidionWallet.sendTx` — recovery,
      * cancel, speed-up, test wallets — pass `true`: with `autoSync: false`
      * the PXE no longer syncs inside `proveTx`, and settled-state reads
@@ -81,7 +76,7 @@ export async function proveTxWithProgress(
     if (opts?.sync) {
       // Inside the try so a failure (or a cancel that lands during the sync
       // wait) clears the Simulating stage via the catch-block's `emitReset`.
-      await syncPXE(pxe)
+      await pxe.sync()
     }
     const result = await pxe.proveTx(txRequest, proveOpts)
     // Post-prove abort seam. The native prover may have already thrown

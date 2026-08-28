@@ -2,7 +2,8 @@ import { getConfig } from "../../config/env"
 import { hasMskRootBreadcrumb } from "../../platform/auth/WebPasskeyIdentityMap"
 
 export type WalletIdentity = {
-  handle: string
+  /** Absent until a name is registered: the wallet runs nameless and tag surfaces prompt for one. */
+  handle?: string
   address: string
   claimedAt: number
   /** The L1 registration is not yet confirmed — tag surfaces render claiming-in-progress. */
@@ -12,8 +13,8 @@ export type WalletIdentity = {
 const STORAGE_KEY = "webwallet.identity"
 
 /**
- * Device-local record of the claimed @tag and its L2 account, written when
- * onboarding completes. Its presence is what gates the wallet routes; absence
+ * Device-local record of the entered account — its L2 address plus the claimed
+ * @tag once one exists. Its presence is what gates the wallet routes; absence
  * sends the visitor to /claim. Clearing it means re-onboarding (or, later,
  * returning-user entry via /enter).
  */
@@ -22,7 +23,9 @@ export function loadWalletIdentity(): WalletIdentity | null {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as WalletIdentity
-    return typeof parsed.handle === "string" && typeof parsed.address === "string" ? parsed : null
+    if (typeof parsed.address !== "string") return null
+    if (parsed.handle !== undefined && typeof parsed.handle !== "string") return null
+    return parsed
   } catch {
     return null
   }
@@ -51,12 +54,13 @@ export function retractPendingWalletIdentity(): void {
 
 /**
  * The wallet-route gate: entering the wallet needs BOTH the passkey breadcrumb
- * (created before the claim) and the claimed handle. Passkey but no handle —
- * onboarding died before the claim landed — means claiming again. A handle
- * without the passkey breadcrumb is a stale record (the account key is gone):
- * treated as not onboarded. A passkey deleted at the AUTHENTICATOR leaves both
- * records intact and is locally undetectable — that case surfaces as an
- * assertion failure and belongs to the /enter recovery slice.
+ * (created before entry) and the identity record — nameless is fine, the
+ * record marks a completed entry while a missing one means onboarding died
+ * before completion. An identity without the passkey breadcrumb is a stale
+ * record (the account key is gone): treated as not onboarded. A passkey
+ * deleted at the AUTHENTICATOR leaves both records intact and is locally
+ * undetectable — that case surfaces as an assertion failure and belongs to the
+ * /enter recovery slice.
  */
 export function loadOnboardedIdentity(): WalletIdentity | null {
   if (!hasMskRootBreadcrumb(getConfig().rpId)) return null

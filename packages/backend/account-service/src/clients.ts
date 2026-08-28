@@ -1,28 +1,11 @@
 /**
- * viem L1 clients for the a1 stack (plan U2). a2 needs no RPC; a1 computes
- * `getUserOpHash` through a public client, and the self-mode dev services
- * additionally sign sponsorships / relay `handleOps` (wallet client).
+ * viem L1 client for the domain signer's chain-time clock (DomainService.chainNow). The Registry
+ * enforces NameClaim/waiver deadlines in block time, so the signer reads the latest block's
+ * timestamp through this client rather than trusting service wall-clock time.
  */
 
-import {
-  type Address,
-  type Chain,
-  type LocalAccount,
-  type PublicClient,
-  type WalletClient,
-  createPublicClient,
-  createWalletClient,
-  defineChain,
-  http,
-} from "viem"
+import { type Chain, type PublicClient, createPublicClient, defineChain, http } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
-
-/**
- * Canonical ERC-4337 v0.8 EntryPoint. Hardcoded in OxideAccount bytecode, so it is
- * fixed — never config-driven (a drifting entrypoint breaks account validation).
- * The single source for the service call sites and the local-anvil harness.
- */
-export const ENTRYPOINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" as Address
 
 /** The supported L1 targets: mainnet, Sepolia, and local anvil (plan Q9). */
 export function chainFor(chainId: bigint): Chain {
@@ -45,12 +28,4 @@ export function chainFor(chainId: bigint): Chain {
 
 export function createL1PublicClient(rpcUrl: string, chainId: bigint): PublicClient {
   return createPublicClient({ chain: chainFor(chainId), transport: http(rpcUrl), ccipRead: false })
-}
-
-export function createBundlerWalletClient(
-  account: LocalAccount,
-  rpcUrl: string,
-  chainId: bigint,
-): WalletClient {
-  return createWalletClient({ account, chain: chainFor(chainId), transport: http(rpcUrl) })
 }

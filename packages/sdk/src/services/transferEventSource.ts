@@ -1,13 +1,13 @@
 /**
  * Chain-native source of the wallet's incoming `Transfer` events: reads the account-scoped private
- * events of the asserted token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
+ * events of the oxide token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
  * PXE first, so each scan is also the note-discovery trigger. Consumed by front-core's
  * `TransferEventScanner`.
  */
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { BlockNumber } from "@aztec/foundation/branded-types"
-import { AssertedTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
+import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { decodeTransferMeta } from "./transferMeta.js"
 
@@ -49,7 +49,7 @@ export function createTransferEventSource(deps: {
     headBlock: async () => Number(await deps.wallet.node.getBlockNumber()),
     async listIncoming(fromBlock, toBlockExclusive) {
       const events = await deps.wallet.getPrivateEvents<TransferEvent>(
-        AssertedTokenContract.events.Transfer,
+        OxideTokenContract.events.Transfer,
         {
           contractAddress,
           fromBlock: BlockNumber(fromBlock),

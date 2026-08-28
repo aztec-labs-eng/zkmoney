@@ -1,92 +1,84 @@
 import { useEffect, useState } from "react"
-import { useLocation, useNavigate } from "react-router-dom"
-import { getAddress, isAddress } from "viem"
+import { useLocation } from "react-router-dom"
+import { getAddress, isAddress, type Address } from "viem"
 import {
-  upsertSavedL1WalletContact,
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
+  ContactStorage,
+  L1_PLACEHOLDER_NAME,
   useBalance,
-  useContractServiceContext,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
-import {
-  AmountChipRow,
-  Card,
-  ConfirmationSheetDetailRow,
-  DoubleCheckIcon,
-  GlassRowCard,
-  Icon,
-  PrimaryGradientButton,
-  ScreenNavBar,
-  TextField,
-} from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
-import { useL1Wallet } from "../deposit/l1Wallet"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usd } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { StageProgress } from "../../ui/StageProgress"
-import { useBack, useProvingOutcome } from "../../ui/hooks"
-import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
+import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
+import { useL1Wallet } from "../deposit/l1Wallet"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { useWithdrawals } from "./useWithdrawals"
+import { WithdrawToWalletModal, WITHDRAW_TIP_DISPLAY } from "./WithdrawToWalletModal"
+import ethIcon from "../../assets/deposit/ethereum.webp"
+import connectIcon from "../../assets/deposit/eth-fill.svg"
 
-type Phase = "form" | "confirm" | "proving" | "success"
-
-/** Unstyled wrapper so a GlassRowCard can act as a button without restyling it. */
-const rowButtonStyle: React.CSSProperties = {
-  all: "unset",
-  cursor: "pointer",
-  display: "block",
+interface SavedL1Wallet {
+  address: Address
+  name: string
 }
 
-const STAGES: { key: WithdrawStage; label: string }[] = [
-  { key: "building", label: "Preparing the withdrawal" },
-  { key: "proving", label: "Proving — this can take a minute" },
-  { key: "submitting", label: "Submitting the L2 burn" },
-]
+/** Most-recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
+function useSavedL1Wallets(): SavedL1Wallet[] {
+  const [wallets, setWallets] = useState<SavedL1Wallet[]>([])
+  useEffect(() => {
+    ContactStorage.get()
+      .getEntries()
+      .then((entries) => {
+        const rows = entries
+          .filter((e) => e.addressKind === "ethereum-l1" && !!e.l1Wallet)
+          .filter((e) => {
+            const w = e.l1Wallet!
+            return !w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt
+          })
+          .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
+          .slice(0, 3)
+          .map((e) => ({ address: e.address as Address, name: e.name }))
+        setWallets(rows)
+      })
+      .catch(() => {})
+  }, [])
+  return wallets
+}
 
 /**
- * Withdraw to L1: recipient + amount → confirm (sponsored, fee-free) → prove
- * the burn → hand off to the chain watcher. Finalization is oxide's relayer;
- * the Activity tab tracks the record to `done`.
+ * Withdraw to L1: name (optional) + recipient address — typed, pasted, picked from the connected
+ * wallet, or picked from a saved L1 wallet — then amount → confirm → sponsored burn in
+ * `WithdrawToWalletModal`. Finalization is oxide's relayer; the detail sheet that opens on success
+ * tracks the record through the same phases the Activity tab shows.
  */
 export function WithdrawScreen() {
-  const navigate = useNavigate()
-  const location = useLocation()
-  const back = useBack("/")
   const config = getConfig()
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
-  const { tokenService } = useAssetContext()
-  const { contractService } = useContractServiceContext()
-  const { walletAsset, walletBalance, assetsLoaded } = useBalance()
-  // Connected-wallet quick pick — withdrawing back to the wallet you funded
-  // from is the common case, and the injected provider already knows it.
-  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  // The desktop launcher's Chrome profile carries no wallet extension, so the quick pick has
-  // nothing to read
-  const bridgeMode = isDesktopL1SubmitActive()
-
-  const [phase, setPhase] = useState<Phase>("form")
-  const [failedOnce, setFailedOnce] = useState(false)
+  const location = useLocation()
   // Prefill from contact-detail navigation; the form's own isAddress gate validates it.
   const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
+  const [walletName, setWalletName] = useState(prefill.alias ?? "")
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
-  const [amount, setAmount] = useState("")
-  const [stage, setStage] = useState<WithdrawStage>()
+  const [amountOpen, setAmountOpen] = useState(false)
+  // The record just submitted; the detail sheet tracks its live store row from here.
+  const [done, setDone] = useState<WithdrawalRecord>()
 
-  const parsed = Number.parseFloat(amount)
-  const validAmount = Number.isFinite(parsed) && parsed > 0
-  // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const overspent = assetsLoaded && parsed > (walletAsset?.balance ?? 0)
-  const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
+  const { walletAsset } = useBalance()
+  // Arms the chain watcher and live-updates the open detail sheet as phases advance.
+  const { records } = useWithdrawals()
+  const saved = useSavedL1Wallets()
+  // Connected-wallet pick — withdrawing back to the wallet you funded from is the common case,
+  // and the injected provider already knows it.
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  // The desktop launcher's Chrome profile carries no wallet extension, so there is nothing to
+  // connect — the typed/saved paths remain.
+  const bridgeMode = isDesktopL1SubmitActive()
+
   const validRecipient = isAddress(recipient)
-  const shortRecipient = validRecipient ? shortAddr(recipient) : recipient
-
-  // Screen the recipient once it parses as an address; typing and the quick-pick both land here.
+  // Screen the recipient once it parses as an address; typing and the picks all land here.
   const {
-    screener,
     verdict: screening,
     cleared: recipientCleared,
     rescreen,
@@ -97,204 +89,188 @@ export function WithdrawScreen() {
   useEffect(() => {
     fireEvent("withdraw_opened")
   }, [])
-  useProvingOutcome(phase === "proving", "withdraw", stage)
 
-  const submit = async () => {
-    if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
-    setPhase("proving")
-    setStage(undefined)
-    fireEvent("withdraw_confirmed")
-    const elapsed = lapTimer()
-    try {
-      // The confirm CTA gates on `ready`, so the four context values are present here.
-      await submitSponsoredWithdrawal(
-        {
-          wallet: obsidionWallet!,
-          account: obsidionAccount!,
-          tokenService: tokenService!,
-          contractService: contractService!,
-          screener,
-        },
-        getAddress(recipient),
-        amount,
-        setStage,
-      )
-      // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
-      // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
-      fireEvent("withdraw_submitted", {
-        duration_ms: elapsed(),
-        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
-      })
-      // Carry the contact's alias through only if the recipient wasn't edited; storage
-      // normalizes empty/placeholder names.
-      void upsertSavedL1WalletContact({
-        address: getAddress(recipient),
-        name:
-          recipient.toLowerCase() === prefill.recipient?.toLowerCase() ? prefill.alias : undefined,
-      })
-      setPhase("success")
-    } catch (e) {
-      fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
-      showReportableError(e, "withdraw:submit")
-      setFailedOnce(true)
-      setPhase("confirm")
-    }
+  // Connecting is itself a pick: fill the row, leaving anything typed or prefilled alone.
+  const connected = l1.account
+  useEffect(() => {
+    if (!connected) return
+    setRecipient((r) => r || connected)
+    setWalletName((n) => n || l1.walletName || "")
+  }, [connected])
+
+  const pick = (wallet: SavedL1Wallet) => {
+    setRecipient(wallet.address)
+    setWalletName(wallet.name === L1_PLACEHOLDER_NAME ? "" : wallet.name)
   }
 
+  const paste = () =>
+    navigator.clipboard
+      .readText()
+      .then((text) => setRecipient(text.trim()))
+      .catch(() => {})
+
+  const liveRecord = done ? records.find((r) => r.localId === done.localId) ?? done : undefined
+
   return (
-    <div className="ww-flow">
-      <ScreenNavBar
-        title="Withdraw to Ethereum"
-        leadingIcon={phase === "success" ? "close" : "back"}
-        onLeading={() => {
-          if (phase === "form" || phase === "success") back()
-          else if (phase === "confirm") setPhase("form")
-        }}
-      />
+    <div className="ww-panel ww-deposit ww-withdraw">
+      <div className="ww-deposit__stealth">
+        <GradientText size={24} weight={700}>
+          Withdraw
+        </GradientText>
 
-      {phase === "form" && (
-        <>
-          <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 16 }}>
-            <TextField
-              label="Ethereum address"
-              placeholder="0x…"
-              autoFocus
-              value={recipient}
-              onChange={setRecipient}
-            />
-            {validRecipient && !recipientCleared && (
-              <ScreeningNotice
-                verdict={screening}
-                checkingCopy="Checking address…"
-                blockedFallback="This address can't receive withdrawals."
-                errorCopy="Couldn't verify this address."
-                onRetry={rescreen}
-                style={{ marginTop: -8 }}
+        <div className="ww-deposit__fields">
+          <label className="ww-withdraw__field">
+            <span>Wallet name (optional)</span>
+            <span className="ww-withdraw__box">
+              <input
+                placeholder="e.g. Rainbow"
+                value={walletName}
+                onChange={(e) => setWalletName(e.target.value)}
               />
-            )}
-            {!l1.account && !bridgeMode && (
-              <button type="button" style={rowButtonStyle} onClick={() => void l1.connect()}>
-                <GlassRowCard>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <Icon name="wallet" size={18} color="var(--text-secondary)" />
-                    <span style={{ fontSize: 13 }}>
-                      {l1.connecting ? "Connecting…" : "Use my connected wallet"}
-                    </span>
-                  </div>
-                </GlassRowCard>
-              </button>
-            )}
-            {l1.account && recipient.toLowerCase() !== l1.account.toLowerCase() && (
-              <button
-                type="button"
-                style={rowButtonStyle}
-                onClick={() => setRecipient(l1.account!)}
-              >
-                <GlassRowCard>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                    <Icon name="wallet" size={18} color="var(--text-secondary)" />
-                    <span
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        fontSize: 13,
-                      }}
-                    >
-                      {l1.account}
-                    </span>
-                  </div>
-                </GlassRowCard>
-              </button>
-            )}
-            <TextField
-              label={`Amount (balance ${walletBalance})`}
-              placeholder="0.00"
-              inputMode="decimal"
-              value={amount}
-              onChange={setAmount}
-              onSubmit={() => validAmount && recipientCleared && !overspent && setPhase("confirm")}
-              error={overspent ? `Not enough funds — your balance is $${walletBalance}` : undefined}
-            />
-            <AmountChipRow
-              values={[5, 10, 25, 50]}
-              selectedValue={validAmount ? parsed : undefined}
-              onSelect={(v) => setAmount(String(v))}
-            />
-          </div>
-          <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton
-              title="Continue"
-              isDisabled={!validAmount || !recipientCleared || overspent}
-              onClick={() => setPhase("confirm")}
-            />
-          </div>
-        </>
-      )}
-
-      {phase === "confirm" && (
-        <>
-          <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
-            <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
-              Withdraw to Ethereum
-            </div>
-            <div style={{ fontSize: 40, fontWeight: 700 }}>{usd(parsed)}</div>
-          </div>
-          <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-            <ConfirmationSheetDetailRow label="To" value={shortRecipient} />
-            <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
-            <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />
-            <ConfirmationSheetDetailRow label="Arrival" value="~1 hour after proving" />
-          </Card>
-          {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
-          {overspent && (
-            <div style={{ color: "var(--accent-pink)", fontSize: 13, marginTop: 12 }}>
-              Not enough funds — your balance is ${walletBalance}
+            </span>
+          </label>
+          <label className="ww-withdraw__field">
+            <span>Address</span>
+            <span className="ww-withdraw__box">
+              <input
+                placeholder="Enter or paste address"
+                spellCheck={false}
+                value={recipient}
+                onChange={(e) => setRecipient(e.target.value)}
+              />
+              {recipient ? (
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-withdraw__clear"
+                  aria-label="Clear address"
+                  onClick={() => setRecipient("")}
+                >
+                  <Icon name="x" size={12} />
+                </button>
+              ) : (
+                <button type="button" className="zkm-btn-reset ww-withdraw__paste" onClick={paste}>
+                  Paste <Icon name="copy" size={12} />
+                </button>
+              )}
+            </span>
+          </label>
+          {saved.length > 0 && (
+            <div className="ww-withdraw__saved">
+              <span className="ww-withdraw__saved-title">Saved wallets</span>
+              {saved.map((w) => (
+                <button
+                  key={w.address}
+                  type="button"
+                  className="zkm-btn-reset zkm-pressable ww-withdraw__saved-row"
+                  onClick={() => pick(w)}
+                >
+                  <Icon name="wallet" size={18} color="var(--text-secondary)" />
+                  <b>{w.name}</b>
+                  <span>{shortAddr(w.address)}</span>
+                </button>
+              ))}
             </div>
           )}
-          <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton
-              title={ready ? "Withdraw" : "Connecting…"}
-              isDisabled={!ready || overspent}
-              onClick={submit}
+          {validRecipient && !recipientCleared && (
+            <ScreeningNotice
+              verdict={screening}
+              checkingCopy="Checking address…"
+              blockedFallback="This address can't receive withdrawals."
+              errorCopy="Couldn't verify this address."
+              onRetry={rescreen}
             />
-          </div>
-        </>
-      )}
-
-      {phase === "proving" && (
-        <div style={{ marginTop: 32 }}>
-          <StageProgress stages={STAGES} activeKey={stage} />
-        </div>
-      )}
-
-      {phase === "success" && (
-        <>
-          <div style={{ textAlign: "center", padding: "40px 0 24px" }}>
-            <DoubleCheckIcon size={40} />
-            <h1 style={{ fontSize: 26, fontWeight: 700, margin: "16px 0 4px" }}>
-              Withdrawal submitted
-            </h1>
-            <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              {usd(parsed)} is on its way to {shortRecipient}. Funds arrive on Ethereum once the
-              network finalizes — track it in Activity.
+          )}
+          <div className="ww-deposit__facts">
+            <div className="ww-deposit__fact">
+              <span>Token</span>
+              <b>{walletAsset?.symbol ?? "zkUSD"}</b>
+            </div>
+            <div className="ww-deposit__fact">
+              <span>Network</span>
+              <b>
+                <img src={ethIcon} alt="" width={16} height={16} />
+                Ethereum (ERC20)
+              </b>
+            </div>
+            <hr className="ww-divider" />
+            <div className="ww-deposit__fact">
+              <span>Fee</span>
+              <b>
+                {WITHDRAW_TIP_DISPLAY} {walletAsset?.symbol ?? "zkUSD"}
+              </b>
             </div>
           </div>
-          <div
-            style={{
-              marginTop: "auto",
-              padding: "24px 0",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
+          <PrimaryGradientButton
+            title="Continue"
+            isDisabled={!validRecipient || !recipientCleared}
+            onClick={() => setAmountOpen(true)}
+            style={{ width: "100%", height: 48 }}
+          />
+        </div>
+      </div>
+
+      {!bridgeMode && (
+        <>
+          <div className="ww-deposit__or">
+            <hr className="ww-divider" />
+            <span>or</span>
+            <hr className="ww-divider" />
+          </div>
+
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+            onClick={() => {
+              if (!connected) return void l1.connect()
+              setRecipient(connected)
+              setWalletName(l1.walletName ?? "")
             }}
           >
-            <PrimaryGradientButton title="View in Activity" onClick={() => navigate("/activity")} />
-            <PrimaryGradientButton title="Done" buttonStyle="dark" onClick={() => navigate("/")} />
-          </div>
+            <span className="ww-deposit__connect-icon">
+              <img src={connectIcon} alt="" width={24} height={24} />
+            </span>
+            <span className="ww-deposit__connect-text">
+              <b>{l1.account ? "Use your connected wallet" : "Connect your wallet"}</b>
+              <span>
+                {l1.account
+                  ? `${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`
+                  : "Use WalletConnect, Rainbow, or MetaMask"}
+              </span>
+            </span>
+            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+          </button>
+          {l1.account && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit__disconnect"
+              onClick={l1.disconnect}
+            >
+              Disconnect
+            </button>
+          )}
         </>
+      )}
+
+      {amountOpen && validRecipient && (
+        <WithdrawToWalletModal
+          recipient={getAddress(recipient)}
+          walletName={walletName.trim() || undefined}
+          onClose={() => setAmountOpen(false)}
+          onDone={(record) => {
+            setAmountOpen(false)
+            setDone(record)
+            setRecipient("")
+            setWalletName("")
+          }}
+        />
+      )}
+
+      {liveRecord && (
+        <WithdrawalDetailModal
+          record={liveRecord}
+          amount={`-${usd(Number.parseFloat(liveRecord.amount))}`}
+          onClose={() => setDone(undefined)}
+        />
       )}
     </div>
   )

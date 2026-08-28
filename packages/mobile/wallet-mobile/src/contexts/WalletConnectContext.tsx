@@ -37,7 +37,6 @@ import {
   useProvider,
 } from "../wallet/appkit"
 import {
-  getL1FactoryAddress,
   getL1PortalAddress,
   getL1TokenAddress,
   L1_RPC_URL,

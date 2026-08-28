@@ -45,11 +45,23 @@ const STATUS_STYLE: Record<string, StatusBadgeStyle> = {
   "Owes you": "request",
   "You owe": "request",
   "Pending": "pending",
+  // Money has arrived but is not credited yet — the same in-flight orange a deposit row wears,
+  // since that is the deposit this row stands in for.
+  "Payment detected": "pending",
   "Claimed": "pending",
   "Migrated": "pending",
   "Unclaimed": "awaitingClaim",
   "Unpaid": "awaitingClaim",
   "Paid": "paid",
+}
+
+/**
+ * The badge style a row label draws, or undefined for a label this component styles no badge for —
+ * in which case the row renders NO badge and the state goes invisible. Exported so callers can pin
+ * the labels they emit in a test rather than discovering the silence in the UI.
+ */
+export function statusBadgeStyle(label: string): StatusBadgeStyle | undefined {
+  return STATUS_STYLE[label]
 }
 
 /**
@@ -70,7 +82,7 @@ export function ActivityListRow({
   className,
 }: ActivityListRowProps) {
   const credit = amount.trim().startsWith("+")
-  const badgeStyle = statusLabel ? STATUS_STYLE[statusLabel] : undefined
+  const badgeStyle = statusLabel ? statusBadgeStyle(statusLabel) : undefined
   const avatarNode =
     avatar ??
     (avatarIcon ? (

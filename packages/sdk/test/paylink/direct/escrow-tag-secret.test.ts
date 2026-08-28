@@ -29,7 +29,7 @@ import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contra
 import { Point } from "@aztec/foundation/curves/grumpkin"
 
 import { SENDER_ACCOUNT_INDEX } from "../../utils/index.js"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import {
   computeEscrowTagSecret,
@@ -56,7 +56,7 @@ describe("escrow tag secret (creator absent from the reader's PXE)", () => {
   let sharedTagSecret: Point
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: SENDER_ACCOUNT_INDEX,
       holderAccountIndex: SENDER_ACCOUNT_INDEX,
       initialFundHuman: "1000",
@@ -68,7 +68,7 @@ describe("escrow tag secret (creator absent from the reader's PXE)", () => {
     creator = sandbox.accounts[SENDER_ACCOUNT_INDEX]!.getAddress()
     sent = BigInt(SENT_HUMAN) * 10n ** BigInt(sandbox.tokenDecimals)
 
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     paylinkArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect)
 
     // A counterfactual escrow, exactly as a create derives it: fixed salt, keys as the only input.

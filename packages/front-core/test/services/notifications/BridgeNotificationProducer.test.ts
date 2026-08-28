@@ -92,7 +92,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     vi.setSystemTime(1_000)
     feed = new FakeBridgeFeed()
     notifications = new AppNotificationStore(new InMemoryStorageAdapter())
-    producer = new BridgeNotificationProducer(feed, notifications)
+    producer = new BridgeNotificationProducer(feed, notifications, { liveRows: true })
   })
 
   afterEach(() => {
@@ -190,32 +190,106 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
-  it("fires NO notification for a post-mine non-terminal (delayed) withdrawal", async () => {
+  it("fires no TERMINAL notification for a post-mine non-terminal (delayed) withdrawal", async () => {
     producer.start()
 
-    // A `delayed` presentation is DERIVED from a non-terminal phase, so the
-    // producer never sees a terminal phase and fires nothing — a false
-    // "Withdrawal failed" push on safe on-chain funds is a worse trust hit.
-    feed.emit([
-      withdrawal({ phase: "l2_mined", endTime: undefined }),
-      withdrawal({ phase: "awaiting_proven", endTime: undefined }),
-      withdrawal({ phase: "finalizing_l1", endTime: undefined }),
-    ])
+    // A `delayed` presentation is DERIVED from a non-terminal phase, so the producer never sees a
+    // terminal phase — a false "Withdrawal failed" push on safe on-chain funds is a worse trust hit
+    // than the live row it gets instead.
+    feed.emit([withdrawal({ phase: "awaiting_proven", endTime: undefined })])
     await producer.flush()
 
-    expect(notifications.list()).toEqual([])
+    expect(notifications.list()).toMatchObject([
+      {
+        title: "Withdrawal in progress",
+        description: "4 DAI · Waiting for proof",
+        pending: true,
+      },
+    ])
   })
 
-  it("ignores in-flight and parked (recoverable) phases", async () => {
+  it("tracks an in-flight deposit live and retires the row once it settles", async () => {
     producer.start()
 
-    feed.emit([
-      sipaDeposit({ phase: "funding", endTime: undefined }),
-      sipaDeposit({ phase: "broadcast", endTime: undefined }),
-      sipaDeposit({ phase: "recoverable", endTime: undefined }),
+    feed.emit([sipaDeposit({ phase: "broadcast", endTime: undefined })])
+    await producer.flush()
+    expect(notifications.list()).toMatchObject([
+      { title: "Deposit in progress", description: "10 DAI · Deposit detected", pending: true },
     ])
+
+    feed.emit([sipaDeposit({ phase: "sweeping", endTime: undefined })])
+    await producer.flush()
+    expect(notifications.list()).toMatchObject([
+      { description: "10 DAI · Moving into the pool", pending: true },
+    ])
+
+    feed.emit([sipaDeposit({ phase: "claimed", endTime: Date.now() })])
+    await producer.flush()
+    // The live row is dismissed (hidden, not deleted) as the settled one takes its place.
+    expect(notifications.list().filter((e) => !e.dismissedAt)).toMatchObject([
+      { title: "Deposit complete" },
+    ])
+  })
+
+  it("retires the live row when its record disappears from a loaded feed", async () => {
+    producer.start()
+
+    feed.emit([sipaDeposit({ phase: "claimed" }), withdrawal({ phase: "submitting", endTime: undefined })])
+    await producer.flush()
+    expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toHaveLength(1)
+
+    feed.emit([sipaDeposit({ phase: "claimed" })])
+    await producer.flush()
+    expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toEqual([])
+  })
+
+  it("keeps live rows through an empty snapshot — a feed that has not loaded is not a feed that settled", async () => {
+    producer.start()
+    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
     await producer.flush()
 
+    feed.emit([])
+    await producer.flush()
+
+    expect(notifications.list().filter((e) => !e.dismissedAt)).toHaveLength(1)
+  })
+
+  it("retires a live row left behind by an earlier page load", async () => {
+    producer.start()
+    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
+    await producer.flush()
+    producer.stop()
+
+    // Same store, new producer: the survivor set is read off the store, not remembered in memory.
+    const reloaded = new BridgeNotificationProducer(feed, notifications, { liveRows: true })
+    reloaded.start()
+    feed.emit([withdrawal({ phase: "done" })])
+    await reloaded.flush()
+    reloaded.stop()
+
+    expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toEqual([])
+  })
+
+  it("mints no live row unless the client opts in", async () => {
+    const optedOut = new BridgeNotificationProducer(feed, notifications)
+    optedOut.start()
+
+    feed.emit([withdrawal({ phase: "awaiting_proven", endTime: undefined })])
+    await optedOut.flush()
+
+    expect(notifications.list()).toEqual([])
+    optedOut.stop()
+  })
+
+  it("ignores phases with nothing in flight (unfunded, parked)", async () => {
+    producer.start()
+
+    feed.emit([sipaDeposit({ phase: "resolved", endTime: undefined })])
+    await producer.flush()
+    expect(notifications.list()).toEqual([])
+
+    feed.emit([sipaDeposit({ phase: "recoverable", endTime: undefined })])
+    await producer.flush()
     expect(notifications.list()).toEqual([])
   })
 

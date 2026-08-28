@@ -219,6 +219,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
           publicClient,
           resolveRequester: resolveTagForCommit,
           chainId: config.l1ChainId,
+          network: config.network,
         })
         if (!cancelled) setState({ kind: "resolved", result })
       } catch (e) {

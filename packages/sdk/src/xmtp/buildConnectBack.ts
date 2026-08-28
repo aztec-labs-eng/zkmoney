@@ -8,7 +8,12 @@
  * second Zod validation on encode.
  */
 
-import { ConnectBackContentSchema, type ConnectBackContent } from "./types.js"
+import {
+  CONNECT_BACK_TAG_MAX_LEN,
+  CONNECT_BACK_TAG_REGEX,
+  ConnectBackContentSchema,
+  type ConnectBackContent,
+} from "./types.js"
 
 /** Current connect-back wire schema version. */
 export const CONNECT_BACK_VERSION = 1
@@ -22,6 +27,18 @@ export interface BuildConnectBackArgs {
    * normally omit this and let the builder stamp the current version.
    */
   version?: number
+
+  /**
+   * Scanner's own tag, when they have one. Lowercased and stripped of a
+   * leading `@` before validation; omitted when absent or empty after that.
+   */
+  tag?: string
+}
+
+function normalizeClaimedTag(tag: string): string {
+  let next = tag.trim().toLowerCase()
+  if (next.startsWith("@")) next = next.slice(1)
+  return next
 }
 
 /**
@@ -32,9 +49,13 @@ export interface BuildConnectBackArgs {
  * runtime error to retry.
  */
 export function buildConnectBack(args: BuildConnectBackArgs): ConnectBackContent {
-  const draft = {
+  const tag = args.tag ? normalizeClaimedTag(args.tag) : ""
+  const draft: { version: number; uuid: string; tag?: string } = {
     version: args.version ?? CONNECT_BACK_VERSION,
     uuid: args.uuid,
+  }
+  if (tag && tag.length <= CONNECT_BACK_TAG_MAX_LEN && CONNECT_BACK_TAG_REGEX.test(tag)) {
+    draft.tag = tag
   }
 
   return ConnectBackContentSchema.parse(draft)

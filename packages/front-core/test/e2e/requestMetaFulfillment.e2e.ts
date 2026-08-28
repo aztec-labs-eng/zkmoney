@@ -5,7 +5,7 @@ import { TxHash } from "@aztec/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 
 import { TIMEOUT } from "../../../sdk/test/utils/index.js"
-import { setupAssertedTokenSandbox } from "../../../sdk/test/utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import type { TokenService } from "../../../sdk/src/index.js"
 
@@ -53,7 +53,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
   let stopReconciler: () => void
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "100" })
+    const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "100" })
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
     resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata

@@ -274,13 +274,21 @@ describe("bubbleViewOf", () => {
     expect(bubbleViewOf("sent-pending").label).toBe("Pending")
   })
 
-  it("sides outgoing right, tints declined red + struck, checks only settled transfers", () => {
+  it("sides outgoing right, tints declined red + struck", () => {
     expect(bubbleViewOf("sent-confirmed").side).toBe("right")
     expect(bubbleViewOf("request-out").side).toBe("right")
     expect(bubbleViewOf("received-confirmed").side).toBe("left")
     expect(bubbleViewOf("request-declined")).toMatchObject({ error: true, struck: true })
     expect(bubbleViewOf("sent-failed")).toMatchObject({ error: true, struck: true })
-    expect(bubbleViewOf("sent-confirmed")).toMatchObject({ struck: false, confirmed: true })
-    expect(bubbleViewOf("sent-pending").confirmed).toBe(false)
+    expect(bubbleViewOf("sent-confirmed")).toMatchObject({ struck: false, tick: "mined" })
+  })
+
+  it("marks a send the way the tx itself moves: spinner, one tick, two", () => {
+    expect(bubbleViewOf("sent-proving").tick).toBe("proving")
+    expect(bubbleViewOf("sent-pending").tick).toBe("sent")
+    expect(bubbleViewOf("sent-confirmed").tick).toBe("mined")
+    // Nothing to mark on a transfer that never landed, or on an open request.
+    expect(bubbleViewOf("sent-failed").tick).toBe("none")
+    expect(bubbleViewOf("request-out").tick).toBe("none")
   })
 })

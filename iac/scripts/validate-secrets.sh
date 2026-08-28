@@ -2,7 +2,7 @@
 # Pre-deploy gate: fail if any required /obsidion/<TIER>/* SSM secret is missing, empty, or
 # still holds the `REPLACE` sentinel legacy shells carry. Two checks: a REPLACE/empty scan of
 # everything present, and the tier's required keys from iac/secrets/manifest.json (the same
-# surface seed-secrets.sh and sync-oxide-pins.sh drive). Deferred keys (later bring-up phases)
+# surface seed-secrets.sh drives). Deferred keys (later bring-up phases)
 # report as info, never fail. No fail-open: a failed AWS call aborts (set -e).
 #
 # Usage: TIER=prod [AWS_REGION=…] validate-secrets.sh
@@ -80,6 +80,6 @@ if [ -n "$unseeded" ]; then
   printf '%s' "$unseeded"
 fi
 echo
-echo "Seed with iac/scripts/seed-secrets.sh ${TIER} (OXIDE_ACCOUNT_* pins: sync-oxide-pins.sh)."
+echo "Seed with iac/scripts/seed-secrets.sh ${TIER}."
 echo "An unseeded tier crashes at task boot with confusing Fr.fromString errors — fail fast here."
 exit 1

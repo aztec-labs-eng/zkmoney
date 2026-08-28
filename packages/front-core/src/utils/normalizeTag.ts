@@ -18,7 +18,7 @@ export function normalizeTag(input: string): string {
  * resolvable, so this charset can only ever be a superset of theirs. Hyphens may not lead or
  * trail: a tag is rendered as the `<tag>.zk.money` subdomain label in QR and handshake links.
  */
-const TAG_REGEX = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
+export const TAG_REGEX = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
 
 export const TAG_FORMAT_HINT = "Letters, digits, underscores or hyphens"
 

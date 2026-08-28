@@ -1,18 +1,16 @@
 /**
  * deploy-and-fund.local — single-operator bring-up + top-up + verify of the L1 ERC-4337 contracts.
  *
- * Production sponsorship is Pimlico-hosted, so the only piece a PRODUCTION deploy needs from here
- * is the OxideAccountFactory (the initCode target every onboarding op deploys through). The
- * OxidePaymaster deploy + deposit/stake/bundler-float funding serve the SELF-MODE dev stack
- * (anvil/sandbox — the local stand-in for Pimlico). Modes:
- *   --factory-only  deploy just the OxideAccountFactory (the production/mainnet path).
- *   default         deploy OxideAccountFactory + OxidePaymaster, then fund deposit + stake + bundler float.
+ * Serves the SELF-MODE dev stack (anvil/sandbox — the local stand-in for Pimlico): the
+ * OxidePaymaster deploy + deposit/stake/bundler-float funding. The OxideAccountFactory is never
+ * deployed here — oxide owns it, and dev stacks get theirs from the sandbox oxide bring-up's
+ * manifest. Modes:
+ *   default         deploy OxidePaymaster, then fund deposit + stake + bundler float.
  *   --fund-only     skip the deploy; top up an already-deployed paymaster (additive) when a balance runs low.
  *   --verify        read-only L1 health: baked signer, bundler allowlist, and the three balances. No key.
  *
- * A deploy writes the factory + paymaster into address-registry/deployed-contracts.json
- * (l1Addresses.<network>), so that one file is the whole deploy handoff — hand it back and we seed the
- * addresses into SSM.
+ * A deploy prints the paymaster as a paste-ready block — that printout is the whole deploy
+ * handoff; hand the address back and we seed it into SSM.
  *
  * The paymaster-signer and bundler are passed as ADDRESSES (not keys), so this needs no KMS access.
  * The runtime SIGNERS (domain-owner, and in self mode paymaster-signer + bundler) live in the
@@ -27,13 +25,12 @@
  *   OXIDE_ACCOUNT_PAYMASTER                   — the deployed paymaster (--fund-only / --verify)
  *   PAYMASTER_DEPOSIT_ETH / PAYMASTER_STAKE_ETH / BUNDLER_FLOAT_ETH / UNSTAKE_DELAY_SEC (funding sizes)
  *
- *   tsx scripts/deploy-and-fund.local.ts [--execute] [--factory-only] [--fund-only] [--verify] [--force]
- *     default previews (sends nothing). --execute broadcasts. --factory-only deploys just the
- *     factory (needs only the RPC/chain/deployer vars). --fund-only tops up an existing paymaster.
- *     --verify is a read-only L1 check. --force redeploys when OXIDE_ACCOUNT_PAYMASTER is set.
+ *   tsx scripts/deploy-and-fund.local.ts [--execute] [--fund-only] [--verify] [--force]
+ *     default previews (sends nothing). --execute broadcasts. --fund-only tops up an existing
+ *     paymaster. --verify is a read-only L1 check. --force redeploys when OXIDE_ACCOUNT_PAYMASTER
+ *     is set.
  */
 
-import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -50,12 +47,7 @@ import {
   http,
   parseEther,
 } from "viem"
-import {
-  EntryPointAbi,
-  OxidePaymasterAbi,
-  deployOxideAccountFactory,
-  deployOxidePaymaster,
-} from "@oxide/l1-contracts"
+import { EntryPointAbi, OxidePaymasterAbi, deployOxidePaymaster } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT, chainFor, createL1PublicClient } from "../src/clients.js"
 import { OperatorSigner } from "../src/signers/OperatorSigner.js"
@@ -63,14 +55,11 @@ import { OperatorSigner } from "../src/signers/OperatorSigner.js"
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 loadEnv({ path: resolve(SCRIPT_DIR, "../.env") })
 
-/** deployed-contracts.json keys l1Addresses by network name, not chain-id. */
 const NETWORK_FOR_CHAIN: Record<string, string> = {
   "31337": "sandbox",
   "11155111": "testnet",
   "1": "mainnet",
 }
-
-const REGISTRY_PATH = resolve(SCRIPT_DIR, "../../address-registry/deployed-contracts.json")
 
 function reqEnv(name: string): string {
   const v = process.env[name]
@@ -105,23 +94,12 @@ function ethEnv(name: string, fallback: string): bigint {
 
 const eq = (a: Address, b: Address): boolean => a.toLowerCase() === b.toLowerCase()
 
-/**
- * Merge the deployed factory + paymaster into deployed-contracts.json's l1Addresses.<network>, so the
- * registry file is the single deploy handoff. Additive: preserves token/portal and every other slot
- * (sync-from-oxide later overwrites only token/portal, so factory/paymaster survive a sync).
- */
-function writeRegistry(chainId: bigint, factory: Address, paymaster?: Address): string {
-  const network = NETWORK_FOR_CHAIN[chainId.toString()]
-  if (!network) throw new Error(`no deployed-contracts.json network name for chain-id ${chainId}`)
-  const registry = JSON.parse(readFileSync(REGISTRY_PATH, "utf8")) as Record<string, any>
-  const l1Addresses = (registry.l1Addresses ??= {})
-  l1Addresses[network] = {
-    ...(l1Addresses[network] ?? {}),
-    factory,
-    ...(paymaster ? { paymaster } : {}),
-  }
-  writeFileSync(REGISTRY_PATH, `${JSON.stringify(registry, null, 2)}\n`)
-  return network
+/** Print the deployed address as a paste-ready handoff block; nothing on disk records it. */
+function reportAddresses(chainId: bigint, paymaster: Address): void {
+  const network = NETWORK_FOR_CHAIN[chainId.toString()] ?? `chain-${chainId}`
+  console.log(`\ndeployed L1 addresses (${network}):`)
+  console.log(`  paymaster ${paymaster}`)
+  console.log("hand this back — we seed it into SSM.")
 }
 
 export interface Funding {
@@ -238,17 +216,13 @@ export interface DeployAndFundInput extends Omit<FundInput, "paymaster"> {
 }
 
 /**
- * Deploy the stack, assert the paymaster baked the expected signer + bundler, then fund it. Fails
+ * Deploy the paymaster, assert it baked the expected signer + bundler, then fund it. Fails
  * closed if the immutable args don't match — the dev-path stand-in for fund-operator's pre-fund gate.
  */
-export async function deployAndFund(
-  input: DeployAndFundInput,
-): Promise<{ factory: Address; paymaster: Address }> {
+export async function deployAndFund(input: DeployAndFundInput): Promise<{ paymaster: Address }> {
   const { publicClient, wallet, signer, bundler, funding } = input
 
-  const factory = await deployOxideAccountFactory(wallet, publicClient)
   const paymaster = await deployOxidePaymaster(wallet, publicClient, ENTRYPOINT, signer, bundler)
-  console.log(`factory   ${factory}`)
   console.log(`paymaster ${paymaster}`)
 
   const checks = await verifyL1({ publicClient, paymaster, signer, bundler })
@@ -257,57 +231,19 @@ export async function deployAndFund(
   if (!checks.bundlerOk) throw new Error(`bundler ${bundler} is not allowlisted on the paymaster`)
 
   await fundPaymaster({ publicClient, wallet, paymaster, bundler, funding })
-  return { factory, paymaster }
+  return { paymaster }
 }
 
 async function main() {
   const execute = process.argv.includes("--execute")
   const verify = process.argv.includes("--verify")
   const fundOnly = process.argv.includes("--fund-only")
-  const factoryOnly = process.argv.includes("--factory-only")
   const force = process.argv.includes("--force")
 
   const rpc = reqEnv("OXIDE_ACCOUNT_L1_RPC_URL")
   const chainId = BigInt(reqEnv("OXIDE_ACCOUNT_CHAIN_ID"))
 
   const publicClient = createL1PublicClient(rpc, chainId)
-
-  // ── factory-only mode: the production path — sponsorship is Pimlico-hosted, so the
-  //    factory (the initCode target) is the only contract the operator deploys. ─────
-  if (factoryOnly) {
-    const deployer = await OperatorSigner.fromKeyMaterial({
-      label: "deployer",
-      privateKey: reqDeployerKey(),
-    })
-    console.log(`chain             ${chainId}  (factory-only)`)
-    console.log(`deployer / owner  ${deployer.address}`)
-    if (!execute) {
-      const nonce = await publicClient.getTransactionCount({
-        address: deployer.address,
-        blockTag: "pending",
-      })
-      console.log(
-        `predicted factory ${getContractAddress({ from: deployer.address, nonce: BigInt(nonce) })}`,
-      )
-      console.log(
-        "\n[preview] pass --execute to deploy + write the factory into deployed-contracts.json.",
-      )
-      return
-    }
-    const wallet = createWalletClient({
-      account: deployer.localAccount,
-      chain: chainFor(chainId),
-      transport: http(rpc),
-    })
-    const factory = await deployOxideAccountFactory(wallet, publicClient)
-    console.log(`factory   ${factory}`)
-    const network = writeRegistry(chainId, factory)
-    console.log(`\nwrote factory into l1Addresses.${network} of ${REGISTRY_PATH}.`)
-    console.log(
-      "hand that file back — it is the single deploy handoff; we seed the addresses into SSM.",
-    )
-    return
-  }
 
   const bundler = getAddress(reqEnv("OXIDE_ACCOUNT_BUNDLER_ADDRESS"))
 
@@ -380,7 +316,7 @@ async function main() {
     return
   }
 
-  // ── deploy mode: fresh factory + paymaster, then fund ───────────────────────
+  // ── deploy mode: fresh paymaster, then fund ─────────────────────────────────
   const signer = getAddress(reqEnv("OXIDE_ACCOUNT_PAYMASTER_SIGNER_ADDRESS"))
   console.log(`paymaster signer  ${signer}`)
   console.log(`entrypoint        ${ENTRYPOINT}`)
@@ -399,21 +335,15 @@ async function main() {
       blockTag: "pending",
     })
     console.log(
-      `predicted factory   ${getContractAddress({ from: deployer.address, nonce: BigInt(nonce) })}`,
+      `predicted paymaster ${getContractAddress({ from: deployer.address, nonce: BigInt(nonce) })}`,
     )
     console.log(
-      `predicted paymaster ${getContractAddress({
-        from: deployer.address,
-        nonce: BigInt(nonce + 1),
-      })}`,
-    )
-    console.log(
-      "\n[preview] pass --execute to deploy + fund + write the addresses into deployed-contracts.json.",
+      "\n[preview] pass --execute to deploy + fund and print the handoff block.",
     )
     return
   }
 
-  const { factory, paymaster } = await deployAndFund({
+  const { paymaster } = await deployAndFund({
     publicClient,
     wallet: walletFor(),
     signer,
@@ -421,11 +351,7 @@ async function main() {
     funding,
   })
 
-  const network = writeRegistry(chainId, factory, paymaster)
-  console.log(`\nwrote factory + paymaster into l1Addresses.${network} of ${REGISTRY_PATH}.`)
-  console.log(
-    "hand that file back — it is the single deploy handoff; we seed the addresses into SSM.",
-  )
+  reportAddresses(chainId, paymaster)
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

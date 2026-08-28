@@ -20,19 +20,19 @@ import {
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
-import { getConfig } from "./config/env"
+import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
-import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
+import { hasWalletEntry } from "./features/identity/admission"
+import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
+import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
-import { X_CALLBACK_PATH } from "./features/onboarding/oxideOnboarding"
 import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
-import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
@@ -44,11 +44,12 @@ import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
-import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
+import { NotificationsMount } from "./features/notifications/NotificationsMount"
+import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { TransferScannerMount } from "./platform/transactions/TransferScannerMount"
 import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
@@ -60,6 +61,7 @@ import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
 import "@rainbow-me/rainbowkit/styles.css"
+import "./features/deposit/rainbowkit.css"
 import { rainbowkitTheme, wagmiConfig } from "./features/deposit/wagmi"
 
 const queryClient = new QueryClient()
@@ -80,7 +82,7 @@ function createAppServices() {
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
-  // Per-device ledger of minted handshake codes (my-code); screens reuse via get(). Shares the
+  // Per-device ledger of minted handshake codes (Share @tag); screens reuse via get(). Shares the
   // contacts-write lock (distinct storage keys, one mutex) so two tabs' writes serialize.
   IssuedConnectStorage.get(storageAdapter, undefined, contactsWriteLock)
   // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
@@ -99,7 +101,7 @@ function createAppServices() {
     screener: config.predicate
       ? new PredicateScreeningService(config.predicate)
       : passThroughScreener,
-    // TEE co-signer for asserted-token operations. Portal comes from the oxide
+    // TEE co-signer for oxide-token operations. Portal comes from the oxide
     // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
       // Same seed as mobile: without it TokenStorage stays empty on web and
@@ -198,13 +200,16 @@ function SipaDepositsMount() {
 }
 
 /**
- * Wallet routes require a claimed identity — visitors without one go to
- * /claim — and an unlocked MSK: after a refresh the key is memory-lost, so
- * UnlockGate holds the surface behind a passkey re-assert.
+ * Wallet routes require an entered identity (a name is NOT required — nameless
+ * accounts are prompted to register from Home), waitlist admission (granted, or
+ * a confirmed registration — the paid queue-skip), and an unlocked MSK: after a
+ * refresh the key is memory-lost, so UnlockGate holds the surface behind a
+ * passkey re-assert. Visitors failing the first two go to /claim, whose steps
+ * (invite, pending-deposit) are the right surface for both.
  */
 function WalletGate() {
   const location = useLocation()
-  if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
+  if (!loadOnboardedIdentity() || !hasWalletEntry()) return <Navigate to="/claim" replace />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect.
   if (location.pathname !== "/connect" && hasConnectStash()) {
@@ -215,6 +220,8 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
+      <NotificationsMount />
+      {!isDemoMode() && <PaylinkClaimMount />}
       {/* Chain-native incoming-transfer ingest — independent of XMTP and the leader lock. */}
       {!isDemoMode() && <TransferScannerMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
@@ -224,7 +231,18 @@ function WalletGate() {
   )
 }
 
-export function App() {
+/**
+ * Routes whose only rail is ClaimFPC-sponsored. Eligibility comes from the NameClaim, so a nameless
+ * account cannot pay for any of them. The block lands here, on the attempt, and says why — rather
+ * than hiding the action up front or letting the flow fail at the fee once it is filled in.
+ */
+export function NameGate() {
+  const identity = loadWalletIdentity()
+  if (identity && !identity.handle) return <NameRequiredScreen />
+  return <Outlet />
+}
+
+export function App({ boot }: { boot: WebBootConfig }) {
   const [services] = useState(createAppServices)
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
@@ -258,21 +276,16 @@ export function App() {
               }}
               storageAdapter={services.storageAdapter}
               contractServiceStorage={services.contractServiceStorage}
-              contractServiceOptions={{
-                useHardcodedArtifact: true,
-                addressRegistryURL: services.config.addressRegistryUrl,
-                oxideEnvProfile: services.config.oxideProfile,
-              }}
+              contractServiceOptions={boot.contractServiceOptions}
             >
               <RegistrationDetectionMount />
               <PxeBootProvider>
                 <BrowserRouter>
                   <Routes>
-                    {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
-                popup that only relays the code to its opener, so booting a PXE there would be a
-                multi-second stall for a window about to close. */}
-                    <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
-                    {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
+                    {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
+                PXE gate on purpose: it renders in a popup that only relays the token to its
+                opener, so booting a PXE there would be a multi-second stall for a window about to
+                close. */}
                     <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
                     <Route element={<AppShell />}>
                       {/* Payment-request link entry. The page itself sits outside AccountGate so
@@ -305,20 +318,21 @@ export function App() {
                               <Route index element={<HomeScreen />} />
                               <Route path="activity" element={<ActivityScreen />} />
                               <Route path="settings" element={<SettingsScreen />} />
-                              <Route path="links/new" element={<NewLinkScreen />} />
-                              <Route path="requests/new" element={<NewRequestLinkScreen />} />
-                              <Route path="deposit" element={<DepositScreen />} />
                               <Route path="receive" element={<ReceiveScreen />} />
-                              <Route path="send" element={<SendScreen />} />
                               <Route path="contacts" element={<ContactsScreen />} />
-                              <Route path="contacts/my-code" element={<MyCodeScreen />} />
                               <Route path="connect" element={<ConnectReceiveScreen />} />
                               <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
-                              <Route
-                                path="contacts/:idOrTag/send"
-                                element={<ContactPayScreen mode="send" />}
-                              />
-                              <Route path="withdraw" element={<WithdrawScreen />} />
+                              <Route element={<NameGate />}>
+                                <Route path="links/new" element={<NewLinkScreen />} />
+                                <Route path="requests/new" element={<NewRequestLinkScreen />} />
+                                <Route path="deposit" element={<DepositScreen />} />
+                                <Route path="send" element={<SendScreen />} />
+                                <Route
+                                  path="contacts/:idOrTag/send"
+                                  element={<ContactPayScreen mode="send" />}
+                                />
+                                <Route path="withdraw" element={<WithdrawScreen />} />
+                              </Route>
                             </Route>
                           </Route>
                           {/* Link view is identity-free but needs the asset layer to claim. */}

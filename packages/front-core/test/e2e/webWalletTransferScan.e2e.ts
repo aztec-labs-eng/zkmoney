@@ -4,7 +4,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 
 import { TIMEOUT } from "../../../sdk/test/utils/index.js"
-import { setupAssertedTokenSandbox } from "../../../sdk/test/utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxideTokenSandbox.js"
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import { createTransferEventSource, type TokenService } from "../../../sdk/src/index.js"
 
@@ -59,7 +59,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
   const registry = new Map<string, string>()
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "100" })
+    const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "100" })
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
     resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata

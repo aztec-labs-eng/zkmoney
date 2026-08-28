@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
+import { Network, quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
 import type { PublicClient } from "viem"
@@ -12,10 +13,12 @@ const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`
 const L2 = `0x${"cc".repeat(32)}`
 const TOKEN = `0x${"22".repeat(20)}`
-const FEE = 250_000n
+const RELAYER_FEE = 250_000n
+// The payer must cover the whole quoted fee, not just the relayer half the store returns.
+const FEE = quotedDepositFee(RELAYER_FEE, Network.TESTNET)
 
 const resolveSipaAddressMock = vi.fn(async (..._args: unknown[]) => CCIP_SIPA)
-const readDepositFeeMock = vi.fn(async (..._args: unknown[]) => FEE)
+const readDepositFeeMock = vi.fn(async (..._args: unknown[]) => RELAYER_FEE)
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -59,6 +62,7 @@ function deps(resolveRequester: () => Promise<RegistryTagResolution> = async () 
     publicClient: {} as PublicClient,
     resolveRequester,
     chainId: 11155111,
+    network: Network.TESTNET,
   }
 }
 

@@ -117,9 +117,13 @@ async function sendEncoded(
 export async function sendConnectBack(
   client: Client<unknown>,
   recipientXmtpAddress: string,
-  content: { version: number; uuid: string },
+  content: { version: number; uuid: string; tag?: string },
 ): Promise<string> {
-  const payload = buildConnectBack({ version: content.version, uuid: content.uuid })
+  const payload = buildConnectBack({
+    version: content.version,
+    uuid: content.uuid,
+    tag: content.tag,
+  })
   return sendEncoded(client, recipientXmtpAddress, connectBackCodec, payload)
 }
 

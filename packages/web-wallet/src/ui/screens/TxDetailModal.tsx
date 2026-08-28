@@ -66,11 +66,14 @@ function expiryLabel(untilSec: number | undefined, nowSec: number): string {
 export function TxDetailModal({
   row,
   note: noteProp,
+  notice,
   onClose,
 }: {
   row: ActivityRowView
   /** Memo override — the chat passes the fulfilled request's note when the transfer has none. */
   note?: string
+  /** Full text of the notification that opened this detail. */
+  notice?: string
   onClose: () => void
 }) {
   const { copied, copy } = useCopy()
@@ -223,6 +226,8 @@ export function TxDetailModal({
           )
         }
       />
+
+      {notice && <p className="ww-txd__notice">{notice}</p>}
 
       {isLink ? (
         <div className="ww-txd__card">

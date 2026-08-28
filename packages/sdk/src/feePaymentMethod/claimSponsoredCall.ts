@@ -318,7 +318,7 @@ interface CommonOpts {
   combinedAuthWitness?: AuthWitness
   /**
    * Tx-global capsules to carry alongside the intent capsule — the seam the
-   * TEE-attested asserted-token flows use (seed/strict-mode/signature/DA
+   * TEE-attested oxide-token flows use (seed/strict-mode/signature/DA
    * capsules are keyed by (contract, slot), so they ride the tx whole rather
    * than per-call).
    */

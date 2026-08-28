@@ -1,9 +1,9 @@
 /**
  * Send + request rails to a saved contact. Send is a ClaimFPC-sponsored
  * `TokenService.sendTokenSponsored` — the same gasless rail as withdraw and paylink, so a first-ever
- * send folds the subscription (and account setup) into its own batch — followed by a best-effort
- * XMTP transfer broadcast; the recipient's PXE scan is the fallback if XMTP misses. Request is an
- * XMTP announce, persisted to RequestStorage only on confirmed delivery.
+ * send folds the subscription (and account setup) into its own batch; the recipient discovers the
+ * transfer from the chain (`Transfer.meta` carries tag / memo / request id). Request is an XMTP
+ * announce, persisted to RequestStorage only on confirmed delivery.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -21,8 +21,15 @@ import {
   RequestBroadcaster,
   TransactionStorage,
   resolveAssetConstants,
+  type Transaction,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
+import { QueueStatus } from "@obsidion/core/constants"
+import {
+  ProvingStage,
+  provingProgress,
+  type ProvingProgressEvent,
+} from "@obsidion/proving-progress"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
@@ -32,6 +39,7 @@ import {
 } from "../../platform/xmtp/xmtpLifecycle"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { runUserFlow } from "../provingGate"
 import { resolveTagForCommit } from "./registryResolution"
 import { markRequestPaidById } from "./requestActions"
 
@@ -65,11 +73,33 @@ async function resolveContact(tag: string) {
 }
 
 /**
- * Send `amountDisplay` to the contact's registry-resolved L2 address, wait for the mine, record
- * the transaction (the contact chat + activity feed rebuild off it). The recipient discovers it
- * from the chain — the send carries the sender tag / memo / request id in `Transfer.meta`.
+ * Send `amountDisplay` to the contact's registry-resolved L2 address and wait for the mine. The
+ * recipient discovers it from the chain — the send carries the sender tag / memo / request id in
+ * `Transfer.meta`.
+ *
+ * The transaction row is written before the proof rather than after the mine, and advanced in
+ * place, because the flow hands off to the notification bar mid-flight and the contact chat is
+ * where the user lands. Its three states are the tx's own: no hash while proving, the real hash the
+ * wallet emits at `Mining` (computed from the proven tx just before submission) once it is in the
+ * mempool, then `success`. The chat draws them as a spinner, one tick, two ticks.
  */
-export async function sendToContact(
+export function sendToContact(
+  deps: ContactPayDeps,
+  args: {
+    tag: string
+    senderTag: string
+    amountDisplay: string
+    expectedL2Address?: string
+    note?: string
+    /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
+    requestId?: string
+  },
+  onStage: (stage: PayStage) => void,
+): Promise<{ txHash: string }> {
+  return runUserFlow(() => sendToContactFlow(deps, args, onStage))
+}
+
+async function sendToContactFlow(
   deps: ContactPayDeps,
   args: {
     tag: string
@@ -99,46 +129,81 @@ export async function sendToContact(
   ])
 
   onStage("proving")
+  // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the row
+  // this send advances (there is no txHash to key it by until the wallet reaches Mining).
+  const operationId = nextOperationId("send")
+  const store = TransactionStorage.get(webStorage)
+  const walletAsset = resolveAssetConstants(getConfig().network).DAI
+  const rowToken = {
+    address: token.address,
+    name: token.name,
+    symbol: token.symbol,
+    decimals: token.decimals,
+    logo: walletAsset.logo,
+    price: walletAsset.price,
+    amount: Number(args.amountDisplay),
+  }
+  const patchRow = (updater: (tx: Transaction) => void) =>
+    store.updateTransaction((tx) => tx.queueId === operationId, updater)
+
+  await store.addTokenTransaction(
+    "send",
+    rowToken,
+    "pending",
+    undefined,
+    resolved.l2Address,
+    operationId,
+    undefined,
+    args.note,
+  )
+  const onMining = (event: ProvingProgressEvent) => {
+    if (event.stage !== ProvingStage.Mining || event.operationId !== operationId) return
+    const minedHash = event.txHash
+    if (!minedHash) return
+    void patchRow((tx) => {
+      tx.txHash = minedHash
+      tx.detailedStatus = QueueStatus.MINING
+    })
+  }
+  provingProgress.on("stage-start", onMining)
+
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
   // so there is no pre-mine handle to broadcast against.
-  const result = await deps.tokenService.sendTokenSponsored(
-    AztecAddress.fromStringUnsafe(resolved.l2Address),
-    args.amountDisplay,
-    sponsor,
-    {
-      resolveSpendMetadata,
-      userAccount: deps.account,
-      // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
-      operationId: nextOperationId("send"),
-      requestId: args.requestId,
-      senderTag: args.senderTag,
-      memo: args.note,
-    },
-  )
+  let result
+  try {
+    result = await deps.tokenService.sendTokenSponsored(
+      AztecAddress.fromStringUnsafe(resolved.l2Address),
+      args.amountDisplay,
+      sponsor,
+      {
+        resolveSpendMetadata,
+        userAccount: deps.account,
+        operationId,
+        requestId: args.requestId,
+        senderTag: args.senderTag,
+        memo: args.note,
+      },
+    )
+  } catch (err) {
+    await patchRow((tx) => {
+      tx.status = "failed"
+      tx.detailedStatus = QueueStatus.FAILED
+      tx.error = err instanceof Error ? err.message : String(err)
+    }).catch(() => {})
+    throw err
+  } finally {
+    provingProgress.off("stage-start", onMining)
+  }
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
   maybeRefuelFpc(deps)
   const txHash = result.txHash
   onStage("submitting")
 
-  const walletAsset = resolveAssetConstants(getConfig().network).DAI
-  await TransactionStorage.get(webStorage).addTokenTransaction(
-    "send",
-    {
-      address: token.address,
-      name: token.name,
-      symbol: token.symbol,
-      decimals: token.decimals,
-      logo: walletAsset.logo,
-      price: walletAsset.price,
-      amount: Number(args.amountDisplay),
-    },
-    "success",
-    txHash,
-    resolved.l2Address,
-    undefined,
-    undefined,
-    args.note,
-  )
+  await patchRow((tx) => {
+    tx.status = "success"
+    tx.txHash = txHash
+    tx.detailedStatus = QueueStatus.SUCCESS
+  })
   return { txHash }
 }
 

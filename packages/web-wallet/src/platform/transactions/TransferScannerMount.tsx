@@ -71,7 +71,8 @@ export function TransferScannerMount(): null {
         })
         const context = {
           accountAddress: identity.address,
-          accountTag: identity.handle,
+          // Nameless accounts still receive; the tag is display-only, so fall back to the address.
+          accountTag: identity.handle ?? identity.address,
           networkId,
         }
 

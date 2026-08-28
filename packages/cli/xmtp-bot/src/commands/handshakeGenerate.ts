@@ -5,6 +5,7 @@ import { createXmtpClient, streamAllMessages } from "../xmtp.ts"
 import {
   CONNECT_FORMAT_VERSION,
   buildHandshakeLink,
+  HANDSHAKE_LINK_BASE_URL,
   encodeInline,
   type HandshakeInlinePacket,
 } from "../handshake.ts"
@@ -59,9 +60,10 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
     l2Address,
     uuid,
     time: Date.now(),
+    tag: identity.persisted.tag,
   }
 
-  const link = buildHandshakeLink(identity.persisted.tag, encodeInline(packet))
+  const link = buildHandshakeLink(HANDSHAKE_LINK_BASE_URL, encodeInline(packet))
 
   log.info("handshake packet minted", {
     uuid,

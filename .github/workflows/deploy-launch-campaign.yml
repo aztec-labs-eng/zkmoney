@@ -138,14 +138,13 @@ jobs:
           ref: ${{ needs.gate.outputs.head_sha }}
           persist-credentials: false
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "pnpm"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -195,14 +194,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "pnpm"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -381,15 +379,13 @@ jobs:
           ref: ${{ needs.gate.outputs.trusted_ref }}
           persist-credentials: false
 
-      # Installs the pnpm version pinned by root package.json `packageManager`.
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "pnpm"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
 
       - name: Download the PR bundle
         if: env.PREBUILT == 'true'

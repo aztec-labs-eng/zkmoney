@@ -205,8 +205,8 @@ case "${layer} ${action}" in
     self="${REPO_ROOT}/scripts/deployctl"
 
     # Every remaining gate before the first mutation: env the publishes will demand, the contract
-    # deploy's SSM material, and the tier's secret surface — a failure here costs nothing. The
-    # pin sync is the one deploy-time SSM write (public oxide addresses), skipped on dry runs.
+    # deploy's SSM material (and the oxide manifest's factory), and the tier's secret surface —
+    # a failure here costs nothing.
     phase "gates — publish env, deploy params, /obsidion/${target}/*"
     if [ "${dry_run}" != true ]; then
       publish_layers=()
@@ -218,10 +218,10 @@ case "${layer} ${action}" in
     if [ "${skip_contracts}" != true ]; then
       p_args=("${target}" --preflight)
       [ -z "${slot}" ] || p_args+=(--slot "${slot}")
+      [ "${dry_run}" != true ] || p_args+=(--dry-run)
       .github/scripts/contracts-deploy.sh "${p_args[@]}"
     fi
     if [ "${skip_contracts}" != true ] || [ "${skip_backend}" != true ]; then
-      [ "${dry_run}" = true ] || .github/scripts/sync-oxide-pins.sh "${target}"
       TIER="${target}" iac/scripts/validate-secrets.sh
     fi
 
@@ -239,7 +239,7 @@ case "${layer} ${action}" in
 
     # Contracts before the roll, so a freshly rolled service never reads an unwritten slot.
     if [ "${skip_contracts}" != true ]; then
-      phase "2/3 contracts — registry slot (${target})"
+      phase "2/3 contracts — deployment slot (${target})"
       c_args=(contracts deploy --target "${target}")
       [ -z "${slot}" ] || c_args+=(--slot "${slot}")
       [ "${dry_run}" != true ] || c_args+=(--dry-run)
@@ -254,8 +254,8 @@ case "${layer} ${action}" in
       phase "3/3 backend — skipped"
     else
       phase "3/3 backend — build + roll (${target})"
-      # Direct calls, not 'backend deploy': the contracts stage rewrites the tracked address
-      # ledger, which would trip the child's clean-worktree check exactly when it succeeded.
+      # Direct calls, not 'backend deploy': the whole run holds one validated invocation and one
+      # source commit; re-entering the subcommand would re-run its argument checks mid-pipeline.
       .github/scripts/backend-build.sh "${target}" "${commit}" "${services}"
       .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
     fi

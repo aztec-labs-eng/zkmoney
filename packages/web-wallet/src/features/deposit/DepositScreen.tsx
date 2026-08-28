@@ -14,7 +14,7 @@ import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
-import { shortAddr } from "../../ui/format"
+import { shortAddr, usdFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
@@ -28,8 +28,13 @@ import {
   type DepositTokenOption,
 } from "./loadDepositFacts"
 import { useL1Wallet } from "./l1Wallet"
+import { readL1TokenBalance } from "./l1DepositTokenBalance"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { isOneTimeAddressWarningHidden, OneTimeAddressWarning } from "./OneTimeAddressWarning"
+import {
+  DepositPrivacyDisclaimer,
+  isDepositPrivacyDisclaimerHidden,
+} from "./DepositPrivacyDisclaimer"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -38,6 +43,9 @@ const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   resolving: "Deriving your deposit address",
   broadcasting: "Publishing it to the network",
 }
+
+/** How often the address on screen is checked for a transfer nobody told us about. */
+const FUNDING_POLL_MS = 10_000
 
 /** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
 function friendlyError(e: unknown): string {
@@ -112,6 +120,7 @@ export function DepositScreen() {
   const [token, setToken] = useState<DepositTokenOption>(tokens[0])
   const [manifestToken, setManifestToken] = useState<Address>()
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
   const [fee, setFee] = useState<string>()
   const { copied, copy } = useCopy()
 
@@ -127,9 +136,28 @@ export function DepositScreen() {
       .catch((e) => showReportableError(e, "deposit:facts"))
   }, [])
 
-  // Always behind a click: every derivation costs an in-browser proof and one sponsored-broadcast
-  // slot, and a first-ever publish batches the account-setup passkey assertion, which browsers only
-  // honour inside a live user-activation window.
+  // A pooled pre-broadcast address costs nothing to show — no proof, no passkey, the sponsored
+  // slot was spent at fill time — so it appears on open. Popping consumes the entry, so the next
+  // open shows a different address, same as clicking Generate.
+  useEffect(() => {
+    if (claiming || deposit || generating || !handle || !obsidionWallet || !contractService) return
+    let stale = false
+    gateway
+      .pooledDepositAddress(obsidionWallet, contractService, handle)
+      .then((pooled) => {
+        if (!pooled || stale) return
+        setDeposit(pooled)
+      })
+      // An empty pool is not an error — the Generate button below is the fallback.
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [claiming, deposit, generating, handle, obsidionWallet, contractService, gateway])
+
+  // The fallback stays behind a click: an empty-pool derivation costs an in-browser proof and one
+  // sponsored-broadcast slot, and a first-ever publish batches the account-setup passkey
+  // assertion, which browsers only honour inside a live user-activation window.
   const resolveAddress = useCallback((): Promise<boolean> => {
     if (!handle || !obsidionWallet || !contractService) return Promise.resolve(false)
     setGenerating(true)
@@ -142,8 +170,9 @@ export function DepositScreen() {
       fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
       setStage(next)
     }
-    // The address is held back until the publish lands: only a broadcast address is sweepable, so
-    // showing it earlier invites a deposit that can strand.
+    // Wait out a live publish before showing. Funds at an unpublished SIPA are not lost, but the
+    // relayer will not sweep until the broadcast lands — and a failed publish leaves the user
+    // looking at an address nobody is watching.
     return gateway
       .depositAddress(obsidionWallet, contractService, handle, { fresh: false, onStage })
       .then(async (next) => {
@@ -179,6 +208,28 @@ export function DepositScreen() {
   const ready = !!deposit && !generating && fee != null
   const qrToken = token.address ?? manifestToken
 
+  // A third-party send leaves no local trace, and the sync loop's own funding read drops to a
+  // five-minute lane once the address is ten minutes old — too slow for a screen someone is
+  // watching. Leaving is the whole signal: the deposit shows itself in the activity feed.
+  useEffect(() => {
+    // The connected-wallet path is tracked by its own detail sheet, not by leaving.
+    if (!deposit || !qrToken || fundOpen || sent) return
+    let cancelled = false
+    // ponytail: only the picked token is watched; funding in another one still lands via the
+    // sync loop's own read, just without closing the screen.
+    const timer = setInterval(() => {
+      void readL1TokenBalance(qrToken, deposit.address)
+        .then((balance) => {
+          if (!cancelled && balance > 0n) navigate("/")
+        })
+        .catch((e) => console.warn("[deposit] funding poll failed:", e))
+    }, FUNDING_POLL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [deposit, qrToken, fundOpen, sent, navigate])
+
   // The warning gates first use: the clipboard is written on "Got it", not before.
   const copyAddress = () => {
     if (isOneTimeAddressWarningHidden()) void copy(deposit!.address)
@@ -213,29 +264,6 @@ export function DepositScreen() {
         ) : (
           <>
             <div className="ww-deposit__fields">
-              <div className="ww-deposit__input">
-                <span>Address</span>
-                {deposit ? (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-deposit__addr"
-                    onClick={copyAddress}
-                    title={deposit.address}
-                  >
-                    {shortAddr(deposit.address)}
-                    <Icon name={copied ? "check" : "copy"} size={16} />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset zkm-pressable ww-deposit__generate"
-                    disabled={generating}
-                    onClick={resolveAddress}
-                  >
-                    {generating ? <Spinner size={12} /> : "Generate"}
-                  </button>
-                )}
-              </div>
               <div className="ww-deposit__facts">
                 <div className="ww-deposit__fact">
                   <span>Token</span>
@@ -282,8 +310,31 @@ export function DepositScreen() {
                 <hr className="ww-divider" />
                 <div className="ww-deposit__fact">
                   <span>Fee</span>
-                  <b>{fee ? `${fee} ${token.symbol}` : "—"}</b>
+                  <b>{fee ? usdFigure(fee) : "—"}</b>
                 </div>
+              </div>
+              <div className="ww-deposit__input">
+                <span>Deposit address</span>
+                {deposit ? (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-deposit__addr"
+                    onClick={copyAddress}
+                    title={deposit.address}
+                  >
+                    {shortAddr(deposit.address)}
+                    <Icon name={copied ? "check" : "copy"} size={16} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-deposit__generate"
+                    disabled={generating}
+                    onClick={resolveAddress}
+                  >
+                    {generating ? <Spinner size={12} /> : "Generate"}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -313,7 +364,7 @@ export function DepositScreen() {
             <p className="ww-deposit__note">
               {generating
                 ? STAGE_LABEL[stage ?? "resolving"] ?? "Publishing it to the network"
-                : "Each time you open this screen, a new address is created. Please use it only once."}
+                : "Each time you open this screen, a new address is created. Use it only once for higher privacy."}
             </p>
           </>
         )}
@@ -386,6 +437,10 @@ export function DepositScreen() {
       )}
 
       {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}
+
+      {disclaimer && (
+        <DepositPrivacyDisclaimer handle={handle} onClose={() => setDisclaimer(false)} />
+      )}
 
       {warning && (
         <OneTimeAddressWarning

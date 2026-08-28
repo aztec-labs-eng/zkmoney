@@ -23,7 +23,7 @@ describe("resolvePosthogConfig", () => {
 
   it("defaults the host and strips a trailing slash", () => {
     expect(resolvePosthogConfig({ POSTHOG_API_KEY: "k" } as NodeJS.ProcessEnv)?.host).toBe(
-      "https://eu.i.posthog.com",
+      "https://us.i.posthog.com",
     )
     expect(
       resolvePosthogConfig({

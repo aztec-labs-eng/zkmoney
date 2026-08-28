@@ -6,10 +6,9 @@ import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import { useInviteUrl, useOgCardUrl } from "../invites"
 import { IS_PRODUCTION } from "../mocks"
-import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
-import { useQueuePosition } from "../state/useQueuePosition"
+import { usePostRewardAction } from "../state/useAdmission"
 
 /** Cap on holding the reveal for the share card: card generation runs ~10s server-side after
  * sign-up, but its polling only gives up after ~60s, far too long to sit on a spinner. Past the
@@ -24,10 +23,10 @@ const CARD_HOLD_MAX_MS = 15_000
  * once the card settled or the hold cap expired.
  */
 export function Verified() {
-  const { user, arriveAtQueue } = useApp()
-  const position = useQueuePosition()
+  const { user, queuePosition, arriveAtQueue } = useApp()
   const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
   const ogCard = useOgCardUrl()
+  const rewardAction = usePostRewardAction()
   const [cardReady, setCardReady] = useState(false)
   const [holdExpired, setHoldExpired] = useState(false)
   useEffect(() => {
@@ -39,9 +38,12 @@ export function Verified() {
   if (!user) return null
 
   const onShare = () => {
-    if (!ready) return
-    openXCompose(shareUrl)
-    postRewardAction("share-tag-on-x")
+    // Only production posts the invite link to X, so only production must wait for a real,
+    // attributable URL. Outside it the share just credits and advances — a URL it never posts must
+    // not gate the button (that left it permanently disabled whenever /api/invites/mine was unset).
+    if (IS_PRODUCTION && !ready) return
+    if (IS_PRODUCTION) openXCompose(shareUrl)
+    rewardAction.mutate("share-tag-on-x")
     arriveAtQueue(true)
   }
 
@@ -55,7 +57,7 @@ export function Verified() {
           <div className="lcw-verified__text">
             {/* Real position only; a non-breaking space holds the line while it loads. */}
             <p className="lcw-verified__position">
-              {position === null ? " " : `Position #${position.toLocaleString("en-US")}`}
+              {queuePosition === null ? " " : `Position #${queuePosition.toLocaleString("en-US")}`}
             </p>
             <h1 className="lcw-verified__headline">You&rsquo;re on the list!</h1>
             <p className="lcw-verified__subhead">
@@ -72,11 +74,10 @@ export function Verified() {
             <p className="lcw-verified__jump">Jump the queue by sharing your @tag on X</p>
           </div>
           <div className="lcw-verified__actions">
-            {/* Sharing outside production would post links to a gated environment. */}
             <GradientButton
               className="lcw-verified__share"
               onClick={onShare}
-              disabled={!ready || !IS_PRODUCTION}
+              disabled={IS_PRODUCTION && !ready}
             >
               Share on <XGlyph />
             </GradientButton>

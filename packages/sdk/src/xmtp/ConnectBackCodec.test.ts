@@ -29,10 +29,10 @@ describe("ConnectBackContentTypeId", () => {
     expect(ConnectBackContentTypeId.versionMajor).toBe(1)
     expect(ConnectBackContentTypeId.versionMinor).toBe(0)
     // Sanity: the formatted string the XMTP SDK uses for wire routing.
-    expect(`${ConnectBackContentTypeId.authorityId}/${ConnectBackContentTypeId.typeId}:` +
-      `${ConnectBackContentTypeId.versionMajor}.${ConnectBackContentTypeId.versionMinor}`).toBe(
-      "obsidion.xyz/connect-back:1.0",
-    )
+    expect(
+      `${ConnectBackContentTypeId.authorityId}/${ConnectBackContentTypeId.typeId}:` +
+        `${ConnectBackContentTypeId.versionMajor}.${ConnectBackContentTypeId.versionMinor}`,
+    ).toBe("obsidion.xyz/connect-back:1.0")
   })
 })
 
@@ -50,6 +50,17 @@ describe("buildConnectBack", () => {
 
   it("throws on an empty uuid", () => {
     expect(() => buildConnectBack({ uuid: "" })).toThrowError()
+  })
+
+  it("stamps a claimed tag, lowercased and stripped of a leading @", () => {
+    const content = buildConnectBack({ uuid: SAMPLE_UUID, tag: "@Alice" })
+    expect(content.tag).toBe("alice")
+  })
+
+  it("omits an absent or invalid tag rather than throwing", () => {
+    expect(buildConnectBack({ uuid: SAMPLE_UUID }).tag).toBeUndefined()
+    expect(buildConnectBack({ uuid: SAMPLE_UUID, tag: "" }).tag).toBeUndefined()
+    expect(buildConnectBack({ uuid: SAMPLE_UUID, tag: "-bad" }).tag).toBeUndefined()
   })
 
   it("throws on an oversized uuid", () => {
@@ -71,6 +82,16 @@ describe("ConnectBackCodec.encode / decode", () => {
     expect(decoded).toEqual(content)
     expect(decoded.uuid).toBe(SAMPLE_UUID)
     expect(decoded.version).toBe(CONNECT_BACK_VERSION)
+  })
+
+  it("roundtrips a claimed tag and still decodes a tag-less (older) payload", () => {
+    const withTag = buildConnectBack({ uuid: SAMPLE_UUID, tag: "bob" })
+    expect(CODEC.decode(CODEC.encode(withTag))).toEqual(withTag)
+
+    const encoded = CODEC.encode(validContent())
+    const decoded = CODEC.decode(encoded)
+    expect(decoded.tag).toBeUndefined()
+    expect(decoded.uuid).toBe(SAMPLE_UUID)
   })
 
   it("strips an unknown field on decode (forward-compat behavior of Zod object schemas)", () => {

@@ -1,6 +1,6 @@
 /**
  * A recipient whose keys live only on a second PXE, who has never registered the sender, discovers
- * a first-contact AssertedToken transfer (note AND `Transfer` event, with the sender's tag in
+ * a first-contact OxideToken transfer (note AND `Transfer` event, with the sender's tag in
  * `meta`) by pure PXE sync. No offchain message, no `registerSender`.
  *
  * This holds because the token's unconstrained delivery resolves its tag secret through the
@@ -8,7 +8,7 @@
  * recipient's sync reads back from the registry. Requires `aztec start --local-network`.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { AssertedTokenContract, DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { OxideTokenContract, DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { ContractService, TokenService } from "../../src/index.js"
 import { decodeTransferMeta } from "../../src/services/transferMeta.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -16,29 +16,29 @@ import type { ObsidionAccount } from "../../src/index.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupAdditionalPXE } from "../utils/helper.js"
 import {
-  setupAssertedTokenSandbox,
-  type AssertedTokenSandbox,
-} from "../utils/assertedTokenOxideSandbox.js"
+  setupOxideTokenSandbox,
+  type OxideTokenSandbox,
+} from "../utils/oxideTokenSandbox.js"
 import { createFreshAccount, findIncomingTransfers } from "./helpers.js"
 
 const SEND_HUMAN = "25"
 const SENDER_TAG = "honk-goose"
 
-let sandbox: AssertedTokenSandbox
+let sandbox: OxideTokenSandbox
 let walletB: ObsidionWalletTest
 let recipient: ObsidionAccount
 let recipientTokenService: TokenService
 let sendRaw: bigint
 
 beforeAll(async () => {
-  sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "500" })
+  sandbox = await setupOxideTokenSandbox({ initialFundHuman: "500" })
   const setupB = await setupAdditionalPXE(sandbox.node)
   walletB = setupB.wallet
   recipient = (await createFreshAccount(walletB)).account
 
   const instance = await sandbox.node.getContract(sandbox.tokenContract.address)
   if (!instance) throw new Error("token instance not found on node")
-  const artifact = await sandbox.contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+  const artifact = await sandbox.contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
   await walletB.pxe.registerContractClass(artifact)
   await walletB.pxe.registerContract(instance)
   recipientTokenService = await TokenService.create(
@@ -73,7 +73,7 @@ describe("pure-sync discovery of a first-contact transfer (unconstrained deliver
       const events = await findIncomingTransfers(
         walletB,
         sandbox.node,
-        AssertedTokenContract.events.Transfer,
+        OxideTokenContract.events.Transfer,
         sandbox.tokenContract.address,
         recipient.getAddress(),
         sendRaw,

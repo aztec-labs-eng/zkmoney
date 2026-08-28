@@ -6,7 +6,6 @@ import {
   type OxideResumeDeps,
   type OxideSignDeps,
   type PendingRegistrationRecord,
-  type XSessionCredential,
 } from "@obsidion/front-core"
 
 const { readNameClaimLog, fireEvent } = vi.hoisted(() => ({
@@ -33,7 +32,6 @@ import {
   type WebDetectionDeps,
 } from "../src/features/onboarding/webRegistration"
 import type { WebWalletConfig } from "../src/config/env"
-import { buildRetrySignDeps, type OnboardingKeys } from "../src/features/onboarding/oxideOnboarding"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 import {
   clearWalletIdentity,
@@ -63,13 +61,20 @@ function resetStore(): PendingRegistrationStore {
   return getPendingStore()
 }
 
+const SIPA = "0x00000000000000000000000000000000000000c3" as Address
+const FEE_TOKEN = "0x00000000000000000000000000000000000000d4" as Address
+
 function record(over: Partial<PendingRegistrationRecord> = {}): Omit<PendingRegistrationRecord, "account"> {
   return {
     tag: "alice",
     nameHash: NAME_HASH,
     l2Address: L2_ADDRESS,
     l1ChainId: 11155111,
-    phase: "submitted",
+    sipaAddress: SIPA,
+    beneficiaryId: 1,
+    depositToken: FEE_TOKEN,
+    broadcast: true,
+    phase: "awaiting_deposit",
     retries: 0,
     startTime: Date.now(),
     ...over,
@@ -89,20 +94,19 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
     },
     l1: {
       predictAccountAddress: vi.fn(async () => ACCOUNT),
-      getAccountNonce: vi.fn(async () => 0n),
       readUserAddress: vi.fn(async () => zeroAddress),
       getUser: vi.fn(async () => ({
         nameHash: `0x${"00".repeat(32)}`,
         l2Address: L2_ADDRESS,
         rollupVersion: 3n,
       })),
-      getUserOpHash: vi.fn(async () => `0x${"ab".repeat(32)}`),
-      getAuthKeys: vi.fn(async () => []),
-      getCode: vi.fn(async () => undefined),
       ...l1Over,
     },
-    readClient: {
-      receipt: vi.fn(async () => ({ receipt: null })),
+    deposits: {
+      readFunding: vi.fn(async () => []),
+      readBalance: vi.fn(async () => 0n),
+      readSweeps: vi.fn(async () => []),
+      floor: vi.fn(async () => 0n),
     },
     pendingStore: store,
     // A stub client: readNameClaimLog is mocked, so only its presence matters.
@@ -332,16 +336,11 @@ describe("runBootDetection", () => {
 })
 
 describe("hasCustody", () => {
-  it("is true for a promoted hash or a stamped attempt, false otherwise", () => {
-    const base = { ...record(), account: ACCOUNT } as PendingRegistrationRecord
+  it("is true once a deposit landed (funded) or was swept, false otherwise", () => {
+    const base = { ...record({ broadcast: false }), account: ACCOUNT } as PendingRegistrationRecord
     expect(hasCustody(base)).toBe(false)
-    expect(hasCustody({ ...base, userOpHash: `0x${"ab".repeat(32)}` as Hex })).toBe(true)
-    expect(
-      hasCustody({
-        ...base,
-        attempt: { userOpHash: `0x${"ab".repeat(32)}` as Hex, attemptedAt: 1 },
-      }),
-    ).toBe(true)
+    expect(hasCustody({ ...base, fundedAt: Date.now() })).toBe(true)
+    expect(hasCustody({ ...base, sweptAt: Date.now() })).toBe(true)
   })
 })
 
@@ -353,7 +352,7 @@ describe("confirmed side effects", () => {
   /** A record the tick will close confirmed, plus deps that read the name back as ours. */
   async function confirmingWorld(over: Partial<PendingRegistrationRecord> = {}) {
     const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record({ submittedAt: Date.now() - 4_000, ...over }))
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now() - 4_000, ...over }))
     return { store, deps: detectionDeps(store, { readUserAddress: vi.fn(async () => ACCOUNT) }) }
   }
 
@@ -398,7 +397,7 @@ describe("confirmed side effects", () => {
   })
 
   it("fires onboarding_tag_claimed with the durable custody→confirmed duration", async () => {
-    const { deps } = await confirmingWorld({ submittedAt: Date.now() - 4_000 })
+    const { deps } = await confirmingWorld({ fundedAt: Date.now() - 4_000 })
     await runDetectionTick(deps)
 
     expect(fireEvent).toHaveBeenCalledWith("onboarding_tag_claimed", {
@@ -408,7 +407,7 @@ describe("confirmed side effects", () => {
   })
 
   it("fires nothing when custody was never established", async () => {
-    const { deps } = await confirmingWorld({ submittedAt: undefined })
+    const { deps } = await confirmingWorld({ fundedAt: undefined })
     await runDetectionTick(deps)
     expect(fireEvent).not.toHaveBeenCalled()
   })
@@ -486,27 +485,19 @@ describe("lost-race notice", () => {
     expect(isTagPresentationPending(loadWalletIdentity())).toBe(false)
   })
 
-  it("refuses start-over while the op may still land, keeping the record and its identity", async () => {
+  it("refuses start-over while a deposit has landed, keeping the record and its identity", async () => {
     const store = resetStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ userOpHash: `0x${"ab".repeat(32)}` as Hex, retries: 3 }),
-    )
+    await store.upsert(ACCOUNT, {}, record({ phase: "funded", fundedAt: Date.now(), retries: 3 }))
     saveWalletIdentity(pending)
 
     expect(await abandonPendingRegistration()).toBe(false)
-    expect(store.current()?.phase).toBe("submitted")
+    expect(store.current()?.phase).toBe("funded")
     expect(loadWalletIdentity()?.pending).toBe(true)
   })
 
-  it("refuses start-over on a stamped attempt — the POST may have been accepted", async () => {
+  it("refuses start-over once the sweep is seen — the name may already be landing", async () => {
     const store = resetStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ attempt: { userOpHash: `0x${"ab".repeat(32)}` as Hex, attemptedAt: 1 } }),
-    )
+    await store.upsert(ACCOUNT, {}, record({ sweptAt: Date.now() }))
     expect(await abandonPendingRegistration()).toBe(false)
     expect(store.current()).not.toBeNull()
   })
@@ -519,7 +510,7 @@ describe("lost-race notice", () => {
     expect(lostRegistrationNotice()).toBeNull()
 
     // Same deterministic account, a second claim, a second loss.
-    await store.upsert(ACCOUNT, { phase: "submitted", tag: "bob", endTime: undefined })
+    await store.upsert(ACCOUNT, { phase: "awaiting_deposit", tag: "bob", endTime: undefined })
     await store.close(ACCOUNT, "failed_terminal")
     expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "bob" })
   })
@@ -541,7 +532,6 @@ describe("lost-race notice", () => {
 describe("startDetectionLoop", () => {
   // The band's wrong-chain predicate compares against the config, so it must match the fixture.
   const config = { l1ChainId: 11155111 } as WebWalletConfig
-  const HASH = `0x${"ab".repeat(32)}` as Hex
 
   let hidden = false
 
@@ -574,7 +564,7 @@ describe("startDetectionLoop", () => {
       return "confirmed" as const
     })
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH }))
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now() }))
     await vi.advanceTimersByTimeAsync(5_000)
     expect(tick).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(300_000)
@@ -589,7 +579,7 @@ describe("startDetectionLoop", () => {
     await store.upsert(
       ACCOUNT,
       {},
-      record({ userOpHash: HASH, startTime: Date.now() - 10 * 60_000 }),
+      record({ fundedAt: Date.now(), startTime: Date.now() - 10 * 60_000 }),
     )
     await vi.advanceTimersByTimeAsync(60_000)
     expect(tick.mock.calls.length).toBeGreaterThanOrEqual(10)
@@ -619,7 +609,7 @@ describe("startDetectionLoop", () => {
     await store.upsert(
       ACCOUNT,
       {},
-      record({ userOpHash: HASH, l1ChainId: 1, startTime: Date.now() - 60_000 }),
+      record({ fundedAt: Date.now(), l1ChainId: 1, startTime: Date.now() - 60_000 }),
     )
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
@@ -635,7 +625,7 @@ describe("startDetectionLoop", () => {
     await store.upsert(
       ACCOUNT,
       {},
-      record({ userOpHash: HASH, retries: 3, startTime: Date.now() - 60_000 }),
+      record({ fundedAt: Date.now(), retries: 3, startTime: Date.now() - 60_000 }),
     )
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
@@ -652,7 +642,7 @@ describe("startDetectionLoop", () => {
       ACCOUNT,
       {},
       record({
-        userOpHash: HASH,
+        fundedAt: Date.now(),
         startTime: Date.now() - 60_000,
         nextAttemptAt: Date.now() + 30_000,
       }),
@@ -672,7 +662,7 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH }))
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now() }))
     document.dispatchEvent(new Event("visibilitychange"))
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).not.toHaveBeenCalled()
@@ -683,7 +673,7 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH, startTime: Date.now() - 60_000 }))
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }))
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
     stop()
@@ -696,7 +686,7 @@ describe("startDetectionLoop", () => {
       () => new Promise<"pending">((resolve) => (release = () => resolve("pending"))),
     )
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH, startTime: Date.now() - 60_000 }))
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }))
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
 
@@ -721,7 +711,7 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH }))
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now() }))
     stop()
     await vi.advanceTimersByTimeAsync(300_000)
     expect(tick).not.toHaveBeenCalled()
@@ -736,7 +726,7 @@ describe("startDetectionLoop", () => {
       .mockResolvedValue("pending")
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const stop = startDetectionLoop(config, { buildDeps, tick })
-    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH }))
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now() }))
     await vi.advanceTimersByTimeAsync(15_000)
     expect(tick.mock.calls.length).toBeGreaterThanOrEqual(2)
     expect(buildDeps).toHaveBeenCalledTimes(2)
@@ -744,153 +734,88 @@ describe("startDetectionLoop", () => {
   })
 })
 
-describe("forced resume tick — sign-deps wiring (the pending step's retry path)", () => {
-  const OLD_HASH = `0x${"ab".repeat(32)}` as Hex
-  const NEW_HASH = `0x${"1a".repeat(32)}` as Hex
+describe("forced resume tick — re-broadcast wiring (the pending step's retry path)", () => {
   const MASTER_SECRET = `0x${"11".repeat(32)}`
   const PIN = { account: ACCOUNT, nameHash: NAME_HASH }
 
+  /** The new OxideSignDeps: re-request the claim, re-derive to the SAME SIPA, re-publish. */
   function makeSignDeps() {
+    const broadcast = vi.fn(async () => {})
+    const signDomain = vi.fn(async () => ({
+      signature: `0x${"cd".repeat(65)}` as Hex,
+      nonce: "1",
+      deadline: "9999999999",
+    }))
     return {
-      masterSecret: MASTER_SECRET,
-      accountService: {
-        signDomain: vi.fn(async () => ({
-          signature: `0x${"cd".repeat(65)}` as Hex,
-          nonce: "1",
-          deadline: "9999999999",
+      broadcast,
+      signDomain,
+      sign: {
+        masterSecret: MASTER_SECRET,
+        accountService: { signDomain },
+        beneficiaryId: 1,
+        broadcast,
+        deriveRegistrationSipa: vi.fn(async () => ({
+          sipaAddress: SIPA,
+          sipaArgs: {},
+          registrationData: `0x${"ab".repeat(32)}`,
+          registration: `0x${"cd".repeat(32)}`,
+          stealthScalar: 1n,
         })),
-        sponsor: vi.fn(async () => ({
-          accountGasLimits: `0x${"00".repeat(32)}` as Hex,
-          preVerificationGas: "21000",
-          gasFees: `0x${"00".repeat(32)}` as Hex,
-          paymasterAndData: "0x" as Hex,
-          validUntil: "0",
-          validAfter: "0",
-        })),
-        bundle: vi.fn(async () => ({ userOpHash: NEW_HASH })),
-        receipt: vi.fn(async () => ({ receipt: null })),
       },
-      attest: { ensureRegisteredKey: vi.fn(async () => "attest-key") },
     }
   }
 
-  function signingDeps(store: PendingRegistrationStore, sign: ReturnType<typeof makeSignDeps>) {
+  function signingDeps(store: PendingRegistrationStore, sign: ReturnType<typeof makeSignDeps>["sign"]) {
     const getSignDeps = vi.fn(async () => sign as unknown as OxideSignDeps)
-    return {
-      deps: {
-        ...detectionDeps(store, { getUserOpHash: vi.fn(async () => NEW_HASH) }),
-        getSignDeps,
-      } as WebDetectionDeps,
-      getSignDeps,
-    }
+    return { deps: { ...detectionDeps(store), getSignDeps } as WebDetectionDeps, getSignDeps }
   }
 
-  it("a live in-window attempt polls only — bookmarks intact, sign half untouched", async () => {
+  it("re-broadcasts an un-broadcast record on a forced tick, arming the retry budget", async () => {
     const store = resetStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ attempt: { userOpHash: OLD_HASH, attemptedAt: Date.now() } }),
-    )
-    const { deps, getSignDeps } = signingDeps(store, makeSignDeps())
-
-    expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
-    expect(getSignDeps).not.toHaveBeenCalled()
-    const rec = store.get(ACCOUNT)!
-    expect(rec.attempt?.userOpHash).toBe(OLD_HASH)
-    expect(rec.retries).toBe(0)
-  })
-
-  it("an expired submit window re-signs and promotes on acceptance, never blanking the old hash", async () => {
-    const store = resetStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({
-        userOpHash: OLD_HASH,
-        submittedAt: Date.now() - 200_000,
-        startTime: Date.now() - 200_000,
-      }),
-    )
+    await store.upsert(ACCOUNT, {}, record({ broadcast: false }))
     const sign = makeSignDeps()
-    const { deps } = signingDeps(store, sign)
-    const upsertSpy = vi.spyOn(store, "upsert")
+    const { deps, getSignDeps } = signingDeps(store, sign.sign)
 
     expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
-    expect(sign.accountService.signDomain).toHaveBeenCalledTimes(1)
+    expect(getSignDeps).toHaveBeenCalledTimes(1)
+    expect(sign.signDomain).toHaveBeenCalledTimes(1)
+    expect(sign.broadcast).toHaveBeenCalledTimes(1)
     const rec = store.get(ACCOUNT)!
-    expect(rec.userOpHash).toBe(NEW_HASH)
+    expect(rec.broadcast).toBe(true)
     expect(rec.retries).toBe(1)
-    expect(rec.attempt).toBeUndefined()
-    expect(rec.submittedAt).toBeDefined()
-    // The promoted hash is only ever replaced by a promotion — no patch blanks it.
-    for (const [, patch] of upsertSpy.mock.calls) {
-      expect("userOpHash" in patch && patch.userOpHash === undefined).toBe(false)
-    }
   })
 
-  it("an escalated record reaches the re-sign branch only on a forced tick", async () => {
+  it("an escalated record reaches the re-broadcast branch only on a forced tick", async () => {
     const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record({ retries: 3, startTime: Date.now() - 60_000 }))
+    await store.upsert(ACCOUNT, {}, record({ broadcast: false, retries: 3, startTime: Date.now() - 60_000 }))
     const sign = makeSignDeps()
-    const { deps } = signingDeps(store, sign)
+    const { deps } = signingDeps(store, sign.sign)
 
     expect(await runDetectionTick(deps)).toBe("pending")
-    expect(sign.accountService.signDomain).not.toHaveBeenCalled()
+    expect(sign.signDomain).not.toHaveBeenCalled()
 
     expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
-    expect(sign.accountService.signDomain).toHaveBeenCalledTimes(1)
-    expect(store.get(ACCOUNT)?.userOpHash).toBe(NEW_HASH)
-  })
-
-  it("the receipt-confirming window stays detection-only even when forced", async () => {
-    const store = resetStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({
-        userOpHash: OLD_HASH,
-        submittedAt: Date.now() - 10_000,
-        receiptConfirmedAt: Date.now() - 1_000,
-      }),
-    )
-    const { deps, getSignDeps } = signingDeps(store, makeSignDeps())
-
-    expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
-    expect(getSignDeps).not.toHaveBeenCalled()
-    expect(store.get(ACCOUNT)?.nextAttemptAt).toBeDefined()
+    expect(sign.signDomain).toHaveBeenCalledTimes(1)
+    expect(store.get(ACCOUNT)?.broadcast).toBe(true)
   })
 
   it("a credential that expires between deps build and the tick blocks the cycle — zero budget", async () => {
     const store = resetStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({
-        userOpHash: OLD_HASH,
-        submittedAt: Date.now() - 200_000,
-        startTime: Date.now() - 200_000,
-      }),
-    )
-    const credential = { valid: true, subject: "subj" }
-    const keys = {
-      secretKey: { toString: () => `0x${"11".repeat(32)}` },
-    } as unknown as OnboardingKeys
-    const config = {
-      accountServiceUrl: "http://127.0.0.1:1",
-      accountServiceTestMode: false,
-    } as WebWalletConfig
+    await store.upsert(ACCOUNT, {}, record({ broadcast: false }))
+    // getSignDeps gates on a credential checked AT INVOCATION, proving it is only invoked lazily
+    // once a tick reaches the re-broadcast branch.
+    const credential = { valid: true }
+    const sign = makeSignDeps()
     const deps: WebDetectionDeps = {
       ...detectionDeps(store),
-      getSignDeps: async () =>
-        buildRetrySignDeps(keys, config, credential as unknown as XSessionCredential),
+      getSignDeps: async () => (credential.valid ? (sign.sign as unknown as OxideSignDeps) : null),
     }
     credential.valid = false
 
     expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
-    // Blocked at the sign-deps gate: no cycle armed, no budget spent, the old hash untouched.
     expect(store.get(ACCOUNT)?.retries).toBe(0)
-    expect(store.get(ACCOUNT)?.userOpHash).toBe(OLD_HASH)
+    expect(store.get(ACCOUNT)?.broadcast).toBe(false)
+    expect(sign.signDomain).not.toHaveBeenCalled()
   })
 
   it("a stale expectedRecord pin makes the queued tick a no-op for the new record", async () => {
