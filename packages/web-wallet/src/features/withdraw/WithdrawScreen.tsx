@@ -17,6 +17,7 @@ import { useL1Wallet } from "../deposit/l1Wallet"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useWithdrawals } from "./useWithdrawals"
 import { WithdrawToWalletModal, WITHDRAW_TIP_DISPLAY } from "./WithdrawToWalletModal"
+import { useEthRecipientHasCode } from "./ethRecipientCheck"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -80,6 +81,7 @@ export function WithdrawScreen() {
   const bridgeMode = isDesktopL1SubmitActive()
 
   const validRecipient = isAddress(recipient)
+  const ethRecipientIsContract = useEthRecipientHasCode(recipient, receiveAsset === "ETH")
   // Screen the recipient once it parses as an address; typing and the picks all land here.
   const {
     verdict: screening,
@@ -174,6 +176,13 @@ export function WithdrawScreen() {
               errorCopy="Couldn't verify this address."
               onRetry={rescreen}
             />
+          )}
+          {ethRecipientIsContract && (
+            <p className="ww-withdraw__warning" role="status">
+              This address is a contract. The ETH route pays it with a plain transfer, and a
+              contract that rejects ETH would leave the funds stuck at the swap escrow. Pick a
+              different address, or receive USDC or USDT instead.
+            </p>
           )}
           <div className="ww-deposit__facts">
             <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />

@@ -50,7 +50,10 @@ export function WithdrawalAssetPicker({
   const selected = withdrawalReceiveAsset(value)
 
   return (
-    <div className="ww-deposit__fact" onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
+    <div
+      className="ww-deposit__fact"
+      onKeyDown={(event) => event.key === "Escape" && setOpen(false)}
+    >
       <span id={labelId}>Receive as</span>
       <button
         type="button"
@@ -66,12 +69,7 @@ export function WithdrawalAssetPicker({
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
       </button>
       {open && (
-        <div
-          id={listboxId}
-          className="ww-deposit__picker"
-          role="listbox"
-          aria-labelledby={labelId}
-        >
+        <div id={listboxId} className="ww-deposit__picker" role="listbox" aria-labelledby={labelId}>
           {options.map((option) => (
             <button
               key={option.id}
