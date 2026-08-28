@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest"
+import { DOC_PAGES, resolveRoute } from "../src/docs"
+
+const EXPECTED_ROUTES = ["/guide", "/how-it-works"]
+
+describe("the route table", () => {
+  it("serves exactly the published routes, in order", () => {
+    expect(Object.keys(DOC_PAGES)).toEqual(EXPECTED_ROUTES)
+  })
+
+  it("titles every page", () => {
+    for (const path of EXPECTED_ROUTES) {
+      expect(DOC_PAGES[path].title.length).toBeGreaterThan(0)
+      expect(DOC_PAGES[path].markdown.length).toBeGreaterThan(0)
+    }
+  })
+})
+
+describe("resolveRoute", () => {
+  it("serves the download page at the root", () => {
+    expect(resolveRoute("/")).toEqual({ kind: "download" })
+  })
+
+  it("serves the download page for an empty pathname", () => {
+    expect(resolveRoute("")).toEqual({ kind: "download" })
+  })
+
+  it("serves a doc for every route in the table, and reports its path", () => {
+    for (const path of EXPECTED_ROUTES) {
+      expect(resolveRoute(path)).toEqual({ kind: "doc", path, page: DOC_PAGES[path] })
+    }
+  })
+
+  it("ignores trailing slashes", () => {
+    expect(resolveRoute("/guide/")).toEqual({
+      kind: "doc",
+      path: "/guide",
+      page: DOC_PAGES["/guide"],
+    })
+    expect(resolveRoute("///")).toEqual({ kind: "download" })
+  })
+
+  it("reports an unknown path as not found", () => {
+    expect(resolveRoute("/nope")).toEqual({ kind: "not-found" })
+    expect(resolveRoute("/guide/extra")).toEqual({ kind: "not-found" })
+  })
+
+  it("does not mistake an inherited object key for a page", () => {
+    expect(resolveRoute("/constructor")).toEqual({ kind: "not-found" })
+    expect(resolveRoute("/__proto__")).toEqual({ kind: "not-found" })
+    expect(resolveRoute("/toString")).toEqual({ kind: "not-found" })
+  })
+})
