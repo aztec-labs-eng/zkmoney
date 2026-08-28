@@ -34,14 +34,8 @@ import { qrPayloadDisplayLabel } from "../src/utils/qrPayload"
 import { useQRHandshakeShare } from "../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../src/hooks/useQRHandshakeScan"
 import { useRegistrationState } from "../src/hooks/useRegistrationState"
-import type {
-  ProfileOpenExternalUrlKind,
-  SecurityItemKey,
-} from "../modules/native-ui"
-import {
-  useUserProfile,
-  computeSecurityHasIssues,
-} from "../src/profile/useUserProfile"
+import type { ProfileOpenExternalUrlKind, SecurityItemKey } from "../modules/native-ui"
+import { useUserProfile, computeSecurityHasIssues } from "../src/profile/useUserProfile"
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { INITIAL_PROFILE_STATE, profileReducer } from "../src/profile/profileReducer"
@@ -133,7 +127,7 @@ function ProfileTabContent() {
 
   const handshakeQr = useQRHandshakeShare({
     visible: qrVisible,
-    name: userTag || undefined,
+    tag: userTag || undefined,
     l2Address: obsidionAccount?.getAddress().toString(),
   })
   const qrDisplayLabel = useMemo(

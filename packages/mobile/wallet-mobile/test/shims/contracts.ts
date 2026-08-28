@@ -18,7 +18,6 @@ export class ContractService {
 
 export class OidcKeyRegistryContract {}
 export class OxideTokenContract {}
-export class AssertedTokenContract {}
 export class SIPABroadcasterContract {}
 
 export function getSipaBroadcasterArtifact(): never {

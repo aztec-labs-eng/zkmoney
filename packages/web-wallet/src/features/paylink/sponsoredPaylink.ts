@@ -42,6 +42,7 @@ import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "..
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { runUserFlow } from "../provingGate"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
@@ -111,7 +112,7 @@ export function hasPendingDeposits(): boolean {
 }
 
 /**
- * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-asserted`
+ * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-oxide`
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
@@ -305,7 +306,16 @@ function emitPaylinkStage(
  * Create a ClaimFPC-sponsored paylink (direct, or email-locked when `email` is
  * set); returns the self-contained share link.
  */
-export async function createSponsoredLink(
+export function createSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  amountDisplay: string,
+  onStage?: (stage: CreateStage) => void,
+  opts: { email?: string; expiryDays?: number } = {},
+): Promise<PaymentLink> {
+  return runUserFlow(() => createSponsoredLinkFlow(deps, amountDisplay, onStage, opts))
+}
+
+async function createSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
@@ -402,7 +412,16 @@ export async function createSponsoredLink(
  * `zkProof` (a claimer-bound zkJWT proof — see `emailClaim.ts`); the claim enqueues a public
  * `assert_valid` view on the OidcKeyRegistry, so that contract is registered in the PXE first.
  */
-export async function claimSponsoredLink(
+export function claimSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage?: (stage: CreateStage) => void,
+  zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
+): Promise<void> {
+  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof))
+}
+
+async function claimSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
@@ -456,7 +475,15 @@ export async function claimSponsoredLink(
  * with from_claimable = 0, so the only refund window is post-expiry (`refund_post_claim`);
  * the escrow consumes the creator's authwit and pays the note's bound sender.
  */
-export async function refundSponsoredLink(
+export function refundSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage?: (stage: CreateStage) => void,
+): Promise<void> {
+  return runUserFlow(() => refundSponsoredLinkFlow(deps, fragment, onStage))
+}
+
+async function refundSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
@@ -504,7 +531,15 @@ export async function refundSponsoredLink(
  * takes an explicit recipient, so the creator claims their own escrow back to their own account.
  * Recorded as a refund (CLAIM_BACK row + the create row flipped) since the funds come back.
  */
-export async function cancelSponsoredLink(
+export function cancelSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage?: (stage: CreateStage) => void,
+): Promise<void> {
+  return runUserFlow(() => cancelSponsoredLinkFlow(deps, fragment, onStage))
+}
+
+async function cancelSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,

@@ -33,7 +33,7 @@ import type { SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -48,7 +48,7 @@ const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b
 const NAME_HASH = toBytes(keccak256(toBytes("grego-onetx")))
 
 describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () => {
-  let sandbox: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>
+  let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
@@ -61,7 +61,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
   const PAYLINK_AMOUNT = 10n ** 18n
 
   beforeAll(async () => {
-    sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
+    sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
     const { wallet } = sandbox
 
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()

@@ -1,51 +1,14 @@
 /**
- * The "no funds" guards: an unpaid deposit address never surfaces as a pending activity row, and
- * paylink / withdraw / contact-send for more than the balance can't be started (all fail-open while
- * the balance is still unknown — the balance loads after mount, and a false block is worse than a
- * late one).
+ * The "no funds" guards: paylink / withdraw / contact-send for more than the balance can't be
+ * started (all fail-open while the balance is still unknown — the balance loads after mount, and a
+ * false block is worse than a late one). The unpaid-deposit-address guard the feed applies is
+ * `isUnfundedSipaDeposit`, covered in front-core alongside the store it reads.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  ScreeningProvider,
-  passThroughScreener,
-  type SIPADepositRecord,
-} from "@obsidion/front-core"
-import { isUnfundedSipaDeposit } from "../src/ui/screens/activityView"
-
-const record = (patch: Partial<SIPADepositRecord>): SIPADepositRecord =>
-  ({
-    sipaAddress: "0xdead",
-    recipientL2Address: "0xaa",
-    messageSecret: "0x1",
-    recipientHash: "0x2",
-    recoveryAddress: "0x3",
-    l1ChainId: 11155111,
-    amount: "0",
-    tokenSymbol: "DAI",
-    phase: "broadcast",
-    startTime: 1,
-    ...patch,
-  } as SIPADepositRecord)
-
-describe("isUnfundedSipaDeposit", () => {
-  it("hides a broadcast address nobody paid", () => {
-    expect(isUnfundedSipaDeposit(record({}))).toBe(true)
-    expect(isUnfundedSipaDeposit(record({ phase: "resolved" }))).toBe(true)
-  })
-
-  it("shows anything with evidence funds arrived", () => {
-    expect(isUnfundedSipaDeposit(record({ amount: "5" }))).toBe(false)
-    expect(isUnfundedSipaDeposit(record({ phase: "sweeping" }))).toBe(false)
-    expect(isUnfundedSipaDeposit(record({ phase: "claimed", amount: "5" }))).toBe(false)
-    // A sweep landed but the claim keeps failing: the phase never advances, and hiding it would
-    // hide real money sitting on L1.
-    expect(isUnfundedSipaDeposit(record({ sweepTxHash: "0xfeed" as `0x${string}` }))).toBe(false)
-    expect(isUnfundedSipaDeposit(record({ inboxIndex: "7" }))).toBe(false)
-  })
-})
+import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 
 const balance = {
   walletAsset: null as { balance: number; balanceAtomic: bigint; decimals: number } | null,

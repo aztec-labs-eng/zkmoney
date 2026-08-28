@@ -1,7 +1,8 @@
+import { Fr } from "@aztec/aztec.js/fields"
 // @vitest-environment node
 import { p256 } from "@noble/curves/p256"
 import type { IStorageAdapter } from "@obsidion/front-core"
-import { deriveMskFromPrfOutput } from "@obsidion/sdk"
+import { computeIntentsOnlySignatureHash, deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   bytesToBase64Url,
@@ -53,7 +54,11 @@ class FakeCeremony implements PasskeyCeremony {
     }
   }
 
+  /** Every assertion's `credentialIds`, in order: what the browser would show a picker for. */
+  asserts: (string[] | undefined)[] = []
+
   async assert(request: PasskeyAssertRequest): Promise<PasskeyAssertResult> {
+    this.asserts.push(request.credentialIds)
     const credentialId = request.credentialIds?.[0] ?? [...this.creds.keys()][0]!
     const cred = this.creds.get(credentialId)
     if (!cred) throw new Error(`unknown credential ${credentialId}`)
@@ -225,6 +230,69 @@ describe("WebAlphaAuthService key/session management", () => {
     expect(provider).toBeDefined()
     const [x, y] = await provider!.getPubkeys()
     expect(Buffer.concat([x, y]).toString("hex")).toBe(created.pubkey)
+  })
+})
+
+describe("WebAlphaAuthService — one prompt, no picker", () => {
+  it("recovery without an explicit id names the recorded root passkey to the authenticator", async () => {
+    const { service, ceremony } = makeService()
+    const created = await service.createPasskey("@alice")
+    await service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xabc",
+      pubkey: created.pubkey,
+      prfSlot: "first",
+      isMskRoot: true,
+    })
+    service.clear()
+    ceremony.asserts = []
+
+    await service.recoverPasskey()
+    expect(ceremony.asserts).toEqual([[created.credentialId]])
+  })
+
+  it("the setup witness is served from the recovery assertion: no second prompt", async () => {
+    const { service, ceremony } = makeService()
+    const created = await service.createPasskey("@alice")
+    await service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xabc",
+      pubkey: created.pubkey,
+      prfSlot: "first",
+      isMskRoot: true,
+    })
+    service.clear()
+    ceremony.asserts = []
+
+    const recovered = await service.recoverPasskey(created.credentialId)
+    expect(ceremony.asserts).toHaveLength(1)
+    await recovered.authProvider.createAuthWit(await computeIntentsOnlySignatureHash([]))
+    expect(ceremony.asserts).toHaveLength(1)
+    // Any other message still signs for real.
+    await recovered.authProvider.createAuthWit(Fr.random())
+    expect(ceremony.asserts).toHaveLength(2)
+  })
+
+  it("adoptKnownPasskey: one assertion on the hinted credential, key checked against the signature", async () => {
+    const { service, ceremony } = makeService()
+    const created = await service.createPasskey("@alice")
+    service.clear()
+    ceremony.asserts = []
+
+    const adopted = await service.adoptKnownPasskey({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+    })
+    expect(ceremony.asserts).toEqual([[created.credentialId]])
+    expect(adopted.pubkey).toBe(created.pubkey)
+    expect(adopted.candidates.first?.toString()).toBe(created.secretKey.toString())
+    await adopted.authProvider.createAuthWit(await computeIntentsOnlySignatureHash([]))
+    expect(ceremony.asserts).toHaveLength(1)
+
+    const other = await service.createPasskey("@bob")
+    await expect(
+      service.adoptKnownPasskey({ credentialId: created.credentialId, pubkeyHex: other.pubkey }),
+    ).rejects.toThrow(/does not match/)
   })
 })
 

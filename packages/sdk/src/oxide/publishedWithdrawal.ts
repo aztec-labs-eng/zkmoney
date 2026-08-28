@@ -30,7 +30,7 @@ export type { PublishedWithdrawal }
  * Portal identity, in the serialization-friendly (string/bigint) shape the app
  * carries it in, mapped explicitly from an `OxideEnvTuple`:
  *   l1Portal     = tuple.portal          (L1 TEE portal, 20-byte hex)
- *   l2Portal     = tuple.l2Token         (L2 asserted-token address; the message hash
+ *   l2Portal     = tuple.l2Token         (L2 oxide-token address; the message hash
  *                                         binds the L2 sender to this)
  *   rollupVersion = BigInt(tuple.rollupVersion)
  *   l1ChainId    = target-chain id       (Sepolia 11155111 / the node's l1ChainId)

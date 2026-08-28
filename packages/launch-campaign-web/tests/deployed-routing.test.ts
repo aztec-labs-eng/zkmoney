@@ -24,15 +24,16 @@ function runRoutingExpectations(request: (path: string, init?: RequestInit) => P
     expect(JSON.parse(body)).toBeNull()
   })
 
-  it("GET /api/auth/callback/twitter keeps its query string and reaches Better Auth", async () => {
-    const res = await request("/api/auth/callback/twitter?state=bogus-state&code=bogus-code", {
-      redirect: "manual",
+  it("POST /api/auth/siwe/nonce reaches Better Auth's siwe plugin", async () => {
+    const res = await request("/api/auth/siwe/nonce", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ walletAddress: `0x${"11".repeat(20)}`, chainId: 1 }),
     })
-    // Bogus state: better-auth answers with its error redirect, proving the
-    // path AND query survived routing (a dropped query would 404 or 500).
-    expect(res.status).toBe(302)
-    expect(res.headers.get("location") ?? "").toContain("error")
-    expectBackendResponse(res, await res.text())
+    expect(res.status).toBe(200)
+    const body = await res.text()
+    expectBackendResponse(res, body)
+    expect(JSON.parse(body).nonce).toBeTruthy()
   })
 
   it("GET /api/invite-visit/test-token parses the dynamic segment (unknown invite)", async () => {
@@ -110,8 +111,6 @@ function eventV2(
 describe("deployed runtime (simulated API Gateway -> Lambda)", () => {
   beforeAll(() => {
     vi.stubEnv("BETTER_AUTH_SECRET", TEST_SECRET)
-    vi.stubEnv("X_CLIENT_ID", "test-x-client-id")
-    vi.stubEnv("X_CLIENT_SECRET", "test-x-client-secret")
     vi.stubEnv("SQLITE_PATH", ":memory:")
     vi.stubEnv("DATABASE_URL", "")
     vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", "")
@@ -170,8 +169,6 @@ describe("warm-environment bootstrap retry", () => {
     // rethrowing the cached rejection.
     vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", "")
     vi.stubEnv("BETTER_AUTH_SECRET", TEST_SECRET)
-    vi.stubEnv("X_CLIENT_ID", "test-x-client-id")
-    vi.stubEnv("X_CLIENT_SECRET", "test-x-client-secret")
     vi.stubEnv("SQLITE_PATH", ":memory:")
     vi.stubEnv("DATABASE_URL", "")
     vi.stubEnv("CAMPAIGN_KMS_KEY_ID", "")

@@ -44,6 +44,7 @@ export {
 } from "./components/TransactionKindChip"
 export {
   ActivityListRow,
+  statusBadgeStyle,
   type ActivityListRowProps,
   type TransactionRowAction,
 } from "./components/ActivityListRow"

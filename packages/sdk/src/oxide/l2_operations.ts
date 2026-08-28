@@ -52,7 +52,7 @@ export interface L2SubmitContext {
 
 /**
  * One contract call within a submission's operation list. The `transfer` /
- * `withdraw` variants map to `AssertedTokenContract` methods directly; the
+ * `withdraw` variants map to `OxideTokenContract` methods directly; the
  * `outerCall` variant carries an arbitrary outer-contract interaction whose
  * nested call into the token contract emits the offchain effects the TEE
  * signs over.

@@ -2,7 +2,8 @@
  * Vitest global setup — spins up a throwaway Docker Postgres for the store tests
  * and applies the account-service migrations. Forked from ens-gateway's setup.
  *
- * - Port 5434 (avoids the dev DB on 5432 and ens-gateway's test DB on 5433)
+ * - Port 5434 (avoids the dev DB on 5432 and ens-gateway's test DB on 5433); override with
+ *   ACCOUNT_SERVICE_TEST_DB_PORT on a box whose sandbox stack holds 5434 (zkmoney-api's compose)
  * - tmpfs storage (ephemeral), container removed on teardown
  * - A missing Docker/Postgres is a HARD FAILURE, not a silent skip — the CI job
  *   (ci-postgres.yml) relies on this bring-up, and skipping would let the
@@ -16,7 +17,7 @@ import { fileURLToPath } from "node:url"
 import pg from "pg"
 
 const CONTAINER_NAME = "account-service-test-db"
-const HOST_PORT = 5434
+const HOST_PORT = Number(process.env.ACCOUNT_SERVICE_TEST_DB_PORT ?? 5434)
 const DB_USER = "postgres"
 const DB_PASS = "postgres"
 const DB_NAME = "account_service_test"

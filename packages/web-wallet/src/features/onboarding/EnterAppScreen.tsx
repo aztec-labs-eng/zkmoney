@@ -5,7 +5,10 @@ import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
+import { checkAdmission } from "../identity/admission"
 import { saveWalletIdentity } from "../identity/walletIdentity"
+import { peekClaimStash } from "../paylink/claimStash"
+import { decodeLink } from "../paylink/sponsoredPaylink"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingModal"
@@ -15,8 +18,8 @@ import { InvitationStep } from "./steps/InvitationStep"
 /**
  * Returning user (/enter): the native passkey prompt opens as soon as the wallet is ready — no
  * page of its own. The assertion re-derives the account and the claim is found on the L1
- * Registry; when no claim link / session supplied the tag, the invitation page asks for the X
- * handle again, only to NAME the claim (the chain stores its hash). A cancelled or failed prompt,
+ * Registry; when no claim link supplied the tag, the invitation page asks for the handle
+ * again, only to NAME the claim (the chain stores its hash). A cancelled or failed prompt,
  * or a passkey with no claim, returns to /claim.
  */
 export function EnterAppScreen() {
@@ -30,6 +33,17 @@ export function EnterAppScreen() {
   // Dev-only `/enter?mock=confirm`: opens the confirm-tag modal with no passkey prompt.
   const mock = import.meta.env.DEV && params.get("mock") === "confirm"
   const [confirming, setConfirming] = useState(mock)
+  // A stashed paylink is why most visitors reach this screen. Name the amount, so the passkey
+  // prompt reads as the step between them and the money rather than an unexplained interruption.
+  const [claimAmount] = useState(() => {
+    const fragment = peekClaimStash()
+    if (!fragment) return undefined
+    try {
+      return decodeLink(fragment).amount
+    } catch {
+      return undefined
+    }
+  })
   const [error, setError] = useState<string>()
   const { busy, run } = useAsyncAction()
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
@@ -42,15 +56,16 @@ export function EnterAppScreen() {
   // logout(): the front-core store singletons still cache the previous account's state.
   const previousStorageId = useRef(getActiveStorageId())
 
-  const finish = (account: ObsidionAccount, entered: { handle: string; address: string }) => {
+  const finish = (account: ObsidionAccount, entered: { handle?: string; address: string }) => {
     setObsidionAccount(account)
     saveWalletIdentity({ ...entered, claimedAt: Date.now() })
     if (previousStorageId.current && previousStorageId.current !== getActiveStorageId()) {
-      location.assign(next ?? "/")
+      location.assign(peekClaimStash() ? "/" : next ?? "/")
       return
     }
     // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
-    navigate(next ?? "/", { replace: true })
+    // A stashed inbound paylink claims on Home (ClaimLinkModal), not back on /link's split layout.
+    navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
   }
 
   const enter = () => {
@@ -77,7 +92,14 @@ export function EnterAppScreen() {
         accountRef.current = result.account
         setConfirming(true)
       } else {
-        toClaim()
+        // No Registry record: a nameless account re-enters when admission allows (same decision
+        // as at signup); anyone still in line goes to /claim, whose steps handle the wait.
+        const check = await checkAdmission(result.bootstrap, result.account.getAddress().toString())
+        if (check.status === "granted") {
+          finish(result.account, { address: result.account.getAddress().toString() })
+        } else {
+          toClaim()
+        }
       }
     }, "enter").then(() => {
       if (!settled) toClaim()
@@ -104,6 +126,9 @@ export function EnterAppScreen() {
     return (
       <InvitationChrome>
         <div className="ww-invite-spinner" data-testid="enter-passkey">
+          {claimAmount && (
+            <p className="ww-paylink-summary__caption">${claimAmount} is waiting to be claimed.</p>
+          )}
           <OnboardingSpinnerBody
             label="Signing in with passkey..."
             cancelLabel="Cancel sign-in"
