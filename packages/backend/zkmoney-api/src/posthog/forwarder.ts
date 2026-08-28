@@ -27,7 +27,7 @@ export function resolvePosthogConfig(env: NodeJS.ProcessEnv = process.env): Post
   if (!apiKey) return null
   return {
     apiKey,
-    host: (env.POSTHOG_HOST || "https://eu.i.posthog.com").replace(/\/$/, ""),
+    host: (env.POSTHOG_HOST || "https://us.i.posthog.com").replace(/\/$/, ""),
     flushIntervalMs: 5_000,
     maxBatch: 100,
     maxQueue: 10_000,

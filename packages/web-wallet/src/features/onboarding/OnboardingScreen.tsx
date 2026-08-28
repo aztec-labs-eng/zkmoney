@@ -541,10 +541,13 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
    */
   const finishSignup = async (effectiveHandle: string) => {
     const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
-    if (registrationAdmits(rec?.phase ?? "")) return completeSignup(effectiveHandle)
+    if (registrationAdmits(rec?.phase ?? "", addressRef.current ?? "")) return completeSignup(effectiveHandle)
     let position: number | null | undefined
     if (keysRef.current) {
-      const check = await checkAdmission(deriveBootstrapKey(keysRef.current.secretKey))
+      const check = await checkAdmission(
+        deriveBootstrapKey(keysRef.current.secretKey),
+        addressRef.current ?? "",
+      )
       if (check.status === "granted") return completeSignup(effectiveHandle)
       if (check.status === "queued") position = check.queuePosition
     }
@@ -1092,7 +1095,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     if (keysRef.current) return void finishSignup(handle)
     // Record-only session (reloaded tab): no key to sign an admission check with, so entry
     // rides the cached grant or the paid skip; otherwise the line note explains the wait.
-    if (registrationAdmits(record.phase)) return enterWithRecordIdentity(record)
+    if (registrationAdmits(record.phase, record.l2Address)) return enterWithRecordIdentity(record)
     setQueuedNote(waitlistNote())
   }
   /**

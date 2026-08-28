@@ -80,7 +80,7 @@ export function EnterAppScreen() {
       } else {
         // No Registry record: a nameless account re-enters when admission allows (same decision
         // as at signup); anyone still in line goes to /claim, whose steps handle the wait.
-        const check = await checkAdmission(result.bootstrap)
+        const check = await checkAdmission(result.bootstrap, result.account.getAddress().toString())
         if (check.status === "granted") {
           finish(result.account, { address: result.account.getAddress().toString() })
         } else {
