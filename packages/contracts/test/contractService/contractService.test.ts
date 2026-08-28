@@ -37,7 +37,7 @@ import {
   DEFAULT_CONTRACTS,
   Network,
 } from "../../src"
-import type { ContractServiceConfig, FetchFunction } from "@obsidion/core/types"
+import type { ContractName, ContractServiceConfig, FetchFunction } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 const explodingFetch: FetchFunction = async (url) => {
@@ -202,9 +202,12 @@ describe("ContractService", () => {
     it("names the contract when the name resolved but no artifact is bundled for it", async () => {
       const { service } = buildService({ network: Network.SANDBOX })
 
-      await expect(service.getArtifactForContract(DEFAULT_CONTRACTS.fpcContract)).rejects.toThrow(
-        /No hardcoded artifact for contract "fpcContract"/,
-      )
+      // Every current ContractName has a bundled artifact, so the only way to reach this
+      // guard is a name outside the union — which is exactly what it protects against: a
+      // ContractName added without its entry in the lazy-import table.
+      await expect(
+        service.getArtifactForContract("unbundledContract" as ContractName),
+      ).rejects.toThrow(/No hardcoded artifact for contract "unbundledContract"/)
     })
 
     it("reports the address when it maps to no contract name", async () => {

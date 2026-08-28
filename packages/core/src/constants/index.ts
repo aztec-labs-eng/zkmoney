@@ -32,9 +32,6 @@ export const DEFAULT_CONTRACTS = {
   assertedToken: "assertedToken",
   oidcKeyRegistry: "oidcKeyRegistry",
   sponsorFPC: "sponsorFPC",
-  fpcContract: "fpcContract",
-  fpcUSDContract: "fpcUSDContract",
-  fpcEURContract: "fpcEURContract",
   obsidionFPC: "obsidionFPC",
   // Campaign sponsorship for clients without App Attest: eligibility is the
   // user's NameClaim + bootstrap-key binding, not a device attestation.
@@ -50,9 +47,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.assertedToken,
   DEFAULT_CONTRACTS.oidcKeyRegistry,
   DEFAULT_CONTRACTS.sponsorFPC,
-  DEFAULT_CONTRACTS.fpcContract,
-  DEFAULT_CONTRACTS.fpcUSDContract,
-  DEFAULT_CONTRACTS.fpcEURContract,
   DEFAULT_CONTRACTS.obsidionFPC,
   DEFAULT_CONTRACTS.claimFpc,
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
@@ -68,8 +62,6 @@ export const DEFAULT_CONTRACTS_NAME = [
  * FPC Payment Types - specifies which FPC contract to use for fee payments
  */
 export enum FPCPaymentType {
-  USDC = "USDC",
-  EURC = "EURC",
   SPONSOR_FPC = "sponsorFPC",
   OBSIDION_FPC = "obsidionFPC",
   PASSWORD_FPC = "passwordFPC",
@@ -83,10 +75,6 @@ import type { ContractName } from "../types/index.js"
  */
 export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
   switch (paymentType) {
-    case FPCPaymentType.USDC:
-      return DEFAULT_CONTRACTS.fpcUSDContract
-    case FPCPaymentType.EURC:
-      return DEFAULT_CONTRACTS.fpcEURContract
     case FPCPaymentType.SPONSOR_FPC:
       return DEFAULT_CONTRACTS.sponsorFPC
     case FPCPaymentType.OBSIDION_FPC:
