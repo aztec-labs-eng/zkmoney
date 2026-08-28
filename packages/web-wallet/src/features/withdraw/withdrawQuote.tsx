@@ -164,7 +164,8 @@ export function WithdrawalEstimate({
       </div>
       {!option.direct && (
         <small>
-          Estimate uses current pool state. Final amount can change before L1 execution.
+          Already net of withdrawal and swap fees. Estimate uses current pool state; the final
+          amount can change before L1 execution.
         </small>
       )}
     </div>

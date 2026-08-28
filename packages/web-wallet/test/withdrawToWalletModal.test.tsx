@@ -158,12 +158,23 @@ describe("WithdrawToWalletModal", () => {
       await new Promise((r) => setTimeout(r, 350))
     })
     expect(container.textContent).toContain("Estimate unavailable")
+    // The dollar-denominated "You receive" row would restate the DAI INPUT, contradicting the
+    // estimate directly above it — and it asserted a figure even while the estimate was
+    // unavailable. The estimate is the only honest statement of what a swap delivers.
+    expect(container.textContent).not.toContain("You receive")
     await click("Withdraw money")
     await click("Confirm Withdrawal")
 
     expect(submit).toHaveBeenCalledTimes(1)
     expect(submit.mock.calls[0][2]).toBe("2.1")
     expect(submit.mock.calls[0][5]).toBe("USDC")
+  })
+
+  it("keeps the dollar You receive row on the direct DAI route", async () => {
+    await type("2")
+    await click("Withdraw money")
+    expect(container.textContent).toContain("You receive")
+    expect(container.textContent).toContain("$2.00")
   })
 
   it("MAX leaves room for the tip in exact token units and is not overspent", async () => {

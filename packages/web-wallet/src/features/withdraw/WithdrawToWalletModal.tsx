@@ -206,10 +206,12 @@ export function WithdrawToWalletModal({
         </b>
       </div>
       <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
-      <div className="ww-deposit__fact">
-        <span>You receive</span>
-        <b>{valid ? usd(parsed) : "$--"}</b>
-      </div>
+      {receiveOption.direct && (
+        <div className="ww-deposit__fact">
+          <span>You receive</span>
+          <b>{valid ? usd(parsed) : "$--"}</b>
+        </div>
+      )}
       <div className="ww-deposit__fact">
         <span>Fee</span>
         <b>+{usdFigure(WITHDRAW_TIP_DISPLAY)}</b>
