@@ -17,6 +17,7 @@ import {
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
+import { registrationRecordForSipa } from "./registrationSweep"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "./useDepositWatch"
 import { getPendingStore } from "./webRegistration"
@@ -27,10 +28,7 @@ import { getPendingStore } from "./webRegistration"
  * anonymous deposit once they take over.
  */
 export function registrationTagForSipa(sipaAddress: string): string | undefined {
-  const needle = sipaAddress.toLowerCase()
-  return getPendingStore()
-    .list()
-    .find((r) => r.sipaAddress.toLowerCase() === needle)?.tag
+  return registrationRecordForSipa(sipaAddress)?.tag
 }
 
 /**
