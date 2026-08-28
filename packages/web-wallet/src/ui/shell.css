@@ -3534,3 +3534,27 @@
   font-size: 16px;
   font-weight: 500;
 }
+
+/* Support ID sheet. */
+.ww-supportid {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+.ww-supportid__note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ww-supportid__id {
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
