@@ -1,10 +1,11 @@
 /** The pieces every activity detail modal repeats: a timestamp label and a hash linked to its explorer. */
 import { formatDateLabel, formatTimeLabel, truncateMiddle } from "@obsidion/front-core"
-import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
+import { ConfirmationSheetDetailRow, Icon } from "@obsidion/web-ds"
 import { sepolia } from "viem/chains"
 import { getConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { l1AddressUrl as etherscanAddress, l1TxUrl as etherscanTx } from "../lib/explorer"
+import { useCopy } from "./hooks"
 
 export const whenLabel = (ms: number) => `${formatDateLabel(ms)}, ${formatTimeLabel(ms)}`
 
@@ -38,6 +39,26 @@ export function DetectingRow({ label }: { label: string }) {
 /** An L1 address linked to its Etherscan page. */
 export function AddressRow({ label, address }: { label: string; address: string }) {
   return <HashRow label={label} hash={address} url={l1AddressUrl(address)} />
+}
+
+/** A detail-row value that copies its full text on tap, with a brief "Copied" swap. */
+export function CopyableValue({ text }: { text: string }) {
+  const { copied, copy } = useCopy()
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-copy-value"
+      aria-label="Copy deposit address"
+      onClick={() => copy(text)}
+    >
+      {truncateMiddle(text, 12)}
+      {copied ? (
+        <Icon name="check-circle" size={14} color="var(--accent-green)" />
+      ) : (
+        <Icon name="copy" size={14} color="var(--text-secondary)" />
+      )}
+    </button>
+  )
 }
 
 export function HashRow({ label, hash, url }: { label: string; hash: string; url?: string }) {

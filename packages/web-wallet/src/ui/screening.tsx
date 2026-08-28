@@ -11,7 +11,7 @@ export type ScreeningVerdict = ReturnType<typeof useAddressScreening>["lastScree
  */
 export function useScreenedAddress(
   address: string | null,
-  flow: "deposit" | "withdraw",
+  flow: "deposit" | "withdraw" | "deposit-exit",
   opts: { debounceMs?: number } = {},
 ) {
   const screener = useScreener()

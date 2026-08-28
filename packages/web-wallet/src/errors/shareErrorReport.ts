@@ -1,3 +1,4 @@
+import { writeClipboard } from "../ui/hooks"
 import { getConfig } from "../config/env"
 import { analyticsUrl, appVersion, reportId } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
@@ -19,7 +20,7 @@ function errorReportText(payload: ErrorModalPayload): string {
 
 /** Writes the report to the clipboard. */
 export async function copyErrorReport(payload: ErrorModalPayload): Promise<void> {
-  await navigator.clipboard.writeText(errorReportText(payload))
+  await writeClipboard(errorReportText(payload))
 }
 
 /**

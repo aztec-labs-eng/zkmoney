@@ -30,16 +30,23 @@ function contacts() {
 
 describe("scanned-contact persistence and recipient resolution", () => {
   test("scan persists the packet identity; send resolves it without the Registry", async () => {
-    await persistScannedContact(
-      contacts(),
-      storage,
-      { version: "1:31337", kind: "handshake", xmtpHandle: XMTP, uuid: "u-1", l2Address: L2 },
-      "alice",
-    )
+    await persistScannedContact(contacts(), storage, {
+      version: "1:31337",
+      kind: "handshake",
+      xmtpHandle: XMTP,
+      uuid: "u-1",
+      l2Address: L2,
+      tag: "alice",
+    })
     const resolveTag = vi.fn(async () => {
       throw new Error("registry down")
     })
-    const resolved = await resolveRecipient({ recipient: "alice", contacts: contacts(), storage, resolveTag })
+    const resolved = await resolveRecipient({
+      recipient: "alice",
+      contacts: contacts(),
+      storage,
+      resolveTag,
+    })
     expect(resolved.l2Address).toBe(L2)
     expect(resolved.xmtpAddress).toBe(XMTP)
     expect(await lookupXmtpBinding(storage, "alice")).toBe(XMTP)
@@ -53,13 +60,18 @@ describe("scanned-contact persistence and recipient resolution", () => {
       sipaStealthPublicKey: { x: 1n, y: 2n },
       xmtpAddress: XMTP,
     }))
-    const resolved = await resolveRecipient({ recipient: "bob", contacts: contacts(), storage, resolveTag })
+    const resolved = await resolveRecipient({
+      recipient: "bob",
+      contacts: contacts(),
+      storage,
+      resolveTag,
+    })
     expect(resolveTag).toHaveBeenCalledWith("bob")
     expect(resolved.l2Address).toBe(L2)
   })
 
   test("both paths missing produces an error naming them", async () => {
-    const resolveTag = vi.fn(async () => ({ status: "notFound" }) as never)
+    const resolveTag = vi.fn(async () => ({ status: "notFound" } as never))
     await expect(
       resolveRecipient({ recipient: "ghost", contacts: contacts(), storage, resolveTag }),
     ).rejects.toThrow(/contact-store.*Registry|Registry.*contact-store/s)

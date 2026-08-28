@@ -33,6 +33,7 @@ function packet(overrides: object = {}): string {
     xmtpHandle: PEER_XMTP,
     uuid: UUID,
     l2Address: PEER_L2,
+    tag: "alice",
     ...overrides,
   })
 }
@@ -65,9 +66,7 @@ class MemoryAdapter implements IStorageAdapter {
 
 const loc = (over: object = {}) => ({
   pathname: "/connect",
-  search: "?tag=Alice",
   hash: `#${packet()}`,
-  href: `https://wallet.example.com/connect?tag=Alice#${packet()}`,
   ...over,
 })
 
@@ -88,14 +87,14 @@ async function previewOf(payload: string, over: object = {}) {
 /* --------------------------------- stash ---------------------------------- */
 
 describe("connect stash (AE6)", () => {
-  it("captures the fragment + source tag pre-gate and is consumed once", () => {
+  it("captures the fragment pre-gate and is consumed once", () => {
     const store = memoryStore()
     expect(captureConnectStash(loc(), store)).toBe(true)
     expect(hasConnectStash(store)).toBe(true)
 
     // Simulated gate redirect: nothing else touches the store; the stash survives.
     const stash = takeConnectStash(store)
-    expect(stash).toEqual({ hash: `#${packet()}`, tag: "alice" })
+    expect(stash).toEqual({ hash: `#${packet()}` })
     // Consume-once: a second read finds nothing.
     expect(takeConnectStash(store)).toBeNull()
     expect(hasConnectStash(store)).toBe(false)
@@ -108,35 +107,22 @@ describe("connect stash (AE6)", () => {
     expect(store.getItem(CONNECT_STASH_KEY)).toBeNull()
   })
 
-  it("falls back to a {tag}.zk.money href when ?tag is absent", () => {
+  it("stashes only the fragment — no host label can be mistaken for the sharer's tag", () => {
     const store = memoryStore()
-    captureConnectStash(
-      loc({ search: "", href: `https://carol.zk.money/connect#${packet()}` }),
-      store,
-    )
-    expect(takeConnectStash(store)?.tag).toBe("carol")
+    captureConnectStash(loc(), store)
+    expect(takeConnectStash(store)).toEqual({ hash: `#${packet()}` })
   })
 
-  it("never derives a tag from the wallet's own origin", () => {
-    const store = memoryStore()
-    captureConnectStash(
-      loc({ search: "", href: `https://wallet.example.com/connect#${packet()}` }),
-      store,
-    )
-    expect(takeConnectStash(store)?.tag).toBeUndefined()
-  })
-
-  it("rebuilds the scan payload from the stashed pre-redirect tag", () => {
-    const stash: ConnectStash = { hash: "#pkt", tag: "alice" }
-    expect(stashToPayload(stash)).toBe("alice.zk.money/connect#pkt")
-    expect(stashToPayload({ hash: "#pkt" })).toBe("zk.money/connect#pkt")
+  it("rebuilds a scan payload the shared parser re-validates", () => {
+    const stash: ConnectStash = { hash: "#pkt" }
+    expect(stashToPayload(stash)).toBe("https://zk.money/connect#pkt")
   })
 })
 
 /* -------------------------------- preview ---------------------------------- */
 
 describe("previewConnect", () => {
-  const payload = () => stashToPayload({ hash: `#${packet()}`, tag: "alice" })
+  const payload = () => stashToPayload({ hash: `#${packet()}` })
 
   it("decodes and verifies without writing anything", async () => {
     const preview = await previewOf(payload())
@@ -168,9 +154,11 @@ describe("previewConnect", () => {
     expect(preview.verified).toBe(false)
   })
 
-  it("a name-less packet stays unverified with no tag", async () => {
+  it("a tag-less packet stays unverified with no tag", async () => {
     const verifyTag = vi.fn()
-    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }), { verifyTag })
+    const preview = await previewOf(stashToPayload({ hash: `#${packet({ tag: undefined })}` }), {
+      verifyTag,
+    })
     expect(verifyTag).not.toHaveBeenCalled()
     expect(preview.verified).toBe(false)
     expect(preview.contact.tag).toBeUndefined()
@@ -190,14 +178,15 @@ describe("previewConnect", () => {
       kind: "error",
       message: ERR_INVALID,
     })
-    expect(
-      await previewConnect(stashToPayload({ hash: "#AAAA", tag: "alice" }), previewDeps()),
-    ).toEqual({ kind: "error", message: ERR_INVALID })
+    expect(await previewConnect(stashToPayload({ hash: "#AAAA" }), previewDeps())).toEqual({
+      kind: "error",
+      message: ERR_INVALID,
+    })
   })
 
   it("a packet with no L2 address anywhere previews as pending-handshake", async () => {
     const preview = await previewOf(
-      stashToPayload({ hash: `#${packet({ l2Address: undefined })}`, tag: "alice" }),
+      stashToPayload({ hash: `#${packet({ l2Address: undefined })}` }),
       { verifyTag: async () => null },
     )
     expect(preview.pending).toBe(true)
@@ -241,7 +230,7 @@ describe("confirmConnect", () => {
   })
 
   it("confirm writes the contact and queues the connect-back", async () => {
-    const preview = await previewOf(stashToPayload({ hash: `#${packet()}`, tag: "alice" }))
+    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
     const result = await confirmConnect(preview, confirmDeps())
 
     expect(result).toMatchObject({ kind: "added", navigateId: "alice", pending: false })
@@ -252,8 +241,15 @@ describe("confirmConnect", () => {
     expect(queued[0].peerXmtp.toLowerCase()).toBe(PEER_XMTP)
   })
 
+  it("confirm stamps the scanner's ownTag onto the queued connect-back", async () => {
+    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
+    await confirmConnect(preview, confirmDeps({ ownTag: "@Bob" }))
+    const queued = await queue.list()
+    expect(queued).toMatchObject([{ content: { version: 1, uuid: UUID, tag: "bob" } }])
+  })
+
   it("a failed add reports an error and queues nothing", async () => {
-    const preview = await previewOf(stashToPayload({ hash: `#${packet()}`, tag: "alice" }))
+    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
     const result = await confirmConnect(
       preview,
       confirmDeps({
@@ -267,7 +263,7 @@ describe("confirmConnect", () => {
   })
 
   it("a failed queue still reports the contact as added", async () => {
-    const preview = await previewOf(stashToPayload({ hash: `#${packet()}`, tag: "alice" }))
+    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
     const result = await confirmConnect(
       preview,
       confirmDeps({
@@ -282,7 +278,7 @@ describe("confirmConnect", () => {
 
   it("a pending-handshake confirm navigates by the pending row's id", async () => {
     const preview = await previewOf(
-      stashToPayload({ hash: `#${packet({ l2Address: undefined })}`, tag: "alice" }),
+      stashToPayload({ hash: `#${packet({ l2Address: undefined })}` }),
       { verifyTag: async () => null },
     )
     const result = await confirmConnect(preview, confirmDeps())

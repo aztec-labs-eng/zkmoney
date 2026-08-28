@@ -50,6 +50,10 @@ echo "Using version: $VERSION"
 TARGET_CONTRACT=""
 EXCLUDE_CONTRACTS=()
 
+# Contracts a default (untargeted) build skips. Applied only when no -contract target is set, so
+# an explicit `-c <name>` still builds them. See docs/fees/fpc.md section 1 for obsidion_fpc.
+DEFAULT_EXCLUDE_CONTRACTS=("obsidion_fpc" "app_attest_chain")
+
 # Process all arguments
 i=1
 while [ $i -le $# ]; do
@@ -85,6 +89,10 @@ done
 
 if [[ -n "$TARGET_CONTRACT" ]]; then
   echo "Building only contract containing: $TARGET_CONTRACT"
+fi
+
+if [[ -z "$TARGET_CONTRACT" ]]; then
+  EXCLUDE_CONTRACTS+=("${DEFAULT_EXCLUDE_CONTRACTS[@]}")
 fi
 
 if [[ ${#EXCLUDE_CONTRACTS[@]} -gt 0 ]]; then

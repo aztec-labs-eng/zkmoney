@@ -130,6 +130,13 @@ describe("buildChatMessages", () => {
     expect(result[0].timeLabel).toBe("Pending")
   })
 
+  it("maps a pending send with no hash to sent-proving — nothing is in a mempool yet", () => {
+    const tx = tokenTx({ action: "send", status: "pending", to: MARIA_ADDRESS, txHash: "" })
+    const result = buildChatMessages(maria, { transactions: [tx] })
+    expect(result[0].role).toBe("sent-proving")
+    expect(result[0].timeLabel).toBe("Pending")
+  })
+
   it("maps an incoming receive (success) to received-confirmed with positive amount", () => {
     const tx = tokenTx({
       action: "receive",

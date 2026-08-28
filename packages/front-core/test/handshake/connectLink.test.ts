@@ -1,69 +1,66 @@
 import { describe, expect, it } from "vitest"
+import { Network } from "@obsidion/core/constants"
 import {
   HANDSHAKE_LINK_HOST,
   buildHandshakeLink,
+  mintableOrigin,
   parseConnectLink,
   parseUserTagFromQRPayload,
+  walletBaseUrl,
 } from "../../src/index.js"
 
 // A base64url(CBOR) packet fragment as produced by the inline codec: one
 // dot-free, `#`-free token drawn from the base64url alphabet.
 const PACKET = "owEBAgEDAEQ1quYFT3vqdQ-Quux42AAA-_BBB"
 
+// The origin the mint path actually uses — `walletBaseUrl(Network.TESTNET)`.
+const PAYLINK = "https://wallet.staging.zk.money"
+
 describe("buildHandshakeLink", () => {
-  it("builds `{name}.zk.money/connect#<packet>` with the packet in the fragment", () => {
-    expect(buildHandshakeLink(HANDSHAKE_LINK_HOST, "alice", PACKET)).toBe(
-      `alice.zk.money/connect#${PACKET}`,
-    )
+  it("puts the packet in the fragment under the given landing origin", () => {
+    expect(buildHandshakeLink(PAYLINK, PACKET)).toBe(`${PAYLINK}/connect#${PACKET}`)
   })
 
-  it("collapses to a name-less host when no name is given (forward-compat)", () => {
-    expect(buildHandshakeLink(HANDSHAKE_LINK_HOST, undefined, PACKET)).toBe(
-      `zk.money/connect#${PACKET}`,
-    )
+  it("tolerates a trailing slash on the base url", () => {
+    expect(buildHandshakeLink(`${PAYLINK}/`, PACKET)).toBe(`${PAYLINK}/connect#${PACKET}`)
   })
 
-  it("uses the given host verbatim — but parseConnectLink keeps the zk.money anchor (never loosened)", () => {
-    const foreign = buildHandshakeLink("example.test", "alice", PACKET)
-    expect(foreign).toBe(`alice.example.test/connect#${PACKET}`)
+  it("uses the given origin verbatim — but parseConnectLink keeps the zk.money anchor", () => {
+    const foreign = buildHandshakeLink("https://example.test", PACKET)
+    expect(foreign).toBe(`https://example.test/connect#${PACKET}`)
     expect(parseConnectLink(foreign)).toBeNull()
-  })
-
-  it("a zk.money link with a tag round-trips through parseConnectLink", () => {
-    const link = buildHandshakeLink("zk.money", "alice", PACKET)
-    expect(link).toBe(`alice.zk.money/connect#${PACKET}`)
-    expect(parseConnectLink(link)).toEqual({ name: "alice", packet: PACKET })
   })
 })
 
 describe("parseConnectLink", () => {
-  it("round-trips packet + name through build → parse", () => {
-    const link = buildHandshakeLink(HANDSHAKE_LINK_HOST, "alice", PACKET)
-    expect(parseConnectLink(link)).toEqual({ name: "alice", packet: PACKET })
+  it("round-trips the packet through build → parse on both wallet origins", () => {
+    for (const origin of ["https://wallet.zk.money", PAYLINK]) {
+      expect(parseConnectLink(buildHandshakeLink(origin, PACKET))).toBe(PACKET)
+    }
   })
 
-  it("round-trips the name-less form (no `name` key in the result)", () => {
-    const link = buildHandshakeLink(HANDSHAKE_LINK_HOST, undefined, PACKET)
-    expect(parseConnectLink(link)).toEqual({ packet: PACKET })
+  it("accepts the bare anchor host and the paylink origin", () => {
+    expect(parseConnectLink(`zk.money/connect#${PACKET}`)).toBe(PACKET)
+    expect(parseConnectLink(`https://paylink.test.zk.money/connect#${PACKET}`)).toBe(PACKET)
   })
 
-  it("accepts an explicit https:// scheme", () => {
-    expect(parseConnectLink(`https://alice.zk.money/connect#${PACKET}`)).toEqual({
-      name: "alice",
-      packet: PACKET,
-    })
+  it("still yields the packet from a link an older build minted on the tag host", () => {
+    expect(parseConnectLink(`alice.zk.money/connect#${PACKET}`)).toBe(PACKET)
   })
 
-  it("parses a packet fragment fully (no dot-split anymore)", () => {
-    // A fragment that happens to contain base64url chars previously split on
-    // the first dot; there is no dot in base64url, but assert the whole token
-    // survives regardless.
-    const link = buildHandshakeLink(HANDSHAKE_LINK_HOST, "bob", PACKET)
-    expect(parseConnectLink(link)?.packet).toBe(PACKET)
+  it("never reads a host label as identity — every host yields the same packet", () => {
+    const hosts = [
+      "zk.money",
+      "alice.zk.money",
+      "wallet.staging.zk.money",
+      "wallet-pr-1220.zk.money",
+    ]
+    const parsed = hosts.map((h) => parseConnectLink(`https://${h}/connect#${PACKET}`))
+    expect(parsed).toEqual(hosts.map(() => PACKET))
   })
 
   it("rejects unknown handshake-style paths", () => {
-    expect(parseConnectLink(`alice.zk.money/legacy#${PACKET}`)).toBeNull()
+    expect(parseConnectLink(`${PAYLINK}/legacy#${PACKET}`)).toBeNull()
   })
 
   it("returns null for an empty payload", () => {
@@ -72,34 +69,64 @@ describe("parseConnectLink", () => {
 
   it("returns null for a foreign host", () => {
     expect(parseConnectLink(`https://evil.com/connect#${PACKET}`)).toBeNull()
+    // A lookalike that merely ENDS in the anchor's characters is not the anchor.
+    expect(parseConnectLink(`https://notzk.money/connect#${PACKET}`)).toBeNull()
   })
 
   it("returns null when the fragment (packet) is missing", () => {
-    expect(parseConnectLink(`alice.zk.money/connect`)).toBeNull()
-    expect(parseConnectLink(`alice.zk.money/connect#`)).toBeNull()
+    expect(parseConnectLink(`${PAYLINK}/connect`)).toBeNull()
+    expect(parseConnectLink(`${PAYLINK}/connect#`)).toBeNull()
   })
 
   it("returns null for an out-of-charset fragment", () => {
-    expect(parseConnectLink(`alice.zk.money/connect#bad packet!`)).toBeNull()
-    expect(parseConnectLink(`alice.zk.money/connect#has.dot`)).toBeNull()
+    expect(parseConnectLink(`${PAYLINK}/connect#bad packet!`)).toBeNull()
+    expect(parseConnectLink(`${PAYLINK}/connect#has.dot`)).toBeNull()
   })
 
   it("returns null for a plain user tag link (no /connect path)", () => {
     expect(parseConnectLink("alice.zk.money")).toBeNull()
     expect(parseConnectLink("https://alice.zk.money")).toBeNull()
   })
+})
 
-  it("reads the subdomain label as the tag (the handshake's anti-spoof input)", () => {
-    expect(parseConnectLink(`Sharer_1.zk.money/connect#${PACKET}`)?.name).toBe("Sharer_1")
+describe("mintableOrigin", () => {
+  it("keeps a deploy's own origin so staging and PR previews link back to themselves", () => {
+    for (const origin of [
+      "https://wallet.zk.money",
+      "https://wallet.staging.zk.money",
+      "https://wallet-pr-1220.zk.money",
+      "https://wallet-pr-1220.staging.zk.money",
+    ]) {
+      expect(mintableOrigin(origin, Network.TESTNET)).toBe(origin)
+    }
+  })
+
+  it("falls back where a minted link would not survive the parser (localhost, desktop loopback)", () => {
+    for (const origin of ["http://localhost:5173", "https://localhost:8443", undefined, ""]) {
+      expect(mintableOrigin(origin, Network.TESTNET)).toBe("https://wallet.staging.zk.money")
+      expect(mintableOrigin(origin, Network.MAINNET)).toBe("https://wallet.zk.money")
+    }
+  })
+
+  it("never returns an origin the scanner would reject", () => {
+    for (const origin of ["https://evil.com", "http://localhost:5173", "https://wallet.zk.money"]) {
+      const link = buildHandshakeLink(mintableOrigin(origin, Network.TESTNET), PACKET)
+      expect(parseConnectLink(link)).toBe(PACKET)
+    }
+  })
+
+  it("walletBaseUrl splits prod from everything else", () => {
+    expect(walletBaseUrl(Network.MAINNET)).toBe("https://wallet.zk.money")
+    expect(walletBaseUrl(Network.TESTNET)).toBe("https://wallet.staging.zk.money")
+    expect(walletBaseUrl(Network.SANDBOX)).toBe("https://wallet.staging.zk.money")
   })
 })
 
 describe("dispatch ordering safety (connect vs. legacy bare-tag parser)", () => {
   it("a /connect#… link IS parsed by parseConnectLink and is NOT a bare tag for the caller", () => {
-    const link = buildHandshakeLink(HANDSHAKE_LINK_HOST, "alice", PACKET)
+    const link = buildHandshakeLink(PAYLINK, PACKET)
 
-    // parseConnectLink wins, recovering the packet.
-    expect(parseConnectLink(link)).toEqual({ name: "alice", packet: PACKET })
+    expect(parseConnectLink(link)).toBe(PACKET)
 
     // Unknown path payloads are not bare user tags, so the fallback parser
     // will not reinterpret a handshake URL after the connect parser handles it.
@@ -109,5 +136,9 @@ describe("dispatch ordering safety (connect vs. legacy bare-tag parser)", () => 
   it("a plain user tag link falls through parseConnectLink to the legacy parser", () => {
     expect(parseConnectLink("alice.zk.money")).toBeNull()
     expect(parseUserTagFromQRPayload("alice.zk.money")).toBe("alice")
+  })
+
+  it("HANDSHAKE_LINK_HOST is an origin the parser accepts", () => {
+    expect(parseConnectLink(buildHandshakeLink(HANDSHAKE_LINK_HOST, PACKET))).toBe(PACKET)
   })
 })

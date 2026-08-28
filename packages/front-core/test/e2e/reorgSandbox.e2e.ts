@@ -153,7 +153,12 @@ describe("reorg e2e (sandbox)", () => {
         return await deployMethod.send(deployOpts)
       } catch (err) {
         const msg = String((err as { message?: string })?.message ?? err)
-        const transient = msg.includes("Reference block") || msg.includes("Existing nullifier")
+        // "Block hash … not found when resolving query" is the node refusing a query anchored on
+        // a block the rollback pruned — the PXE re-anchors on its next sync.
+        const transient =
+          msg.includes("Reference block") ||
+          msg.includes("Existing nullifier") ||
+          (msg.includes("Block hash") && msg.includes("not found"))
         if (attempt >= 4 || !transient) throw err
         await new Promise((r) => setTimeout(r, 4_000))
       }

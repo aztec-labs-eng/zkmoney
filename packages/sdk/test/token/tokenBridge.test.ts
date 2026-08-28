@@ -5,9 +5,9 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 import { TokenService } from "../../src/index.js"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 
-// A non-zero L1 recipient. The AssertedToken `withdraw` circuit rejects a zero
+// A non-zero L1 recipient. The OxideToken `withdraw` circuit rejects a zero
 // recipient; these tests only assert the recipient round-trips through the SDK
 // and never claim it on L1, so a fixed placeholder suffices.
 const L1_RECIPIENT = EthAddress.fromString(`0x${"11".repeat(20)}`)
@@ -19,7 +19,7 @@ describe("TokenService — exitToL1Private", () => {
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "500" })
+    const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "500" })
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
     resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata

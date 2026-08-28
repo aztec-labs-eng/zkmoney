@@ -5,6 +5,7 @@ import {
   parseConnectLink,
   type IStorageAdapter,
 } from "@obsidion/front-core"
+import { Network } from "@obsidion/core/constants"
 import { deriveXmtpSigner } from "@obsidion/sdk"
 import { mintMyConnectLink } from "../src/features/contacts/myCode"
 
@@ -32,8 +33,9 @@ const L2_ADDRESS = "0x" + "2".repeat(64)
 const deps = (store: IssuedConnectStorage, overrides: object = {}) => ({
   ownTag: "alice",
   masterSecret: MSK,
-  chain: "testnet",
+  chain: Network.TESTNET,
   l2Address: L2_ADDRESS,
+  origin: "https://wallet.staging.zk.money",
   record: (uuid: string) => store.recordHandshake(uuid),
   uuid: () => UUID,
   now: () => 1_753_000_000_000,
@@ -54,7 +56,9 @@ describe("mintMyConnectLink", () => {
   })
 
   it("leaves no local record when the encode fails", async () => {
-    await expect(mintMyConnectLink(deps(store, { chain: "not-a-chain" }))).rejects.toThrow()
+    await expect(
+      mintMyConnectLink(deps(store, { chain: "not-a-chain" as Network })),
+    ).rejects.toThrow()
     expect(await store.lookup(UUID)).toBeNull()
   })
 
@@ -62,21 +66,34 @@ describe("mintMyConnectLink", () => {
     const link = await mintMyConnectLink(deps(store))
     const parsed = parseConnectLink(link)
     expect(parsed).not.toBeNull()
-    const packet = decodeInline(parsed!.packet)
+    const packet = decodeInline(parsed!)
     expect(packet).toMatchObject({
       version: "1.0:testnet",
       kind: "handshake",
       uuid: UUID,
       l2Address: L2_ADDRESS,
+      tag: "alice",
       xmtpHandle: deriveXmtpSigner(MSK.toBigInt()).address,
     })
   })
 
-  it("minted link parses with the sharer's tag recovered from the host label", async () => {
+  it("mints on this deploy's own origin, with the tag in the packet not the host", async () => {
+    const preview = await mintMyConnectLink(
+      deps(store, { origin: "https://wallet-pr-1220.zk.money" }),
+    )
+    expect(preview.startsWith("https://wallet-pr-1220.zk.money/connect#")).toBe(true)
+
+    // A localhost dev origin would mint a link the scanner rejects — fall back to the network host.
+    const local = await mintMyConnectLink(deps(store, { origin: "http://localhost:5173" }))
+    expect(local.startsWith("https://wallet.staging.zk.money/connect#")).toBe(true)
+
     const link = await mintMyConnectLink(deps(store))
-    expect(parseConnectLink(link)?.name).toBe("alice")
-    // Name-less mint collapses to the bare host; the parser returns no name.
+    expect(link.startsWith("https://wallet.staging.zk.money/connect#")).toBe(true)
+    expect(decodeInline(parseConnectLink(link)!).tag).toBe("alice")
+
+    // A tag-less mint keeps the same host and simply omits the field.
     const anonymous = await mintMyConnectLink(deps(store, { ownTag: undefined }))
-    expect(parseConnectLink(anonymous)).toEqual({ packet: parseConnectLink(anonymous)!.packet })
+    expect(anonymous.startsWith("https://wallet.staging.zk.money/connect#")).toBe(true)
+    expect(decodeInline(parseConnectLink(anonymous)!)).not.toHaveProperty("tag")
   })
 })

@@ -259,18 +259,22 @@ export {
 
 export {
   createOxideL1Reader,
+  createRegistrationDepositReader,
   fetchSignupResolver,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
   resolveStoredR1Key,
 } from "../../../../front-core/src/oxide/oxideRegistrationDeps"
+export type { RegistrationDepositReader } from "../../../../front-core/src/oxide/oxideRegistrationDeps"
 
 export {
   adoptSponsorship,
   packedToJson,
+  waitForUserOpReceipt,
+} from "../../../../front-core/src/oxide/accountServiceClient"
+export {
   resumeOxideRegistration,
   startOxideRegistrationSession,
-  waitForUserOpReceipt,
 } from "../../../../front-core/src/oxide/oxideRegistration"
 export type {
   OxideAccountServiceRoutes,

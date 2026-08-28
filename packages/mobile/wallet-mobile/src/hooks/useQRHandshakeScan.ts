@@ -60,7 +60,7 @@ export {
  */
 
 export interface UseQRHandshakeScanArgs {
-  /** Own tag (used only for the legacy bare-tag self-scan guard). */
+  /** Own tag (self-scan guard for the bare-tag path; stamped on the connect-back). */
   ownTag?: string
   /** Own L2 address (self-scan guard for the connect path). */
   ownL2Address?: string
@@ -120,6 +120,7 @@ export function useQRHandshakeScan({
             connectBackVersion: CONNECT_BACK_VERSION,
             ownXmtpHandle: ownXmtpHandle ?? undefined,
             ownL2Address,
+            ownTag,
             // Authoritative forward resolver — read the oxide Registry directly,
             // never the contact cache, so a previously-added malicious contact
             // can't "confirm" itself.
@@ -127,10 +128,9 @@ export function useQRHandshakeScan({
               try {
                 const r = await resolveTagViaRegistry(tag)
                 // notFound + staleRollup → non-discoverable; the core proceeds
-                // unverified (mirrors the legacy 404 → null). `xmtpAddress` has
-                // no on-chain source now, so it degrades to undefined.
+                // unverified (mirrors the legacy 404 → null).
                 if (r.status !== "resolved") return null
-                return { l2Address: r.l2Address, xmtpAddress: undefined }
+                return { l2Address: r.l2Address, xmtpAddress: r.xmtpAddress ?? undefined }
               } catch (e) {
                 // An invalid claimed tag is non-discoverable, not transient.
                 if (e instanceof TagValidationError) return null
@@ -147,11 +147,7 @@ export function useQRHandshakeScan({
       switch (result.kind) {
         case "not-a-connect": {
           // Legacy bare-tag handoff. Drop self-scans of the user's own tag.
-          if (
-            result.bareTag &&
-            ownTag &&
-            result.bareTag === ownTag.toLowerCase()
-          ) {
+          if (result.bareTag && ownTag && result.bareTag === ownTag.toLowerCase()) {
             break
           }
           if (onBareTag) {

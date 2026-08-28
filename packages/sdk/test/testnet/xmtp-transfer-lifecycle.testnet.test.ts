@@ -6,11 +6,9 @@
  * exercises the same receiver chain the mobile app wires together, but runs
  * in Node/Vitest instead of an iOS simulator.
  *
- * Prerequisites:
- *   pnpm --prefix packages/backend/address-registry start
- *
  * Run:
  *   TESTNET_XMTP_TRANSFER_LIFECYCLE=1 \
+ *     OXIDE_MANIFEST_URL=<oxide staging.json> OXIDE_VERSION=v5 \
  *     pnpm --prefix packages/sdk exec vitest run \
  *     test/testnet/xmtp-transfer-lifecycle.testnet.test.ts
  *
@@ -251,7 +249,7 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
 
     await sdk.ContractService.getInstance().registerContractWithAddress(
       senderTokenService.tokenAddress,
-      "assertedToken",
+      "oxideToken",
     )
     receiverTokenService = await sdk.TokenService.create(
       receiverSetup.wallet,

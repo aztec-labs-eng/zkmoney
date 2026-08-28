@@ -30,6 +30,7 @@ function fullPacket(): HandshakeInlinePacket {
     stealthAddress: STEALTH,
     l2Address: L2,
     time: 1_750_000_000_000,
+    tag: "alice",
   }
 }
 
@@ -158,6 +159,67 @@ describe("handshakeInlineCodec", () => {
 async function importCbor() {
   return await import("cbor-x")
 }
+
+describe("tag field", () => {
+  it("round-trips a tag and omits the key entirely when absent", () => {
+    expect(decodeInline(encodeInline(fullPacket())).tag).toBe("alice")
+    expect(decodeInline(encodeInline(minimalPacket())).tag).toBeUndefined()
+  })
+
+  it("accepts the full registry charset (digits, underscore, inner hyphen, 32 chars)", () => {
+    for (const tag of ["a", "honk-goose", "a_b-c9", "a".repeat(32)]) {
+      expect(decodeInline(encodeInline({ ...minimalPacket(), tag })).tag).toBe(tag)
+    }
+  })
+
+  it("rejects a tag outside the registry charset on ENCODE (a bad mint fails loudly)", () => {
+    // Uppercase, leading/trailing hyphen, empty, oversized, and the homograph/RTL/whitespace
+    // shapes a host label could never have carried.
+    for (const tag of [
+      "Alice",
+      "-alice",
+      "alice-",
+      "",
+      "a".repeat(33),
+      "аlice",
+      "al\u202Eice",
+      " alice",
+      "ali ce",
+      "alice.",
+    ]) {
+      expect(() => encodeInline({ ...minimalPacket(), tag })).toThrow(HandshakeEncodeError)
+    }
+  })
+})
+
+describe("handshakeInlineCodec — tampered tag rejects", () => {
+  // A tampered packet is the real threat: `verifyTag` folds an invalid tag into "unregistered",
+  // which would SKIP the registry cross-check. The codec must reject before it gets there.
+  it("rejects an out-of-charset tag on DECODE", async () => {
+    const { encode } = await importCbor()
+    for (const tag of ["Alice", "аlice", "-alice", "", "a".repeat(33), "al\u202Eice"]) {
+      const m = baseMap()
+      m.set(9, tag)
+      expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    }
+  })
+
+  it("rejects a non-string tag on DECODE", async () => {
+    const { encode } = await importCbor()
+    for (const tag of [42, true, hexBytes(XMTP), ["alice"]]) {
+      const m = baseMap()
+      m.set(9, tag)
+      expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    }
+  })
+
+  it("accepts a valid tag on the wire (the guard is not blanket-rejecting key 9)", async () => {
+    const { encode } = await importCbor()
+    const m = baseMap()
+    m.set(9, "alice")
+    expect(decodeInline(toB64Url(encode(m))).tag).toBe("alice")
+  })
+})
 
 function toB64Url(bytes: Uint8Array): string {
   return Buffer.from(bytes)

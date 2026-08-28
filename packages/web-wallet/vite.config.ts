@@ -15,13 +15,13 @@ const crossOriginIsolation = {
   "Cross-Origin-Embedder-Policy": "require-corp",
 }
 
-// account-service listens on 5060 — the SIP port, on every browser's restricted
-// list (net::ERR_UNSAFE_PORT) — so the app reaches it same-origin through this
-// proxy; the mock TEE enclave rides the same pattern (CORS-free same-origin).
-// Production fronts both behind the app origin the same way.
+// The app reaches account-service same-origin through this proxy (CORS-free); the
+// mock TEE enclave rides the same pattern. Production fronts both behind the app
+// origin the same way. account-service listens on 8060 — off the SIP ports 5060/5061,
+// which browsers and undici fetch reject (net::ERR_UNSAFE_PORT / "bad port").
 const backendProxies = {
   "/svc/account": {
-    target: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
+    target: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:8060",
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
   },
@@ -133,6 +133,34 @@ function gateServer(server: { middlewares: Connect.Server }) {
 // lazy PXE client's dynamic imports, killing an in-flight sync/prove. Excluding
 // them instead breaks CJS interop (detect-node). Long wallet flows must run
 // against `pnpm build && pnpm preview` (no optimizer); the e2e scripts do.
+/**
+ * Emits the config target the build actually baked, so a deploy can assert on it.
+ */
+let buildTargetEnv: Record<string, string | undefined> = {}
+const buildTargetManifest: Plugin = {
+  name: "obsidion-build-target-manifest",
+  apply: "build",
+  configResolved(config) {
+    buildTargetEnv = config.env as Record<string, string | undefined>
+  },
+  generateBundle() {
+    const env = buildTargetEnv
+    this.emitFile({
+      type: "asset",
+      fileName: "build-target.json",
+      source: JSON.stringify(
+        {
+          VITE_NETWORK: env.VITE_NETWORK ?? "",
+          VITE_CONFIG_PROFILE_URL: env.VITE_CONFIG_PROFILE_URL ?? "",
+          VITE_CONFIG_EXPECTED_PROFILE_ID: env.VITE_CONFIG_EXPECTED_PROFILE_ID ?? "",
+        },
+        null,
+        2,
+      ),
+    })
+  },
+}
+
 export default defineConfig({
   // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
   // builds emit circuit/oracle traces.
@@ -146,6 +174,7 @@ export default defineConfig({
     sqliteRuntimeAssets,
     wasmContentType,
     basicAuthGate,
+    buildTargetManifest,
   ],
   // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
   // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.

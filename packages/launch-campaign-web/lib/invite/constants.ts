@@ -25,8 +25,8 @@ export type InviteLinkSourceType =
 export const INVITE_LINK_SOURCE_TYPES: InviteLinkSourceType[] =
   Object.values(INVITE_LINK_SOURCE_TYPE)
 
-/** Cookie carrying the last visited invite code so the X OAuth callback can attribute the
- * sign-up server-side. */
+/** Cookie carrying the last visited invite code so the sign-up hook can attribute it
+ * server-side. */
 export const INVITE_COOKIE_NAME = "lcw_invite"
 
 export const INVITE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30

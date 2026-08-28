@@ -49,6 +49,14 @@ describe("inline resolution gating", () => {
     expect(shouldResolveInline([row("alice")], "bob")).toBe(true)
     expect(shouldResolveInline([], "  ")).toBe(false)
   })
+
+  it("the user's own tag never resolves or surfaces", () => {
+    expect(shouldResolveInline([], "me", "me")).toBe(false)
+    expect(shouldResolveInline([], "@me.zk.money", "me")).toBe(false)
+    expect(inlinePanelState([], "me", { tag: "me", status: "found", address: ADDR_B }, "me")).toEqual(
+      { kind: "none" },
+    )
+  })
 })
 
 describe("inlinePanelState", () => {

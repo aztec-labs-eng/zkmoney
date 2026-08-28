@@ -16,7 +16,6 @@ import {
   getSponsoredFeePaymentMethod,
   NodeContractServiceStorage,
   TestTokenContract,
-  CONTRACT_SERVICE_VERSION,
   ObsidionAccount,
   EcdsaK256AlphaAuthProvider,
   Network,
@@ -42,7 +41,7 @@ dotenv.config()
 // the bridge token, so TestToken exposes OxideToken's `transfer`/`balance_of`/
 // `Transfer`-event surface over plain notes plus a minter-gated
 // `mint_to_private`. TEE-path suites exercise the real bridge token via
-// `assertedTokenOxideSandbox.ts`.
+// `oxideTokenSandbox.ts`.
 const getTokenArtifact = async () => {
   const artifactJson = await import(
     "../../../contracts/src/artifacts/target/test_token/test_token-TestToken.json"
@@ -89,13 +88,7 @@ export const setupTest = async (): Promise<TestSetupResult> => {
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
-  // Sandbox tests never have an address-registry backend running, so registry
-  // fetches just emit noisy `ECONNREFUSED` stderr before falling back to local
-  // artifacts. Default to local artifacts here (testnet's setup does the same
-  // — see test/testnet/setupTestnet.ts:130-131). Honor `USE_LOCAL_ARTIFACT`
-  // for compatibility with anyone explicitly opting out.
-  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT !== "false"
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
+  const storage = new NodeContractServiceStorage(Network.SANDBOX)
 
   // clear the contract service instance if exits
   ContractService.resetInstance()
@@ -106,14 +99,10 @@ export const setupTest = async (): Promise<TestSetupResult> => {
     wallet.pxe,
     Network.SANDBOX,
     {
-      useHardcodedArtifact: isLocalArtifact,
+      // The addresses this file writes into storage are the whole truth.
+      source: "local-ledger",
+      oxideEnvProfile: null,
     },
-    // addressRegistryURL: "" disables `fetchAddressesForRegistry` (the
-    // useHardcodedArtifact flag above only affects artifact loading; it does
-    // NOT short-circuit the registry HTTP fetch on getContractAddress paths).
-    // Sandbox tests have no address-registry backend running, so default to
-    // "" and skip the network call entirely.
-    "",
   )
 
   const sponsoredFPCInstance = await getSponsoredFPCInstance()

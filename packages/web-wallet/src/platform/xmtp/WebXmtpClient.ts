@@ -253,7 +253,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
 
   async sendConnectBack(
     peerXmtp: string,
-    content: { version: number; uuid: string },
+    content: { version: number; uuid: string; tag?: string },
   ): Promise<{ ok: boolean; reason?: "recipient-not-reachable" }> {
     const reachability = await this.canMessage([peerXmtp])
     if (!(reachability[peerXmtp.toLowerCase()] === true || reachability[peerXmtp] === true)) {
@@ -262,7 +262,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     await this.sendEncoded(
       peerXmtp,
       webConnectBackCodec,
-      buildConnectBack({ version: content.version, uuid: content.uuid }),
+      buildConnectBack({ version: content.version, uuid: content.uuid, tag: content.tag }),
     )
     return { ok: true }
   }
