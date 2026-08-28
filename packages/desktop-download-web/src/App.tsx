@@ -30,7 +30,7 @@ export function App() {
         <div className="dlw-bg__glow" />
       </div>
       {route.kind === "doc" ? (
-        <DocView page={route.page} />
+        <DocView page={route.page} path={route.path} />
       ) : route.kind === "not-found" ? (
         <NotFound />
       ) : (
