@@ -52,10 +52,14 @@ say "building @obsidion/config-client"
 # Seed --with-enclave (web paylinks need the TEE co-signer) so the array is never
 # empty — "${arr[@]}" on an empty array trips `set -u` on macOS bash 3.2.
 TICKER=1
+FORCE_DEPLOY=0
 SERVER_ARGS=(--with-enclave)
 for arg in "$@"; do
   case "$arg" in
     --no-ticker) TICKER=0 ;;
+    # sandbox-up owns the deployment phase; consume this flag here so the
+    # backend launcher does not deploy the same deterministic accounts again.
+    --force-deploy) FORCE_DEPLOY=1 ;;
     *) SERVER_ARGS+=("$arg") ;;
   esac
 done
@@ -171,7 +175,7 @@ say "@oxide/noir-contracts.js OK"
 # ── 3b. Oxide sandbox stack (Registry, portal, factories, manifest) ─────────
 # The service launcher would also do this, but the obsidion deploy below runs
 # first and the proven order is oxide-stack-first.
-if [ ! -f "$MANIFEST" ]; then
+if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   say "deploying oxide sandbox stack"
   (cd "$BACKEND_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
     echo "oxide sandbox deploy failed (see $LOG_DIR/oxide-deploy.log)"; exit 1; }
