@@ -509,6 +509,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     const stillPending = rec !== null && rec.phase !== "confirmed"
     fireEvent("onboarding_completed", {
       total_duration_ms: Math.round(performance.now() - startedAtRef.current),
+      named: !!handle,
     })
     saveWalletIdentity({
       ...(handle ? { handle } : {}),

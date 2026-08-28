@@ -19,10 +19,10 @@ Five dashboards, one per funnel. Panels are Trends/Funnel insights over the name
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Onboarding funnel | Funnel, per-step drop-off | `onboarding_started` → `onboarding_signin_completed` → `onboarding_account_created` → `onboarding_tag_claimed` (or `onboarding_tag_custody`) → `onboarding_completed` |
-| Oxide stage laps | Trends, avg of `prev_stage_ms` broken down by `stage` | `onboarding_oxide_stage` |
-| Email step outcome | Trends, breakdown by `action` | `onboarding_email_step` |
-| Onboarding failures | Trends, breakdown by `code`, filtered `action` in (`signin`, `create_account`, `reuse_account`, `check_pending`, `pending_retry`, `confirm`, `start_over`, `finish`, `enter`, `identity:unlock`) — the onboarding/entry `useAsyncAction` names | `action_failed` |
+| Onboarding funnel | Funnel, per-step drop-off, breakdown by `named` on the last step — the tag step is deliberately NOT a spine step: nameless wallets complete without ever emitting a tag event | `onboarding_started` → `onboarding_handle_checked` → `onboarding_account_created` → `onboarding_completed` |
+| Tag branch | Funnel over the named completions only (`onboarding_completed` filtered `named = true`) | `onboarding_account_created` → `onboarding_tag_claimed` (or `onboarding_tag_custody`) → `onboarding_completed` |
+| Oxide stage laps | Trends, avg of `prev_stage_ms` broken down by `stage` (`derive` / `claim` / `broadcast`) | `onboarding_oxide_stage` |
+| Onboarding failures | Trends, breakdown by `code`, filtered `action` in (`unlock_access`, `claim_tag`, `enter_passkey`, `create`, `create_account`, `enter`, `check_pending`, `pending_retry`, `reregister_check`, `identity:unlock`) — the onboarding/entry action names | `action_failed` |
 | Tag custody → confirmed lag | Trends, avg `custody_to_confirmed_ms` | `onboarding_tag_claimed` |
 
 ### 2. Send (contact send + pay-a-request)
@@ -51,11 +51,13 @@ Five dashboards, one per funnel. Panels are Trends/Funnel insights over the name
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Deposit funnel | Funnel | `deposit_sheet_opened` → `address_resolve_started` → `address_resolve_succeeded` → `address_published` → `deposit_funded` → `deposit_swept` |
+| Deposit funnel | Funnel — the spine is display → funded → swept, agnostic to where the address came from | `deposit_sheet_opened` → `deposit_address_shown` → `deposit_funded` → `deposit_swept` |
+| Address source split | Trends, breakdown by `pooled` on `deposit_address_shown` (pool hit vs Generate fallback) and by `funding` on `deposit_funded` (connected-wallet send vs external transfer caught by the funding poll) | `deposit_address_shown`, `deposit_funded` |
+| Generate fallback | Funnel over the empty-pool path only (fires solely on a Generate click) | `address_resolve_started` → `address_resolve_succeeded` → `address_published` |
 | Resolve stage laps | Trends, avg `prev_stage_ms` by `stage` | `deposit_resolve_stage` |
 | Publish latency | Trends, percentiles of `duration_ms` | `address_published` |
 | Resolve/publish failures | Trends | `address_resolve_failed`, `address_publish_failed` |
-| Recovery + self-sweep | Trends | `deposit_recovered`, `deposit_self_swept` |
+| Recovery + self-sweep | Trends, breakdown by `reason` (`registration` = manual registration sweep, `stuck` = plain deposit) | `deposit_recovered`, `deposit_self_swept` |
 
 ### 5. Paylink (degraded copy + landing beacon)
 
