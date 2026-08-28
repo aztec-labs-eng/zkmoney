@@ -3,6 +3,7 @@ import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
   MockUniversalRouterAbi,
+  OxidePortalAbi,
   SwapEscrowAbi,
   SwapEscrowFactoryAbi,
   SwapRoute,
@@ -49,6 +50,36 @@ export function swapRouteForOutput(output: SwapOnWithdrawOutput): SwapRoute {
   return ROUTE_BY_OUTPUT[output]
 }
 
+/** Everything the portal and the escrow take out of a burn before the swap runs. */
+export interface SwapDeductions {
+  processorTip: bigint
+  proverTip: bigint
+  /**
+   * `OxidePortal.FPC_FUNDING_CUT` — skimmed to `FPC_FUNDER` on release, so the escrow never sees
+   * it. Read it off the portal (`readFpcFundingCut`); the value is capped at the net amount and
+   * zeroed once the portal is frozen, so using it uncapped only ever understates the output.
+   */
+  fpcFundingCut: bigint
+  /** DAI the escrow pays whoever completes the swap. */
+  relayerTip: bigint
+}
+
+/**
+ * What the escrow actually swaps: the burn minus every deduction ahead of it. The portal pays the
+ * tips and the FPC cut out of the burned amount, then the escrow holds back its relayer tip, so
+ * this — not the typed amount — is the quote's exact input and the amount the route must be able
+ * to fill.
+ */
+export function swapInputAmount(amount: bigint, deductions: SwapDeductions): bigint {
+  return (
+    amount -
+    deductions.processorTip -
+    deductions.proverTip -
+    deductions.fpcFundingCut -
+    deductions.relayerTip
+  )
+}
+
 export function planSwapOnWithdraw(args: {
   swapEscrowFactory: Address
   output: SwapOnWithdrawOutput
@@ -58,18 +89,20 @@ export function planSwapOnWithdraw(args: {
   amount: bigint
   processorTip: bigint
   proverTip: bigint
+  fpcFundingCut: bigint
   /** DAI the escrow pays whoever completes the swap. */
   relayerTip: bigint
   /** Test seam; defaults to fresh wallet randomness (what makes each escrow unlinkable). */
   nonce?: Hex
 }): SwapOnWithdrawPlan {
-  // The escrow receives `amount - processorTip - proverTip`; the factory only executes once that
-  // balance exceeds the tip, so a tip at or above the funding would leave the swap deferring forever.
-  const escrowFunding = args.amount - args.processorTip - args.proverTip
-  if (args.relayerTip >= escrowFunding) {
+  // The factory executes only once the escrow balance EXCEEDS the tip, so a swap input at or below
+  // zero leaves the operation deferring forever.
+  const swapInput = swapInputAmount(args.amount, args)
+  if (swapInput <= 0n) {
     throw new Error(
-      `planSwapOnWithdraw: relayerTip (${args.relayerTip}) must be below the escrow funding of ` +
-        `amount - processorTip - proverTip (${escrowFunding})`,
+      `planSwapOnWithdraw: nothing left to swap — amount ${args.amount} minus processorTip ` +
+        `${args.processorTip}, proverTip ${args.proverTip}, fpcFundingCut ${args.fpcFundingCut} ` +
+        `and relayerTip ${args.relayerTip} leaves ${swapInput}`,
     )
   }
   const escrowArgs: SwapEscrowArgs = {
@@ -83,6 +116,21 @@ export function planSwapOnWithdraw(args: {
     escrowArgs,
     deployCalldata: encodeSwapEscrowDeploy(escrowArgs),
   }
+}
+
+/**
+ * The portal's FPC funding cut, one of the deductions a swap quote has to net out. An immutable, so
+ * this is a one-time read per deployment.
+ */
+export async function readFpcFundingCut(
+  publicClient: PublicClient,
+  portal: Address,
+): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: portal,
+    abi: OxidePortalAbi,
+    functionName: "FPC_FUNDING_CUT",
+  })) as bigint
 }
 
 const OUTPUT_TOKEN_GETTER: Record<SwapOnWithdrawOutput, "USDC" | "USDT" | "WETH"> = {

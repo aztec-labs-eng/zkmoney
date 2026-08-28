@@ -15,6 +15,7 @@ const SWAP_RELAYER_TIP = (5n * 10n ** 18n).toString()
 const SWAP_TUPLE = {
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
   swapRelayerTip: SWAP_RELAYER_TIP,
+  portal: `0x${"70".repeat(20)}`,
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2SipaBroadcaster: `0x${"1b".repeat(32)}`,
@@ -28,8 +29,10 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 // An empty tuple resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
 // override the tuple per-test via mockTuple.
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({}))
+// The plan reads the portal's FPC funding cut, so the client answers that one immutable.
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => mockTuple(),
+  l1PublicClient: () => ({ readContract: async () => 0n }),
   requireTupleField: (tuple: Record<string, string>, field: string) => {
     const value = tuple[field]
     if (!value) throw new Error(`oxide manifest is missing ${field}`)
