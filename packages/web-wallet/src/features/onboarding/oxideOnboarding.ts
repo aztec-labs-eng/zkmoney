@@ -244,7 +244,10 @@ function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): Bootst
   }
 }
 
-function accountServiceFor(config: WebWalletConfig, keys: OnboardingKeys): AccountServiceClient {
+export function accountServiceFor(
+  config: WebWalletConfig,
+  keys: Pick<OnboardingKeys, "secretKey">,
+): AccountServiceClient {
   return new AccountServiceClient(
     config.accountServiceUrl,
     config.accountServiceTestMode
