@@ -75,8 +75,7 @@ export function requireNonZeroL2Address(value: unknown, field: string): string {
 /** Raw base-unit amount: decimal digits only, and not zero. */
 export function requirePositiveDecimalString(value: unknown, field: string): string {
   const v = requirePattern(value, /^\d+$/, field)
-  if (/^0+$/.test(v))
-    throw new OxideManifestValidationError(`oxide env registry: ${field} is zero`)
+  if (/^0+$/.test(v)) throw new OxideManifestValidationError(`oxide env registry: ${field} is zero`)
   return v
 }
 
