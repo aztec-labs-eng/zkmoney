@@ -37,8 +37,11 @@ import {
   L1_CHAIN_ID,
   Network,
   createNode,
+  getSponsoredFeePaymentMethod,
+  registerSponsoredFPC,
 } from "@obsidion/sdk"
 import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
+import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
 import { getDeployAdminAccount } from "../src/adminAccount.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -205,7 +208,25 @@ async function main() {
     console.log(`   ✅ Ready to bridge (${mintCount} mints, balance: ${currentL1})`)
   }
 
-  // 6. Bridge from L1 to L2 (or use saved bridge result for claim-only mode)
+  // 6. Register Aztec's Sponsored FPC. Ahead of the bridge, not just the claim: on sandbox the
+  // bridge drives its own empty blocks, and those txs fall back to the sponsored method too — an
+  // unregistered FPC fails them with "SponsoredFPC not deployed".
+  //
+  // Sandbox runs the canonical upstream SponsoredFPC that the oxide deploy publishes, so it takes
+  // the sdk's own register/resolve pair; FPCDeployer's override path carries a different artifact
+  // whose class id does not match, and every call through it fails on the selector lookup.
+  console.log("\n🔧 Registering Aztec's Sponsored FPC...")
+  let aztecFeePaymentMethod: FeePaymentMethod
+  if (isSandbox) {
+    await registerSponsoredFPC(wallet.pxe)
+    aztecFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+  } else {
+    const fpcDeployer = new FPCDeployer(wallet)
+    aztecFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(sponsoredFpcAddress)
+  }
+  console.log("   ✅ Aztec FPC registered")
+
+  // 7. Bridge from L1 to L2 (or use saved bridge result for claim-only mode)
   let bridgeResult
   if (values.claimOnly) {
     console.log("\n📋 Claim-only mode — using saved bridge result")
@@ -238,14 +259,6 @@ async function main() {
       })}`,
     )
   }
-
-  // 7. Register Aztec's Sponsored FPC for paying claim tx fee (bootstrap pattern)
-  console.log("\n🔧 Registering Aztec's Sponsored FPC for claim tx fee...")
-  const fpcDeployer = new FPCDeployer(wallet)
-  const aztecFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
-    sponsoredFpcAddress,
-  )
-  console.log("   ✅ Aztec FPC registered")
 
   // 8. Claim fee juice on L2
   console.log("\n📥 Claiming fee juice on L2...")
