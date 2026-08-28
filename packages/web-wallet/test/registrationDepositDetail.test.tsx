@@ -1,7 +1,11 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  passThroughScreener,
+  ScreeningProvider,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import type { Hex } from "viem"
 
 const h = vi.hoisted(() => ({
@@ -91,7 +95,10 @@ afterEach(() => {
   container.remove()
 })
 
-const render = (node: React.ReactElement) => act(() => root.render(node))
+const render = (node: React.ReactElement) =>
+  act(() =>
+    root.render(<ScreeningProvider screener={passThroughScreener}>{node}</ScreeningProvider>),
+  )
 const buttons = () => Array.from(container.querySelectorAll("button"))
 
 describe("DepositAddressBlock", () => {

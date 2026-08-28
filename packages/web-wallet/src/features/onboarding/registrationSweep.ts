@@ -18,6 +18,7 @@ import {
   NameClaimStore,
   SIPADepositStore,
   signRegistrationConsent,
+  type AddressScreener,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -60,6 +61,20 @@ export function registrationRecordForSipa(sipaAddress: string): PendingRegistrat
   )
 }
 
+/** A blocked verdict throws Predicate's own message, stopping the sweep before signing. */
+export async function assertScreened(
+  screen: AddressScreener["screen"] | undefined,
+  address: Address,
+): Promise<void> {
+  if (!screen) return
+  const verdict = await screen(address)
+  if (!verdict.compliant) {
+    throw new Error(
+      verdict.reason?.message ?? "This address can't be used here. Use a different one.",
+    )
+  }
+}
+
 export interface ManualRegistrationSweepOptions {
   /** Recovered account keys — the caller runs the passkey assertion so the prompt has UI context. */
   keys: Pick<OnboardingKeys, "secretKey">
@@ -67,6 +82,8 @@ export interface ManualRegistrationSweepOptions {
   destination?: Address
   /** Injected-wallet mode: pins the submitting account. */
   from?: Hex
+  /** Screens the paid address once the channel resolves it; a blocked verdict stops the sweep before signing. */
+  screen?: AddressScreener["screen"]
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
 }
@@ -150,6 +167,7 @@ export async function manualRegistrationSweep(
 
   const l1Client: PublicClient = createPublicClient({ transport: l1Transport(config) })
   const channel = await registrationSweepChannel(record, l1Client, opts)
+  await assertScreened(opts.screen, channel.target)
   const manifest = sweepManifestFrom(tuple)
   const deployed = await readSipaDeployed(l1Client, record.sipaAddress as Address)
   const call = buildRegistrationSelfSweepCall(
