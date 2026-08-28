@@ -3273,11 +3273,15 @@ rewrites the same address into its `SenderCreator` — a separate contract that 
 only accepts calls from the EntryPoint address baked into it at construction, so without that
 rewrite every onboarding op deploying its own account reverts `AA97 should call from EntryPoint`.
 `pnpm run:deploy -n sandbox --version 0.0.2` then deploys the whole Obsidion contract graph
-(sponsorFPC included, funding included) paying via Aztec's canonical sandbox SponsoredFPC. Phone smoke funding uses `packages/backend/scripts/fundSipaSandbox.ts`
-(`pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>`; root shortcut
-`pnpm fund:sipa --sipa <address>`, amount defaults to 1000) to mint the local `TestERC20` and
-transfer it to a SIPA deposit address without MetaMask custom-network setup, after checking the
-manifest's deposit-fee floor. `packages/backend/scripts/fundSandboxAssertedDeposit.ts`
+(sponsorFPC included, funding included) paying via Aztec's canonical sandbox SponsoredFPC. Smoke funding uses `packages/backend/scripts/fundSipaSandbox.ts`
+(`pnpm oxide:sandbox:fund-sipa`; root shortcut `pnpm fund:sipa`, amount defaults to 1000) to mint
+the local `TestERC20` and transfer it to a SIPA deposit address without MetaMask custom-network
+setup, after checking the manifest's deposit-fee floor. It takes either `--sipa <address>` or
+`--tag <label>`; the tag form CCIP-resolves `<label>.<ensDomain>` through the registry, which is
+the address the resolver derived and therefore already watches — so it needs no prior
+`broadcast_sipa` from the recipient wallet, and a tester who onboarded through the UI can fund that
+wallet knowing only its handle. Amounts scale by `tokenDecimalsForNetwork`, the same 18 decimals
+the wallet reads. `packages/backend/scripts/fundSandboxAssertedDeposit.ts`
 (`pnpm sandbox:fund-asserted`) drives an AssertedToken deposit through the L1 oxide portal
 (asserted-token supply enters only via the bridge, and the script self-drives the empty blocks
 needed for its own L1→L2 message to ripen before handing off), and
