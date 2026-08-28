@@ -28,6 +28,15 @@ export interface NameClaimRecord {
   signature: string
   nonce: string
   deadline: string
+  /** Operator-signed registration terms cached beside the claim, for the manual sweep. Absent when
+   *  the claim server issued none — the contract's immutable schedule applies. */
+  terms?: {
+    fee: string
+    minDeposit: string
+    nonce: string
+    deadline: string
+    signature: string
+  }
 }
 
 export class NameClaimStore {

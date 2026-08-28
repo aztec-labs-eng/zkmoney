@@ -6,12 +6,13 @@
  * `message_secret` is what locates the L1 `Sweep` log that supplies the claim
  * inputs.
  *
- * At the pinned vendor/oxide commit each SIPA is an ERC-1167 clone of a shared
- * `implementation`, with the six per-SIPA values embedded as immutable args in the
- * proxy bytecode (they were constructor args before the clone rework). The address
- * therefore commits to `keccak256(cloneInitCode)` where `cloneInitCode` is the OZ
- * 5.6.1 proxy template wrapping `implementation` and the `args` blob — not the full
- * SIPA creation code.
+ * At the pinned vendor/oxide commit each SIPA is an ERC-1167 clone of an intent-type
+ * `implementation` (`DepositSIPA` / `RegistrationSIPA`), with the six per-SIPA values
+ * embedded as immutable args in the proxy bytecode. The first committed word is the
+ * generic `intentHash = keccak256(intentData)`; the intent type lives in the
+ * `implementation` the clone delegates to. The address therefore commits to
+ * `keccak256(cloneInitCode)` where `cloneInitCode` is the OZ 5.6.1 proxy template
+ * wrapping `implementation` and the `args` blob — not the full SIPA creation code.
  *
  * The CREATE2 deployer is the **Registry** — `SIPAFactory` is a delegatecalled
  * library, so `address(this)` inside `predictDeterministicAddressWithImmutableArgs`
@@ -23,7 +24,6 @@
 import { toBufferBE } from "@aztec/foundation/bigint-buffer"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import type { Fr } from "@aztec/foundation/curves/bn254"
 
 import {
   CLONE_INITCODE_HEAD,
@@ -34,9 +34,10 @@ import {
 export interface SipaAddressInputs {
   /** The CREATE2 deployer — the Registry (see module doc). */
   registry: EthAddress
-  /** The shared SIPA implementation each clone delegates to (`Registry.sipaImplementation()`). */
-  sipaImplementation: EthAddress
-  recipientCommitment: Fr
+  /** The intent-type implementation the clone delegates to (deposit / registration impl). */
+  implementation: EthAddress
+  /** `keccak256(intentData)` — the single committed word, as its raw 32 bytes. */
+  intentHash: Buffer
   recoveryAddress: EthAddress
   rollupVersion: bigint
   depositPool: EthAddress
@@ -53,9 +54,12 @@ function addressWord(address: EthAddress): Buffer {
 }
 
 export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
-  // abi.encode(SIPA.Args{...}) — a static tuple, so each field is one 32-byte word in order.
+  if (inputs.intentHash.length !== 32) {
+    throw new Error(`computeSIPAAddress: intentHash must be 32 bytes, got ${inputs.intentHash.length}`)
+  }
+  // abi.encode(SIPABase.Args{...}) — a static tuple, so each field is one 32-byte word in order.
   const args = Buffer.concat([
-    inputs.recipientCommitment.toBuffer(),
+    inputs.intentHash,
     addressWord(inputs.recoveryAddress),
     toBufferBE(inputs.rollupVersion, 32),
     addressWord(inputs.depositPool),
@@ -70,7 +74,7 @@ export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
   const initCode = Buffer.concat([
     sizePrefix,
     Buffer.from(CLONE_INITCODE_HEAD.slice(2), "hex"),
-    inputs.sipaImplementation.toBuffer(),
+    inputs.implementation.toBuffer(),
     Buffer.from(CLONE_INITCODE_TAIL.slice(2), "hex"),
     args,
   ])

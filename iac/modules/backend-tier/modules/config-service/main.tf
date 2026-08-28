@@ -1,6 +1,6 @@
 # S3 + CloudFront static store for public wallet config profiles (profiles/<profileId>.json),
-# populated by the publish CLI, NOT by Terraform. Profiles are MUTABLE pointers (`canonical` flips
-# at cutover), so the cache policy holds TTLs short and the publisher invalidates the exact path.
+# populated by the publish CLI, NOT by Terraform. Profiles are MUTABLE documents (a cutover appends
+# a version), so the cache policy holds TTLs short and the publisher invalidates the exact path.
 
 resource "aws_s3_bucket" "this" {
   bucket = var.bucket_name
@@ -61,7 +61,7 @@ resource "aws_cloudfront_response_headers_policy" "cors" {
 
 # Cache key omits headers so forwarding Origin to S3 (for preflight) doesn't fragment the cache —
 # the allow-origin response is `*` regardless of caller. max_ttl stays low: every object is a
-# mutable pointer, and a canonical flip must propagate within minutes.
+# mutable document, and an appended version must propagate within minutes.
 resource "aws_cloudfront_cache_policy" "this" {
   name    = "${var.bucket_name}-cache"
   comment = "Cache key + TTLs for ${var.bucket_name}"

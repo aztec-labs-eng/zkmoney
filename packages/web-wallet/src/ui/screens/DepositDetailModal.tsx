@@ -1,7 +1,8 @@
 /**
  * Deposit detail — the SIPA-deposit counterpart of the activity TxDetail modal: source wallet over
  * a facts card (amounts, deposit address, and every on-chain leg). The exit it offers is the row's
- * own, handed back so the exit sheet keeps one owner.
+ * own, handed back so the exit sheet keeps one owner. A registration deposit additionally names the
+ * identity it claimed (`registrationTag`).
  */
 import { depositAmounts, type SIPADepositPhase, type SIPADepositRecord } from "@obsidion/front-core"
 import {
@@ -49,10 +50,16 @@ export function depositStatus(record: Pick<SIPADepositRecord, "phase" | "sweepTx
 
 export function DepositDetailModal({
   record,
+  registrationTag,
   exit,
+  notice,
   onClose,
 }: {
+  /** Full text of the notification that opened this detail. */
+  notice?: string
   record: SIPADepositRecord
+  /** Set when this SIPA registered a name: the detail names the registration identity. */
+  registrationTag?: string
   /** The exit the row offers, if any. */
   exit?: { title: string; onStart: () => void }
   onClose: () => void
@@ -74,7 +81,7 @@ export function DepositDetailModal({
   return (
     <Modal
       variant="create"
-      label="Deposit details"
+      label={registrationTag ? "Registration deposit details" : "Deposit details"}
       className="ww-sheet ww-sheet--detail"
       onClose={onClose}
     >
@@ -88,10 +95,17 @@ export function DepositDetailModal({
         <small>{record.endTime ? whenLabel(record.endTime) : "--"}</small>
       </div>
 
+      {notice && <p className="ww-txd__notice">{notice}</p>}
+
       <div className="ww-sheet__facts">
         <DepositFact label="Status">
           <DepositStatusValue {...status} />
         </DepositFact>
+        {registrationTag && (
+          <DepositFact label="Name">
+            <b>{registrationTag}.zk.money</b>
+          </DepositFact>
+        )}
         <DepositFact label="From">
           <b>
             {title}

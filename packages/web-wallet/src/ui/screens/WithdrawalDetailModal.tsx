@@ -45,8 +45,11 @@ export function WithdrawalDetailModal({
   amount,
   onCheckAgain,
   onFinalize,
+  notice,
   onClose,
 }: {
+  /** Full text of the notification that opened this detail. */
+  notice?: string
   record: WithdrawalRecord
   /** Headline figure, as the feed row shows it. */
   amount: string
@@ -79,6 +82,8 @@ export function WithdrawalDetailModal({
         </GradientText>
         <small>{whenLabel(record.endTime ?? record.startTime)}</small>
       </div>
+
+      {notice && <p className="ww-txd__notice">{notice}</p>}
 
       <div className="ww-sheet__facts">
         <DepositFact label="Status">

@@ -151,6 +151,79 @@ describe("POST /events", () => {
         properties: {},
       })
 
+      // The vocabulary the wallet emits today forwards intact: the admission-gate check, the
+      // nameless-wallet discriminator, and the oxide stage names.
+      capture.mockClear()
+      await post2({
+        event: "onboarding_handle_checked",
+        session_id: sid,
+        props: { duration_ms: 10, claim_status: "reserved" },
+      })
+      await post2({
+        event: "onboarding_completed",
+        session_id: sid,
+        props: { total_duration_ms: 10, named: false },
+      })
+      await post2({
+        event: "deposit_address_shown",
+        session_id: sid,
+        props: { pooled: true },
+      })
+      await post2({
+        event: "deposit_funded",
+        session_id: sid,
+        props: { funding: "external", amount_bucket: "<50" },
+      })
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        props: { action: "unlock_access", code: "unknown", stage: "derive", mode: "enter", reason: "registration" },
+      })
+      await post2({
+        event: "withdraw_finalization_ready",
+        session_id: sid,
+        props: { since_confirm_ms: 60_000 },
+      })
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        props: { action: "enter", code: "unknown" },
+      })
+      await post2({
+        event: "screening_blocked",
+        session_id: sid,
+        props: { flow: "deposit-exit" },
+      })
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        { duration_ms: 10, claim_status: "reserved" },
+        { total_duration_ms: 10, named: false },
+        { pooled: true },
+        { funding: "external", amount_bucket: "<50" },
+        { action: "unlock_access", code: "unknown", stage: "derive", mode: "enter", reason: "registration" },
+        { since_confirm_ms: 60_000 },
+        { action: "enter", code: "unknown" },
+        { flow: "deposit-exit" },
+      ])
+
+      // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.
+      capture.mockClear()
+      await post2({ event: "onboarding_signin_completed", session_id: sid })
+      await post2({ event: "onboarding_email_step", session_id: sid })
+      expect(capture).not.toHaveBeenCalled()
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        // "create" is an onboarding mode, never an action value ("enter" is both — a mode AND
+        // EnterAppScreen's live action); "rejected" was never an analytics reason; "ellipsis" was
+        // a flow value with no emitter; retry has no prop emitter.
+        props: { action: "create", code: "handle_missing", mode: "reuse", stage: "sponsor", reason: "rejected", flow: "ellipsis", retry: true },
+      })
+      expect(capture).toHaveBeenCalledWith({
+        event: "action_failed",
+        distinctId: sid,
+        properties: {},
+      })
+
       // Unknown event names land in Postgres (lenient ingest) but are never exported.
       capture.mockClear()
       expect((await post2({ event: "totally_unknown_event" })).status).toBe(204)

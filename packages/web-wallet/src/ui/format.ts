@@ -10,10 +10,12 @@ export function usd(amount: number): string {
   return `$${amount.toFixed(2)}`
 }
 
-/** `$115` / `$0.50` — dollars from a decimal display string; whole amounts drop the cents. */
+/** `$115` / `$0.50` / `<$0.01` — dollars from a decimal display string; whole amounts drop the cents. */
 export function usdFigure(display: string): string {
   const n = Number(display)
   if (!Number.isFinite(n)) return display
+  // A charge that rounds to nothing still charges: never render it as free.
+  if (n > 0 && n < 0.005) return "<$0.01"
   return `$${n.toFixed(2)}`.replace(/\.00$/, "")
 }
 

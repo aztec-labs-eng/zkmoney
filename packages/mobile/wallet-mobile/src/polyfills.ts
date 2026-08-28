@@ -193,10 +193,6 @@ if (typeof global.process.env === "undefined") {
 // Set up environment variables from expo-constants
 // This reads from .env file and app.json extra config
 global.process.env.ENV = Constants.expoConfig?.extra?.ENV || process.env.ENV || "development"
-global.process.env.USE_HARDCODED_ARTIFACT =
-  Constants.expoConfig?.extra?.USE_HARDCODED_ARTIFACT ||
-  process.env.USE_HARDCODED_ARTIFACT ||
-  "false"
 global.process.env.STORE_SECRET_KEY_TO_LOCAL_STORAGE =
   Constants.expoConfig?.extra?.STORE_SECRET_KEY_TO_LOCAL_STORAGE ||
   process.env.STORE_SECRET_KEY_TO_LOCAL_STORAGE ||

@@ -3,9 +3,15 @@ description: Restore or build the compiled workspace dependencies consumed by UI
 
 inputs:
   aztec-version:
-    description: Aztec version used to key the canonical contract artifact cache.
+    description: Aztec version pinning the Noir package cache and, on a miss, the compile.
     required: false
     default: "5.2.0"
+  github-token:
+    description: >-
+      Token for the Aztec toolchain's release lookup, used only when a Noir package misses
+      and has to be compiled here.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -15,6 +21,7 @@ runs:
       with:
         path: |
           packages/core/dist
+          packages/config-client/dist
           packages/contracts/dist
           packages/proving-progress/dist
           packages/sdk/dist
@@ -29,8 +36,10 @@ runs:
           vendor/oxide/noir-projects/frozen_deposit_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
         key:
-          web-wallet-preview-deps-v1-${{ runner.os }}-${{ hashFiles( 'pnpm-lock.yaml',
+          web-wallet-preview-deps-v2-${{ runner.os }}-${{ hashFiles( 'pnpm-lock.yaml',
           'packages/core/src/**', 'packages/core/package.json', 'packages/core/tsconfig.json',
+          'packages/config-client/src/**', 'packages/config-client/package.json',
+          'packages/config-client/tsconfig.json',
           'packages/contracts/src/**', 'packages/contracts/package.json',
           'packages/contracts/tsconfig.json', 'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
@@ -38,25 +47,54 @@ runs:
           'packages/front-core/src/**', 'packages/front-core/package.json',
           'packages/front-core/tsconfig.json', 'scripts/build-oxide-tee.mjs', 'vendor/oxide/**' ) }}
 
-    - uses: actions/cache/restore@v4
+    # The per-package Noir cache the CI build writes. A package that misses is
+    # compiled here rather than failing the run: this action is the preview's only
+    # route to target/, and a draft PR never runs ci-sandbox to warm anything.
+    - id: noir-key
+      shell: bash
+      env:
+        AZTEC_VERSION: ${{ inputs.aztec-version }}
+      run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@v4
       with:
-        path: packages/contracts/src/artifacts/target
-        key:
-          contract-artifacts-${{ inputs.aztec-version }}-${{
-          hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-          'packages/contracts/contracts/**/Nargo.toml',
-          'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-          'scripts/build_contracts.sh',
-          'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-          'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
-          'vendor/oxide/noir-projects/**/src/**/*.nr', 'vendor/oxide/noir-projects/**/Nargo.toml')
-          }}
-        fail-on-cache-miss: true
+        path: ~/.cache/obsidion-noir
+        key: ${{ steps.noir-key.outputs.key }}
+        restore-keys: noir-store-v1-
+
+    - id: noir
+      shell: bash
+      env:
+        AZTEC_VERSION: ${{ inputs.aztec-version }}
+      run: node .github/scripts/noir-cache.mjs restore
+
+    - if: steps.noir.outputs.all-hit != 'true'
+      uses: ./.github/actions/setup-aztec
+      with:
+        version: ${{ inputs.aztec-version }}
+        github-token: ${{ inputs.github-token }}
+
+    - if: steps.noir.outputs.all-hit != 'true'
+      uses: ./.github/actions/setup-nargo-deps
+      with:
+        aztec-version: ${{ inputs.aztec-version }}
+
+    - if: steps.noir.outputs.all-hit != 'true'
+      shell: bash
+      run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+    - shell: bash
+      env:
+        AZTEC_VERSION: ${{ inputs.aztec-version }}
+      run: node .github/scripts/noir-cache.mjs save
 
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: .github/scripts/install-foundry.sh
 
+    # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
+      run: |
+        pnpm --filter @obsidion/config-client build
+        pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build

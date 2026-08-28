@@ -123,8 +123,8 @@ describe("FeeJuiceBridgeHandler", () => {
     await expect(
       deployDepositContract(wallet, deployerAccount.getAddress(), sendOptions),
       // Bare toThrow(): a failing FPC fee-path private assert does not reliably surface the Noir
-      // assert string (the sibling ObsidionFPC integration tests match nothing here either). Tighten
-      // to /invalid password/ only after capturing the actual surfaced error from a live sandbox run.
+      // assert string. Tighten to /invalid password/ only after capturing the actual surfaced
+      // error from a live sandbox run.
     ).rejects.toThrow()
   })
 })

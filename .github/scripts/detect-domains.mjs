@@ -95,6 +95,7 @@ export function computeFlags(rawFiles) {
       all ||
       any(
         "packages/backend/",
+        "packages/config-client/",
         "packages/core/",
         "packages/sdk/",
         "packages/contracts/",
@@ -155,18 +156,7 @@ export function computeFlags(rawFiles) {
         "packages/contracts/contracts/alpha/alpha_account/Nargo.toml",
       ),
 
-    // Drift guards (ci-drift-guards.yml), one flag per job so a paylink edit doesn't pay for the
-    // 30-minute nargo+bb VK rebuild and vice versa.
-    drift_vk:
-      all ||
-      any(
-        "packages/contracts/circuits/app_attest_chain/",
-        "packages/contracts/contracts/libs/app_attest_chain/",
-        "packages/core/src/constants/",
-        "packages/sdk/scripts/app-attest/",
-      ) ||
-      exact("packages/sdk/package.json", "packages/contracts/package.json"),
-
+    // Drift guard (ci-drift-guards.yml).
     drift_pay:
       all ||
       any(
@@ -176,7 +166,6 @@ export function computeFlags(rawFiles) {
         "packages/core/src/constants/",
       ) ||
       exact(
-        "packages/backend/address-registry/deployed-contracts.json",
         "packages/backend/src/deploy.ts",
         "packages/backend/scripts/check-paylink-freshness.ts",
         "packages/backend/src/checkPaylinkFreshness.test.ts",
@@ -185,7 +174,17 @@ export function computeFlags(rawFiles) {
         "packages/contracts/package.json",
       ),
 
-    backend: all || any("packages/backend/", "packages/core/src/constants/"),
+    // front-core/src/oxide is here because account-service duplicates front-core's manifest loader
+    // (it cannot take the @aztec weight) and a parity test in the backend suite is what holds the two
+    // together. Editing front-core must run that test, and `app` alone would not reach it.
+    backend:
+      all ||
+      any(
+        "packages/backend/",
+        "packages/config-client/",
+        "packages/core/src/constants/",
+        "packages/front-core/src/oxide/",
+      ),
 
     // Self-contained (no @obsidion workspace deps); its tests carry their own fresh-start
     // migration coverage for both SQL dialects (ci-launch-campaign.yml).
@@ -214,7 +213,14 @@ function sandboxFlags(all, any, exact) {
     "packages/proving-progress/",
     "vendor/oxide",
   )
-  const web = any("packages/front-core/", "packages/web-wallet/", "packages/design-system/")
+  // The config-client leaf is a runtime dependency of the web wallet: it resolves the profile the
+  // e2e suite boots from, so a leaf-only change has to reach the jobs that exercise that boot.
+  const web = any(
+    "packages/front-core/",
+    "packages/web-wallet/",
+    "packages/design-system/",
+    "packages/config-client/",
+  )
 
   return {
     // vitest over packages/contracts/test — @obsidion/core and the artifact only. The class-id
@@ -238,6 +244,17 @@ function sandboxFlags(all, any, exact) {
 
     // No @obsidion/web-ds dependency, so design-system does not reach it.
     sbx_front_core: all || chain || any("packages/front-core/"),
+    sbx_profile_consumers:
+      all ||
+      chain ||
+      any(
+        "packages/cli/xmtp-bot/",
+        "packages/web-bench/",
+        "packages/config-client/",
+        // xmtp-bot imports front-core's built dist, and this job builds it for that reason — a
+        // breaking export there must run the typecheck that catches it.
+        "packages/front-core/",
+      ),
 
     // @obsidion/web-ds is aliased to design-system source in vitest.config.ts and vite.config.ts.
     sbx_web_wallet: all || chain || web,

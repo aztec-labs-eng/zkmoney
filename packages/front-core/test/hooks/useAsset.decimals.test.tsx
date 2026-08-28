@@ -10,7 +10,7 @@ import { parseUnits } from "viem"
 // 10^12) and/or the legacy "USDC" display identity. These tests render useAsset
 // with a seeded stale row and assert the row is actually REWRITTEN to 18-dp
 // the current identity (a test that only checked the resolved asset value could pass without
-// the refresh existing), scoped to the active assertedToken address only.
+// the refresh existing), scoped to the active oxideToken address only.
 // ---------------------------------------------------------------------------
 
 const ACTIVE_ADDR = "0xactivetoken"

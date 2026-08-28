@@ -1,0 +1,36 @@
+name: Setup nargo dependencies
+description: >-
+  ~/nargo seeded with the pinned Noir git dependencies, restored from cache or built
+  sparsely. Must run after the oxide submodule is initialised — vendor/oxide pins
+  its own Noir dependencies and the seed key covers them.
+
+inputs:
+  aztec-version:
+    description: AZTEC_VERSION, which pins the nargo that reads this cache.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        AZTEC_VERSION: ${{ inputs.aztec-version }}
+      run: echo "key=$(node .github/scripts/nargo-seed.mjs key)" >> "$GITHUB_OUTPUT"
+
+    # No restore-keys: a partial-prefix hit would satisfy the cache without
+    # holding every pin, and the build would fall back to nargo's full clone.
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/nargo
+        key: ${{ steps.key.outputs.key }}
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: node .github/scripts/nargo-seed.mjs build
+
+    # Cheap insurance: a seed that is missing a pin costs ~5 min of silent
+    # re-cloning inside `aztec compile` rather than failing here.
+    - shell: bash
+      run: node .github/scripts/nargo-seed.mjs verify

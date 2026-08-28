@@ -18,10 +18,44 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function makeConfig() {
-  return resolveConfig({
+const PROFILE_DOC = {
+  profileId: "sandbox",
+  network: "sandbox",
+  publishedAt: "2026-08-01T10:00:00.000Z",
+  shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1" },
+  current: "0.0.1",
+  versions: {
+    "0.0.1": {
+      schemaVersion: "1",
+      deployedAt: "2026-08-01T10:00:00.000Z",
+      nodeUrl: "http://localhost:8080",
+      l1RpcUrl: "http://localhost:8545",
+      accountServiceUrl: "http://localhost:5060",
+      zkmoneyApiUrl: "http://localhost:5070",
+      paylinkDomain: "http://localhost:3000",
+      oxide: {
+        manifestUrl: "http://localhost:8083/oxide/sandbox.json",
+        stack: "v5",
+        expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
+      },
+      contracts: { accountFactory: { address: `0x${"a".repeat(40)}` } },
+    },
+  },
+}
+
+/** Injected fetch for the profile alone — the global-fetch stubs below stay observable. */
+const profileFetch = (async () =>
+  new Response(JSON.stringify(PROFILE_DOC), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  })) as unknown as typeof fetch
+
+async function makeConfig() {
+  return await resolveConfig({
     home,
-    ensGatewayUrl: "http://test.local:8082",
+    configProfileUrl: "https://config.example/profiles/sandbox.json",
+    fetchImpl: profileFetch,
+    ensGatewayUrl: "http://test.local:8099",
     aztecNodeUrl: "http://test.local:8080",
     xmtpEnv: "dev",
     network: "sandbox",
@@ -42,7 +76,7 @@ describe("runSendBadMetadata", () => {
         tag: "alice",
         recipient: "bob",
         amountAtomic: "0",
-        config: makeConfig(),
+        config: await makeConfig(),
       }),
     ).rejects.toThrow(/positive integer/)
 
@@ -55,7 +89,7 @@ describe("runSendBadMetadata", () => {
         tag: "alice",
         recipient: "bob",
         amountAtomic: "-100",
-        config: makeConfig(),
+        config: await makeConfig(),
       }),
     ).rejects.toThrow(/positive integer/)
   })
@@ -66,7 +100,7 @@ describe("runSendBadMetadata", () => {
         tag: "alice",
         recipient: "bob",
         amountAtomic: "abc",
-        config: makeConfig(),
+        config: await makeConfig(),
       }),
     ).rejects.toThrow(/positive integer/)
   })
@@ -82,7 +116,7 @@ describe("runSendBadMetadata", () => {
         tag: "alice",
         recipient: "ghost",
         amountAtomic: "100",
-        config: makeConfig(),
+        config: await makeConfig(),
       }),
     ).rejects.toThrow()
   })

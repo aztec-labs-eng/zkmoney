@@ -1,5 +1,5 @@
 import type { ChatMessage } from "@obsidion/front-core"
-import { GradientInitialAvatar, Icon, avatarColors } from "@obsidion/web-ds"
+import { GradientInitialAvatar, Icon, Spinner, avatarColors } from "@obsidion/web-ds"
 import { bubbleViewOf } from "./contactChat"
 
 /** Amount bubble for the contact payments chat: counterparty avatar + glass bubble, left (incoming)
@@ -58,7 +58,10 @@ export function ChatBubble({
           {!view.request && (
             <span className="ww-bubble__time">
               {message.timeLabel}
-              {view.confirmed && (
+              {view.tick === "proving" && <Spinner size={12} />}
+              {/* A received row is only ever recorded once it is on-chain, so it never doubles. */}
+              {view.tick === "sent" && <Icon name="check" size={14} color="#2ecc71" />}
+              {view.tick === "mined" && (
                 <Icon name={right ? "double-check" : "check"} size={14} color="#2ecc71" />
               )}
             </span>

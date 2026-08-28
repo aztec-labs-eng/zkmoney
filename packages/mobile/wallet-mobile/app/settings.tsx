@@ -86,7 +86,7 @@ export default function SettingsScreen() {
   const fetchTokenDebug = useCallback(async () => {
     try {
       const contractService = ContractService.getInstance()
-      const tokenAddress = await contractService.getContractAddress("assertedToken")
+      const tokenAddress = await contractService.getContractAddress("oxideToken")
       const fpcAddr = await contractService.getContractAddress("obsidionFPC")
       setTokenDebug({
         address: tokenAddress?.toString() ?? "not found",
@@ -105,7 +105,7 @@ export default function SettingsScreen() {
     setRefreshingBalance(true)
     try {
       const contractService = ContractService.getInstance()
-      const tokenAddress = await contractService.getContractAddress("assertedToken")
+      const tokenAddress = await contractService.getContractAddress("oxideToken")
       if (!tokenAddress) {
         logger.warn("[Settings] token address not found")
         return
@@ -157,9 +157,13 @@ export default function SettingsScreen() {
   }, [refreshStatus, reset])
 
   const handleEnroll = useCallback(() => {
-    const manifest = getAppAttestCircuitManifest()
-    const vk = getAppAttestVkBase64()
-    enroll(manifest, vk)
+    // getAppAttestCircuitManifest throws when no manifest is bundled for the canonical
+    // generation. An escaping throw in an onPress handler is fatal in a release build.
+    try {
+      enroll(getAppAttestCircuitManifest(), getAppAttestVkBase64())
+    } catch (err) {
+      Alert.alert("Enrollment unavailable", err instanceof Error ? err.message : String(err))
+    }
   }, [enroll])
 
   const enrolled = state === "enrolled"

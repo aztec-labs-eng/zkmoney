@@ -1,0 +1,151 @@
+/**
+ * SIPA intent builders — the wallet-side wrappers over the vendored intent codec.
+ *
+ * Every SIPA commits to one word, `intentHash = keccak256(intentData)`, and its CREATE2
+ * address commits to `(implementation, intentHash, plumbing)` where the implementation IS
+ * the intent type (a `DepositSIPA` / `RegistrationSIPA` clone). `intentData` and any
+ * `proofs` are revealed at sweep. The record encoders, the deploy/sweep/predict encoders,
+ * and the payload frame all live in `@oxide/l1-contracts`; these builders assemble the
+ * `(implementation, intentHash, intentData, proofs)` tuple one intent at a time and pack it
+ * for the L2 broadcast.
+ */
+
+import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import type { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import type { Fr } from "@aztec/aztec.js/fields"
+import {
+  encodeDepositIntentData,
+  encodeIntentPayload,
+  encodeRegistrationProofs,
+  encodeRegistrationRecord,
+  type DomainAuthArg,
+  type RegistrationRecord,
+  type SignedTermsArg,
+} from "@oxide/l1-contracts"
+import { packIntentPayload } from "@oxide/oxide-lib/intent_payload.js"
+import { keccak256, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem"
+import type { SIPABroadcasterContract } from "@obsidion/contracts"
+
+/** The Registry's intent-type implementation getters — deployment-constant per registry. */
+const SIPA_IMPLEMENTATION_ABI = [
+  { type: "function", name: "depositSIPAImplementation", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+  { type: "function", name: "registrationSIPAImplementation", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+] as const satisfies Abi
+
+/** Read the deposit intent-type implementation (`Registry.depositSIPAImplementation()`). */
+export async function readDepositSIPAImplementation(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: SIPA_IMPLEMENTATION_ABI,
+    functionName: "depositSIPAImplementation",
+  })) as Address
+}
+
+/** Read the registration intent-type implementation (`Registry.registrationSIPAImplementation()`). */
+export async function readRegistrationSIPAImplementation(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: SIPA_IMPLEMENTATION_ABI,
+    functionName: "registrationSIPAImplementation",
+  })) as Address
+}
+
+/** A built intent: what a SIPA commits to plus what the sweep reveals. */
+export interface SipaIntent {
+  /** The intent-type implementation each SIPA clones (`DepositSIPA` / `RegistrationSIPA`). */
+  implementation: Address
+  /** `keccak256(intentData)` — the single committed word, baked into the clone. */
+  intentHash: Hex
+  /** The abi-encoded intent record, re-hashed against `intentHash` at sweep. */
+  intentData: Hex
+  /** Non-committed data the intent's `_execute` consumes; `0x` for a deposit. */
+  proofs: Hex
+}
+
+/**
+ * The deposit intent: forward the whole balance to an L2 recipient, no fee, no side effect.
+ * `implementation` is `Registry.depositSIPAImplementation()`.
+ */
+export function buildDepositIntent(params: { implementation: Address; recipientCommitment: Hex }): SipaIntent {
+  const intentData = encodeDepositIntentData(params.recipientCommitment)
+  return { implementation: params.implementation, intentHash: keccak256(intentData), intentData, proofs: "0x" }
+}
+
+/**
+ * The registration intent: register the record, fee to the beneficiary, remainder to the
+ * owner. `implementation` is `Registry.registrationSIPAImplementation()`.
+ */
+export function buildRegistrationIntent(params: {
+  implementation: Address
+  record: RegistrationRecord
+  consentSig: Hex
+  domainAuth: DomainAuthArg
+  signedTerms: SignedTermsArg
+}): SipaIntent {
+  const intentData = encodeRegistrationRecord(params.record)
+  const proofs = encodeRegistrationProofs({
+    consentSig: params.consentSig,
+    domainAuth: params.domainAuth,
+    signedTerms: params.signedTerms,
+  })
+  return { implementation: params.implementation, intentHash: keccak256(intentData), intentData, proofs }
+}
+
+/** Split a `bytes32` intentHash into the two big-endian u128 limbs the `SIPANote` carries. */
+export function splitIntentHash(intentHash: Hex): { hi: bigint; lo: bigint } {
+  const value = BigInt(intentHash)
+  return { hi: value >> 128n, lo: value & ((1n << 128n) - 1n) }
+}
+
+/** Recombine the note's two big-endian u128 limbs back into the `bytes32` intentHash. */
+export function joinIntentHash(hi: bigint, lo: bigint): Hex {
+  return toHex((hi << 128n) | lo, { size: 32 })
+}
+
+/** The SIPA broadcast plumbing the recipient cannot otherwise derive, plus the built intent. */
+export interface SipaBroadcastParams {
+  recipient: AztecAddress
+  /** The ECDH shared secret — the note's `shared_secret_salt`. */
+  sharedSecretSalt: Fr
+  implementation: EthAddress
+  recoveryAddress: EthAddress
+  depositPool: EthAddress
+  depositFeeStore: EthAddress
+  resweepable: boolean
+  intent: Pick<SipaIntent, "intentHash" | "intentData" | "proofs">
+}
+
+/**
+ * Build the single generic `SIPABroadcaster.broadcast_sipa` interaction: it inserts the
+ * recipient's discovery `SIPANote` and publishes the opaque intent payload
+ * (`packIntentPayload(encodeIntentPayload(intentData, proofs))`) in the enqueued public
+ * call's args, which a relayer reads to sweep. The caller supplies the fee method and sends.
+ */
+export function buildSipaBroadcast(
+  broadcaster: SIPABroadcasterContract,
+  params: SipaBroadcastParams,
+): ContractFunctionInteraction {
+  const { hi, lo } = splitIntentHash(params.intent.intentHash)
+  const payload = Buffer.from(encodeIntentPayload(params.intent.intentData, params.intent.proofs).slice(2), "hex")
+  const { bytesLen, fields } = packIntentPayload(payload)
+  return broadcaster.methods.broadcast_sipa(
+    params.recipient,
+    params.sharedSecretSalt,
+    hi,
+    lo,
+    params.implementation,
+    params.recoveryAddress,
+    params.depositPool,
+    params.depositFeeStore,
+    params.resweepable,
+    bytesLen,
+    fields,
+  )
+}
+
+/** Re-exported so a caller names the record/auth shapes the builders take from one import site. */
+export type { RegistrationRecord, DomainAuthArg }
+export type { RegistrationProofs, K1PointArg } from "@oxide/l1-contracts"
+/** Re-exported so an out-of-workspace caller (the web wallet's registration broadcast) can assemble a
+ *  registration intent's `proofs` without importing the vendored package directly. */
+export { encodeRegistrationProofs } from "@oxide/l1-contracts"

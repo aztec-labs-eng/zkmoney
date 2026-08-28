@@ -72,6 +72,14 @@ export type AztecSendTransferContent = z.infer<typeof AztecSendTransferContentSc
 export const CONNECT_BACK_UUID_MAX_LEN = 128
 
 /**
+ * Scanner-claimed tag on a connect-back. Matches front-core's tag charset (X
+ * handle alphabet plus `-`, no leading/trailing hyphen, max 32). Optional on
+ * the wire so a tag-less scanner and an older sender still decode.
+ */
+export const CONNECT_BACK_TAG_MAX_LEN = 32
+export const CONNECT_BACK_TAG_REGEX = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
+
+/**
  * Connect-back content carried by the custom XMTP content type
  * `obsidion.xyz/connect-back:1.0`.
  *
@@ -79,8 +87,9 @@ export const CONNECT_BACK_UUID_MAX_LEN = 128
  * resolve the sharer's encrypted blob and add the sharer as a contact. It
  * carries the redeemed `uuid` back to the sharer over XMTP so the sharer can
  * match it against their local issued-blob store, auto-add the scanner, and
- * delete the blob (single-use). The blob is self-contained — this payload
- * carries no identity, only the opaque redeemed UUID.
+ * delete the blob (single-use). An optional `tag` is the scanner's own handle;
+ * the sharer forward-resolves it and accepts it only when the registry XMTP
+ * binding matches the authenticated sender.
  *
  * Payload encoding: UTF-8 JSON (mirrors `AztecSendTransferContentSchema`).
  */
@@ -99,6 +108,12 @@ export const ConnectBackContentSchema = z.object({
    * an unbounded string can't be smuggled onto the wire.
    */
   uuid: z.string().min(1).max(CONNECT_BACK_UUID_MAX_LEN),
+
+  /**
+   * Scanner's own tag, when they have one. Omitted for a tag-less scanner.
+   * The sharer never trusts this field alone — they forward-resolve it.
+   */
+  tag: z.string().min(1).max(CONNECT_BACK_TAG_MAX_LEN).regex(CONNECT_BACK_TAG_REGEX).optional(),
 })
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
