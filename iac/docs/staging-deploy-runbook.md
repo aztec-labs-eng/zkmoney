@@ -404,8 +404,10 @@ side that lost; check `/ecs/obsidion-staging-account-service`.
 ## Adding zkmoney-api (analytics ingest)
 
 Same incremental-add shape as account-service. `rds-bootstrap.sh` writes
-`DATABASE_URL`; the one operator-seeded secret is `ANALYTICS_PEPPER` (the
-paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
+`DATABASE_URL`; `seed-secrets.sh` covers the rest of the bundle — it generates
+`ANALYTICS_PEPPER` (the paylink-analytics join-key pepper), `METRICS_KEY`, and
+`POSTHOG_PAYLINK_PEPPER`, and prompts for the optional `POSTHOG_API_KEY` (see
+step 3c). Steps mirror AS-1 → AS-8:
 
 1. **Build the image** — dispatch `deploy-backend-staging` with
    `services: zkmoney-api`; the roll step skips green (no service yet). Note the
@@ -441,6 +443,15 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
    Do NOT rotate casually: a rotation orphans every in-flight created↔claimed
    join for a full 30-day claim window (DESIGN.md §2.3). When you do rotate,
    bump `ANALYTICS_PEPPER_VERSION` alongside it so history stays partitioned.
+3c. **(Optional) arm PostHog** — the seeder generates `POSTHOG_PAYLINK_PEPPER`
+   unconditionally, so the PostHog dual-write (DESIGN.md §2.3) arms on a single
+   value: answer the `zkmoney-api/POSTHOG_API_KEY` prompt with the project API
+   key, or leave it empty — forwarding stays off, Postgres is unaffected, and
+   the key can be seeded later (`seed-secrets.sh` skips live values, so a
+   re-run only fills the gap). The host defaults to PostHog US Cloud; set
+   `POSTHOG_HOST` in the task definition to override. Rotating the paylink
+   pepper re-keys every exported link id — PostHog paylink funnels break across
+   the rotation; Postgres history is untouched.
 4. **Migrate** — as in AS-7, but with the zkmoney-api parameter and package:
    tunnel RDS through the bastion, rewrite the SSM `DATABASE_URL` host to
    `localhost:5432`, and run `pnpm --filter @obsidion/zkmoney-api db:migrate`. The
