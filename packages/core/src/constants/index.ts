@@ -210,6 +210,10 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
  * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"
 
+/** Fixed sandbox PasswordFPC password, so the self-funded bootstrap can be exercised on a sandbox
+ * chain without an operator secret. Same disposable-chain reasoning as the ClaimFPC one above. */
+export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
+
 /**
  * ClaimFPC flat per-batch gas caps, per dimension — the budget an OPEN sponsorship policy runs on.
  * The deploy prices them (at its fee-per-gas knob) into the `ByAny` policy entry's per-batch
