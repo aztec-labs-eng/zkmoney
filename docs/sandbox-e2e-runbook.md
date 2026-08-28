@@ -1,0 +1,170 @@
+---
+title: Sandbox End-to-End Runbook
+---
+
+# Sandbox end-to-end runbook
+
+How to exercise a wallet feature against the local sandbox — a real Anvil L1, a real Aztec node, the real oxide contract stack and the real backend services — rather than the web wallet's `?demo=` fixtures. Demo mode proves the UI renders; only this stack proves the transaction wiring.
+
+Swap-on-withdraw is the worked example in §6 because it touches every layer at once (browser PXE → L2 burn → portal → L1 escrow → Uniswap). Any other feature reuses §1–§5 and swaps in its own §6.
+
+The mobile equivalent of this stack is [`mobile/sandbox.md`](mobile/sandbox.md), which also documents the ports, services and manifest structure the two share.
+
+## 1. Prerequisites
+
+| Tool | Why | Check |
+| --- | --- | --- |
+| Foundry (`anvil`, `cast`) | L1, with the P256 precompile at `0x100` — onboarding reverts `AA23` without it | `anvil --version` |
+| Aztec CLI at the repo's pin | the node, `aztec-nargo`, `@aztec/builder` must all match | `node -p "require('./packages/backend/package.json').dependencies['@aztec/aztec.js']"` |
+| Docker | postgres for account-service and zkmoney-api | `docker ps` |
+| `redis-server` | the resolver's CCIP gateway rate-limiter, which fails closed | `command -v redis-server` |
+| `jq` | reading the manifest in the verification steps | `jq --version` |
+
+## 2. Bring the stack up
+
+```shell
+cd <repo>
+pnpm sandbox:up
+```
+
+Roughly 5–10 minutes cold (the vendored oxide build dominates), well under a minute warm. Logs land in `/tmp/webwallet-sandbox-logs/`.
+
+`--force-deploy` only works on a chain with no surviving manifest. For a cold redeploy:
+
+```shell
+pnpm sandbox:down --wipe
+pnpm sandbox:up
+```
+
+What comes up:
+
+| Port | Service | Gates |
+| --- | --- | --- |
+| 8545 | anvil (P256) | everything L1 |
+| 8080 | aztec local network | everything L2 |
+| 8082 | address-registry | contract addresses + the oxide manifest |
+| 5060 | account-service | onboarding, gasless tag claim |
+| 5070 | resolver-service | SIPA address resolution **and** the broadcast that makes a deposit sweepable |
+| 5079 | resolver redis | the gateway's rate limiter; no redis, no resolves |
+| 5071 | mock TEE enclave | TEE-signed sends, withdrawal finalization |
+| 5090 | zkmoney-api | analytics ingest |
+| — | oxide-relayer | SIPA sweeps, withdrawal finalization, L1-operation broadcast |
+
+## 3. Assert the stack is actually healthy
+
+`sandbox:up` waits for the services launcher to reach steady state, then prints an endpoint summary and exits non-zero if anything is missing — so a clean exit is already the assertion. Re-check at any time:
+
+```shell
+for p in 8082/health 5060/health 5070/health 5090/health; do
+  printf '%-16s %s\n' "$p" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:$p)"
+done
+pgrep -f oxide-relayer.js >/dev/null && echo "relayer      up" || echo "relayer      DOWN"
+```
+
+All five must be up before you deposit anything. A dead resolver or relayer does not surface in the UI: the deposit is accepted, the address is generated, and the money simply never arrives.
+
+## 4. Onboard a wallet
+
+```shell
+pnpm --dir packages/web-wallet dev
+```
+
+Go straight to **<http://localhost:5173/claim>** — not `/`. On a fresh sandbox the root URL opens a passkey prompt that offers to *use* a passkey, and there is none yet:
+
+1. Dismiss the passkey prompt if it appears.
+2. Open `http://localhost:5173/claim`.
+3. Enter an unused handle. **Write it down — it is the `--tag` in the next step.**
+4. **Unlock access** → **Create account**.
+5. The browser should now offer to *create and save* a passkey, not to match an existing one.
+
+## 5. Fund the wallet with DAI
+
+The sandbox's L1 token is a `TestERC20` deployed as `DAI`, 18 decimals — the same asset the wallet calls DAI everywhere. Two ways in:
+
+**From the CLI (no browser wallet, no MetaMask setup) — preferred:**
+
+```shell
+pnpm fund:sipa --tag <your-handle> --amount 1000
+```
+
+This resolves `<handle>.sandbox.oxide` through the registry's CCIP gateway, mints the test DAI, transfers it to the resolved SIPA deposit address, then drives L2 blocks until the relayer has swept it. Because the *resolver* derived the address, it is already watched — the wallet does not need to have published one.
+
+Expect roughly, in order: the resolver logs `broadcast sipa 0x…`, the relayer logs `deposit_sweep_confirmed`, and the wallet credits the deposit less the 0.25 DAI protocol fee. One to two minutes end to end.
+
+**From the UI:** Receive → Deposit from wallet. Sandbox mints on your behalf, but the mint is minter-gated, so the connected browser wallet must be Anvil account #0 (`0xf39F…2266`, key `0xac09…ff80`) on chain 31337.
+
+Verify the credit:
+
+```shell
+TOKEN=$(jq -r '.shared.token' packages/backend/address-registry/sandbox.json)
+cast call "$TOKEN" 'balanceOf(address)(uint256)' <SIPA_ADDRESS> --rpc-url http://127.0.0.1:8545  # 0 once swept
+```
+
+and confirm the balance in the app.
+
+## 6. Worked example: swap-on-withdraw
+
+In the wallet: **Withdraw** → L1 recipient → **Receive as** USDC, USDT or ETH → wait for the live estimate → confirm.
+
+Sandbox rates:
+
+| Receive as | Rate |
+| --- | --- |
+| USDC, USDT | amount × 0.99 |
+| ETH | amount × 1/3000 |
+| DAI | 1:1, direct withdrawal, no escrow |
+
+The burn pays a counterfactual `SwapEscrow`; deploying that escrow is what runs the swap and pays out on L1.
+
+### The relayer cannot finish the swap at the current pin
+
+The sandbox relayer runs `--allow-unprofitable`, which removes the payout floor for `l1-operations` too. Its submitter therefore accepts a zero-payout quote and fires `SwapEscrowFactory.deploy` while the escrow is still unfunded. That call is a balance-gated no-op, it mines successfully, and the operation is marked `executed` for good — so the swap never runs once the funds land. The fix is upstream in oxide (defer a zero-payout operation under every policy). Until the pin carries it, finish the swap by hand.
+
+`deploy` is permissionless and pays its caller the tip, so this is the same self-execution path a user has in production.
+
+Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. Then:
+
+```shell
+cd packages/backend
+# route: 0 = USDC, 1 = USDT, 2 = ETH
+tsx scripts/executeSandboxSwapEscrow.ts <route> <recipient> <swapRelayerTip> <swapNonce>
+```
+
+It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain.
+
+### Verify the L1 payout independently
+
+```shell
+FACTORY=$(jq -r '.versions.v4.current.swapEscrowFactory' packages/backend/address-registry/sandbox.json)
+IMPL=$(cast call "$FACTORY" 'IMPLEMENTATION()(address)' --rpc-url http://127.0.0.1:8545)
+USDC=$(cast call "$IMPL" 'USDC()(address)' --rpc-url http://127.0.0.1:8545)
+USDT=$(cast call "$IMPL" 'USDT()(address)' --rpc-url http://127.0.0.1:8545)
+
+cast call "$USDC" 'balanceOf(address)(uint256)' <RECIPIENT> --rpc-url http://127.0.0.1:8545
+cast call "$USDT" 'balanceOf(address)(uint256)' <RECIPIENT> --rpc-url http://127.0.0.1:8545
+cast balance <RECIPIENT> --rpc-url http://127.0.0.1:8545   # ETH route
+```
+
+## 7. Tear down
+
+```shell
+pnpm sandbox:down            # keeps chain state; a warm re-up is fast
+pnpm sandbox:down --wipe     # drops the manifest, generated .env.sandbox files, relayer sqlite,
+                             # resolver data, postgres volumes and logs
+```
+
+## 8. Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Deposit accepted, never credited; resolver logs `broadcast failed … Insufficient fee payer balance` | the resolver's L2 account pays for every `broadcast_sipa` from its own fee juice and has run dry | `cd packages/backend && pnpm oxide:sandbox:fund-resolver` (idempotent; the bring-up runs it too) |
+| Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis for the gateway's rate limiter, which fails closed | install `redis-server`; the launcher starts one on 5079 |
+| `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` has drifted from the vendored relayer CLI | flag rename in `run.sh`; check `runtime/yarn-project/oxide-relayer/src/cli/options.ts` for the current names |
+| `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI floor | raise `--amount`, or pass `--allowBelowFee` to test the floor |
+| `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | re-check the handle from §4, or pass `--sipa <address>` directly |
+| Withdrawal burns but nothing lands on L1 | the swap needs manual execution at this pin | §6 |
+| Deposits and messages hang with no error | nothing is producing L2 blocks | `cd packages/backend && pnpm sandbox:drive-blocks` |
+| Onboarding reverts `AA23` | anvil without the P256 precompile at `0x100` | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
+| Services point at dead contracts after a chain restart | stale `sandbox.json` | `pnpm sandbox:down --wipe && pnpm sandbox:up` |
+
+Sandbox caveat worth knowing before you chase a phantom bug: `aztec start --local-network` warps the chain clock about 72s per block, so a long-running block ticker drifts past UTC midnight within minutes and trips the App-Attest FPC's day-freshness check. `pnpm sandbox:up --no-ticker` avoids it for flows that mine their own blocks.
