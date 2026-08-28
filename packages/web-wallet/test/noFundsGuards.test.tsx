@@ -75,6 +75,8 @@ vi.mock("../src/config/oxideTuple", () => ({
     swapEscrowFactory: `0x${"fa".repeat(20)}`,
     swapRelayerTip: (5n * 10n ** 18n).toString(),
   }),
+  // The ETH route probes the recipient for code; a codeless answer keeps the warning silent.
+  l1PublicClient: () => ({ getCode: async () => "0x" }),
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545" }),

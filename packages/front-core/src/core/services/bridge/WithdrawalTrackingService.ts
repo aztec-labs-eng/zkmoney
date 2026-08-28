@@ -44,6 +44,7 @@ import {
 import type { Hex } from "viem"
 
 import { WithdrawalStorage } from "./WithdrawalStorage"
+import { withdrawalAmounts } from "./withdrawalAmounts"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
 
@@ -400,10 +401,13 @@ export class WithdrawalTrackingService {
     })
   }
 
-  /** Net recipient amount for the release-tx disambiguation (== rawAmount for zero-tip). */
+  /**
+   * The amount `WithdrawFromAztec` carries, for the release-tx disambiguation. The portal emits the
+   * NET figure and the reader matches on exact equality, so the gross burn never matches.
+   */
   private recipientAmount(record: WithdrawalRecord): bigint {
     try {
-      return BigInt(record.rawAmount ?? "0")
+      return withdrawalAmounts(record).netAtomic
     } catch {
       return 0n
     }
