@@ -54,6 +54,19 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
+// Records what the modal hands the quote while leaving the real hook and estimate in place.
+const quotedAmounts: string[] = []
+vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/features/withdraw/withdrawQuote")>()
+  return {
+    ...actual,
+    useWithdrawalQuote: (args: Parameters<typeof actual.useWithdrawalQuote>[0]) => {
+      quotedAmounts.push(args.amountDisplay)
+      return actual.useWithdrawalQuote(args)
+    },
+  }
+})
+
 const { WithdrawToWalletModal } = await import("../src/features/withdraw/WithdrawToWalletModal")
 
 declare global {
@@ -125,6 +138,14 @@ describe("WithdrawToWalletModal", () => {
     expect(recipient).toBe(RECIPIENT)
     expect(charged).toBe("2.1")
     expect(alias).toBe("Rainbow")
+  })
+
+  // The burn is the typed amount plus the tip, and the quote nets that tip off its own input. Quote
+  // the typed amount instead and the tip comes off twice, under-stating every swap estimate.
+  it("quotes the amount that is burned, not the amount typed", async () => {
+    quotedAmounts.length = 0
+    await type("2")
+    expect(quotedAmounts.at(-1)).toBe("2.1")
   })
 
   it("keeps an alternate receive selection UI-only when invoking the direct gateway", async () => {

@@ -104,7 +104,9 @@ export function WithdrawToWalletModal({
   const valid = charged !== undefined && parsed >= minimum
   const quote = useWithdrawalQuote({
     receiveAsset,
-    amountDisplay: amount,
+    // The burn is `charged`, and the quote nets the processor tip off its own input — so quoting
+    // the typed amount would subtract that tip a second time and under-state every estimate.
+    amountDisplay: charged ?? amount,
     amountInDecimals: walletAsset?.decimals ?? DEFAULT_DECIMALS,
     enabled: valid,
     network: getConfig().network,
