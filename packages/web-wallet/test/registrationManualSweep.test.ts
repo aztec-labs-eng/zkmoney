@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import {
+  assertScreened,
   canManualRegistrationSweep,
   registrationRecordForSipa,
 } from "../src/features/onboarding/registrationSweep"
@@ -20,6 +21,27 @@ describe("canManualRegistrationSweep", () => {
     expect(canManualRegistrationSweep({ ...base, sweptAt: 1 })).toBe(false)
     expect(canManualRegistrationSweep({ ...base, phase: "confirmed" })).toBe(false)
     expect(canManualRegistrationSweep({ ...base, phase: "failed_taken" })).toBe(false)
+  })
+})
+
+describe("assertScreened", () => {
+  const ADDR = "0x00000000000000000000000000000000000000aa" as Address
+
+  it("passes silently with no screener or a compliant verdict", async () => {
+    await assertScreened(undefined, ADDR)
+    await assertScreened(async () => ({ compliant: true }), ADDR)
+  })
+
+  it("throws Predicate's message on a blocked verdict", async () => {
+    await expect(
+      assertScreened(
+        async () => ({ compliant: false, reason: { code: "blocked", message: "Address blocked" } }),
+        ADDR,
+      ),
+    ).rejects.toThrow("Address blocked")
+    await expect(assertScreened(async () => ({ compliant: false }), ADDR)).rejects.toThrow(
+      "This address can't be used here",
+    )
   })
 })
 
