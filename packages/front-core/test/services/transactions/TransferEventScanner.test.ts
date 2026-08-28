@@ -40,6 +40,8 @@ function event(overrides: Partial<ScannedTransferEvent> = {}): ScannedTransferEv
 function harness(opts: {
   events?: ScannedTransferEvent[]
   head?: number | (() => number)
+  /** PXE synced block; unset means the source has no anchorBlock. */
+  anchor?: () => number
   resolve?: (tag: string) => Promise<{ l2Address: string } | null>
   /** Hashes already held by a row of some OTHER action (a paylink claim/refund). */
   otherRowHashes?: string[]
@@ -54,6 +56,7 @@ function harness(opts: {
     headBlock: async () => (typeof opts.head === "function" ? opts.head() : opts.head ?? 100),
     listIncoming,
     blockTimestampMs: async (b) => b * 1000,
+    ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
   }
   const scheduler = makeScheduler()
   const scanner = new TransferEventScanner({
@@ -158,17 +161,55 @@ describe("TransferEventScanner", () => {
     h.scanner.stop()
   })
 
-  it("gives up on a permanently failing event so the cursor can advance past it", async () => {
-    const h = harness({ events: [event()], addThrows: () => true })
+  it("degrades to raw-address attribution after repeated registry failures instead of skipping", async () => {
+    const h = harness({
+      events: [event()],
+      resolve: async () => {
+        throw new Error("registry down")
+      },
+    })
     await h.scanner.start(h.ctx)
     expect(h.adds).toHaveLength(0)
-    // Retried while it might still be transient, then abandoned rather than pinning the cursor.
+    // Retried while it might still be transient, then the registry lookup is shed — never the event.
     await h.scanner.tickNow()
     await h.scanner.tickNow()
-    const callsBefore = h.listIncoming.mock.calls.length
     await h.scanner.tickNow()
-    // The chunk now completes, so the cursor moved on: the next range starts past the poison block.
-    expect(h.listIncoming.mock.calls.length).toBe(callsBefore + 1)
+    expect(h.adds).toHaveLength(1)
+    expect(h.adds[0]!.from).toBe(ALICE)
+    expect(h.registered).toEqual([])
+    // The chunk completed, so the cursor moved on.
+    await h.scanner.tickNow()
+    expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
+    h.scanner.stop()
+  })
+
+  it("holds the cursor for a persistently failing store write and never drops the event", async () => {
+    const h = harness({ events: [event()], addThrows: () => true })
+    await h.scanner.start(h.ctx)
+    for (let i = 0; i < 5; i++) await h.scanner.tickNow()
+    expect(h.adds).toHaveLength(0)
+    // Still retrying the same range from block 1 — the event was never abandoned.
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
+    h.scanner.stop()
+  })
+
+  it("never persists the cursor past the PXE anchor, and catches up once the anchor does", async () => {
+    // Head is the node tip; PXE (pinned during a send) has only synced to 40. Persisting the
+    // cursor at head would skip blocks 41..100 for good once the margin is outrun.
+    let anchor = 40
+    const h = harness({ events: [], head: 100, anchor: () => anchor })
+    await h.scanner.start(h.ctx)
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
+
+    // Anchor unchanged: the tick rescans (cursor held at 40) rather than idling at head.
+    await h.scheduler.advance(5_000)
+    await new Promise((r) => setTimeout(r, 0)) // let the fired tick fully settle
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
+
+    // Send finished, sync caught up: the cursor now advances to head.
+    anchor = 100
+    await h.scanner.tickNow()
+    await h.scanner.tickNow()
     expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
     h.scanner.stop()
   })

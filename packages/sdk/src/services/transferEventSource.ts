@@ -30,6 +30,11 @@ export interface TransferEventSource {
   listIncoming(fromBlock: number, toBlockExclusive: number): Promise<ScannedTransferEvent[]>
   /** Block timestamp (ms); `undefined` falls back to the scan time. */
   blockTimestampMs?(blockNumber: number): Promise<number | undefined>
+  /**
+   * PXE's synced block — the highest block whose events `listIncoming` can actually see. The
+   * scanner never persists its cursor past this. Absent means head is authoritative.
+   */
+  anchorBlock?(): Promise<number>
 }
 
 export function createTransferEventSource(deps: {
@@ -61,6 +66,14 @@ export function createTransferEventSource(deps: {
           ...decodeTransferMeta(event.meta),
         }),
       )
+    },
+    async anchorBlock() {
+      try {
+        const header = await deps.wallet.pxe.getSyncedBlockHeader()
+        return Number(header.globalVariables.blockNumber.toString())
+      } catch {
+        return 0 // pre-first-sync: PXE has decrypted nothing yet
+      }
     },
     async blockTimestampMs(blockNumber) {
       try {

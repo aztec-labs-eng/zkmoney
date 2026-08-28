@@ -9,12 +9,16 @@
  * refresh, request reconciler, reorg anchoring via `blockNumber`) hangs off the store insert.
  *
  * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk,
- * so a failure retries only its own chunk, never the whole history. A registry outage holds the
- * chunk's cursor so the range is retried — but only `MAX_INGEST_ATTEMPTS` times, after which that
- * one event is skipped, because a permanently unattributable event must not block every later
- * block. Each tick rescans `REORG_MARGIN` blocks behind the cursor (the store's txHash dedup makes
- * that free), and a head that regressed below the cursor rewinds it, so a rebuild deeper than the
- * margin is still rescanned rather than skipped over.
+ * so a failure retries only its own chunk, never the whole history. The cursor never persists past
+ * the source's `anchorBlock` (PXE's synced block): head is the node tip, but `listIncoming` only
+ * sees what PXE has decrypted, and PXE lags whenever a send pins the sync — advancing to head would
+ * skip every block in the gap. A registry outage holds the chunk's cursor so the range is retried;
+ * after `MAX_INGEST_ATTEMPTS` failures the registry lookup — the only shed-able dependency — is
+ * dropped and the row is written with the raw sender address, because PXE already validated the
+ * event itself: it must be recorded, never skipped. Each tick rescans `REORG_MARGIN` blocks behind
+ * the cursor (the store's txHash dedup makes that free), and a head that regressed below the
+ * cursor rewinds it, so a rebuild deeper than the margin is still rescanned rather than skipped
+ * over.
  *
  * Every await that leaves the device is bounded by a timeout, so no hung RPC or registry fetch can
  * wedge the tick latch; consecutive failed ticks back off exponentially. While head is static the
@@ -41,7 +45,7 @@ export const TRANSFER_SCAN_MAX_BLOCKS_PER_TICK = 10_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 const MAX_BACKOFF_MS = 60_000
 const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
-/** Ingest attempts for one txHash before the event is skipped so the cursor can advance past it. */
+/** Failed ingests for one txHash before attribution degrades to the raw sender address. */
 const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
@@ -80,7 +84,7 @@ export class TransferEventScanner {
   private tickInFlight = false
   private consecutiveFailures = 0
   private timer: unknown
-  /** Failed ingest attempts per txHash. An entry survives the give-up so the skip is stable. */
+  /** Failed ingest attempts per txHash; at `MAX_INGEST_ATTEMPTS` the ingest goes degraded. */
   private readonly ingestAttempts = new Map<string, number>()
   private lastScannedHead: number | undefined
   private idleTicks = 0
@@ -176,7 +180,16 @@ export class TransferEventScanner {
       const complete = await this.scanChunk(ctx, from, chunkEnd)
       if (!this.running || this.context !== ctx) return true
       if (!complete) return false
-      await this.saveCursor(ctx, chunkEnd)
+      // `listIncoming` syncs PXE, but a send pins that sync, so PXE can sit behind head. Cap the
+      // cursor at the anchor — blocks past it were never decrypted and would be skipped for good.
+      const anchor = this.opts.source.anchorBlock
+        ? await this.bounded(this.opts.source.anchorBlock(), "anchorBlock")
+        : chunkEnd
+      const scannedTo = Math.min(chunkEnd, anchor)
+      if (scannedTo >= from) await this.saveCursor(ctx, scannedTo)
+      // Not a failure (no backoff), but leave lastScannedHead stale so the next tick rescans —
+      // each rescan re-triggers the sync that pulls the anchor toward head.
+      if (anchor < chunkEnd) return true
       from = chunkEnd + 1
     }
     this.lastScannedHead = head
@@ -189,22 +202,17 @@ export class TransferEventScanner {
     for (const event of events) {
       if (!this.running || this.context !== ctx) return false
       if (!this.isIncoming(event, ctx)) continue
-      if ((this.ingestAttempts.get(event.txHash) ?? 0) >= MAX_INGEST_ATTEMPTS) continue
+      const attempts = this.ingestAttempts.get(event.txHash) ?? 0
       try {
-        await this.ingest(event, ctx)
+        await this.ingest(event, ctx, attempts >= MAX_INGEST_ATTEMPTS)
         this.ingestAttempts.delete(event.txHash)
       } catch (err) {
-        const attempts = (this.ingestAttempts.get(event.txHash) ?? 0) + 1
-        this.ingestAttempts.set(event.txHash, attempts)
-        if (attempts >= MAX_INGEST_ATTEMPTS) {
-          // Deterministic failure, not a blip. Holding the cursor for it would block every later
-          // block forever, so drop this one event and let the scan move on.
-          logger.error(`${LOG_PREFIX} giving up on ${event.txHash} after ${attempts}:`, err)
-          continue
-        }
-        // Transient (registry / store); hold the cursor so the chunk is retried.
+        // Hold the cursor so the chunk is retried: the failure is registry / store / network, and
+        // PXE already validated the event, so it may not be dropped. Repeated failures shed the
+        // registry lookup (see attributeSender) rather than the event.
+        this.ingestAttempts.set(event.txHash, attempts + 1)
         complete = false
-        logger.warn(`${LOG_PREFIX} ingest deferred for ${event.txHash}:`, err)
+        logger.warn(`${LOG_PREFIX} ingest deferred for ${event.txHash} (attempt ${attempts + 1}):`, err)
       }
     }
     return complete
@@ -234,13 +242,20 @@ export class TransferEventScanner {
     return event.to.toLowerCase() === me && event.from.toLowerCase() !== me
   }
 
-  private async ingest(event: ScannedTransferEvent, ctx: TransferScanContext): Promise<void> {
+  private async ingest(
+    event: ScannedTransferEvent,
+    ctx: TransferScanContext,
+    degraded: boolean,
+  ): Promise<void> {
     // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
     // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
     // to us. Matching only send/receive would file it a second time as a stranger receive.
     if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
 
-    const displayFrom = await this.bounded(this.attributeSender(event, ctx), "attributeSender")
+    const displayFrom = await this.bounded(
+      this.attributeSender(event, ctx, degraded),
+      "attributeSender",
+    )
     const timestamp =
       (await this.bounded(
         Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
@@ -267,15 +282,17 @@ export class TransferEventScanner {
   /**
    * Display attribution: a saved contact's tag wins; else the claimed tag, only when the registry
    * resolves it to the on-chain sender (then auto-added as a contact); else the raw address.
-   * A resolver transport failure throws so the caller defers.
+   * A resolver transport failure throws so the caller defers — unless `degraded`, which skips the
+   * registry entirely and settles for the raw address after repeated deferrals.
    */
   private async attributeSender(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
+    degraded: boolean,
   ): Promise<string> {
     const contact = await this.opts.contacts.findByL2Address(event.from).catch(() => null)
     if (contact?.tag) return contact.tag
-    if (!event.senderTag) return event.from
+    if (!event.senderTag || degraded) return event.from
 
     const resolved = await this.opts.tags.resolveL2(event.senderTag, ctx.networkId)
     if (!resolved || resolved.l2Address.toLowerCase() !== event.from.toLowerCase()) {
