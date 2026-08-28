@@ -116,10 +116,10 @@ function run(cmd, args, cwd) {
 
 // --- Upstream-build steps (idempotent) -------------------------------------
 
-// The forge/ABI sentinels are existence-based, so a vendor pin bump would
-// otherwise leave stale L1 artifacts (and gen_abis crashing on interfaces the
-// stale `out/` lacks). Stamp the submodule SHA; on mismatch, invalidate the
-// forge outputs + generated ABIs so they rebuild against the new pin.
+// The forge/ABI sentinels are existence-based and the tsc step below is mtime-based, so a vendor
+// pin bump would otherwise leave stale L1 artifacts (and gen_abis crashing on interfaces the
+// stale `out/` lacks). Stamp the submodule SHA; on mismatch, invalidate the forge outputs,
+// generated ABIs and every package's `dest/` so they rebuild against the new pin.
 // A container build has no repo to ask — `.dockerignore` excludes `.git` — and no
 // stale artifacts either, since the stage starts clean. So a missing SHA means
 // "nothing to invalidate", not a build failure. `OXIDE_VENDOR_SHA` supplies it
@@ -142,10 +142,17 @@ if (
   vendorSha &&
   (!existsSync(VENDOR_SHA_STAMP) || readFileSync(VENDOR_SHA_STAMP, "utf8").trim() !== vendorSha)
 ) {
-  console.error(`vendor/oxide pin moved (or first build) — clearing forge outputs + ABIs`)
+  console.error(`vendor/oxide pin moved (or first build) — clearing forge outputs, ABIs and dest/`)
   rmSync(resolve(L1_CONTRACTS, "out"), { recursive: true, force: true })
   rmSync(resolve(NITRO, "out"), { recursive: true, force: true })
   rmSync(ABI_DIR, { recursive: true, force: true })
+  // tsc emits into dest/ without pruning it, so a module the old pin had and the new one dropped
+  // survives as an orphan importing symbols the regenerated modules no longer export — and the
+  // mtime check below sees a dest/ newer than src/ and skips the package entirely. Neither the
+  // failure nor the skip is visible here: it surfaces later as a SyntaxError from a consumer.
+  for (const pkg of PACKAGES) {
+    rmSync(resolve(YARN_PROJECT, pkg, "dest"), { recursive: true, force: true })
+  }
 }
 
 if (!existsSync(SENTINELS.yarnInstall)) {
