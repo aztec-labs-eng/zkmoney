@@ -427,7 +427,7 @@ through `getOxideClient()`). Because that config is immutable on-chain and every
 deployment-coupled, address-based idempotency alone cannot tell a still-correct
 ClaimFPC from one bound to a retired oxide deployment — the address does not move when the token,
 broadcaster or registry domain does, so a skip leaves it sponsoring nothing and every sponsored call
-is simply rejected. The deploy therefore fingerprints the root-bearing config (`hashClaimFpcConfig`) and publishes it as the profile's claimFpc `meta.configHash` beside the deployed address. With the deterministic address, a config change cannot silently land a new instance at the same coordinates: `deployClaimFPC` finds the live, already-configured instance, compares its on-chain config field-by-field against the intended one, and THROWS with bump-`CLAIM_FPC_SALT` guidance — applying a config change is an explicit salt-version (or password) bump, which is what moves the address and lets the fresh instance deploy + configure. The envelope's claimFpc meta also carries the `policyManifest`; the profile serves both in the version's flat `meta`, `ContractService` serves it from the config snapshot, and `loadClaimFpcPolicy` validates the manifest's version/depth, recomputes its declared root before sponsored-call construction, and returns the FPC address out of that same record. "That same record" is `ContractService.getContractRecord`, which returns the address and metadata together so a consumer cannot compose them itself and pair a policy that parses cleanly with a different deployment's FPC — every sponsored call would then fail simulation. It holds both reads to one config generation (§5.3), so a read cannot straddle an `applyConfig`. The on-chain root check is still decisive if both served fields are tampered with. The
+is simply rejected. The deploy therefore fingerprints the root-bearing config (`hashClaimFpcConfig`) and publishes it as the profile's claimFpc `meta.configHash` beside the deployed address. With the deterministic address, a config change cannot silently land a new instance at the same coordinates: `deployClaimFPC` finds the live, already-configured instance, compares its on-chain config field-by-field against the intended one, and THROWS with bump-`CLAIM_FPC_SALT` guidance — applying a config change is an explicit salt-version (or password) bump, which is what moves the address and lets the fresh instance deploy + configure. The envelope's claimFpc meta also carries the `policyManifest`; the profile serves both in the version's flat `meta`, `ContractService` serves it from the config snapshot, and `loadClaimFpcPolicy` validates the manifest's version/depth, recomputes its declared root before sponsored-call construction, and returns the FPC address out of that same record. "That same record" is `ContractService.getContractRecord`, which returns the address and metadata together so a consumer cannot compose them itself and pair a policy that parses cleanly with a different deployment's FPC — every sponsored call would then fail simulation. The on-chain root check is still decisive if both served fields are tampered with. The
 fingerprint is structural, so a new config member is covered when it is added; both directions are
 tested, since a hash that flapped would redeploy on every run and a user's `SubscriptionNote` is
 held against one FPC address. The domain-owner PUBLIC key resolves in precedence order: a
@@ -3900,45 +3900,32 @@ exactly two values (a JS caller omitting it hits a runtime guard naming both).
 `source: "local-ledger"` answers from storage alone — the deploy scripts and the sandbox test
 harnesses own their addresses and write them in; a miss is `undefined`, with nothing to refetch.
 `source: "profile"` answers from a `ContractServiceConfig` snapshot the composition root
-supplies at construction, with `applyConfig` to replace it. Applications are serialized, and every
-reader-visible piece — the snapshot, its derived address map, the oxide pointer, and the artifact-cache
-evictions — changes in one synchronous step after the last `await`. That alone is not enough, because
-reads span awaits of their own: anything that touches config-derived state, yields, then touches it
-again can resume holding one piece from each side of the swap — the address map with an outgoing oxide
-tuple, a policy manifest with another config's
-contract address. Each applied config therefore bumps a generation counter, and every such read runs
-inside a helper that redoes it when the generation moved under it. The rule is the unit of correctness,
-not the individual call site: a read that touches config-derived state more than once needs the helper,
-and `getContractRecord` exists so that consumers needing an address and its metadata together get one
-read rather than composing two. Artifact resolution holds the pairing by threading rather than by the
-helper: a caller that resolved an address hands it to the fetch, and an anchored fetch resolves the
-INSTANCE's artifact — the PXE probe at that address outranks the bundled artifact, because
-mid-transition the bundle is already the incoming class while the instance still runs the outgoing
-one; the bundle answers on a PXE miss, which our own register paths keep equivalent to "instance
+supplies at construction. The snapshot is immutable for the life of the instance — a wallet fetches
+its profile at every boot and caches it nowhere, so replacing addresses in place would only race the
+next boot. Noticing that a contract moved between boots is the provider's job, not the service's
+(below). Artifact resolution pairs an address with its
+artifact by threading rather than by re-reading: a caller that resolved an address hands it to the
+fetch, and an anchored fetch resolves the INSTANCE's artifact — the PXE probe at that address
+outranks the bundled artifact, because a redeployed class reaches the bundle before it reaches the
+chain; the bundle answers on a PXE miss, which our own register paths keep equivalent to "instance
 unknown" by always writing class and instance together. An explicit overrideArtifact substitution
 outranks every source — the override check sits inside the one fetch every path funnels through —
-and an anchored fetch bypasses the shared artifact cache in both directions: the cache holds only
-name-derived artifacts of the current generation (applyConfig synchronously evicts every name whose
-class or address moved, and a name it leaves cached has the same class, whose artifact is the same
-bytes), while a caller holding a pre-commit address must neither read a successor generation's
-artifact nor write its own stale one where successor readers would share it. A failure before the commit leaves the previous addresses and caches
-untouched; what it can leave is a contract already re-registered in PXE, which is additive and does not
-disturb what the previous config resolves. In profile mode the snapshot
+and an anchored fetch bypasses the shared artifact cache in both directions, which holds only
+name-derived artifacts. In profile mode the snapshot
 is the only address writer, so the address mutators throw, and the registry-shaped accessors degrade
-honestly rather than lying: metadata comes from the snapshot's per-contract `meta`, the L1 read
-carries only the tuple-overlaid oxide addresses (a profile states no L1 addresses of its own), and
-artifact hashes report absent (a snapshot identifies a deployment by class).
+honestly rather than lying: metadata comes from the snapshot's per-contract `meta`, and the L1 read
+carries only the tuple-overlaid oxide addresses (a profile states no L1 addresses of its own).
 The oxide overlay is an independent knob — the deploy callers pass `oxideEnvProfile: null` explicitly
 rather than inheriting it from their source — and in profile mode the effective address map is the
 snapshot **unioned** with the overlay, because a profile deliberately leaves oxide-owned contracts to
-the manifest: name lookup, enumeration, and reverse artifact lookup all read that one map, so the
-three views cannot disagree about `assertedToken`. With no tuple resolved and nothing cached,
-`assertedToken` reads as absent, not stale — except on mainnet, where a name lookup that resolves
+the manifest: name lookup and reverse artifact lookup both read that one map, so the two views
+cannot disagree about `assertedToken`. With no tuple resolved, `assertedToken` reads as absent, not
+stale — except on mainnet, where a name lookup that resolves
 nothing throws a typed manifest error instead: mainnet has no state where the token address is
 legitimately unknowable, and the generic "no address" failures downstream fire far from the cause.
 This mirrors the L1 fail-closed guard, and its scope is exactly the name lookup: a document that
-explicitly states an assertedToken row is honored over the guard, enumeration and reverse lookup
-stay soft everywhere, and other networks keep the soft path so non-token flows survive an outage.
+explicitly states an assertedToken row is honored over the guard, reverse lookup stays soft
+everywhere, and other networks keep the soft path so non-token flows survive an outage.
 
 **Cross-boot address changes in profile mode.** A profile boot persists no address map and its oxide client is cache-less, so nothing would notice a contract moving between boots on its own; `ContractServiceProvider` runs one reconciliation per boot instead. It settles the tuple, unions it with the snapshot to get the addresses reads will actually resolve, and diffs that against a small per-network record (`@obsidion/profile-addresses/last-seen/<network>`, a flat contract→address map through the same `IStorageAdapter` everything else persists through) of what the last accepted boot resolved. Unchanged, it records and returns; changed, it opens the existing reset confirmation carrying exactly the map that confirmation would record. Four properties are load-bearing. It runs on every profile boot rather than hanging off a version bump, because a profile can move an address with no app release. It writes only once the addresses are accepted, so a declined reset re-prompts next boot instead of silently adopting. A missing record is not "nothing changed" — the first profile boot of an upgraded install is precisely the one whose registry-era caches are stale, so the comparison seeds from the map the registry era persisted, and only a genuinely fresh install records and continues. And it never records before an oxide tuple exists, because the snapshot deliberately leaves `assertedToken` to the manifest and a map without it would accept an address the wallet never resolved. That gate has a known edge: a document stating an explicit `assertedToken` row serves reads immediately, yet reconciliation still waits for a tuple — so for the duration of an outage a moved row can serve alongside the previous address's uncleared caches. Accepted while no document carries such a row (none does today); if a mainnet document ever states one, reconciliation must gate on the effective map containing the token rather than on the tuple. A patch version bump reconciles the provider's own profile service the same way; on an adopted instance it is skipped with a log, because the frozen generation reads immutable version-pinned documents and has nothing to reconcile. The operation is single-flight per constructed service and cancellation-aware, since the boot path, the first-tuple subscription and the version-bump effect can all reach it for the same service; profile behaviour keys on the instance this provider constructed rather than on its props, because the v4 exit path installs the frozen generation's own service, which the provider adopts. Multi-tab on web is last-writer-wins by construction: the record is a plain get/set with no compare-and-swap, so one tab's confirmation suppresses the other's re-prompt — accepted, because the confirmation exists to trigger cache cleanup, not to arbitrate between tabs.
 

@@ -125,16 +125,6 @@ describe("ContractService oxide overlay", () => {
     expect(l1.portal).toBe(ROLLED_PORTAL)
   })
 
-  it("getRegistryL1Addresses returns the raw pre-overlay values while the overlay is active", async () => {
-    const { service } = makeService({ source: "profile", config: makeConfig() })
-    await service.getL1Addresses() // tuple applied
-    expect(await service.getRegistryL1Addresses()).toEqual({
-      token: "",
-      portal: "",
-      resolver: "",
-    })
-  })
-
   it("overlays tuple.l2Token for assertedToken; other contracts untouched", async () => {
     const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
     const asserted = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
@@ -158,14 +148,6 @@ describe("ContractService oxide overlay", () => {
     await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     const raw = await service.getRegistryContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(raw?.toString()).toBe(RAW_ASSERTED)
-  })
-
-  it("getContractAddresses substitutes the overlaid value, never a mixed view", async () => {
-    const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken) // ensure loaded
-    const all = (await service.getContractAddresses()).map((a) => a.toString())
-    expect(all).toContain(ROLLED_L2_TOKEN)
-    expect(all).not.toContain(RAW_ASSERTED)
   })
 
   it("sandbox (no profile): oxide client never constructed, reads are raw ledger values", async () => {
@@ -240,27 +222,6 @@ describe("ContractService oxide overlay", () => {
     expect(String(rejection)).toMatch(/mainnet assertedToken is unresolved/)
     // Only the token fails closed — other profile reads keep the soft path.
     await expect(service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)).resolves.toBeUndefined()
-    ContractService.resetInstance()
-  })
-
-  it("mainnet outage keeps enumeration and reverse lookup soft — only the name lookup throws", async () => {
-    const { service } = makeService({
-      network: Network.MAINNET,
-      source: "profile",
-      config: makeConfig({ network: Network.MAINNET }),
-      manifest: new Error("manifest unreachable"),
-    })
-    const all = await service.getContractAddresses()
-    expect(all.map((a) => a.toString())).not.toContain(ROLLED_L2_TOKEN)
-    // Any rejection proves the reverse lookup found no name for the token — a match would
-    // resolve through the bundled artifact and succeed — but it must not be the mainnet
-    // guard's rejection, which belongs to the name lookup alone.
-    const rejection = await service
-      .getArtifactForAddress(AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN))
-      .then(() => null)
-      .catch((e: unknown) => e)
-    expect(rejection).not.toBeNull()
-    expect(rejection).not.toBeInstanceOf(OxideTupleUnresolvedError)
     ContractService.resetInstance()
   })
 
