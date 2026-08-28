@@ -26,13 +26,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: submit }))
 // Config resolves only after boot; the sandbox network is what the quote path below expects.
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-// The quote hook's sandbox path resolves the manifest tuple; an empty one makes the estimate
-// deterministically unavailable without a network fetch.
-vi.mock("../src/config/oxideTuple", () => ({
+// The quote hook's sandbox path resolves the manifest tuple; an empty one makes the real
+// `requireTupleField` throw, so the estimate is deterministically unavailable with no network fetch.
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({}),
-  requireTupleField: (_tuple: unknown, field: string) => {
-    throw new Error(`oxide manifest is missing ${field}`)
-  },
   l1PublicClient: () => ({}),
 }))
 vi.mock("../src/lib/analytics", () => ({
