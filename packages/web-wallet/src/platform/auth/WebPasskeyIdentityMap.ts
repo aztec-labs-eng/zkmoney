@@ -3,8 +3,20 @@ import type { RecoveryMetadata } from "@obsidion/sdk"
 import { PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY, WEB_STORAGE_PREFIX } from "../storage/WebStorageAdapter"
 const MAP_VERSION = 1
 
-type StoredEntry = RecoveryMetadata & { rpId: string; createdAt: number }
+/** `usertag` is the claimed tag in the exact form that hashes to the on-chain nameHash. */
+type StoredEntry = RecoveryMetadata & { rpId: string; createdAt: number; usertag?: string }
 type StoredMap = { version: number; entries: Record<string, StoredEntry> }
+
+function readMap(): StoredMap | undefined {
+  try {
+    const raw = localStorage.getItem(WEB_STORAGE_PREFIX + STORAGE_KEY)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as StoredMap
+    return parsed.entries ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Sync probe for route gating: does this device hold an MSK-root passkey
@@ -14,13 +26,30 @@ type StoredMap = { version: number; entries: Record<string, StoredEntry> }
  * authenticator is invisible until an assertion fails.
  */
 export function hasMskRootBreadcrumb(rpId: string): boolean {
+  return Object.values(readMap()?.entries ?? {}).some((e) => e.rpId === rpId && e.isMskRoot)
+}
+
+/**
+ * The tag this credential claimed, so /enter can name a recovered claim without
+ * asking for it. Only ever a HINT: the caller re-hashes it against the on-chain
+ * nameHash, so a stale or absent one costs a manual confirm, never a wrong
+ * identity. Absent on a browser that has never held this account (the tag lives
+ * on-chain as a hash and nowhere else), which is why /enter keeps the prompt.
+ */
+export function usertagFor(rpId: string, credentialId: string): string | undefined {
+  const entry = readMap()?.entries[credentialId]
+  return entry?.rpId === rpId ? entry.usertag : undefined
+}
+
+export function rememberUsertag(rpId: string, credentialId: string, usertag: string): void {
+  const map = readMap()
+  const entry = map?.entries[credentialId]
+  if (!map || entry?.rpId !== rpId || entry.usertag === usertag) return
+  map.entries[credentialId] = { ...entry, usertag }
   try {
-    const raw = localStorage.getItem(WEB_STORAGE_PREFIX + STORAGE_KEY)
-    if (!raw) return false
-    const parsed = JSON.parse(raw) as StoredMap
-    return Object.values(parsed.entries ?? {}).some((e) => e.rpId === rpId && e.isMskRoot)
+    localStorage.setItem(WEB_STORAGE_PREFIX + STORAGE_KEY, JSON.stringify(map))
   } catch {
-    return false
+    // A full localStorage only costs the hint.
   }
 }
 
@@ -51,7 +80,10 @@ export class WebPasskeyIdentityMap {
 
   async upsert(meta: RecoveryMetadata): Promise<void> {
     const map = await this.load()
-    map.entries[meta.credentialId] = { ...meta, rpId: this.rpId, createdAt: Date.now() }
+    // Spread the existing entry first: re-recording a credential (every /enter) must not drop
+    // the usertag hint written after the claim.
+    const previous = map.entries[meta.credentialId]
+    map.entries[meta.credentialId] = { ...previous, ...meta, rpId: this.rpId, createdAt: Date.now() }
     await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
   }
 

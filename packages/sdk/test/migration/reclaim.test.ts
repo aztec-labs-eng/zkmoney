@@ -28,7 +28,7 @@ import {
 import { MigrationService } from "../../src/services/MigrationService.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
-import { initializePortalAndRegisterTeeForAssertedToken } from "../utils/assertedTokenOxideSandbox.js"
+import { initializePortalAndRegisterTeeForOxideToken } from "../utils/oxideTokenSandbox.js"
 import {
   EXIT_RECIPIENT_ADDRESS,
   EXIT_RECIPIENT_KEY,
@@ -98,13 +98,13 @@ describe.skipIf(!ENABLED)("migration phase-2 reclaim: exited v4 balance lands on
       tokenService.setTeeSigner(teeSigner)
 
       await contractService.setContractAddress(
-        DEFAULT_CONTRACTS.assertedToken,
+        DEFAULT_CONTRACTS.oxideToken,
         tokenContract.address,
       )
       const bridgeArtifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.assertedToken,
+        DEFAULT_CONTRACTS.oxideToken,
       )
-      await initializePortalAndRegisterTeeForAssertedToken({
+      await initializePortalAndRegisterTeeForOxideToken({
         teeSigner,
         oxideStack,
         l2BridgeAddress: tokenContract.address,

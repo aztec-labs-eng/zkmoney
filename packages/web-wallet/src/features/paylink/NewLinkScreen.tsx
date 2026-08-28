@@ -12,7 +12,7 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { SendScreen } from "../contacts/SendScreen"
-import { PayWorking } from "../contacts/PayWorking"
+import { BEAT_FOR_STAGE, PayWorking } from "../contacts/PayWorking"
 import type { PayStage } from "../contacts/contactPay"
 import type { CreateStage } from "./types"
 import {
@@ -135,7 +135,7 @@ export function NewLinkScreen() {
         <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
           {phase === "working" ? (
             <PayWorking
-              stage={stage}
+              beat={BEAT_FOR_STAGE[stage]}
               onCancel={() => {
                 cancelled.current = true
               }}

@@ -19,6 +19,8 @@ export interface InviteLinkInfo {
 }
 
 let cached: InviteLinkInfo[] | null = null
+/** Server's word on whether a card may still arrive (false: none is coming, stop polling). */
+let cardPending = true
 let pending: Promise<InviteLinkInfo[] | null> | null = null
 
 /** Fetches the user's invite links once per session; a failed fetch retries on the next call. */
@@ -28,8 +30,12 @@ export function prefetchInviteLinks(): Promise<InviteLinkInfo[] | null> {
     try {
       const res = await fetch("/api/invites/mine", { headers: { accept: "application/json" } })
       if (!res.ok) return null
-      const { links } = (await res.json()) as { links: InviteLinkInfo[] }
+      const { links, ogImagePending } = (await res.json()) as {
+        links: InviteLinkInfo[]
+        ogImagePending?: boolean
+      }
       cached = links
+      cardPending = ogImagePending ?? true
       return links
     } catch {
       return null
@@ -59,8 +65,9 @@ export interface OgCardState {
 
 /**
  * The user's generated OG card. Generation runs server-side for ~10s after sign-up, so this
- * polls the links for up to a minute before settling on null. Front-end-only dev (dev tools on,
- * backend unreachable) settles immediately: no card is coming.
+ * polls the links for up to a minute before settling on null. Settles at once when the server
+ * says no card is coming (generation unconfigured) or, in front-end-only dev (dev tools on,
+ * backend unreachable), when there is no server to ask.
  */
 export function useOgCardUrl(): OgCardState {
   const [url, setUrl] = useState<string | null>(cachedOgCardUrl)
@@ -73,19 +80,20 @@ export function useOgCardUrl(): OgCardState {
       if (hit && !cancelled) setUrl(hit)
       return hit !== null
     }
+    const settle = () => {
+      clearInterval(timer)
+      if (!cancelled) setSettled(true)
+    }
     void prefetchInviteLinks().then((links) => {
-      if (cancelled) return
-      if (!apply(links) && !links && DEV_TOOLS_ENABLED) setSettled(true)
+      if (cancelled || apply(links)) return
+      if (links ? !cardPending : DEV_TOOLS_ENABLED) settle()
     })
     let attempts = 0
     const timer = setInterval(() => {
-      if (++attempts > 12) {
-        clearInterval(timer)
-        if (!cancelled) setSettled(true)
-        return
-      }
+      if (++attempts > 12) return settle()
       void refreshInviteLinks().then((links) => {
         if (apply(links)) clearInterval(timer)
+        else if (links && !cardPending) settle()
       })
     }, 5000)
     return () => {

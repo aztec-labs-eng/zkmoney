@@ -68,7 +68,7 @@ flowchart LR
   end
 
   subgraph Aztec["Aztec L2"]
-    Inbox --> Bridge["AssertedToken (vendored)"]
+    Inbox --> Bridge["OxideToken (vendored)"]
   end
 ```
 
@@ -152,7 +152,7 @@ sequenceDiagram
     participant L1Relayer as L1 Relayer (existing)
     participant Portal as oxide TEEPortal
     participant Inbox as Aztec Inbox
-    participant Bridge as L2 AssertedToken (vendored)
+    participant Bridge as L2 OxideToken (vendored)
 
     User->>L2EOA: Transfer tokens (e.g. 100 USDC)
     L2Relayer->>L2Relayer: Detect Transfer event to deposit EOA

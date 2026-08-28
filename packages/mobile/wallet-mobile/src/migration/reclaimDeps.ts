@@ -31,7 +31,7 @@ export interface ReclaimDepsPrimitives {
   userTag: string
   /** The v5 account the app discovers/claims SIPA deposits with — the record must name it. */
   v5Account: string
-  /** The canonical oxide manifest URL + version (config's OXIDE_ENV_OVERRIDE). */
+  /** The canonical oxide manifest URL + version (config's `getOxideEnvProfile()`). */
   manifestUrl: string
   manifestVersion: string
   /** CCIP-capable L1 read client for the resolve. */

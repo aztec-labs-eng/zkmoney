@@ -1,32 +1,17 @@
+import { readFileSync } from "fs"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { CONTRACT_SERVICE_VERSION } from "../../core/src/constants/index.js"
 import {
   DriftError,
-  PAYLINK_ARTIFACTS,
   assertHexAddress,
-  checkArtifactClassIds,
-  checkManifestToken,
+  checkOxideEntryTimestamp,
   checkVkeyHash,
-  noArtifactsBuilt,
+  resolveStagingOxidePointer,
   sameAddress,
 } from "../scripts/check-paylink-freshness.js"
+import { ENTRY_TIMESTAMP_SENTINEL } from "../config-service/src/oxideEntryPin.js"
 
 const TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
-// Full-width (64-nibble) variant — assertHexAddress enforces full-width
-// addresses, so the "moved" fixture must stay well-formed to exercise the
-// drift path rather than the malformed-input path.
-const TOKEN_MOVED = TOKEN.slice(0, -1) + "8"
-
-// Keyed by the live constant so a CONTRACT_SERVICE_VERSION bump keeps the
-// fixtures valid automatically (the lookup contract itself is pinned by the
-// version-key-miss test below).
-const registry = {
-  [CONTRACT_SERVICE_VERSION]: {
-    assertedToken: { address: { testnet: TOKEN, mainnet: "", sandbox: "" } },
-  },
-}
-
 describe("sameAddress / assertHexAddress", () => {
   it("treats case and leading-zero padding as equal", () => {
     expect(sameAddress("0x0C63", "0x0c63")).toBe(true)
@@ -50,50 +35,135 @@ describe("sameAddress / assertHexAddress", () => {
   })
 })
 
-describe("checkArtifactClassIds (Check C)", () => {
-  // Real artifact loading is exercised by the integration run in CI (the
-  // script executes against the committed tree). These tests cover the
-  // drift/absence paths with the artifact loader short-circuited by absence.
-  it("reports a missing artifact as drift, not a skip", async () => {
-    const drifts = await checkArtifactClassIds({
-      artifactJsonByKey: { paylinkEmail: undefined },
-      expected: { paylinkEmail: "0x01" },
+describe("resolveStagingOxidePointer (Check E pointer source)", () => {
+  const doc = {
+    current: "0.0.2",
+    versions: {
+      "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/old.json", stack: "v4" } },
+      "0.0.2": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" } },
+    },
+  }
+
+  it("resolves manifestUrl + stack from the version `current` names", () => {
+    expect(resolveStagingOxidePointer(doc)).toEqual({
+      liveId: "0.0.2",
+      manifestUrl: "https://manifests.test/staging.json",
+      stack: "v5",
     })
-    expect(drifts.some((d) => d.message.includes("paylink_email") && d.check === "C")).toBe(true)
   })
 
-  it("reports every absent artifact — every flavor enumerated, none silently skipped", async () => {
-    const artifactJsonByKey: Record<string, unknown> = {}
-    for (const { key } of PAYLINK_ARTIFACTS) {
-      artifactJsonByKey[key] = undefined
-    }
-    const drifts = await checkArtifactClassIds({ artifactJsonByKey, expected: {} })
-    expect(drifts).toHaveLength(PAYLINK_ARTIFACTS.length)
-  })
-
-  it("reports a missing constants key as drift when the artifact IS present", async () => {
-    // Truthy artifact stub: the constants-key check fires before any artifact
-    // loading, so the stub never reaches loadContractArtifact.
-    const artifactJsonByKey: Record<string, unknown> = { paylinkEmail: {} }
-    const drifts = await checkArtifactClassIds({ artifactJsonByKey, expected: {} })
+  it("follows current, not the greatest id", () => {
     expect(
-      drifts.some((d) => d.message.includes("no entry for paylinkEmail") && d.check === "C"),
-    ).toBe(true)
+      resolveStagingOxidePointer({
+        current: "0.0.9",
+        versions: {
+          "0.0.9": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/nine.json", stack: "v4" } },
+          "0.1.0": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/ten.json", stack: "v5" } },
+        },
+      }).manifestUrl,
+    ).toBe("https://manifests.test/nine.json")
   })
 
-  it("noArtifactsBuilt distinguishes clean checkout (skip C) from partial builds (drift)", () => {
-    const none: Record<string, unknown> = {}
-    for (const { key } of PAYLINK_ARTIFACTS) {
-      none[key] = undefined
+  it("carries the recorded entry publish-stamp when the pinned version has one", () => {
+    const stamp = "2026-08-14T09:28:27.461Z"
+    expect(
+      resolveStagingOxidePointer({
+        current: "0.0.1",
+        versions: {
+          "0.0.1": {
+            schemaVersion: "1",
+            oxide: {
+              manifestUrl: "https://manifests.test/m.json",
+              stack: "v5",
+              expectedEntryTimestamp: stamp,
+            },
+          },
+        },
+      }).expectedEntryTimestamp,
+    ).toBe(stamp)
+  })
+
+  it("refuses a live entry whose schema it does not read, rather than half-reading it", () => {
+    // Old-looking oxide fields inside a newer entry shape are exactly what must not be compared.
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.2",
+        versions: {
+          "0.0.2": {
+            schemaVersion: "2",
+            oxide: { manifestUrl: "https://manifests.test/m.json", stack: "v5" },
+          },
+        },
+      }),
+    ).toThrow(/entry schema "2"/)
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.2",
+        versions: { "0.0.2": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+      }),
+    ).toThrow(DriftError)
+  })
+
+  it("rejects version ids the schema would reject, rather than resolving through them", () => {
+    for (const bad of ["v1", "0.0.03", "00.1.0", "0.0.3-rc.1", "garbage", "0.0"]) {
+      expect(() =>
+        resolveStagingOxidePointer({
+          current: bad,
+          versions: { [bad]: { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+        }),
+      ).toThrow(DriftError)
     }
-    expect(noArtifactsBuilt(none)).toBe(true)
-    // One artifact present → NOT a clean checkout; the missing ones must
-    // surface as drift via checkArtifactClassIds, never as a skip.
-    expect(noArtifactsBuilt({ ...none, paylinkEmail: {} })).toBe(false)
+    // One malformed key alongside valid ones is still malformed — it may be the live one.
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.1",
+        versions: {
+          "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } },
+          "0.0.01": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/other.json", stack: "v5" } },
+        },
+      }),
+    ).toThrow(DriftError)
+    expect(() => resolveStagingOxidePointer({ current: "0.0.1", versions: [] })).toThrow(DriftError)
   })
 
-  it("covers every paylink flavor by enumeration", () => {
-    expect(PAYLINK_ARTIFACTS.map((p) => p.key).sort()).toEqual(["paylinkDirect", "paylinkEmail"])
+  it("raises DriftError on a malformed profile, never an incidental TypeError", () => {
+    expect(() => resolveStagingOxidePointer({})).toThrow(DriftError)
+    expect(() => resolveStagingOxidePointer({ current: "0.0.1", versions: {} })).toThrow(DriftError)
+    expect(() =>
+      resolveStagingOxidePointer({
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+      }),
+    ).toThrow(/current/)
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.9",
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+      }),
+    ).toThrow(/0\.0\.9/)
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.1",
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "", stack: "v5" } } },
+      }),
+    ).toThrow(DriftError)
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.1",
+        versions: {
+          "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" } },
+        },
+      }),
+    ).toThrow(DriftError)
+  })
+
+  it("resolves the committed staging profile", () => {
+    const committed = JSON.parse(
+      readFileSync(new URL("../config-service/profiles/staging-v5.json", import.meta.url), "utf-8"),
+    )
+    const pointer = resolveStagingOxidePointer(committed)
+    expect(pointer.manifestUrl).toMatch(/^https:\/\//)
+    expect(pointer.stack.length).toBeGreaterThan(0)
+    expect(pointer.liveId).toBe(committed.current)
   })
 })
 
@@ -144,43 +214,104 @@ describe("checkVkeyHash (Check D)", () => {
   })
 })
 
-describe("checkManifestToken (Check B)", () => {
-  const manifest = {
-    schemaVersion: "2",
-    versions: {
-      v4: { current: { token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b", l2Token: TOKEN } },
-    },
-  }
+describe("checkOxideEntryTimestamp (Check E)", () => {
+  const current = { version: "v5", portal: "0xabc", timestamp: "2026-08-14T10:53:38.536Z" }
+  const manifest = { schemaVersion: "3", versions: { v5: { current } } }
 
-  it("passes when the manifest l2Token matches the registry", () => {
-    expect(checkManifestToken({ manifest, stream: "v4", registry })).toEqual([])
-  })
-
-  it("compares l2Token, not the L1 token field", () => {
-    const moved = structuredClone(manifest)
-    moved.versions.v4.current.l2Token = TOKEN_MOVED
-    const drifts = checkManifestToken({ manifest: moved, stream: "v4", registry })
-    expect(drifts).toHaveLength(1)
-    expect(drifts[0].check).toBe("B")
-    expect(drifts[0].fix).toContain("pnpm sync")
-  })
-
-  it("treats a malformed manifest as a loud error, not an inequality", () => {
-    expect(() => checkManifestToken({ manifest: {}, stream: "v4", registry })).toThrow(DriftError)
-    expect(() =>
-      checkManifestToken({
-        manifest: { schemaVersion: "2", versions: {} },
-        stream: "v4",
-        registry,
+  it("passes when the recorded publish-stamp matches the live entry's", () => {
+    expect(
+      checkOxideEntryTimestamp({
+        manifest,
+        stream: "v5",
+        expected: current.timestamp,
+        liveId: "0.0.3",
       }),
+    ).toEqual([])
+  })
+
+  it("compares instants, not spellings — an equivalent form is not drift", () => {
+    expect(
+      checkOxideEntryTimestamp({
+        manifest,
+        stream: "v5",
+        expected: "2026-08-14T10:53:38.536+00:00",
+        liveId: "0.0.3",
+      }),
+    ).toEqual([])
+  })
+
+  it("reports Check E drift when the entry has been published since the pin", () => {
+    const drifts = checkOxideEntryTimestamp({
+      manifest,
+      stream: "v5",
+      expected: "2026-08-14T09:28:27.461Z",
+      liveId: "0.0.3",
+    })
+    expect(drifts).toHaveLength(1)
+    expect(drifts[0].check).toBe("E")
+    expect(drifts[0].message).toContain("published since")
+    expect(drifts[0].message).toContain("0.0.3")
+    expect(drifts[0].fix).toContain("republish")
+  })
+
+  it("treats the epoch sentinel as unrecorded — informational, never drift", () => {
+    expect(
+      checkOxideEntryTimestamp({
+        manifest,
+        stream: "v5",
+        expected: ENTRY_TIMESTAMP_SENTINEL,
+        liveId: "0.0.3",
+      }),
+    ).toEqual([])
+  })
+
+  it("a missing pin is a loud error — the schema requires the field", () => {
+    expect(() =>
+      checkOxideEntryTimestamp({ manifest, stream: "v5", expected: undefined, liveId: "0.0.3" }),
     ).toThrow(DriftError)
   })
 
-  it("treats a short/malformed manifest l2Token as malformed input, not drift", () => {
-    const malformed = structuredClone(manifest)
-    malformed.versions.v4.current.l2Token = "0x1"
-    expect(() => checkManifestToken({ manifest: malformed, stream: "v4", registry })).toThrow(
-      DriftError,
-    )
+  it("a malformed pin is malformed input, not drift", () => {
+    expect(() =>
+      checkOxideEntryTimestamp({
+        manifest,
+        stream: "v5",
+        expected: "yesterday-ish",
+        liveId: "0.0.3",
+      }),
+    ).toThrow(/not a zone-explicit ISO instant/)
+    // Zoneless parses differently per machine timezone — the sentinel must not depend on where CI
+    // runs, so the grammar refuses it outright.
+    expect(() =>
+      checkOxideEntryTimestamp({
+        manifest,
+        stream: "v5",
+        expected: "1970-01-01T00:00:00",
+        liveId: "0.0.3",
+      }),
+    ).toThrow(/not a zone-explicit ISO instant/)
+  })
+
+  it("a live entry without a parseable timestamp is a loud error", () => {
+    const stampless = { schemaVersion: "3", versions: { v5: { current: { portal: "0xabc" } } } }
+    expect(() =>
+      checkOxideEntryTimestamp({
+        manifest: stampless,
+        stream: "v5",
+        expected: current.timestamp,
+        liveId: "0.0.3",
+      }),
+    ).toThrow(/no parseable timestamp/)
+  })
+
+  it("a manifest with no current entry for the stream is a loud error", () => {
+    expect(() =>
+      checkOxideEntryTimestamp({
+        manifest: { schemaVersion: "3", versions: {} },
+        stream: "v5",
+        expected: ENTRY_TIMESTAMP_SENTINEL,
+        liveId: "0.0.3",
+      }),
+    ).toThrow(DriftError)
   })
 })

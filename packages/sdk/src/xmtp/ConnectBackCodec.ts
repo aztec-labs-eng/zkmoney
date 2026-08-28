@@ -5,24 +5,18 @@
  * Emitted by the scanner of a handshake after they resolve the sharer's
  * encrypted blob and add the sharer as a contact. The sharer matches the
  * `uuid` against their local issued-blob store, auto-adds the scanner, and
- * deletes the blob (single-use). The payload carries no identity — only the
- * opaque redeemed UUID; the authenticated sender is recovered from the XMTP
- * conversation on the receiving side.
+ * deletes the blob (single-use). The payload carries the redeemed UUID and,
+ * when the scanner has one, their claimed tag. The authenticated sender is
+ * recovered from the XMTP conversation; the tag is accepted only after a
+ * registry forward-resolve whose XMTP binding matches that sender.
  *
  * Payload encoding: UTF-8 JSON (mirrors `AztecSendTransferCodec`).
  */
 
 import { ContentTypeId } from "@xmtp/content-type-primitives"
-import type {
-  ContentCodec,
-  EncodedContent,
-} from "@xmtp/content-type-primitives"
+import type { ContentCodec, EncodedContent } from "@xmtp/content-type-primitives"
 
-import {
-  ConnectBackContentSchema,
-  CodecDecodeError,
-  type ConnectBackContent,
-} from "./types.js"
+import { ConnectBackContentSchema, CodecDecodeError, type ConnectBackContent } from "./types.js"
 
 /**
  * Content type identifier for handshake connect-backs.

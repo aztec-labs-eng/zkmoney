@@ -1,32 +1,32 @@
 /**
- * Non-interactive send-to-new-user on the production AssertedToken.
+ * Non-interactive send-to-new-user on the production OxideToken.
  *
- * AssertedToken delivers its notes and `TransferEvent` with `onchain_constrained`. The TEE-attested
+ * OxideToken delivers its notes and `TransferEvent` with `onchain_constrained`. The TEE-attested
  * operation batch appends `publish_da`. A fresh recipient whose keys exist only on a second PXE
  * discovers a fresh sender's first transfer and event through PXE sync alone. No recipient
  * transaction, offchain message, or `registerSender` is needed. The recipient then sends tokens
  * back in their first sponsored transaction, and the sender discovers the return the same way.
  *
  * Requires a live sandbox (`aztec start --local-network`, which includes Anvil for the L1
- * portal + TEE stack). Bring-up shape: see assertedTokenBringUp.ts.
+ * portal + TEE stack). Bring-up shape: see oxideTokenBringUp.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { AssertedTokenContract } from "@obsidion/contracts"
+import { OxideTokenContract } from "@obsidion/contracts"
 import { ContractService } from "../../src/index.js"
 import { TIMEOUT } from "../utils/index.js"
 import { findIncomingTransfers, TxTally } from "./helpers.js"
 import {
-  bringUpAssertedTokenSpike,
+  bringUpOxideTokenSpike,
   SPIKE_DECIMALS,
-  type AssertedTokenSpike,
-} from "./assertedTokenBringUp.js"
+  type OxideTokenSpike,
+} from "./oxideTokenBringUp.js"
 
 const FUND_HUMAN = "100"
 const SEND_HUMAN = "25"
 const SPEND_BACK_HUMAN = "10"
 
-let spike: AssertedTokenSpike
+let spike: OxideTokenSpike
 let sendRaw: bigint
 let spendBackRaw: bigint
 const tally = new TxTally()
@@ -35,7 +35,7 @@ async function discoveredEventCount(): Promise<number> {
   const incoming = await findIncomingTransfers(
     spike.walletB,
     spike.node,
-    AssertedTokenContract.events.Transfer,
+    OxideTokenContract.events.Transfer,
     spike.recipientTokenService.tokenAddress!,
     spike.recipient.getAddress(),
     sendRaw,
@@ -46,7 +46,7 @@ async function discoveredEventCount(): Promise<number> {
 beforeAll(async () => {
   // Constrained delivery routes through the HandshakeRegistry — publish it before any send
   // (the deploy/claim sends route through it too).
-  spike = await bringUpAssertedTokenSpike({
+  spike = await bringUpOxideTokenSpike({
     fundHuman: FUND_HUMAN,
     publishHandshakeRegistry: true,
     tally,
@@ -61,7 +61,7 @@ afterAll(() => {
   ContractService.resetInstance()
 })
 
-describe("non-interactive handshake on AssertedToken (constrained delivery)", () => {
+describe("non-interactive handshake on OxideToken (constrained delivery)", () => {
   it(
     "first-contact transfer is discovered by pure sync — note AND event, no offchain anything",
     async () => {

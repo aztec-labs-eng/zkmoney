@@ -133,6 +133,7 @@ export function DepositFromWalletModal({
       })
       fireEvent("deposit_funded", {
         duration_ms: elapsed(),
+        funding: "wallet",
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
     } catch (e) {

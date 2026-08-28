@@ -1127,7 +1127,7 @@ button {
   }
 }
 
-/* Return leg from X OAuth (see SigningIn in screens/Landing.tsx). */
+/* Boot-time session check (see SigningIn in screens/Landing.tsx). */
 .lcw-signing-in {
   position: absolute;
   inset: 0;
@@ -1151,6 +1151,36 @@ button {
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+
+/* Passkey explainer bullets (name-pick -> Create account) — mirrors the wallet's ww-invite-facts. */
+.lcw-facts {
+  list-style: none;
+  margin: 20px 0 24px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.lcw-facts li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.lcw-facts li svg {
+  flex: none;
+  margin-top: 1px;
 }
 
 .lcw-verify__art {
@@ -1349,6 +1379,31 @@ button {
   background: rgba(254, 112, 139, 0.05);
 }
 
+/* Live availability: the typed name is free to reserve. */
+.lcw-field__input--ok {
+  border-color: var(--accent-green);
+  background: rgba(86, 231, 157, 0.05);
+}
+
+/* Inline availability mark at the field's trailing edge (tick or cross). */
+.lcw-field__status {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.lcw-field__status--ok {
+  color: var(--accent-green);
+}
+
+.lcw-field__status--taken {
+  color: var(--accent-pink);
+}
+
+.lcw-field__input .lcw-spinner {
+  border-width: 2px;
+}
+
 /* Ticket-confirmed amber border for the claimed residual state (Figma export shows white). */
 .lcw-field__input--claimed {
   border-color: var(--accent-gold);
@@ -1370,6 +1425,14 @@ button {
 .lcw-field__raw::placeholder {
   color: var(--text-secondary);
   opacity: 0.5;
+}
+
+/* The fixed "@" prefix on the name field (src/screens/Register.tsx) — same muted weight as the
+   address field's "0x" prefix. */
+.lcw-register__at {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 /* Form fields lock while their submission is in flight. */
@@ -1446,6 +1509,18 @@ button {
   font-size: 13px;
   line-height: 18px;
   color: var(--accent-pink);
+}
+
+/* Inline action inside a field note (same size and colour as the note, underlined). */
+.lcw-field__link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .lcw-field__claimed {
@@ -1526,6 +1601,11 @@ button {
 .lcw-verify__sign .lcw-btn-gradient {
   width: 100%;
   font-size: 16px;
+}
+
+.lcw-verify__enter {
+  margin: 0 auto;
+  cursor: pointer;
 }
 
 .lcw-helper {
@@ -1626,6 +1706,19 @@ button {
   margin: 0;
   font-family: var(--lcw-mono);
   font-size: 12px;
+  color: var(--accent-green);
+}
+
+/* Reservation countdown pill. Scoped under .lcw-result to outrank `.lcw-result p`. */
+.lcw-result .lcw-result__timer {
+  margin: 0;
+  max-width: none;
+  white-space: nowrap;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(86, 231, 157, 0.12);
+  font-family: var(--lcw-mono);
+  font-size: 13px;
   color: var(--accent-green);
 }
 

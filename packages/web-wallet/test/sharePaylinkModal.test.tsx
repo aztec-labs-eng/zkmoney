@@ -128,7 +128,7 @@ describe("SharePaylinkModal", () => {
   it("reopens a stored link request and copies its reconstructed URL", async () => {
     await render()
     const copy = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Copy paylink",
+      (button) => button.textContent === "Copy link",
     )
 
     await act(async () => copy?.click())
@@ -136,9 +136,26 @@ describe("SharePaylinkModal", () => {
     expect(writeText).toHaveBeenCalledOnce()
     expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
     expect(container.textContent).toContain("Dinner")
+    // The amount is the hero, the created date sits under the link, and the status matches the row.
     expect(container.textContent).toContain("$1,250.00")
-    expect(container.textContent).toContain("Unclaimed")
-    expect(container.textContent).toContain("days remaining")
+    expect(container.textContent).toContain("Unpaid")
+    expect(container.textContent).toContain("7 days")
+    // Rows the paylink idiom left behind: the request surface must not claim to be a Send.
+    expect(container.textContent).not.toContain("Type")
+    expect(container.textContent).not.toContain("Requested amount")
+    expect(container.textContent).not.toContain("Date created")
+    // Who bears the deposit fee, and what the requester nets if the sender covers it.
+    expect(container.textContent).toContain("Paid by sender")
+    expect(container.textContent).toContain("Received")
+    expect(container.textContent).toContain("You receive $1,250.00.")
+  })
+
+  it("promises no figure on an any-amount link", async () => {
+    // "You receive Any amount" says nothing; only who pays the fee survives.
+    await render({ amount: 0, amountAtomic: "0" })
+    expect(container.textContent).toContain("Paid by sender")
+    expect(container.textContent).not.toContain("Received")
+    expect(container.textContent).not.toContain("You receive")
   })
 
   it("shares the reconstructed URL through the Web Share API", async () => {
@@ -158,11 +175,13 @@ describe("SharePaylinkModal", () => {
   it("shows Paid when the stored request is fulfilled", async () => {
     await render({ status: "fulfilled" })
     expect(container.textContent).toContain("Paid")
-    expect(container.textContent).not.toContain("Unclaimed")
-    expect(container.textContent).not.toContain("Copy paylink")
-    expect(container.textContent).not.toContain("Cancel paylink")
+    expect(container.textContent).not.toContain("Unpaid")
+    expect(container.textContent).not.toContain("Copy link")
     expect(container.textContent).not.toContain("cannot be shared")
     expect(container.textContent).not.toContain("Paid by")
+    // The fee block is forward-looking: a settled link states what happened, not what will.
+    expect(container.textContent).not.toContain("Paid by sender")
+    expect(container.textContent).not.toContain("You receive")
   })
 
   it("shows who paid a fulfilled link when a payer is supplied", async () => {
@@ -191,42 +210,6 @@ describe("SharePaylinkModal", () => {
 
     expect(writeText).toHaveBeenCalledOnce()
     expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
-  })
-
-  const clickButton = (label: string) =>
-    act(async () =>
-      [...container.querySelectorAll("button")]
-        .find((button) => button.textContent === label)
-        ?.click(),
-    )
-
-  it("cancels the paylink through the confirm sheet", async () => {
-    const onClose = vi.fn()
-    await render({}, onClose)
-
-    await clickButton("Cancel paylink")
-    // Nothing cancelled yet — the confirm sheet gates it.
-    expect(cancelRequestById).not.toHaveBeenCalled()
-    expect(container.textContent).toContain("Cancel request?")
-
-    await clickButton("Cancel request")
-    expect(cancelRequestById).toHaveBeenCalledWith(request.id)
-    expect(container.textContent).toContain("Request cancelled")
-    expect(showErrorModal).not.toHaveBeenCalled()
-  })
-
-  it("explains a refused cancel instead of pretending it worked", async () => {
-    cancelRequestById.mockResolvedValueOnce(false)
-    const onClose = vi.fn()
-    await render({}, onClose)
-
-    await clickButton("Cancel paylink")
-    await clickButton("Cancel request")
-
-    expect(showErrorModal).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Paylink not cancelled" }),
-    )
-    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("opens link-request details from the activity row, with Share reusing the open path", async () => {
@@ -269,11 +252,11 @@ describe("SharePaylinkModal", () => {
     })
     expect(onOpen).toHaveBeenCalledTimes(2)
 
-    await act(async () => {
-      ;[...container.querySelectorAll("button")]
-        .find((button) => button.textContent === "Cancel")
-        ?.click()
-    })
-    expect(onCancel).toHaveBeenCalledOnce()
+    // No cancel: the SIPA behind a minted link is already broadcast, so offering to cancel it
+    // would promise a revocation nothing can perform.
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
+      "Cancel",
+    )
+    expect(onCancel).not.toHaveBeenCalled()
   })
 })

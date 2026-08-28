@@ -62,6 +62,11 @@ describe("submitSponsoredWithdrawal", () => {
     )
   })
 
+  it("stamps the recipient alias onto the record", async () => {
+    const record = await submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), "Rainbow")
+    expect(record.recipientAlias).toBe("Rainbow")
+  })
+
   it("leaves a pre-mine failure without a tip, so it shows no breakdown", async () => {
     const failing = deps()
     failing.tokenService.exitToL1PrivateSponsored = (async () => {

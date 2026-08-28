@@ -14,12 +14,15 @@ export function normalizeTag(input: string): string {
  * The X handle alphabet (`A-Za-z0-9_`, already lowercased by `normalizeTag`) plus `-`, which the
  * wallet's own generated tags use ("honk-goose"). Every X handle has to be claimable and
  * resolvable, so this charset can only ever be a superset of theirs. Hyphens may not lead or
- * trail: a tag is rendered as the `<tag>.zk.money` subdomain label in QR and handshake links.
+ * trail, matching the ENS label a tag registers as.
+ *
+ * Exported because this pair is also the handshake packet's tag validator (`handshakeInlineCodec`)
+ * — the wire and the registry must agree on what a tag is.
  */
-const TAG_REGEX = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
+export const TAG_REGEX = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
 
 /** X caps handles at 15 chars; the headroom is for tags claimed off the X rail. */
-const MAX_TAG_LENGTH = 32
+export const MAX_TAG_LENGTH = 32
 
 export const TAG_FORMAT_HINT = "Letters, digits, underscores or hyphens"
 

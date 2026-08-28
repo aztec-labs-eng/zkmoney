@@ -14,7 +14,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
-  AssertedTokenContract,
+  OxideTokenContract,
   ContractService,
   TokenService,
   buildTeeOperation,
@@ -22,7 +22,7 @@ import {
   type PayloadFinalizer,
 } from "../../src/index.js"
 import { collectTokenEffects, type Operation } from "../../src/oxide/index.js"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { shouldProfile } from "../utils/testFlags.js"
@@ -31,7 +31,7 @@ import { emptyTransferMeta, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants
 
 const profile = shouldProfile()
 
-describe("TokenService (AssertedToken)", () => {
+describe("TokenService (OxideToken)", () => {
   let wallet: ObsidionWalletTest
   let node: AztecNode
   let networkTxGasLimits: Gas
@@ -45,18 +45,18 @@ describe("TokenService (AssertedToken)", () => {
   let deployerAccount: BaseAccount
   let recipientAccount: BaseAccount
 
-  let tokenContract: AssertedTokenContract
+  let tokenContract: OxideTokenContract
   let teeSigner: LocalTeeSigner
   let tokenDecimals: number
   let fundPrivateBalance: Awaited<
-    ReturnType<typeof setupAssertedTokenSandbox>
+    ReturnType<typeof setupOxideTokenSandbox>
   >["fundPrivateBalance"]
 
   const smallTransferAmount = "25"
   const mediumTransferAmount = "50"
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
+    const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
     ;({
       wallet,
       node,

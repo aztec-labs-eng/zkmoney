@@ -1,7 +1,7 @@
 const PREDICATE_BASE_URL = "https://api.predicate.io"
 const DEFAULT_TIMEOUT_MS = 5_000
-// A blocked response carries no attestation to take an expiry from; keep it briefly so a user
-// staring at the field doesn't re-query on every keystroke, but re-check soon after.
+// Blocked verdicts are held briefly so a user staring at the field doesn't re-query on every
+// keystroke, but a policy change is picked up soon after.
 const BLOCKED_TTL_MS = 60_000
 
 export interface PredicateScreeningConfig {
@@ -40,7 +40,6 @@ export const passThroughScreener: AddressScreener = {
 
 interface PredicateAttestationResponse {
   is_compliant: boolean
-  attestation?: { expiration: number }
   reason?: ScreeningReason
 }
 
@@ -48,12 +47,15 @@ interface PredicateAttestationResponse {
  * Predicate `/v2/attestation` client — the same endpoint and policy oxide's relayer enforces at
  * withdrawal-batching time, so this client-side verdict is a pre-flight of the relayer's (a
  * blocked recipient there means a burned-but-never-finalized withdrawal; here it's a disabled
- * button). Verdicts are cached per lowercased address until the attestation expires.
+ * button). One check per wallet: a compliant address is cached for the service's lifetime (the
+ * relayer re-enforces the policy at commit time), a blocked one for BLOCKED_TTL_MS, and
+ * concurrent screens of one address share a single request.
  */
 export class PredicateScreeningService implements AddressScreener {
   private readonly baseUrl: string
   private readonly timeoutMs: number
   private readonly cache = new Map<string, { verdict: ScreeningVerdict; expiresAt: number }>()
+  private readonly inFlight = new Map<string, Promise<ScreeningVerdict>>()
 
   constructor(private readonly config: PredicateScreeningConfig) {
     this.baseUrl = config.baseUrl ?? PREDICATE_BASE_URL
@@ -65,12 +67,23 @@ export class PredicateScreeningService implements AddressScreener {
     const cached = this.cache.get(key)
     if (cached && cached.expiresAt > Date.now()) return cached.verdict
 
-    const { verdict, expiresAt } = await this.attest(address)
-    this.cache.set(key, { verdict, expiresAt })
-    return verdict
+    const pending = this.inFlight.get(key)
+    if (pending) return pending
+
+    const request = this.attest(address)
+      .then((verdict) => {
+        this.cache.set(key, {
+          verdict,
+          expiresAt: verdict.compliant ? Number.POSITIVE_INFINITY : Date.now() + BLOCKED_TTL_MS,
+        })
+        return verdict
+      })
+      .finally(() => this.inFlight.delete(key))
+    this.inFlight.set(key, request)
+    return request
   }
 
-  private async attest(address: string): Promise<{ verdict: ScreeningVerdict; expiresAt: number }> {
+  private async attest(address: string): Promise<ScreeningVerdict> {
     const response = await fetch(`${this.baseUrl}/v2/attestation`, {
       method: "POST",
       headers: {
@@ -88,13 +101,8 @@ export class PredicateScreeningService implements AddressScreener {
       throw new Error(`Predicate attestation returned ${response.status}`)
     }
     const body = (await response.json()) as PredicateAttestationResponse
-    if (!body.is_compliant) {
-      return {
-        verdict: { compliant: false, reason: body.reason },
-        expiresAt: Date.now() + BLOCKED_TTL_MS,
-      }
-    }
-    // Predicate reports the expiry in unix seconds.
-    return { verdict: { compliant: true }, expiresAt: (body.attestation?.expiration ?? 0) * 1000 }
+    return body.is_compliant
+      ? { compliant: true }
+      : { compliant: false, reason: body.reason }
   }
 }

@@ -351,7 +351,10 @@ export async function createV4ExitRuntime(args) {
     node,
     wallet.pxe,
     args.network,
-    args.contractOptions,
+    // The frozen v4 ContractService gates artifact loading on `useHardcodedArtifact`, which the
+    // canonical one no longer has. Unset it reads as false here, leaving the exit's cold PXE
+    // cache as the only source.
+    { ...args.contractOptions, useHardcodedArtifact: true },
     args.contractOptions?.addressRegistryURL,
   )
 

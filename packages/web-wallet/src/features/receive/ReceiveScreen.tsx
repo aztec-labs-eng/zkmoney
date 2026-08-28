@@ -92,7 +92,8 @@ export function ReceiveScreen() {
           }}
         />
       )}
-      {minted && identity && (
+      {/* The share URL embeds the requester tag, so sharing waits for a registered name. */}
+      {minted && identity?.handle && (
         <SharePaylinkModal
           request={minted.row}
           requesterTag={identity.handle}

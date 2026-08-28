@@ -26,7 +26,7 @@ describe("ClaimFPC per-call policy entries", () => {
       token: TOKEN,
       sipa: { broadcaster: BROADCASTER },
       artifacts: {
-        token: await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken),
+        token: await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken),
         paylinkDirect: await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect),
         paylinkEmail: await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail),
         account: await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlpha),

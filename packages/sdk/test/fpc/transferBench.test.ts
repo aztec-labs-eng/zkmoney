@@ -1,7 +1,7 @@
 /**
  * Transfer-flow benchmark (live sandbox): per-circuit gate counts, metered DA/L2 gas, and the
  * mined transactionFee for the web wallet's simple L2 send — the ClaimFPC-sponsored,
- * TEE-attested asserted-token transfer (`TokenService.sendTokenSponsored`'s batch shapes) — in
+ * TEE-attested oxide-token transfer (`TokenService.sendTokenSponsored`'s batch shapes) — in
  * both the steady-state `sponsor` shape and the folded first-send `subscribe_with_name_claim`
  * shape, plus a plain TestToken transfer as the no-TEE comparator that isolates the
  * asserted-note + `publish_da` cost.
@@ -44,7 +44,7 @@ import type { Operation, SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, deployTestToken } from "../utils/index.js"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -67,7 +67,7 @@ const AMOUNT = 10n ** 18n
 
 describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
   const entries: BenchmarkEntry[] = []
-  let sandbox: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>
+  let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
@@ -78,7 +78,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
   let recipient: AztecAddress
 
   beforeAll(async () => {
-    sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
+    sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
     const { wallet } = sandbox
 
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
