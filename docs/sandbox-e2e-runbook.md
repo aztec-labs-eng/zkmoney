@@ -50,6 +50,28 @@ What comes up:
 | 5090 | zkmoney-api | analytics ingest |
 | — | oxide-relayer | SIPA sweeps, withdrawal finalization, L1-operation broadcast |
 
+## 2b. Testing a branch: rebuild before you bring the stack up
+
+`sandbox:up` deploys and runs; it does not rebuild the workspace TypeScript. Switching to the branch under test is therefore not enough — the sandbox comes up green against whatever `dist/` was left behind, and the mismatch surfaces far away: a blank page, a `SyntaxError` naming a module you never touched, or vite warning that a sourcemap "points to missing source files".
+
+Two build trees go stale, for different reasons.
+
+**The workspace packages.** Nothing in the bring-up rebuilds them, and the web wallet loads `@obsidion/sdk` from `packages/sdk/dist`. Build the chain from the deepest package that changed — each one wipes its own `dist`, but only its own, so building `front-core` alone leaves a stale `sdk` underneath it:
+
+```shell
+pnpm --filter @obsidion/sdk build         # core → contracts → sdk
+pnpm --filter @obsidion/front-core build
+```
+
+**The vendored oxide packages.** These rebuild only when `vendor/oxide` moves, keyed on a SHA stamp. Switching branches usually moves the pin, so `pnpm sandbox:up` handles it — but if you interrupted a build mid-way, or changed the pin without running the build, force one full pass:
+
+```shell
+rm -f vendor/oxide/l1-contracts/out/.vendor-sha
+node scripts/build-oxide-tee.mjs
+```
+
+Then restart the vite dev server. It caches resolved dependencies, so use `pnpm dev --force` if the warnings survive a plain restart.
+
 ## 3. Assert the stack is actually healthy
 
 `sandbox:up` waits for the services launcher to reach steady state, then prints an endpoint summary and exits non-zero if anything is missing — so a clean exit is already the assertion. Re-check at any time:
@@ -62,6 +84,8 @@ pgrep -f oxide-relayer.js >/dev/null && echo "relayer      up" || echo "relayer 
 ```
 
 All five must be up before you deposit anything. A dead resolver or relayer does not surface in the UI: the deposit is accepted, the address is generated, and the money simply never arrives.
+
+Sandbox contract addresses live in `packages/backend/address-registry/deployed-contracts.sandbox.json`, which is gitignored and merged over the tracked ledger by address-registry. If the wallet reports no contracts, check that file exists and re-run the deploy — it is idempotent.
 
 ## 4. Onboard a wallet
 
@@ -158,6 +182,7 @@ pnpm sandbox:down --wipe     # drops the manifest, generated .env.sandbox files,
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Deposit accepted, never credited; resolver logs `broadcast failed … Insufficient fee payer balance` | the resolver's L2 account pays for every `broadcast_sipa` from its own fee juice and has run dry | `cd packages/backend && pnpm oxide:sandbox:fund-resolver` (idempotent; the bring-up runs it too) |
+| Blank page, or a `SyntaxError` / "sourcemap points to missing source files" naming a module you never touched | stale `dist`/`dest` from another branch or oxide pin | §2b — rebuild, then restart vite with `--force` |
 | Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis for the gateway's rate limiter, which fails closed | install `redis-server`; the launcher starts one on 5079 |
 | `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` has drifted from the vendored relayer CLI | flag rename in `run.sh`; check `runtime/yarn-project/oxide-relayer/src/cli/options.ts` for the current names |
 | `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI floor | raise `--amount`, or pass `--allowBelowFee` to test the floor |
