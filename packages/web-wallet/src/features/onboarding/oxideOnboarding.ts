@@ -28,12 +28,14 @@ import {
   startOxideRegistrationSession,
   type BootstrapKeyProvider,
   type NameClaimResponse,
+  type OxideAccountServiceRoutes,
   type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
   type OxideSignDeps,
   type RegistrationBroadcaster,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
+import { cacheIssuedNameClaim } from "./nameClaim"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import { resolveBeneficiaryId } from "./registrationTerms"
 import { getPendingStore } from "./webRegistration"
@@ -288,6 +290,30 @@ function broadcasterFor(
     : registrationBroadcastSeam
 }
 
+/**
+ * The registration machine's signDomain, caching each issued claim the moment it returns. The
+ * broadcast leg re-caches the same values, but its failures are swallowed as resumable — this
+ * write is what keeps the claim durable when the broadcast never lands (`requireNameClaim` is the
+ * fallback for entries lost anyway). Best-effort: a cache-write failure must not fail the claim.
+ */
+function claimCachingRoutes(
+  config: WebWalletConfig,
+  keys: OnboardingKeys,
+  handle: string,
+): OxideAccountServiceRoutes {
+  const service = accountServiceFor(config, keys)
+  return {
+    signDomain: async (req) => {
+      const claim = await service.signDomain(req)
+      await cacheIssuedNameClaim(
+        { address: keys.account.getAddress().toString(), handle, nameHash: req.nameHash },
+        claim,
+      ).catch((err) => console.warn("[oxideOnboarding] NameClaim cache write failed:", err))
+      return claim
+    },
+  }
+}
+
 /** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
 async function registrationSessionDeps(
   handle: string,
@@ -302,7 +328,7 @@ async function registrationSessionDeps(
     env,
     masterSecret: keys.secretKey,
     l2Address: keys.account.getAddress().toString() as Hex,
-    accountService: accountServiceFor(config, keys),
+    accountService: claimCachingRoutes(config, keys, handle),
     beneficiaryId: await resolveBeneficiaryId(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
@@ -371,7 +397,7 @@ export async function buildRetrySignDeps(
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     masterSecret: keys.secretKey,
-    accountService: accountServiceFor(config, keys),
+    accountService: claimCachingRoutes(config, keys, handle),
     beneficiaryId: await resolveBeneficiaryId(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,

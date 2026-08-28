@@ -34,7 +34,7 @@ import {
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getPendingStore } from "./webRegistration"
 import { requireNameClaim } from "./nameClaim"
-import type { OnboardingKeys } from "./oxideOnboarding"
+import { accountServiceFor, type OnboardingKeys } from "./oxideOnboarding"
 
 /** A registration deposit the user can push through by hand: pending, and not already swept. */
 export function canManualRegistrationSweep(
@@ -120,7 +120,9 @@ export async function manualRegistrationSweep(
     )
   }
 
-  const claim = await requireNameClaim(record, opts.keys)
+  const claim = await requireNameClaim(record, (req) =>
+    accountServiceFor(config, opts.keys).signDomain(req),
+  )
 
   const balance = await publicClient.readContract({
     address: record.depositToken as Address,
