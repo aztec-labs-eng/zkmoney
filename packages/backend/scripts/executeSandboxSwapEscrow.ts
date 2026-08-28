@@ -6,8 +6,9 @@
  * and keep the tip. The e2e needs it because the sandbox relayer cannot complete a swap at the
  * current vendor pin: with `--allow-unprofitable` its L1-operation submitter accepts a zero-payout
  * quote, so it fires `deploy` while the escrow is still unfunded, that call no-ops, and the
- * operation is marked `executed` for good. Fixing the ordering is an upstream oxide change; until
- * the pin carries it, this script is how a sandbox swap finishes.
+ * operation is marked `executed` for good. Fixing the ordering is an upstream oxide change
+ * (https://linear.app/aztec-labs/issue/OX-905) that has a fix in review (oxide#418) but not yet at
+ * the vendor pin; once it lands, this script should be revisited.
  *
  * Usage: tsx scripts/executeSandboxSwapEscrow.ts <route> <recipient> <relayerTip> <nonce>
  * Output line to parse: `SWAP_OUTPUT_DELTA: <raw units>`
