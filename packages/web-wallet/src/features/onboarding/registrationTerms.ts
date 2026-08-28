@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
-import { parseAbi, type Address } from "viem"
+import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
 import { readDepositFee } from "@obsidion/sdk"
@@ -121,16 +121,65 @@ const REGISTRY_PARAMS_ABI = parseAbi([
   "function REGISTRATION_FEE() view returns (uint256)",
 ])
 
-/** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. The
- *  immutables live on the RegistrationController when the pin carries one; pre-split pins hold
- *  them on the registry. */
+const REGISTRY_CONTROLLER_ABI = parseAbi(["function registrationController() view returns (address)"])
+
+/**
+ * Where the schedule immutables live. The registry names its own controller, so it is the source
+ * of truth — a manifest pin can be absent or stale, and staging proved both. A pre-split registry
+ * does not answer the call and holds the immutables itself.
+ */
+export async function scheduleSource(config: WebWalletConfig, client: PublicClient): Promise<Address> {
+  const registry = requireTupleField(await getOxideTuple(config), "registry") as Address
+  try {
+    const controller = await client.readContract({
+      address: registry,
+      abi: REGISTRY_CONTROLLER_ABI,
+      functionName: "registrationController",
+    })
+    if (controller && controller !== zeroAddress) return controller
+  } catch {
+    // Pre-split registry: it holds the immutables itself.
+  }
+  return registry
+}
+
+const BENEFICIARY_ABI = parseAbi([
+  "function beneficiaries(uint256) view returns (address)",
+  "function nextBeneficiaryId() view returns (uint256)",
+])
+
+/**
+ * The fee beneficiary a registration commits to. The id is per-deployment: `RegistrationTerms`
+ * seeds only id 0 at construction and every later one needs an explicit `addBeneficiary`, so a
+ * baked-in id silently commits to a beneficiary a given deployment may never have allowlisted —
+ * and the sweep then reverts permanently, after the user has already deposited. Prefer the
+ * configured id when the chain says it is allowlisted, else fall back to the newest one that is.
+ */
+export async function resolveBeneficiaryId(
+  config: WebWalletConfig,
+  preferred: number,
+): Promise<number> {
+  const client = l1PublicClient(config)
+  const source = await scheduleSource(config, client)
+  const read = (fn: "beneficiaries" | "nextBeneficiaryId", args?: readonly [bigint]) =>
+    client.readContract({ address: source, abi: BENEFICIARY_ABI, functionName: fn, args: args as never })
+  try {
+    const at = (await read("beneficiaries", [BigInt(preferred)])) as Address
+    if (at && at !== zeroAddress) return preferred
+    const next = (await read("nextBeneficiaryId")) as bigint
+    return next > 0n ? Number(next - 1n) : preferred
+  } catch {
+    // Pre-split deployments expose no allowlist; the configured id is all there is.
+    return preferred
+  }
+}
+
+/** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. */
 export async function readRegistrationAmounts(
   config: WebWalletConfig,
 ): Promise<RegistrationAmounts> {
-  const tuple = await getOxideTuple(config)
-  const address = (tuple.registrationController ??
-    requireTupleField(tuple, "registry")) as Address
   const client = l1PublicClient(config)
+  const address = await scheduleSource(config, client)
   const [minimum, fee] = await Promise.all([
     client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_MIN" }),
     client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_FEE" }),

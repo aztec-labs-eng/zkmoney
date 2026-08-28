@@ -255,6 +255,9 @@ export interface PendingRegistrationStoreLike {
 export interface RegistrationDepositReader {
   /** ERC-20 transfers of `token` into `sipa` (bounded window). */
   readFunding(sipa: Address, token: Address): Promise<{ amount: bigint; txHash: Hex }[]>
+  /** `sipa`'s held `token` balance. Transfers are a bounded log scan and miss a deposit whose log
+   *  falls outside the window or is dropped by the RPC; the balance cannot be missed that way. */
+  readBalance(sipa: Address, token: Address): Promise<bigint>
   /** `Sweep` events on `sipa`. */
   readSweeps(sipa: Address): Promise<{ txHash: Hex }[]>
   /** The floor `account`'s deposit must clear in `token` base units: the signed terms' min + fee
@@ -493,7 +496,9 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   const runBroadcast = () =>
     deps.broadcast(payload).then(
       async () => {
-        await pendingStore.upsert(oxideAccount, { broadcast: true }).catch(() => {})
+        await pendingStore
+          .upsert(oxideAccount, { broadcast: true, lastBroadcastAt: Date.now() })
+          .catch(() => {})
         return true
       },
       (err) => {
@@ -623,7 +628,15 @@ async function resumeTickBody(
     deposits.readSweeps(sipa),
     deposits.floor(record.depositToken as Address, record.account),
   ])
-  const total = funding.reduce((sum, f) => sum + f.amount, 0n)
+  const observed = funding.reduce((sum, f) => sum + f.amount, 0n)
+  // Transfers are a bounded, chunked log scan, so a deposit whose log falls outside the window or
+  // is dropped by the RPC leaves `observed` at zero while the SIPA plainly holds the money. The
+  // balance cannot be missed that way, so it backstops the scan — the same read the relayer sweeps
+  // on. A swept SIPA reads zero either way and correctly stays unfunded.
+  const total =
+    observed > 0n
+      ? observed
+      : await deposits.readBalance(sipa, record.depositToken as Address).catch(() => 0n)
   const funded = total > 0n && total >= floor
   const swept = sweeps.length > 0
 
@@ -643,11 +656,13 @@ async function resumeTickBody(
 
   // ── Re-broadcast branch: the relayer never heard about the SIPA, or the funded deposit is not
   //    getting swept. Needs sign deps (re-derive consent, re-request the claim). ──
+  // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
+  // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time, for
+  // as long as the sweep is failing, which is exactly when it never stops. A SIPA that cannot be
+  // swept (an unallowlisted fee beneficiary, say) is a permanent condition, not a slow relayer.
+  const lastNudge = record.lastBroadcastAt ?? record.fundedAt
   const fundedTooLong =
-    funded &&
-    !swept &&
-    record.fundedAt !== undefined &&
-    now() - record.fundedAt > AWAITING_SWEEP_WINDOW_MS
+    funded && !swept && lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
   const needsBroadcast = !record.broadcast || fundedTooLong
   if (!needsBroadcast) return backoff(RESUME_DETECT_POLL_MS)
   if (escalated && !opts.force) return backoff(RESUME_TRANSIENT_RETRY_MS)
@@ -689,6 +704,12 @@ async function resumeTickBody(
     const custodial =
       record.fundedAt !== undefined || record.sweptAt !== undefined || record.fundingTxHash !== undefined
     if (custodial) return backoff(RESUME_TRANSIENT_RETRY_MS)
+    // Those flags are written by deposit detection, which only ever polls the record's CURRENT
+    // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
+    // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
+    // old address makes the record custodial no matter what the flags say.
+    const held = await deposits.readBalance(record.sipaAddress as Address, env.feeToken as Address).catch(() => 0n)
+    if (held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
     await pendingStore.remove(account).catch(() => {})
     return "failed"
   }
@@ -721,7 +742,7 @@ async function resumeTickBody(
     const consentSig = await consentFor(signDeps.masterSecret, derivation, env)
     await signDeps.broadcast(assemblePayload(derivation, claim, consentSig))
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
-    await pendingStore.upsert(account, { broadcast: true }).catch(() => {})
+    await pendingStore.upsert(account, { broadcast: true, lastBroadcastAt: now() }).catch(() => {})
   } catch (err) {
     return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
   }

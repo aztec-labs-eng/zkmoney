@@ -104,6 +104,7 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
     },
     deposits: {
       readFunding: vi.fn(async () => []),
+      readBalance: vi.fn(async () => 0n),
       readSweeps: vi.fn(async () => []),
       floor: vi.fn(async () => 0n),
     },

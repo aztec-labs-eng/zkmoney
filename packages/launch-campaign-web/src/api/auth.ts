@@ -293,6 +293,8 @@ export interface CampaignContext {
   accountServiceUrl: string
   /** Wire domain the `/api/registration/available` proxy hashes handles against (env.ts). */
   ensDomain: string
+  /** True only for the in-process vite dev server, which is what gates the dev-only routes. */
+  localDev: boolean
 }
 
 export interface ServerContext {
@@ -345,6 +347,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     background,
     accountServiceUrl: env.accountServiceUrl,
     ensDomain: env.ensDomain,
+    localDev: !env.deployed,
   }
   return { auth, db, campaign }
 }

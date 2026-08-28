@@ -38,7 +38,7 @@ export function DepositTermsModal({
   error?: string
   /** Go get the deposit address (the passkey first, then the claim). */
   onDeposit: () => void
-  /** Free names only: open the wallet now and deposit before the reservation ends. */
+  /** Open the wallet now and deposit before the reservation ends. Admission still gates entry. */
   onEnterLater: () => void
   /** Stops watching the in-flight ceremony/claim. */
   onCancel: () => void
@@ -99,21 +99,15 @@ export function DepositTermsModal({
             isDisabled={!supported}
             onClick={onDeposit}
           />
-          {terms.free && (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              style={{
-                display: "block",
-                width: "fit-content",
-                margin: "16px auto 0",
-                fontSize: 14,
-              }}
-              onClick={onEnterLater}
-            >
-              Enter now, deposit later
-            </button>
-          )}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-invite__link"
+            style={{ display: "block", width: "fit-content", margin: "16px auto 0", fontSize: 14 }}
+            onClick={onEnterLater}
+            disabled={!supported}
+          >
+            I&apos;ll do this later
+          </button>
         </>
       )}
     </OnboardingModal>

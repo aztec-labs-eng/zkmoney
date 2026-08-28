@@ -62,6 +62,7 @@ function makeL1(owner: Address = zeroAddress) {
 function makeDeposits(): RegistrationDepositReader {
   return {
     readFunding: vi.fn(async () => []),
+    readBalance: vi.fn(async () => 0n),
     readSweeps: vi.fn(async () => []),
     floor: vi.fn(async () => 10n),
   }

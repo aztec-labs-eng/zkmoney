@@ -60,6 +60,9 @@ export interface PendingRegistrationRecord {
   depositToken: Hex
   /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */
   broadcast: boolean
+  /** ms epoch of the last broadcast. Paces the re-broadcast nudge: without it a funded record that
+   *  never gets swept re-broadcasts on every poll, each one a client proof. */
+  lastBroadcastAt?: number
   /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
   fundedAt?: number
   /** The L1 transfer that funded the SIPA (self-initiated deposits only; a third-party's is invisible). */

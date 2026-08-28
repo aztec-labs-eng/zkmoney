@@ -11,7 +11,7 @@ import {
   type ReserveOutcome,
 } from "../registration/campaignAccount"
 import { fetchSessionUser } from "../auth"
-import { rememberReservation } from "../registration/handoff"
+import { FREE_TAG_WINDOW_DAYS, rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 import { useAdmissionPeek } from "../state/useAdmission"
@@ -26,7 +26,7 @@ type Step =
   | { id: "pick" }
   | { id: "explain" }
   | { id: "busy"; label: string }
-  | { id: "reserved"; handle: string; free: boolean; deadline?: string }
+  | { id: "reserved"; handle: string; deadline?: string }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
   | { id: "retry"; handle: string }
@@ -167,9 +167,17 @@ export function Register({ onClose }: { onClose: () => void }) {
           body: JSON.stringify({ handle: normalized }),
         })
         if (!res.ok) throw new Error("could not save the name")
-        const free = Boolean(outcome.claim.waiver)
-        rememberReservation({ handle: normalized, free, deadline: outcome.claim.deadline })
-        setStep({ id: "reserved", handle: normalized, free, deadline: outcome.claim.deadline })
+        // The operator's signed terms decide the amounts; the window only stands in until a claim
+        // exists. Keep the struct itself so the wallet is handed the signature, not a guess.
+        const terms = outcome.claim.terms
+        rememberReservation({
+          handle: normalized,
+          free: terms ? terms.fee === "0" : Boolean(outcome.claim.waiver),
+          deadline: outcome.claim.deadline,
+          reservedAt: Date.now(),
+          terms,
+        })
+        setStep({ id: "reserved", handle: normalized, deadline: outcome.claim.deadline })
       } else if (outcome.kind === "taken") {
         setStep({ id: "taken", handle: normalized })
       } else if (outcome.kind === "blocked") {
@@ -239,7 +247,9 @@ export function Register({ onClose }: { onClose: () => void }) {
           <svg width="48" height="48" viewBox="0 0 24 24" fill="#56e79d" aria-hidden>
             <path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm4.7 6.7-6 6-2.4-2.4-1.4 1.4 3.8 3.8 7.4-7.4-1.4-1.4Z" />
           </svg>
-          {step.free && <p className="lcw-result__caption">ONE OF THE FIRST 500 &mdash; FREE</p>}
+          <p className="lcw-result__caption">
+            {`FREE IF YOU DEPOSIT WITHIN ${FREE_TAG_WINDOW_DAYS} DAYS`}
+          </p>
           <h2>@{step.handle} is reserved</h2>
           {step.deadline && <ReservedCountdown deadline={step.deadline} />}
           <p>

@@ -43,7 +43,7 @@ export const SHARE_POST_DRAFT =
 // ---------------------------------------------------------------------------
 // Dev knobs: make every state reachable without editing code. Driven by the
 // dev panel (gear button) and by URL params, e.g.
-//   ?screen=queue  ?lookup=two-roles  ?sign=already-claimed  ?reset=1
+//   ?screen=queue  ?lookup=two-roles  ?sign=already-claimed  ?waiver=expired  ?reset=1
 // Active in dev builds; production builds must opt in with VITE_ENABLE_DEV_TOOLS=true
 // (set on Vercel previews while the front end runs on mocks).
 // ---------------------------------------------------------------------------
@@ -68,9 +68,14 @@ export const CAMPAIGN_ENV: CampaignEnv = import.meta.env.DEV
 
 export const IS_PRODUCTION = CAMPAIGN_ENV === "prod"
 
+/** Free-tag window state. "auto" uses the real clock; the others force it open or closed. */
+export type WaiverPolicy = "auto" | "free" | "expired"
+
 export interface DevKnobs {
   /** Outcome of the next address lookup. "auto" runs the real local tree check (src/eligibility). */
   lookup: "auto" | "not-found" | "one-role" | "two-roles"
+  /** Free-tag window for the deposit quote. */
+  waiver: WaiverPolicy
   /** Outcome of the next signature attempt. "success" runs the real sign/prove/submit flow. */
   sign: SignOutcome
   /** Mock latency in ms for forced lookup / signing outcomes. */
@@ -79,6 +84,7 @@ export interface DevKnobs {
 
 export const devKnobs: DevKnobs = {
   lookup: "auto",
+  waiver: "auto",
   sign: "success",
   latencyMs: 900,
 }
@@ -106,6 +112,8 @@ if (DEV_TOOLS_ENABLED) {
     devKnobs.lookup = lookup
   const sign = params.get("sign")
   if (sign === "already-claimed" || sign === "failure" || sign === "success") devKnobs.sign = sign
+  const waiver = params.get("waiver")
+  if (waiver === "auto" || waiver === "free" || waiver === "expired") devKnobs.waiver = waiver
 }
 
 // "landing" | "verified" | "queue" | null

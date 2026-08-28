@@ -414,7 +414,8 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
 
   /**
    * "Enter without a name": the wallet runs nameless and Home prompts for the registration later.
-   * Same ceremony, no claim; admission still gates, so only an off-waitlist passkey enters.
+   * No claim; admission still gates, so only an off-waitlist passkey enters. A hand-off arrives
+   * with the campaign's passkey already made, so it is asserted rather than minting a second one.
    */
   const enterNameless = async () => {
     if (mock) return mockAdvance("allset")
@@ -427,12 +428,20 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     try {
       if (!keysRef.current) {
         const elapsed = lapTimer()
-        const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "zk.money")
-        const keys = await collectOnboardingKeys(account)
+        if (passkeyEntry && !obsidionWallet)
+          throw new Error("wallet is still starting, try again in a moment")
+        const keys = passkeyEntry
+          ? await reusePasskeyAccount(obsidionWallet!, undefined, passkeyHints)
+          : await collectOnboardingKeys(
+              await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "zk.money"),
+            )
         if (gen !== opGen.current) return
         keysRef.current = keys
         addressRef.current = keys.account.getAddress().toString()
-        fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "create" })
+        fireEvent("onboarding_account_created", {
+          duration_ms: elapsed(),
+          mode: passkeyEntry ? "enter" : "create",
+        })
       }
       await finishSignup()
     } catch (err) {
@@ -1127,7 +1136,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           }
           error={step === "create" ? modalError : undefined}
           onDeposit={() => leaveTerms(true)}
-          onEnterLater={() => leaveTerms(false)}
+          onEnterLater={() => (freeHint || mock?.free ? leaveTerms(false) : void enterNameless())}
           onCancel={cancelModalOp}
           onClose={() => steerToInvite()}
         />

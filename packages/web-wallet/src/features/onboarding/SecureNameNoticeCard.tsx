@@ -96,8 +96,11 @@ export function RegisterNameCard() {
   const identity = loadWalletIdentity()
   if (!identity || identity.handle) return null
   return (
-    <Card padding={16} style={{ marginBottom: 24 }} data-testid="register-name-prompt">
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <Card padding={16} style={{ marginBottom: 24 }}>
+      <div
+        data-testid="register-name-prompt"
+        style={{ display: "flex", flexDirection: "column", gap: 10 }}
+      >
         <span
           className="zkm-type-card-title"
           style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}

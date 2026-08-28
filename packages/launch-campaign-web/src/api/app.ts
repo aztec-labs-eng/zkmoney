@@ -50,6 +50,7 @@ import {
   recordPushReceipt,
   savePushSubscription,
 } from "./push"
+import { setAccessGranted } from "./access"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
@@ -92,6 +93,7 @@ function clientAddress(c: Context): string | null {
 }
 
 const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
+  localDev: true,
   siteUrl: "http://localhost:3000",
   inviteBaseUrl: "http://localhost:3000/invite",
   inviteCookieDomain: undefined,
@@ -322,6 +324,24 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     c.header("Cache-Control", "private, no-store")
     return c.json(result.state)
   })
+
+  /**
+   * Dev-only, and never mounted on the deployed API: the dev panel's off-waitlist toggle. The
+   * wallet decides entry from the database (POST /api/admission/verify), so the switch has to
+   * land there rather than in client state alone.
+   */
+  if (ctx.localDev) {
+    app.post("/api/dev/admission", async (c) => {
+      const userId = await requireUserId(c)
+      const granted = ((await c.req.json().catch(() => null)) as { granted?: unknown } | null)
+        ?.granted
+      if (typeof granted !== "boolean") throw apiError(400, "granted must be a boolean")
+      await setAccessGranted(db, userId, granted)
+      const state = await admissionState(db, userId)
+      if (!state) throw apiError(404, "Unknown user")
+      return c.json(state)
+    })
+  }
 
   /** Client-asserted reward actions (share on X); the rest are awarded server-side. */
   app.post("/api/actions/:action", async (c) => {
