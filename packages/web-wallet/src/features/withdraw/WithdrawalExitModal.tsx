@@ -12,6 +12,7 @@ import {
   truncateMiddle,
   useAssetContext,
   useAztecContext,
+  withdrawalRecipients,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
@@ -54,8 +55,9 @@ export function WithdrawalExitModal({
   const config = getConfig()
   const amount = `${record.amount} ${record.tokenSymbol}`
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
-  const swap = record.swapOutput
-  const releasedTo = swap ? truncateMiddle(record.swapEscrow ?? record.recipient, 12) : recipient
+  const { release, viaEscrow } = withdrawalRecipients(record)
+  const swap = viaEscrow ? record.swapOutput : undefined
+  const releasedTo = viaEscrow ? truncateMiddle(release, 12) : recipient
   const { obsidionWallet } = useAztecContext()
   const { teeSigner } = useAssetContext()
   const { copied, copy } = useCopy()

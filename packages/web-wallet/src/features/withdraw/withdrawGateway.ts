@@ -35,6 +35,7 @@ import {
 import {
   newWithdrawalLocalId,
   resolveWithdrawalWiring,
+  withdrawalRecipients,
   WithdrawalStorage,
   WithdrawalTrackingService,
   type AddressScreener,
@@ -201,7 +202,7 @@ async function submitSponsoredWithdrawalFlow(
     }
   }
 
-  await store.create({
+  const record = await store.create({
     localId,
     operationId,
     recipient,
@@ -223,8 +224,9 @@ async function submitSponsoredWithdrawalFlow(
 
   try {
     onStage("proving")
+    // Off the persisted record, so what the burn pays can never drift from what was written.
     const result = await deps.tokenService.exitToL1PrivateSponsored(
-      EthAddress.fromString(swap ? swap.plan.escrow : recipient),
+      EthAddress.fromString(withdrawalRecipients(record).release),
       amountDisplay,
       sponsor,
       {
