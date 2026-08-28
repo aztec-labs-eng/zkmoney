@@ -138,15 +138,19 @@ Sandbox rates, applied to the **swap input** — not the amount you typed:
 | ETH | swap input × 1/3000 |
 | DAI | 1:1, direct withdrawal, no escrow |
 
-`swap input = amount − WITHDRAW_PROCESSOR_TIP (0.1 DAI) − prover tip (0) − FPC_FUNDING_CUT (0 on sandbox) − SWAP_ON_WITHDRAW_RELAYER_TIP (5 DAI)`. Both tips are flat, and both are wallet constants in `packages/core/src/constants/index.ts`. So a 100 DAI withdrawal swaps 94.9 and quotes 93.951 USDC or 0.03163 ETH — the estimate is already net of fees, which is why it looks about 5% light at this amount and proportionally less on larger ones. The same 5.1 DAI is the route's minimum: below it there is nothing left to swap and the form refuses the amount.
+The typed amount is not what gets swapped. The wallet burns the typed amount **plus** the 0.1 DAI processor tip, the portal takes that tip on release, and the escrow then holds back its 5 DAI relayer tip — so `swap input = amount − SWAP_ON_WITHDRAW_RELAYER_TIP (5 DAI)`, both tips being flat wallet constants in `packages/core/src/constants/index.ts`. A 100 DAI withdrawal therefore burns 100.1, funds the escrow with 100.0, swaps **95.0**, and quotes 94.05 USDC or 0.0316667 ETH. The estimate is already net of fees, which is why it looks about 5% light at this amount and proportionally less on larger ones. 5 DAI is also the route's minimum: below it there is nothing left to swap and the form refuses the amount.
 
 The burn pays a counterfactual `SwapEscrow`; deploying that escrow is what runs the swap and pays out on L1.
 
-### The relayer cannot finish the swap at the current pin
+### Finishing the swap by hand (fallback)
 
-The sandbox relayer runs `--allow-unprofitable`, which removes the payout floor for `l1-operations` too. Its submitter therefore accepts a zero-payout quote and fires `SwapEscrowFactory.deploy` while the escrow is still unfunded. That call is a balance-gated no-op, it mines successfully, and the operation is marked `executed` for good — so the swap never runs once the funds land. The fix is upstream in oxide (defer a zero-payout operation under every policy). Until the pin carries it, finish the swap by hand.
+Expect the relayer to complete the swap on its own: at the current pin it deployed and executed both escrows of a two-withdrawal run within a few L1 blocks of each release, taking the 5 DAI tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
 
-`deploy` is permissionless and pays its caller the tip, so this is the same self-execution path a user has in production.
+The failure it guards against is real but was not observed. The sandbox relayer runs `--allow-unprofitable`, which removes the payout floor for `l1-operations` too, so its submitter can accept a zero-payout quote and fire `SwapEscrowFactory.deploy` while the escrow is still unfunded. That call is a balance-gated no-op that mines successfully, and the operation can then be marked `executed` for good, stranding the swap. Deferring a zero-payout operation under every policy would be an upstream oxide change (OX-1458, closed as accepted); until then the escape hatch below is how a stuck escrow gets finished.
+
+`deploy` is permissionless and pays its caller the tip, so this is the same self-execution path a user has in production — nothing is stranded, because anyone can run it and keep the tip.
+
+A no-op tells you the escrow was not funded when you called: `ESCROW_DAI: 0`, no swap, and on the ETH route a negative `SWAP_OUTPUT_DELTA` that is just the gas you spent. Either the release has not landed yet, or the relayer already swept it.
 
 Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. Then:
 
@@ -161,15 +165,35 @@ It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain
 
 ### Verify the L1 payout independently
 
-```shell
-FACTORY=$(jq -r '.versions.v4.current.swapEscrowFactory' packages/backend/address-registry/sandbox.json)
-IMPL=$(cast call "$FACTORY" 'IMPLEMENTATION()(address)' --rpc-url http://127.0.0.1:8545)
-USDC=$(cast call "$IMPL" 'USDC()(address)' --rpc-url http://127.0.0.1:8545)
-USDT=$(cast call "$IMPL" 'USDT()(address)' --rpc-url http://127.0.0.1:8545)
+Run these from the **repo root** — the manifest path is root-relative, unlike the `cd packages/backend` block above.
 
-cast call "$USDC" 'balanceOf(address)(uint256)' <RECIPIENT> --rpc-url http://127.0.0.1:8545
-cast call "$USDT" 'balanceOf(address)(uint256)' <RECIPIENT> --rpc-url http://127.0.0.1:8545
-cast balance <RECIPIENT> --rpc-url http://127.0.0.1:8545   # ETH route
+Pick an L1 recipient you are not otherwise using — Anvil account #1, `0x70997970C51812dc3A010C7d01b50e0d17dc79C8`, is what the browser e2e uses. Anvil account #0 is unusable as a proof: it publishes L2 blocks, so it spends far more gas per minute than a swap pays out, and on this sandbox it is also the relayer being tipped. Its balance moves for three unrelated reasons at once.
+
+The authoritative check is the execution itself, and it holds for any recipient:
+
+```shell
+RPC=http://127.0.0.1:8545
+FACTORY=$(jq -r '.versions.v4.current.swapEscrowFactory' packages/backend/address-registry/sandbox.json)
+
+# Did the swap run at all, and against which escrow?
+cast logs --from-block 0 --address "$FACTORY" 'SwapEscrowExecuted(address,address)' --rpc-url $RPC
+
+# What the escrow actually paid out — the internal transfer, not an inferred balance delta.
+cast run <EXECUTION_TX> --rpc-url $RPC | grep -E 'fallback\{value|transfer\('
+```
+
+The ETH route pays with a plain call, so it emits no log and shows up only in the trace, as `<RECIPIENT>::fallback{value: …}`. The stables show a `Transfer` to the recipient. Either way the DAI leg of the same trace tells you the swap input, which should be your typed amount minus the 5 DAI relayer tip.
+
+With an idle recipient, the balance reads are then a valid cross-check:
+
+```shell
+IMPL=$(cast call "$FACTORY" 'IMPLEMENTATION()(address)' --rpc-url $RPC)
+USDC=$(cast call "$IMPL" 'USDC()(address)' --rpc-url $RPC)
+USDT=$(cast call "$IMPL" 'USDT()(address)' --rpc-url $RPC)
+
+cast call "$USDC" 'balanceOf(address)(uint256)' <RECIPIENT> --rpc-url $RPC
+cast call "$USDT" 'balanceOf(address)(uint256)' <RECIPIENT> --rpc-url $RPC
+cast balance <RECIPIENT> --rpc-url $RPC   # ETH route
 ```
 
 ## 7. Tear down
