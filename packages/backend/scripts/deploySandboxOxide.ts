@@ -259,7 +259,7 @@ function secp256k1PublicKeyPoint(privateKey: Hex): { x: bigint; y: bigint } {
   }
 }
 
-async function resolverL2Address(): Promise<Hex> {
+export async function resolverL2Address(): Promise<Hex> {
   const secret = env("OXIDE_RESOLVER_L2_ACCOUNT_SECRET", DEFAULT_RESOLVER_L2_ACCOUNT_SECRET)
   const salt = env("OXIDE_RESOLVER_L2_ACCOUNT_SALT", DEFAULT_RESOLVER_L2_ACCOUNT_SALT)
   if (!L2_ADDRESS.test(secret) || !L2_ADDRESS.test(salt)) {

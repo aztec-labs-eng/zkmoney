@@ -232,6 +232,10 @@ PORT_OFFSET="${PORT_OFFSET:-0}"
 ACCOUNT_PORT=$((5060 + PORT_OFFSET))
 ADDR_PORT=$((8082 + PORT_OFFSET))
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
+# The resolver's CCIP gateway rate-limits through a shared Redis and fails closed without one, so
+# the sandbox runs its own throwaway instance. Off the default 6379 so it never adopts — or kills —
+# a Redis the developer runs for something else.
+RESOLVER_REDIS_PORT=$((5079 + PORT_OFFSET))
 ENCLAVE_HTTP_PORT=$((5071 + PORT_OFFSET))
 ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
 
@@ -252,6 +256,7 @@ echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."
 echo "  Address Registry    → localhost:$ADDR_PORT"
 echo "  Account Service     → localhost:$ACCOUNT_PORT"
 echo "  Resolver Service    → localhost:$RESOLVER_PORT"
+echo "  Resolver Redis      → localhost:$RESOLVER_REDIS_PORT"
 if [ "$WITH_ENCLAVE" = "1" ]; then
   echo "  Mock TEE Enclave    → localhost:$ENCLAVE_HTTP_PORT"
 fi
@@ -259,7 +264,7 @@ echo ""
 
 # Kill any existing processes on these ports (5071/5001 are idempotent even without --with-enclave —
 # harmless if nothing is listening, and cleans up a prior --with-enclave run's leftovers)
-for port in $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
+for port in $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT $RESOLVER_REDIS_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -282,7 +287,20 @@ sleep 2
   "${PNPM[@]}" exec tsx app.ts) &
 PID_ACCOUNT=$!
 
-(cd "$BACKEND_DIR/resolver-service" && ./run.sh) &
+command -v redis-server >/dev/null 2>&1 || {
+  echo "redis-server not found — the resolver gateway refuses every resolve without it." >&2
+  echo "Install it (macOS: brew install redis) and re-run." >&2
+  kill $PID_ADDR $PID_ACCOUNT 2>/dev/null || true
+  exit 1
+}
+# In-memory only: the buckets are per-run throwaway state, and an RDB dump in the repo would be
+# checked-in noise. Output joins every other service's on the launcher's stdout, quietened past the
+# startup banner.
+redis-server --port "$RESOLVER_REDIS_PORT" --save '' --appendonly no --loglevel warning &
+PID_REDIS=$!
+
+(cd "$BACKEND_DIR/resolver-service" && \
+  OXIDE_RESOLVER_REDIS_URL="redis://127.0.0.1:$RESOLVER_REDIS_PORT" ./run.sh) &
 PID_RESOLVER=$!
 
 # 5. Mock TEE/enclave (--with-enclave only) — must be up + registered before the relayer runs
@@ -316,7 +334,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
   PID_ENCLAVE=$!
   wait_enclave || {
-    kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+    kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_REDIS $PID_ENCLAVE 2>/dev/null || true
     exit 1
   }
 
@@ -332,12 +350,12 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
     wait_enclave || {
-      kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_REDIS $PID_ENCLAVE 2>/dev/null || true
       exit 1
     }
     if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
       echo "Registration failed twice — exiting. Re-run the launcher to try again."
-      kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_REDIS $PID_ENCLAVE 2>/dev/null || true
       exit 1
     fi
   fi
@@ -367,6 +385,7 @@ echo "All services started ($NETWORK)"
 echo "  Address Registry  PID: $PID_ADDR"
 echo "  Account Service   PID: $PID_ACCOUNT"
 echo "  Resolver Service  PID: $PID_RESOLVER"
+echo "  Resolver Redis    PID: $PID_REDIS"
 if [ -n "$PID_ENCLAVE" ]; then
   echo "  Mock TEE Enclave  PID: $PID_ENCLAVE"
 fi
@@ -376,5 +395,12 @@ echo "Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_REDIS $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+
+# Steady state: every service is started and no start-up path above can still tear them down. A
+# supervising sandbox-up.sh waits on this before it trusts the ports.
+if [ -n "${LAUNCHER_READY_FILE:-}" ]; then
+  : > "$LAUNCHER_READY_FILE"
+fi
+
 wait
