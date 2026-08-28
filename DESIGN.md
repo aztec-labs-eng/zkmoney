@@ -3309,7 +3309,7 @@ same constant as its local version — so a sandbox deployed into any other slot
 wallet, which reports no addresses rather than failing loudly. `sandbox-up.sh`'s `DEPLOY_VERSION`,
 the launcher's `CONTRACT_VERSION`/`OBSIDION_VERSION`, and `dev-up.sh`'s backend-readiness poll
 therefore all default to that constant (read out of `@obsidion/core/constants`), and the sponsorFPC
-funding step is passed the same value. **One aztec version, read not hardcoded.** The node it
+funding step is passed the same value. The bring-up script passes that version and the registry path to its post-deploy Node completeness check as arguments rather than interpolating them into the JavaScript source, keeping the validator source static and insulated from shell quoting. **One aztec version, read not hardcoded.** The node it
 starts, the `aztec-nargo` that compiles the vendored oxide contracts, and the `@aztec/builder` that
 codegens their TS bindings must all be the repo's pinned SDK version — bindings emitted by one
 builder against another's artifacts do not typecheck. `AZTEC_VERSION` (exported by CI, otherwise

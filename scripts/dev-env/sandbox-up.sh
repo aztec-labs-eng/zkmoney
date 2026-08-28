@@ -204,11 +204,16 @@ say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
   GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
   pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
   echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
-node -e "
-const j = require('$REGISTRY_JSON')['$DEPLOY_VERSION']
-const missing = ['sponsorFPC','obsidionFPC','oidcKeyRegistry','claimFpc','assertedToken'].filter(k => !j?.[k]?.address?.sandbox)
-if (missing.length) { console.error('missing sandbox addresses: ' + missing.join(', ')); process.exit(1) }
-"
+node -e '
+const j = require(process.argv[1])[process.argv[2]]
+const missing = ["sponsorFPC", "obsidionFPC", "oidcKeyRegistry", "claimFpc", "assertedToken"].filter(
+  key => !j?.[key]?.address?.sandbox,
+)
+if (missing.length) {
+  console.error("missing sandbox addresses: " + missing.join(", "))
+  process.exit(1)
+}
+' "$REGISTRY_JSON" "$DEPLOY_VERSION"
 say "obsidion contracts OK"
 
 # ── 5. Backend services ─────────────────────────────────────────────────────
