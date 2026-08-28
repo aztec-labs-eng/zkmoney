@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react"
-import { Network } from "@obsidion/core/constants"
+import { Network, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
+  readFpcFundingCut,
   sandboxSwapOnWithdrawQuote,
+  swapInputAmount,
   SwapOnWithdrawQuoteReader,
   type SwapOnWithdrawOutput,
   type SwapOnWithdrawQuote,
 } from "@obsidion/sdk"
-import { formatUnits, parseUnits, type Address } from "viem"
+import { formatUnits, parseUnits, type Address, type PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
@@ -22,26 +24,47 @@ export type RequestWithdrawalQuote = (
   amountInAtomic: bigint,
 ) => Promise<SwapOnWithdrawQuote>
 
+// An immutable on a per-deployment portal, so read it once.
+let fpcFundingCutCache: { portal: Address; value: Promise<bigint> } | undefined
+
+function fpcFundingCut(client: PublicClient, portal: Address): Promise<bigint> {
+  if (fpcFundingCutCache?.portal !== portal) {
+    const value = readFpcFundingCut(client, portal)
+    fpcFundingCutCache = { portal, value }
+    value.catch(() => {
+      if (fpcFundingCutCache?.value === value) fpcFundingCutCache = undefined
+    })
+  }
+  return fpcFundingCutCache.value
+}
+
 async function requestWithdrawalQuote(
   output: SwapOnWithdrawOutput,
   amountInAtomic: bigint,
 ): Promise<SwapOnWithdrawQuote> {
   const config = getConfig()
+  const tuple = await getOxideTuple(config)
+  const client = l1PublicClient(config)
+  // Quote what the escrow will actually swap, not the typed amount: the portal pays the tips and
+  // the FPC cut out of the burn, then the escrow holds back its relayer tip.
+  const swapInput = swapInputAmount(amountInAtomic, {
+    processorTip: WITHDRAW_PROCESSOR_TIP,
+    proverTip: 0n,
+    fpcFundingCut: await fpcFundingCut(client, requireTupleField(tuple, "portal") as Address),
+    relayerTip: BigInt(requireTupleField(tuple, "swapRelayerTip")),
+  })
+  if (swapInput <= 0n) throw new RangeError("Amount does not cover the withdrawal fees")
   // Sandbox quotes come from the mock router's own rate, so the estimate matches the executed
   // swap exactly; mainnet quotes come from Uniswap's QuoterV2.
   if (config.network === Network.SANDBOX) {
-    const tuple = await getOxideTuple(config)
     return sandboxSwapOnWithdrawQuote(
-      l1PublicClient(config),
+      client,
       requireTupleField(tuple, "swapEscrowFactory") as Address,
       output,
-      amountInAtomic,
+      swapInput,
     )
   }
-  return new SwapOnWithdrawQuoteReader(l1PublicClient(config), config.network).quoteExactInput(
-    output,
-    amountInAtomic,
-  )
+  return new SwapOnWithdrawQuoteReader(client, config.network).quoteExactInput(output, swapInput)
 }
 
 /** Debounced, stale-safe quote state for one exact source-asset amount. */

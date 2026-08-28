@@ -24,6 +24,7 @@ import {
   L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
+  readFpcFundingCut,
   SIPABroadcasterContract,
   swapBroadcastCall,
   type ObsidionAccount,
@@ -40,7 +41,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
@@ -184,6 +185,10 @@ async function submitSponsoredWithdrawalFlow(
       amount: parseUnits(amountDisplay, DEFAULT_DECIMALS),
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,
+      fpcFundingCut: await readFpcFundingCut(
+        l1PublicClient(getConfig()),
+        requireTupleField(tuple, "portal") as Address,
+      ),
       relayerTip: BigInt(requireTupleField(tuple, "swapRelayerTip")),
     })
     swap = {
