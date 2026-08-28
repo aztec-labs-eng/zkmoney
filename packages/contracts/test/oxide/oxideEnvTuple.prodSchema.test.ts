@@ -201,21 +201,6 @@ describe("extractOxideEnvTuple — mainnet prod gate", () => {
     expect(() => extractOxideEnvTuple(m, "v4", PROD_OPTS)).not.toThrow()
   })
 
-  // The tip IS the relayer's payout, so a zero or non-numeric one means the swap never executes.
-  it("rejects a zero or non-numeric swapRelayerTip once published", () => {
-    for (const bad of ["0", "000", "", "5.5", "5e18", "abc"]) {
-      const m = prodManifest()
-      m.versions.v4.current.swapRelayerTip = bad
-      expect(() => extractOxideEnvTuple(m, "v4", PROD_OPTS)).toThrow(/swapRelayerTip/)
-    }
-  })
-
-  it("accepts a positive decimal swapRelayerTip", () => {
-    const m = prodManifest()
-    m.versions.v4.current.swapRelayerTip = "5000000000000000000"
-    expect(() => extractOxideEnvTuple(m, "v4", PROD_OPTS)).not.toThrow()
-  })
-
   it("rejects a gitSha mismatch even when the version string matches", () => {
     expect(() =>
       extractOxideEnvTuple(prodManifest(), "v4", {

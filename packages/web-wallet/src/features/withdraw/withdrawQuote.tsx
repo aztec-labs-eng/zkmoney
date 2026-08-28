@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react"
-import { Network, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import {
+  Network,
+  SWAP_ON_WITHDRAW_RELAYER_TIP,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
 import {
   readFpcFundingCut,
   sandboxSwapOnWithdrawQuote,
@@ -51,7 +55,7 @@ async function requestWithdrawalQuote(
     processorTip: WITHDRAW_PROCESSOR_TIP,
     proverTip: 0n,
     fpcFundingCut: await fpcFundingCut(client, requireTupleField(tuple, "portal") as Address),
-    relayerTip: BigInt(requireTupleField(tuple, "swapRelayerTip")),
+    relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
   })
   if (swapInput <= 0n) throw new RangeError("Amount does not cover the withdrawal fees")
   // Sandbox quotes come from the mock router's own rate, so the estimate matches the executed
@@ -90,8 +94,7 @@ export function useSwapMinimumAtomic(receiveAsset: WithdrawalReceiveAsset): bigi
           l1PublicClient(config),
           requireTupleField(tuple, "portal") as Address,
         )
-        const tip = BigInt(requireTupleField(tuple, "swapRelayerTip"))
-        if (active) setFloor(WITHDRAW_PROCESSOR_TIP + cut + tip)
+        if (active) setFloor(WITHDRAW_PROCESSOR_TIP + cut + SWAP_ON_WITHDRAW_RELAYER_TIP)
       } catch {
         if (active) setFloor(0n)
       }

@@ -1,8 +1,7 @@
 /**
- * extractOxideEnvTuple — coverage for the swap-on-withdraw pair: `current.swapEscrowFactory` and
- * `current.swapRelayerTip`. Both are deployment-coupled (the factory's CREATE2 escrows commit to
- * per-deployment token/router addresses; the tip tracks that deployment's gas break-even), so
- * `current`-only like `pool` — mirrors oxideEnvTuple.sipaFields.test.ts.
+ * extractOxideEnvTuple — coverage for `current.swapEscrowFactory`. Deployment-coupled (its CREATE2
+ * escrows commit to per-deployment token/router addresses), so `current`-only like `pool` — mirrors
+ * oxideEnvTuple.sipaFields.test.ts.
  */
 
 import { describe, it, expect } from "vitest"
@@ -25,7 +24,6 @@ const VALID_CURRENT = {
 }
 
 const SWAP_ESCROW_FACTORY = "0x35Ac1eBBeFDa199e0Ac1b4c8dAd88e64a1D67AcA"
-const SWAP_RELAYER_TIP = "5000000000000000000"
 const TOKEN = "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e"
 
 const manifest = (shared: Record<string, unknown>, current: Record<string, unknown> = {}) => ({
@@ -55,22 +53,6 @@ describe("extractOxideEnvTuple — swap-on-withdraw fields", () => {
       "v4",
     )
     expect(tuple.swapEscrowFactory).toBeUndefined()
-  })
-
-  it("parses current.swapRelayerTip", () => {
-    const { tuple } = extractOxideEnvTuple(
-      manifest({ token: TOKEN }, { swapRelayerTip: SWAP_RELAYER_TIP }),
-      "v4",
-    )
-    expect(tuple.swapRelayerTip).toBe(SWAP_RELAYER_TIP)
-  })
-
-  it("keeps swapRelayerTip current-only too", () => {
-    const { tuple } = extractOxideEnvTuple(
-      manifest({ token: TOKEN, swapRelayerTip: SWAP_RELAYER_TIP }),
-      "v4",
-    )
-    expect(tuple.swapRelayerTip).toBeUndefined()
   })
 
   it("parses the additively-extended canonical fixture (cross-suite parity)", () => {

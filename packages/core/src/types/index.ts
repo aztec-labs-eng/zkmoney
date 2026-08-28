@@ -180,16 +180,6 @@ export interface OxideEnvTuple {
   /** L1 SwapEscrowFactory for swap-on-withdraw. Deployment-coupled (`current` only); a swap
    *  withdrawal fails loudly at submit where the manifest hasn't published one yet. */
   swapEscrowFactory?: string
-  /**
-   * DAI a swap-on-withdraw escrow pays whoever deploys it and runs the swap, raw base units as a
-   * decimal string. It IS the relayer's whole payout — the OperationExecutor sweeps its post-call
-   * balance — so a zero or absent tip means no relayer executes the swap under any policy. It lives
-   * in the manifest rather than in our constants because its break-even moves with L1 gas and with a
-   * relayer profit policy oxide owns, exactly like the subsidy managers.
-   *
-   * A network whose manifest omits it offers no swap routes at all.
-   */
-  swapRelayerTip?: string
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */

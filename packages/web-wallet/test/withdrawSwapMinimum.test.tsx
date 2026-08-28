@@ -1,14 +1,21 @@
 /**
  * A swap route has to leave the escrow something to swap after the processor tip, the portal's FPC
  * cut and the escrow's relayer tip. Below that floor `planSwapOnWithdraw` throws at submit, so the
- * form must refuse the amount instead — a nonzero relayer tip is what makes this reachable.
+ * form must refuse the amount instead. Boundaries are derived from the tip constants, so retuning
+ * a tip cannot leave this passing vacuously.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { formatUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
+import { SWAP_ON_WITHDRAW_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 
-const RELAYER_TIP = 5n * 10n ** 18n
+// The mocked portal reads FPC_FUNDING_CUT as 0, so the floor is the two tips.
+const FLOOR = WITHDRAW_PROCESSOR_TIP + SWAP_ON_WITHDRAW_RELAYER_TIP
+const AT_FLOOR = formatUnits(FLOOR, 18)
+const BELOW_FLOOR = formatUnits(FLOOR - 10n ** 18n, 18)
+const ABOVE_FLOOR = formatUnits(FLOOR + 10n ** 18n, 18)
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -35,7 +42,6 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => ({
     portal: `0x${"70".repeat(20)}`,
     swapEscrowFactory: `0x${"fa".repeat(20)}`,
-    swapRelayerTip: RELAYER_TIP.toString(),
   }),
   l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
@@ -129,14 +135,14 @@ describe("WithdrawToWalletModal — swap floor", () => {
   })
 
   it("refuses an amount at or below the floor the escrow needs", async () => {
-    await type("5")
+    await type(BELOW_FLOOR)
     expect(button("Withdraw money")?.disabled).toBe(true)
-    await type("5.1")
+    await type(AT_FLOOR)
     expect(button("Withdraw money")?.disabled).toBe(true)
   })
 
   it("accepts an amount that leaves the escrow something to swap", async () => {
-    await type("6")
+    await type(ABOVE_FLOOR)
     expect(button("Withdraw money")?.disabled).toBe(false)
   })
 })
