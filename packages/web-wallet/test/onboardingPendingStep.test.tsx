@@ -875,7 +875,11 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
 
     // Identity saved BEFORE the carousel: closing the tab mid-carousel loses nothing.
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
-    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_completed", expect.anything())
+    // `named` mirrors the identity write: a handle was saved, so this is a named completion.
+    expect(h.fireEvent).toHaveBeenCalledWith(
+      "onboarding_completed",
+      expect.objectContaining({ named: true }),
+    )
     expect(container.textContent).toContain("all-set")
 
     await act(async () => {
@@ -1394,5 +1398,14 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(h.createAccount).not.toHaveBeenCalled()
     // The name is left for Home to prompt for; entering must not spend a claim on it.
     expect(h.claimTag).not.toHaveBeenCalled()
+    // Entering nameless from a prefilled claim link must not persist the URL's tag as a claimed
+    // name — a handle here would wave the nameless wallet past NameGate.
+    const identity = loadWalletIdentity()
+    expect(identity).not.toBeNull()
+    expect(identity?.handle).toBeUndefined()
+    expect(h.fireEvent).toHaveBeenCalledWith(
+      "onboarding_completed",
+      expect.objectContaining({ named: false }),
+    )
   })
 })

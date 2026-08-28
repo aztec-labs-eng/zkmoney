@@ -34,8 +34,9 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" } }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
+  fireEvent,
   failureCode: () => "x",
   lapTimer: () => () => 0,
   amountBucket: () => "b",
@@ -127,6 +128,7 @@ beforeEach(() => {
   balance.current = holds("10")
   screening.cleared = true
   deposit.mockClear()
+  fireEvent.mockClear()
   onClose.mockClear()
   onSent.mockClear()
 })
@@ -187,6 +189,11 @@ describe("DepositFromWalletModal", () => {
     )
     expect(onClose).not.toHaveBeenCalled()
     await act(async () => resolveDeposit())
+    // The connected-wallet leg of the deposit funnel: funded is stamped with its funding source.
+    expect(fireEvent).toHaveBeenCalledWith(
+      "deposit_funded",
+      expect.objectContaining({ funding: "wallet" }),
+    )
   })
 
   it("hands off once broadcast and reports a later confirmation failure to the caller", async () => {
@@ -202,5 +209,11 @@ describe("DepositFromWalletModal", () => {
       expect.objectContaining({ txHash: "0xabc", amount: "2.5", fee: "0.5" }),
     )
     expect(onSendFailed).toHaveBeenCalled()
+    // A reverted confirmation is a failure, never a funded funnel step.
+    expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
+    expect(fireEvent).toHaveBeenCalledWith(
+      "action_failed",
+      expect.objectContaining({ action: "deposit:send" }),
+    )
   })
 })
