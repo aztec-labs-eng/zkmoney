@@ -22,7 +22,6 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import {
   ContractService,
   NodeContractServiceStorage,
-  CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   Network,
   ObsidionFeeJuicePaymentMethod,
@@ -154,7 +153,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   // process.
   ContractService.resetInstance()
   const networkType: NetworkType = network as NetworkType
-  const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, networkType)
+  const csStorage = new NodeContractServiceStorage(networkType)
   const contractService = ContractService.getInstance(
     csStorage,
     aztecNode,

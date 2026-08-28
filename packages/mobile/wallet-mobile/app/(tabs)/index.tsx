@@ -168,8 +168,7 @@ function HomeWithAccount() {
   //      it's null — firing before then accomplishes nothing.
   //   2. `TokenService.create` requires `ContractService` to look up the
   //      token's contract address, so by the time `tokenService` is set
-  //      we know the registry is cached and `getContractAddress("assertedToken")`
-  //      will resolve immediately.
+  //      `getContractAddress("assertedToken")` already resolves.
   // One-shot ref guard so this doesn't re-fire on every render; the
   // `assetsLoading` gate inside `loadAssets` dedupes any racing call.
   const coldStartBalanceFiredRef = useRef(false)

@@ -22,7 +22,7 @@ pnpm run:deploy -n testnet
 pnpm recompile:paylinks
 
 # One-off: publish Aztec PublicChecks (needed for paylink claim) without a full deploy
-pnpm publish:public-checks -n testnet --version 0.0.3
+pnpm publish:public-checks -n testnet
 ```
 
 ## Network Defaults

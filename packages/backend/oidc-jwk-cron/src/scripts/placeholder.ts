@@ -12,7 +12,6 @@ import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import {
   ContractService,
   NodeContractServiceStorage,
-  CONTRACT_SERVICE_VERSION,
   Network,
   PasswordFPCPaymentMethod,
   createNode,
@@ -53,7 +52,7 @@ export async function placeholder(): Promise<Placeholder> {
   const blockHash = (await wallet.node.getBlock(BlockNumber(1)))?.hash
   const networkId = blockHash ? BigInt(blockHash.toString()).toString() : ""
 
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
+  const storage = new NodeContractServiceStorage(network)
 
   ContractService.resetInstance()
 

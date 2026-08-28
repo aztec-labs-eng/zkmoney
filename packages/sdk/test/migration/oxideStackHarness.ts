@@ -22,7 +22,6 @@ import { foundry } from "viem/chains"
 
 import {
   ContractService,
-  CONTRACT_SERVICE_VERSION,
   NodeContractServiceStorage,
   Network,
   getSponsoredFPCInstance,
@@ -69,7 +68,7 @@ export async function setupHarnessWallet(opts: {
 
   ContractService.resetInstance()
   const contractService = ContractService.getInstance(
-    new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX),
+    new NodeContractServiceStorage(Network.SANDBOX),
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,

@@ -16,7 +16,6 @@ import { loadContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import {
-  CONTRACT_SERVICE_VERSION,
   ContractService,
   DepositContract,
   Network,
@@ -78,7 +77,7 @@ export async function setupFeesTestHarness(
     throw new Error("Expected at least two initial Aztec test accounts")
   }
 
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
+  const storage = new NodeContractServiceStorage(Network.SANDBOX)
 
   ContractService.resetInstance()
   const contractService = ContractService.getInstance(

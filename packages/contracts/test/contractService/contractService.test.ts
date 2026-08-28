@@ -32,7 +32,6 @@ import { describe, it, expect, beforeEach, afterAll } from "vitest"
 import {
   ContractService,
   NodeContractServiceStorage,
-  CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   Network,
 } from "../../src"
@@ -46,14 +45,10 @@ const explodingFetch: FetchFunction = async (url) => {
 const SPONSOR_ADDR = "0x00" + "51".repeat(31)
 
 function buildService(opts: {
-  version?: string
   network?: Network
   pxe?: unknown
 }) {
-  const storage = new NodeContractServiceStorage(
-    opts.version ?? CONTRACT_SERVICE_VERSION,
-    opts.network ?? Network.TESTNET,
-  )
+  const storage = new NodeContractServiceStorage(opts.network ?? Network.TESTNET)
   const service = ContractService.getInstance(
     storage,
     undefined,
@@ -96,7 +91,7 @@ describe("ContractService", () => {
 
     it("states no contract metadata — only a profile document carries it", async () => {
       const { service } = buildService({})
-      expect(await service.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)).toBeUndefined()
+      expect((await service.getContractRecord(DEFAULT_CONTRACTS.claimFpc)).meta).toBeUndefined()
     })
 
     it("throws on an L1 address read — a local ledger states none", async () => {
@@ -172,7 +167,7 @@ describe("ContractService", () => {
       contracts: {},
       oxide: { manifestUrl: oxideUrl, version: "v4", expectedGitSha: PROD_SHA },
     }
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.MAINNET)
+    const storage = new NodeContractServiceStorage(Network.MAINNET)
     const service = ContractService.getInstance(storage, undefined, undefined, Network.MAINNET, {
       fetchFunction: manifestFetch,
       source: "profile",

@@ -82,8 +82,8 @@ Paylink recompilation: pnpm recompile:paylinks
   process.exit(0)
 }
 
-// Omitting --version means "the slot clients read": every ContractService stamps CONTRACT_SERVICE_VERSION
-// as latest and every ContractService stamps it locally, so any other value is a deliberate pin.
+// Omitting --version means "the slot clients read": the config profile is generated from the
+// envelope in this slot, so any other value is a deliberate pin.
 if (!values.version) {
   values.version = CONTRACT_SERVICE_VERSION
 }
