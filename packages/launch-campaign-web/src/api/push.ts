@@ -8,7 +8,7 @@
 // push-dispatch.ts so the deployed function bundle only carries them if it uses them).
 
 import { randomUUID } from "node:crypto"
-import { dbAll, dbGet, dbRun, type Db } from "./db"
+import { dbAll, dbGet, dbRun, placeholders, type Db } from "./db"
 import { debugLog } from "./log"
 
 export const PUSH_TTL_SECONDS = 3600
@@ -109,12 +109,18 @@ export async function listSubscriptionsForUsers(
   userIds: string[],
 ): Promise<PushSubscriptionRow[]> {
   if (userIds.length === 0) return []
-  const placeholders = userIds.map(() => "?").join(", ")
   return dbAll<PushSubscriptionRow>(
     db,
-    `${SELECT_SUBSCRIPTION} where "user_id" in (${placeholders}) and "gone_at" is null order by "created_at"`,
+    `${SELECT_SUBSCRIPTION} where "user_id" in (${placeholders(userIds)}) and "gone_at" is null order by "created_at"`,
     userIds,
   )
+}
+
+export function normalizeHandle(handle: string): string {
+  return handle
+    .replace(/^@/, "")
+    .replace(/\.zk\.money$/i, "")
+    .toLowerCase()
 }
 
 /** Users matched by id or by handle/tag ("@alice", "alice", "alice.zk.money" all resolve). */
@@ -123,20 +129,15 @@ export async function resolveUsers(
   selector: { ids?: string[]; handles?: string[] },
 ): Promise<{ id: string; handle: string | null }[]> {
   const byId = selector.ids ?? []
-  const byHandle = (selector.handles ?? []).map((h) =>
-    h
-      .replace(/^@/, "")
-      .replace(/\.zk\.money$/i, "")
-      .toLowerCase(),
-  )
+  const byHandle = (selector.handles ?? []).map(normalizeHandle)
   const clauses: string[] = []
   const params: string[] = []
   if (byId.length > 0) {
-    clauses.push(`"id" in (${byId.map(() => "?").join(", ")})`)
+    clauses.push(`"id" in (${placeholders(byId)})`)
     params.push(...byId)
   }
   if (byHandle.length > 0) {
-    clauses.push(`lower("handle") in (${byHandle.map(() => "?").join(", ")})`)
+    clauses.push(`lower("handle") in (${placeholders(byHandle)})`)
     params.push(...byHandle)
   }
   if (clauses.length === 0) return []

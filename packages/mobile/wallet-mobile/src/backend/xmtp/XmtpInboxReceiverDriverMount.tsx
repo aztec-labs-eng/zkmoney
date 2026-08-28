@@ -305,7 +305,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         },
         getToken: async () => {
           try {
-            const addr = await ContractService.getInstance().getContractAddress("assertedToken")
+            const addr = await ContractService.getInstance().getContractAddress("oxideToken")
             if (!addr) return null
             const walletAsset = resolveAssetConstants(NETWORK as Network).DAI
             return {

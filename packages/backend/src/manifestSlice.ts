@@ -3,9 +3,9 @@
  * versions[].contracts / versions[].vkeys — plus the envelope the deploy hands it.
  *
  * A class id is a pure function of an artifact, so the deploy computes it from the artifact it
- * actually deployed with rather than inferring it later from an address ledger. Oxide-owned
- * addresses are reached through the manifest pointer at read time and are never copied here; the
- * one L1 address that crosses over is `accountFactory`, which obsidion owns.
+ * actually deployed with rather than inferring it later from an address record. Oxide-owned
+ * addresses (the account factory included) are reached through the manifest pointer at read time
+ * and are never copied here.
  *
  * Nothing here imports a workspace package at runtime, so the slice can be exercised in a checkout
  * with no built packages and no compiled contract artifacts.
@@ -18,17 +18,16 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import type { ContractName } from "@obsidion/core/types"
 
-/** Manifest entry → the catalog contract whose artifact fixes its class id. */
-const CATALOG_ARTIFACTS = {
-  sponsorFPC: "sponsorFPC",
-  obsidionFPC: "obsidionFPC",
-  oidcKeyRegistry: "oidcKeyRegistry",
-  passwordFPC: "passwordFPC",
-  claimFpc: "claimFpc",
-  paylinkDirect: "paylinkDirect",
-  paylinkEmail: "paylinkEmail",
-  alphaAccount: "obsidionAccountAlpha",
-} as const satisfies Record<string, ContractName>
+/** Catalog contracts the manifest publishes; each entry's class id comes from that artifact. */
+const CATALOG_ENTRIES = [
+  "sponsorFPC",
+  "oidcKeyRegistry",
+  "passwordFPC",
+  "claimFpc",
+  "paylinkDirect",
+  "paylinkEmail",
+  "obsidionAccountAlpha",
+] as const satisfies readonly ContractName[]
 
 /**
  * The admin's class is an Aztec account contract, not a catalog entry. It lives here so the
@@ -37,16 +36,16 @@ const CATALOG_ARTIFACTS = {
 export const ADMIN_ACCOUNT_ARTIFACT = SchnorrInitializerlessAccountContractArtifact
 
 /** Entries pinned by class alone — no canonical instance is ever deployed for them. */
-const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "alphaAccount"] as const
+const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"] as const
 
 /**
  * Entries the deploy can publish an instance of. An address for anything else is refused rather
- * than copied through: `assertedToken` is not a manifest entry at all, so it cannot be reached
+ * than copied through: `oxideToken` is not a manifest entry at all, so it cannot be reached
  * even by a caller that resolves a class id for it.
  */
 const INSTANCE_ENTRIES: ReadonlySet<string> = new Set([
   "adminAccount",
-  ...Object.keys(CATALOG_ARTIFACTS).filter(
+  ...CATALOG_ENTRIES.filter(
     (name) => !(CLASS_ONLY as readonly string[]).includes(name),
   ),
 ])
@@ -56,10 +55,10 @@ export function manifestArtifacts(
   catalog: Partial<Record<ContractName, ContractArtifact>>,
 ): Record<string, ContractArtifact> {
   const artifacts: Record<string, ContractArtifact> = { adminAccount: ADMIN_ACCOUNT_ARTIFACT }
-  for (const [name, contract] of Object.entries(CATALOG_ARTIFACTS)) {
-    const artifact = catalog[contract]
+  for (const name of CATALOG_ENTRIES) {
+    const artifact = catalog[name]
     if (!artifact) {
-      throw new Error(`no artifact supplied for manifest entry "${name}" (${contract})`)
+      throw new Error(`no artifact supplied for manifest entry "${name}"`)
     }
     artifacts[name] = artifact
   }
@@ -84,8 +83,6 @@ export interface ClaimFpcMeta {
 }
 
 export interface ManifestSliceInput {
-  /** The L1 initCode target obsidion owns, from the oxide tuple this run read. */
-  accountFactory: string
   classIds: Record<string, string>
   /** Manifest entry → L2 address, holding only what this run deployed. */
   addresses: Record<string, string>
@@ -103,6 +100,24 @@ export interface ManifestOxideProvenance {
   manifestUrl: string
   stack: string
   timestamp: string
+  /** The entry's commit, only when it names one — oxide's local builds publish a placeholder. */
+  gitSha?: string
+}
+
+const FULL_GIT_SHA = /^[0-9a-f]{40}$/
+
+export function manifestOxideProvenance(read: {
+  manifestUrl: string
+  stack: string
+  tuple: { timestamp: string; gitSha: string }
+}): ManifestOxideProvenance {
+  const { manifestUrl, stack, tuple } = read
+  return {
+    manifestUrl,
+    stack,
+    timestamp: tuple.timestamp,
+    ...(FULL_GIT_SHA.test(tuple.gitSha) ? { gitSha: tuple.gitSha } : {}),
+  }
 }
 
 export interface ManifestEnvelope extends ManifestSlice {
@@ -118,8 +133,9 @@ export interface ManifestHandoff {
 }
 
 /**
- * The profile handoff is an optional pair — a deploy given neither is ledger-only. Half of it is
- * an error the caller resolves before any chain work, not after a completed deployment.
+ * The profile handoff is an optional pair — a deploy given neither is chain-only (the on-chain
+ * inventory is the record). Half of it is an error the caller resolves before any chain work, not
+ * after a completed deployment.
  */
 export function resolveManifestHandoff(options: {
   manifestSlicePath?: string
@@ -130,14 +146,14 @@ export function resolveManifestHandoff(options: {
   if (!manifestSlicePath || !sourceCommit) {
     throw new Error(
       "manifestSlicePath and sourceCommit come as a pair — pass both to emit the deployment " +
-        "manifest's contracts envelope, or neither for a ledger-only deploy",
+        "manifest's contracts envelope, or neither for a chain-only deploy",
     )
   }
   return { slicePath: manifestSlicePath, gitSha: sourceCommit }
 }
 
 export function buildManifestSlice(input: ManifestSliceInput): ManifestSlice {
-  const contracts: Record<string, unknown> = { accountFactory: { address: input.accountFactory } }
+  const contracts: Record<string, unknown> = {}
 
   for (const name of CLASS_ONLY) {
     contracts[name] = { classId: classIdFor(input.classIds, name) }

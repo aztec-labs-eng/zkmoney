@@ -1,6 +1,6 @@
 // The deployed CryptoAdapter: AWS KMS against the rotated customer-managed key from
-// iac/launch-campaign (CAMPAIGN_KMS_KEY_ID). Payloads are the X OAuth tokens, far under KMS's
-// 4KB direct-encryption limit, so no envelope scheme is needed.
+// iac/launch-campaign (CAMPAIGN_KMS_KEY_ID). Payloads are OAuth-provider tokens (src/api/crypto.ts),
+// far under KMS's 4KB direct-encryption limit, so no envelope scheme is needed.
 
 import { DecryptCommand, EncryptCommand, KMSClient } from "@aws-sdk/client-kms"
 import type { CryptoAdapter } from "../crypto"

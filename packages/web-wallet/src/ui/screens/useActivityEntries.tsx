@@ -30,9 +30,21 @@ import {
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { DepositExitModal } from "../../features/deposit/DepositExitModal"
-import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
+import {
+  isStuckSweep,
+  recoveryReasonFor,
+  type RecoveryReason,
+} from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import {
+  canManualRegistrationSweep,
+  registrationRecordForSipa,
+} from "../../features/onboarding/registrationSweep"
+import {
+  registrationTagForSipa,
+  useRegistrationDepositEntry,
+} from "../../features/onboarding/useRegistrationDepositEntry"
 import type { CreatorLinkAction } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
@@ -48,8 +60,10 @@ import {
   depositRowAmount,
   depositRowStatusLabel,
   linkFragmentOf,
+  sipaDepositIntentRow,
   txNoteFor,
   type ActivityRowView,
+  type SipaDepositIntentRow,
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
@@ -85,10 +99,30 @@ function depositExitOffer(record: SIPADepositRecord): {
   title: string
 } | null {
   const reason = recoveryReasonFor(record)
-  const canSweep = canSelfSweep(record)
+  // A registration-backed deposit follows the registration's own gate on the rail's stuck clock;
+  // see registrationRecordForSipa for why the plain sweep can never move one.
+  const registration = registrationRecordForSipa(record.sipaAddress)
+  const canSweep = registration
+    ? isStuckSweep(record) && canManualRegistrationSweep(registration)
+    : canSelfSweep(record)
   if (!reason && !canSweep) return null
   const waiting = reason === "stuck" || canSweep
   return { reason, canSweep, waiting, title: waiting ? "Sweep manually" : "Recover" }
+}
+
+/**
+ * The detail sheet's offer: the row's clocked offer when it exists, else a manual sweep for any
+ * still-pending deposit that carries its derived pair — opening the detail IS the "I want to act
+ * now" signal, so the sheet never makes the user wait out the row's stuck clock.
+ */
+function depositDetailOffer(record: SIPADepositRecord): ReturnType<typeof depositExitOffer> {
+  const clocked = depositExitOffer(record)
+  if (clocked) return clocked
+  if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") return null
+  if (!record.recipientHash || !record.recoveryAddress) return null
+  const registration = registrationRecordForSipa(record.sipaAddress)
+  if (registration && !canManualRegistrationSweep(registration)) return null
+  return { reason: null, canSweep: true, waiting: true, title: "Sweep manually" }
 }
 
 function WithdrawalRow({
@@ -135,19 +169,23 @@ function WithdrawalRow({
 }
 
 function DepositRow({
-  record,
+  row,
   onOpen,
   onExit,
 }: {
-  record: SIPADepositRecord
+  /** The deposit projected onto its intent: a plain DepositIntent, or a RegistrationIntent that
+   *  keeps the `@name` identity. */
+  row: SipaDepositIntentRow
   onOpen: () => void
   onExit: () => void
 }) {
+  const { record } = row
   const offer = depositExitOffer(record)
+  const registration = row.intent === "registration" ? row : undefined
   return (
     <ActivityListRow
-      counterparty={record.walletName?.trim() || "Deposit"}
-      counterpartyBadge={record.walletName?.trim() ? "Deposit" : undefined}
+      counterparty={registration ? `@${registration.name}` : "Deposit"}
+      counterpartyBadge={registration ? "Registration" : undefined}
       timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={depositRowAmount(record, !!offer)}
       statusLabel={depositRowStatusLabel(record)}
@@ -326,6 +364,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const { checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const paylinkDeps = usePaylinkDeps()
   const feed = useMemo(getActivityFeed, [])
+  const registrationDeposit = useRegistrationDepositEntry()
   const { hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
@@ -470,7 +509,7 @@ export function useActivityEntries(): ActivityEntriesState {
   }
 
   const openDepositExit = (record: SIPADepositRecord) => {
-    const offer = depositExitOffer(record)
+    const offer = depositDetailOffer(record)
     if (!offer) return
     setDepositDetailId(null)
     setExit({ kind: "deposit", record, reason: offer.reason, canSweep: offer.canSweep })
@@ -507,7 +546,7 @@ export function useActivityEntries(): ActivityEntriesState {
         item.kind === "bridge.sipaDeposit" &&
         item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
     )?.record ?? null
-  const depositDetailExit = depositDetail ? depositExitOffer(depositDetail) : null
+  const depositDetailExit = depositDetail ? depositDetailOffer(depositDetail) : null
 
   const withdrawalDetail =
     items.find(
@@ -648,7 +687,10 @@ export function useActivityEntries(): ActivityEntriesState {
             node: (
               <DepositRow
                 key={item.record.sipaAddress}
-                record={item.record}
+                row={sipaDepositIntentRow(
+                  item.record,
+                  registrationTagForSipa(item.record.sipaAddress),
+                )}
                 onOpen={() => {
                   setNotice(undefined)
                   setDepositDetailId(item.record.sipaAddress)
@@ -661,6 +703,17 @@ export function useActivityEntries(): ActivityEntriesState {
       }
       return []
     }),
+    ...(registrationDeposit
+      ? [
+          {
+            id: "registration-deposit",
+            ts: registrationDeposit.ts,
+            direction: "in" as const,
+            pending: true,
+            node: registrationDeposit.node,
+          },
+        ]
+      : []),
   ].sort((a, b) => b.ts - a.ts)
 
   return {
@@ -668,6 +721,7 @@ export function useActivityEntries(): ActivityEntriesState {
     hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
     detailModals: (
       <>
+        {registrationDeposit?.modal}
         {detail && (
           <TxDetailModal
             row={detail}
@@ -700,6 +754,7 @@ export function useActivityEntries(): ActivityEntriesState {
         {depositDetail && (
           <DepositDetailModal
             record={depositDetail}
+            registrationTag={registrationTagForSipa(depositDetail.sipaAddress)}
             exit={
               depositDetailExit
                 ? {

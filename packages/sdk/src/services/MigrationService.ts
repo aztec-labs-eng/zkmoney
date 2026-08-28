@@ -1,6 +1,6 @@
 /**
  * User-perspective v4→v5 migration steps (phase 2, exit-and-reclaim): freeze-aware exit of
- * AssertedToken notes from a demoted rollup's portal to L1, and the deposit→claim that brings
+ * OxideToken notes from a demoted rollup's portal to L1, and the deposit→claim that brings
  * the recovered ERC20 balance onto the new rollup.
  *
  * Source-compatible with BOTH trees — this tree and the v4 (alpha) worktree the migration
@@ -136,7 +136,7 @@ async function loadPortalCtor(): Promise<PortalCtor> {
   return ctor
 }
 
-/** AssertedToken bound to the acting wallet (structural — any generated contract class fits). */
+/** OxideToken bound to the acting wallet (structural — any generated contract class fits). */
 type TokenContract = { address: AztecAddress; methods: Record<string, (...args: any[]) => any> }
 
 /**
@@ -228,7 +228,7 @@ export class MigrationService {
   }
 
   /**
-   * Enumerate the owner's AssertedToken notes still exitable through the frozen portal
+   * Enumerate the owner's OxideToken notes still exitable through the frozen portal
    * (unspent on L2 and not already drained on L1) and their total amount.
    */
   async getExitableNotes(): Promise<{ notes: NullificationEffectData[]; amount: bigint }> {

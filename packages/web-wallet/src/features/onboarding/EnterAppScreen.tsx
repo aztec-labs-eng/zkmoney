@@ -5,6 +5,7 @@ import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
+import { checkAdmission } from "../identity/admission"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { InvitationChrome } from "./InvitationChrome"
@@ -15,8 +16,8 @@ import { InvitationStep } from "./steps/InvitationStep"
 /**
  * Returning user (/enter): the native passkey prompt opens as soon as the wallet is ready — no
  * page of its own. The assertion re-derives the account and the claim is found on the L1
- * Registry; when no claim link / session supplied the tag, the invitation page asks for the X
- * handle again, only to NAME the claim (the chain stores its hash). A cancelled or failed prompt,
+ * Registry; when no claim link supplied the tag, the invitation page asks for the handle
+ * again, only to NAME the claim (the chain stores its hash). A cancelled or failed prompt,
  * or a passkey with no claim, returns to /claim.
  */
 export function EnterAppScreen() {
@@ -42,7 +43,7 @@ export function EnterAppScreen() {
   // logout(): the front-core store singletons still cache the previous account's state.
   const previousStorageId = useRef(getActiveStorageId())
 
-  const finish = (account: ObsidionAccount, entered: { handle: string; address: string }) => {
+  const finish = (account: ObsidionAccount, entered: { handle?: string; address: string }) => {
     setObsidionAccount(account)
     saveWalletIdentity({ ...entered, claimedAt: Date.now() })
     if (previousStorageId.current && previousStorageId.current !== getActiveStorageId()) {
@@ -77,7 +78,14 @@ export function EnterAppScreen() {
         accountRef.current = result.account
         setConfirming(true)
       } else {
-        toClaim()
+        // No Registry record: a nameless account re-enters when admission allows (same decision
+        // as at signup); anyone still in line goes to /claim, whose steps handle the wait.
+        const check = await checkAdmission(result.bootstrap)
+        if (check.status === "granted") {
+          finish(result.account, { address: result.account.getAddress().toString() })
+        } else {
+          toClaim()
+        }
       }
     }, "enter").then(() => {
       if (!settled) toClaim()

@@ -1004,7 +1004,9 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       ).result
       expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
     },
-    TIMEOUT,
+    // The first zkJWT fixture of a job pays a cold nargo compile (~5 min on a CI runner) before
+    // proving; the shared TIMEOUT covers only the warm path.
+    TIMEOUT * 3,
   )
 
   afterAll(() => {

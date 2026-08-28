@@ -6,7 +6,7 @@
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
  *
- * Bootstraps via `setupAssertedTokenSandbox` (L1 portal + TEE-signer
+ * Bootstraps via `setupOxideTokenSandbox` (L1 portal + TEE-signer
  * registration + L1→L2 deposit-claim funding). Aligns the sandbox's
  * relayer/holder indices with `SENDER_ACCOUNT_INDEX = 1` so the depositor
  * starts with funds.
@@ -24,7 +24,7 @@ import {
   waitForPaylinkDepositMined,
   getChainTimestamp,
 } from "../../utils"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -75,7 +75,7 @@ describe("PaylinkDirect: deposit flows", () => {
     // so the depositor (sender) is funded and the token service has them as
     // the holder. Without this, the sandbox default (relayer=0, holder=2)
     // leaves index 1 unfunded.
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: SENDER_ACCOUNT_INDEX,
       holderAccountIndex: SENDER_ACCOUNT_INDEX,
       initialFundHuman: "1000",
@@ -88,7 +88,7 @@ describe("PaylinkDirect: deposit flows", () => {
     node = sandbox.node
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
     deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!

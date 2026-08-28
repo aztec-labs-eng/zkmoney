@@ -52,7 +52,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 import { TIMEOUT } from "../utils/index.js"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import {
   AztecSendTransferContentTypeId,
@@ -75,7 +75,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
   let wallet: ObsidionWalletTest
   let alice: BaseAccount
   let bob: BaseAccount
-  // Single asserted-token service; send/verify select the acting account
+  // Single oxide-token service; send/verify select the acting account
   // per call (`userAccount` / `recipientAccount`), matching tokenEvent.test.ts.
   let tokenService: TokenService
   let resolveSpendMetadata: SpendMetadataResolver
@@ -91,7 +91,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
     // ("25"), parsed against the token's decimals; the XMTP wire content
     // carries its own self-described amount. The relayer (accounts[0] ==
     // alice) receives the initial L1→L2 funded balance (100 > 25).
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       initialFundHuman: "100",
     })
     wallet = sandbox.wallet

@@ -20,19 +20,18 @@ import {
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
-import { getConfig } from "./config/env"
+import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
+import { hasWalletEntry } from "./features/identity/admission"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
-import { X_CALLBACK_PATH } from "./features/onboarding/oxideOnboarding"
 import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
-import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
@@ -100,7 +99,7 @@ function createAppServices() {
     screener: config.predicate
       ? new PredicateScreeningService(config.predicate)
       : passThroughScreener,
-    // TEE co-signer for asserted-token operations. Portal comes from the oxide
+    // TEE co-signer for oxide-token operations. Portal comes from the oxide
     // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
       // Same seed as mobile: without it TokenStorage stays empty on web and
@@ -199,13 +198,16 @@ function SipaDepositsMount() {
 }
 
 /**
- * Wallet routes require a claimed identity — visitors without one go to
- * /claim — and an unlocked MSK: after a refresh the key is memory-lost, so
- * UnlockGate holds the surface behind a passkey re-assert.
+ * Wallet routes require an entered identity (a name is NOT required — nameless
+ * accounts are prompted to register from Home), waitlist admission (granted, or
+ * a confirmed registration — the paid queue-skip), and an unlocked MSK: after a
+ * refresh the key is memory-lost, so UnlockGate holds the surface behind a
+ * passkey re-assert. Visitors failing the first two go to /claim, whose steps
+ * (invite, pending-deposit) are the right surface for both.
  */
 function WalletGate() {
   const location = useLocation()
-  if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
+  if (!loadOnboardedIdentity() || !hasWalletEntry()) return <Navigate to="/claim" replace />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect.
   if (location.pathname !== "/connect" && hasConnectStash()) {
@@ -225,7 +227,7 @@ function WalletGate() {
   )
 }
 
-export function App() {
+export function App({ boot }: { boot: WebBootConfig }) {
   const [services] = useState(createAppServices)
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
@@ -259,21 +261,16 @@ export function App() {
               }}
               storageAdapter={services.storageAdapter}
               contractServiceStorage={services.contractServiceStorage}
-              contractServiceOptions={{
-                useHardcodedArtifact: true,
-                addressRegistryURL: services.config.addressRegistryUrl,
-                oxideEnvProfile: services.config.oxideProfile,
-              }}
+              contractServiceOptions={boot.contractServiceOptions}
             >
               <RegistrationDetectionMount />
               <PxeBootProvider>
                 <BrowserRouter>
                   <Routes>
-                    {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
-                popup that only relays the code to its opener, so booting a PXE there would be a
-                multi-second stall for a window about to close. */}
-                    <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
-                    {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
+                    {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
+                PXE gate on purpose: it renders in a popup that only relays the token to its
+                opener, so booting a PXE there would be a multi-second stall for a window about to
+                close. */}
                     <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
                     <Route element={<AppShell />}>
                       {/* Payment-request link entry. The page itself sits outside AccountGate so

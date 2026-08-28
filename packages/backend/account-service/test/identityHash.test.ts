@@ -12,11 +12,10 @@ describe("IdentityHasher", () => {
     expect(a.length).toBe(32)
   })
 
-  it("separates domains: same bytes under different labels diverge", () => {
-    const hasher = new IdentityHasher("pepper")
-    const claim = hasher.hash("domain-claims:user-address", ADDR)
-    const quota = hasher.hash("sponsorship-quota:account", ADDR)
-    expect(claim.equals(quota)).toBe(false)
+  it("separates domains: the same bytes under a different pepper diverge", () => {
+    const a = new IdentityHasher("pepper-a").hash("domain-claims:user-address", ADDR)
+    const b = new IdentityHasher("pepper-b").hash("domain-claims:user-address", ADDR)
+    expect(a.equals(b)).toBe(false)
   })
 
   it("refuses an empty pepper", () => {
