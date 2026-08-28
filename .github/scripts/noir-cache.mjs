@@ -41,6 +41,10 @@ const EXCLUDE_PARTS = ['/node_modules/', '/libs/', '/lib/', '/.git/'];
 // rather than silently serving artifacts built under the other flags.
 const OXIDE_FLAG_PKGS = new Set(['oxide_token_contract', 'sipa_broadcaster_contract']);
 
+// build_contracts.sh's DEFAULT_EXCLUDE_CONTRACTS: an untargeted build never compiles these, so
+// inventorying them would miss on every restore and hold all-hit false forever.
+const NEVER_BUILT = new Set(['obsidion_fpc', 'app_attest_chain']);
+
 const ARTIFACT_TARGET = 'packages/contracts/src/artifacts/target';
 
 const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
@@ -139,7 +143,9 @@ function findPackages() {
 }
 
 function compilablePackages() {
-  const pkgs = findPackages().filter((p) => ['contract', 'bin'].includes(packageType(p)));
+  const pkgs = findPackages().filter(
+    (p) => ['contract', 'bin'].includes(packageType(p)) && !NEVER_BUILT.has(path.basename(p)),
+  );
   if (pkgs.length === 0) {
     throw new Error('no compilable Noir packages found — is the oxide submodule initialised?');
   }
