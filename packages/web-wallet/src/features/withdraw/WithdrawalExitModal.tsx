@@ -119,7 +119,10 @@ export function WithdrawalExitModal({
                 value={releasedTo}
               />
               {swap && (
-                <ConfirmationSheetDetailRow label="Then swapped to" value={`${swap} for ${recipient}`} />
+                <ConfirmationSheetDetailRow
+                  label="Then swapped to"
+                  value={`${swap} for ${recipient}`}
+                />
               )}
               <ConfirmationSheetDetailRow
                 label="Network"
