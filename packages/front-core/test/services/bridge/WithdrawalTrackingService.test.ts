@@ -211,6 +211,32 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       // The portal released to the escrow, not the record's display recipient.
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, escrow, 1000000n)
     })
+
+    it("looks the release tx up by the NET amount the portal emits, not the gross burn", async () => {
+      // `WithdrawFromAztec` carries `amount - tips`, and the reader matches it exactly, so passing
+      // the gross burn could never match on a tipped withdrawal.
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.markMined("w1", L2TX_1, 100, "1000000", "100000")
+
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+      })
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+
+      expect(store.get("w1")?.l1TxHash).toBe(L1TX)
+      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, RECIPIENT, 900000n)
+    })
   })
 
   describe("lazy withdrawalId derivation", () => {
