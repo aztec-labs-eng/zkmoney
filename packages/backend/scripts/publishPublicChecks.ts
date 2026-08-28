@@ -35,7 +35,14 @@ import dotenv from "dotenv"
 dotenv.config()
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const DEFAULT_REGISTRY = resolve(__dirname, "../address-registry/deployed-contracts.json")
+/** Sandbox slots live in the gitignored overlay, not the tracked ledger. */
+const defaultRegistryFor = (network: string): string =>
+  resolve(
+    __dirname,
+    network === Network.SANDBOX
+      ? "../address-registry/deployed-contracts.sandbox.json"
+      : "../address-registry/deployed-contracts.json",
+  )
 
 const { values } = parseArgs({
   options: {
@@ -84,7 +91,7 @@ if (!adminSecretKey) {
 async function main() {
   console.log(`Publishing PublicChecks on ${network} via ${nodeUrl}`)
 
-  const registryPath = (values.registryPath as string) || DEFAULT_REGISTRY
+  const registryPath = (values.registryPath as string) || defaultRegistryFor(network)
   if (!existsSync(registryPath)) {
     throw new Error(`Registry not found: ${registryPath}`)
   }

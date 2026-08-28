@@ -75,7 +75,8 @@ import { SIPABroadcasterContract } from "../../../vendor/oxide/yarn-project/noir
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
 const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
-const DEFAULT_REGISTRY_PATH = "address-registry/deployed-contracts.json"
+// Sandbox-only script: writes the gitignored overlay, never the tracked ledger.
+const DEFAULT_REGISTRY_PATH = "address-registry/deployed-contracts.sandbox.json"
 const DEFAULT_VERSION = "v4"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"

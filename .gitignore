@@ -46,6 +46,10 @@ packages/contracts/src/artifacts/target/
 # normally cleaned up by restorePatch() but linger after crashes/interrupts.
 packages/contracts/contracts/**/*.nr.bak
 packages/backend/address-registry/sandbox.json
+# Sandbox slots of the address ledger. Each machine derives its own from a locally generated
+# ADMIN_SECRET_KEY, so they are per-developer output; address-registry merges this over the
+# tracked deployed-contracts.json at serve time.
+packages/backend/address-registry/deployed-contracts.sandbox.json
 packages/backend/scripts/mint-fee-juice.ts
 packages/backend/ens-gateway/data/
 # Per-run deploy output (uploaded as a workflow artifact; a committed copy

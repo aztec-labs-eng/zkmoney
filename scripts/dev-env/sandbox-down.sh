@@ -61,6 +61,7 @@ if [ "$WIPE" = "1" ]; then
   (cd "$BACKEND_DIR/zkmoney-api" && docker compose down -v 2>/dev/null) || true
   say "removing per-sandbox state"
   rm -f "$BACKEND_DIR/address-registry/sandbox.json"
+  rm -f "$BACKEND_DIR/address-registry/deployed-contracts.sandbox.json"
   rm -f "$BACKEND_DIR"/{account-service,oxide-relayer,resolver-service,mock-oxide-tee}/.env.sandbox
   rm -f "$BACKEND_DIR/oxide-relayer/runtime/"oxide-relayer.*.sqlite3* 2>/dev/null
   rm -rf "$BACKEND_DIR/resolver-service/data"/sandbox-resolver* 2>/dev/null

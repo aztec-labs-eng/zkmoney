@@ -8,6 +8,32 @@ import { CONTRACT_SERVICE_VERSION, SERVICE_PORTS } from "@obsidion/core/constant
 // Before deploying, refresh oxide-owned addresses (fail-closed): pnpm sync — see sync-from-oxide.ts
 // rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry/
 
+const REGISTRY_PATH = "deployed-contracts.json"
+/** Sandbox addresses are per-developer deploy output, so they are kept out of the tracked ledger. */
+const SANDBOX_OVERLAY_PATH = "deployed-contracts.sandbox.json"
+
+type Json = Record<string, unknown>
+
+function isPlainObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function deepMerge(base: Json, overlay: Json): Json {
+  const out: Json = { ...base }
+  for (const [key, value] of Object.entries(overlay)) {
+    const existing = out[key]
+    out[key] = isPlainObject(existing) && isPlainObject(value) ? deepMerge(existing, value) : value
+  }
+  return out
+}
+
+/** The ledger with the sandbox overlay merged over it, if a local sandbox deploy has written one. */
+function readRegistry(): Json {
+  const base = JSON.parse(readFileSync(REGISTRY_PATH, "utf8")) as Json
+  if (!existsSync(SANDBOX_OVERLAY_PATH)) return base
+  return deepMerge(base, JSON.parse(readFileSync(SANDBOX_OVERLAY_PATH, "utf8")) as Json)
+}
+
 function serve() {
   // Start Express server
   const app = express()
@@ -37,17 +63,12 @@ function serve() {
   })
 
   app.get("/addresses/:version.json", (_req, res) => {
-    res.type("application/json").send(readFileSync("deployed-contracts.json", "utf8"))
+    res.json(readRegistry())
   })
 
   // Endpoint to expose the contract address
-  app.get(`/*`, (req, res) => {
-    // fetch deployed contracts from deployed-contracts.json
-    const deployedContracts = JSON.parse(
-      readFileSync("deployed-contracts.json", "utf8"),
-    ) as ContractInfoByVersion
-
-    res.json(deployedContracts)
+  app.get(`/*`, (_req, res) => {
+    res.json(readRegistry() as unknown as ContractInfoByVersion)
   })
 
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.addressRegistry
