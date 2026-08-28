@@ -130,13 +130,15 @@ and confirm the balance in the app.
 
 In the wallet: **Withdraw** → L1 recipient → **Receive as** USDC, USDT or ETH → wait for the live estimate → confirm.
 
-Sandbox rates:
+Sandbox rates, applied to the **swap input** — not the amount you typed:
 
 | Receive as | Rate |
 | --- | --- |
-| USDC, USDT | amount × 0.99 |
-| ETH | amount × 1/3000 |
+| USDC, USDT | swap input × 0.99 |
+| ETH | swap input × 1/3000 |
 | DAI | 1:1, direct withdrawal, no escrow |
+
+`swap input = amount − WITHDRAW_PROCESSOR_TIP (0.1 DAI) − prover tip (0) − FPC_FUNDING_CUT (0 on sandbox) − SWAP_ON_WITHDRAW_RELAYER_TIP (5 DAI)`. Both tips are flat, and both are wallet constants in `packages/core/src/constants/index.ts`. So a 100 DAI withdrawal swaps 94.9 and quotes 93.951 USDC or 0.03163 ETH — the estimate is already net of fees, which is why it looks about 5% light at this amount and proportionally less on larger ones. The same 5.1 DAI is the route's minimum: below it there is nothing left to swap and the form refuses the amount.
 
 The burn pays a counterfactual `SwapEscrow`; deploying that escrow is what runs the swap and pays out on L1.
 
@@ -150,11 +152,12 @@ Read the escrow arguments the wallet committed to — DevTools → Application �
 
 ```shell
 cd packages/backend
-# route: 0 = USDC, 1 = USDT, 2 = ETH
-tsx scripts/executeSandboxSwapEscrow.ts <route> <recipient> <swapRelayerTip> <swapNonce>
+pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRelayerTip> <swapNonce>
 ```
 
-It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain.
+The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`. Run it through `pnpm exec`: `tsx` is a `packages/backend` dependency, not a global binary.
+
+It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain. Point `recipient` at an address you are not also signing from: the script sends from Anvil account #0, so on the ETH route naming that same account makes the delta read low by the gas it just spent.
 
 ### Verify the L1 payout independently
 
