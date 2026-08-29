@@ -170,7 +170,6 @@ export function Register({ onClose }: { onClose: () => void }) {
         // The reservation carries no NameClaim; the wallet obtains signed terms during registration.
         rememberReservation({
           handle: normalized,
-          free: false,
           deadline: outcome.reservation.deadline,
           reservedAt: Date.now(),
         })

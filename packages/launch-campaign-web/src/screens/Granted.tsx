@@ -1,8 +1,8 @@
 import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { DEV_TOOLS_ENABLED, devKnobs } from "../mocks"
-import { reservationIsFree, reservationTerms, walletHandoffUrl } from "../registration/handoff"
-import { depositAmountLabel, signedTermsLabel } from "../registration/registrationFee"
+import { walletHandoffUrl } from "../registration/handoff"
+import { depositAmountLabel } from "../registration/registrationFee"
 import { useApp } from "../state/app"
 
 /** "You're in!" — replaces the queue hub once the backend grants access. */
@@ -14,10 +14,8 @@ export function Granted() {
   const tagFree =
     DEV_TOOLS_ENABLED && devKnobs.waiver !== "auto"
       ? devKnobs.waiver === "free"
-      : reservationIsFree(user.handle)
-  // Prefer what the operator signed for this name over the configured quote.
-  const terms = reservationTerms(user.handle)
-  const amount = terms ? signedTermsLabel(terms) : depositAmountLabel(tagFree)
+      : false
+  const amount = depositAmountLabel(tagFree)
 
   return (
     <div className="lcw-screen lcw-granted">

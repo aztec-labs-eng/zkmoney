@@ -13,21 +13,6 @@
 import { type Hex, toHex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 
-/**
- * The operator-signed `SignedTerms` struct `RegistrationController.register()` verifies. It DEFINES
- * this name's registration fee and minimum deposit, so it is the only authority on whether the tag
- * is free (`fee === "0"`). Passed through untouched; uint256s are decimal strings, since JSON has
- * no bigint. Absent when the deployment configures no controller, leaving the contract's own
- * immutable schedule to apply.
- */
-export interface SignedTermsResponse {
-  fee: string
-  minDeposit: string
-  nonce: string
-  deadline: string
-  signature: Hex
-}
-
 export interface NameReservationResponse {
   deadline: string
 }
