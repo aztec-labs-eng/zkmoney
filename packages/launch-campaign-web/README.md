@@ -295,6 +295,16 @@ How we reach a user once they're off the waitlist (alongside the opt-in contact 
 
 **Serverless delivery.** Queued messages are consumed by a Lambda behind an SQS event source mapping (`iac/launch-campaign/lambda.tf`): nothing polls, nothing runs long, scale-to-zero. The handler (`src/api/push-lambda.ts`, bundled by `pnpm build:push-lambda` into the gitignored `dist-lambda/push-lambda.zip` that Terraform consumes) processes each batch and answers with `ReportBatchItemFailures` partial responses, so only transient outcomes return to the queue while everything settled is deleted by Lambda itself. `pnpm push:worker` is the dev-side stand-in when dev opts into SQS: it drains the queue and exits.
 
+## Analytics and consent
+
+The waitlist funnel reports through **identifier-free pings** (`src/lib/metrics.ts`): `campaign_landing_view`, `campaign_name_checked`, `campaign_reserve_started`, `campaign_reserved`, `campaign_reserve_failed`, `campaign_queue_viewed`, `campaign_granted_seen`, `campaign_launch_app_clicked`. Every ping is a bare count — no id, no cookie (`credentials: "omit"`), closed prop sets (`campaign_reserve_failed` codes are the closed set `taken | blocked | passkey_cancelled | retry`), never free text — so step-conversion *rates* are computable and per-device funnels deliberately are not.
+
+**The consent decision, explicitly:** identifier-free pings process no personal data, so they need no consent surface — the same footing as the paylink-web landing beacon (DESIGN.md §3.8). Post-signup pings (`campaign_queue_viewed`, `campaign_granted_seen`, `campaign_launch_app_clicked`) stay on that identifier-free footing rather than graduating to a per-user stream, so they too require nothing beyond the campaign ToS; the ToS is what covers the server-side Postgres facts, which are the per-user record. There is deliberately no analytics toggle in the campaign app because there is no per-user data to toggle off.
+
+**Transport.** zkmoney-api ingest 401s without `x-metrics-key`, which a public bundle cannot hold, so pings ride the wallet CDN's `/svc/usage` proxy (key stamped server-side): a CORS-simple `text/plain` POST whose response is unreadable cross-origin — fire-and-forget by construction. Only the prod tier reports through the prod wallet origin; staging, previews, and local dev all land in staging (`VITE_ZKMONEY_API_URL` overrides both, e.g. for a local zkmoney-api). Events land in the shared `events` table as platform `campaign-web` and forward to the shared PostHog project under zkmoney-api's `FORWARDED_EVENTS`/`FORWARDED_PROPS` allowlists — a new event or prop must be added there in the same change or the PostHog copy silently drops it.
+
+**Error reports.** The error sheets (reserve, eligibility, queue engagement, push) carry a one-shot "Report this issue" link (`src/lib/errorReport.ts`) into zkmoney-api `POST /error-reports` with campaign-prefixed contexts: `campaign:reserve`, `campaign:eligibility`, `campaign:queue`, `campaign:push`. Consent is the click itself. Reports carry a campaign-local random id (`lcw.rid`) that joins reports to each other and to nothing else — the pings carry no id it could meet, and zkmoney-api never forwards reports to PostHog.
+
 ## Deploy
 
 **Front end (Vercel).** `.github/workflows/deploy-launch-campaign.yml` deploys prebuilt to Vercel:
