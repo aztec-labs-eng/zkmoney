@@ -7,6 +7,7 @@ import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { Spinner } from "../components/Modal"
 import { arrivedViaInvite } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
+import { trafficSource } from "../lib/trafficSource"
 import { Register } from "./Register"
 import { useQueueStats } from "../state/useQueueStats"
 
@@ -47,10 +48,9 @@ function FeatureCallout({
 export function Landing() {
   const stats = useQueueStats()
   const [picking, setPicking] = useState(false)
-  // "direct" until traffic-source capture lands (ULT-775 supplies the channel vocabulary).
   useEffect(() => {
     pingOncePerVisit("campaign_landing_view", {
-      source: "direct",
+      source: trafficSource(),
       page: arrivedViaInvite() ? "invite" : "landing",
     })
   }, [])

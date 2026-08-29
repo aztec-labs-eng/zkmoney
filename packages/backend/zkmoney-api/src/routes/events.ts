@@ -196,9 +196,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   simulation_ms: INT,
   // Time from a withdrawal's L2 confirm to its L1 leg becoming finalizable (withdrawFunnel).
   since_confirm_ms: INT,
-  // request events (contact|link) + campaign_landing_view acquisition channel ("direct" until
-  // traffic-source capture mints the full vocabulary).
-  source: enumOf("contact", "link", "direct"),
+  // request events (contact|link) + the campaign acquisition-channel taxonomy (ULT-775;
+  // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
+  source: enumOf("contact", "link", "direct", "email", "x-post", "x-ads", "invite"),
   stage: enumOf(
     // Proving flows (signing-in/proving-jwt are the email-claim legs).
     "building",

@@ -226,7 +226,7 @@ describe("POST /events", () => {
         event: "campaign_landing_view",
         platform: "campaign-web",
         app_version: "1",
-        props: { source: "direct", page: "invite" },
+        props: { source: "x-post", page: "invite" },
       })
       await post2({
         event: "campaign_name_checked",
@@ -256,7 +256,7 @@ describe("POST /events", () => {
           event: "campaign_landing_view",
           distinctId: "anonymous",
           properties: {
-            source: "direct",
+            source: "x-post",
             page: "invite",
             platform: "campaign-web",
             app_version: "1",
