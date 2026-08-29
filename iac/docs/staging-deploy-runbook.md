@@ -308,11 +308,16 @@ and writes `/obsidion/staging/account-service/DATABASE_URL`.
 
 ### AS-7 — Apply schema migrations
 
-account-service does **not** auto-migrate on boot, and its `migrate.ts` reads
-`DATABASE_URL` from `process.env` — populated on ECS only inside the running app
-process (by the boot-time loader), never in an exec shell (and the runtime image
-has no AWS CLI). So do **not** `aws ecs execute-command … pnpm db:migrate`.
-Instead tunnel RDS to a local checkout and run the real `migrate.ts`:
+The roll applies them. `packages/backend/images.json` declares a migration entry
+for account-service and zkmoney-api, so `ecs-roll.sh` runs `src/db/migrate.ts` as
+a one-off Fargate task on the newly registered revision before it updates the
+service; a non-zero exit fails the deploy with the service still on its previous
+revision. The runner resolves `DATABASE_URL` from SSM exactly as the app does, so
+nothing needs it in the task definition.
+
+Nothing to do here on a normal deploy. Two cases still need the manual path —
+seeding a database before its first roll, and repairing a tier whose schema
+drifted out of band. Tunnel RDS to a local checkout and run the same `migrate.ts`:
 
 ```sh
 # 1) forward RDS:5432 to localhost through the bastion (SSM; no repo on the bastion)
@@ -335,11 +340,11 @@ purge is predicate-guarded so re-runs are no-ops; the service role has
 `packages/backend/account-service/src/db/migrations/*.sql` files as heredocs
 into a bastion `psql` session.
 
-For a release carrying a data migration (first: `008`, the plaintext-identity
-purge), run the migrate step **before AND after** the AS-8 roll — the trailing
-run purges rows the outgoing task generation wrote during the ECS overlap.
-Correctness never depends on the ordering (new code cannot match pre-`008`
-rows), so a missed run degrades retention timing, not behavior.
+A release carrying a data migration (first: `008`, the plaintext-identity purge)
+still wants a second run **after** the AS-8 roll, to purge rows the outgoing task
+generation wrote during the ECS overlap. Correctness never depends on it (new code
+cannot match pre-`008` rows), so a missed run degrades retention timing, not
+behavior.
 
 ### AS-8 — Flip `track_deployed_image`, re-roll, smoke
 
