@@ -167,17 +167,14 @@ export function Register({ onClose }: { onClose: () => void }) {
           body: JSON.stringify({ handle: normalized }),
         })
         if (!res.ok) throw new Error("could not save the name")
-        // The operator's signed terms decide the amounts; the window only stands in until a claim
-        // exists. Keep the struct itself so the wallet is handed the signature, not a guess.
-        const terms = outcome.claim.terms
+        // The reservation carries no NameClaim; the wallet obtains signed terms during registration.
         rememberReservation({
           handle: normalized,
-          free: terms ? terms.fee === "0" : Boolean(outcome.claim.waiver),
-          deadline: outcome.claim.deadline,
+          free: false,
+          deadline: outcome.reservation.deadline,
           reservedAt: Date.now(),
-          terms,
         })
-        setStep({ id: "reserved", handle: normalized, deadline: outcome.claim.deadline })
+        setStep({ id: "reserved", handle: normalized, deadline: outcome.reservation.deadline })
       } else if (outcome.kind === "taken") {
         setStep({ id: "taken", handle: normalized })
       } else if (outcome.kind === "blocked") {

@@ -36,6 +36,15 @@ export interface SignNameInput {
   userAddress: Address
 }
 
+export interface ReserveNameInput {
+  keyId: string
+  nameHash: Hex
+}
+
+export interface ReserveNameOutput {
+  deadline: string
+}
+
 export interface SignNameOutput {
   signature: Hex
   nonce: string
@@ -123,6 +132,34 @@ export class DomainService {
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
+  }
+
+  async reserveName(input: ReserveNameInput): Promise<ReserveNameOutput> {
+    const nowSeconds = await this.nowSeconds()
+    let reservation
+    try {
+      reservation = await this.policy.reserveName(
+        input.nameHash,
+        input.keyId,
+        BigInt(nowSeconds + this.config.reservationHoldSeconds),
+        nowSeconds,
+      )
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
+    if (reservation.kind === "blocked") {
+      throw new HttpError(403, "this name is not available", {
+        details: { reason: "name_blocked" },
+      })
+    }
+    if (reservation.kind === "held-by-other") {
+      throw new HttpError(409, "this name is reserved by another user", {
+        details: { reason: "name_reserved" },
+      })
+    }
+
+    await this.maybeReserveTerms(input.nameHash)
+    return { deadline: reservation.deadline.toString() }
   }
 
   async signName(input: SignNameInput): Promise<SignNameOutput> {
@@ -233,6 +270,21 @@ export class DomainService {
       nonce: claim.nonce.toString(),
       deadline: claim.deadline.toString(),
       ...(terms ? { terms } : {}),
+    }
+  }
+
+  private async maybeReserveTerms(nameHash: Hex): Promise<void> {
+    if (!this.config.registrationController) return
+    try {
+      await this.policy.getOrCreateTerms(
+        nameHash,
+        BigInt(`0x${randomBytes(32).toString("hex")}`),
+        { fee: this.config.registrationFee, minDeposit: this.config.registrationMin },
+        { fee: this.config.waivedFee, minDeposit: this.config.waivedMin },
+        this.config.reducedTermsMax,
+      )
+    } catch (err) {
+      console.error("[domain] terms reservation failed, continuing without it:", err)
     }
   }
 

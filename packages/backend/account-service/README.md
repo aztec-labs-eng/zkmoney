@@ -12,8 +12,8 @@ Design: DESIGN.md §3.5 (backend services).
 - ✅ **domain-signer** — the standalone EIP-712 `NameClaim` signer. Self-contained: needs only the
   `Registry` address, the `domainOwner` signer, and `buildNameClaimTypedData`. Includes the durable
   two-phase `domain_claims` ledger (per-device claim reservation with a lease + attempts cap).
-- ✅ **name-policy gate** (`src/stores/PgNamePolicyStore.ts`) — runs ahead of the per-device ledger
-  on every `/domain/sign` call: an operator-seeded blocklist (`name_blocklist`) refuses outright, and
+- ✅ **name-policy gate** (`src/stores/PgNamePolicyStore.ts`) — serves `/domain/reserve` directly and
+  runs ahead of the per-device ledger on every `/domain/sign` call: an operator-seeded blocklist refuses outright, and
   a global reservation lock (`name_reservations`) refuses a name already held by a different
   credential subject, closing the gap the per-device ledger cannot see (it only knows "did THIS
   device claim this name," never "does ANY device hold it").
@@ -27,8 +27,8 @@ Design: DESIGN.md §3.5 (backend services).
   persists nonce and amounts per name, so a re-sign reproduces the original quote under a fresh
   deadline rather than minting a second live nonce — the contract's nonce is single-use and a
   separate namespace from the domain-auth nonce.
-- ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
-  `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
+- ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — gates both
+  `/domain/reserve` and `/domain/sign`. The wallet's own bootstrap key signs each request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key
   material, no replay counter (the preimage already binds the signature to one exact
   `(nameHash, userAddress)` pair).
@@ -61,7 +61,11 @@ sequenceDiagram
   participant AS as account-service
   participant DB as Postgres
 
-  Note over App: Derive the bootstrap key from the wallet secret, predict the account, compose nameHash
+  Note over App: Derive the bootstrap key and compose nameHash
+  App->>AS: POST domain reserve with keyId, nameHash, and bootstrap-key signature
+  AS->>DB: hold name_reservations and allocate the name's terms schedule
+  AS-->>App: reservation deadline
+  Note over App: Enter the wallet and predict the real OxideAccount
   App->>AS: POST domain sign with keyId, nameHash, userAddress (bootstrap-key signature over the preimage)
   AS->>DB: checkAndReserve — blocklist, then the global name_reservations lock
   Note over AS,DB: blocked -> 403 reason name_blocked; held by another subject -> 409 reason name_reserved
@@ -97,7 +101,7 @@ Load-bearing details:
 Counters live in Postgres (`rate_limit_counters`, migration 007), shared by every replica — so
 scaling the service out does not multiply the budget by the replica count.
 
-One namespace: `onboarding-gated` on `/domain/sign`, keyed on IP (pre-gate — the device keyId is
+One namespace: `onboarding-gated` on `/domain/reserve` and `/domain/sign`, keyed on IP (pre-gate — the device keyId is
 caller-supplied and untrusted until the gate verifies it), 40 requests / 15min.
 
 **Store failures pass the request through.** A limiter bounds load, so refusing everyone because a
@@ -124,12 +128,15 @@ OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY=0x... \
 ```sh
 curl -s localhost:5060/health
 curl -s localhost:5060/domain/info
+curl -s -X POST localhost:5060/domain/reserve \
+  -H 'content-type: application/json' \
+  -d '{"keyId":"dev","nameHash":"0x..."}'
 curl -s -X POST localhost:5060/domain/sign \
   -H 'content-type: application/json' \
   -d '{"keyId":"dev","nameHash":"0x...","userAddress":"0x..."}'
 ```
 
-Under `IS_TEST_MODE=true` the credential gate is bypassed; outside test mode `/domain/sign` requires
+Under `IS_TEST_MODE=true` the credential gate is bypassed; outside test mode both POST routes require
 an `x-obsidion-bootstrap-signature` header.
 
 The domain-owner key is a root key (§4.7): a raw `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY` is refused
@@ -145,7 +152,7 @@ src/profileBoot.ts                  the config-profile + oxide-manifest resolver
 src/clients.ts                      viem L1 client for the domain signer's chain-time clock
 src/signers/OperatorSigner          KMS-or-privkey domainOwner signer
 src/services/domain/                DomainService: NameClaim + SignedTerms signer
-src/gating/bootstrapKeyCredential.ts the sole /domain/sign credential (bootstrap-key signature)
+src/gating/bootstrapKeyCredential.ts the domain route credential (bootstrap-key signature)
 src/gating/credential.ts            credential gate: preimage binding + subject resolution
 src/gating/rateLimiting.ts          onboarding-gated limiter
 src/stores/PgClaimStore.ts          domain_claims — per-device NameClaim ledger

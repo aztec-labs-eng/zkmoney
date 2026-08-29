@@ -51,10 +51,11 @@ and Pimlico are removed.
 
 Users create accounts during the campaign, so the passkey ceremony moves into the funnel.
 
-- **Reserve.** A user picks a name and the claim server records the reservation, refusing the name to
-  anyone else. Because `register` consumes a claim, this is enforced on-chain: an unreserved party
-  cannot register the name at any price. Each claim has a deadline, and a lapsed reservation frees
-  the name.
+- **Reserve.** A user picks a name and the campaign calls `/domain/reserve` using the passkey-derived
+  bootstrap credential. The server records the reservation and refuses the name to anyone else, but
+  returns no NameClaim, nonce, operator signature, or signed terms. The wallet later presents the
+  same bootstrap subject to `/domain/sign`, which issues the NameClaim for the predicted OxideAccount.
+  A lapsed reservation frees the name.
 - **Instant access.** A user holding a claim activates the moment they deposit above the minimum, so
   skipping the line is pure UI. The quoted minimum covers the fee, the pool's deposit fee, and enough
   to bridge, so a too-small deposit never half-registers. An abandoned deposit is recoverable via
@@ -150,11 +151,13 @@ authority; the registry re-verifies everything. EIP-7702 batching can replace it
 
 ### Claim server
 
-One endpoint holding the domainOwner key and the issued-claims ledger. It issues a NameClaim at
-signup when the request is authenticated by the owner's bootstrap key and the name is unclaimed in
-both registries and not blocked, under rate limiting. The claim is required to register and enables
-sponsored fee payment; issuing it at signup means nothing waits on the server once the deposit address
-is shown. Expired claims re-issue with a fresh nonce without moving anything.
+Two bootstrap-key-gated endpoints share the name-policy store and rate limiter. `/domain/reserve`
+accepts `(keyId, nameHash)`, creates or replays the subject's anchored reservation, allocates the
+name's durable reduced-or-standard terms schedule, and returns only its deadline. It never touches
+`domain_claims` or the domainOwner signer. `/domain/sign`
+accepts `(keyId, nameHash, userAddress)`, recognizes a reservation held by the same subject, and then
+issues the NameClaim and signed terms. Direct wallet onboarding may still atomically reserve and sign
+through `/domain/sign`; separating the campaign command does not make the reservation a prerequisite.
 
 ### Claim validity and spam
 

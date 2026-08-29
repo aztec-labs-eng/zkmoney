@@ -3,12 +3,12 @@
  *   GET  /domain/info       - open; reports registry + chainId + domainOwner
  *   GET  /domain/available  - open; global availability probe (available / reserved / blocked),
  *                             issues nothing — a pre-commit check before the passkey ceremony
+ *   POST /domain/reserve    - gated; holds a name without issuing a NameClaim
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline} plus an
- *                             optional campaign fee waiver
+ *                             optional signed registration schedule
  *
  * Middleware order matters: rate-limit (by IP) -> validate -> credential gate (bootstrap-key
- * signature) -> handler (sign). The gate's clientDataHash binds the signature to this exact
- * (nameHash, userAddress).
+ * signature) -> handler. Each gate's clientDataHash binds the signature to its exact request.
  */
 
 import { Router, type Request, type RequestHandler } from "express"
@@ -28,13 +28,16 @@ import type { DomainService } from "./domain_service.js"
 const HEX32 = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
-const SignSchema = z.object({
+const CredentialSchema = z.object({
   keyId: z
     .string()
     .min(1)
     .max(64)
     .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject"),
   nameHash: z.string().regex(HEX32, "nameHash must be a 0x 32-byte hex string"),
+})
+
+const SignSchema = CredentialSchema.extend({
   userAddress: z.string().regex(ADDRESS, "userAddress must be a 0x 20-byte address"),
 })
 
@@ -44,6 +47,8 @@ const AvailableSchema = z.object({
 
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
+export const DOMAIN_RESERVE_PREIMAGE = (nameHash: string) =>
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVE:${nameHash.toLowerCase()}`
 
 export function createDomainRouter(
   service: DomainService,
@@ -73,7 +78,34 @@ export function createDomainRouter(
     }
   })
 
-  const gate: RequestHandler = requireCredential({
+  const reserveGate: RequestHandler = requireCredential({
+    ...gateDeps,
+    preimage: (req) => DOMAIN_RESERVE_PREIMAGE(req.body.nameHash),
+  })
+
+  router.post(
+    "/reserve",
+    limiters.onboardingGated,
+    validateRequest(CredentialSchema),
+    reserveGate,
+    async (req, res) => {
+      try {
+        const ctx = req as Request & CredentialContext
+        if (!ctx.credentialKind && !gateDeps.testMode) {
+          throw new Error("gated request reached the handler with no verified credential kind")
+        }
+        const out = await service.reserveName({
+          keyId: `${ctx.credentialKind ?? "test"}:${req.body.keyId}`,
+          nameHash: req.body.nameHash,
+        })
+        res.json(out)
+      } catch (err) {
+        respondHttpError(res, err, "domain/reserve")
+      }
+    },
+  )
+
+  const signGate: RequestHandler = requireCredential({
     ...gateDeps,
     preimage: (req) => DOMAIN_SIGN_PREIMAGE(req.body.nameHash, req.body.userAddress),
   })
@@ -82,7 +114,7 @@ export function createDomainRouter(
     "/sign",
     limiters.onboardingGated,
     validateRequest(SignSchema),
-    gate,
+    signGate,
     async (req, res) => {
       try {
         // Ledger key is namespaced by the gate-verified credential kind. Only test mode, where the

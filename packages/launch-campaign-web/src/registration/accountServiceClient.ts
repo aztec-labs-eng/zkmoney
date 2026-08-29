@@ -1,10 +1,7 @@
 /**
- * Minimal client for the claim server's `/domain/sign` (`packages/backend/account-service`,
- * registration-fee.md): reserves a name and returns its signed NameClaim (plus an optional campaign
- * fee waiver), or a typed refusal when the name is blocked or already held. Mirrors
- * `@obsidion/front-core`'s `AccountServiceClient.signDomain`/`isNameReserved`/`isNameBlocked`
- * (registration-fee.md, PR #1174) without the rest of that client's a1/paymaster/bundler surface,
- * which this app never calls.
+ * Minimal client for the claim server's `/domain/reserve` (`packages/backend/account-service`,
+ * registration-fee.md): reserves a name without returning a NameClaim, or returns a typed refusal
+ * when the name is blocked or already held.
  *
  * The request goes through this app's own `/api/registration/reserve` (never straight to
  * account-service): the service listens on port 5060, which every browser blocks outright
@@ -13,14 +10,8 @@
  * call this app makes.
  */
 
-import { type Address, type Hex, toHex } from "viem"
+import { type Hex, toHex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
-
-export interface FeeWaiverResponse {
-  signature: Hex
-  nonce: string
-  deadline: string
-}
 
 /**
  * The operator-signed `SignedTerms` struct `RegistrationController.register()` verifies. It DEFINES
@@ -37,18 +28,12 @@ export interface SignedTermsResponse {
   signature: Hex
 }
 
-export interface NameClaimResponse {
-  signature: Hex
-  nonce: string
+export interface NameReservationResponse {
   deadline: string
-  /** Present when this name is fee-free under the campaign waiver policy (registration-fee.md). */
-  waiver?: FeeWaiverResponse
-  terms?: SignedTermsResponse
 }
 
-/** Byte-identical to the backend's `DOMAIN_SIGN_PREIMAGE` / front-core's copy. */
-export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
-  `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
+export const DOMAIN_RESERVE_PREIMAGE = (nameHash: string): string =>
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVE:${nameHash.toLowerCase()}`
 
 /** Byte-identical to the backend's `BOOTSTRAP_SIGNATURE_HEADER`. */
 export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
@@ -106,17 +91,14 @@ async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
 }
 
 /**
- * Reserve `nameHash` for `bootstrap.address`, signing the request preimage with a RAW secp256k1
- * signature over its sha256 digest (no EIP-191/712 prefix) — the same shape the wallet's
- * `BootstrapKeyProvider` produces. `keyId` is the signer's own address, lowercased, matching what
- * the gate recovers.
+ * Reserve `nameHash` for `bootstrap.address`, signing a RAW secp256k1 request digest.
+ * `keyId` is the recovered signer and the reservation owner.
  */
 export async function reserveName(
   bootstrap: Pick<PrivateKeyAccount, "address" | "sign">,
   nameHash: Hex,
-  userAddress: Address,
-): Promise<NameClaimResponse> {
-  const preimage = DOMAIN_SIGN_PREIMAGE(nameHash, userAddress)
+): Promise<NameReservationResponse> {
+  const preimage = DOMAIN_RESERVE_PREIMAGE(nameHash)
   const clientDataHash = await sha256(new TextEncoder().encode(preimage))
   const signature = await bootstrap.sign({ hash: toHex(clientDataHash) })
   const keyId = bootstrap.address.toLowerCase()
@@ -124,7 +106,7 @@ export async function reserveName(
   const res = await fetch("/api/registration/reserve", {
     method: "POST",
     headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
-    body: JSON.stringify({ keyId, nameHash, userAddress }),
+    body: JSON.stringify({ keyId, nameHash }),
   })
   const body = await res.json().catch(() => ({} as Record<string, unknown>))
   if (!res.ok) {
@@ -134,7 +116,7 @@ export async function reserveName(
       retryAfterRaw !== null && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined
     throw new AccountServiceError(res.status, message, body, retryAfterSec)
   }
-  return body as NameClaimResponse
+  return body as NameReservationResponse
 }
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "unknown"
@@ -159,12 +141,4 @@ export async function checkNameAvailability(handle: string): Promise<NameAvailab
   } catch {
     return "unknown"
   }
-}
-
-/** `predictAccountAddress`-free stand-in address: this app never deploys or owns the L1 account the
- * NameClaim names (the wallet does, with its own real bootstrap key at hand-off) — reserving only
- * needs SOME valid address bound to the claim, and the campaign's own bootstrap EOA is the honest
- * one to use, since nothing here claims it is the eventual OxideAccount. */
-export function reservationOwnerAddress(bootstrap: Pick<PrivateKeyAccount, "address">): Address {
-  return bootstrap.address
 }

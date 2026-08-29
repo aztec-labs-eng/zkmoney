@@ -27,9 +27,8 @@ import {
   isNameReserved,
   isRateLimited,
   isTransientConflict,
-  reservationOwnerAddress,
   reserveName as reserveNameOnAccountService,
-  type NameClaimResponse,
+  type NameReservationResponse,
 } from "./accountServiceClient"
 
 const RP_NAME = "zk.money"
@@ -198,16 +197,14 @@ export async function ensureSignedIn(
 }
 
 export type ReserveOutcome =
-  | { kind: "reserved"; claim: NameClaimResponse }
+  | { kind: "reserved"; reservation: NameReservationResponse }
   | { kind: "blocked" }
   | { kind: "taken" }
   | { kind: "retry"; retryAfterSec?: number }
 
 /**
- * Reserve `handle` (bare tag, e.g. "alice") through the claim server, signing in first if needed.
- * The `userAddress` bound to the claim is this app's own bootstrap EOA, not a predicted OxideAccount
- * — see `accountServiceClient.reservationOwnerAddress`. `ensDomain` is the wire domain the wallet
- * will register against (matches its own `oxideEnvTuple.ensDomain`).
+ * Reserve `handle` through the claim server after signing in with the shared passkey identity.
+ * `ensDomain` is the wire domain the wallet will later register against.
  */
 export async function reserveName(
   handle: string,
@@ -216,10 +213,9 @@ export async function reserveName(
 ): Promise<ReserveOutcome> {
   const identity = await ensureSignedIn(entry, handle)
   const nameHash = composeWireNameHash(handle, ensDomain)
-  const userAddress = reservationOwnerAddress(identity.bootstrap)
   try {
-    const claim = await reserveNameOnAccountService(identity.bootstrap, nameHash, userAddress)
-    return { kind: "reserved", claim }
+    const reservation = await reserveNameOnAccountService(identity.bootstrap, nameHash)
+    return { kind: "reserved", reservation }
   } catch (err) {
     if (isNameBlocked(err)) return { kind: "blocked" }
     if (isNameReserved(err)) return { kind: "taken" }

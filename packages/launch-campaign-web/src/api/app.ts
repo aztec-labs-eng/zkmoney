@@ -138,14 +138,12 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     const body = (await c.req.json().catch(() => null)) as {
       keyId?: unknown
       nameHash?: unknown
-      userAddress?: unknown
     } | null
     const result = await proxyReserveName(
       { accountServiceUrl: ctx.accountServiceUrl },
       {
         keyId: typeof body?.keyId === "string" ? body.keyId : "",
         nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
-        userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
       },
     )

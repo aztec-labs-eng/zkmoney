@@ -22,6 +22,10 @@ const RETENTION_GRACE_SECONDS = 86_400
 const PG_UNIQUE_VIOLATION = "23505"
 
 export type ReservationOutcome = "ok" | "blocked" | "held-by-other"
+export type NameReservationResult =
+  | { kind: "ok"; deadline: bigint }
+  | { kind: "blocked" }
+  | { kind: "held-by-other" }
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
 export type TermsSchedule = { fee: bigint; minDeposit: bigint }
 export type TermsGrant = { nonce: bigint; fee: bigint; minDeposit: bigint; reduced: boolean }
@@ -53,16 +57,16 @@ export class PgNamePolicyStore {
    * often its holder re-signs. A same-key re-reserve after its own lapse is a fresh claim with a
    * fresh anchor.
    */
-  async checkAndReserve(
+  async reserveName(
     nameHash: Hex,
     keyId: string,
     deadline: bigint,
     nowSeconds: number,
-  ): Promise<ReservationOutcome> {
+  ): Promise<NameReservationResult> {
     const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
       hexToBuf(nameHash),
     ])
-    if (blocked.rows.length > 0) return "blocked"
+    if (blocked.rows.length > 0) return { kind: "blocked" }
 
     const result = await this.pool.query(
       `INSERT INTO name_reservations (name_hash, key_id, deadline)
@@ -80,10 +84,20 @@ export class PgNamePolicyStore {
                ELSE now()
              END
          WHERE name_reservations.key_id = EXCLUDED.key_id OR name_reservations.deadline < $4
-       RETURNING name_hash`,
+       RETURNING deadline`,
       [hexToBuf(nameHash), keyId, deadline.toString(), nowSeconds],
     )
-    return (result.rowCount ?? 0) > 0 ? "ok" : "held-by-other"
+    if ((result.rowCount ?? 0) === 0) return { kind: "held-by-other" }
+    return { kind: "ok", deadline: BigInt((result.rows[0] as { deadline: string }).deadline) }
+  }
+
+  async checkAndReserve(
+    nameHash: Hex,
+    keyId: string,
+    deadline: bigint,
+    nowSeconds: number,
+  ): Promise<ReservationOutcome> {
+    return (await this.reserveName(nameHash, keyId, deadline, nowSeconds)).kind
   }
 
   /**

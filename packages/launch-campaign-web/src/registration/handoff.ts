@@ -6,8 +6,8 @@
  * wallet's signup wizard (`/claim/:handle`, `OnboardingScreen`). `entry=passkey` tells the wizard
  * the user already holds the shared passkey, so it leads with entering (the same passkey re-derives
  * the same account there) rather than creating; the wallet then makes its own `/domain/sign` call —
- * the campaign's reservation only holds the name for the short window
- * (`ACCOUNT_RESERVATION_LEASE_SECONDS`) it takes to get there.
+ * the campaign response contains no NameClaim and the hold lasts through
+ * `ACCOUNT_RESERVATION_HOLD_SECONDS`.
  */
 
 import type { SignedTermsResponse } from "./accountServiceClient"
@@ -24,13 +24,13 @@ function walletBaseUrl(): string {
  * passkey prompt. Hints only; the wallet's own `/domain/sign` decides. */
 export interface ReservationHint {
   handle: string
-  /** The claim carried a campaign fee waiver. */
+  /** Unsigned display hint; the wallet's later signed terms remain authoritative. */
   free: boolean
-  /** NameClaim deadline, unix seconds. */
+  /** Reservation deadline, unix seconds. */
   deadline?: string
   /** When the name was reserved, unix ms: the free-tag window runs from here. */
   reservedAt?: number
-  /** What the operator signed for this name. The only authority on the amounts. */
+  /** Legacy signed terms from campaign versions that called `/domain/sign`. */
   terms?: SignedTermsResponse
 }
 
@@ -96,14 +96,13 @@ export function freeTagWindowEndsAt(handle: string): number | null {
 }
 
 /**
- * Whether `handle` registers for free. The operator's signed terms decide it when present, exactly
- * as the wallet does; the free-tag window only stands in until a claim has been signed.
+ * Whether `handle` registers for free. Legacy signed terms remain authoritative when present;
+ * current reservations stay unclassified until the wallet obtains fresh signed terms.
  */
-export function reservationIsFree(handle: string, now = Date.now()): boolean {
+export function reservationIsFree(handle: string, _now = Date.now()): boolean {
   const hint = storedReservation(handle)
   if (hint?.terms) return hint.terms.fee === "0"
-  const endsAt = freeTagWindowEndsAt(handle)
-  return endsAt !== null && now < endsAt
+  return hint?.free ?? false
 }
 
 /** The signed terms held for `handle`, if a claim has been made under it. */

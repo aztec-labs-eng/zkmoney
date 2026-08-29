@@ -1,7 +1,7 @@
 /**
  * Proxies the campaign's name-reservation call to the claim server (`packages/backend/account-service`
- * `/domain/sign`, registration-fee.md). A server-side hop rather than a direct browser call for two
- * reasons: account-service listens on port 5060, which every browser refuses outright
+ * `/domain/reserve`, registration-fee.md). A server-side hop rather than a direct browser call for
+ * two reasons: account-service listens on port 5060, which every browser refuses outright
  * (net::ERR_UNSAFE_PORT — it's the SIP port), and its URL stays a server-only config value like
  * every other external dependency this app has (X, in the removed OAuth flow; xAI; web-push).
  *
@@ -19,7 +19,6 @@ import { request as httpsRequest } from "node:https"
 import { namehash } from "viem"
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const ACCOUNT_SERVICE_USER_AGENT = "obsidion-launch-campaign"
 /** Bare tag shape, mirroring the client's `HANDLE_RE` (Register.tsx): the label the wire nameHash
  * commits to (registration-fee.md). Kept in sync so the proxy rejects the same inputs the UI does. */
@@ -33,7 +32,6 @@ export interface ReserveNameDeps {
 export interface ReserveNameRequest {
   keyId: string
   nameHash: string
-  userAddress: string
   signature: string | undefined
 }
 
@@ -95,8 +93,7 @@ function postJson(
   })
 }
 
-/** Validates the request shape ourselves (never trust the account-service to reject it the same
- * way we'd want a 400 phrased), then forwards to `/domain/sign` and relays its answer verbatim. */
+/** Validates the request shape ourselves, then forwards to `/domain/reserve` verbatim. */
 export async function proxyReserveName(
   deps: ReserveNameDeps,
   req: ReserveNameRequest,
@@ -106,16 +103,15 @@ export async function proxyReserveName(
     return badRequest("keyId is required")
   }
   if (!HEX32.test(req.nameHash)) return badRequest("nameHash must be a 0x 32-byte hex string")
-  if (!ADDRESS.test(req.userAddress)) return badRequest("userAddress must be a 0x 20-byte address")
 
   try {
     return await postJson(
-      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/sign`,
+      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/reserve`,
       {
         "content-type": "application/json",
         [BOOTSTRAP_SIGNATURE_HEADER]: req.signature,
       },
-      JSON.stringify({ keyId: req.keyId, nameHash: req.nameHash, userAddress: req.userAddress }),
+      JSON.stringify({ keyId: req.keyId, nameHash: req.nameHash }),
     )
   } catch (err) {
     // Unreachable claim server: a typed 503 (not a bare 500) so the client's retry classifier
