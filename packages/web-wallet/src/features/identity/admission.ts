@@ -9,6 +9,8 @@
 
 import type { PrivateKeyAccount } from "viem/accounts"
 import { getConfig } from "../../config/env"
+import { fireEvent } from "../../lib/analytics"
+import { showReportableError } from "../../errors/errorModal"
 import { getPendingStore } from "../onboarding/webRegistration"
 import { loadWalletIdentity } from "./walletIdentity"
 
@@ -99,21 +101,42 @@ export function hasWalletEntry(): boolean {
  * the account being entered — a cached grant only counts when it was proved for that account. */
 export function registrationAdmits(phase: string, l2Address: string): boolean {
   return (
-    !admissionGateEnabled() ||
-    cacheAdmits(l2Address) ||
-    phase === "funded" ||
-    phase === "confirmed"
+    !admissionGateEnabled() || cacheAdmits(l2Address) || phase === "funded" || phase === "confirmed"
   )
+}
+
+/** Where an admission answer was needed: the route gate, /enter, or onboarding completion. */
+export type AdmissionSurface = "gate" | "enter" | "onboarding"
+
+/** The event's closed outcome vocabulary ("unreachable" is the wire name for "unavailable"). */
+function admissionOutcome(status: AdmissionCheck["status"]): string {
+  return status === "unavailable" ? "unreachable" : status
+}
+
+let gateBounceReported = false
+
+/**
+ * Counts a queued-or-unverified user bouncing off WalletGate — the gate itself runs no verify
+ * (hasWalletEntry is synchronous), so the outcome is honestly "unknown". Once per page load: the
+ * gate re-runs on every route render.
+ */
+export function reportGateBounce(): void {
+  if (gateBounceReported) return
+  gateBounceReported = true
+  fireEvent("admission_checked", { outcome: "unknown", surface: "gate" })
 }
 
 /**
  * Asks the campaign for this key's admission and caches a grant against `l2Address`, the account
  * the grant is admitting. Call with the unlocked bootstrap account wherever entry is about to be
- * decided (onboarding completion, /enter).
+ * decided (onboarding completion, /enter). Every resolution of the network verify — and only the
+ * verify: the gate-off and cached fast paths answered without asking — emits one
+ * `admission_checked` with the caller's surface.
  */
 export async function checkAdmission(
   bootstrap: PrivateKeyAccount,
   l2Address: string,
+  surface: AdmissionSurface,
 ): Promise<AdmissionCheck> {
   if (!admissionGateEnabled()) return { status: "granted" }
   if (hasCachedAdmission(bootstrap.address) && cacheAdmits(l2Address)) return { status: "granted" }
@@ -122,27 +145,35 @@ export async function checkAdmission(
   const signature = await bootstrap.signMessage({
     message: admissionVerifyPreimage(bootstrap.address, timestamp),
   })
+  const resolve = (check: AdmissionCheck): AdmissionCheck => {
+    fireEvent("admission_checked", { outcome: admissionOutcome(check.status), surface })
+    return check
+  }
   try {
     const res = await fetch(`${getConfig().campaignUrl.replace(/\/$/, "")}/api/admission/verify`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ address: bootstrap.address, timestamp, signature }),
     })
-    if (res.status === 404) return { status: "unknown" }
-    if (!res.ok) return { status: "unavailable" }
+    if (res.status === 404) return resolve({ status: "unknown" })
+    if (!res.ok) return resolve({ status: "unavailable" })
     const state = (await res.json()) as { status?: unknown; queuePosition?: unknown }
     if (state.status === "granted") {
       cacheAdmission(bootstrap.address, l2Address)
-      return { status: "granted" }
+      return resolve({ status: "granted" })
     }
     if (state.status === "queued") {
-      return {
+      return resolve({
         status: "queued",
         queuePosition: typeof state.queuePosition === "number" ? state.queuePosition : null,
-      }
+      })
     }
-    return { status: "unavailable" }
-  } catch {
-    return { status: "unavailable" }
+    return resolve({ status: "unavailable" })
+  } catch (err) {
+    // The flow still fails closed (queued-style copy), but a transport failure is an operational
+    // error, not a clean "queued" — reportable so launch-week triage can tell them apart.
+    fireEvent("action_failed", { action: "admission_check", code: "admission_unreachable" })
+    showReportableError(err, "admission:verify", { title: "Couldn't verify your waitlist status" })
+    return resolve({ status: "unavailable" })
   }
 }
