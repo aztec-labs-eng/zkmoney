@@ -26,7 +26,6 @@ import {
   isNameBlocked,
   isNameReserved,
   isRateLimited,
-  isTransientConflict,
   reserveName as reserveNameOnAccountService,
   type NameReservationResponse,
 } from "./accountServiceClient"
@@ -219,7 +218,7 @@ export async function reserveName(
   } catch (err) {
     if (isNameBlocked(err)) return { kind: "blocked" }
     if (isNameReserved(err)) return { kind: "taken" }
-    if (isTransientConflict(err) || isRateLimited(err)) {
+    if (isRateLimited(err)) {
       const retryAfterSec =
         err && typeof err === "object" && "retryAfterSec" in err
           ? (err as { retryAfterSec?: number }).retryAfterSec

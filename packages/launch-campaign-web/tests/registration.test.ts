@@ -5,7 +5,7 @@ import {
   AccountServiceError,
   isNameBlocked,
   isNameReserved,
-  isTransientConflict,
+  isRateLimited,
 } from "../src/registration/accountServiceClient"
 
 afterEach(() => vi.unstubAllGlobals())
@@ -36,7 +36,6 @@ async function fakeClaimServer(
 const VALID = {
   keyId: "0x1111111111111111111111111111111111111111",
   nameHash: `0x${"11".repeat(32)}`,
-  userAddress: "0x1111111111111111111111111111111111111111",
   signature: "0xdeadbeef",
 }
 const DEPS = { accountServiceUrl: "http://localhost:5060" }
@@ -47,34 +46,34 @@ describe("proxyReserveName", () => {
     vi.stubGlobal("fetch", fetchSpy)
     const result = await proxyReserveName(DEPS, { ...VALID, signature: undefined })
     expect(result.status).toBe(400)
-    expect(result.body).toMatchObject({ error: expect.stringContaining("x-obsidion-bootstrap-signature") })
+    expect(result.body).toMatchObject({
+      error: expect.stringContaining("x-obsidion-bootstrap-signature"),
+    })
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it("rejects a malformed nameHash / userAddress before dialing account-service", async () => {
+  it("rejects a malformed nameHash or missing keyId before dialing account-service", async () => {
     const fetchSpy = vi.fn()
     vi.stubGlobal("fetch", fetchSpy)
     expect((await proxyReserveName(DEPS, { ...VALID, nameHash: "0xnothex" })).status).toBe(400)
-    expect((await proxyReserveName(DEPS, { ...VALID, userAddress: "0xshort" })).status).toBe(400)
     expect((await proxyReserveName(DEPS, { ...VALID, keyId: "" })).status).toBe(400)
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it("forwards the signed request to /domain/sign and relays a success response verbatim", async () => {
-    const claim = { signature: "0xclaim", nonce: "1", deadline: "999" }
-    const { url, server, seen } = await fakeClaimServer(200, claim)
+  it("forwards the signed request to /domain/reserve and relays the deadline", async () => {
+    const reservation = { deadline: "999" }
+    const { url, server, seen } = await fakeClaimServer(200, reservation)
     try {
       const result = await proxyReserveName({ accountServiceUrl: url }, VALID)
       expect(seen.req?.method).toBe("POST")
-      expect(seen.req?.url).toBe("/domain/sign")
+      expect(seen.req?.url).toBe("/domain/reserve")
       expect(seen.req?.headers["x-obsidion-bootstrap-signature"]).toBe(VALID.signature)
       expect(JSON.parse(seen.body ?? "")).toEqual({
         keyId: VALID.keyId,
         nameHash: VALID.nameHash,
-        userAddress: VALID.userAddress,
       })
       expect(result.status).toBe(200)
-      expect(result.body).toEqual(claim)
+      expect(result.body).toEqual(reservation)
     } finally {
       server.close()
     }
@@ -91,24 +90,6 @@ describe("proxyReserveName", () => {
       expect(result.status).toBe(409)
       expect(result.body).toMatchObject({ reason: "name_reserved" })
       expect(result.retryAfterSec).toBe(5)
-    } finally {
-      server.close()
-    }
-  })
-
-  it("relays the campaign fee waiver the claim server granted", async () => {
-    const waiver = { signature: `0x${"c1".repeat(65)}`, nonce: "7", deadline: "1790000000" }
-    const { url, server } = await fakeClaimServer(200, {
-      signature: `0x${"ab".repeat(65)}`,
-      nonce: "1",
-      deadline: "1790000000",
-      waiver,
-    })
-    try {
-      const result = await proxyReserveName({ accountServiceUrl: url }, VALID)
-      expect(result.status).toBe(200)
-      // The waiver reaches the client verbatim: Register.tsx reads its presence as "free".
-      expect(result.body).toMatchObject({ waiver })
     } finally {
       server.close()
     }
@@ -133,12 +114,14 @@ describe("refusal classifiers", () => {
   it("reads the top-level reason the claim server emits", () => {
     expect(isNameReserved(refusal(409, "name_reserved"))).toBe(true)
     expect(isNameBlocked(refusal(403, "name_blocked"))).toBe(true)
-    expect(isTransientConflict(refusal(409, "claim_inflight"))).toBe(true)
+    expect(isRateLimited(refusal(429, "rate_limited"))).toBe(true)
   })
 
   it("never mistakes a transient 409 for a taken name", () => {
-    expect(isNameReserved(refusal(409, "claim_conflict"))).toBe(false)
-    expect(isNameReserved(new AccountServiceError(409, "refused", { error: "refused" }))).toBe(false)
+    expect(isNameReserved(refusal(409, "other_conflict"))).toBe(false)
+    expect(isNameReserved(new AccountServiceError(409, "refused", { error: "refused" }))).toBe(
+      false,
+    )
   })
 })
 

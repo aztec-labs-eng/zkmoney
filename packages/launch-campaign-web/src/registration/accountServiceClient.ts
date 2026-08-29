@@ -56,16 +56,6 @@ export function isNameBlocked(err: unknown): boolean {
   )
 }
 
-/** A wait-and-retry 409 on OUR OWN in-flight reservation — never "the name is taken". */
-export function isTransientConflict(err: unknown): boolean {
-  const reason = reasonOf(err)
-  return (
-    err instanceof AccountServiceError &&
-    err.status === 409 &&
-    (reason === "claim_inflight" || reason === "claim_conflict" || reason === "claim_superseded")
-  )
-}
-
 export function isRateLimited(err: unknown): boolean {
   return err instanceof AccountServiceError && (err.status === 429 || err.status === 503)
 }

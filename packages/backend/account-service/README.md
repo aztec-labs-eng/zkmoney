@@ -67,7 +67,7 @@ sequenceDiagram
   AS-->>App: reservation deadline
   Note over App: Enter the wallet and predict the real OxideAccount
   App->>AS: POST domain sign with keyId, nameHash, userAddress (bootstrap-key signature over the preimage)
-  AS->>DB: checkAndReserve — blocklist, then the global name_reservations lock
+  AS->>DB: reserveName — blocklist, then the global name_reservations lock
   Note over AS,DB: blocked -> 403 reason name_blocked; held by another subject -> 409 reason name_reserved
   AS->>DB: reserve domain_claims — one live claim per device and name
   AS->>AS: sign the EIP-712 NameClaim with the domainOwner key

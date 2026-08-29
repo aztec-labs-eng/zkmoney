@@ -171,7 +171,6 @@ export function Register({ onClose }: { onClose: () => void }) {
         rememberReservation({
           handle: normalized,
           deadline: outcome.reservation.deadline,
-          reservedAt: Date.now(),
         })
         setStep({ id: "reserved", handle: normalized, deadline: outcome.reservation.deadline })
       } else if (outcome.kind === "taken") {

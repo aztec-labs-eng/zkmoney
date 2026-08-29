@@ -5,7 +5,7 @@
  * domain_claims (PgClaimStore) keys on (key_id, name_hash) — one row per device+name — so it can
  * only ever answer "did THIS device already claim this name", never "does ANY device hold it".
  * `name_reservations` is the missing global lock: one row per name_hash, atomically claimed or
- * refreshed by `checkAndReserve` in a single upsert. `name_blocklist` is a pure operator-seeded deny
+ * refreshed by `reserveName` in a single upsert. `name_blocklist` is a pure operator-seeded deny
  * list. `terms_grants` is a durable, idempotent record of the fee/min-deposit schedule quoted to
  * each name, gating the ACCOUNT_FREE_WAIVER_MAX reduced-schedule cap.
  */
@@ -21,7 +21,6 @@ const RETENTION_GRACE_SECONDS = 86_400
 /** Postgres unique_violation. */
 const PG_UNIQUE_VIOLATION = "23505"
 
-export type ReservationOutcome = "ok" | "blocked" | "held-by-other"
 export type NameReservationResult =
   | { kind: "ok"; deadline: bigint }
   | { kind: "blocked" }
@@ -91,21 +90,12 @@ export class PgNamePolicyStore {
     return { kind: "ok", deadline: BigInt((result.rows[0] as { deadline: string }).deadline) }
   }
 
-  async checkAndReserve(
-    nameHash: Hex,
-    keyId: string,
-    deadline: bigint,
-    nowSeconds: number,
-  ): Promise<ReservationOutcome> {
-    return (await this.reserveName(nameHash, keyId, deadline, nowSeconds)).kind
-  }
-
   /**
-   * Read-only sibling of checkAndReserve for the unauthenticated availability probe
+   * Read-only sibling of reserveName for the unauthenticated availability probe
    * (GET /domain/available): the SAME blocklist + live-reservation reads, but no upsert and no
    * key_id — it answers only the global "is this name taken by anyone right now". A reservation
    * counts only while its deadline (chain time) is still ahead of nowSeconds; a lapsed row reads
-   * `available`, exactly as checkAndReserve would let it be re-taken.
+   * `available`, exactly as reserveName would let it be re-taken.
    */
   async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityStatus> {
     const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [

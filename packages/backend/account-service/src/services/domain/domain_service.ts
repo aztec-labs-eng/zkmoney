@@ -19,8 +19,8 @@ import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
 import type {
   AvailabilityStatus,
+  NameReservationResult,
   PgNamePolicyStore,
-  ReservationOutcome,
 } from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
 import { buildSignedTermsTypedData } from "./registrationTerms.js"
@@ -171,9 +171,9 @@ export class DomainService {
     // held while its owner queues, 15 days at most) — the store anchors it at the first reserve
     // and a re-sign inside a live hold never extends it. The NameClaim's own deadline stays the
     // short validity window; re-signing refreshes the claim, not the hold.
-    let availability: ReservationOutcome
+    let nameReservation: NameReservationResult
     try {
-      availability = await this.policy.checkAndReserve(
+      nameReservation = await this.policy.reserveName(
         input.nameHash,
         input.keyId,
         BigInt(nowSeconds + this.config.reservationHoldSeconds),
@@ -182,12 +182,12 @@ export class DomainService {
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
-    if (availability === "blocked") {
+    if (nameReservation.kind === "blocked") {
       throw new HttpError(403, "this name is not available", {
         details: { reason: "name_blocked" },
       })
     }
-    if (availability === "held-by-other") {
+    if (nameReservation.kind === "held-by-other") {
       throw new HttpError(409, "this name is reserved by another user", {
         details: { reason: "name_reserved" },
       })

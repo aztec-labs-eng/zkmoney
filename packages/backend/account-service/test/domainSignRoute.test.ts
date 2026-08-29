@@ -1,7 +1,6 @@
 /**
- * /domain/sign as the wire sees it: a REAL bootstrap-key credential gate over the real claim
- * ledger and name-policy store, proving the stored key_id carries the gate-verified kind prefix —
- * the test-mode smoke only ever exercises the `test:` fallback.
+ * /domain/reserve as the wire sees it: a REAL bootstrap-key credential gate over the real
+ * name-policy store, proving the stored key_id carries the gate-verified kind prefix.
  */
 import { createHash } from "node:crypto"
 import express, { type Express } from "express"
@@ -14,7 +13,7 @@ import { PgClaimStore } from "../src/stores/PgClaimStore.js"
 import { PgNamePolicyStore } from "../src/stores/PgNamePolicyStore.js"
 import { IdentityHasher } from "../src/stores/identityHash.js"
 import { DomainService } from "../src/services/domain/domain_service.js"
-import { DOMAIN_SIGN_PREIMAGE, createDomainRouter } from "../src/services/domain/router.js"
+import { DOMAIN_RESERVE_PREIMAGE, createDomainRouter } from "../src/services/domain/router.js"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
   BootstrapKeyCredential,
@@ -68,17 +67,17 @@ function buildApp(): Express {
   return app
 }
 
-async function postSign(
+async function postReserve(
   base: string,
-  body: { keyId: string; nameHash: Hex; userAddress: Address },
+  body: { keyId: string; nameHash: Hex },
 ): Promise<Response> {
   const clientDataHash = createHash("sha256")
-    .update(DOMAIN_SIGN_PREIMAGE(body.nameHash, body.userAddress))
+    .update(DOMAIN_RESERVE_PREIMAGE(body.nameHash))
     .digest()
   const signature = await bootstrapAccount.sign({
     hash: `0x${clientDataHash.toString("hex")}` as Hex,
   })
-  return fetch(`${base}/domain/sign`, {
+  return fetch(`${base}/domain/reserve`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -98,42 +97,41 @@ afterAll(async () => {
   await pool.end()
 })
 
-describe("/domain/sign key_id namespacing", () => {
-  it("stores the verified kind prefix and a 32-byte address digest", async () => {
+describe("/domain/reserve key_id namespacing", () => {
+  it("stores the verified kind prefix without writing a claim", async () => {
     await withServer(buildApp(), async (base) => {
-      const res = await postSign(base, { keyId: SUBJECT, nameHash: NAME_HASH, userAddress: USER })
+      const res = await postReserve(base, { keyId: SUBJECT, nameHash: NAME_HASH })
       expect(res.status).toBe(200)
-      const rows = await pool.query(
-        "SELECT key_id, octet_length(user_address) AS len FROM domain_claims",
-      )
-      expect(rows.rows).toEqual([{ key_id: `bootstrap-key:${SUBJECT}`, len: 32 }])
+      const reservations = await pool.query("SELECT key_id FROM name_reservations")
+      expect(reservations.rows).toEqual([{ key_id: `bootstrap-key:${SUBJECT}` }])
+      const claims = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
+      expect(claims.rows[0].n).toBe(0)
     })
   })
 
   it("refuses a declared keyId that is not the verified subject: 401, no row", async () => {
     await withServer(buildApp(), async (base) => {
-      const res = await postSign(base, {
+      const res = await postReserve(base, {
         keyId: "0x" + "99".repeat(20),
         nameHash: NAME_HASH,
-        userAddress: USER,
       })
       expect(res.status).toBe(401)
-      const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
+      const rows = await pool.query("SELECT COUNT(*)::int AS n FROM name_reservations")
       expect(rows.rows[0].n).toBe(0)
     })
   })
 })
 
-describe("/domain/sign name policy", () => {
-  it("refuses a blocked name with 403 before writing a claim row", async () => {
+describe("/domain/reserve name policy", () => {
+  it("refuses a blocked name with 403 before writing a reservation", async () => {
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
       Buffer.from(NAME_HASH.slice(2), "hex"),
     ])
     await withServer(buildApp(), async (base) => {
-      const res = await postSign(base, { keyId: SUBJECT, nameHash: NAME_HASH, userAddress: USER })
+      const res = await postReserve(base, { keyId: SUBJECT, nameHash: NAME_HASH })
       expect(res.status).toBe(403)
       expect((await res.json()).reason).toBe("name_blocked")
-      const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
+      const rows = await pool.query("SELECT COUNT(*)::int AS n FROM name_reservations")
       expect(rows.rows[0].n).toBe(0)
     })
   })
@@ -145,7 +143,7 @@ describe("/domain/sign name policy", () => {
       [Buffer.from(NAME_HASH.slice(2), "hex"), `bootstrap-key:${other}`, String(2_000_000_000)],
     )
     await withServer(buildApp(), async (base) => {
-      const res = await postSign(base, { keyId: SUBJECT, nameHash: NAME_HASH, userAddress: USER })
+      const res = await postReserve(base, { keyId: SUBJECT, nameHash: NAME_HASH })
       expect(res.status).toBe(409)
       expect((await res.json()).reason).toBe("name_reserved")
     })

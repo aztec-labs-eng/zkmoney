@@ -24,8 +24,6 @@ export interface ReservationHint {
   handle: string
   /** Reservation deadline, unix seconds. */
   deadline?: string
-  /** When the name was reserved, unix ms. */
-  reservedAt?: number
 }
 
 export const FREE_TAG_WINDOW_DAYS = 3

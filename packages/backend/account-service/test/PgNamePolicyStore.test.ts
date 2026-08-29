@@ -24,9 +24,9 @@ afterAll(async () => {
   await pool.end()
 })
 
-describe("PgNamePolicyStore.checkAndReserve", () => {
+describe("PgNamePolicyStore.reserveName", () => {
   it("claims a fresh name for a first-time key_id", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
+    expect((await store.reserveName(NAME, "device-1", FRESH_DEADLINE, NOW)).kind).toBe("ok")
     const rows = await pool.query("SELECT key_id FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
     ])
@@ -34,8 +34,10 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 
   it("keeps the hold anchored at the first reserve: a same-key re-sign never extends it", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE + 100n, NOW + 1)).toBe("ok")
+    expect((await store.reserveName(NAME, "device-1", FRESH_DEADLINE, NOW)).kind).toBe("ok")
+    expect((await store.reserveName(NAME, "device-1", FRESH_DEADLINE + 100n, NOW + 1)).kind).toBe(
+      "ok",
+    )
     const rows = await pool.query("SELECT deadline FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
     ])
@@ -43,8 +45,8 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 
   it("a same-key re-reserve after its own lapse starts a fresh hold", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", BigInt(NOW - 10), NOW - 20)).toBe("ok")
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
+    expect((await store.reserveName(NAME, "device-1", BigInt(NOW - 10), NOW - 20)).kind).toBe("ok")
+    expect((await store.reserveName(NAME, "device-1", FRESH_DEADLINE, NOW)).kind).toBe("ok")
     const rows = await pool.query("SELECT deadline FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
     ])
@@ -52,8 +54,10 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 
   it("refuses a different key_id while the reservation is live", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
-    expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW)).toBe("held-by-other")
+    expect((await store.reserveName(NAME, "device-1", FRESH_DEADLINE, NOW)).kind).toBe("ok")
+    expect((await store.reserveName(NAME, "device-2", FRESH_DEADLINE, NOW)).kind).toBe(
+      "held-by-other",
+    )
     // The original holder is untouched by the refused attempt.
     const rows = await pool.query("SELECT key_id FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
@@ -63,8 +67,8 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
 
   it("lets a new key_id take over once the reservation has lapsed", async () => {
     const lapsedDeadline = BigInt(NOW - 10)
-    expect(await store.checkAndReserve(NAME, "device-1", lapsedDeadline, NOW - 20)).toBe("ok")
-    expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW)).toBe("ok")
+    expect((await store.reserveName(NAME, "device-1", lapsedDeadline, NOW - 20)).kind).toBe("ok")
+    expect((await store.reserveName(NAME, "device-2", FRESH_DEADLINE, NOW)).kind).toBe("ok")
     const rows = await pool.query("SELECT key_id FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
     ])
@@ -72,14 +76,14 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 
   it("does not let a reservation on one name block a different name", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
-    expect(await store.checkAndReserve(OTHER_NAME, "device-2", FRESH_DEADLINE, NOW)).toBe("ok")
+    expect((await store.reserveName(NAME, "device-1", FRESH_DEADLINE, NOW)).kind).toBe("ok")
+    expect((await store.reserveName(OTHER_NAME, "device-2", FRESH_DEADLINE, NOW)).kind).toBe("ok")
   })
 
   it("refuses a blocked name outright, even for the name's own reservation holder", async () => {
-    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    await store.reserveName(NAME, "device-1", FRESH_DEADLINE, NOW)
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("blocked")
+    expect((await store.reserveName(NAME, "device-1", FRESH_DEADLINE, NOW)).kind).toBe("blocked")
   })
 })
 
@@ -89,7 +93,7 @@ describe("PgNamePolicyStore.availability", () => {
   })
 
   it("is reserved while any key_id holds a live reservation, available once it lapses", async () => {
-    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    await store.reserveName(NAME, "device-1", FRESH_DEADLINE, NOW)
     expect(await store.checkAvailability(NAME, NOW)).toBe("reserved")
     expect(await store.checkAvailability(NAME, Number(FRESH_DEADLINE) + 1)).toBe("available")
     expect(await store.checkAvailability(OTHER_NAME, NOW)).toBe("available")
@@ -168,7 +172,7 @@ describe("PgNamePolicyStore.cleanupExpiredReservations", () => {
        VALUES ($1, 'device-old', $2, now() - interval '2 days')`,
       [buf(NAME), String(NOW - 90_000)],
     )
-    await store.checkAndReserve(OTHER_NAME, "device-live", FRESH_DEADLINE, NOW)
+    await store.reserveName(OTHER_NAME, "device-live", FRESH_DEADLINE, NOW)
 
     const removed = await store.cleanupExpiredReservations()
     expect(removed).toBe(1)
