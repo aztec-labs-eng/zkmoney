@@ -11,7 +11,7 @@ const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
 const app = express()
-app.use(express.json({ limit: "16kb" }))
+app.use(express.json({ limit: "8kb" }))
 app.use("/error-reports", createErrorReportsRouter(pool))
 
 let server: Server
@@ -71,7 +71,7 @@ describe("POST /error-reports", () => {
   })
 
   it("rejects an oversized detail", async () => {
-    const res = await post({ title: "t", message: "m", detail: "x".repeat(10_001) })
+    const res = await post({ title: "t", message: "m", detail: "x".repeat(6_001) })
     expect(res.status).toBe(400)
     expect(query).not.toHaveBeenCalled()
   })

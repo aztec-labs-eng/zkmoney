@@ -34,22 +34,31 @@ export async function copyErrorReport(payload: ErrorModalPayload): Promise<void>
 export async function sendErrorReport(payload: ErrorModalPayload): Promise<boolean> {
   if (isDemoMode()) return true
   if (!analyticsUrl) return false
+  // The edge WAF blocks bodies over 8KB, so the serialized report must stay under it — slice keeps
+  // the top of the stack (where the frames that matter are), re-trim covers JSON-escaping growth.
+  const BODY_BUDGET_BYTES = 7_900
+  const serialize = (detail?: string) =>
+    JSON.stringify({
+      title: payload.title,
+      message: payload.message.slice(0, 2_048),
+      detail,
+      context: payload.context,
+      // Report-scoped id, NOT the analytics id: report free text may carry raw tags/addresses,
+      // and sharing the analytics id would let one report de-anonymize the whole event stream.
+      session_id: reportId(),
+      platform: "web",
+      app_version: appVersion,
+    })
+  const detail = payload.detail?.slice(0, 4_096)
+  let body = serialize(detail)
+  const over = new TextEncoder().encode(body).length - BODY_BUDGET_BYTES
+  // Dropping one char drops at least one byte, so trimming by the byte overage always suffices.
+  if (over > 0 && detail) body = serialize(detail.slice(0, Math.max(0, detail.length - over)))
   try {
     const res = await fetch(`${analyticsUrl}/error-reports`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: payload.title,
-        message: payload.message.slice(0, 2_048),
-        // Server caps detail at 10k; keep the top of the stack, where the frames that matter are.
-        detail: payload.detail?.slice(0, 8_192),
-        context: payload.context,
-        // Report-scoped id, NOT the analytics id: report free text may carry raw tags/addresses,
-        // and sharing the analytics id would let one report de-anonymize the whole event stream.
-        session_id: reportId(),
-        platform: "web",
-        app_version: appVersion,
-      }),
+      body,
     })
     return res.ok
   } catch {

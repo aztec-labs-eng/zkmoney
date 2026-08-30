@@ -12,7 +12,7 @@ const pool = { query } as unknown as Pool
 
 const app = express()
 // Mirrors app.ts: text/plain parses as JSON for the paylink-web landing ping.
-app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
+app.use(express.json({ limit: "8kb", type: ["application/json", "text/plain"] }))
 app.use("/events", createEventsRouter(pool))
 
 let server: Server

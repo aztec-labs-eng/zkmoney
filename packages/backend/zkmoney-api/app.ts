@@ -37,12 +37,15 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   const ingestGate = requireMetricsKey(resolveMetricsKey())
 
   const app: Express = express()
-  // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
-  app.set("trust proxy", 1)
+  // CloudFront → ALB → here: trust both hops so express-rate-limit keys on the viewer IP.
+  // Safe for the same reason as account-service: the ALB only accepts CloudFront-proxied traffic.
+  app.set("trust proxy", 2)
   app.use(cors())
   // text/plain is parsed as JSON too: the paylink-web landing beacon POSTs with a text/plain
   // content type — a CORS-simple request that never preflights, so nothing races the page redirect.
-  app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
+  // 8kb matches the edge: the WAF's SizeRestrictions_BODY rule blocks bigger bodies before they
+  // arrive, so a larger limit here is unreachable through CloudFront anyway.
+  app.use(express.json({ limit: "8kb", type: ["application/json", "text/plain"] }))
 
   const pool = createPool()
 

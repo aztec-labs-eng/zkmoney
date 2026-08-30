@@ -9,7 +9,8 @@ import { ipKey } from "./events.js"
 export const ErrorReportSchema = z.object({
   title: z.string().min(1).max(128),
   message: z.string().min(1).max(2_048),
-  detail: z.string().max(10_000).optional(),
+  // 6k keeps a max-size report inside the 8KB edge (WAF) / transport (express.json) body cap.
+  detail: z.string().max(6_000).optional(),
   context: z.string().max(64).optional(),
   session_id: z.string().max(64).optional(),
   platform: z.string().max(32).optional(),

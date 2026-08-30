@@ -18,7 +18,7 @@ const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
 const app = express()
-app.use(express.json({ limit: "16kb" }))
+app.use(express.json({ limit: "8kb" }))
 app.use("/paylink-events", createPaylinkEventsRouter(pool, PEPPER))
 
 let server: Server
