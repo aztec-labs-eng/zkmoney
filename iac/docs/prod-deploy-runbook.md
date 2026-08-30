@@ -134,6 +134,25 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 
 ## Phase 5 — Deploy mainnet contracts + publish the profile
 
+- **todo** — Before the first contracts deploy after `obsidion-deploy-state-prod` exists (the
+  bucket and its `deploy/state-bucket` fact come from the same reviewed `iac/deployment` apply
+  Phase 2 uses): confirm the old registry copy holds no in-flight bridge claim —
+  `s3://obsidion-prod-address-registry/deploy-state/mainnet.json` has `pendingClaims: {}` and
+  `deploy-state/mainnet/passwordFpcBootstrap.json` is absent. A contracts deploy that finds an
+  empty bucket treats prod as a fresh tier, and a live claim record is the one thing a fresh
+  tier cannot re-derive — if either check shows one, copy it to its exact new key. The deploy
+  reads `mainnet/state.json`; an `s3 cp` into the bare `mainnet/` prefix keeps the source
+  basename and lands the state at a key nothing reads:
+
+      aws s3 cp s3://obsidion-prod-address-registry/deploy-state/mainnet.json \
+        s3://obsidion-deploy-state-prod/mainnet/state.json
+      aws s3 cp s3://obsidion-prod-address-registry/deploy-state/mainnet/passwordFpcBootstrap.json \
+        s3://obsidion-deploy-state-prod/mainnet/passwordFpcBootstrap.json
+
+  Then delete both registry originals (`aws s3 rm`) and invalidate `/deploy-state/*` on the
+  registry's CloudFront distribution — the registry serves every key publicly and a live record
+  carries the claim secret. Re-check, then deploy. Do all of this before dispatching a run that
+  creates the bucket and deploys contracts back-to-back (`deploy-new-version` does both).
 - **todo** — Deploy contracts to mainnet through `Deploy new version` (target: prod) or
   `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand — the
   full-graph deploy whose manifest-slice envelope the profile publish composes and finalizes as

@@ -45,10 +45,10 @@ export AWS_REGION
 [ -d packages/contracts/src/artifacts/target ] ||
   { echo "no compiled contract artifacts — run scripts/build_contracts.sh first" >&2; exit 1; }
 
-# The bucket persists ONLY the bridge-claim resume state now; its frozen addresses/* objects
-# serve released pre-profile builds and are never written from here.
+# The deploy-state bucket holds only the bridge-claim resume state; no CDN serves it, and object
+# reads stay in-account.
 { read -r STATE_BUCKET; } < <(
-  "${HERE}/read-ssm-facts.sh" "${TARGET}" address-registry/bucket
+  "${HERE}/read-ssm-facts.sh" "${TARGET}" deploy/state-bucket
 )
 
 # KMS-key tiers: the domainOwner key ARN fact lets deploy.ts fetch the ClaimFPC pubkey from the
@@ -109,12 +109,15 @@ fi
 # the claim record carrying the secret.
 STATE_DIR="packages/backend/.deploy-state/${NETWORK}"
 STATE_FILES=(state.json passwordFpcBootstrap.json)
-STATE_PREFIX="deploy-state/${NETWORK}"
+STATE_PREFIX="${NETWORK}"
 if [ "${dry_run}" != true ]; then
   mkdir -p "${STATE_DIR}"
+  # `s3 cp` HeadObjects first, and a missing BUCKET is the same 404 as a missing key — assert the
+  # bucket so only a genuinely absent key can read as a fresh tier.
+  aws s3api head-bucket --bucket "${STATE_BUCKET}" >/dev/null ||
+    { echo "Deploy-state bucket s3://${STATE_BUCKET} is unreadable — iac/deployment not applied?" >&2; exit 1; }
   for f in "${STATE_FILES[@]}"; do
     key="${STATE_PREFIX}/${f}"
-    [ "${f}" = state.json ] && key="deploy-state/${NETWORK}.json"   # pre-existing key, kept as-is
     # Only a confirmed absence may continue. Treating a 403, an expired credential or a transient
     # 5xx as "no object" would let the run bridge again while the real claim secret sits in S3.
     err="$(aws s3 cp "s3://${STATE_BUCKET}/${key}" "${STATE_DIR}/${f}" 2>&1)" && {
@@ -139,11 +142,9 @@ if [ "${dry_run}" = true ]; then
 fi
 
 # Persist the resume state even on failure so a re-run resumes — especially on failure, since that
-# is exactly when a bridged-but-unclaimed deposit exists. no-store stops CloudFront caching a
-# partial.
+# is exactly when a bridged-but-unclaimed deposit exists.
 for f in "${STATE_FILES[@]}"; do
   key="${STATE_PREFIX}/${f}"
-  [ "${f}" = state.json ] && key="deploy-state/${NETWORK}.json"
   if [ -f "${STATE_DIR}/${f}" ]; then
     aws s3 cp "${STATE_DIR}/${f}" "s3://${STATE_BUCKET}/${key}" \
       --content-type application/json --cache-control "no-store"

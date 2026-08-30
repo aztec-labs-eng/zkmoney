@@ -159,10 +159,22 @@ aws ecs update-service --region eu-west-2 \
 Re-run the same slot. Idempotency is on-chain — addresses are deterministic in
 (artifact, config, slot), so contracts that already deployed no-op and the run
 picks up where it crashed. Bridge-claim resume state
-(`packages/backend/.deploy-state/<network>/state.json`,
-gitignored) is round-tripped through the registry S3 bucket, so an interrupted
-fee-juice bridge resumes instead of double-spending. No manual registry
-reconstruction is needed.
+(`packages/backend/.deploy-state/<network>/state.json` and
+`passwordFpcBootstrap.json`, gitignored) is round-tripped through the tier's
+private `obsidion-deploy-state-<env>` bucket (facts key `deploy/state-bucket`),
+so an interrupted fee-juice bridge resumes instead of double-spending. A tier
+whose state predates that bucket starts fresh — addresses re-derive
+deterministically from the chain and an absent bootstrap file is an empty
+claim store. Before the first deploy against the new bucket, confirm the old
+registry copy (`s3://obsidion-address-registry-<tier>/deploy-state/`) holds no
+in-flight claim: `pendingClaims` empty and no `passwordFpcBootstrap.json`. If
+one exists, copy it to its exact new key — the deploy reads
+`<network>/state.json`, and an `s3 cp` into the bare `<network>/` prefix keeps
+the legacy `<network>.json` basename, landing at a key nothing reads — then
+delete the registry original and invalidate `/deploy-state/*` on the
+registry's CloudFront, since the registry serves every key publicly and a live
+record carries the claim secret. The prod runbook's Phase 5 spells out the
+exact commands.
 
 ---
 
