@@ -13,11 +13,6 @@ output "address_registry_bucket" {
   value       = module.backend_tier.address_registry_bucket
 }
 
-output "address_registry_url" {
-  description = "ADDRESS_REGISTRY_URL for the tier's services (raw CloudFront domain; also reachable at https://addresses.<zone>/)."
-  value       = module.backend_tier.address_registry_url
-}
-
 output "address_registry_distribution_id" {
   description = "CloudFront distribution ID — for cache invalidations after publishing addresses."
   value       = module.backend_tier.address_registry_distribution_id

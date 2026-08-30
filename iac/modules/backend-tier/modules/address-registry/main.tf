@@ -64,7 +64,7 @@ resource "aws_cloudfront_cache_policy" "this" {
   name    = "${var.bucket_name}-cache"
   comment = "Cache key + TTLs for ${var.bucket_name}"
 
-  # latest.json is short-TTL (operators advance it); per-version objects are immutable.
+  # Objects are frozen; keep the short TTL released clients were built against.
   min_ttl     = 0
   default_ttl = 60
   max_ttl     = 86400

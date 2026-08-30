@@ -23,7 +23,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | Step | What it did | How |
 | ---- | ----------- | --- |
 | 0 | tfstate bucket + `staging.zk.money` hosted zone exist; `staging` GitHub Environment created (required reviewers; OIDC trust keys on `environment:staging`). | manual / `bootstrap-tfstate.sh` |
-| 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
+| 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH). | `iac/scripts/seed-secrets.sh staging` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
 | 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
@@ -511,22 +511,24 @@ Worker/cron log groups are surfaced as Terraform outputs
 
 ### Contracts deployed badly
 
-Republish a prior version as latest (registry bucket is in the GH var
-`OBSIDION_REGISTRY_BUCKET`; distribution id in `service_cloudfront_distribution_ids`
-or the address-registry output):
+A deployment's contracts are one version entry in the tier's profile document
+(`profiles/staging-v5.json` in the config-service bucket); `current` names the
+live one. Roll back by pointing `current` at the previous entry — the bad entry
+stays in the document (versions are append-only):
 
 ```sh
-aws s3 cp \
-  "s3://${OBSIDION_REGISTRY_BUCKET}/addresses/0.8.0.json" \
-  "s3://${OBSIDION_REGISTRY_BUCKET}/addresses/latest.json" \
-  --content-type application/json --cache-control "public,max-age=60"
-aws cloudfront create-invalidation \
-  --distribution-id "<address-registry-distribution-id>" \
-  --paths "/addresses/latest.json"
+read -r BUCKET < <(.github/scripts/read-ssm-facts.sh staging config-service/bucket)
+read -r DIST < <(.github/scripts/read-ssm-facts.sh staging config-service/distribution-id)
+aws s3 cp "s3://${BUCKET}/profiles/staging-v5.json" /tmp/staging-v5.json
+jq '.current = "<previous-version-id>"' /tmp/staging-v5.json > /tmp/staging-v5.rollback.json
+cd packages/backend/config-service && pnpm publish:profile -- \
+  --profile /tmp/staging-v5.rollback.json --bucket "${BUCKET}" --distribution "${DIST}"
 ```
 
-Then re-roll any service that caches the registry with
-`--force-new-deployment`.
+The publish re-validates the document, uploads it with a 60-second TTL, and
+invalidates the profile path. Then force a new deployment of `account-service`
+(it resolves the profile once at boot); the cron picks the pointer up on its
+next hourly fire and wallets on their next load.
 
 ### A service deploy went bad
 

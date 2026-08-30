@@ -1,6 +1,4 @@
-# S3 + CloudFront static store for contract-address JSON, populated by the contract-deploy
-# workflow, NOT by Terraform. Standalone — no container, DB, ALB, or module.core dependency;
-# services consume the raw distribution_domain via ADDRESS_REGISTRY_URL (no DNS-propagation wait).
+# S3 + CloudFront serving the frozen pre-profile addresses/*.json to released field builds and the v4 exit.
 
 module "address_registry" {
   source = "./modules/address-registry"

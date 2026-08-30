@@ -67,11 +67,6 @@ output "address_registry_bucket" {
   value       = module.address_registry.bucket_id
 }
 
-output "address_registry_url" {
-  description = "ADDRESS_REGISTRY_URL for services (raw CloudFront domain; also reachable at https://addresses.<zone>/)."
-  value       = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
-}
-
 output "address_registry_distribution_domain" {
   description = "Public CDN domain for addresses/<version>.json."
   value       = module.address_registry.distribution_domain

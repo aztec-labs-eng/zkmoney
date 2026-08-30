@@ -8,7 +8,6 @@ locals {
   ssm_facts = {
     "address-registry/bucket"            = module.backend_tier.address_registry_bucket
     "address-registry/distribution-id"   = module.backend_tier.address_registry_distribution_id
-    "address-registry/url"               = module.backend_tier.address_registry_url
     "backend/ecr-url"                    = module.backend_tier.ecr_url
     "backend/cluster"                    = module.backend_tier.ecs_cluster_name
     "backend/services"                   = join(",", module.backend_tier.backend_services)

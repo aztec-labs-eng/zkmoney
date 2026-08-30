@@ -57,9 +57,9 @@ module "backend_tier" {
   # The live tiers carry different strings; WAFv2 updates in place on description change.
   waf_description = var.environment == "prod" ? "CloudFront WAF - covers every public prod service" : "CloudFront WAF - covers every public service: account-service, zkmoney-api"
 
-  # Secret values are NEVER managed by Terraform: GitHub Environments hold them
-  # (iac/secrets/manifest.json is the surface) and sync-secrets.sh writes SSM, so no value
-  # enters TF state. The secrets modules compute IAM path/ARN patterns only.
+  # Manifest-managed secret values are never in Terraform: they live only in SSM (surface:
+  # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.
+  # The secrets modules compute IAM path/ARN patterns only.
 
   l2_network = var.environment == "prod" ? "mainnet" : "testnet"
   # Sepolia on staging. Unset, config.ts defaults to 31337 (which would also bypass auth).
@@ -119,7 +119,7 @@ module "backend_tier" {
 }
 
 # One-shot forgetting of the retired REPLACE shells (staging; prod never created any). The
-# parameters stay live in SSM — sync-secrets.sh owns them now — they only leave Terraform state.
+# parameters stay live in SSM, owned by iac/scripts/seed-secrets.sh — they only leave Terraform state.
 # Delete this block once the forgetting apply has run on staging.
 removed {
   from = module.backend_tier.module.secrets.aws_ssm_parameter.this
