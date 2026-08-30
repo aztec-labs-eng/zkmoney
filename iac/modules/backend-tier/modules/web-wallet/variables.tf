@@ -41,3 +41,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "web_acl_arn" {
+  description = "CLOUDFRONT-scoped WAFv2 ACL applied to both distributions. WAF evaluates every viewer request, cache hits included, so this scales with asset traffic. Null = none."
+  type        = string
+  default     = null
+}

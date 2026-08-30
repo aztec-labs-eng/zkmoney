@@ -32,3 +32,13 @@ output "auth_kvs_arn" {
   description = "KeyValueStore ARN for the basic-auth credential (aws cloudfront-keyvaluestore update-keys --kvs-arn <arn> ...)."
   value       = aws_cloudfront_key_value_store.auth.arn
 }
+
+output "distribution_arn" {
+  description = "CloudFront distribution ARN (log-delivery source)."
+  value       = aws_cloudfront_distribution.this.arn
+}
+
+output "preview_distribution_arn" {
+  description = "Shared PR-preview distribution ARN (log-delivery source); null when previews are disabled."
+  value       = one(aws_cloudfront_distribution.previews[*].arn)
+}

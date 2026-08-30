@@ -155,3 +155,22 @@ resource "aws_wafv2_web_acl_association" "alb" {
   resource_arn = var.alb_arn
   web_acl_arn  = aws_wafv2_web_acl.this.arn
 }
+
+# Full request logging (E5). Same provider as the ACL: a CLOUDFRONT-scoped ACL logs through
+# us-east-1, and the destination bucket must live there too.
+resource "aws_wafv2_web_acl_logging_configuration" "this" {
+  count = var.log_destination_arn == null ? 0 : 1
+
+  resource_arn            = aws_wafv2_web_acl.this.arn
+  log_destination_configs = [var.log_destination_arn]
+
+  # No logging_filter: keep ALLOW/BLOCK/COUNT until the real volume is known, then filter.
+  dynamic "redacted_fields" {
+    for_each = var.log_redacted_headers
+    content {
+      single_header {
+        name = lower(redacted_fields.value)
+      }
+    }
+  }
+}

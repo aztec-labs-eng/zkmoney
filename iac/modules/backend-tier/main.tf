@@ -61,6 +61,8 @@ module "core" {
 
   alb_ingress_prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origins.id]
 
+  alb_logs_bucket = module.alb_logs_bucket.bucket_name
+
   single_nat_gateway       = var.single_nat_gateway
   db_multi_az              = var.db_multi_az
   db_instance_class        = var.db_instance_class

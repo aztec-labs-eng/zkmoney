@@ -14,3 +14,8 @@ output "distribution_domain" {
   description = "Public domain of the CloudFront distribution. The tier's ADDRESS_REGISTRY_URL (`https://<this>/addresses/latest.json`) points here."
   value       = aws_cloudfront_distribution.this.domain_name
 }
+
+output "distribution_arn" {
+  description = "CloudFront distribution ARN (log-delivery source)."
+  value       = aws_cloudfront_distribution.this.arn
+}

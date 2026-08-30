@@ -16,6 +16,10 @@ module "web_wallet" {
   secrets_path_prefix    = module.secrets["web-wallet"].path_prefix
   runtime_secret_arns    = [module.secrets["web-wallet"].arn_pattern, module.secrets["web-wallet"].path_arn]
   proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
+  # The shared edge ACL (E10): fronts the /svc/* proxy to a Lambda URL with no reserved
+  # concurrency. Safe for /svc/account — that traffic already clears this ACL on the
+  # account-service distribution today.
+  web_acl_arn = module.waf_cloudfront.web_acl_arn
 }
 
 # Wildcard record for preview hosts. Specific records (api., wallet., addresses., cdn.) win over

@@ -20,3 +20,8 @@ output "profiles_base_url" {
   description = "Base URL profile documents resolve under (raw CloudFront domain; no DNS-propagation wait)."
   value       = "https://${aws_cloudfront_distribution.this.domain_name}/profiles/"
 }
+
+output "distribution_arn" {
+  description = "CloudFront distribution ARN (log-delivery source)."
+  value       = aws_cloudfront_distribution.this.arn
+}

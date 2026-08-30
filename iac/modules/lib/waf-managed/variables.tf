@@ -39,3 +39,15 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "log_destination_arn" {
+  description = "Log destination ARN (S3 bucket named aws-waf-logs-*, in the ACL's region). Null = no logging."
+  type        = string
+  default     = null
+}
+
+variable "log_redacted_headers" {
+  description = "Request headers redacted from the logs — every credential header the distributions forward."
+  type        = list(string)
+  default     = []
+}

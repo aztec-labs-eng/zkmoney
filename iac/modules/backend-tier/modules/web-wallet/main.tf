@@ -186,6 +186,7 @@ resource "aws_cloudfront_distribution" "this" {
   enabled             = true
   is_ipv6_enabled     = true
   comment             = "web wallet — ${var.bucket_name}"
+  web_acl_id          = var.web_acl_arn
   aliases             = var.aliases
   price_class         = "PriceClass_100"
   default_root_object = "index.html"
@@ -278,6 +279,7 @@ resource "aws_cloudfront_distribution" "previews" {
   enabled             = true
   is_ipv6_enabled     = true
   comment             = "web wallet previews — ${var.bucket_name}"
+  web_acl_id          = var.web_acl_arn
   aliases             = var.preview_wildcard_alias == null ? [] : [var.preview_wildcard_alias]
   price_class         = "PriceClass_100"
   default_root_object = "index.html"
