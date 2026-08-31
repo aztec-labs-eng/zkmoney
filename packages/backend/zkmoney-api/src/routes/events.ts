@@ -69,6 +69,15 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "deposit_recovered",
   // paylink-web's identifier-free landing beacon.
   "paylink_landing_view",
+  // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
+  "campaign_landing_view",
+  "campaign_name_checked",
+  "campaign_reserve_started",
+  "campaign_reserved",
+  "campaign_reserve_failed",
+  "campaign_queue_viewed",
+  "campaign_granted_seen",
+  "campaign_launch_app_clicked",
   // Campaign crossing + admission gate + registration deposit (ULT-777).
   "admission_checked",
   "registration_terms_accepted",
@@ -154,6 +163,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "deposit_below_minimum",
     "admission_unreachable",
     "unknown",
+    // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
+    "taken",
+    "blocked",
+    "passkey_cancelled",
+    "retry",
   ),
   custody_to_confirmed_ms: INT,
   duration_ms: INT,
@@ -190,6 +204,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   notes_used: INT,
   // admission_checked ("unreachable" is the wire name for a failed verify transport).
   outcome: enumOf("granted", "queued", "unknown", "unreachable"),
+  // campaign_landing_view: the plain landing vs the invite-redirect arrival.
+  page: enumOf("landing", "invite"),
   path: enumOf("/claim", "/request"),
   // registration_lapsed: how far the lapsed reservation got ("none" = no pending record).
   phase: enumOf("awaiting_deposit", "funded", "none"),
@@ -201,7 +217,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   simulation_ms: INT,
   // Time from a withdrawal's L2 confirm to its L1 leg becoming finalizable (withdrawFunnel).
   since_confirm_ms: INT,
-  source: enumOf("contact", "link"),
+  // request events (contact|link) + the campaign acquisition-channel taxonomy (ULT-775;
+  // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
+  source: enumOf("contact", "link", "direct", "email", "x-post", "x-ads", "invite"),
+  // admission_checked: which surface ran the verify.
   surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
     // Proving flows (signing-in/proving-jwt are the email-claim legs).
@@ -229,7 +248,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "claimed",
     "refunded",
   ),
-  status: enumOf("ok", "incomplete", "failed"),
+  // tx_timing outcomes + campaign_name_checked verdicts.
+  status: enumOf("ok", "incomplete", "failed", "available", "taken", "blocked"),
   sync_ms: INT,
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
   total_duration_ms: INT,
@@ -278,7 +298,13 @@ export function sanitizeForwardedProps(
 // address, which is hex too) forwards as "anonymous". The app version forwards only when it is in
 // the exact FORWARDED_APP_VERSIONS allowlist; platform is the closed client set.
 const FORWARDED_DISTINCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set(["web", "paylink-web", "ios", "android"])
+const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
+  "web",
+  "paylink-web",
+  "campaign-web",
+  "ios",
+  "android",
+])
 
 export function forwardedDistinctId(sessionId: string | undefined): string {
   return sessionId && FORWARDED_DISTINCT_ID.test(sessionId) ? sessionId : "anonymous"

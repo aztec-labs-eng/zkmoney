@@ -63,9 +63,10 @@ export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
 
 /**
  * The registration consent signature: the owner's bootstrap key signs `consentDigest` over the
- * registration record, the chain, and the registry (registration-fee.md §SIPA). `register()`
- * recovers this key and requires `FACTORY.predictAccountAddress(key) == record.owner`, so it binds
- * every routing field and the beneficiary choice to the owner — a relayer can substitute neither.
+ * identity record, the chain, and the registry (registration-fee.md §SIPA). `register()` recovers
+ * this key and requires `FACTORY.predictAccountAddress(key) == owner`, so the identity a relayer
+ * submits is the one the owner consented to. The routing fields sit outside the consent; they are
+ * bound instead by the SIPA address, which commits to the whole intent.
  *
  * A RAW ECDSA signature over the digest (no EIP-191/712 prefix): the contract calls
  * `ECDSA.recover(consentDigest, consentSig)` on the bare hash. `bootstrap.sign({ hash })` produces
@@ -73,12 +74,12 @@ export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
  */
 export async function signRegistrationConsent(
   masterSecret: FieldLike,
-  registrationData: Hex,
+  recordData: Hex,
   chainId: number | bigint,
   registryAddress: Hex,
 ): Promise<Hex> {
   const bootstrap = deriveBootstrapKey(masterSecret)
-  return bootstrap.sign({ hash: consentDigest(registrationData, chainId, registryAddress) })
+  return bootstrap.sign({ hash: consentDigest(recordData, chainId, registryAddress) })
 }
 
 /**

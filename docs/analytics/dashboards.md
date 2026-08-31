@@ -5,7 +5,8 @@ measurable outcome in ULT-719 maps to a named PostHog dashboard panel or a gated
 data flows are defined in DESIGN.md: the wallet emits allowlisted events to zkmoney-api (§3.8 Usage
 analytics), zkmoney-api dual-writes to PostHog server-side (§3.5), and the paylink stream reaches
 PostHog only as the 24h-delayed degraded copy (§2.3) — the k=5 Postgres views remain the precision
-path.
+path. The launch campaign's funnel and queue-mechanics panels live in
+[campaign-dashboards.md](./campaign-dashboards.md).
 
 ## Two read paths
 

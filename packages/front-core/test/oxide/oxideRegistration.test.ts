@@ -10,6 +10,7 @@ import { type Address, type Hex, keccak256, recoverAddress, zeroAddress } from "
 
 import {
   encodeRegistrationData,
+  encodeUserRecord,
   registrationCommitment,
   consentDigest,
 } from "../../src/oxide/oxideRegistrationData"
@@ -28,7 +29,7 @@ import type {
   PendingRegistrationPhase,
   PendingRegistrationRecord,
 } from "../../src/core/services/registration"
-import type { RegistrationRecord } from "@obsidion/core/types"
+import type { RegistrationIntent } from "@obsidion/core/types"
 
 const MSK = { toString: () => `0x${"ab".repeat(32)}` }
 const REGISTRY = "0x10ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
@@ -39,22 +40,27 @@ const OWNER = "0x00000000000000000000000000000000000000a1" as Address
 const SIPA = "0x00000000000000000000000000000000000000b2" as Address
 const L2 = `0x${"cd".repeat(32)}` as Hex
 
-const RECORD: RegistrationRecord = {
-  nameHash: `0x${"11".repeat(32)}`,
+const RECORD: RegistrationIntent = {
   owner: OWNER,
-  publicKey: { x: 5n, y: 7n },
-  l2Address: L2,
-  resolver: RESOLVER,
-  rollupVersion: 4127419662n,
+  user: {
+    nameHash: `0x${"11".repeat(32)}`,
+    l2Address: L2,
+    rollupVersion: 4127419662n,
+    publicKey: { x: 5n, y: 7n },
+    resolverOperator: RESOLVER,
+    resolver: zeroAddress,
+  },
   beneficiaryId: 1n,
   recipientCommitment: `0x${"ef".repeat(32)}`,
 }
+
+const RECORD_DATA = encodeUserRecord(RECORD.owner, RECORD.user)
 
 const ENV: OxideRegistrationEnv = {
   registry: REGISTRY,
   factory: FACTORY,
   ensDomain: "zk.money",
-  resolver: RESOLVER,
+  resolverOperator: RESOLVER,
   rollupVersion: 4127419662n,
   l1ChainId: 31337,
   feeToken: FEE_TOKEN,
@@ -63,10 +69,12 @@ const ENV: OxideRegistrationEnv = {
 // ── D2: payload encoding + consent ────────────────────────────────────────────
 
 describe("registrationData encoding", () => {
-  it("encodes nine static words and commits to their keccak256", () => {
+  it("wraps the identity record with the routing and commits to their keccak256", () => {
     const data = encodeRegistrationData(RECORD)
-    // 9 static words (publicKey is two) => 288 bytes => 576 hex chars + 0x.
-    expect(data).toHaveLength(2 + 576)
+    // recordData is `owner` + the 7 static User words (publicKey is two) => 8 words.
+    expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 8)
+    // The intent is (bytes recordData, uint256, bytes32): 3 head words + a length word + payload.
+    expect(data).toHaveLength(2 + 2 * (32 * 4 + 32 * 8))
     expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 
@@ -76,18 +84,19 @@ describe("registrationData encoding", () => {
   })
 
   it("consentDigest binds the chain and the registry", () => {
-    const data = encodeRegistrationData(RECORD)
-    const base = consentDigest(data, 31337, REGISTRY)
-    expect(consentDigest(data, 31338, REGISTRY)).not.toBe(base)
-    expect(consentDigest(data, 31337, FACTORY)).not.toBe(base)
+    const base = consentDigest(RECORD_DATA, 31337, REGISTRY)
+    expect(consentDigest(RECORD_DATA, 31338, REGISTRY)).not.toBe(base)
+    expect(consentDigest(RECORD_DATA, 31337, FACTORY)).not.toBe(base)
   })
 })
 
 describe("signRegistrationConsent", () => {
   it("is a raw ECDSA over the consent digest, recovering to the bootstrap key", async () => {
-    const data = encodeRegistrationData(RECORD)
-    const sig = await signRegistrationConsent(MSK, data, 31337, REGISTRY)
-    const recovered = await recoverAddress({ hash: consentDigest(data, 31337, REGISTRY), signature: sig })
+    const sig = await signRegistrationConsent(MSK, RECORD_DATA, 31337, REGISTRY)
+    const recovered = await recoverAddress({
+      hash: consentDigest(RECORD_DATA, 31337, REGISTRY),
+      signature: sig,
+    })
     expect(recovered.toLowerCase()).toBe(deriveBootstrapKey(MSK).address.toLowerCase())
   })
 })
@@ -138,6 +147,7 @@ const DERIVATION: RegistrationDerivation = {
     registration: registrationCommitment(RECORD),
   },
   registrationData: encodeRegistrationData(RECORD),
+  recordData: RECORD_DATA,
   registration: registrationCommitment(RECORD),
   stealthScalar: 42n,
 }

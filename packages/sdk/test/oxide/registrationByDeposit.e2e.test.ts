@@ -42,7 +42,7 @@ import {
   buildNameClaimTypedData,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
-  encodeDeploySIPAContract,
+  encodeDeploySIPA,
   getUser,
   predictAccountAddress,
   predictSIPA,
@@ -273,7 +273,7 @@ describe("registration by deposit (e2e)", () => {
         account: relayerWallet.account!,
         chain: relayerWallet.chain,
         to: registry,
-        data: encodeDeploySIPAContract({
+        data: encodeDeploySIPA({
           recipientCommitment: resolution.recipientHash.toString() as Hex,
           recoveryAddress: resolution.recoveryAddress.toString() as Address,
           rollupVersion: sandbox.rollupVersion,

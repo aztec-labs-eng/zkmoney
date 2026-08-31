@@ -30,6 +30,17 @@ The project-level `Stop` hook (`.claude/settings.json` → `.claude/hooks/check_
 DESIGN.md didn't. Treat that reminder as blocking until you've either updated DESIGN.md or recorded
 why no update is needed.
 
+## Workflow rule: don't copy oxide/aztec logic to work around a boundary
+
+Do not copy, port, inline, or locally patch implementation logic from `@oxide/*` or `@aztec/*` to work around an API, artifact, runtime, or build boundary. Treat the need as an upstream design defect: add a structural or platform-neutral seam upstream, land it, repin the dependency, and consume it through its public subpath.
+
+Existing exceptions (the mobile JSI forks under `packages/mobile/{aztec,noir}/**`, and the documented divergences in DESIGN.md §5.5's oxide pin history) are not precedent for new ones. A new exception is allowed only when an upstream fix is genuinely impractical — e.g. a React Native platform fork with no upstream equivalent to land into — and requires all of:
+
+- an explicit rationale recorded in DESIGN.md;
+- an upstream issue or PR, where one applies;
+- a parity or drift test that fails when the copy and upstream diverge;
+- a named ownership/removal condition — who owns closing the gap, and what closes it.
+
 ## Workflow rule: always open PRs as drafts
 
 Always raise pull requests as drafts (`gh pr create --draft`). CI deliberately skips draft PRs (job

@@ -219,6 +219,71 @@ describe("POST /events", () => {
         { flow: "deposit-exit" },
       ])
 
+      // The campaign waitlist pings (ULT-774) forward intact: identifier-free (no session_id ⇒
+      // anonymous), platform campaign-web, closed prop sets.
+      capture.mockClear()
+      await post2({
+        event: "campaign_landing_view",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { source: "x-post", page: "invite" },
+      })
+      await post2({
+        event: "campaign_name_checked",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { status: "available" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { fee_waived: true },
+      })
+      await post2({
+        event: "campaign_reserve_failed",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { code: "passkey_cancelled" },
+      })
+      await post2({
+        event: "campaign_launch_app_clicked",
+        platform: "campaign-web",
+        app_version: "1",
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "campaign_landing_view",
+          distinctId: "anonymous",
+          properties: {
+            source: "x-post",
+            page: "invite",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_name_checked",
+          distinctId: "anonymous",
+          properties: { status: "available", platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: { fee_waived: true, platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_reserve_failed",
+          distinctId: "anonymous",
+          properties: { code: "passkey_cancelled", platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_launch_app_clicked",
+          distinctId: "anonymous",
+          properties: { platform: "campaign-web", app_version: "1" },
+        },
+      ])
+
       // ULT-777 vocabulary forwards intact: the campaign crossing, the admission gate, and the
       // registration-deposit funnel.
       capture.mockClear()

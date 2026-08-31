@@ -49,17 +49,16 @@ import {
   deployOxidePaymaster,
   deployOxidePortal,
   deployPool,
-  deployAccountRegistryAndSIPAFactory,
+  deployAccountRegistryStack,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
   deployUnprocessedDepositRefundVerifier,
   fundPaymaster,
-  readResolver,
-  resolverSignup,
-  updateResolverDepositPool,
-  updateResolverL2Address,
+  readResolverOperator,
+  updateRegistrationController,
+  updateResolverOperator,
 } from "@oxide/l1-contracts"
 import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
 import {
@@ -171,6 +170,9 @@ const REQUIRED: RequiredSpec[] = [
     field: "shared.registrationController",
     pattern: L1_ADDRESS,
   },
+  // Required: the CCIP `resolve` target moved off the registry onto a swappable Resolver module, so
+  // an env set without one resolves nothing.
+  { env: "OXIDE_SANDBOX_SIPA_RESOLVER", field: "shared.sipaResolver", pattern: L1_ADDRESS },
 ]
 
 type OxideSandboxOutputs = {
@@ -179,6 +181,7 @@ type OxideSandboxOutputs = {
   accountFactory: string
   paymaster: string
   sipaFactory: string
+  sipaResolver: string
   depositFeeStore: string
   resolverProofVerifier: string
   zkTranscriptLib?: string
@@ -349,6 +352,7 @@ function envOutputs(): OxideSandboxOutputs {
     l2SipaBroadcaster: required(REQUIRED[12]),
     operationExecutor: required(REQUIRED[14]),
     registrationController: requiredNonZero(REQUIRED[15]),
+    sipaResolver: requiredNonZero(REQUIRED[16]),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     nitroValidator: requiredNonZero(REQUIRED[13]),
@@ -452,81 +456,46 @@ async function ensureSandboxResolver(params: {
     transport: http(params.l1RpcUrl),
   })
   const l2Address = await resolverL2Address()
-  const owners = (await publicClient.readContract({
-    address: params.registry,
-    abi: AccountRegistryAbi,
-    functionName: "getResolvers",
-  } as any)) as Address[]
-  if (owners.some((owner) => sameAddress(owner, account.address))) {
-    const existing = await readResolver(publicClient as any, params.registry, account.address)
-    const matches =
-      existing.url === params.resolverGatewayUrl &&
-      sameAddress(existing.depositPool, params.pool) &&
-      sameAddress(existing.depositFeeStore, params.depositFeeStore) &&
-      existing.l2Address.toLowerCase() === l2Address.toLowerCase()
-    if (!matches) {
-      const staticFieldsMatch =
-        existing.url === params.resolverGatewayUrl &&
-        sameAddress(existing.depositPool, params.pool) &&
-        sameAddress(existing.depositFeeStore, params.depositFeeStore)
-      if (!staticFieldsMatch) {
-        if (!params.adoptingShared) {
-          throw new Error(
-            `Sandbox resolver record for ${account.address} already exists but does not match the manifest ` +
-              `(url=${existing.url}, pool=${existing.depositPool}, feeStore=${existing.depositFeeStore}). ` +
-              "Restart the sandbox or use a fresh L1_PRIVATE_KEY before regenerating sandbox.json.",
-          )
-        }
-        // Shared registry (adopt path): re-point the resolver at this band's pool + gateway URL.
-        // The pool is the SIPA-derivation input; the URL must match the manifest or
-        // selectManifestSipaResolver fails closed (pool/feeStore can match and still throw).
-        if (!sameAddress(existing.depositPool, params.pool)) {
-          console.log(
-            `Re-pointing shared resolver depositPool ${existing.depositPool} -> ${params.pool}...`,
-          )
-          await updateResolverDepositPool(
-            walletClient as any,
-            publicClient as any,
-            params.registry,
-            params.pool,
-          )
-        }
-        if (existing.url !== params.resolverGatewayUrl) {
-          console.log(
-            `Updating shared resolver gateway URL ${existing.url} -> ${params.resolverGatewayUrl}...`,
-          )
-          const hash = await walletClient.writeContract({
-            address: params.registry,
-            abi: AccountRegistryAbi,
-            functionName: "updateResolverURL",
-            args: [params.resolverGatewayUrl],
-          } as any)
-          await publicClient.waitForTransactionReceipt({ hash })
-        }
-      }
-      if (existing.l2Address.toLowerCase() !== l2Address.toLowerCase()) {
-        console.log(`Updating sandbox resolver L2 address ${existing.l2Address} -> ${l2Address}...`)
-        await updateResolverL2Address(
-          walletClient as any,
-          publicClient as any,
-          params.registry,
-          l2Address,
-        )
-      }
-    }
-    console.log(`Sandbox resolver record already registered for ${account.address}.`)
-    return
-  }
-
-  console.log(`Registering sandbox resolver record for ${account.address}...`)
   const resolverPrivateKey = env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY) as Hex
-  await resolverSignup(walletClient as any, publicClient as any, params.registry, {
+  const desired = {
     publicKey: secp256k1PublicKeyPoint(resolverPrivateKey),
     l2Address,
     url: params.resolverGatewayUrl,
-    depositPool: params.pool,
+    oxidePortal: params.pool,
     depositFeeStore: params.depositFeeStore,
-  })
+  }
+  // The record is keyed by msg.sender and written as a whole struct, so there is no enumeration to
+  // check membership against: an unwritten record reads back with an empty url.
+  const existing = await readResolverOperator(publicClient as any, params.registry, account.address)
+  if (existing.url.length > 0) {
+    const matches =
+      existing.url === desired.url &&
+      sameAddress(existing.oxidePortal, desired.oxidePortal) &&
+      sameAddress(existing.depositFeeStore, desired.depositFeeStore) &&
+      existing.l2Address.toLowerCase() === l2Address.toLowerCase()
+    if (matches) {
+      console.log(`Sandbox resolver-operator record already registered for ${account.address}.`)
+      return
+    }
+    const staticFieldsMatch =
+      existing.url === desired.url &&
+      sameAddress(existing.oxidePortal, desired.oxidePortal) &&
+      sameAddress(existing.depositFeeStore, desired.depositFeeStore)
+    if (!staticFieldsMatch && !params.adoptingShared) {
+      throw new Error(
+        `Sandbox resolver-operator record for ${account.address} already exists but does not match the manifest ` +
+          `(url=${existing.url}, portal=${existing.oxidePortal}, feeStore=${existing.depositFeeStore}). ` +
+          "Restart the sandbox or use a fresh L1_PRIVATE_KEY before regenerating sandbox.json.",
+      )
+    }
+    // Shared registry (adopt path): re-point the operator at this band's portal + gateway URL. The
+    // portal is the SIPA-derivation input; the URL must match the manifest or
+    // selectManifestResolverOperator fails closed (portal/feeStore can match and still throw).
+    console.log(`Re-pointing shared resolver-operator record for ${account.address}...`)
+  } else {
+    console.log(`Registering sandbox resolver-operator record for ${account.address}...`)
+  }
+  await updateResolverOperator(walletClient as any, publicClient as any, params.registry, desired)
 }
 
 export async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise<{
@@ -660,39 +629,39 @@ async function deploySharedContracts(c: {
   const domainOwnerAddress = domainOwner.address
   const registrationMin = BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"))
   const registrationFee = BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"))
-  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
-    walletClient,
-    publicClient,
-    verifier,
-    domainOwnerAddress,
-    accountFactory,
-  )
-  // Payment policy lives in the RegistrationController; the registry is payment-agnostic until the
-  // domain owner blesses one via setRegistrationController. Registration sweeps resolve it live
+  const {
+    accountRegistry: registry,
+    sipaFactory,
+    sipaResolver,
+  } = await deployAccountRegistryStack(walletClient, publicClient, verifier, domainOwnerAddress)
+  // Payment policy, owner consent, and the 4337 account deploy live in the RegistrationController;
+  // the registry is registration-agnostic until its owner blesses one via
+  // updateRegistrationController. Registration sweeps resolve it live
   // (registry.registrationController()), so an unblessed registry cannot register.
   const registrationController = await deployRegistrationController(
     walletClient,
     publicClient,
     registry,
+    sipaFactory,
+    accountFactory,
     token,
     registrationMin,
     registrationFee,
     domainOwnerAddress,
+  )
+  // `updateRegistrationController` is Ownable-gated, and deployAccountRegistryStack passes the
+  // deployer as the registry owner (the domain owner only signs name claims).
+  await updateRegistrationController(
+    walletClient as any,
+    publicClient as any,
+    registry,
+    registrationController,
   )
   const domainOwnerClient = createWalletClient({
     account: domainOwner,
     chain: foundry,
     transport: http(c.l1RpcUrl),
   })
-  const blessHash = await domainOwnerClient.writeContract({
-    account: domainOwner,
-    chain: foundry,
-    address: registry,
-    abi: AccountRegistryAbi,
-    functionName: "setRegistrationController",
-    args: [registrationController],
-  })
-  await publicClient.waitForTransactionReceipt({ hash: blessHash })
   await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registrationController)
   const depositFeeStore = await deployDepositFeeStore(extendedClient)
   const nitroValidator = await deployMockNitroValidator(extendedClient)
@@ -702,6 +671,7 @@ async function deploySharedContracts(c: {
     accountFactory,
     paymaster,
     sipaFactory,
+    sipaResolver,
     depositFeeStore: depositFeeStore.toString(),
     resolverProofVerifier: verifier,
     zkTranscriptLib,
@@ -929,6 +899,7 @@ async function deployLocalOxideSandbox(params: {
     accountFactory: shared.accountFactory,
     paymaster: shared.paymaster,
     sipaFactory: shared.sipaFactory,
+    sipaResolver: shared.sipaResolver,
     depositFeeStore: shared.depositFeeStore,
     resolverProofVerifier: shared.resolverProofVerifier,
     zkTranscriptLib: shared.zkTranscriptLib,
@@ -1051,6 +1022,7 @@ deployment and only writes config from those supplied addresses.`)
       depositFeeStore: outputs.depositFeeStore,
       entryPoint: env("OXIDE_SANDBOX_ENTRY_POINT", DEFAULT_ENTRY_POINT),
       sipaFactory: outputs.sipaFactory,
+      sipaResolver: outputs.sipaResolver,
       zkTranscriptLib: outputs.zkTranscriptLib || "0x0000000000000000000000000000000000000000",
       token: outputs.token,
       certManager: outputs.certManager || "0x0000000000000000000000000000000000000000",
