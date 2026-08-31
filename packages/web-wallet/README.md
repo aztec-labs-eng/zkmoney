@@ -313,6 +313,16 @@ would otherwise pick 4173. Prefer `preview` over `pnpm dev` for anything that sy
 dep optimizer discovers the WASM worker packages mid-session and sweeps served chunk hashes out from
 under the PXE's dynamic imports.
 
+### Profiling a flow
+
+`VITE_PROFILER=true pnpm build` adds a recording overlay that times every wallet, PXE, circuit,
+oracle, node, HTTP, WASM and TEE call and draws the result as a waterfall — the fastest way to see
+where a send or a claim actually spends its seconds, and it pairs with the staging recipe above.
+The build downlevels the whole bundle so zone.js can follow await boundaries, which makes it slower
+than production: read proportions, and compare only against another profiling build. Any build
+without the flag carries none of it. Caveats and how to read a report:
+[`src/profiling/README.md`](src/profiling/README.md).
+
 ## Product shape
 
 - **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth
