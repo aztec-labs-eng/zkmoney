@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   analyticsEnabled,
+  baseMetricsId,
   bindAnalyticsConsent,
   failureCode,
   fireEvent,
@@ -77,6 +78,19 @@ describe("base metrics identifier", () => {
       expect(sessionId()).toBe(KNOWN_SID)
       expect(reportId()).toBe(KNOWN_RID)
     })
+  })
+
+  it("baseMetricsId returns the persisted base itself, minting one when absent", () => {
+    withBase(KNOWN_BASE, () => expect(baseMetricsId()).toBe(KNOWN_BASE))
+    localStorage.removeItem("zkm_bid")
+    try {
+      const minted = baseMetricsId()
+      expect(minted).toBe(localStorage.getItem("zkm_bid"))
+      expect(minted).not.toBe(sessionId())
+      expect(minted).not.toBe(reportId())
+    } finally {
+      localStorage.removeItem("zkm_bid")
+    }
   })
 
   it("minting the base deletes the pre-base zkm_sid/zkm_rid keys and rotates the wire ids", () => {

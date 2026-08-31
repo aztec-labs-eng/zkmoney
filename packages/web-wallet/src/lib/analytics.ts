@@ -209,6 +209,15 @@ export function reportId(): string {
   return derivedIds().rid
 }
 
+/**
+ * The raw base id, for display and copy only (Settings → Support ID, ULT-741). Revealing it to
+ * support is the user's deliberate act of joining their event and error-report histories — support
+ * recomputes both derivations from it. Code must never put this value on the wire.
+ */
+export function baseMetricsId(): string {
+  return baseId()
+}
+
 /** Coarse breakpoint bucket stamped on every event — mobile/tablet/desktop split, nothing finer. */
 export function viewportBucket(): "sm" | "md" | "lg" {
   const w = window.innerWidth
