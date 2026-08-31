@@ -59,9 +59,10 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   enclaveUrl: "https://enclave.invalid",
   pcr0: "0".repeat(96),
   rollupVersion: "1",
+  // The self-sweep binds its CREATE2 args and its deploy call to the factory.
   sipaFactory: "0x5117a0000000000000000000000000000000fac7",
+  sipaResolver: "0x8e50100000000000000000000000000000005e12",
   pool: "0x9001000000000000000000000000000000000001",
-  // The self-sweep binds its CREATE2 args and its `SIPA.sweep` call to these.
   registry: "0x1e61000000000000000000000000000000015ada",
   depositFeeStore: "0xfee500000000000000000000000000000000f0ee",
   subsidyManager: "0x5ab500000000000000000000000000000000d1da",

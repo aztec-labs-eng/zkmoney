@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
@@ -18,6 +18,10 @@ import {
   useRegistrationTerms,
 } from "./registrationTerms"
 import { registrationRecordForSipa } from "./registrationSweep"
+import {
+  reportRegistrationDepositFunded,
+  reportRegistrationDepositSwept,
+} from "./registrationFunnel"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "./useDepositWatch"
 import { getPendingStore } from "./webRegistration"
@@ -81,6 +85,20 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     },
   )
   const record = key === null ? null : registrationForFeed()
+  // Cross-session funnel laps observed from the durable record (the onboarding tab may be gone);
+  // the reporters latch per address/account, so re-renders and reloads never double-count.
+  useEffect(() => {
+    if (!record) return
+    if (record.fundedAt !== undefined) {
+      reportRegistrationDepositFunded(record.sipaAddress, record.fundedAt - record.startTime)
+    }
+    if (record.sweptAt !== undefined) {
+      reportRegistrationDepositSwept(
+        record.account,
+        record.sweptAt - (record.fundedAt ?? record.startTime),
+      )
+    }
+  }, [record])
   const terms = useRegistrationTerms(record?.account)
   const amounts = useRegistrationAmounts(config, record !== null)
   // Before the sweep the address still holds the deposit; after it, the stamped terms or the

@@ -1,6 +1,6 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Network } from "@obsidion/sdk"
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import {
   AccountProvider,
   AssetProvider,
@@ -25,7 +25,7 @@ import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
-import { hasWalletEntry } from "./features/identity/admission"
+import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
@@ -65,6 +65,15 @@ import "./features/deposit/rainbowkit.css"
 import { rainbowkitTheme, wagmiConfig } from "./features/deposit/wagmi"
 
 const queryClient = new QueryClient()
+
+// The profiling overlay and everything it pulls in (canvas waterfall, the interceptors) sit behind
+// a literal env comparison, so a default build folds this to null and never emits the chunk. The
+// flag has to be spelled inline here rather than imported: a re-exported const does not fold
+// across modules, and the dead lazy import is emitted as a chunk anyway (src/profiling/README.md).
+const ProfilePanel =
+  import.meta.env.VITE_PROFILER === "true"
+    ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
+    : null
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
@@ -209,7 +218,12 @@ function SipaDepositsMount() {
  */
 function WalletGate() {
   const location = useLocation()
-  if (!loadOnboardedIdentity() || !hasWalletEntry()) return <Navigate to="/claim" replace />
+  if (!loadOnboardedIdentity() || !hasWalletEntry()) {
+    // An onboarded identity refused entry is the queued-user bounce ULT-777 counts; a visitor
+    // with no identity is just not signed up yet.
+    if (loadOnboardedIdentity()) reportGateBounce()
+    return <Navigate to="/claim" replace />
+  }
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect.
   if (location.pathname !== "/connect" && hasConnectStash()) {
@@ -277,6 +291,11 @@ export function App({ boot }: { boot: WebBootConfig }) {
               contractServiceOptions={boot.contractServiceOptions}
             >
               <RegistrationDetectionMount />
+              {ProfilePanel && (
+                <Suspense fallback={null}>
+                  <ProfilePanel />
+                </Suspense>
+              )}
               <PxeBootProvider>
                 <BrowserRouter>
                   <Routes>

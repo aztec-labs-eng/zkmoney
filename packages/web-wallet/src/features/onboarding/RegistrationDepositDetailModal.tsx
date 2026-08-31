@@ -21,6 +21,7 @@ import {
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
 import { reusePasskeyAccount } from "./oxideOnboarding"
+import { failureCode, fireEvent } from "../../lib/analytics"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
 import type { RegistrationTerms } from "./registrationTerms"
 import { DepositAddressBlock } from "./steps/DepositAddressBlock"
@@ -256,6 +257,7 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
       setStage("idle")
     } catch (err) {
       setStage("idle")
+      fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
       setError(err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through.")
     }
   }

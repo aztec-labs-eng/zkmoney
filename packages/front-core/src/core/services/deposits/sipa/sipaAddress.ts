@@ -14,11 +14,10 @@
  * `keccak256(cloneInitCode)` where `cloneInitCode` is the OZ 5.6.1 proxy template
  * wrapping `implementation` and the `args` blob — not the full SIPA creation code.
  *
- * The CREATE2 deployer is the **Registry** — `SIPAFactory` is a delegatecalled
- * library, so `address(this)` inside `predictDeterministicAddressWithImmutableArgs`
- * is the Registry, not the separately-listed sipaFactory library address. The
- * on-chain `Registry.predictSIPA` stays the source of truth; this mirror is a pinned
- * parity check plus the offline path for note-derived lookups.
+ * The CREATE2 deployer is the **SIPAFactory**: a permanent, standalone contract deployed
+ * once per environment, so every SIPA address commits to it. The on-chain
+ * `SIPAFactory.predictSIPA` stays the source of truth; this mirror is a pinned parity
+ * check plus the offline path for note-derived lookups.
  */
 
 import { toBufferBE } from "@aztec/foundation/bigint-buffer"
@@ -32,8 +31,8 @@ import {
 } from "./sipaCreationCode"
 
 export interface SipaAddressInputs {
-  /** The CREATE2 deployer — the Registry (see module doc). */
-  registry: EthAddress
+  /** The CREATE2 deployer — the SIPAFactory (see module doc). */
+  sipaFactory: EthAddress
   /** The intent-type implementation the clone delegates to (deposit / registration impl). */
   implementation: EthAddress
   /** `keccak256(intentData)` — the single committed word, as its raw 32 bytes. */
@@ -82,7 +81,7 @@ export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
   const digest = keccak256(
     Buffer.concat([
       Buffer.from([0xff]),
-      inputs.registry.toBuffer(),
+      inputs.sipaFactory.toBuffer(),
       ZERO_SALT,
       keccak256(initCode),
     ]),

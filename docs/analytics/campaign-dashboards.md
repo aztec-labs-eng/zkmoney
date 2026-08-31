@@ -1,0 +1,107 @@
+---
+title: Launch-campaign metrics — dashboards, thresholds, and the facts forwarder
+---
+
+# Launch-campaign metrics — dashboards, thresholds, and the facts forwarder
+
+Companion to [dashboards.md](./dashboards.md) (the wallet funnels). The campaign feeds the shared
+PostHog project through two pipes: the **identifier-free client pings** (`campaign_landing_view` …
+`campaign_launch_app_clicked`, ULT-774 — counts only, no ids by construction) and the **server-side
+facts forwarder** (`packages/launch-campaign-web/src/api/factsForward.ts`, ULT-776), which copies
+the campaign Postgres milestones as `campaign_*` events. Postgres stays authoritative; the PostHog
+copy is disposable and rebuildable (`--reset`). Forwarded facts carry day-truncated timestamps, a
+constant `distinct_id` (`campaign`), and closed prop sets — never a handle, address, email, or
+invite code — so every panel below reads counts and rates, deliberately not per-user paths.
+
+## Go/no-go thresholds (launch window)
+
+Initial thresholds against the campaign targets — revisit with the growth owner once a week of real
+data exists:
+
+| Metric                | Panel                                                   | Pass                                    | Review trigger                                                   |
+| --------------------- | ------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------- |
+| Total signups         | `campaign_signup` cumulative                            | on pace for **~20,000** by campaign end | cumulative pace under the **7,804 floor** for 3 consecutive days |
+| Signups/day by source | `campaign_signup` by `source`                           | any channel trending up week-over-week  | every channel flat or falling for 7 days                         |
+| Reserve conversion    | `campaign_reserve_started` → `campaign_reserved`        | ≥ 70%                                   | < 50% (passkey ceremony is losing users)                         |
+| Granted → launch      | `campaign_granted_seen` → `campaign_launch_app_clicked` | ≥ 50% within 7 days of grant            | < 30% (grants not converting to wallet entries)                  |
+
+## Dashboards
+
+Same conventions as dashboards.md: Trends/Funnel insights over the named events unless a HogQL note
+says otherwise.
+
+### 6. Campaign — waitlist funnel (client pings)
+
+| Panel                    | Insight                                                                                                                                                           | Events                                                                                               |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Waitlist funnel          | Funnel — landing → first name check → reserve → reserved; the step-conversion rates ULT-451 leads with                                                            | `campaign_landing_view` → `campaign_name_checked` → `campaign_reserve_started` → `campaign_reserved` |
+| Landing views by channel | Trends, breakdown `source`, split by `page` (landing vs invite) — acquisition mix at the top of the funnel                                                        | `campaign_landing_view`                                                                              |
+| Reserve failures         | Trends, breakdown `code` (`taken \| blocked \| passkey_cancelled \| retry`) — which wall reserve hits                                                             | `campaign_reserve_failed`                                                                            |
+| Name-check verdicts      | Trends, breakdown `status` — how often the first pick is already taken/blocked                                                                                    | `campaign_name_checked`                                                                              |
+| Free-window share        | Trends, breakdown `fee_waived` — reserved under the waiver vs paying                                                                                              | `campaign_reserved`                                                                                  |
+| Queue → granted → launch | Funnel — the post-reserve wait resolving into a wallet entry; join with the wallet's `onboarding_started (entry=campaign)` panel (ULT-777) for the cross-app read | `campaign_queue_viewed` → `campaign_granted_seen` → `campaign_launch_app_clicked`                    |
+
+### 7. Campaign — queue mechanics (forwarded facts)
+
+| Panel                      | Insight                                                                                                                                                                                                                                 | Events                                                                        |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Signups/day vs targets     | Trends, breakdown `source`, with the 7,804 floor and ~20k target as horizontal markers                                                                                                                                                  | `campaign_signup`                                                             |
+| Referred share             | Trends, breakdown `referred` — invite-attributed vs organic signups                                                                                                                                                                     | `campaign_signup`                                                             |
+| Referral conversion        | HogQL — `campaign_invite_converted / campaign_invite_visited` per day; visit → signup conversion of invite links                                                                                                                        | `campaign_invite_visited`, `campaign_invite_converted`                        |
+| K-factor                   | HogQL — `campaign_invite_converted / campaign_signup` per week: invited signups generated per signup                                                                                                                                    | `campaign_invite_converted`, `campaign_signup`                                |
+| Admits by lane             | Trends, breakdown `lane` (`grant \| queue \| deposit`) — operator batches vs queue-front promotions vs paid entries; rows granted before lane stamping (or by the wallet's deposit path, which writes nothing back yet) carry no `lane` | `campaign_access_granted`                                                     |
+| Verification split         | Trends, breakdown `category` (`past-zk-user \| aztec-sale`), split by `awarded` — "both" needs the per-user Postgres query below                                                                                                        | `campaign_eligibility_claimed`                                                |
+| Reward mix                 | Trends, breakdown `type` — **label `share-tag-on-x` "client-asserted (soft)"** in the panel description: it stays self-reported until real share verification lands (ULT-453 scope)                                                     | `campaign_reward_awarded`                                                     |
+| Push funnel                | HogQL — `campaign_push_clicked / campaign_push_delivered` per broadcast day (CTR); delivered counts are self-reported by service workers, so a missing delivery means unknown, not failed                                               | `campaign_push_delivered`, `campaign_push_clicked`                            |
+| Reserve → granted → launch | Funnel over day-level counts — `campaign_reserved` (ping) → `campaign_access_granted` (fact) → `campaign_launch_app_clicked` (ping); counts joined by date, not by person (no shared id exists, on purpose)                             | `campaign_reserved`, `campaign_access_granted`, `campaign_launch_app_clicked` |
+
+## Data-quality caveats (write these into panel descriptions)
+
+- **Share-on-X is client-asserted.** `campaign_reward_awarded · type=share-tag-on-x` and the
+  `tagShared` UI state are self-reported until real verification ships — a soft number, labelled as
+  such wherever it appears.
+- **Seeded rows must be flagged.** If "fake numbers" seeding of the join counter or queue positions
+  ever ships, seeded rows must carry a flag the forwarder strips or labels — otherwise every
+  acquisition panel above is poisoned. Today no seeding exists; the forwarder treats every row as
+  organic.
+- **Counts, not people.** Forwarded facts share one constant `distinct_id`; PostHog can trend and
+  ratio them but never build per-user funnels — that is the privacy design, and per-user questions
+  belong in campaign Postgres (below).
+- **Day truncation.** Fact timestamps are truncated to the day; intra-day ordering questions are
+  Postgres questions.
+
+## Postgres precision queries (authoritative store)
+
+Verification split including "both" (unanswerable in PostHog without per-user ids):
+
+```sql
+select case
+    when past_zkmoney_user and aztec_token_sale_participant then 'both'
+    when past_zkmoney_user then 'past-zk-user'
+    when aztec_token_sale_participant then 'aztec-sale'
+    else 'none' end as split,
+  count(*)
+from "user" group by 1;
+```
+
+K-factor over exact attribution:
+
+```sql
+select date_trunc('week', u."created_at") as week,
+  count(*) filter (where u."referred_by_invite_code" is not null)::float / count(*) as k_factor
+from "user" u group by 1 order by 1;
+```
+
+## Operating the forwarder
+
+- **Local / bastion:** `pnpm facts:forward [-- --dry | --reset | --limit N]` (reads `DATABASE_URL` +
+  `POSTHOG_API_KEY`/`POSTHOG_HOST` from `.env`). `--dry` reports per-stream counts without sending
+  or advancing cursors; `--reset` drops every cursor and rebuilds the PostHog copy from scratch.
+- **Deployed:** `pnpm facts:forward:aws <dev|staging|prod> -- [flags]` invokes the campaign API
+  Lambda with `{"lcwTask": "lcw.facts-forward"}` (the db-admin pattern — runs inside the VPC beside
+  the RDS). Schedule it with an EventBridge rule invoking the same payload hourly; unset
+  `POSTHOG_API_KEY` in the campaign secret leaves the whole pipe off, which is the dev default.
+- **Idempotency:** each stream advances a `(last_ts, last_id)` cursor in `posthog_facts_cursor` only
+  after PostHog accepts its batch; re-runs forward nothing new, a crash between send and advance
+  re-sends at most one batch, and reward-dedupe semantics survive because the forwarder reads
+  `reward_action` rows, never re-derives them.

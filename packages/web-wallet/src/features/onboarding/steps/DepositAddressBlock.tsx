@@ -1,8 +1,9 @@
-import type { ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
 import { renderSVG } from "uqr"
 import type { Address } from "viem"
 import { Card, Icon } from "@obsidion/web-ds"
 import { useCopy } from "../../../ui/hooks"
+import { reportRegistrationDepositShown } from "../registrationFunnel"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
 
 /**
@@ -32,6 +33,9 @@ export function DepositAddressBlock({
   statusNote?: ReactNode
 }) {
   const { copied, copy } = useCopy()
+  useEffect(() => {
+    reportRegistrationDepositShown(address)
+  }, [address])
   const payUri =
     total > 0n
       ? buildErc20TransferUri({ token, chainId, to: address, rawAmount: total })
@@ -58,14 +62,10 @@ export function DepositAddressBlock({
               )}
             </span>
           </button>
-          {status != null && (
-            <span className="ww-deposit-address-block__status">{status}</span>
-          )}
+          {status != null && <span className="ww-deposit-address-block__status">{status}</span>}
         </div>
       </Card>
-      {statusNote != null && (
-        <div className="ww-deposit-address-block__note">{statusNote}</div>
-      )}
+      {statusNote != null && <div className="ww-deposit-address-block__note">{statusNote}</div>}
       <Card radius={16} padding={12} style={{ alignSelf: "center" }}>
         <div
           aria-label={`Pay ${tokenSymbol} to the registration deposit address`}

@@ -67,8 +67,10 @@ function storedReservation(handle: string): ReservationHint | null {
 }
 
 /**
- * `/claim/<handle>?entry=passkey[&fee=waived&until=…&cred=…&pk=…&terms=…]` on the wallet's origin.
- * `entry` says the passkey exists; the rest are the hints above, each omitted when unknown.
+ * `/claim/<handle>?entry=passkey&src=campaign[&fee=waived&until=…&cred=…&pk=…&terms=…]` on the
+ * wallet's origin. `entry` says the passkey exists; `src` is a constant cohort label for the
+ * wallet's analytics entry breakdown (never a per-user id); the rest are the hints above, each
+ * omitted when unknown.
  * `terms` is the operator-signed SignedTerms struct, base64url JSON: the amounts the controller
  * verifies, so the wallet can quote this name without re-deriving them.
  */
@@ -78,7 +80,7 @@ export function buildWalletHandoffUrl(
   reservation: ReservationHint | null,
   passkey: PasskeyHint | null,
 ): string {
-  const params = new URLSearchParams({ entry: "passkey" })
+  const params = new URLSearchParams({ entry: "passkey", src: "campaign" })
   if (reservation?.free) params.set("fee", "waived")
   if (reservation?.terms) params.set("terms", encodeTerms(reservation.terms))
   if (reservation?.deadline) params.set("until", reservation.deadline)

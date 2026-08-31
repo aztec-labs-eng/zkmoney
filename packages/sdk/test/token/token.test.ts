@@ -21,7 +21,7 @@ import {
   type FinalizedPayload,
   type PayloadFinalizer,
 } from "../../src/index.js"
-import { collectTokenEffects, type Operation } from "../../src/oxide/index.js"
+import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
@@ -455,7 +455,7 @@ describe("TokenService (OxideToken)", () => {
       // cover what existing notes don't (next_deposits stops once the spend
       // amount is met), so each test drains the spender to zero notes, funds exactly
       // one deposit, then asserts the first spend emits one DEPOSIT_EFFECT —
-      // recomputed from the captured simulation with the same collectTokenEffects call
+      // recomputed from the captured simulation with the same collectAccountingEffects call
       // the send path makes when building the TEE operation.
       async function drainPrivateBalance(account: BaseAccount) {
         const balance = await tokenService.getBalance(account)
@@ -492,7 +492,7 @@ describe("TokenService (OxideToken)", () => {
           deployerAccount,
         )
 
-        const collected = await collectTokenEffects(
+        const collected = collectAccountingEffects(
           tokenContract.address,
           capture.sim.offchainEffects,
         )
@@ -522,7 +522,7 @@ describe("TokenService (OxideToken)", () => {
           deployerAccount,
         )
 
-        const collected = await collectTokenEffects(
+        const collected = collectAccountingEffects(
           tokenContract.address,
           capture.sim.offchainEffects,
         )

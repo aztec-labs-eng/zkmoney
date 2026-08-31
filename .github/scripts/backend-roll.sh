@@ -4,6 +4,9 @@
 # ecs-roll.sh, which waits for stability; the services roll concurrently, so one failing service
 # no longer stops the others from rolling.
 #
+# A service that declares a migration entry in images.json has its DB migrations applied as part of
+# its own roll, before the service is updated.
+#
 # Usage: backend-roll.sh <target> <full-source-commit> [csv-services]
 
 set -euo pipefail
@@ -47,7 +50,8 @@ pids=() rolled=()
 
 for svc in ${SERVICES}; do
   kind="$(jq -r --arg s "${svc}" '.[$s].kind // "service"' packages/backend/images.json)"
-  "${HERE}/ecs-roll.sh" "${CLUSTER}" "${NAME_PREFIX}-${svc}" "${ECR_URL}:${svc}-${SHA}" "${kind}" \
+  migrate="$(jq -r --arg s "${svc}" '.[$s].migrations // ""' packages/backend/images.json)"
+  "${HERE}/ecs-roll.sh" "${CLUSTER}" "${NAME_PREFIX}-${svc}" "${ECR_URL}:${svc}-${SHA}" "${kind}" "${migrate}" \
     >"${log_dir}/${svc}.log" 2>&1 &
   pids+=("$!")
   rolled+=("${svc}")

@@ -22,7 +22,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import {
   OxidePortalEventsAbi,
-  encodeDeploySIPAContract,
+  encodeDeploySIPA,
   encodeRegistrationProofs,
   encodeSweep,
   type SipaDeployArgs,
@@ -311,7 +311,7 @@ describe("buildSipaSweepCall", () => {
   it("sweeps a deployed SIPA directly (a second deploy would revert on the CREATE2 collision)", () => {
     const call = buildSipaSweepCall({
       deployed: true,
-      registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
+      sipaFactory: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
       sipa: SIPA,
       deployArgs,
       sweepArgs,
@@ -321,10 +321,10 @@ describe("buildSipaSweepCall", () => {
   })
 
   it("deploys and sweeps an undeployed SIPA atomically through Multicall3 aggregate3", () => {
-    const registry = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+    const sipaFactory = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
     const call = buildSipaSweepCall({
       deployed: false,
-      registry,
+      sipaFactory,
       sipa: SIPA,
       deployArgs,
       sweepArgs,
@@ -335,9 +335,9 @@ describe("buildSipaSweepCall", () => {
     expect(decoded.functionName).toBe("aggregate3")
     const [calls] = decoded.args as [{ target: Address; allowFailure: boolean; callData: Hex }[]]
     expect(calls).toHaveLength(2)
-    expect(calls[0].target.toLowerCase()).toBe(registry)
+    expect(calls[0].target.toLowerCase()).toBe(sipaFactory)
     expect(calls[0].allowFailure).toBe(false)
-    expect(calls[0].callData).toBe(encodeDeploySIPAContract(deployArgs))
+    expect(calls[0].callData).toBe(encodeDeploySIPA(deployArgs))
     expect(calls[1].target.toLowerCase()).toBe(SIPA)
     expect(calls[1].callData).toBe(encodeSweep(sweepArgs))
   })
@@ -354,14 +354,14 @@ describe("buildRegistrationSweepCall", () => {
     depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
     resweepable: false,
   }
-  const registry = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+  const sipaFactory = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
   const token = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
   const relayer = "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b" as Address
   const subsidyManager = "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294" as Address
   const consentSig = `0x${"cd".repeat(65)}` as Hex
   const domainAuth = { nonce: 7n, deadline: 1893456000n, signature: `0x${"ee".repeat(65)}` as Hex }
   const args = {
-    registry,
+    sipaFactory,
     sipa: SIPA,
     deployArgs,
     registrationData,
@@ -372,7 +372,7 @@ describe("buildRegistrationSweepCall", () => {
     relayer,
     subsidyManager,
   }
-  // The registration record is the revealed intentData; the consent/domain/terms pack as proofs.
+  // The registration intent is the revealed intentData; the consent/domain/terms pack as proofs.
   const expectedSweep = (): SweepArgs => ({
     token,
     relayer,
@@ -381,7 +381,7 @@ describe("buildRegistrationSweepCall", () => {
     proofs: encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS }),
   })
 
-  it("sweeps a deployed registration SIPA directly, revealing the record and its proofs", () => {
+  it("sweeps a deployed registration SIPA directly, revealing the intent and its proofs", () => {
     const call = buildRegistrationSweepCall({ deployed: true, ...args })
     expect(call.to).toBe(SIPA)
     expect(call.data).toBe(encodeSweep(expectedSweep()))
@@ -394,8 +394,8 @@ describe("buildRegistrationSweepCall", () => {
     expect(decoded.functionName).toBe("aggregate3")
     const [calls] = decoded.args as [{ target: Address; allowFailure: boolean; callData: Hex }[]]
     expect(calls).toHaveLength(2)
-    expect(calls[0].target.toLowerCase()).toBe(registry)
-    expect(calls[0].callData).toBe(encodeDeploySIPAContract(deployArgs))
+    expect(calls[0].target.toLowerCase()).toBe(sipaFactory)
+    expect(calls[0].callData).toBe(encodeDeploySIPA(deployArgs))
     expect(calls[1].target.toLowerCase()).toBe(SIPA)
     expect(calls[1].callData).toBe(encodeSweep(expectedSweep()))
   })

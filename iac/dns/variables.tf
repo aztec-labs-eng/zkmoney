@@ -44,6 +44,18 @@ variable "launch_web_vercel_target" {
   default     = "cname.vercel-dns.com"
 }
 
+variable "download_web_domain" {
+  description = "Hostname of the Vercel-hosted desktop download page. Null uses the per-env default (download.staging.zk.money; dev has none, so the record is skipped there); an empty string skips the record."
+  type        = string
+  default     = null
+}
+
+variable "download_web_vercel_target" {
+  description = "CNAME target Vercel assigns for the download domain (the desktop-download-web project's Domains tab shows it)."
+  type        = string
+  default     = "1390e39e9fac466c.vercel-dns-016.com"
+}
+
 variable "expected_account_ids" {
   description = "Per-environment account interlock; a null entry skips the check. Defaults are the Obsidion account ids for each environment."
   type        = map(string)
