@@ -1,3 +1,4 @@
+import { sha256 } from "@noble/hashes/sha2"
 import { isDemoMode } from "../dev/demoFlag"
 
 /** Every event the web wallet emits, grouped by funnel. */
@@ -124,46 +125,88 @@ export const ANALYTICS_CONSENT_COPY =
 export const ANALYTICS_SETTINGS_COPY =
   "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
 
+const BASE_ID_KEY = "zkm_bid"
+/** Storage keys of the pre-base independent random ids; unread now, deleted when the base is minted. */
+const LEGACY_ID_KEYS = ["zkm_sid", "zkm_rid"]
+
+const baseIdMemory: { id?: string } = {}
+
 /**
+ * Base metrics identifier (ULT-740). Strictly local: it never leaves the device and no backend,
+ * Postgres table, or PostHog project ever sees it. Both wire ids derive from it one-way, so the
+ * server cannot link the event stream to the error-report stream — but a user who reveals the base
+ * id to support lets support recompute both derivations and join their two histories on purpose.
+ *
  * Storage that throws (cookie blocking, private mode, quota) degrades to an in-memory id held for
- * the page's lifetime. The `memory` cache is what keeps the degraded id STABLE: a fresh UUID per
- * call would make every event look like a new device, silently inflating funnel and retention
- * counts — worse than dropping the events. And an id lookup must never break the wallet action
- * that fired the event, hence the swallowed catch.
+ * the page's lifetime. The memory cache is what keeps the degraded id STABLE: a fresh id per call
+ * would make every event look like a new device, silently inflating funnel and retention counts —
+ * worse than dropping the events. And an id lookup must never break the wallet action that fired
+ * the event, hence the swallowed catch.
  */
-function persistentRandomId(key: string, memory: { id?: string }): string {
+function baseId(): string {
   try {
-    let id = localStorage.getItem(key)
+    let id = localStorage.getItem(BASE_ID_KEY)
     if (!id) {
-      id = memory.id ?? crypto.randomUUID()
-      localStorage.setItem(key, id)
+      id = baseIdMemory.id ?? crypto.randomUUID()
+      localStorage.setItem(BASE_ID_KEY, id)
+      for (const key of LEGACY_ID_KEYS) localStorage.removeItem(key)
     }
-    return (memory.id = id)
+    return (baseIdMemory.id = id)
   } catch {
-    return (memory.id ??= crypto.randomUUID())
+    return (baseIdMemory.id ??= crypto.randomUUID())
   }
 }
 
-const sessionIdMemory: { id?: string } = {}
-const reportIdMemory: { id?: string } = {}
+const SID_DOMAIN = "zkm.sid.v1"
+const RID_DOMAIN = "zkm.rid.v1"
 
 /**
- * Anonymous per-device analytics id. Persistent (localStorage) so cross-session funnels and
- * retention are computable; the key and the `session_id` wire field are unchanged, so the server
- * schema and views are untouched. Random UUID — never derived from account material.
+ * SHA-256(`domain:base`) rendered as a UUID, so the wire shape matches the `session_id` strings the
+ * backend and PostHog store. The derivation is a public contract — support tooling recomputes it
+ * from a user-revealed base id (ULT-741) — pinned against drift by test vectors.
  */
-export function sessionId(): string {
-  return persistentRandomId("zkm_sid", sessionIdMemory)
+function deriveId(domain: string, base: string): string {
+  const bytes = sha256(new TextEncoder().encode(`${domain}:${base}`)).slice(0, 16)
+  // RFC 9562 §4.2 version/variant bits, as crypto.randomUUID() sets them: derived ids stay
+  // indistinguishable from random v4 UUIDs and valid under any strict uuid parsing downstream.
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(
+    16,
+    20,
+  )}-${hex.slice(20)}`
+}
+
+let derived: { base: string; sid: string; rid: string } | undefined
+
+function derivedIds(): { sid: string; rid: string } {
+  const base = baseId()
+  if (derived?.base !== base) {
+    derived = { base, sid: deriveId(SID_DOMAIN, base), rid: deriveId(RID_DOMAIN, base) }
+  }
+  return derived
 }
 
 /**
- * Separate persistent id for error reports, so a report can never join the analytics history.
- * Reports bypass the analytics consent gate and may quote raw tags or addresses in free text —
- * under the analytics id, one report would de-anonymize the device's entire event stream. Reports
- * still correlate with each other (debugging needs that), just never with `/events` rows.
+ * Anonymous per-device analytics id: the base id's `sid` derivation. Stable as long as the base
+ * persists (so cross-session funnels and retention are computable; wiped with site data), never
+ * derived from account material, UUID-shaped so the `session_id` wire field and server schema are
+ * untouched.
+ */
+export function sessionId(): string {
+  return derivedIds().sid
+}
+
+/**
+ * Separate wire id for error reports, so a report can never join the analytics history. Reports
+ * bypass the analytics consent gate and may quote raw tags or addresses in free text — under the
+ * analytics id, one report would de-anonymize the device's entire event stream. Domain separation
+ * keeps the two derivations unlinkable server-side; reports still correlate with each other
+ * (debugging needs that), just never with `/events` rows.
  */
 export function reportId(): string {
-  return persistentRandomId("zkm_rid", reportIdMemory)
+  return derivedIds().rid
 }
 
 /** Coarse breakpoint bucket stamped on every event — mobile/tablet/desktop split, nothing finer. */
