@@ -616,6 +616,14 @@
   }
 }
 
+/* Phone widths: the wallet card's 40px padding leaves its feed rows too little title room. */
+@media (max-width: 640px) {
+  .ww-home__wallet {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
 /* Routed flows (send, withdraw, receive…) render as a narrow column inside the content area. */
 .ww-flow {
   width: 100%;
@@ -3044,6 +3052,18 @@
   padding: 16px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.03);
+}
+/* Phone widths: the 40px panel padding plus the list's own 16px leaves feed rows ~88px of title
+   room, which ellipsizes addresses to "0..". Reclaim the horizontal padding for the rows. */
+@media (max-width: 640px) {
+  .ww-panel__scroll {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .ww-activity__list {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
 }
 .ww-activity__group {
   display: flex;
