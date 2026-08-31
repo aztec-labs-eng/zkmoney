@@ -2432,12 +2432,16 @@
   line-height: 1;
   white-space: nowrap;
 }
+.ww-deposit__btn svg {
+  flex: none;
+}
 .zkm-btn-reset.ww-deposit__btn:disabled {
   opacity: 0.3;
   cursor: default;
 }
 .ww-deposit__note {
   width: 242px;
+  max-width: 100%;
   margin: 0;
   font-size: 11px;
   line-height: 1.3;
@@ -2637,6 +2641,95 @@
   outline: 2px solid var(--text-secondary);
   outline-offset: 2px;
 }
+/* ── Accountless payment request (/request with no account) ───────────────── */
+
+/* Pay-method rows, on the deposit connect row. Both selectors carry .ww-deposit__connect so the
+   fill and the border beat it wherever this block ends up in the sheet. */
+.ww-paymethods {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-deposit__connect.ww-paymethod {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 12px;
+}
+.ww-deposit__connect.ww-paymethod:disabled {
+  cursor: default;
+}
+.ww-deposit__connect.ww-paymethod:disabled .ww-deposit__connect-icon {
+  opacity: 0.5;
+}
+/* Gradient hairline over the row's own translucent fill: the gradient is masked down to the
+   1px ring so the aurora keeps showing through the middle. */
+.ww-paymethod--best::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--gradient-brand);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+/* Corner flag: a wedge cut off the top-right, its label lying along the cut. The label sits on
+   the wedge rather than inside it, so the clip never eats a glyph. */
+.ww-paymethod__flag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 62px;
+  height: 25px;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+}
+.ww-paymethod__flag::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  background: #0693ff;
+}
+.ww-paymethod__flag span {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  line-height: 1;
+  transform: rotate(18deg);
+  transform-origin: 100% 50%;
+}
+
+/* Pay sheet: the deposit sheet's stack, tightened. The sheet scrolls, so nothing in it may be
+   shrunk to fit, and the cards the deposit screen stretches have to be widened here. */
+.ww-deposit-warning.ww-reqpay {
+  gap: 24px;
+}
+.ww-reqpay > * {
+  flex: none;
+}
+.ww-reqpay .ww-deposit__stealth,
+.ww-reqpay .ww-paylink-summary,
+.ww-reqpay .ww-deposit__or {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ww-reqpay__heading {
+  width: 100%;
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+}
+
 .ww-deposit-disclaimer .ww-invite-modal-badge {
   color: #fff;
   font-family: var(--font-display);
