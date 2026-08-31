@@ -2706,7 +2706,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 24px;
+  gap: 12px;
+  /* min-, not fixed: a long status value ("Waiting for Aztec confirmation") wraps at phone
+     widths and must grow the row, not paint over the label. */
+  min-height: 24px;
+}
+.ww-sheet__fact > span {
+  flex-shrink: 0;
 }
 .ww-sheet__fact b,
 .ww-sheet__fact a {
@@ -2716,6 +2722,7 @@
   font-weight: 600;
   color: #fdfdfd;
   text-decoration: none;
+  text-align: right;
 }
 .ww-sheet__fact b[data-tone="pending"] {
   color: #eed04e;
@@ -2875,6 +2882,22 @@
 }
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
+}
+/* Phone widths: the stealth card's centered content is taller than the panel, so let the panel
+   scroll instead of spilling the title into the header and Continue over the connect row. */
+@media (max-width: 640px) {
+  .ww-panel.ww-withdraw {
+    overflow-y: auto;
+  }
+  .ww-withdraw .ww-deposit__stealth {
+    flex: none;
+    justify-content: flex-start;
+  }
+  .ww-withdraw .ww-deposit__or,
+  .ww-withdraw .ww-deposit__connect,
+  .ww-withdraw .ww-deposit__disconnect {
+    flex-shrink: 0;
+  }
 }
 .ww-logout {
   display: flex;
