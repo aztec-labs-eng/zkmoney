@@ -750,8 +750,13 @@
     width: 100%;
     max-height: 92dvh;
     border-radius: var(--radius-32) var(--radius-32) 0 0;
-    padding-bottom: calc(var(--space-24) + env(safe-area-inset-bottom));
     animation: ww-sheet-in 0.26s ease;
+  }
+  /* Doubled class: sheets that set their own padding (.ww-pay, .ww-txd, .ww-modal--create) are
+     declared later in the file and would silently drop the home-indicator inset. They opt into
+     their own base via --sheet-pad-bottom. */
+  .ww-modal.ww-modal {
+    padding-bottom: calc(var(--sheet-pad-bottom, var(--space-24)) + env(safe-area-inset-bottom));
   }
 }
 
@@ -1089,6 +1094,7 @@
 .ww-modal--create {
   --modal-pad-y: 40px;
   --modal-pad-x: 64px;
+  --sheet-pad-bottom: var(--modal-pad-y);
   width: min(500px, calc(100vw - 32px));
   padding: var(--modal-pad-y) var(--modal-pad-x);
   overflow-x: hidden;
@@ -1460,10 +1466,14 @@
 .ww-carousel__title {
   margin: 0 0 12px;
   font-family: var(--font-display);
-  font-size: 32px;
+  /* Slide 1 carries "You're <tag>.zk.money": step down at phone widths so a 12-char tag isn't
+     full-bleed, and break inside an extreme tag rather than overflowing. */
+  font-size: clamp(22px, 6.7vw, 32px);
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: 0.3px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
   background: var(--gradient-title);
   -webkit-background-clip: text;
   background-clip: text;
@@ -2804,6 +2814,8 @@
   font: inherit;
   font-size: 12px;
   color: var(--text-primary);
+  /* The Paste pill shares the row; a placeholder that outgrows the input must ellipsize, not clip. */
+  text-overflow: ellipsis;
 }
 .ww-withdraw__box input::placeholder {
   color: var(--text-primary);
@@ -3004,6 +3016,7 @@
   flex-direction: column;
   gap: 24px;
   padding: 32px;
+  --sheet-pad-bottom: 32px;
 }
 .ww-pay__close {
   position: absolute;
@@ -3161,6 +3174,7 @@
   flex-direction: column;
   gap: 24px;
   padding: 32px;
+  --sheet-pad-bottom: 32px;
 }
 .ww-txd__notice {
   margin: 0;
