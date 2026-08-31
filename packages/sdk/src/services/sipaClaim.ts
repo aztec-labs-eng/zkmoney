@@ -18,7 +18,7 @@ import {
   DepositFeeStoreAbi,
   SIPAAbi,
   OxidePortalEventsAbi,
-  encodeDeploySIPAContract,
+  encodeDeploySIPA,
   encodeRegistrationProofs,
   encodeSweep,
   type DomainAuthArg,
@@ -327,7 +327,7 @@ export function encodeRecoverErc20Call(params: {
  * fallback for when no relayer picks a discovered deposit up). Mirrors the
  * relayer's own construction: an undeployed SIPA is deployed and swept
  * atomically through Multicall3 `aggregate3` (both sub-calls all-or-nothing);
- * a deployed SIPA is swept directly — a second `deploySIPAContract` would
+ * a deployed SIPA is swept directly — a second `deploySIPA` would
  * revert on the CREATE2 collision. Pass the recipient's own L1 address as
  * `sweepArgs.relayer` so the pool tip returns to them. Submission is the
  * caller's channel (external wallet pays gas).
@@ -335,7 +335,8 @@ export function encodeRecoverErc20Call(params: {
 export function buildSipaSweepCall(params: {
   /** Whether the SIPA already has code (`getCode` non-empty). */
   deployed: boolean
-  registry: Address
+  /** The CREATE2 deployer the deploy leg targets. */
+  sipaFactory: Address
   sipa: Address
   deployArgs: SipaDeployArgs
   sweepArgs: SweepArgs
@@ -347,9 +348,9 @@ export function buildSipaSweepCall(params: {
   }
   const calls = [
     {
-      target: params.registry,
+      target: params.sipaFactory,
       allowFailure: false,
-      callData: encodeDeploySIPAContract(params.deployArgs),
+      callData: encodeDeploySIPA(params.deployArgs),
     },
     { target: params.sipa, allowFailure: false, callData: sweepData },
   ]
@@ -370,11 +371,12 @@ export function buildSipaSweepCall(params: {
 export function buildRegistrationSweepCall(params: {
   /** Whether the SIPA already has code (`getCode` non-empty). */
   deployed: boolean
-  registry: Address
+  /** The CREATE2 deployer the deploy leg targets. */
+  sipaFactory: Address
   sipa: Address
   /** The registration SIPA's create2 deploy args; its `intentHash` is `keccak256(registrationData)`. */
   deployArgs: SipaDeployArgs
-  /** ABI-encoded `RegistrationRecord` — the sweep's revealed `intentData`. */
+  /** ABI-encoded registration intent — the sweep's revealed `intentData`. */
   registrationData: Hex
   consentSig: Hex
   domainAuth: DomainAuthArg
@@ -388,7 +390,7 @@ export function buildRegistrationSweepCall(params: {
 }): SipaSweepCall {
   return buildSipaSweepCall({
     deployed: params.deployed,
-    registry: params.registry,
+    sipaFactory: params.sipaFactory,
     sipa: params.sipa,
     deployArgs: params.deployArgs,
     sweepArgs: {

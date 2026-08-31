@@ -298,6 +298,13 @@ button {
   margin-top: 24px;
 }
 
+.lcw-report-sent {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 14px;
+  font-weight: 700;
+  margin-top: 24px;
+}
+
 /* ---- Hover / press feedback ---------------------------------------------- */
 /* Glass surfaces brighten via background-color (their gradient variants keep their
    background-image and brighten via filter instead); presses compress slightly. */

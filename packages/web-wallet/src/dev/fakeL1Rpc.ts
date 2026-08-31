@@ -33,7 +33,9 @@ const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
   depositFee: toFunctionSelector("depositFee(address)"),
-  predictSIPA: toFunctionSelector("predictSIPA(bytes32,address,uint256,address,address,bool)"),
+  predictSIPA: toFunctionSelector(
+    "predictSIPA(address,bytes32,address,uint256,address,address,bool)",
+  ),
   isWithdrawalSpent: toFunctionSelector("$isWithdrawalSpent(bytes32)"),
   decimals: toFunctionSelector("decimals()"),
   symbol: toFunctionSelector("symbol()"),
@@ -82,7 +84,8 @@ function contractRead(data?: Hex): Hex {
   // the balance default would decode as `true` and abort the flow as already released.
   if (selector === SELECTOR.isWithdrawalSpent) return word(0n)
   if (selector === SELECTOR.predictSIPA) {
-    const sipa = predictions.get(commitmentKey(data!.slice(10, 74)))
+    // `intentHash` is the second argument: skip the selector and the `implementation` word.
+    const sipa = predictions.get(commitmentKey(data!.slice(74, 138)))
     return word(BigInt(sipa ?? `0x${"00".repeat(20)}`))
   }
   // `balanceOf`, and a harmless default for any other bare-uint256 read.

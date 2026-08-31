@@ -75,6 +75,20 @@ export type AnalyticsEvent =
   | "deposit_swept"
   | "deposit_self_swept"
   | "deposit_recovered"
+  // ── Campaign crossing + admission gate (ULT-777) ── One emit per admission verify resolution
+  // (`outcome`), tagged with the surface that asked (`gate` is the WalletGate bounce, which runs
+  // no verify and reports `unknown`). onboarding_started's `entry` prop is the cohort crossing:
+  // campaign hand-offs carry a constant src=campaign — a label, never a per-user id.
+  | "admission_checked"
+  // ── Registration deposit (deposit-to-skip, ULT-777) ── The paid admission path between
+  // onboarding_account_created and onboarding_tag_claimed. terms → shown → funded → swept, plus
+  // the lapse terminal for a reservation that expired unfunded. No event carries an address or an
+  // amount (the floor is a fixed $10 — nothing to bucket).
+  | "registration_terms_accepted"
+  | "registration_deposit_shown"
+  | "registration_deposit_funded"
+  | "registration_deposit_swept"
+  | "registration_lapsed"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -351,6 +365,9 @@ export type FailureCode =
   | "key_not_installed"
   | "contract_missing"
   | "user_not_registered"
+  | "reservation_lapsed"
+  | "deposit_below_minimum"
+  | "admission_unreachable"
   | "unknown"
 
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
@@ -370,6 +387,9 @@ const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/not found on-chain|not registered in PXE/, "contract_missing"],
   [/UserNotFound|User not found/, "user_not_registered"],
   [/no account for this session/, "wallet_locked"],
+  [/reservation (has )?(expired|lapsed)/i, "reservation_lapsed"],
+  [/below the (registration )?minimum|minimum deposit/i, "deposit_below_minimum"],
+  [/admission (check |verify )?(unreachable|failed)/i, "admission_unreachable"],
 ]
 
 export function failureCode(error: unknown): FailureCode {

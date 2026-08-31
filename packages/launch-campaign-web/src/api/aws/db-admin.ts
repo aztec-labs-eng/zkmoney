@@ -6,16 +6,19 @@
 
 import { runAccess } from "../access"
 import { closeDb, createDb } from "../db"
+import { runFactsForward } from "../factsForward"
 import { migrate } from "../migrate"
+import { createPosthogFactsSender } from "../posthog"
 import { loadSecretsIntoEnv } from "./secrets"
 
 export type DbAdminInvokeEvent =
   | { lcwTask: "lcw.db-migrate" }
   | { lcwTask: "lcw.access"; argv: string[] }
+  | { lcwTask: "lcw.facts-forward"; argv: string[] }
 
 export function isDbAdminInvoke(event: unknown): event is DbAdminInvokeEvent {
   const task = (event as { lcwTask?: unknown } | null)?.lcwTask
-  return task === "lcw.db-migrate" || task === "lcw.access"
+  return task === "lcw.db-migrate" || task === "lcw.access" || task === "lcw.facts-forward"
 }
 
 export async function runDbAdminTask(event: DbAdminInvokeEvent): Promise<unknown> {
@@ -29,6 +32,8 @@ export async function runDbAdminTask(event: DbAdminInvokeEvent): Promise<unknown
     switch (event.lcwTask) {
       case "lcw.access":
         return await runAccess(db, event.argv)
+      case "lcw.facts-forward":
+        return await runFactsForward(db, event.argv, createPosthogFactsSender())
       case "lcw.db-migrate":
         return { applied: await migrate(db) }
       default:

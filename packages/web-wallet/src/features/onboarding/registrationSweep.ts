@@ -35,6 +35,7 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getPendingStore } from "./webRegistration"
 import { requireNameClaim } from "./nameClaim"
 import type { OnboardingKeys } from "./oxideOnboarding"
+import { reportRegistrationDepositSwept } from "./registrationFunnel"
 
 /** A registration deposit the user can push through by hand: pending, and not already swept. */
 export function canManualRegistrationSweep(
@@ -142,7 +143,7 @@ export async function manualRegistrationSweep(
 
   const consentSig = await signRegistrationConsent(
     opts.keys.secretKey,
-    derivation.registrationData,
+    derivation.recordData,
     env.l1ChainId,
     env.registry,
   )
@@ -178,7 +179,7 @@ export async function manualRegistrationSweep(
       deployed,
       relayer: channel.target,
       manifest: {
-        registry: env.registry,
+        sipaFactory: manifest.sipaFactory,
         token: record.depositToken as Address,
         subsidyManager: manifest.subsidyManager,
       },
@@ -206,6 +207,7 @@ export async function manualRegistrationSweep(
   } catch (err) {
     console.warn("[registrationSweep] sweep landed but the local stamp failed", err)
   }
+  reportRegistrationDepositSwept(record.account, Date.now() - (record.fundedAt ?? record.startTime))
   return hash
 }
 

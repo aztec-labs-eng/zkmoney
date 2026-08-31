@@ -62,6 +62,10 @@ module "account_service" {
       # Unread by a profile-fed image (the profile supplies the chain id); kept for an image that
       # predates the profile and still reads it at boot.
       OXIDE_ACCOUNT_CHAIN_ID = var.account_service_chain_id
+      # NameClaim signature lifetime. 14 days, just under the 15-day reservation hold, so a
+      # signed claim never outlives the tag it reserves. The code default (1h) expires claims
+      # mid-onboarding.
+      OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS = "1209600"
     },
     # Profile mode. OXIDE_ACCOUNT_CHAIN_ID above and the SSM addresses are KEPT alongside these:
     # this file applies on merge to next while whatever image is deployed keeps running, so an image

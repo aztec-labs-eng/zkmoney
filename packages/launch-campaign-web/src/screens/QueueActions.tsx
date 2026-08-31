@@ -1,8 +1,9 @@
-import type { ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
 import iconRowAztec from "../assets/icon-row-aztec.svg"
 import iconRowInvite from "../assets/icon-row-invite.svg"
 import iconRowShare from "../assets/icon-row-share.svg"
 import { Backdrop, UserHeader, XGlyph } from "../components/Chrome"
+import { pingOncePerVisit } from "../lib/metrics"
 import { walletHandoffUrl } from "../registration/handoff"
 import { depositAmountLabel } from "../registration/registrationFee"
 import { useApp } from "../state/app"
@@ -69,6 +70,9 @@ const shareBoxIcon = (
  * self-serve way off it. The other way off is the next batch, which an operator grants. */
 export function QueueActions() {
   const { user, queuePosition, verifiedRoles, tagShared, openFlow } = useApp()
+  useEffect(() => {
+    pingOncePerVisit("campaign_queue_viewed")
+  }, [])
   if (!user) return null
 
   const joinedBadge = (count: number) =>

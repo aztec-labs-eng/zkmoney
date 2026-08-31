@@ -616,6 +616,14 @@
   }
 }
 
+/* Phone widths: the wallet card's 40px padding leaves its feed rows too little title room. */
+@media (max-width: 640px) {
+  .ww-home__wallet {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
 /* Routed flows (send, withdraw, receive…) render as a narrow column inside the content area. */
 .ww-flow {
   width: 100%;
@@ -750,8 +758,13 @@
     width: 100%;
     max-height: 92dvh;
     border-radius: var(--radius-32) var(--radius-32) 0 0;
-    padding-bottom: calc(var(--space-24) + env(safe-area-inset-bottom));
     animation: ww-sheet-in 0.26s ease;
+  }
+  /* Doubled class: sheets that set their own padding (.ww-pay, .ww-txd, .ww-modal--create) are
+     declared later in the file and would silently drop the home-indicator inset. They opt into
+     their own base via --sheet-pad-bottom. */
+  .ww-modal.ww-modal {
+    padding-bottom: calc(var(--sheet-pad-bottom, var(--space-24)) + env(safe-area-inset-bottom));
   }
 }
 
@@ -1089,6 +1102,7 @@
 .ww-modal--create {
   --modal-pad-y: 40px;
   --modal-pad-x: 64px;
+  --sheet-pad-bottom: var(--modal-pad-y);
   width: min(500px, calc(100vw - 32px));
   padding: var(--modal-pad-y) var(--modal-pad-x);
   overflow-x: hidden;
@@ -1460,10 +1474,14 @@
 .ww-carousel__title {
   margin: 0 0 12px;
   font-family: var(--font-display);
-  font-size: 32px;
+  /* Slide 1 carries "You're <tag>.zk.money": step down at phone widths so a 12-char tag isn't
+     full-bleed, and break inside an extreme tag rather than overflowing. */
+  font-size: clamp(22px, 6.7vw, 32px);
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: 0.3px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
   background: var(--gradient-title);
   -webkit-background-clip: text;
   background-clip: text;
@@ -2270,7 +2288,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* "safe": content taller than the card top-aligns and scrolls instead of spilling out both
+     ways — over the header above and the connect row below. Plain center is the fallback. */
   justify-content: center;
+  justify-content: safe center;
+  overflow-y: auto;
   gap: 24px;
   padding: 24px;
   border-radius: 12px;
@@ -2432,12 +2454,16 @@
   line-height: 1;
   white-space: nowrap;
 }
+.ww-deposit__btn svg {
+  flex: none;
+}
 .zkm-btn-reset.ww-deposit__btn:disabled {
   opacity: 0.3;
   cursor: default;
 }
 .ww-deposit__note {
   width: 242px;
+  max-width: 100%;
   margin: 0;
   font-size: 11px;
   line-height: 1.3;
@@ -2637,6 +2663,95 @@
   outline: 2px solid var(--text-secondary);
   outline-offset: 2px;
 }
+/* ── Accountless payment request (/request with no account) ───────────────── */
+
+/* Pay-method rows, on the deposit connect row. Both selectors carry .ww-deposit__connect so the
+   fill and the border beat it wherever this block ends up in the sheet. */
+.ww-paymethods {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-deposit__connect.ww-paymethod {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 12px;
+}
+.ww-deposit__connect.ww-paymethod:disabled {
+  cursor: default;
+}
+.ww-deposit__connect.ww-paymethod:disabled .ww-deposit__connect-icon {
+  opacity: 0.5;
+}
+/* Gradient hairline over the row's own translucent fill: the gradient is masked down to the
+   1px ring so the aurora keeps showing through the middle. */
+.ww-paymethod--best::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--gradient-brand);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+/* Corner flag: a wedge cut off the top-right, its label lying along the cut. The label sits on
+   the wedge rather than inside it, so the clip never eats a glyph. */
+.ww-paymethod__flag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 62px;
+  height: 25px;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+}
+.ww-paymethod__flag::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  background: #0693ff;
+}
+.ww-paymethod__flag span {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  line-height: 1;
+  transform: rotate(18deg);
+  transform-origin: 100% 50%;
+}
+
+/* Pay sheet: the deposit sheet's stack, tightened. The sheet scrolls, so nothing in it may be
+   shrunk to fit, and the cards the deposit screen stretches have to be widened here. */
+.ww-deposit-warning.ww-reqpay {
+  gap: 24px;
+}
+.ww-reqpay > * {
+  flex: none;
+}
+.ww-reqpay .ww-deposit__stealth,
+.ww-reqpay .ww-paylink-summary,
+.ww-reqpay .ww-deposit__or {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ww-reqpay__heading {
+  width: 100%;
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+}
+
 .ww-deposit-disclaimer .ww-invite-modal-badge {
   color: #fff;
   font-family: var(--font-display);
@@ -2706,7 +2821,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 24px;
+  gap: 12px;
+  /* min-, not fixed: a long status value ("Waiting for Aztec confirmation") wraps at phone
+     widths and must grow the row, not paint over the label. */
+  min-height: 24px;
+}
+.ww-sheet__fact > span {
+  flex-shrink: 0;
 }
 .ww-sheet__fact b,
 .ww-sheet__fact a {
@@ -2716,6 +2837,7 @@
   font-weight: 600;
   color: #fdfdfd;
   text-decoration: none;
+  text-align: right;
 }
 .ww-sheet__fact b[data-tone="pending"] {
   color: #eed04e;
@@ -2804,6 +2926,8 @@
   font: inherit;
   font-size: 12px;
   color: var(--text-primary);
+  /* The Paste pill shares the row; a placeholder that outgrows the input must ellipsize, not clip. */
+  text-overflow: ellipsis;
 }
 .ww-withdraw__box input::placeholder {
   color: var(--text-primary);
@@ -2876,6 +3000,22 @@
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
 }
+/* Phone widths: the stealth card's centered content is taller than the panel, so let the panel
+   scroll instead of spilling the title into the header and Continue over the connect row. */
+@media (max-width: 640px) {
+  .ww-panel.ww-withdraw {
+    overflow-y: auto;
+  }
+  .ww-withdraw .ww-deposit__stealth {
+    flex: none;
+    justify-content: flex-start;
+  }
+  .ww-withdraw .ww-deposit__or,
+  .ww-withdraw .ww-deposit__connect,
+  .ww-withdraw .ww-deposit__disconnect {
+    flex-shrink: 0;
+  }
+}
 .ww-logout {
   display: flex;
   flex-direction: column;
@@ -2924,6 +3064,18 @@
   padding: 16px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.03);
+}
+/* Phone widths: the 40px panel padding plus the list's own 16px leaves feed rows ~88px of title
+   room, which ellipsizes addresses to "0..". Reclaim the horizontal padding for the rows. */
+@media (max-width: 640px) {
+  .ww-panel__scroll {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .ww-activity__list {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
 }
 .ww-activity__group {
   display: flex;
@@ -3004,6 +3156,7 @@
   flex-direction: column;
   gap: 24px;
   padding: 32px;
+  --sheet-pad-bottom: 32px;
 }
 .ww-pay__close {
   position: absolute;
@@ -3161,6 +3314,7 @@
   flex-direction: column;
   gap: 24px;
   padding: 32px;
+  --sheet-pad-bottom: 32px;
 }
 .ww-txd__notice {
   margin: 0;

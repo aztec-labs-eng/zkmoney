@@ -268,6 +268,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
       depositFeeStore: "0x00000000000000000000000000000000000000e2",
       token: "0x00000000000000000000000000000000000000e3",
       registry: "0x00000000000000000000000000000000000000e4",
+      sipaFactory: "0x00000000000000000000000000000000000000e7",
       rollupVersion: "3",
       ensDomain: "zk.money",
     },
@@ -275,7 +276,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
       registry: "0x00000000000000000000000000000000000000e4",
       factory: "0x00000000000000000000000000000000000000e5",
       ensDomain: "zk.money",
-      resolver: "0x00000000000000000000000000000000000000e6",
+      resolverOperator: "0x00000000000000000000000000000000000000e6",
       rollupVersion: 3n,
       l1ChainId: 11155111,
       feeToken: "0x00000000000000000000000000000000000000e3",
@@ -917,7 +918,10 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_started", { has_claim_link: true })
+    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_started", {
+      has_claim_link: true,
+      entry: "link",
+    })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
@@ -1271,7 +1275,7 @@ describe("pending step — an expired reservation", () => {
     expiredTerms()
     await render()
     h.getClaimStatus.mockResolvedValue("reserved")
-  h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
+    h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
     const freshDeadline = String(Math.floor(Date.now() / 1000) + 7200)
     h.buildRetrySignDeps.mockReturnValue({
       accountService: { signDomain: vi.fn(async () => ({ ...CLAIM, deadline: freshDeadline })) },

@@ -69,6 +69,22 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "deposit_recovered",
   // paylink-web's identifier-free landing beacon.
   "paylink_landing_view",
+  // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
+  "campaign_landing_view",
+  "campaign_name_checked",
+  "campaign_reserve_started",
+  "campaign_reserved",
+  "campaign_reserve_failed",
+  "campaign_queue_viewed",
+  "campaign_granted_seen",
+  "campaign_launch_app_clicked",
+  // Campaign crossing + admission gate + registration deposit (ULT-777).
+  "admission_checked",
+  "registration_terms_accepted",
+  "registration_deposit_shown",
+  "registration_deposit_funded",
+  "registration_deposit_swept",
+  "registration_lapsed",
 ])
 
 type ForwardedPropSpec =
@@ -77,7 +93,10 @@ type ForwardedPropSpec =
   | { kind: "int" }
   | { kind: "enum"; values: ReadonlySet<string> }
 
-const enumOf = (...values: string[]): ForwardedPropSpec => ({ kind: "enum", values: new Set(values) })
+const enumOf = (...values: string[]): ForwardedPropSpec => ({
+  kind: "enum",
+  values: new Set(values),
+})
 const BOOL: ForwardedPropSpec = { kind: "bool" }
 const INT: ForwardedPropSpec = { kind: "int" }
 
@@ -93,6 +112,8 @@ const INT: ForwardedPropSpec = { kind: "int" }
 export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Every useAsyncAction name and explicit action_failed action in the wallet source.
   action: enumOf(
+    // ULT-777: the campaign admission verify.
+    "admission_check",
     "check_pending",
     "claim_tag",
     "contact:request",
@@ -112,6 +133,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "paylink:reclaim",
     "paylink:signin",
     "pending_retry",
+    // ULT-777: the feed-side manual registration sweep.
+    "registration_deposit",
     "reregister_check",
     "unlock_access",
     "withdraw:submit",
@@ -136,12 +159,24 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "key_not_installed",
     "contract_missing",
     "user_not_registered",
+    "reservation_lapsed",
+    "deposit_below_minimum",
+    "admission_unreachable",
     "unknown",
+    // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
+    "taken",
+    "blocked",
+    "passkey_cancelled",
+    "retry",
   ),
   custody_to_confirmed_ms: INT,
   duration_ms: INT,
+  deposit_intent: BOOL,
   email_locked: BOOL,
   enclave_ms: INT,
+  // onboarding_started's cohort crossing: the campaign hand-off's constant src=campaign label.
+  entry: enumOf("campaign", "link", "direct"),
+  fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
   flow: enumOf(
     "send",
@@ -167,7 +202,13 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Whether onboarding_completed ended with a claimed tag; nameless wallets complete without one.
   named: BOOL,
   notes_used: INT,
+  // admission_checked ("unreachable" is the wire name for a failed verify transport).
+  outcome: enumOf("granted", "queued", "unknown", "unreachable"),
+  // campaign_landing_view: the plain landing vs the invite-redirect arrival.
+  page: enumOf("landing", "invite"),
   path: enumOf("/claim", "/request"),
+  // registration_lapsed: how far the lapsed reservation got ("none" = no pending record).
+  phase: enumOf("awaiting_deposit", "funded", "none"),
   pooled: BOOL,
   prev_stage_ms: INT,
   proving_ms: INT,
@@ -176,7 +217,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   simulation_ms: INT,
   // Time from a withdrawal's L2 confirm to its L1 leg becoming finalizable (withdrawFunnel).
   since_confirm_ms: INT,
-  source: enumOf("contact", "link"),
+  // request events (contact|link) + the campaign acquisition-channel taxonomy (ULT-775;
+  // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
+  source: enumOf("contact", "link", "direct", "email", "x-post", "x-ads", "invite"),
+  // admission_checked: which surface ran the verify.
+  surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
     // Proving flows (signing-in/proving-jwt are the email-claim legs).
     "building",
@@ -203,7 +248,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "claimed",
     "refunded",
   ),
-  status: enumOf("ok", "incomplete", "failed"),
+  // tx_timing outcomes + campaign_name_checked verdicts.
+  status: enumOf("ok", "incomplete", "failed", "available", "taken", "blocked"),
   sync_ms: INT,
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
   total_duration_ms: INT,
@@ -231,7 +277,12 @@ export function sanitizeForwardedProps(
         if (typeof value === "boolean") out[key] = value
         break
       case "int":
-        if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value < FORWARDED_INT_MAX) {
+        if (
+          typeof value === "number" &&
+          Number.isFinite(value) &&
+          value >= 0 &&
+          value < FORWARDED_INT_MAX
+        ) {
           out[key] = Math.round(value)
         }
         break
@@ -246,9 +297,14 @@ export function sanitizeForwardedProps(
 // Envelope grammars. The analytics id is a crypto.randomUUID() — anything else (including a 0x
 // address, which is hex too) forwards as "anonymous". The app version forwards only when it is in
 // the exact FORWARDED_APP_VERSIONS allowlist; platform is the closed client set.
-const FORWARDED_DISTINCT_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set(["web", "paylink-web", "ios", "android"])
+const FORWARDED_DISTINCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
+  "web",
+  "paylink-web",
+  "campaign-web",
+  "ios",
+  "android",
+])
 
 export function forwardedDistinctId(sessionId: string | undefined): string {
   return sessionId && FORWARDED_DISTINCT_ID.test(sessionId) ? sessionId : "anonymous"
@@ -317,7 +373,10 @@ export function createEventsRouter(pool: Pool, posthog?: PosthogForwarder): Rout
     const parsed = EventSchema.safeParse(req.body)
     if (!parsed.success) {
       // Never log the body — issue paths only.
-      console.warn("[events] invalid body:", parsed.error.issues.map((i) => i.path.join(".")).join(","))
+      console.warn(
+        "[events] invalid body:",
+        parsed.error.issues.map((i) => i.path.join(".")).join(","),
+      )
       res.status(400).json({ error: "invalid event" })
       return
     }

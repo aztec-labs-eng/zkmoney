@@ -88,7 +88,9 @@ describe("POST /events", () => {
     app2.use(express.json())
     app2.use(
       "/events",
-      createEventsRouter(pool, { capture } as unknown as import("../src/posthog/forwarder.js").PosthogForwarder),
+      createEventsRouter(pool, {
+        capture,
+      } as unknown as import("../src/posthog/forwarder.js").PosthogForwarder),
     )
     const server2 = await new Promise<Server>((resolve) => {
       const s = app2.listen(0, () => resolve(s))
@@ -177,7 +179,13 @@ describe("POST /events", () => {
       await post2({
         event: "action_failed",
         session_id: sid,
-        props: { action: "unlock_access", code: "unknown", stage: "derive", mode: "enter", reason: "registration" },
+        props: {
+          action: "unlock_access",
+          code: "unknown",
+          stage: "derive",
+          mode: "enter",
+          reason: "registration",
+        },
       })
       await post2({
         event: "withdraw_finalization_ready",
@@ -199,10 +207,129 @@ describe("POST /events", () => {
         { total_duration_ms: 10, named: false },
         { pooled: true },
         { funding: "external", amount_bucket: "<50" },
-        { action: "unlock_access", code: "unknown", stage: "derive", mode: "enter", reason: "registration" },
+        {
+          action: "unlock_access",
+          code: "unknown",
+          stage: "derive",
+          mode: "enter",
+          reason: "registration",
+        },
         { since_confirm_ms: 60_000 },
         { action: "enter", code: "unknown" },
         { flow: "deposit-exit" },
+      ])
+
+      // The campaign waitlist pings (ULT-774) forward intact: identifier-free (no session_id ⇒
+      // anonymous), platform campaign-web, closed prop sets.
+      capture.mockClear()
+      await post2({
+        event: "campaign_landing_view",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { source: "x-post", page: "invite" },
+      })
+      await post2({
+        event: "campaign_name_checked",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { status: "available" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { fee_waived: true },
+      })
+      await post2({
+        event: "campaign_reserve_failed",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { code: "passkey_cancelled" },
+      })
+      await post2({
+        event: "campaign_launch_app_clicked",
+        platform: "campaign-web",
+        app_version: "1",
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "campaign_landing_view",
+          distinctId: "anonymous",
+          properties: {
+            source: "x-post",
+            page: "invite",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_name_checked",
+          distinctId: "anonymous",
+          properties: { status: "available", platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: { fee_waived: true, platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_reserve_failed",
+          distinctId: "anonymous",
+          properties: { code: "passkey_cancelled", platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_launch_app_clicked",
+          distinctId: "anonymous",
+          properties: { platform: "campaign-web", app_version: "1" },
+        },
+      ])
+
+      // ULT-777 vocabulary forwards intact: the campaign crossing, the admission gate, and the
+      // registration-deposit funnel.
+      capture.mockClear()
+      await post2({
+        event: "onboarding_started",
+        session_id: sid,
+        props: { has_claim_link: true, entry: "campaign" },
+      })
+      await post2({
+        event: "admission_checked",
+        session_id: sid,
+        props: { outcome: "queued", surface: "enter" },
+      })
+      await post2({
+        event: "registration_terms_accepted",
+        session_id: sid,
+        props: { fee_waived: true, deposit_intent: false },
+      })
+      await post2({
+        event: "registration_deposit_funded",
+        session_id: sid,
+        props: { duration_ms: 45_000 },
+      })
+      await post2({
+        event: "registration_lapsed",
+        session_id: sid,
+        props: { phase: "awaiting_deposit" },
+      })
+      await post2({
+        event: "onboarding_completed",
+        session_id: sid,
+        props: { total_duration_ms: 10, named: true, fee_waived: false },
+      })
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        props: { action: "admission_check", code: "admission_unreachable" },
+      })
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        { has_claim_link: true, entry: "campaign" },
+        { outcome: "queued", surface: "enter" },
+        { fee_waived: true, deposit_intent: false },
+        { duration_ms: 45_000 },
+        { phase: "awaiting_deposit" },
+        { total_duration_ms: 10, named: true, fee_waived: false },
+        { action: "admission_check", code: "admission_unreachable" },
       ])
 
       // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.
@@ -216,7 +343,15 @@ describe("POST /events", () => {
         // "create" is an onboarding mode, never an action value ("enter" is both — a mode AND
         // EnterAppScreen's live action); "rejected" was never an analytics reason; "ellipsis" was
         // a flow value with no emitter; retry has no prop emitter.
-        props: { action: "create", code: "handle_missing", mode: "reuse", stage: "sponsor", reason: "rejected", flow: "ellipsis", retry: true },
+        props: {
+          action: "create",
+          code: "handle_missing",
+          mode: "reuse",
+          stage: "sponsor",
+          reason: "rejected",
+          flow: "ellipsis",
+          retry: true,
+        },
       })
       expect(capture).toHaveBeenCalledWith({
         event: "action_failed",

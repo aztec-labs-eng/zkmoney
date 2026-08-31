@@ -1,0 +1,266 @@
+import { describe, expect, it } from "vitest"
+
+import { isSubset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
+import { DASHBOARDS, KNOWN_EVENTS, KNOWN_PROPS, SEED_TAG } from "../src/posthog/seedSpec.js"
+
+// ---------- spec integrity ----------
+
+type Json = Record<string, unknown>
+
+function walk(node: unknown, visit: (obj: Json) => void): void {
+  if (Array.isArray(node)) {
+    for (const item of node) walk(item, visit)
+  } else if (node && typeof node === "object") {
+    visit(node as Json)
+    for (const value of Object.values(node)) walk(value, visit)
+  }
+}
+
+describe("seed spec", () => {
+  it("has unique dashboard and insight names", () => {
+    const dashboardNames = DASHBOARDS.map((d) => d.name)
+    expect(new Set(dashboardNames).size).toBe(dashboardNames.length)
+    const insightNames = DASHBOARDS.flatMap((d) => d.insights.map((i) => i.name))
+    expect(new Set(insightNames).size).toBe(insightNames.length)
+  })
+
+  it("references only known events", () => {
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          if (obj.kind === "EventsNode" && obj.event !== null) {
+            expect(KNOWN_EVENTS.has(String(obj.event)), `${insight.name}: ${obj.event}`).toBe(true)
+          }
+          if (obj.kind === "HogQLQuery") {
+            // The HogQL panels quote nothing but event names; every literal must be a known event.
+            for (const [, token] of String(obj.query).matchAll(/'([^']+)'/g)) {
+              expect(KNOWN_EVENTS.has(token), `${insight.name}: '${token}'`).toBe(true)
+            }
+          }
+        })
+      }
+    }
+  })
+
+  it("references only known event properties", () => {
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          const props: string[] = []
+          if (typeof obj.breakdown === "string") props.push(obj.breakdown)
+          if (typeof obj.property === "string") props.push(obj.property)
+          if (typeof obj.math_property === "string") props.push(obj.math_property)
+          if (obj.operator === "exact" && typeof obj.key === "string") props.push(obj.key)
+          for (const prop of props) {
+            expect(KNOWN_PROPS.has(prop), `${insight.name}: ${prop}`).toBe(true)
+          }
+        })
+      }
+    }
+  })
+
+  it("gives every funnel at least two steps", () => {
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          if (obj.kind === "FunnelsQuery") {
+            expect((obj.series as unknown[]).length, insight.name).toBeGreaterThanOrEqual(2)
+          }
+        })
+      }
+    }
+  })
+})
+
+// ---------- upsert engine ----------
+
+interface Call {
+  method: string
+  url: string
+  body?: Json
+}
+
+interface ServerState {
+  dashboards: Json[]
+  insights: Json[]
+}
+
+function fakeServer(initial: Partial<ServerState> = {}) {
+  const state: ServerState = {
+    dashboards: [...(initial.dashboards ?? [])],
+    insights: [...(initial.insights ?? [])],
+  }
+  const calls: Call[] = []
+  let nextId = 1000
+  const respond = (payload: unknown) => ({
+    ok: true,
+    status: 200,
+    json: async () => payload,
+    text: async () => "",
+  })
+  const fetchFn = (async (url: string, init: { method?: string; body?: string }) => {
+    const method = init.method ?? "GET"
+    const body = init.body ? (JSON.parse(init.body) as Json) : undefined
+    calls.push({ method, url, body })
+    const resource = url.includes("/dashboards/") ? "dashboards" : "insights"
+    if (method === "GET") return respond({ results: state[resource], next: null })
+    if (method === "POST") {
+      const created = { id: nextId++, ...body }
+      state[resource].push(created)
+      return respond(created)
+    }
+    const id = Number(url.match(/\/(\d+)\/$/)?.[1])
+    const row = state[resource].find((r) => r.id === id)
+    if (row) Object.assign(row, body)
+    return respond(row ?? {})
+  }) as unknown as typeof fetch
+  return { state, calls, fetchFn }
+}
+
+const target = (fetchFn: typeof fetch): SeedTarget => ({
+  host: "https://posthog.test",
+  projectId: "42",
+  apiKey: "phx_test",
+  fetchFn,
+})
+
+const SPEC = [
+  {
+    name: "Dash A",
+    description: "dash a",
+    insights: [
+      { name: "Insight 1", description: "one", query: { kind: "X", a: 1 } },
+      { name: "Insight 2", description: "two", query: { kind: "Y", b: [1, 2] } },
+    ],
+  },
+]
+
+describe("runSeed", () => {
+  it("creates everything on an empty project", async () => {
+    const server = fakeServer()
+    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC })
+    expect(summary.actions.map((a) => a.kind)).toEqual(["create", "create", "create"])
+    expect(server.state.dashboards).toHaveLength(1)
+    expect(server.state.insights).toHaveLength(2)
+    expect(server.state.insights[0].tags).toEqual([SEED_TAG])
+    expect(server.state.insights[0].dashboards).toEqual([server.state.dashboards[0].id])
+  })
+
+  it("is idempotent: a second run against its own output changes nothing", async () => {
+    const server = fakeServer()
+    await runSeed(target(server.fetchFn), { dashboards: SPEC })
+    const before = server.calls.length
+    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC })
+    expect(summary.actions.every((a) => a.kind === "unchanged")).toBe(true)
+    // Only the two GET listings — no writes.
+    expect(server.calls.slice(before).map((c) => c.method)).toEqual(["GET", "GET"])
+  })
+
+  it("tolerates server-added defaults but patches real drift", async () => {
+    const server = fakeServer()
+    await runSeed(target(server.fetchFn), { dashboards: SPEC })
+    const stored = server.state.insights.find((i) => i.name === "Insight 1")!
+    stored.query = { kind: "X", a: 1, server_default: true }
+    const tolerant = await runSeed(target(server.fetchFn), { dashboards: SPEC })
+    expect(tolerant.actions.filter((a) => a.name === "Insight 1")[0].kind).toBe("unchanged")
+
+    stored.query = { kind: "X", a: 2 }
+    const drifted = await runSeed(target(server.fetchFn), { dashboards: SPEC })
+    expect(drifted.actions.filter((a) => a.name === "Insight 1")[0].kind).toBe("update")
+    expect(stored.query).toEqual({ kind: "X", a: 1 })
+  })
+
+  it("adopts a same-name insight: stamps the tag, keeps extra placements", async () => {
+    const server = fakeServer({
+      dashboards: [{ id: 1, name: "Dash A", description: "dash a", tags: [SEED_TAG] }],
+      insights: [
+        {
+          id: 2,
+          name: "Insight 1",
+          description: "one",
+          query: { kind: "X", a: 1 },
+          tags: ["analyst"],
+          dashboards: [7],
+        },
+      ],
+    })
+    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC })
+    expect(summary.actions.filter((a) => a.name === "Insight 1")[0].kind).toBe("update")
+    const stored = server.state.insights.find((i) => i.id === 2)!
+    expect(stored.tags).toEqual(["analyst", SEED_TAG])
+    expect(stored.dashboards).toEqual([7, 1])
+  })
+
+  it("reports seeded orphans and prunes only when asked", async () => {
+    const orphanRow = () => ({
+      id: 9,
+      name: "Gone",
+      query: {},
+      tags: [SEED_TAG],
+      dashboards: [],
+    })
+    const reported = fakeServer({ insights: [orphanRow()] })
+    const summary = await runSeed(target(reported.fetchFn), { dashboards: SPEC })
+    expect(summary.actions.find((a) => a.name === "Gone")?.kind).toBe("orphan")
+    expect(reported.state.insights.find((i) => i.id === 9)?.deleted).toBeUndefined()
+
+    const pruned = fakeServer({ insights: [orphanRow()] })
+    await runSeed(target(pruned.fetchFn), { dashboards: SPEC, prune: true })
+    expect(pruned.state.insights.find((i) => i.id === 9)?.deleted).toBe(true)
+  })
+
+  it("ignores untagged insights that are not in the spec", async () => {
+    const server = fakeServer({
+      insights: [{ id: 9, name: "Analyst insight", query: {}, tags: [], dashboards: [] }],
+    })
+    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC })
+    expect(summary.actions.find((a) => a.name === "Analyst insight")).toBeUndefined()
+  })
+
+  it("writes nothing under --dry", async () => {
+    const server = fakeServer()
+    const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC, dry: true })
+    expect(summary.actions.map((a) => a.kind)).toEqual(["create", "create", "create"])
+    expect(server.calls.every((c) => c.method === "GET")).toBe(true)
+  })
+
+  it("follows list pagination", async () => {
+    const base = fakeServer({
+      dashboards: [{ id: 1, name: "Dash A", description: "dash a", tags: [SEED_TAG] }],
+    })
+    let dashboardPage = 0
+    const fetchFn = (async (url: string, init: { method?: string }) => {
+      if ((init.method ?? "GET") === "GET" && url.includes("/dashboards/")) {
+        dashboardPage++
+        if (dashboardPage === 1) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ results: [], next: `${url}&page=2` }),
+            text: async () => "",
+          }
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ results: base.state.dashboards, next: null }),
+          text: async () => "",
+        }
+      }
+      return (base.fetchFn as unknown as (u: string, i: unknown) => Promise<unknown>)(url, init)
+    }) as unknown as typeof fetch
+    const summary = await runSeed(target(fetchFn), { dashboards: SPEC })
+    expect(summary.actions.find((a) => a.type === "dashboard")?.kind).toBe("unchanged")
+  })
+})
+
+describe("isSubset", () => {
+  it("passes on extra stored keys, fails on drift", () => {
+    expect(isSubset({ a: 1 }, { a: 1, b: 2 })).toBe(true)
+    expect(isSubset({ a: 1 }, { a: 2 })).toBe(false)
+    expect(isSubset({ a: [1, 2] }, { a: [1, 2] })).toBe(true)
+    expect(isSubset({ a: [1, 2] }, { a: [1, 2, 3] })).toBe(false)
+    expect(isSubset({ a: { b: 1 } }, { a: { b: 1, c: 3 } })).toBe(true)
+    expect(isSubset({ a: 1 }, undefined)).toBe(false)
+  })
+})
