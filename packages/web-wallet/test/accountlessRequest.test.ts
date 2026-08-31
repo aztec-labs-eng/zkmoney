@@ -30,6 +30,7 @@ const tuple = {
   token: TOKEN,
   l2Token: `0x${"33".repeat(32)}`,
   registry: `0x${"44".repeat(20)}`,
+  sipaResolver: `0x${"66".repeat(20)}`,
   ensDomain: "sandbox.oxide",
   depositFeeStore: `0x${"55".repeat(20)}`,
 } as OxideEnvTuple

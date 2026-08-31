@@ -4,10 +4,11 @@
 // the source files for what is vendored vs. re-exported and why.
 export type { L2SubmitContext, Operation, SubmitResult } from "./l2_operations.js"
 
-// The collector is upstream verbatim: oxide #555 carries the (typ, serialized
-// length) accounting-shape filter, so no local patch is needed.
+// The collector is upstream verbatim: accounting effects are namespaced by a leading
+// `ACCOUNTING_EFFECT_IDENTIFIER` field, so upstream's filter already skips the token's
+// other offchain emissions and no local patch is needed.
 export {
-  collectTokenEffects,
+  collectAccountingEffects,
   buildTokenOperation,
   NoteStage,
 } from "@oxide/oxide-client/token_operations_collector.js"
@@ -15,7 +16,7 @@ export {
 export { computeStealthRecipientHash } from "./contentHash.js"
 
 export type {
-  CollectedTokenEffects,
+  CollectedAccountingEffects,
   SpendMetadata,
   SpendMetadataResolver,
   DepositSpendMetadata,

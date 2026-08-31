@@ -359,7 +359,7 @@ describe("recovery scenario", () => {
     const { sweepManifestFrom } = await import("../src/features/deposit/sipaSweep")
     const tuple = await getOxideTuple(getConfig())
     // Thin fixtures would fail here, naming the field — not at the wallet prompt.
-    expect(sweepManifestFrom(tuple).registry).toBe(tuple.registry)
+    expect(sweepManifestFrom(tuple).sipaFactory).toBe(tuple.sipaFactory)
   })
 
   it("derives each recovery address from the record's own secret", async () => {
@@ -753,7 +753,7 @@ describe("fake L1", () => {
     const feeAbi = parseAbi(["function depositFee(address token) view returns (uint256)"])
     const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
     const predictAbi = parseAbi([
-      "function predictSIPA(bytes32 recipientCommitment, address recoveryAddress, uint256 rollupVersion, address depositPool, address depositFeeStore, bool resweepable) view returns (address)",
+      "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, address depositPool, address depositFeeStore, bool resweepable) view returns (address)",
     ])
 
     // Balance strictly above the fee — the funding guard reads the deposit as sweepable.
@@ -765,11 +765,12 @@ describe("fake L1", () => {
     expect(balance).toBe(DEMO_SIPA_BALANCE)
     expect(balance > fee).toBe(true)
 
-    // The Registry reproduces the fixture's own address, so the deploy guard passes.
+    // The SIPAFactory reproduces the fixture's own address, so the deploy guard passes.
     const predicted = await call(
       encodeFunctionData({
         abi: predictAbi,
         args: [
+          "0xde9050000000000000000000000000000000117e",
           stuck.recipientHash as `0x${string}`,
           stuck.recoveryAddress as `0x${string}`,
           1n,

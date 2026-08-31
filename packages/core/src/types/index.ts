@@ -159,6 +159,8 @@ export interface OxideEnvTuple {
    * redeploy — and are read from `current` only.
    */
   sipaFactory?: string
+  /** The latest CCIP resolution module (`AccountRegistry.latestResolver`) — the `resolve` target. */
+  sipaResolver?: string
   depositFeeStore?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration
    *  schedule immutables and verifying SignedTerms; absent on pre-split pins, where the schedule
@@ -432,7 +434,7 @@ export type {
 // Version-agnostic contract each generation's adapter implements.
 export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
 
-export type { RegistrationRecord, K1PointArg } from "./registration.js"
+export type { RegistrationIntent, UserRecord, K1PointArg } from "./registration.js"
 
 // ── Local config ─────────────────────────────────────────────────────
 // Declared next to LOCAL_CONFIG_DEFAULTS in ./constants; re-exported here so

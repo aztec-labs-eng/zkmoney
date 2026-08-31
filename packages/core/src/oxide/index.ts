@@ -231,6 +231,7 @@ export function extractOxideEnvTuple(
     entryPoint: optionalString(shared.entryPoint ?? current.entryPoint),
     ensDomain: optionalString(shared.ensDomain ?? current.ensDomain),
     sipaFactory: optionalString(shared.sipaFactory ?? current.sipaFactory),
+    sipaResolver: optionalString(shared.sipaResolver ?? current.sipaResolver),
     depositFeeStore: optionalString(shared.depositFeeStore ?? current.depositFeeStore),
     resolverProofVerifier: optionalString(
       shared.resolverProofVerifier ?? current.resolverProofVerifier,

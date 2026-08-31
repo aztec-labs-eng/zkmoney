@@ -137,7 +137,7 @@ export function makeReclaimViaSipaDeps(p: ReclaimDepsPrimitives): ReclaimViaSipa
       assertRecipientResolvable(res.status, p.userTag, canonical.version)
       if (res.status === "resolved") assertRecipientIsSelf(res.l2Address, p.v5Account, p.userTag)
       const name = `${p.userTag}.${tuple.ensDomain}`
-      return resolveSipaAddress(p.publicClient as never, tuple.registry as Address, name)
+      return resolveSipaAddress(p.publicClient as never, tuple.sipaResolver as Address, name)
     },
   }
 }
