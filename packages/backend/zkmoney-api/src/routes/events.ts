@@ -78,6 +78,13 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_queue_viewed",
   "campaign_granted_seen",
   "campaign_launch_app_clicked",
+  // Campaign crossing + admission gate + registration deposit (ULT-777).
+  "admission_checked",
+  "registration_terms_accepted",
+  "registration_deposit_shown",
+  "registration_deposit_funded",
+  "registration_deposit_swept",
+  "registration_lapsed",
 ])
 
 type ForwardedPropSpec =
@@ -105,6 +112,8 @@ const INT: ForwardedPropSpec = { kind: "int" }
 export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Every useAsyncAction name and explicit action_failed action in the wallet source.
   action: enumOf(
+    // ULT-777: the campaign admission verify.
+    "admission_check",
     "check_pending",
     "claim_tag",
     "contact:request",
@@ -124,6 +133,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "paylink:reclaim",
     "paylink:signin",
     "pending_retry",
+    // ULT-777: the feed-side manual registration sweep.
+    "registration_deposit",
     "reregister_check",
     "unlock_access",
     "withdraw:submit",
@@ -148,6 +159,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "key_not_installed",
     "contract_missing",
     "user_not_registered",
+    "reservation_lapsed",
+    "deposit_below_minimum",
+    "admission_unreachable",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",
@@ -157,8 +171,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   custody_to_confirmed_ms: INT,
   duration_ms: INT,
+  deposit_intent: BOOL,
   email_locked: BOOL,
   enclave_ms: INT,
+  // onboarding_started's cohort crossing: the campaign hand-off's constant src=campaign label.
+  entry: enumOf("campaign", "link", "direct"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
   flow: enumOf(
@@ -185,9 +202,13 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Whether onboarding_completed ended with a claimed tag; nameless wallets complete without one.
   named: BOOL,
   notes_used: INT,
+  // admission_checked ("unreachable" is the wire name for a failed verify transport).
+  outcome: enumOf("granted", "queued", "unknown", "unreachable"),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
   path: enumOf("/claim", "/request"),
+  // registration_lapsed: how far the lapsed reservation got ("none" = no pending record).
+  phase: enumOf("awaiting_deposit", "funded", "none"),
   pooled: BOOL,
   prev_stage_ms: INT,
   proving_ms: INT,
@@ -199,6 +220,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // request events (contact|link) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
   source: enumOf("contact", "link", "direct", "email", "x-post", "x-ads", "invite"),
+  // admission_checked: which surface ran the verify.
+  surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
     // Proving flows (signing-in/proving-jwt are the email-claim legs).
     "building",

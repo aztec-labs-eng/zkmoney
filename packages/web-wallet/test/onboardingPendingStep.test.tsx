@@ -918,7 +918,10 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_started", { has_claim_link: true })
+    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_started", {
+      has_claim_link: true,
+      entry: "link",
+    })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
@@ -1272,7 +1275,7 @@ describe("pending step — an expired reservation", () => {
     expiredTerms()
     await render()
     h.getClaimStatus.mockResolvedValue("reserved")
-  h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
+    h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
     const freshDeadline = String(Math.floor(Date.now() / 1000) + 7200)
     h.buildRetrySignDeps.mockReturnValue({
       accountService: { signDomain: vi.fn(async () => ({ ...CLAIM, deadline: freshDeadline })) },

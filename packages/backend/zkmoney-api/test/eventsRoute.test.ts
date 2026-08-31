@@ -284,6 +284,54 @@ describe("POST /events", () => {
         },
       ])
 
+      // ULT-777 vocabulary forwards intact: the campaign crossing, the admission gate, and the
+      // registration-deposit funnel.
+      capture.mockClear()
+      await post2({
+        event: "onboarding_started",
+        session_id: sid,
+        props: { has_claim_link: true, entry: "campaign" },
+      })
+      await post2({
+        event: "admission_checked",
+        session_id: sid,
+        props: { outcome: "queued", surface: "enter" },
+      })
+      await post2({
+        event: "registration_terms_accepted",
+        session_id: sid,
+        props: { fee_waived: true, deposit_intent: false },
+      })
+      await post2({
+        event: "registration_deposit_funded",
+        session_id: sid,
+        props: { duration_ms: 45_000 },
+      })
+      await post2({
+        event: "registration_lapsed",
+        session_id: sid,
+        props: { phase: "awaiting_deposit" },
+      })
+      await post2({
+        event: "onboarding_completed",
+        session_id: sid,
+        props: { total_duration_ms: 10, named: true, fee_waived: false },
+      })
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        props: { action: "admission_check", code: "admission_unreachable" },
+      })
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        { has_claim_link: true, entry: "campaign" },
+        { outcome: "queued", surface: "enter" },
+        { fee_waived: true, deposit_intent: false },
+        { duration_ms: 45_000 },
+        { phase: "awaiting_deposit" },
+        { total_duration_ms: 10, named: true, fee_waived: false },
+        { action: "admission_check", code: "admission_unreachable" },
+      ])
+
       // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.
       capture.mockClear()
       await post2({ event: "onboarding_signin_completed", session_id: sid })

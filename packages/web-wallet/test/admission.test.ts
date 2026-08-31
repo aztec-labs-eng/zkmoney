@@ -7,10 +7,13 @@ vi.mock("../src/features/onboarding/webRegistration", () => ({
   getPendingStore: () => ({ current }),
 }))
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", () => ({ hasMskRootBreadcrumb: () => true }))
+const fireEvent = vi.fn()
+vi.mock("../src/lib/analytics", () => ({ fireEvent }))
+const showReportableError = vi.fn()
+vi.mock("../src/errors/errorModal", () => ({ showReportableError }))
 
-const { cacheAdmission, hasCachedAdmission, hasWalletEntry, registrationAdmits } = await import(
-  "../src/features/identity/admission"
-)
+const { cacheAdmission, checkAdmission, hasCachedAdmission, hasWalletEntry, registrationAdmits } =
+  await import("../src/features/identity/admission")
 const { clearWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
@@ -62,5 +65,60 @@ describe("admission cache identity pin", () => {
     clearWalletIdentity()
     expect(hasCachedAdmission()).toBe(false)
     expect(hasWalletEntry()).toBe(false)
+  })
+})
+
+/** One admission_checked per verify resolution, tagged with the asking surface (ULT-777). */
+describe("admission_checked instrumentation", () => {
+  const bootstrap = {
+    address: EOA,
+    signMessage: async () => "0xsig",
+  } as unknown as Parameters<typeof checkAdmission>[0]
+
+  beforeEach(() => {
+    localStorage.clear()
+    fireEvent.mockClear()
+    showReportableError.mockClear()
+    getConfig.mockReturnValue({ campaignUrl: "https://launch.test.invalid", rpId: "localhost" })
+    current.mockReturnValue(null)
+  })
+
+  const respond = (status: number, body?: unknown) =>
+    vi.stubGlobal("fetch", async () => new Response(body ? JSON.stringify(body) : null, { status }))
+
+  it("emits granted/queued/unknown with the caller's surface", async () => {
+    respond(200, { status: "granted" })
+    expect((await checkAdmission(bootstrap, L2_A, "enter")).status).toBe("granted")
+    respond(200, { status: "queued", queuePosition: 12 })
+    expect((await checkAdmission(bootstrap, L2_B, "onboarding")).status).toBe("queued")
+    respond(404)
+    expect((await checkAdmission(bootstrap, L2_B, "enter")).status).toBe("unknown")
+    expect(fireEvent.mock.calls).toEqual([
+      ["admission_checked", { outcome: "granted", surface: "enter" }],
+      ["admission_checked", { outcome: "queued", surface: "onboarding" }],
+      ["admission_checked", { outcome: "unknown", surface: "enter" }],
+    ])
+    vi.unstubAllGlobals()
+  })
+
+  it("a transport failure reports unreachable, the failure event, and the admission:verify context", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("offline")
+    })
+    expect((await checkAdmission(bootstrap, L2_A, "onboarding")).status).toBe("unavailable")
+    expect(fireEvent.mock.calls).toEqual([
+      ["action_failed", { action: "admission_check", code: "admission_unreachable" }],
+      ["admission_checked", { outcome: "unreachable", surface: "onboarding" }],
+    ])
+    expect(showReportableError).toHaveBeenCalledWith(expect.any(Error), "admission:verify", {
+      title: "Couldn't verify your waitlist status",
+    })
+    vi.unstubAllGlobals()
+  })
+
+  it("the cached fast path answers without re-emitting", async () => {
+    cacheAdmission(EOA, L2_A)
+    expect((await checkAdmission(bootstrap, L2_A, "enter")).status).toBe("granted")
+    expect(fireEvent).not.toHaveBeenCalled()
   })
 })

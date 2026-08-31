@@ -62,6 +62,10 @@ import {
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
+import {
+  reportRegistrationDepositFunded,
+  reportRegistrationDepositSwept,
+} from "./registrationFunnel"
 
 type Step = "invite" | "terms" | "create" | "claim" | "allset" | "carousel" | "pending"
 
@@ -166,6 +170,9 @@ export function OnboardingScreen({
   // `until=<unix s>` (the reservation deadline), and `cred`/`pk` (the credential id and its raw
   // public key) so the assertion is one prompt instead of the two-assertion key recovery.
   const freeHint = params.get("fee") === "waived"
+  // src=campaign is a constant cohort label the campaign hand-off appends — never a per-user id.
+  const entryCohort =
+    params.get("src") === "campaign" ? "campaign" : routeHandle ? "link" : "direct"
   const untilHint = Number(params.get("until")) || undefined
   const passkeyHints = {
     credentialId: params.get("cred") ?? undefined,
@@ -288,8 +295,8 @@ export function OnboardingScreen({
   useEffect(() => {
     if (!asked) return
     startedAtRef.current = performance.now()
-    fireEvent("onboarding_started", { has_claim_link: !!routeHandle })
-  }, [asked, routeHandle])
+    fireEvent("onboarding_started", { has_claim_link: !!routeHandle, entry: entryCohort })
+  }, [asked, routeHandle, entryCohort])
 
   const logIn = () => {
     const taken = inviteNotice?.kind === "taken" ? inviteNotice.handle : undefined
@@ -526,9 +533,12 @@ export function OnboardingScreen({
   const completeSignup = (effectiveHandle: string) => {
     const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
     const stillPending = rec !== null && rec.phase !== "confirmed"
+    // The persisted terms are the waiver authority; a custody/nameless completion has none.
+    const completedTerms = rec ? loadRegistrationTerms(rec.account) : undefined
     fireEvent("onboarding_completed", {
       total_duration_ms: Math.round(performance.now() - startedAtRef.current),
       named: !!effectiveHandle,
+      fee_waived: completedTerms ? completedTerms.feeWaived === true : undefined,
     })
     saveWalletIdentity({
       ...(effectiveHandle ? { handle: effectiveHandle } : {}),
@@ -553,12 +563,14 @@ export function OnboardingScreen({
    */
   const finishSignup = async (effectiveHandle: string) => {
     const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
-    if (registrationAdmits(rec?.phase ?? "", addressRef.current ?? "")) return completeSignup(effectiveHandle)
+    if (registrationAdmits(rec?.phase ?? "", addressRef.current ?? ""))
+      return completeSignup(effectiveHandle)
     let position: number | null | undefined
     if (keysRef.current) {
       const check = await checkAdmission(
         deriveBootstrapKey(keysRef.current.secretKey),
         addressRef.current ?? "",
+        "onboarding",
       )
       if (check.status === "granted") return completeSignup(effectiveHandle)
       if (check.status === "queued") position = check.queuePosition
@@ -614,6 +626,8 @@ export function OnboardingScreen({
     depositIntentRef.current = wantsDeposit
     setStep("create")
     if (mock) return
+    // fee_waived here is the hand-off hint; the authoritative waiver rides onboarding_completed.
+    fireEvent("registration_terms_accepted", { fee_waived: freeHint, deposit_intent: wantsDeposit })
     if (passkeyEntry) void enterPasskeyStep()
     else void createAccountStep()
   }
@@ -841,41 +855,45 @@ export function OnboardingScreen({
     const rec = getPendingStore().current()
     if (!rec || retryInFlight.current) return
     retryInFlight.current = true
-    return run(async () => {
-      try {
-        setInlineNotice(undefined)
-        if (!keysRef.current) {
-          if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
-          setBusyStage("passkey")
-          let keys: OnboardingKeys
-          try {
-            keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address, passkeyHints)
-          } catch (err) {
-            if (err instanceof PasskeyMismatchError) {
-              setInlineNotice(
-                "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
-              )
-              return
+    return run(
+      async () => {
+        try {
+          setInlineNotice(undefined)
+          if (!keysRef.current) {
+            if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
+            setBusyStage("passkey")
+            let keys: OnboardingKeys
+            try {
+              keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address, passkeyHints)
+            } catch (err) {
+              if (err instanceof PasskeyMismatchError) {
+                setInlineNotice(
+                  "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
+                )
+                return
+              }
+              if (err instanceof Error && err.name === "NotAllowedError") {
+                setInlineNotice(
+                  "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
+                )
+                return
+              }
+              throw err
             }
-            if (err instanceof Error && err.name === "NotAllowedError") {
-              setInlineNotice(
-                "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
-              )
-              return
-            }
-            throw err
+            setObsidionAccount(keys.account)
+            keysRef.current = keys
+            addressRef.current = keys.account.getAddress().toString()
+            recoveredRef.current = true
           }
-          setObsidionAccount(keys.account)
-          keysRef.current = keys
-          addressRef.current = keys.account.getAddress().toString()
-          recoveredRef.current = true
+          await forcedTick(rec)
+        } finally {
+          retryInFlight.current = false
+          setBusyStage(undefined)
         }
-        await forcedTick(rec)
-      } finally {
-        retryInFlight.current = false
-        setBusyStage(undefined)
-      }
-    }, "pending_retry")
+      },
+      "pending_retry",
+      "registration:deposit",
+    )
   }
 
   /**
@@ -887,17 +905,21 @@ export function OnboardingScreen({
   const reregisterAfterExpiry = () => {
     const rec = getPendingStore().current()
     if (!rec || retryInFlight.current) return
-    return run(async () => {
-      setInlineNotice(undefined)
-      setBusyStage("checking")
-      const status = await getClaimStatus(rec.tag)
-      if (status === "claimed") {
-        await getPendingStore().close(rec.account, "failed_taken")
-        restartAfterLoss(rec.tag)
-        return
-      }
-      await getPendingStore().upsert(rec.account, { broadcast: false })
-    }, "reregister_check")?.then(() => {
+    return run(
+      async () => {
+        setInlineNotice(undefined)
+        setBusyStage("checking")
+        const status = await getClaimStatus(rec.tag)
+        if (status === "claimed") {
+          await getPendingStore().close(rec.account, "failed_taken")
+          restartAfterLoss(rec.tag)
+          return
+        }
+        await getPendingStore().upsert(rec.account, { broadcast: false })
+      },
+      "reregister_check",
+      "registration:deposit",
+    )?.then(() => {
       if (getPendingStore().current()?.broadcast === false) return retryClaim()
     })
   }
@@ -908,25 +930,29 @@ export function OnboardingScreen({
     // that became current meanwhile must not be driven by this stale click.
     const rec = getPendingStore().current()
     if (!rec) return
-    return run(async () => {
-      const outcome = await runDetectionTick(await buildWebDetectionDeps(config), {
-        force: true,
-        expectedRecord: { account: rec.account, nameHash: rec.nameHash },
-      })
-      if (routeSettledOutcome(outcome, rec)) return
-      const latest = getPendingStore().get(rec.account)
-      // Deposit landed: the wizard can end — a reloaded tab enters on the record's identity.
-      if (latest && hasCustody(latest)) {
-        if (keysRef.current && !recoveredRef.current) {
-          completeSignup(handle)
+    return run(
+      async () => {
+        const outcome = await runDetectionTick(await buildWebDetectionDeps(config), {
+          force: true,
+          expectedRecord: { account: rec.account, nameHash: rec.nameHash },
+        })
+        if (routeSettledOutcome(outcome, rec)) return
+        const latest = getPendingStore().get(rec.account)
+        // Deposit landed: the wizard can end — a reloaded tab enters on the record's identity.
+        if (latest && hasCustody(latest)) {
+          if (keysRef.current && !recoveredRef.current) {
+            completeSignup(handle)
+            return
+          }
+          enterWithRecordIdentity(latest)
           return
         }
-        enterWithRecordIdentity(latest)
-        return
-      }
-      setNowMs(Date.now())
-      setLastCheckedAt(Date.now())
-    }, "check_pending")
+        setNowMs(Date.now())
+        setLastCheckedAt(Date.now())
+      },
+      "check_pending",
+      "registration:deposit",
+    )
   }
 
   // Background closes (the detection loop or a concurrent tick) land here; our own tick routes
@@ -937,6 +963,12 @@ export function OnboardingScreen({
   // sweep. Skipped in a dev preview (`mock`), which must never navigate the screen it demonstrates.
   useEffect(() => {
     if (step !== "pending" || !record || mock) return
+    if (record.sweptAt !== undefined) {
+      reportRegistrationDepositSwept(
+        record.account,
+        record.sweptAt - (record.fundedAt ?? record.startTime),
+      )
+    }
     if (record.phase === "failed_taken") {
       restartAfterLoss(record.tag)
       return
@@ -1017,9 +1049,9 @@ export function OnboardingScreen({
   const signedAmounts = freshClaim?.terms
     ? { minimum: BigInt(freshClaim.terms.minDeposit), fee: BigInt(freshClaim.terms.fee) }
     : terms?.fee !== undefined && terms.minDeposit !== undefined
-      ? { minimum: BigInt(terms.minDeposit), fee: BigInt(terms.fee) }
-      : undefined
-  const amounts = mock ? { minimum: mock.minimum, fee: mock.fee } : (signedAmounts ?? chainAmounts)
+    ? { minimum: BigInt(terms.minDeposit), fee: BigInt(terms.fee) }
+    : undefined
+  const amounts = mock ? { minimum: mock.minimum, fee: mock.fee } : signedAmounts ?? chainAmounts
   const chainLabel = depositChainLabel(config)
   // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
   // promotes the record right away instead of waiting for the detection cadence.
@@ -1037,6 +1069,7 @@ export function OnboardingScreen({
   const nudgedRef = useRef(false)
   useEffect(() => {
     if (!depositSeenAny || !record) return
+    reportRegistrationDepositFunded(record.sipaAddress, Date.now() - record.startTime)
     recordRegistrationDeposit(record.account, record.tag, depositSeen)
     if (nudgedRef.current || busy) return
     nudgedRef.current = true
@@ -1062,6 +1095,12 @@ export function OnboardingScreen({
     !depositSeenAny &&
     claimDeadline !== undefined &&
     nowMs > claimDeadline * 1000
+  const lapseReportedRef = useRef(false)
+  useEffect(() => {
+    if (!reservationExpired || lapseReportedRef.current || mock) return
+    lapseReportedRef.current = true
+    fireEvent("registration_lapsed", { phase: record?.phase ?? "none" })
+  }, [reservationExpired, record, mock])
   const pendingTitle = (() => {
     if ((custodyHeld || depositReceived) && !wrongChain)
       return `Deposit received for @${pendingTag}`
@@ -1147,7 +1186,7 @@ export function OnboardingScreen({
         void (async () => {
           await setConsent(granted)
           await setAsked(true)
-          fireEvent("onboarding_started", { has_claim_link: !!routeHandle })
+          fireEvent("onboarding_started", { has_claim_link: !!routeHandle, entry: entryCohort })
           intoWallet()
         })()
       }}
