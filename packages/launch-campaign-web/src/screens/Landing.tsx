@@ -1,10 +1,12 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import coinsHero from "../assets/coins-hero.png"
 import iconFeatureAt from "../assets/icon-feature-at.svg"
 import iconFeatureLock from "../assets/icon-feature-lock.svg"
 import iconRowShare from "../assets/icon-row-share.svg"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { Spinner } from "../components/Modal"
+import { arrivedViaInvite } from "../invites"
+import { pingOncePerVisit } from "../lib/metrics"
 import { Register } from "./Register"
 import { useQueueStats } from "../state/useQueueStats"
 
@@ -45,6 +47,13 @@ function FeatureCallout({
 export function Landing() {
   const stats = useQueueStats()
   const [picking, setPicking] = useState(false)
+  // "direct" until traffic-source capture lands (ULT-775 supplies the channel vocabulary).
+  useEffect(() => {
+    pingOncePerVisit("campaign_landing_view", {
+      source: "direct",
+      page: arrivedViaInvite() ? "invite" : "landing",
+    })
+  }, [])
 
   return (
     <div className="lcw-screen lcw-landing">
