@@ -4066,7 +4066,7 @@ import with explicit `.ts` extensions for Node's native type stripping). A tsc f
 package's `dest/` before rethrowing, because tsc emits what it could and the script's mtime staleness
 check would otherwise treat a half-built package as current and skip it on the next run — reporting
 success over a broken build.
-re-diff the SDK's checked-in `oxide-client` copy against the pin, and re-mirror any `Pool`
+re-diff the SDK's checked-in `oxide-client` copy against the pin (`l2_operations.ts` — its header lists the deliberate divergences; the collector needs no copy since oxide #555 carries its accounting-shape filter, so `packages/sdk/src/oxide/index.ts` re-exports `@oxide/oxide-client/token_operations_collector.js` directly), and re-mirror any `Pool`
 process-entrypoint calldata-shape change into `withdrawalFinalization.ts`'s multi-era
 `POOL_WITHDRAWAL_ABI` — a hidden ABI surface the finalization reader owns, where an unmirrored
 new-era shape silently drops the L1-tx link on post-cutover finalizations. The profile documents' per-version
@@ -4079,9 +4079,9 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin is `9a7b265` (oxide `feat/registration-signed-terms`, stacked on the
-`feat/sipa-intents-l1` intent rework — pinned ahead of merge so the signed-terms client stack and
-the RegistrationController API compile against real vendor sources); the deployed staging cut is
+**Source ownership.** Oxide and Aztec remain the canonical owners of the implementation logic behind `@oxide/*` and `@aztec/*`; this tree is a consumer of their public subpaths, not an alternate owner of their internals. A missing consumable API is treated as an upstream design defect, not a local problem to route around — this team controls or can modify both dependencies, so the fix is a structural or platform-neutral seam landed upstream, then consumed here after a repin (exactly the pattern the current pin's oxide #555/#556 dedup follows below: the collector and broadcaster copies were deleted once the seam existed upstream, and `packages/sdk/src/oxide/index.ts` re-exports the vendored modules directly). Downstream code should read as adapters and wallet-specific behavior layered over that upstream surface, not a parallel copy of its implementation. The mobile JSI forks (§3.4's fork table) and the divergences documented in the changelog below (e.g. the kept `paymentMethod` field, the pre-#555 collector filter while it existed) are explicit, individually-justified exceptions to this rule — they are not precedent for a new copy, and the expectation is to keep reducing their number over time as upstream gains the seams that make them unnecessary, not to hold them up as examples.
+
+The current pin is `4a0cba10` (oxide `mv/artifact-free-broadcast-l1-operation`, stacking the artifact-free broadcaster split (oxide #556) and the collector skip fix (oxide #555) on the swap-on-withdraw merge (oxide #510) — pinned ahead of merge so the wallet consumes the upstreamed collector and broadcaster modules from real vendor sources; the signed-terms + SIPA-intent content the previous pin was taken for rides in content-identical under different commits); the deployed staging cut is
 `e2a2d064`, which predates the intent rework: the intent-shape contracts are not yet deployed, so
 the class-id sentinels' on-chain leg (`VERIFY_ONCHAIN_CLASS_ID=1`) cannot pass against staging until
 oxide cuts a deploy from the merged stack, and the local-build sentinel is the only live leg. `GENERATIONS[v5].expectedGitSha` tracks the deployed cut, so the boot-time
@@ -4122,7 +4122,15 @@ candidate's `POOL()` / `UNDERLYING()` against the manifest, per the note on that
 and `GENERATIONS[v5].expectedGitSha`. The one on-chain consequence is ClaimFPC, whose immutable config binds the token, the
 broadcaster and the registry's EIP-712 domain — its deploy detects that itself (§2.4.2).
 
-Relative to `78028604`, this pin brings a **floorless withdrawal rail**, a registry-gated deposit
+Relative to `9a7b265`, this pin brings **swap-on-withdraw** and the two PRs that upstream the wallet's own oxide-client edits — consumed from the vendor build rather than copied:
+
+- **Swap-on-withdraw (oxide #510 + #540)**: the L1 `SwapEscrow`/`SwapEscrowFactory` feature (CREATE2 escrows a relayer executes a swap route through, hardened against the pre-funding grief), its `@oxide/l1-contracts` TS helpers and generated ABIs, and oxide-client's `swap_on_withdraw.ts` plus `submit`'s `teeUnsignedInteractions` seam. Additive in wallet-consumed packages; nothing in-tree calls it yet — #1270 is the consumer and picks it up when it rebases onto this pin.
+- **Collector skip fix (oxide #555)**: `collectTokenEffects` parses an offchain effect only when its `(typ, serialized length)` matches one of the four accounting shapes and skips everything else — the upstreaming of the exact local edit the SDK's vendored `token_operations_collector.ts` carried. That copy is deleted; `packages/sdk/src/oxide/index.ts` re-exports the upstream module and both TEE-operation builders call it unchanged (upstream `buildTokenOperation` takes the structural `AnchoredNodeReads` — a `Pick` of `AztecNode` — so the services' `node` argument satisfies it, and `PortalAssertions` accepts their `{ deposits }` literal). Divergences the copy had accumulated go with it: upstream throws `PermanentError` (an `Error` subclass; no wallet code matches those messages), memoizes anchored node reads, and neither re-instantiates effect `Fr`s nor stuffs `creationEffects` into spend data (no consumer read either).
+- **Artifact-free broadcaster (oxide #556)**: `broadcastL1Operation` and `fetchSipaNotes` move to `@oxide/oxide-client/broadcaster_calls.js`, typed over the structural `L1OperationBroadcaster` slice exported from `@oxide/oxide-lib/l1_operation_calldata.js`; `broadcaster.ts` keeps the artifact-bound `registerSipaBroadcaster` plus a compile-time assertion that the generated bindings satisfy the structural types, so codegen drift surfaces upstream as a type error instead of in artifact-less clients. The mobile v4-exit broadcast (`broadcastExitOperation.ts`, the migration machine's `withdrawing` phase) drops its hand-rolled `methods[tier.method]` dispatch and calls `broadcastL1Operation` over the wallet's own codegen'd `SIPABroadcasterContract`; the `broadcast_l1_operation_16k` payload-shape guard survives as a direct `encodeL1OperationCalldata` probe. `EXTRA_EXCLUDES` is unchanged — `broadcaster.ts` and the barrel stay excluded, while `broadcaster_calls.ts` and `swap_on_withdraw.ts` build clean into `dest/`.
+
+No `.nr` source moves (the SIPABroadcaster class-id sentinel reproduces its pinned id at this pin) and no vendored `package.json` changes, so the lockfile and every class id/VK stay put; the `9a7b265`→`4a0cba10` content diff touches only the three features above plus upstream CI/test files.
+
+Relative to `78028604`, the previous pin brought a **floorless withdrawal rail**, a registry-gated deposit
 admission check, the capsule-length TEE signature fix, and a rewritten resolver circuit — all
 reconciled in-tree:
 
@@ -4170,7 +4178,7 @@ reconciled in-tree:
   FPCs (§2.2), and `buildTeeOperation` threads it into both the sim and the send. This is now a
   deliberate fork divergence rather than a verbatim copy.
 
-Relative to `aff68f33`, the previous pin brought an enclave **fleet** (oxide #406) and a lazy-deposit
+Relative to `aff68f33`, the pin before it brought an enclave **fleet** (oxide #406) and a lazy-deposit
 vocabulary rename, on top of the delegated token operations via authwits (oxide #330) — the
 `#[authorize_once("from", "authwit_nonce")]` gates on `transfer`/`withdraw` that make a
 ClaimFPC-sponsored exit authenticable (§2.4.2) — a `Pool`-internal USDC/USDT-to-portal-token deposit
