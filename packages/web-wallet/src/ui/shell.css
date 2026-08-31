@@ -3939,6 +3939,12 @@
   font-size: 16px;
   font-weight: 500;
 }
+.ww-feedback__error {
+  margin: 0;
+  text-align: center;
+  color: var(--accent-pink);
+  font-size: 13px;
+}
 
 /* Support ID sheet. */
 .ww-supportid {
