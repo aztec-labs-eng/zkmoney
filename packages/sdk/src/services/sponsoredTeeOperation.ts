@@ -41,7 +41,7 @@ import {
   type SpendMetadataResolver,
   type DepositSpendMetadataResolver,
   buildTokenOperation,
-  collectTokenEffects,
+  collectAccountingEffects,
 } from "../oxide/index.js"
 import {
   priceDeclaredEffectDeltas,
@@ -214,7 +214,7 @@ export async function buildSponsoredTeeOperation(
     const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
     const anchorBlockHash = await anchorBlockHeader.hash()
 
-    const collected = await collectTokenEffects(tokenContract.address, simResult.offchainEffects)
+    const collected = collectAccountingEffects(tokenContract.address, simResult.offchainEffects)
 
     const deposits: SpentDeposit[] = []
     if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {

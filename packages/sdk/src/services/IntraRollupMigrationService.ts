@@ -42,7 +42,7 @@ export interface IntraRollupMigrationDeps {
   /** New deployment's SIPA wiring (the sweep itself is the relayer's job, so no subsidy manager). */
   to: {
     portal: Hex
-    accountRegistry: Hex
+    sipaFactory: Hex
     pool: Hex
     depositFeeStore: Hex
   }
@@ -231,7 +231,7 @@ export class IntraRollupMigrationService {
       day,
       nonce: args.nonce,
       publicClient,
-      accountRegistry: to.accountRegistry as Address,
+      sipaFactory: to.sipaFactory as Address,
       depositPool: to.pool as Address,
       depositFeeStore: to.depositFeeStore as Address,
       rollupVersion: BigInt((await node.getNodeInfo()).rollupVersion),

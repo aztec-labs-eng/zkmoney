@@ -142,7 +142,7 @@ export async function manualRegistrationSweep(
 
   const consentSig = await signRegistrationConsent(
     opts.keys.secretKey,
-    derivation.registrationData,
+    derivation.recordData,
     env.l1ChainId,
     env.registry,
   )
@@ -178,7 +178,7 @@ export async function manualRegistrationSweep(
       deployed,
       relayer: channel.target,
       manifest: {
-        registry: env.registry,
+        sipaFactory: manifest.sipaFactory,
         token: record.depositToken as Address,
         subsidyManager: manifest.subsidyManager,
       },

@@ -3,7 +3,8 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { OffchainEffect } from "@aztec/stdlib/tx"
 
-import { collectTokenEffects } from "@oxide/oxide-client/token_operations_collector.js"
+import { ACCOUNTING_EFFECT_IDENTIFIER } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { collectAccountingEffects } from "@oxide/oxide-client/token_operations_collector.js"
 
 // pnpm test scripts/tokenOperationsCollector.test.ts
 //
@@ -19,13 +20,14 @@ import { collectTokenEffects } from "@oxide/oxide-client/token_operations_collec
 const TOKEN = AztecAddress.fromFieldUnsafe(new Fr(0x7012n))
 
 // Mirrors DEPOSIT_EFFECT_TYPE in oxide_token_contract/src/effects.nr.
-const DEPOSIT_EFFECT_TYPE = 4
+const DEPOSIT_EFFECT_TYPE = 4n
 
 function tokenEffect(fields: bigint[]): OffchainEffect {
   return { contractAddress: TOKEN, data: fields.map((n) => new Fr(n)) }
 }
 
-// DepositEffect layout: [typ, recipient, amount, shared_secret_salt, inbox_index, message_hash].
+// DepositEffect layout:
+// [identifier, typ, recipient, amount, shared_secret_salt, inbox_index, message_hash].
 function depositEffect(
   recipient: bigint,
   amount: bigint,
@@ -33,12 +35,20 @@ function depositEffect(
   inboxIndex: bigint,
   hash: bigint,
 ): OffchainEffect {
-  return tokenEffect([DEPOSIT_EFFECT_TYPE, recipient, amount, salt, inboxIndex, hash])
+  return tokenEffect([
+    ACCOUNTING_EFFECT_IDENTIFIER,
+    DEPOSIT_EFFECT_TYPE,
+    recipient,
+    amount,
+    salt,
+    inboxIndex,
+    hash,
+  ])
 }
 
-describe("collectTokenEffects", () => {
-  it("parses a DEPOSIT_EFFECT (type 4, len 6) into one deposit", async () => {
-    const collected = await collectTokenEffects(TOKEN, [
+describe("collectAccountingEffects", () => {
+  it("parses a DEPOSIT_EFFECT (type 4, len 7) into one deposit", () => {
+    const collected = collectAccountingEffects(TOKEN, [
       depositEffect(0xbeefn, 100n, 0x5ec7e7n, 7n, 0xa11ce5n),
     ])
 

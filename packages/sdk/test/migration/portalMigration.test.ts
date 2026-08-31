@@ -37,7 +37,7 @@ import {
   MockV3AggregatorBytecode,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
-  encodeDeploySIPAContract,
+  encodeDeploySIPA,
   encodeSweep,
 } from "@oxide/l1-contracts"
 import { parseUnits } from "viem"
@@ -267,7 +267,7 @@ describe("same-rollup portal migration: portal A → portal B", () => {
         selfResolver,
         to: {
           portal: stackB.l1Deployment.tokenPortal as Hex,
-          accountRegistry: stackB.l1Deployment.accountRegistry as Hex,
+          sipaFactory: stackB.l1Deployment.sipaFactory as Hex,
           pool: stackB.l1Deployment.pool as Hex,
           depositFeeStore: feeStoreB as Hex,
         },
@@ -310,8 +310,8 @@ describe("same-rollup portal migration: portal A → portal B", () => {
           await new Promise((r) => setTimeout(r, 2_000))
         }
         const deployHash = await extendedClient.sendTransaction({
-          to: stackB.l1Deployment.accountRegistry as Address,
-          data: encodeDeploySIPAContract(sipa.sipaArgs),
+          to: stackB.l1Deployment.sipaFactory as Address,
+          data: encodeDeploySIPA(sipa.sipaArgs),
         })
         await extendedClient.waitForTransactionReceipt({ hash: deployHash })
         const sweepHash = await extendedClient.sendTransaction({
