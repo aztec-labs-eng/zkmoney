@@ -42,7 +42,10 @@ jobs:
       - name: Assert the pin is on oxide v5
         env:
           # Same org, but the default GITHUB_TOKEN is still scoped to this
-          # repository alone. OXIDE_READ_TOKEN needs only read access to oxide;
-          # the step says so explicitly when the read fails.
-          GH_TOKEN: ${{ secrets.OXIDE_READ_TOKEN || secrets.GITHUB_TOKEN }}
+          # repository alone and 404s on oxide. OXIDE_SUBMODULE_PAT already carries
+          # the oxide read access every submodule checkout needs, so it is the
+          # working default; OXIDE_READ_TOKEN stays ahead of it as an override for a
+          # narrower, read-only credential. The step says so explicitly when the
+          # read fails.
+          GH_TOKEN: ${{ secrets.OXIDE_READ_TOKEN || secrets.OXIDE_SUBMODULE_PAT || secrets.GITHUB_TOKEN }}
         run: .github/scripts/assert-oxide-pin-on-v5.sh

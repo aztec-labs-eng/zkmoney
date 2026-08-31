@@ -24,7 +24,13 @@ echo "vendor/oxide pin: $pin"
 # behind    → pin is a strict ancestor of v5
 # identical → pin IS v5's tip
 # ahead / diverged → not on v5
-status=$(gh api "repos/${OXIDE_REPO}/compare/${OXIDE_BRANCH}...${pin}" --jq '.status' 2>/dev/null || echo "unreachable")
+# `gh api` writes the error body to STDOUT on a failed call, so a `|| echo unreachable`
+# fallback would capture the body concatenated with the sentinel and fall through to the
+# "not on v5" arm — reporting a bad pin when the real fault is a token that cannot read
+# oxide. Overwrite on non-zero exit instead, so the sentinel is the only value that survives.
+if ! status=$(gh api "repos/${OXIDE_REPO}/compare/${OXIDE_BRANCH}...${pin}" --jq '.status' 2>/dev/null); then
+  status="unreachable"
+fi
 
 case "$status" in
   behind|identical)
@@ -32,7 +38,8 @@ case "$status" in
     ;;
   unreachable)
     echo "::error::could not read ${OXIDE_REPO} — the token needs read access to it."
-    echo "The default GITHUB_TOKEN is scoped to this repository only; set OXIDE_READ_TOKEN."
+    echo "The default GITHUB_TOKEN is scoped to this repository only; set OXIDE_READ_TOKEN"
+    echo "(or OXIDE_SUBMODULE_PAT, which already has oxide read access)."
     exit 1
     ;;
   *)
