@@ -1,7 +1,9 @@
 /**
  * Residual-funds probe over the retired oxide deployments (`versions.<v>.history[]`). A historic
  * portal may still hold user value as a private balance on its l2Token, a SIPA deposit still in
- * transit or swept-but-unclaimed, or a paylink escrow that was never claimed/refunded. The
+ * transit or swept-but-unclaimed, or a paylink escrow that was never claimed/refunded. A paylink
+ * still inside its claim window is reported separately: nothing can refund it until the window
+ * closes, so the modal only announces it and the pending-migration store waits it out. The
  * migration-detected modal shows iff any historic deployment reports residuals — re-checked every
  * boot until drained, so there is no persisted "seen" state to go stale.
  *
@@ -37,8 +39,10 @@ export interface HistoricResidualSummary {
   sweptDeposits: number
   /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
   inTransitDeposits: number
-  /** Creator paylink escrows on the historic token still claimable/refundable. */
+  /** Creator paylink escrows on the historic token the creator can refund now. */
   paylinkEscrows: number
+  /** Creator paylinks on the historic token still inside their claim window — not refundable yet. */
+  lockedPaylinks: PaylinkTransaction[]
   hasResiduals: boolean
 }
 
@@ -125,20 +129,21 @@ export async function probeHistoricResiduals(
       }
 
       let paylinkEscrows = 0
+      const lockedPaylinks: PaylinkTransaction[] = []
       try {
-        paylinkEscrows = deps.rows.filter((row) => {
+        for (const row of deps.rows) {
           const p = row as PaylinkTransaction
-          return (
-            isHistoricPaylinkRow(p, tuple, currentTimestampMs) &&
-            paylinkRefundEligibility(p, nowSec).eligible
-          )
-        }).length
+          if (!isHistoricPaylinkRow(p, tuple, currentTimestampMs)) continue
+          const { eligible, reason } = paylinkRefundEligibility(p, nowSec)
+          if (eligible) paylinkEscrows++
+          else if (reason === "within-window") lockedPaylinks.push(p)
+        }
       } catch {
         // Under-report; next boot retries.
       }
 
       console.info(
-        `[migration] probe ${tuple.l2Token.slice(0, 10)}: balance=${balance} swept=${sweptDeposits} inTransit=${inTransitDeposits} escrows=${paylinkEscrows}`,
+        `[migration] probe ${tuple.l2Token.slice(0, 10)}: balance=${balance} swept=${sweptDeposits} inTransit=${inTransitDeposits} escrows=${paylinkEscrows} locked=${lockedPaylinks.length}`,
       )
       return {
         tuple,
@@ -146,8 +151,13 @@ export async function probeHistoricResiduals(
         sweptDeposits,
         inTransitDeposits,
         paylinkEscrows,
+        lockedPaylinks,
         hasResiduals:
-          balance > 0n || sweptDeposits > 0 || inTransitDeposits > 0 || paylinkEscrows > 0,
+          balance > 0n ||
+          sweptDeposits > 0 ||
+          inTransitDeposits > 0 ||
+          paylinkEscrows > 0 ||
+          lockedPaylinks.length > 0,
       }
     }),
   )

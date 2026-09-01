@@ -3,6 +3,10 @@
  * still holds residual funds on a retired oxide deployment (`probeAccountResiduals`). Mounted
  * inside WalletGate (post-PXE, post-unlock) because the probes need the wallet + account.
  *
+ * Paylinks still inside their claim window cannot be refunded yet; `probeAccountResiduals` hands
+ * them to `PendingPaylinkMigrationService`, which waits out the window and mints a reclaim
+ * notification once chain time passes it.
+ *
  * Close is a SESSION dismiss only — funds on a retired deployment stay detectable, so the modal
  * returns next boot until they are migrated. Detection failures are swallowed: this must never
  * break the wallet's boot. Migrate runs `IntraRollupMigrationService` for a private-balance residual.
@@ -21,6 +25,11 @@ import { shortAddr } from "../../ui/format"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals } from "./probeAccountResiduals"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
+
+function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
+  const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
+  return new Date(latest * 1000).toLocaleDateString()
+}
 
 export function MigrationDetectionMount() {
   const { obsidionWallet } = useAztecContext()
@@ -122,6 +131,11 @@ export function MigrationDetectionMount() {
             {r.sweptDeposits > 0 ? ` · ${r.sweptDeposits} unclaimed deposit(s)` : ""}
             {r.inTransitDeposits > 0 ? ` · ${r.inTransitDeposits} deposit(s) in transit` : ""}
             {r.paylinkEscrows > 0 ? ` · ${r.paylinkEscrows} open paylink(s)` : ""}
+            {r.lockedPaylinks.length > 0
+              ? ` · ${r.lockedPaylinks.length} paylink(s) locked until ${lockedUntilLabel(
+                  r.lockedPaylinks,
+                )} — we'll notify you when they can be reclaimed`
+              : ""}
           </p>
         ))}
         {pendingWithdrawals > 0 ? (

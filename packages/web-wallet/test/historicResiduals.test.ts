@@ -159,3 +159,15 @@ describe("countPendingWithdrawals", () => {
     expect(countPendingWithdrawals([])).toBe(0)
   })
 })
+
+describe("probeHistoricResiduals — locked paylinks", () => {
+  it("reports a within-window paylink as locked, not as a refundable escrow", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const nowSec = Math.floor(Date.parse("2026-08-15T00:00:00Z") / 1000)
+    const locked = payRow({ tokenAddress: HISTORIC_L2_TOKEN, untilClaimable: nowSec + 3600 })
+    const [summary] = await probeHistoricResiduals(deps({ rows: [locked], nowSec }))
+    expect(summary!.paylinkEscrows).toBe(0)
+    expect(summary!.lockedPaylinks).toEqual([locked])
+    expect(summary!.hasResiduals).toBe(true)
+  })
+})

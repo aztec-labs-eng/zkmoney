@@ -2,13 +2,20 @@
  * Session wiring for historic residual detection: fetch `versions.<v>.history[]`, bind the
  * unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`. Returns
  * null when there is no history or the wallet is locked.
+ *
+ * Also drives the pending-paylink lane: locked links the probe finds are recorded, and every call
+ * first reconciles the stored ones against chain time — before the manifest is consulted, so a
+ * reminder still fires once the retired deployment is delisted.
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  AppNotificationStore,
   deriveRefundableSipaSources,
   deriveStealthKey,
+  PendingPaylinkMigrationService,
+  PendingPaylinkMigrationStore,
   setupSipaDiscovery,
   TransactionStorage,
   WithdrawalStorage,
@@ -28,6 +35,7 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { latestChainSeconds } from "../paylink/chainTime"
 import {
   countPendingWithdrawals,
   probeHistoricResiduals,
@@ -44,6 +52,17 @@ export async function probeAccountResiduals(
   pendingWithdrawals: number
 } | null> {
   const config = getConfig()
+  const transactions = TransactionStorage.get(webStorage)
+  const pendingPaylinks = new PendingPaylinkMigrationService({
+    store: PendingPaylinkMigrationStore.get(webStorage),
+    notificationStore: AppNotificationStore.get(webStorage),
+    accountTransactions: () => transactions.getTransactions(),
+  })
+  // Claim windows are chain timestamps. An unreadable tip leaves records waiting for the next boot
+  // rather than judging them by a wall clock that can run ahead of L2 time.
+  const chainSec = await latestChainSeconds(wallet.node).catch(() => null)
+  if (chainSec != null) await pendingPaylinks.reconcile(chainSec)
+
   const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments(
     config.oxideProfile,
   )
@@ -71,7 +90,8 @@ export async function probeAccountResiduals(
     publicClient,
     current,
     historic,
-    rows: await TransactionStorage.get(webStorage).getTransactions(),
+    rows: await transactions.getTransactions(),
+    nowSec: chainSec ?? undefined,
     sipaDiscovery: {
       scanRange: { fromBlock: 0n, toBlock: scanHead },
       sources: async (tuple) => {
@@ -122,6 +142,7 @@ export async function probeAccountResiduals(
         }),
     },
   })
+  await pendingPaylinks.recordLocked(found.flatMap((r) => r.lockedPaylinks))
   const withdrawals = WithdrawalStorage.get(webStorage)
   await withdrawals.load()
   return {
