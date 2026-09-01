@@ -44,7 +44,19 @@ async function nodeDebug(method: string, params: unknown[] = []): Promise<void> 
 
 /** Mines `count` empty L2 blocks, so pending L1→L2 messages ripen. */
 export async function mineBlocks(count = 1): Promise<void> {
-  for (let i = 0; i < count; i++) await nodeDebug("mineBlock")
+  for (let i = 0; i < count; i++) {
+    // The debug builder loses a race with the automine sequencer now and then ("buildEmptyBlock:
+    // runBuild returned undefined"); one block later it wins, so retry briefly before failing.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await nodeDebug("mineBlock")
+        break
+      } catch (e) {
+        if (attempt >= 3) throw e
+        await new Promise((r) => setTimeout(r, 2_000))
+      }
+    }
+  }
 }
 
 /**
