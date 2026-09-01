@@ -2972,6 +2972,31 @@
   align-items: center;
   gap: 4px;
 }
+.ww-withdraw__estimate {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.ww-withdraw__estimate > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ww-withdraw__estimate b {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+}
+.ww-withdraw__estimate small {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
 .ww-withdraw__saved {
   display: flex;
   flex-direction: column;
