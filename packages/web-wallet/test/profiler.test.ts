@@ -21,7 +21,9 @@ describe("runSpan", () => {
 
     expect(names(report)).toEqual(["outer"])
     expect(report.records[0].category).toBe("wallet")
-    expect(report.records[0].duration).toBeGreaterThanOrEqual(9)
+    // setTimeout(10) can fire early and performance.now deltas read under; assert the span was
+    // measured at roughly the sleep length without pinning timer precision.
+    expect(report.records[0].duration).toBeGreaterThanOrEqual(5)
   })
 
   it("marks a throwing span as an error and rethrows", async () => {
