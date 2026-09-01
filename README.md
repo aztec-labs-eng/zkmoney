@@ -1,52 +1,5 @@
 # zk.money Wallet
 
-Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a
-small fleet of Express services and oxide-provided L1 contracts.
-
-- **Aztec SDK:** `v5.2.0` — the tag `vendor/oxide` pins, mirrored exactly (§5.5)
-- **Default network:** testnet (`v4.testnet.rpc.aztec-labs.com`)
-- **Repo layout:** strict layered monorepo, six on-tree layers
-  (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services. The former
-  `l1-bridge` package is retired; deployed L1 contracts come from oxide manifests.
-- **This doc reflects branch `next`.** Cross-impl parity vectors and the selector-parity gates
-  referenced in some commits live on `mitch/match-oxide-interface` and are not yet on `next`.
-
----
-
-### What the product is
-
-A privacy-preserving wallet that lets a user:
-
-1. Hold ERC-20 value as **private notes on Aztec L2** (DAI, EURC, etc.).
-2. **Deposit from L1** by sending tokens to a counterfactual SIPA address resolved for the
-   recipient; oxide's relayer sweeps and the wallet lazy-claims on L2 (§2.4, §3.4.4). The user needs
-   neither L1 gas nor L1 secrets.
-3. **Withdraw to L1** through the same portal.
-4. **Send to humans, not addresses** — via human-readable tags (`alice.zk.money`) or email.
-   Recipients claim via a zkJWT proof, or directly from the link itself.
-5. **Pay L2 fees without holding L2 gas** — via a campaign FPC (ClaimFPC, the web wallet's rail),
-   a simple sponsor FPC, or the Obsidion FPC, which sponsors transactions in exchange for an App
-   Attest-verified device approval (signed by the backend) or a zkPassport-cert-chain recursive
-   proof. The Obsidion FPC is excluded from the current default build and omitted from newly
-   generated profiles, which takes both mobile rails with it (§2.2.2).
-6. **Recover from a lost passkey** using the master secret key stored in iCloud Keychain.
-
-The wallet is "mobile-first": packaging treats the iOS app as the primary runtime. Backend services
-exist only to perform tasks that are either impossible from-device (L1 sweeping, tag DNS, email JWK
-rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate limiting).
-
-### What it is not
-
-- **Not a custodian.** No backend has user signing keys. Every backend can refuse or delay service;
-  none can move funds.
-- **Not a chain.** Aztec is the rollup. This repo wraps it.
-- **Not Android.** iOS only today (18.4+, ARM64). The 18.4 floor exists because the wallet derives
-  its MSK from WebAuthn PRF: PRF is absent below iOS 18 and its output can diverge on 18.0-18.3, so
-  affected devices must not be able to install the app. A runtime gate
-  (`wallet-mobile/src/platform/passkey/prfOsFloor.ts`) enforces the same floor before any passkey
-  create/recover as a backstop.
-
-
 ## Quick Start
 
 ### Prerequisites
