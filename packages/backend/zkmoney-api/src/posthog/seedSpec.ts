@@ -657,6 +657,96 @@ group by week order by week desc`),
     ],
   },
   {
+    name: "Activation",
+    description:
+      "Cross-flow activation spine (docs/analytics/dashboards.md §6): does a booted device reach funding and a first send, and how fast. Real per-device reads over the persistent anonymous device id; week-active devices anchor on pxe_boot_completed, which keeps the identifier-free campaign/paylink streams out of the denominator.",
+    insights: [
+      {
+        name: "Session funnel",
+        description:
+          'The ULT-719 "started → deposit → payment" sequence. 30-day window — funding and the first send can lag the boot by days.',
+        query: funnel([ev("pxe_boot_completed"), ev("deposit_swept"), ev("send_submitted")], {
+          windowDays: 30,
+        }),
+      },
+      {
+        name: "First-send share",
+        description:
+          "Devices whose first-ever send lands that week, as a share of week-active devices — the ULT-719 first-send read.",
+        query: hogql(`
+select b.week as week,
+  any(b.active_devices) as active_devices,
+  countIf(notEmpty(f.distinct_id)) as first_senders,
+  round(countIf(notEmpty(f.distinct_id)) / nullIf(any(b.active_devices), 0), 3) as first_send_share
+from (
+  select toStartOfWeek(timestamp) as week, uniq(distinct_id) as active_devices
+  from events
+  where event = 'pxe_boot_completed' and timestamp > now() - interval 90 day
+  group by week
+) b
+left join (
+  select distinct_id, toStartOfWeek(min(timestamp)) as week
+  from events
+  where event = 'send_submitted'
+  group by distinct_id
+) f on f.week = b.week
+group by b.week
+order by week desc`),
+      },
+      {
+        name: "Time-to-first-funding",
+        description:
+          "ULT-354's headline lap, reframed onboard→funded (web has no install): per device, first onboarding_completed to first deposit_funded, with the swept lap alongside. Hours; devices funded before completing onboarding are excluded.",
+        query: hogql(`
+select toStartOfWeek(f.at) as week,
+  count() as newly_funded_devices,
+  round(median(toUnixTimestamp(f.at) - toUnixTimestamp(o.at)) / 3600, 1) as onboard_to_funded_p50_hours,
+  round(quantile(0.9)(toUnixTimestamp(f.at) - toUnixTimestamp(o.at)) / 3600, 1) as onboard_to_funded_p90_hours,
+  round(medianIf(toUnixTimestamp(s.at) - toUnixTimestamp(o.at), s.at >= o.at) / 3600, 1) as onboard_to_swept_p50_hours,
+  round(quantileIf(0.9)(toUnixTimestamp(s.at) - toUnixTimestamp(o.at), s.at >= o.at) / 3600, 1) as onboard_to_swept_p90_hours
+from (
+  select distinct_id, min(timestamp) as at
+  from events where event = 'deposit_funded' group by distinct_id
+) f
+join (
+  select distinct_id, min(timestamp) as at
+  from events where event = 'onboarding_completed' group by distinct_id
+) o on o.distinct_id = f.distinct_id
+left join (
+  select distinct_id, min(timestamp) as at
+  from events where event = 'deposit_swept' group by distinct_id
+) s on s.distinct_id = f.distinct_id
+where f.at >= o.at and f.at > now() - interval 90 day
+group by week
+order by week desc`),
+      },
+      {
+        name: "First-receive approximation",
+        description:
+          "First deposit_swept per device as a share of week-active devices. An approximation on purpose: no dedicated first-receive event exists, and incoming payments are invisible on the recipient device by design.",
+        query: hogql(`
+select b.week as week,
+  any(b.active_devices) as active_devices,
+  countIf(notEmpty(f.distinct_id)) as first_receivers,
+  round(countIf(notEmpty(f.distinct_id)) / nullIf(any(b.active_devices), 0), 3) as first_receive_share
+from (
+  select toStartOfWeek(timestamp) as week, uniq(distinct_id) as active_devices
+  from events
+  where event = 'pxe_boot_completed' and timestamp > now() - interval 90 day
+  group by week
+) b
+left join (
+  select distinct_id, toStartOfWeek(min(timestamp)) as week
+  from events
+  where event = 'deposit_swept'
+  group by distinct_id
+) f on f.week = b.week
+group by b.week
+order by week desc`),
+      },
+    ],
+  },
+  {
     name: "Cross-cutting",
     description:
       "Health panels spanning every flow (docs/analytics/dashboards.md, cross-cutting) — pin these to the flow dashboards.",
