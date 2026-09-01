@@ -17,6 +17,8 @@ import { useL1Wallet } from "../deposit/l1Wallet"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useWithdrawals } from "./useWithdrawals"
 import { WithdrawToWalletModal, WITHDRAW_TIP_DISPLAY } from "./WithdrawToWalletModal"
+import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
+import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 
@@ -61,6 +63,7 @@ export function WithdrawScreen() {
   const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
   const [walletName, setWalletName] = useState(prefill.alias ?? "")
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
+  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
   const [amountOpen, setAmountOpen] = useState(false)
   // The record just submitted; the detail sheet tracks its live store row from here.
   const [done, setDone] = useState<WithdrawalRecord>()
@@ -181,10 +184,7 @@ export function WithdrawScreen() {
             />
           )}
           <div className="ww-deposit__facts">
-            <div className="ww-deposit__fact">
-              <span>Token</span>
-              <b>{walletAsset?.symbol ?? "zkUSD"}</b>
-            </div>
+            <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
             <div className="ww-deposit__fact">
               <span>Network</span>
               <b>
@@ -255,6 +255,7 @@ export function WithdrawScreen() {
         <WithdrawToWalletModal
           recipient={getAddress(recipient)}
           walletName={walletName.trim() || undefined}
+          receiveAsset={receiveAsset}
           onClose={() => setAmountOpen(false)}
           onDone={(record) => {
             setAmountOpen(false)
