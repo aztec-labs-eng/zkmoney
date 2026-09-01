@@ -32,7 +32,7 @@ import {
   MockV3AggregatorBytecode,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
-  encodeDeploySIPAContract,
+  encodeDeploySIPA,
   encodeSweep,
   predictSIPA,
 } from "@oxide/l1-contracts"
@@ -385,7 +385,7 @@ describe.skip("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         account: relayerWallet.account!,
         chain: relayerWallet.chain,
         to: registry,
-        data: encodeDeploySIPAContract({
+        data: encodeDeploySIPA({
           recipientCommitment: resolution.recipientHash.toString() as Hex,
           recoveryAddress: resolution.recoveryAddress.toString() as Address,
           rollupVersion: sandbox.rollupVersion,

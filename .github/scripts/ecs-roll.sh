@@ -4,7 +4,10 @@
 # service — the Scheduler resolves the family to LATEST on each fire, so registering
 # the revision is the whole deploy.
 #
-# Usage: ecs-roll.sh <cluster> <service> <new-image> <service|scheduled>
+# A service that declares a migration entry (packages/backend/images.json) has it applied against
+# the newly registered revision before the service is updated onto it.
+#
+# Usage: ecs-roll.sh <cluster> <service> <new-image> <service|scheduled> [migrate-entry]
 
 set -euo pipefail
 
@@ -12,6 +15,9 @@ CLUSTER="${1:?cluster argument required}"
 SERVICE="${2:?service argument required}"
 NEW_IMAGE="${3:?new-image argument required}"
 KIND="${4:?kind argument required (service|scheduled)}"
+MIGRATE_ENTRY="${5:-}"
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
 
 if [[ "${KIND}" != "service" && "${KIND}" != "scheduled" ]]; then
   echo "::error::kind must be 'service' or 'scheduled', got '${KIND}'"
@@ -60,6 +66,12 @@ rm -f "${TD_FILE}"
 if [ "${KIND}" = "scheduled" ]; then
   echo "::notice::${SERVICE} task def registered (${NEW_ARN}). Next scheduled fire picks it up."
   exit 0
+fi
+
+# Between the register and the update, so the migration runs on exactly the image about to be
+# deployed and the schema is already there when the first new task boots.
+if [ -n "${MIGRATE_ENTRY}" ]; then
+  "${HERE}/db-migrate.sh" "${CLUSTER}" "${SERVICE}" "${NEW_ARN}" "${MIGRATE_ENTRY}"
 fi
 
 aws ecs update-service \

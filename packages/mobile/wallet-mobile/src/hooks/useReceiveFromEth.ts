@@ -243,10 +243,14 @@ export function useReceiveFromEth({
     const epoch = openEpochRef.current
     const tag = userTagRef.current
     if (!tag) throw new Error("Tag not ready yet")
-    if (!tuple?.registry || !tuple.ensDomain) throw new Error("oxide manifest not resolved yet")
+    if (!tuple?.sipaResolver || !tuple.ensDomain) throw new Error("oxide manifest not resolved yet")
 
     const name = `${tag}.${tuple.ensDomain}`
-    const address = await resolveSipaAddress(publicClient as never, tuple.registry as Address, name)
+    const address = await resolveSipaAddress(
+      publicClient as never,
+      tuple.sipaResolver as Address,
+      name,
+    )
     // A reopen/reset or a committed send bumped the epoch while this resolve was
     // in flight — it lost the race, so skip its side effects rather than clobber
     // the address now shown/funded. Still return the address for the caller.

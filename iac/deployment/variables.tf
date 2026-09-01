@@ -28,9 +28,9 @@ variable "publish_dns" {
 # ─── Service image tags ──────────────────────────────────────────────────────
 
 variable "oidc_jwk_cron_track_deployed_image" {
-  description = "Reuse the live task-def image (true) vs pin oidc_jwk_cron_image_tag (false). Null takes the per-tier default: prod true (steady state — CI roll jobs own the image); staging false, because the family is brand-new (renamed from email-registry-jwk-cron) and the track data source errors until the first CI roll registers it — flip staging's branch in environment.tf to true after that roll."
+  description = "Reuse the live task-def image (true) or pin oidc_jwk_cron_image_tag (false). true is the steady state — CI roll jobs own the image. Only set false temporarily when bringing up a brand-new task-def family from scratch, since the track data source fails on its first apply before any revision exists. See iac/docs/staging-deploy-runbook.md."
   type        = bool
-  default     = null
+  default     = true
 }
 
 variable "oidc_jwk_cron_image_tag" {

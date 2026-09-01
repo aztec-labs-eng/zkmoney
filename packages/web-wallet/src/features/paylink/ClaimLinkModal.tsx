@@ -9,7 +9,7 @@ import appleLogo from "../../assets/paylink/apple-logo.png"
 import googleLogo from "../../assets/paylink/google-logo.png"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
-import { shortAddr } from "../../ui/format"
+import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import type { CreateStage, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
@@ -65,7 +65,7 @@ export function ClaimLinkModal({
         </div>
 
         <div className="ww-review-card">
-          <ConfirmationSheetDetailRow label="Date" value="--" />
+          <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
           <ConfirmationSheetDetailRow
             label="Tx Hash"
             value={

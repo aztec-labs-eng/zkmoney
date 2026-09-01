@@ -12,7 +12,7 @@ import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { retryUntil } from "@aztec/foundation/retry"
-import { Account, BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -383,7 +383,7 @@ export class FeeJuiceBridgeHandler {
     claimAccount: AztecAddress,
     mint?: boolean,
     timeoutSeconds?: number,
-    account?: BaseAccount,
+    account?: Account,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<bigint> {
     const bridgeResult = await this.bridge(amount, recipient, mint, timeoutSeconds, account)

@@ -3,32 +3,18 @@
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
 version: `v5.2.0` (mirrors the vendored oxide pin exactly).
 
-The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial
-change — it covers the account model, ObsidionFPC App Attest and ClaimFPC fee-payment flows, the two
-paylink flavors, SIPA deposits, Atlatl withdrawals, tag resolution, the trust model, the six-layer
-code architecture, CI, and release management.
+System documentation lives under [docs/](./docs/README.md) — start with the index there.
 
-## Workflow rule: keep DESIGN.md in lockstep with code
+## Workflow rule: don't copy oxide/aztec logic to work around a boundary
 
-Any change to:
+Do not copy, port, inline, or locally patch implementation logic from `@oxide/*` or `@aztec/*` to work around an API, artifact, runtime, or build boundary. Treat the need as an upstream design defect: add a structural or platform-neutral seam upstream, land it, repin the dependency, and consume it through its public subpath.
 
-- `packages/core/**`, `packages/contracts/**`, `packages/sdk/**`, `packages/front-core/**`,
-  `packages/proving-progress/**` (the cross-package types and contract callers documented in
-  DESIGN.md §3.1–§3.3)
-- `packages/backend/**` (backend services and sandbox runners — DESIGN.md §3.5, §5)
-- `packages/mobile/{wallet-mobile,aztec,noir,obsidion}/**` (the mobile workspace, JSI forks, and
-  wrappers — DESIGN.md §3.4)
-- `.github/workflows/**` (CI gates documented in DESIGN.md §4.3)
-- `scripts/**` (build/codegen/version scripts documented in DESIGN.md §5)
+Existing exceptions (the mobile JSI forks under `packages/mobile/{aztec,noir}/**`) are not precedent for new ones. A new exception is allowed only when an upstream fix is genuinely impractical — e.g. a React Native platform fork with no upstream equivalent to land into — and requires all of:
 
-MUST be reflected in DESIGN.md in the same change. If the code change is genuinely doc-irrelevant
-(typo fix, comment-only, test-only with no protocol impact, per-package README), explicitly note
-that and skip the DESIGN.md update — but make it a deliberate decision, not an omission.
-
-The project-level `Stop` hook (`.claude/settings.json` → `.claude/hooks/check_design.sh`) checks
-`git status` against the regex above and reminds you if any tracked source file changed but
-DESIGN.md didn't. Treat that reminder as blocking until you've either updated DESIGN.md or recorded
-why no update is needed.
+- an explicit rationale recorded in `docs/`;
+- an upstream issue or PR, where one applies;
+- a parity or drift test that fails when the copy and upstream diverge;
+- a named ownership/removal condition — who owns closing the gap, and what closes it.
 
 ## Workflow rule: always open PRs as drafts
 
@@ -38,8 +24,8 @@ marking the PR ready for review is what triggers the CI run.
 
 ## Style
 
-Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single
-long lines and the editor handles soft-wrap. Preserve that style on edits.
+Markdown in this repo is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the
+editor handles soft-wrap. Preserve that style on edits.
 
 ## Tech Stack
 

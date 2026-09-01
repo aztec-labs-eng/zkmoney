@@ -758,6 +758,7 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
           sipaAddress: SIPA,
           sipaArgs: {},
           registrationData: `0x${"ab".repeat(32)}`,
+          recordData: `0x${"ba".repeat(32)}`,
           registration: `0x${"cd".repeat(32)}`,
           stealthScalar: 1n,
         })),

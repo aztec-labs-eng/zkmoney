@@ -1,5 +1,7 @@
 import { getConfig } from "../../config/env"
-import { hasMskRootBreadcrumb } from "../../platform/auth/WebPasskeyIdentityMap"
+import { getActiveCredentialId } from "../../platform/storage/activeStorage"
+import { hasMskRootBreadcrumb, rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
+import { clearAdmission } from "./admission"
 
 export type WalletIdentity = {
   /** Absent until a name is registered: the wallet runs nameless and tag surfaces prompt for one. */
@@ -33,10 +35,19 @@ export function loadWalletIdentity(): WalletIdentity | null {
 
 export function saveWalletIdentity(identity: WalletIdentity): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(identity))
+  // Settled tags only: a pending claim can still lose the name race, and a nameless save must
+  // not disturb a hint from an earlier claim. The session's passkey carries the tag through
+  // logout and account switching, which clear this record.
+  const credentialId = getActiveCredentialId()
+  if (!identity.pending && identity.handle && credentialId) {
+    rememberUsertag(getConfig().rpId, credentialId, identity.handle)
+  }
 }
 
 export function clearWalletIdentity(): void {
   localStorage.removeItem(STORAGE_KEY)
+  // The cached grant was proved for this identity; a successor proves its own.
+  clearAdmission()
 }
 
 /** L1 confirmed: drop the pending marker so tag surfaces render settled ownership. */

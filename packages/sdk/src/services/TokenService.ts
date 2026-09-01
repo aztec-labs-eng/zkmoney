@@ -895,9 +895,9 @@ export class TokenService extends ServiceContractBase {
    * {@link exitToL1Private} for fronts with no fee service (web). The burn is authorized BY the
    * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
    * an `authorize_intents` account call rides the batch:
-   * `[authorize_intents, withdraw, publish_da]` — inside the FPC's
-   * 4-call budget. The call matches the FPC's policy (the shipped `ByAny` entry matches any
-   * non-FPC private call).
+   * `[authorize_intents, withdraw, ...teeUnsignedInteractions, publish_da]` — the FPC's 4-call
+   * budget leaves one slot for a rider like the swap-on-withdraw broadcast. The calls match the
+   * FPC's policy (the shipped `ByAny` entry matches any non-FPC private call).
    *
    * The published withdrawal log and downstream finalization (oxide relayer, the client's
    * `WithdrawalTrackingService` watcher) are identical to the self-paid path.
@@ -911,6 +911,8 @@ export class TokenService extends ServiceContractBase {
       useRawAmount?: boolean
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+      /** Non-token calls riding the burn batch unsigned by the TEE (swap-on-withdraw broadcast). */
+      teeUnsignedInteractions?: ContractFunctionInteraction[]
     }>,
   ): Promise<{
     txHash: string
@@ -996,6 +998,7 @@ export class TokenService extends ServiceContractBase {
         // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
         accountCall,
+        teeUnsignedInteractions: options?.teeUnsignedInteractions,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
         claim: sponsor.subscribe?.claim,

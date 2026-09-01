@@ -2,8 +2,10 @@ import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
+import { warpChainBy } from "./chain"
 import {
   addVirtualAuthenticator,
+  FLOW_TIMEOUT,
   forwardBrowserProblems,
   hasCachedNameClaim,
   onboard,
@@ -22,12 +24,14 @@ import {
 // escrow (sponsored, sender-authorized refund). Requires the mock enclave
 // registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE
 // txs mined and the escrow paid.
-const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
+// Mirrors VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS in playwright.config.ts — the window the e2e build
+// bakes in so the creator's post-expiry reclaim is reachable inside a test.
+const EMAIL_CLAIM_WINDOW_SECONDS = 90
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
 const FUND_AMOUNT = (100n * 10n ** 18n).toString()
 
 test("paylink: sponsored create → sponsored claim", async ({ context, page }) => {
-  test.setTimeout(FLOW_TIMEOUT + 420_000)
+  test.setTimeout(FLOW_TIMEOUT)
   const handle = `pl${Date.now().toString(36)}`
   forwardBrowserProblems(page)
   await addVirtualAuthenticator(context, page)
@@ -62,10 +66,10 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   // The CTA reads "Connecting…" until the background TEE signer connect lands.
   // Assert it flips within a bounded window — a bricked connect should fail
   // here in minutes, not eat the whole test timeout on the click below.
-  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
+  await expect(page.getByTestId("paylink-create")).toBeEnabled({
     timeout: 180_000,
   })
-  await page.getByRole("button", { name: "Create paylink" }).click()
+  await page.getByTestId("paylink-create").click()
   // Success is the created link's own detail sheet over Activity.
   await raceErrorModal(page, "Additional information")
   // `sponsor` reverts without a subscription note, so the sponsored create + claim landing is what
@@ -80,7 +84,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
 
   // Claim: sponsored, payout to the active account.
-  await page.getByRole("button", { name: "Claim privately" }).click()
+  await page.getByTestId("link-claim").click()
   await raceErrorModal(page, "Claimed to your account")
 
   // ── Email-locked create on the same sponsored rail. The escrow binds the
@@ -95,38 +99,23 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await page.getByRole("button", { name: "Confirm" }).click()
   await expect(page.getByText("Validation")).toBeVisible()
   await expect(page.getByText("friend@example.com")).toBeVisible()
-  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
+  await expect(page.getByTestId("paylink-create")).toBeEnabled({
     timeout: 180_000,
   })
-  await page.getByRole("button", { name: "Create paylink" }).click()
+  await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Additional information")
 
   // View: flavor + email hint decode from the fragment alone; claiming is handed off to the app.
-  // The e2e build shortens EMAIL claim windows to 90s of CHAIN time
-  // (VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS), and a sandbox with a live block ticker warps the chain
-  // clock ~72s per block — so the window can already be gone by this view. The open-window
-  // assertions run only while it holds (CI runs --no-ticker, so it always holds there).
+  // Nothing has advanced the chain clock since the link was created, so the window is still open.
   await openCopiedLink(page)
-  const expiredNotice = page.getByText("expired unclaimed")
-  const lockedHint = page.getByText("locked to friend@example.com")
-  await expect(lockedHint.or(expiredNotice).first()).toBeVisible({ timeout: 60_000 })
-  if (!(await expiredNotice.isVisible())) {
-    await expect(page.getByText("Unclaimed", { exact: true })).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
-    // CopyableLinkRow (aria-label) plus the footer CTA both expose "Copy link"; pin the primary button.
-    await expect(
-      page.getByRole("button", { name: "Copy link" }).filter({ hasText: "Copy link" }),
-    ).toBeVisible()
+  await expect(page.getByText("locked to friend@example.com")).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText("Unclaimed", { exact: true })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
+  await expect(page.getByTestId("link-copy")).toBeVisible()
 
-    // ── Drive the expiry: each mined block warps the sandbox clock ~72s, so three empty blocks
-    // land well past the window.
-    execSync("pnpm sandbox:drive-blocks", {
-      cwd: BACKEND_DIR,
-      stdio: "pipe",
-      timeout: 300_000,
-      env: { ...process.env, DRIVE_BLOCKS_COUNT: "3" },
-    })
-  }
+  // ── Drive the expiry by warping the chain exactly past the window, rather than mining blocks
+  // and depending on how much clock each one happens to carry.
+  await warpChainBy(EMAIL_CLAIM_WINDOW_SECONDS * 2)
   // ── Reclaim: reload (the MSK is memory-lost, so the creator re-unlocks with the passkey) and
   // reclaim the escrow — a ClaimFPC-sponsored, sender-authorized refund_post_claim.
   await page.reload()
@@ -156,10 +145,10 @@ async function openCopiedLink(page: import("@playwright/test").Page) {
 /** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
 async function raceErrorModal(page: import("@playwright/test").Page, successText: string) {
   await Promise.race([
-    page.getByText(successText).waitFor({ timeout: 600_000 }),
+    page.getByText(successText).waitFor({ timeout: 300_000 }),
     page
       .getByRole("alertdialog")
-      .waitFor({ timeout: 600_000 })
+      .waitFor({ timeout: 300_000 })
       .then(async () => {
         const body = await page.locator("body").innerText()
         throw new Error(`flow surfaced an error instead of "${successText}": ${body.slice(0, 400)}`)

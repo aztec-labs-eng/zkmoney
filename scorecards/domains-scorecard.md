@@ -59,7 +59,7 @@ Anything a user or developer can interact with, directly or indirectly.
      hostname**: the zone has no wildcard record, and the app claims no `applinks:*.zk.money`, so
      the host does not resolve and iOS never intercepts it. It works today only as a QR payload the
      app parses locally. The name is carried for the registry cross-check, and for a web fallback
-     that is deliberately deferred (DESIGN.md §2.7)
+     that is deliberately deferred
    - ENS ownership of `zk.money`, claimed by proving the `_ens` TXT record through
      [DNSSEC](glossary.md#dnssec-and-ksk-key-signing-key)
    - Email deliverability for the domain (the SPF and DMARC records)

@@ -13,4 +13,4 @@ Replace this directory with a normal git dependency once upstream tags a release
 `6fcc547`. The `jwt` lib's `Nargo.toml` is the only consumer.
 
 Editing the sources here changes the zkJWT verifying key, which moves `ZKJWT_VKEY_HASH`,
-`ZKJWT_VK_BASE64`, and `PaylinkEmail`'s class id with it (DESIGN.md Check C/D).
+`ZKJWT_VK_BASE64`, and `PaylinkEmail`'s class id with it.
