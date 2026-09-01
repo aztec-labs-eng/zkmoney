@@ -70,10 +70,11 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)
     if (!paramsMatch)
       throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${fundOut.slice(-800)}`)
-    await page.evaluate(
-      (p) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p])),
-      JSON.parse(paramsMatch[1]!),
-    )
+    await page.evaluate((p) => {
+      localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p]))
+      // The deposit screen's first-visit disclaimer would sit over the Generate button below.
+      localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
+    }, JSON.parse(paramsMatch[1]!))
 
     await page.getByRole("button", { name: "Create payment link" }).click()
     await page.getByLabel("Amount", { exact: true }).fill("5")
