@@ -220,12 +220,26 @@ if (missing.length) { console.error('missing sandbox addresses: ' + missing.join
 "
 say "obsidion contracts OK"
 
+# ── 4b. Resolver broadcaster fee juice ──────────────────────────────────────
+# resolver-service pays every broadcast_sipa from the resolver's own L2 account, so an empty
+# balance stalls the deposit rail silently — the SIPA is discovered, never broadcast, never swept.
+# Idempotent: a no-op once the account is above the floor.
+say "funding the resolver L2 account's fee juice"
+(cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
+  pnpm oxide:sandbox:fund-resolver) > "$LOG_DIR/fund-resolver.log" 2>&1 || {
+  echo "resolver fee-juice funding failed (see $LOG_DIR/fund-resolver.log)"; exit 1; }
+say "resolver fee juice OK"
+
 # ── 5. Backend services ─────────────────────────────────────────────────────
+LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
+LAUNCHER_PID=""
 if wait_http http://localhost:8083/health 1 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
 else
   say "starting backend services launcher (${SERVER_ARGS[*]})"
-  nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
+  rm -f "$LAUNCHER_READY_FILE"
+  LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
+  LAUNCHER_PID=$!
   wait_http http://localhost:8083/health 120 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   wait_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   # The launcher backgrounds the relayer behind a minutes-long runtime build. The deposit-flow
@@ -316,15 +330,48 @@ wait_http http://localhost:8083/oxide/sandbox.json 10 1 || {
 say "config profile OK (http://localhost:8083/profiles/sandbox.json)"
 
 echo ""
+# The launcher keeps working long after the two health checks above — it still starts the resolver
+# and the relayer, and tears every service back down if enclave registration fails. Summarizing
+# before it reaches steady state reports ports that are killed seconds later.
+if [ -n "$LAUNCHER_PID" ]; then
+  say "waiting for the services launcher to reach steady state"
+  for _ in $(seq 1 150); do
+    [ -f "$LAUNCHER_READY_FILE" ] && break
+    kill -0 "$LAUNCHER_PID" 2>/dev/null || break
+    sleep 2
+  done
+  [ -f "$LAUNCHER_READY_FILE" ] || { echo "services launcher exited before steady state (see $LOG_DIR/servers.log)"; exit 1; }
+fi
+
+# resolver-service compiles its runtime on first launch, so give it a bounded wait rather than an
+# exemption below — a resolver that is merely slow and one that died both read as "000" otherwise.
+wait_http http://localhost:5070/health 60 >/dev/null 2>&1 || true
+
 say "endpoint summary"
+UNHEALTHY=""
 for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "5060/health" "5070/health" "5090/health"; do
-  printf "  %-30s %s\n" "$p" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p")"
+  code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p" || true)
+  printf "  %-30s %s\n" "$p" "$code"
+  [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
 done
+# The relayer has no HTTP surface, so its liveness is the process itself. Checked here too, not
+# just on the cold path above, so a warm re-run notices a relayer that died since.
+if pgrep -f "oxide-relayer/dest/bin/oxide-relayer.js" >/dev/null 2>&1; then
+  printf "  %-30s %s\n" "oxide-relayer (process)" "up"
+else
+  printf "  %-30s %s\n" "oxide-relayer (process)" "DOWN"
+  UNHEALTHY="$UNHEALTHY oxide-relayer"
+fi
 echo ""
+# Fail loudly. Every service here gates a flow that breaks far from its cause when the service is
+# missing — a SIPA that is discovered but never broadcast, a sweep that never lands on L1.
+if [ -n "$UNHEALTHY" ]; then
+  echo "Stack is NOT healthy —$UNHEALTHY"
+  echo "  grep -iE 'error|fatal' $LOG_DIR/servers.log"
+  exit 1
+fi
 echo "Stack is up. Next:"
 echo "  cd packages/web-wallet"
 echo "  VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \\"
 echo "    VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev   # app on :5173"
 echo "  pnpm test:e2e:onboarding   # or test:e2e:paylink / test:e2e"
-echo "  (resolver-service on 5070 builds once in the background; it gates SIPA"
-echo "   deposits only — watch $LOG_DIR/servers.log)"

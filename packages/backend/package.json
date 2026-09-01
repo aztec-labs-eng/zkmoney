@@ -20,6 +20,7 @@
     "oxide:sandbox:roll-portal": "tsx scripts/rollSandboxPortal.ts",
     "oxide:sandbox:publish-fpc": "node ../../scripts/build-oxide-tee.mjs && tsx scripts/publishSandboxSponsoredFpc.ts",
     "oxide:sandbox:fund-sipa": "tsx scripts/fundSipaSandbox.ts",
+    "oxide:sandbox:fund-resolver": "tsx scripts/fundResolverL2Account.ts",
     "oxide:sandbox:flip-registry": "tsx scripts/updateRegistryRecordSandbox.ts",
     "oxide:sandbox:pin-generations": "tsx scripts/pinGenerationsSandbox.ts",
     "transfer:anvil": "tsx scripts/transferAnvil.ts",
