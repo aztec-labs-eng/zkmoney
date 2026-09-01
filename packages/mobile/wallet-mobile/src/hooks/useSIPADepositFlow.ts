@@ -23,7 +23,7 @@
  * `dev` manifest); the caller keeps the legacy flow wired otherwise.
  */
 
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { quotedDepositFee, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Linking, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
@@ -206,8 +206,12 @@ export function useSIPADepositFlow({
     }
   }, [enabled, publicClient])
 
-  // Fee patch stamped onto the record wherever the gross `amount` is written;
-  // omitted (not cleared) while the fee read is still pending.
+  /** The whole cost of depositing, for display and the send gate. Null until the read lands. */
+  const quotedFee = depositFeeFloor != null ? quotedDepositFee(depositFeeFloor, NETWORK) : null
+
+  // Fee patch stamped onto the record wherever the gross `amount` is written; the relayer half
+  // alone, since it feeds `gross = netAmount + fee` and the pool only ever took that. Omitted
+  // (not cleared) while the fee read is still pending.
   const depositFeePatch = (): { fee?: string } =>
     depositFeeFloorRef.current != null ? { fee: depositFeeFloorRef.current.toString() } : {}
 
@@ -353,11 +357,15 @@ export function useSIPADepositFlow({
   const resolveFreshAddress = useCallback(async (): Promise<Address> => {
     const tag = userTagRef.current
     if (!tag) throw new Error("Tag not ready yet")
-    if (!tuple?.registry || !tuple.ensDomain) {
+    if (!tuple?.sipaResolver || !tuple.ensDomain) {
       throw new Error("oxide manifest not resolved yet")
     }
     const name = `${tag}.${tuple.ensDomain}`
-    const address = await resolveSipaAddress(publicClient as never, tuple.registry as Address, name)
+    const address = await resolveSipaAddress(
+      publicClient as never,
+      tuple.sipaResolver as Address,
+      name,
+    )
     setSipaAddress(address)
     setResolvedName(name)
 
@@ -500,11 +508,12 @@ export function useSIPADepositFlow({
       if (depositFeeFloor === null) return true // floor unknown — let the chain arbitrate
       try {
         const raw = BigInt(Math.round(Number(amount) * 10 ** TOKEN_DECIMALS))
-        if (raw > depositFeeFloor) return true
-        const floorHuman = formatUnits(depositFeeFloor, TOKEN_DECIMALS)
+        const quoted = quotedDepositFee(depositFeeFloor, NETWORK)
+        if (raw > quoted) return true
+        const floorHuman = formatUnits(quoted, TOKEN_DECIMALS)
         showErrorModal({
           title: "Amount too small",
-          message: `Deposits must exceed the protocol fee of ${floorHuman} ${WALLET_TOKEN_SYMBOL} — smaller amounts can never be swept and would need manual recovery.`,
+          message: `Deposits must exceed the ${floorHuman} ${WALLET_TOKEN_SYMBOL} deposit fee — smaller amounts leave nothing to credit and would need manual recovery.`,
           context: "deposit:fee-floor",
         })
         return false
@@ -896,7 +905,7 @@ export function useSIPADepositFlow({
     balanceLoading: walletConnect.balanceStatus === "loading",
     currency: WALLET_TOKEN_SYMBOL,
     txStatus: walletConnect.txStatus,
-    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
+    ...depositFeeProps(quotedFee, TOKEN_DECIMALS),
     onAddFundsTap: handleDepositAddFunds,
     onAmountChipTap: () => {},
     onBack: () => setDepositStep("connect"),
@@ -908,7 +917,7 @@ export function useSIPADepositFlow({
     networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum",
     qrPayload: manualTransferQrPayload,
     isGenerating: manualIsGenerating,
-    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
+    ...depositFeeProps(quotedFee, TOKEN_DECIMALS),
     validityNote:
       "Single-use address — send once, within 24 hours. Get a fresh one for the next deposit.",
     onCopyTap: handleCopyDepositAddress,

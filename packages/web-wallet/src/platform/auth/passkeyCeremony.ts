@@ -5,6 +5,10 @@
  * inject a fake and Playwright exercises the real one.
  */
 
+/** WebAuthn present at all — absent on old or locked-down browsers. */
+export const passkeysSupported = () =>
+  typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined"
+
 export function bytesToBase64Url(bytes: Uint8Array): string {
   let bin = ""
   for (const b of bytes) bin += String.fromCharCode(b)

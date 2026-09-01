@@ -1,12 +1,12 @@
-import { createPublicClient, type PublicClient } from "viem"
+import { createPublicClient, parseAbi, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
-  fetchSignupResolver,
+  fetchSignupResolverOperator,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
-import { ContractService } from "@obsidion/sdk"
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
@@ -27,13 +27,49 @@ export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): 
 export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   const key = cacheKey(config)
   if (cached?.key !== key) {
-    const tuple = loadOxideManifestTuple({ ...config.oxideProfile, network: config.network })
+    const tuple = loadOxideManifestTuple({ ...config.oxideProfile, network: config.network }).then(
+      (loaded) => withRegistryController(config, loaded),
+    )
     cached = { key, tuple }
     tuple.catch(() => {
       if (cached?.tuple === tuple) cached = undefined
     })
   }
   return cached.tuple
+}
+
+// TEMPORARY — remove once oxide's manifest carries registrationController. A manifest published
+// before oxide added the field omits a controller the registry already has blessed; without it the
+// schedule reads fall back to the registry, which no longer holds them. The manifest value wins when
+// present; a zero or failed read leaves the tuple as loaded.
+const REGISTRY_CONTROLLER_ABI = parseAbi([
+  "function registrationController() view returns (address)",
+])
+
+async function withRegistryController(
+  config: WebWalletConfig,
+  tuple: OxideEnvTuple,
+): Promise<OxideEnvTuple> {
+  if (
+    (tuple.registrationController && !isAllZeroHex(tuple.registrationController)) ||
+    !tuple.registry
+  ) {
+    return tuple
+  }
+  try {
+    const controller = await l1PublicClient(config).readContract({
+      address: tuple.registry as Address,
+      abi: REGISTRY_CONTROLLER_ABI,
+      functionName: "registrationController",
+    })
+    return isAllZeroHex(controller) ? tuple : { ...tuple, registrationController: controller }
+  } catch (err) {
+    console.warn(
+      "registrationController read from the registry failed; manifest tuple used as is",
+      err,
+    )
+    return tuple
+  }
 }
 
 /**
@@ -45,7 +81,7 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
   field: K,
 ): NonNullable<OxideEnvTuple[K]> {
   const value = tuple[field]
-  if (value === undefined || value === null) {
+  if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
     throw new Error(`oxide manifest lacks ${String(field)}`)
   }
   return value
@@ -70,16 +106,10 @@ export async function oxideEnvFor(config: WebWalletConfig): Promise<{
 }> {
   const tuple = await getOxideTuple(config)
   const publicClient = l1PublicClient(config)
-  const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
-  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
-  // published registry (prod.json's is zero); on testnet it stays the manifest's.
-  const accountFactory = await resolveOxideAccountFactory({
-    network: config.network,
-    tuple,
-    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
-  })
+  const resolverOperator = await fetchSignupResolverOperator(publicClient, tuple, config.network)
+  const accountFactory = resolveOxideAccountFactory({ tuple })
   const env = oxideEnvFromTuple(tuple, {
-    resolver,
+    resolverOperator,
     l1ChainId: config.l1ChainId,
     accountFactory,
   })

@@ -9,18 +9,27 @@ import {
   useContractServiceContext,
   type Contact,
 } from "@obsidion/front-core"
+import { provingProgress } from "@obsidion/proving-progress"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import {
+  amountBucket,
+  failureCode,
+  fireEvent,
+  lapTimer,
+  requestAmountBucket,
+} from "../../lib/analytics"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PayModalChrome } from "../../ui/PayModalChrome"
-import { useBack } from "../../ui/hooks"
+import { useBack, useProvingOutcome } from "../../ui/hooks"
+import { openNotificationsPanel } from "../../ui/NotificationsPanel"
+import { trackSendProgress } from "../notifications/txProgress"
 import { runContactPay, type PayStage } from "./contactPay"
 import { findContactEntry } from "./contactsView"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
-import { PayWorking } from "./PayWorking"
+import { PayWorking, type PayWorkingBeat } from "./PayWorking"
 import { SendScreen } from "./SendScreen"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
@@ -63,8 +72,11 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const [amount, setAmount] = useState(request && request.amount > 0 ? String(request.amount) : "")
   const [note, setNote] = useState(request?.note ?? "")
   const [stage, setStage] = useState<PayStage>("resolving")
+  const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
+  const [failedOnce, setFailedOnce] = useState(false)
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
+  const handedOff = useRef(false)
 
   useEffect(() => {
     ContactStorage.get()
@@ -72,6 +84,22 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       .then((entries) => setEntry(findContactEntry(entries, idOrTag ?? "") ?? null))
       .catch(console.warn)
   }, [idOrTag])
+
+  // Funnel top: a fulfilling send is the payer opening a request; a plain send starts at the
+  // contact pick. Fires once per screen entry.
+  useEffect(() => {
+    if (request) {
+      fireEvent("request_opened", {
+        source: request.source ?? "contact",
+        amount_bucket: requestAmountBucket(request.amount),
+      })
+    } else if (mode === "send") {
+      fireEvent("send_contact_selected")
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
+  }, [])
+
+  useProvingOutcome(phase === "working" && mode === "send", "send", stage)
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
@@ -90,6 +118,28 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     else navigate(entry ? `/contacts/${idOrTag}` : "/activity", { replace: true })
   }, [navigate, routerState, entry, idOrTag])
 
+  // The passkey ceremony is the last beat the send needs the user for, so the screen leaves as soon
+  // as it ends: the proof finishes with no UI attached, and the panel opens on the live row that
+  // now carries it. Also the fallback exit for a send that never signs (an already-authorized
+  // session), so the flow can never sit on a spinner nothing will clear.
+  const handOff = useCallback(() => {
+    if (handedOff.current) return
+    handedOff.current = true
+    openNotificationsPanel()
+    finish()
+  }, [finish])
+
+  useEffect(() => {
+    if (phase !== "working" || !isSend) return
+    const onSigning = () => setBeat("signing")
+    provingProgress.on("signing-start", onSigning)
+    provingProgress.on("signing-end", handOff)
+    return () => {
+      provingProgress.off("signing-start", onSigning)
+      provingProgress.off("signing-end", handOff)
+    }
+  }, [phase, isSend, handOff])
+
   // Brief success beat before the chat takes over; cleanup cancels it if the user leaves first.
   useEffect(() => {
     if (phase !== "sent") return
@@ -97,11 +147,24 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     return () => clearTimeout(timer)
   }, [phase, finish])
 
+  const toConfirm = () => {
+    // Plain sends only: a fulfilling send belongs to the request funnel, and letting it enter the
+    // contact-send funnel mid-way would fabricate step-2/3 conversions with no step 1.
+    if (isSend && !request) fireEvent("send_amount_confirmed")
+    setPhase("confirm")
+  }
+
   const submit = async () => {
+    if (failedOnce) fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
     setPhase("working")
     setStage("resolving")
+    setBeat("preparing")
     cancelled.current = false
+    handedOff.current = false
     const elapsed = lapTimer()
+    // Handing off at signing-end means the rest of the send outlives this screen; every branch
+    // below has to reach the user through the notification row, not component state.
+    const progress = isSend ? trackSendProgress(`$${parsed} to @${targetTag ?? ""}`) : undefined
     try {
       const tag = targetTag
       // Behind WalletGate, which already applied the stricter onboarded-identity read.
@@ -136,27 +199,48 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         (s) => {
           if (s === "proving" && cancelled.current) throw new Error("Cancelled")
           setStage(s)
+          progress?.stage(s)
         },
       )
       // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
       // split rides tx_timing (flow "send"). Range only — never the exact amount or tag.
       if (result.txHash) {
+        progress?.done(result.txHash)
         fireEvent("send_submitted", {
           duration_ms: elapsed(),
           amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+          // Lets the contact-send funnel exclude fulfilling sends (they enter via request_opened,
+          // not send_contact_selected) while volume counts keep every send.
+          fulfills_request: !!request,
+        })
+        if (request) {
+          fireEvent("request_paid", {
+            source: request.source ?? "contact",
+            amount_bucket: requestAmountBucket(parsed),
+          })
+        }
+      }
+      if (!isSend) {
+        fireEvent("request_created", {
+          source: "contact",
+          amount_bucket: requestAmountBucket(parsed),
         })
       }
-      setPhase("sent")
+      if (isSend) handOff()
+      else setPhase("sent")
     } catch (e) {
       if (cancelled.current) {
+        progress?.fail("Cancelled")
         setPhase("confirm")
         return
       }
+      progress?.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", {
         action: isSend ? "contact:send" : "contact:request",
         code: failureCode(e),
       })
       showReportableError(e, isSend ? "contact:send" : "contact:request")
+      setFailedOnce(true)
       setPhase("confirm")
     }
   }
@@ -175,11 +259,11 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           {phase === "sent" ? (
             <div className="ww-pay__working">
               <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-              <span className="ww-pay__title">{isSend ? "Sending now" : "Request sent"}</span>
+              <span className="ww-pay__title">Request sent</span>
             </div>
           ) : phase === "working" ? (
             <PayWorking
-              stage={stage}
+              beat={beat}
               onCancel={() => {
                 cancelled.current = true
               }}
@@ -208,7 +292,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
                   validAmount={validAmount}
                   onAmount={setAmount}
                   onNote={setNote}
-                  onContinue={() => setPhase("confirm")}
+                  onContinue={toConfirm}
                 />
               )}
 

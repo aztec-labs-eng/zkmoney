@@ -1,18 +1,16 @@
 import {
-  ADDRESS_REGISTRY_URL as CORE_ADDRESS_REGISTRY_URL,
   AZTEC_NODE_URL,
   L1_RPC_URL as CORE_L1_RPC_URL,
   Network,
   SERVICE_PORTS,
   TESTNET_NODE_URL,
-  resolveOxideEnvProfile,
   readTimingBenchFlag,
 } from "@obsidion/sdk"
 // Direct-core import (not via the @obsidion/sdk barrel): config.releaseMode.test
-// mocks @obsidion/sdk, so pulling the dev profile straight from the unmocked
-// leaf keeps the test from having to extend that mock. Established mobile
-// pattern (see appAttestCircuit.ts, paymentsChat.ts).
-import { GENERATIONS, OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+// mocks @obsidion/sdk, so pulling these straight from the unmocked leaf keeps
+// the test from having to extend that mock. Established mobile pattern (see
+// appAttestCircuit.ts, paymentsChat.ts).
+import { GENERATIONS, OXIDE_VERSION_ALLOWLIST } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
@@ -110,14 +108,19 @@ export const NETWORK: Network = resolveNetwork(process.env.EXPO_PUBLIC_NETWORK)
 // surface or persist a mainnet network. The mainnet-pointer build sets it true.
 export const ENABLE_MAINNET = process.env.EXPO_PUBLIC_ENABLE_MAINNET === "true"
 
-export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"
-
 // On physical device, replace localhost with the dev machine's LAN IP. Exported so callers that
 // consume a URL not sourced from env — e.g. the resolver gateway URL viem reads from the Registry's
 // on-chain CCIP `OffchainLookup` — can apply the same rewrite before the phone dials localhost (itself).
 export const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
 export const toDeviceUrl = (url: string) =>
   !IS_SIMULATOR && DEV_MACHINE_IP ? url.replace("localhost", DEV_MACHINE_IP) : url
+
+// ─── Config profile ─────────────────────────────────────────────────────────
+// The document the app boots from — its only address source; a release build without the URL
+// throws at module load. Boot lives in src/boot/profileBoot.ts.
+export const CONFIG_PROFILE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL ?? "")
+export const CONFIG_EXPECTED_PROFILE_ID = process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID ?? ""
+export const PROFILE_MODE = CONFIG_PROFILE_URL !== ""
 
 // Canonical generation's band (GENERATIONS[].{nodeUrl,services}): sandbox node + service URLs
 // default from the manifest so a cutover flip reroutes the app without env edits. Env overrides
@@ -129,19 +132,6 @@ const GEN_SERVICES: { addressRegistry?: string; accountService?: string } =
 
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
 export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? ""
-// Sandbox default is filled in HERE (not left to ContractService's
-// undefined→localhost fallback) so it goes through toDeviceUrl(): on a
-// physical device with EXPO_PUBLIC_DEV_MACHINE_IP set, "localhost" must be
-// rewritten to the dev machine — ContractService's own default would point
-// the phone at itself. Testnet leaves "" so the SDK default registry applies.
-export const ADDRESS_REGISTRY_URL = toDeviceUrl(
-  (process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "") ||
-    (NETWORK === Network.SANDBOX
-      ? `${
-          GEN_SERVICES.addressRegistry ?? `http://localhost:${SERVICE_PORTS.addressRegistry}`
-        }/addresses`
-      : ""),
-)
 // Obsidion's productionized account-service (a1 gasless onboarding: bundler +
 // paymaster-signer + domain-signer). OUR service at OUR URL — never the
 // manifest's `accountServiceUrl` (oxide's reference service). HTTPS-guarded in
@@ -167,8 +157,7 @@ export const WAITLIST_URL = process.env.EXPO_PUBLIC_WAITLIST_URL ?? "https://zk.
 // every oxide redeploy, so a bundle-inlined value goes stale by design. It is
 // resolved at runtime from oxide's env-registry manifest (one atomic tuple
 // with the portal address) via ContractService.getOxideClient() — see
-// `useAsset` in @obsidion/front-core and OXIDE_ENV_PROFILES in
-// @obsidion/core/constants.
+// `useAsset` in @obsidion/front-core.
 
 // Mac receiver for the on-device tx-timing benchmark
 // (scripts/benchmark-receiver.mjs). Set
@@ -213,44 +202,53 @@ export const NODE_URL = toDeviceUrl(NODE_URL_BY_NETWORK[NETWORK])
 export const NODE_API_KEY = NODE_API_KEY_BY_NETWORK[NETWORK] || undefined
 export const L1_RPC_URL = toDeviceUrl(L1_RPC_URL_BY_NETWORK[NETWORK])
 
-// Set on process.env so SDK constants pick them up
-if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_URL
+/**
+ * Whether this network's node URL was set by hand — `NODE_URL` folds the default in and cannot
+ * carry the difference; a profile version supplies the node URL only where nobody chose one.
+ */
+export const NODE_URL_EXPLICIT = !!{
+  [Network.SANDBOX]: process.env.EXPO_PUBLIC_NODE_URL_SANDBOX,
+  [Network.TESTNET]: process.env.EXPO_PUBLIC_NODE_URL_TESTNET,
+  [Network.MAINNET]: process.env.EXPO_PUBLIC_NODE_URL_MAINNET,
+}[NETWORK]
 
 // ─── Release guards (mirrors the IS_TEST_ACCOUNT pattern above) ─────────────
 
-// Resolve the oxide manifest profile through the SAME helper ContractService
-// uses at runtime, so these guards inspect the exact URL the app will fetch
-// rather than re-deriving it from constants.
-//
-// CRITICAL: "" must not reach the resolver here. The empty string is the
-// deploy script's "local registry file is the source of truth" sentinel and
-// DISABLES the profile — so a release build that merely forgot
-// EXPO_PUBLIC_ADDRESS_REGISTRY_URL would silently skip both the runtime
-// overlay and the dev.json crash below (guard false-negative). An unset env
-// var means "use the default registry" on mobile, never deploy mode; the
-// effective URL below matches what ContractService resolves when the
-// _layout option is undefined.
-const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTRY_URL
+// A release binary boots from a config profile — without one there is no address source at all.
+if (!__DEV__ && !PROFILE_MODE) {
+  throw new Error(
+    "Release builds require EXPO_PUBLIC_CONFIG_PROFILE_URL — the config profile supplies the " +
+      "contract addresses, the endpoints and the oxide pointer, and there is nothing to boot " +
+      "from without it.",
+  )
+}
+
+// Resolve the oxide manifest pointer through the SAME helper ContractService
+// uses at runtime, so these guards inspect the exact manifest the app will
+// fetch rather than re-deriving it.
 
 // ─── Oxide env selector (dev | staging | local) ─────────────────────────────
 // EXPO_PUBLIC_OXIDE_ENV picks the oxide manifest without a source edit: `staging`
-// (the default) is the shipped manifest; `dev` points at oxide's live v4
-// deployment (dev.json), and `local`/`sandbox` points at a locally-served
-// schema-v2 sandbox manifest. The selected profile is the `override` arg to BOTH
-// resolveOxideEnvProfile here (so the guards inspect the selected URL) AND
-// ContractService at runtime (set on `contractServiceOptions.oxideEnvProfile` in
-// app/_layout.tsx) — one exported value, so the guard and the runtime fetch can
-// never diverge (origin D3). For `staging`/unset the profile is the shipped
-// per-network manifest
-// (OXIDE_ENV_PROFILES[network]) — the same value the default resolution would
-// pick, now materialized eagerly so the exported profile is always concrete.
+// (the default) leaves the pointer to the config profile's version; `dev` points at
+// an env-supplied manifest URL (oxide's dev.json), and `local`/`sandbox` points at
+// the locally-served schema-v2 sandbox manifest. `OXIDE_ENV_OVERRIDE` is what the
+// guards below inspect AND what ContractService fetches at runtime (set on
+// `contractServiceOptions.oxideEnvProfile` in app/_layout.tsx) — one exported
+// value, so the guard and the runtime fetch can never diverge.
 //
 // EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the stream. Only the two
 // parity-verified lineages are allowed — v5 (canonical band) and v4 (frozen
 // band / dev.json): other streams the remote manifest exposes (v4new / mitch-*
 // / vtest) would resolve bytecode the app's class IDs don't match.
 const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
-const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4", "v5"]
+/**
+ * Whether the pointer was picked by hand; the version's pointer applies only where nothing was.
+ * The mainnet vars do NOT count — they are required for the frozen exit, and counting them would
+ * install the frozen stream over the version the wallet booted.
+ */
+export const OXIDE_ENV_EXPLICIT = !!(
+  process.env.EXPO_PUBLIC_OXIDE_ENV || process.env.EXPO_PUBLIC_OXIDE_VERSION
+)
 if (
   OXIDE_ENV_SELECTOR !== "dev" &&
   OXIDE_ENV_SELECTOR !== "staging" &&
@@ -265,29 +263,28 @@ if (
 }
 const localOxideManifestUrl = toDeviceUrl(
   process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL ||
-    `${
-      GEN_SERVICES.addressRegistry ?? `http://localhost:${SERVICE_PORTS.addressRegistry}`
-    }/oxide/sandbox.json`,
+    `http://localhost:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
 )
-// The oxide env profile is REQUIRED, not an optional dev override: registration
-// and every tag resolution now run against oxide's Registry (the ens-gateway is
-// gone), so a missing profile is a fatal misconfiguration rather than a
-// silently-disabled feature. `dev` selects the live-v4 dev.json; `staging`/unset
-// selects the shipped per-network manifest; `local`/`sandbox` selects the local
-// manifest URL above. A network with no profile (mainnet unless explicitly
-// overridden) has no Registry to reach, so we fail fast at load instead of
-// booting into a state where the first tag operation throws.
-function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
+// An env-selected pointer is the exception; the profile's version supplies one wherever nothing
+// was chosen by hand. `staging`/unset yields `undefined` and the boot gate seeds the version's.
+function resolveRequiredOxideEnvProfile(): OxideEnvProfile | undefined {
   if (OXIDE_ENV_SELECTOR === "dev") {
+    const devManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL
+    if (!devManifestUrl) {
+      throw new Error(
+        "EXPO_PUBLIC_OXIDE_ENV=dev requires EXPO_PUBLIC_OXIDE_MANIFEST_URL — the dev manifest " +
+          "has no baked pointer.",
+      )
+    }
     return {
-      ...OXIDE_DEV_ENV_PROFILE,
-      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || OXIDE_DEV_ENV_PROFILE.version,
+      manifestUrl: toDeviceUrl(devManifestUrl),
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || "v4",
+      expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA || undefined,
     }
   }
   if (OXIDE_ENV_SELECTOR === "local" || OXIDE_ENV_SELECTOR === "sandbox") {
-    // Canonical band's stack label is the versions.* key on that band's sandbox.json
-    // (:8082 → v4 pre-cutover, :8182 → v5 post-cutover). Hardcoding "v4" after
-    // cutover fetches :8182 and looks up versions.v4 → "no entry for pinned version".
+    // Canonical band's stack label is the versions.* key on that band's sandbox.json.
+    // Hardcoding "v4" after cutover looks up versions.v4 → "no entry for pinned version".
     return {
       manifestUrl: localOxideManifestUrl,
       version: process.env.EXPO_PUBLIC_OXIDE_VERSION || GEN_CANONICAL?.stack || "v4",
@@ -295,18 +292,18 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
     }
   }
   if (NETWORK === Network.MAINNET) {
-    // Design B: the mainnet profile is env-supplied via static EXPO_PUBLIC reads
-    // (so Metro inlines them), NOT a baked OXIDE_ENV_PROFILES constant. Version
-    // defaults to the same-sha "v4" cut (already allowlisted). A mainnet build with
-    // no manifest pointer must fail here rather than boot pointer-less;
-    // manifest-incompatible is made fatal downstream (OxideEnvRegistryClient
-    // prod-schema gate).
+    // The mainnet pointer is env-supplied; a build with no pointer must fail here rather than
+    // boot pointer-less (manifest-incompatible is made fatal downstream).
     const mainnetManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET
     if (!mainnetManifestUrl) {
+      // Required in profile mode too — the frozen v4 exit reads this baked pointer, no version
+      // can supply it, and absent it would resolve another deployment's enclave on a
+      // funds-recovery path.
       throw new Error(
         "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET " +
           "(plus _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot without an oxide " +
-          "manifest pointer.",
+          "manifest pointer — the frozen v4 exit reads it even when a config profile supplies " +
+          "the live version.",
       )
     }
     // The same-sha pin is a real-funds safety input, not an optional hint: the
@@ -327,41 +324,53 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
       expectedGitSha: mainnetExpectedGitSha,
     }
   }
-  const shipped = OXIDE_ENV_PROFILES[NETWORK as Network]
-  if (!shipped) {
+  // `staging`/unset: the config profile's version supplies the pointer at boot. A bare stream
+  // re-pin has no manifest URL to attach to, so it fails loudly rather than being ignored.
+  if (process.env.EXPO_PUBLIC_OXIDE_VERSION) {
     throw new Error(
-      `No oxide env profile is configured for network "${NETWORK}". Registration and tag ` +
-        `resolution run entirely against oxide's Registry, so a profile is required. Use a ` +
-        `network with a shipped profile (testnet) or set EXPO_PUBLIC_OXIDE_ENV=dev/local.`,
+      "EXPO_PUBLIC_OXIDE_VERSION without EXPO_PUBLIC_OXIDE_ENV has nothing to pin — the config " +
+        "profile's version supplies the pointer. Set EXPO_PUBLIC_OXIDE_ENV (with its manifest " +
+        "URL) to select a stream by hand, or unset the version.",
     )
   }
-  // Band follows the same canonical-generation rule boot uses, so the manifest tuple (pool,
-  // resolver, l2Token) can never disagree with the booted rollup. Per-band drift-WARN shas live
-  // on the GENERATIONS entries; the shipped profile's own values are the last-resort fallback.
-  const version =
-    process.env.EXPO_PUBLIC_OXIDE_VERSION ||
-    GENERATIONS.find((g) => g.status === "canonical")?.stack ||
-    shipped.version
-  const band = GENERATIONS.find((g) => g.stack === version)
-  return { ...shipped, version, expectedGitSha: band?.expectedGitSha ?? shipped.expectedGitSha }
+  return undefined
 }
-export const OXIDE_ENV_OVERRIDE: OxideEnvProfile = resolveRequiredOxideEnvProfile()
-if (!OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
+/** The env-selected pointer. `undefined` only in profile mode, where the version supplies one. */
+export const OXIDE_ENV_OVERRIDE: OxideEnvProfile | undefined = resolveRequiredOxideEnvProfile()
+if (OXIDE_ENV_OVERRIDE && !OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
   throw new Error(
     `EXPO_PUBLIC_OXIDE_VERSION=${OXIDE_ENV_OVERRIDE.version} is not a parity-verified oxide stream. ` +
       `Only ${OXIDE_VERSION_ALLOWLIST.join(
         ", ",
       )} matches the pinned vendored artifacts; other streams ` +
-      `(v4new / v5 / mitch-* / vtest) resolve a manifest whose deployed bytecode the app's class IDs ` +
+      `(v4new / mitch-* / vtest) resolve a manifest whose deployed bytecode the app's class IDs ` +
       `do not match. Unset EXPO_PUBLIC_OXIDE_VERSION or pin a parity-verified stream.`,
   )
 }
 
-const oxideEnvProfile = resolveOxideEnvProfile(
-  NETWORK as Network,
-  OXIDE_ENV_OVERRIDE,
-  effectiveAddressRegistryUrl,
-)
+let activeOxideEnvProfile = OXIDE_ENV_OVERRIDE
+
+/**
+ * The one oxide manifest authority — every consumer reads it here, so a profile can never move
+ * one of them and leave the rest on another stack. Seeded by the boot gate (which on mainnet
+ * proves the version's pointer against the baked pair) or served from an env selector.
+ */
+export function getOxideEnvProfile(): OxideEnvProfile {
+  if (!activeOxideEnvProfile) {
+    throw new Error(
+      "No oxide manifest pointer is resolved. Registration and every tag resolution run against " +
+        "oxide's Registry, so profile-mode boot must seed one before the app tree mounts.",
+    )
+  }
+  return activeOxideEnvProfile
+}
+
+/** Boot-gate seam, mirroring `setL1Addresses`: profile mode installs the version's pointer here. */
+export function setOxideEnvProfile(profile: OxideEnvProfile): void {
+  activeOxideEnvProfile = profile
+}
+
+const oxideEnvProfile = OXIDE_ENV_OVERRIDE ?? null
 
 // Escape hatch for the dev.json guard below: local Release-mode device
 // smokes against the dev tier are legitimate (Release is required for
@@ -369,14 +378,14 @@ const oxideEnvProfile = resolveOxideEnvProfile(
 // Same carry-over caveat as IS_TEST_ACCOUNT above — this is inlined from
 // `.env` at bundle time, so it must never be set in an EAS/release
 // profile; it exists only for local smoke builds.
-const ALLOW_DEV_MANIFEST_IN_RELEASE =
+export const ALLOW_DEV_MANIFEST_IN_RELEASE =
   process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE === "true"
 
 // dev.json is oxide's repurposable dev manifest and must NEVER ship in a
 // released binary — when that env is torn down / re-pointed at anvil, every
-// installed copy would silently start reading the wrong environment. Flip the
-// OXIDE_ENV_PROFILES constant to staging.json at cutover; until then, release
-// builds crash loudly here instead of shipping the time bomb.
+// installed copy would silently start reading the wrong environment. This
+// checks the env-selected pointer at load; the served pointer gets the same
+// check in the boot gate (assertPointerUsable).
 if (
   !__DEV__ &&
   !ALLOW_DEV_MANIFEST_IN_RELEASE &&
@@ -385,8 +394,8 @@ if (
 ) {
   throw new Error(
     `Release build resolves the oxide manifest to ${oxideEnvProfile.manifestUrl} — ` +
-      "dev.json must never ship in a released binary, and local sandbox.json must not ship either. Pin staging.json in " +
-      "OXIDE_ENV_PROFILES (@obsidion/core/constants) before building for release. " +
+      "dev.json must never ship in a released binary, and local sandbox.json must not ship " +
+      "either. Unset the EXPO_PUBLIC_OXIDE_* selector so the config profile's pointer applies. " +
       "For a LOCAL Release-mode device smoke against the dev tier or sandbox, set " +
       "EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true in .env (never in an EAS profile).",
   )
@@ -416,12 +425,13 @@ const isPrivateHostUrl = (url: string): boolean => {
 // these values are env-injected at bundle time and rewritten by toDeviceUrl.
 if (!__DEV__) {
   const nonEnclaveOutbound: Record<string, string> = {
-    ADDRESS_REGISTRY_URL,
     ACCOUNT_SERVICE_URL,
     FAUCET_URL,
     NODE_URL,
     L1_RPC_URL,
     OXIDE_MANIFEST_URL: oxideEnvProfile?.manifestUrl ?? "",
+    // The profile pointer supplies every address and endpoint — plaintext hands it all over.
+    CONFIG_PROFILE_URL,
   }
   const insecure = Object.entries(nonEnclaveOutbound)
     .filter(([, url]) => url !== "" && !url.startsWith("https://") && !isPrivateHostUrl(url))
@@ -445,7 +455,9 @@ if (!__DEV__) {
   // oxide manifest URL and same-sha gitSha are enforced (thrown on empty) by the
   // profile resolver above; version defaults to the allowlisted v4.
   if (NETWORK === Network.MAINNET) {
-    const missing = Object.entries({ NODE_URL, L1_RPC_URL, ACCOUNT_SERVICE_URL })
+    // NODE_URL is absent: the version supplies it and the schema already forces https off sandbox.
+    const required = { L1_RPC_URL, ACCOUNT_SERVICE_URL }
+    const missing = Object.entries(required)
       .filter(([, url]) => url === "")
       .map(([name]) => name)
     if (missing.length > 0) {
@@ -477,7 +489,7 @@ export const PROFILE_REFERRAL = {
 } as const
 
 export const PROFILE_EXTERNAL_URLS: Record<OpenExternalUrlKind, string> = {
-  "twitter": "https://twitter.com/obsidionlabs",
+  "twitter": "https://x.com/AztecLabs_",
   "app-store": "https://apps.apple.com/app/obsidion",
   "support": "https://obsidion.xyz/support",
   "report-bug": "https://github.com/obsidionlabs/obsidion-wallet/issues",

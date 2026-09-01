@@ -63,7 +63,7 @@ output "secret_path_prefixes" {
 # ─── Address registry ────────────────────────────────────────────────────────
 
 output "address_registry_bucket" {
-  description = "Address-registry S3 bucket — the contract-deploy workflow uploads addresses/*.json here."
+  description = "Address-registry S3 bucket — frozen addresses/*.json for released pre-profile builds and the v4 exit, plus the deploy's bridge-claim resume state under deploy-state/."
   value       = module.address_registry.bucket_id
 }
 
@@ -134,6 +134,11 @@ output "web_wallet_bucket" {
 output "web_wallet_distribution_id" {
   description = "Web-wallet CloudFront distribution ID — the publish script invalidates here."
   value       = one(module.web_wallet[*].distribution_id)
+}
+
+output "web_wallet_preview_distribution_id" {
+  description = "Shared PR-preview CloudFront distribution ID — null when previews are disabled."
+  value       = one(module.web_wallet[*].preview_distribution_id)
 }
 
 output "web_wallet_proxy_function" {

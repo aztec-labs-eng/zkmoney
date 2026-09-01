@@ -27,6 +27,7 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { PayModalChrome } from "../PayModalChrome"
+import { Modal } from "../Modal"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import {
@@ -63,7 +64,19 @@ function expiryLabel(untilSec: number | undefined, nowSec: number): string {
   return days <= 0 ? "Expired" : `${days} ${days === 1 ? "day" : "days"} remaining`
 }
 
-export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose: () => void }) {
+export function TxDetailModal({
+  row,
+  note: noteProp,
+  notice,
+  onClose,
+}: {
+  row: ActivityRowView
+  /** Memo override — the chat passes the fulfilled request's note when the transfer has none. */
+  note?: string
+  /** Full text of the notification that opened this detail. */
+  notice?: string
+  onClose: () => void
+}) {
   const { copied, copy } = useCopy()
   const navigate = useNavigate()
   const pathname = useLocation().pathname
@@ -156,6 +169,7 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
   const isLink = !!(row.paylink && fragment && linkStatus)
   const nowSec = chainNow ?? Math.floor(Date.now() / 1000)
   const amountFace = row.amount.replace(/^[+-]/, "")
+  const note = noteProp ?? row.note
   const hashLink =
     explorerUrl && row.txHash ? (
       <a className="ww-txd__hash" href={explorerUrl} target="_blank" rel="noreferrer">
@@ -177,140 +191,142 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
   )
 
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal ww-txd" onClick={(e) => e.stopPropagation()}>
-        <PayModalChrome
-          title={isLink ? "Send via paylink" : title}
-          subtitle={
-            isLink ? (
-              <button
-                type="button"
-                className="zkm-btn-reset ww-txd__link"
-                onClick={() => void copy(row.paylink!)}
-              >
-                {truncateMiddle(row.paylink!.replace(/^https?:\/\//, ""), 28)}
-                <Icon name={copied ? "check" : "copy"} size={12} color="currentColor" />
-              </button>
-            ) : (
-              subtitle
-            )
-          }
-          onClose={onClose}
-          avatar={
-            isLink ? (
-              <span className="ww-send-option__icon">
-                <Icon name="link" size={24} color="#fff" />
-              </span>
-            ) : row.avatarIcon ? (
-              <Icon name={row.avatarIcon} size={28} color="#fff" />
-            ) : (
-              <GradientInitialAvatar
-                name={avatarName}
-                colors={avatarColors(row.contact?.id ?? avatarName)}
-                size={52}
-              />
-            )
-          }
-        />
-
-        {isLink ? (
-          <div className="ww-txd__card">
-            <ConfirmationSheetDetailRow label="Type" value="Send" />
-            <ConfirmationSheetDetailRow label="Charged amount" value={amountFace} />
-            {row.note && <ConfirmationSheetDetailRow label="Note" value={row.note} />}
-            {row.paylinkRow?.to && (
-              <ConfirmationSheetDetailRow label="Validation" value={row.paylinkRow.to} />
-            )}
-            <ConfirmationSheetDetailRow
-              label="Date created"
-              value={pending ? "--" : row.timestamp}
-            />
-            <ConfirmationSheetDetailRow label="Tx Hash" value={hashLink} />
-            {row.refundTxHash && (
-              <HashRow label="Refund" hash={row.refundTxHash} url={refundUrl ?? undefined} />
-            )}
-            <hr className="ww-divider" />
-            <ConfirmationSheetDetailRow label="Amount" value={amountFace} />
-            <ConfirmationSheetDetailRow label="Status" value={status} />
-            <ConfirmationSheetDetailRow
-              label="Link expiry"
-              value={expiryLabel(row.paylinkRow?.untilClaimable, nowSec)}
-            />
-          </div>
-        ) : (
-          <div className="ww-txd__card">
-            <ConfirmationSheetDetailRow label="Type" value={type} />
-            <ConfirmationSheetDetailRow label="Amount" value={row.amount.replace(/^[+-]/, "")} />
-            {row.note && <ConfirmationSheetDetailRow label="Note" value={row.note} />}
-            <ConfirmationSheetDetailRow label="Date" value={pending ? "--" : row.timestamp} />
-            <ConfirmationSheetDetailRow label="Tx Hash" value={hashLink} />
-            {row.refundTxHash && (
-              <HashRow label="Refund" hash={row.refundTxHash} url={refundUrl ?? undefined} />
-            )}
-            <hr className="ww-divider" />
-            <ConfirmationSheetDetailRow label="Status" value={status} />
-          </div>
-        )}
-
-        {isLink ? (
-          <>
-            <div className="ww-txd__actions">
-              {canShare && (
-                <PrimaryGradientButton
-                  title="Share"
-                  buttonStyle="dark"
-                  leadingIcon="share"
-                  onClick={() => {
-                    void navigator.share({ url: row.paylink! }).catch(() => {})
-                  }}
-                />
-              )}
-              <PrimaryGradientButton
-                title={copied ? "Copied!" : "Copy paylink"}
-                leadingIcon={copied ? "check" : "file-copy"}
-                onClick={() => void copy(row.paylink!)}
-              />
-            </div>
-            <div className="ww-txd__info">
-              <span className="ww-txd__info-title">Additional information</span>
-              <div className="ww-send-option">
-                <IconCircle name="clock-outline" size={40} glyphSize={18} />
-                <span className="ww-send-option__text">
-                  <span>Link expiry</span>
-                  <span>
-                    After expiry, this paylink can no longer be used. To send again, generate a new
-                    paylink.
-                  </span>
-                </span>
-              </div>
-            </div>
-            {recovery && (
-              <PrimaryGradientButton
-                title={recovery === "reclaim" ? "Reclaim funds" : "Cancel paylink"}
-                buttonStyle="danger"
-                isDisabled={checking}
-                onClick={() => setRecovering(recovery)}
-              />
-            )}
-          </>
-        ) : (
-          // ponytail: cancellation is out of scope; a pending row shows no footer action.
-          !pending &&
-          contactPath &&
-          pathname !== contactPath && (
+    <Modal
+      variant="bare"
+      className="ww-txd"
+      label={`${isLink ? "Send via paylink" : title} ${amountFace}`}
+      onClose={onClose}
+    >
+      <PayModalChrome
+        title={isLink ? "Send via paylink" : title}
+        subtitle={
+          isLink ? (
             <button
               type="button"
-              className="zkm-btn-reset ww-txd__all"
-              onClick={() => {
-                onClose()
-                navigate(contactPath)
-              }}
+              className="zkm-btn-reset ww-txd__link"
+              onClick={() => void copy(row.paylink!)}
             >
-              See all transactions
+              {truncateMiddle(row.paylink!.replace(/^https?:\/\//, ""), 28)}
+              <Icon name={copied ? "check" : "copy"} size={12} color="currentColor" />
             </button>
+          ) : (
+            subtitle
           )
-        )}
-      </div>
-    </div>
+        }
+        onClose={onClose}
+        avatar={
+          isLink ? (
+            <span className="ww-send-option__icon">
+              <Icon name="link" size={24} color="#fff" />
+            </span>
+          ) : row.avatarIcon ? (
+            <Icon name={row.avatarIcon} size={28} color="#fff" />
+          ) : (
+            <GradientInitialAvatar
+              name={avatarName}
+              colors={avatarColors(row.contact?.id ?? avatarName)}
+              size={52}
+            />
+          )
+        }
+      />
+
+      {notice && <p className="ww-txd__notice">{notice}</p>}
+
+      {isLink ? (
+        <div className="ww-txd__card">
+          <ConfirmationSheetDetailRow label="Type" value="Send" />
+          <ConfirmationSheetDetailRow label="Charged amount" value={amountFace} />
+          {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
+          {row.paylinkRow?.to && (
+            <ConfirmationSheetDetailRow label="Validation" value={row.paylinkRow.to} />
+          )}
+          <ConfirmationSheetDetailRow label="Date created" value={pending ? "--" : row.timestamp} />
+          <ConfirmationSheetDetailRow label="Tx Hash" value={hashLink} />
+          {row.refundTxHash && (
+            <HashRow label="Refund" hash={row.refundTxHash} url={refundUrl ?? undefined} />
+          )}
+          <hr className="ww-divider" />
+          <ConfirmationSheetDetailRow label="Amount" value={amountFace} />
+          <ConfirmationSheetDetailRow label="Status" value={status} />
+          <ConfirmationSheetDetailRow
+            label="Link expiry"
+            value={expiryLabel(row.paylinkRow?.untilClaimable, nowSec)}
+          />
+        </div>
+      ) : (
+        <div className="ww-txd__card">
+          <ConfirmationSheetDetailRow label="Type" value={type} />
+          <ConfirmationSheetDetailRow label="Amount" value={row.amount.replace(/^[+-]/, "")} />
+          {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
+          <ConfirmationSheetDetailRow label="Date" value={pending ? "--" : row.timestamp} />
+          <ConfirmationSheetDetailRow label="Tx Hash" value={hashLink} />
+          {row.refundTxHash && (
+            <HashRow label="Refund" hash={row.refundTxHash} url={refundUrl ?? undefined} />
+          )}
+          <hr className="ww-divider" />
+          <ConfirmationSheetDetailRow label="Status" value={status} />
+        </div>
+      )}
+
+      {isLink ? (
+        <>
+          <div className="ww-txd__actions">
+            {canShare && (
+              <PrimaryGradientButton
+                title="Share"
+                buttonStyle="dark"
+                leadingIcon="share"
+                onClick={() => {
+                  void navigator.share({ url: row.paylink! }).catch(() => {})
+                }}
+              />
+            )}
+            <PrimaryGradientButton
+              title={copied ? "Copied!" : "Copy paylink"}
+              leadingIcon={copied ? "check" : "file-copy"}
+              onClick={() => void copy(row.paylink!)}
+            />
+          </div>
+          <div className="ww-txd__info">
+            <span className="ww-txd__info-title">Additional information</span>
+            <div className="ww-send-option">
+              <IconCircle name="clock-outline" size={40} glyphSize={18} />
+              <span className="ww-send-option__text">
+                <span>Link expiry</span>
+                <span>
+                  After expiry, this paylink can no longer be used. To send again, generate a new
+                  paylink.
+                </span>
+              </span>
+            </div>
+          </div>
+          {recovery && (
+            <PrimaryGradientButton
+              title={recovery === "reclaim" ? "Reclaim funds" : "Cancel paylink"}
+              buttonStyle="danger"
+              isDisabled={checking}
+              onClick={() => setRecovering(recovery)}
+            />
+          )}
+        </>
+      ) : (
+        // ponytail: cancellation is out of scope; a pending row shows no footer action.
+        !pending &&
+        contactPath &&
+        pathname !== contactPath && (
+          <button
+            type="button"
+            className="zkm-btn-reset ww-txd__all"
+            onClick={() => {
+              onClose()
+              navigate(contactPath)
+            }}
+          >
+            See all transactions
+          </button>
+        )
+      )}
+    </Modal>
   )
 }

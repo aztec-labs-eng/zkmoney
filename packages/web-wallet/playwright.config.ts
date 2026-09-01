@@ -7,20 +7,39 @@ import { defineConfig, devices } from "@playwright/test"
 // Chromium (`playwright install`), so CI keeps browsers in ~/.cache/ms-playwright.
 const PORT = Number(process.env.SMOKE_PORT ?? 5499)
 
+// Vite bakes VITE_* at build time; the suite runs against the profile the sandbox stack serves
+// on 8083.
+const bootModeEnv = {
+  VITE_CONFIG_PROFILE_URL: "http://localhost:8083/profiles/sandbox.json",
+  VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
+}
+
+// Watching a flow run (`pnpm test:e2e:headed`): E2E_SLOW_MO pads every action so the UI is
+// readable at human speed instead of flashing past.
+const SLOW_MO = Number(process.env.E2E_SLOW_MO ?? 0)
+
 export default defineConfig({
   testDir: "e2e",
   workers: 1,
   timeout: 600_000,
   expect: { timeout: 30_000 },
-  reporter: [["list"]],
+  // The HTML report is what CI uploads; `pnpm test:e2e:report` opens the last local one.
+  reporter: [["list"], ["html", { open: "never" }]],
   use: {
     ...devices["Desktop Chrome"],
     baseURL: `http://localhost:${PORT}`,
+    // A failed run has to be diagnosable from the artifact alone — these flows are minutes long
+    // and mostly unreproducible locally. Trace carries the DOM/network/console timeline; the
+    // video shows what the flow looked like when it stalled.
+    trace: "retain-on-failure",
+    video: "retain-on-failure",
+    screenshot: "only-on-failure",
     launchOptions: {
       // --disable-dev-shm-usage: WASM proving churns a large heap; the default
       // /dev/shm is too small in headless/container runs and the tab crashes
       // ("target closed") — route shared memory to /tmp instead.
       args: ["--disable-dev-shm-usage"],
+      slowMo: SLOW_MO,
     },
   },
   webServer: {
@@ -36,6 +55,9 @@ export default defineConfig({
     env: {
       VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
       VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "90",
+      ...bootModeEnv,
+      // The sandbox launcher pins account-service to 5060; the proxy default is 8060.
+      ACCOUNT_SERVICE_TARGET: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
     },
     port: PORT,
     timeout: 420_000,

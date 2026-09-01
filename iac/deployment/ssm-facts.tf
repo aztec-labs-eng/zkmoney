@@ -6,20 +6,21 @@
 
 locals {
   ssm_facts = {
-    "address-registry/bucket"          = module.backend_tier.address_registry_bucket
-    "address-registry/distribution-id" = module.backend_tier.address_registry_distribution_id
-    "address-registry/url"             = module.backend_tier.address_registry_url
-    "backend/ecr-url"                  = module.backend_tier.ecr_url
-    "backend/cluster"                  = module.backend_tier.ecs_cluster_name
-    "backend/services"                 = join(",", module.backend_tier.backend_services)
-    "backend/buildcache-url"           = coalesce(module.backend_tier.buildcache_url, "NONE")
-    "config-service/bucket"            = coalesce(module.backend_tier.config_service_bucket, "NONE")
-    "config-service/distribution-id"   = coalesce(module.backend_tier.config_service_distribution_id, "NONE")
-    "web-wallet/bucket"                = coalesce(module.backend_tier.web_wallet_bucket, "NONE")
-    "web-wallet/distribution-id"       = coalesce(module.backend_tier.web_wallet_distribution_id, "NONE")
-    "web-wallet/proxy-function"        = coalesce(module.backend_tier.web_wallet_proxy_function, "NONE")
-    "services/account-service/url"     = module.backend_tier.account_service_url
-    "services/zkmoney-api/url"         = module.backend_tier.zkmoney_api_url
+    "address-registry/bucket"            = module.backend_tier.address_registry_bucket
+    "address-registry/distribution-id"   = module.backend_tier.address_registry_distribution_id
+    "address-registry/url"               = module.backend_tier.address_registry_url
+    "backend/ecr-url"                    = module.backend_tier.ecr_url
+    "backend/cluster"                    = module.backend_tier.ecs_cluster_name
+    "backend/services"                   = join(",", module.backend_tier.backend_services)
+    "backend/buildcache-url"             = coalesce(module.backend_tier.buildcache_url, "NONE")
+    "config-service/bucket"              = coalesce(module.backend_tier.config_service_bucket, "NONE")
+    "config-service/distribution-id"     = coalesce(module.backend_tier.config_service_distribution_id, "NONE")
+    "web-wallet/bucket"                  = coalesce(module.backend_tier.web_wallet_bucket, "NONE")
+    "web-wallet/distribution-id"         = coalesce(module.backend_tier.web_wallet_distribution_id, "NONE")
+    "web-wallet/preview-distribution-id" = coalesce(module.backend_tier.web_wallet_preview_distribution_id, "NONE")
+    "web-wallet/proxy-function"          = coalesce(module.backend_tier.web_wallet_proxy_function, "NONE")
+    "services/account-service/url"       = module.backend_tier.account_service_url
+    "services/zkmoney-api/url"           = module.backend_tier.zkmoney_api_url
     # NONE on raw-key tiers. contracts-deploy.sh exports it as CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN
     # so the ClaimFPC pubkey comes from the live signing key (GetPublicKey) instead of a seeded pin.
     "services/account-service/domain-owner-key-arn" = coalesce(module.backend_tier.domain_owner_key_arn, "NONE")

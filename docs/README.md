@@ -4,9 +4,9 @@ title: zk.money Documentation Index
 
 # zk.money documentation index
 
-Read [`DESIGN.md`](../DESIGN.md) first. It is the authoritative system design for the wallet, protocols, package architecture, backend services, CI, infrastructure, and release model. For mobile build and package documentation, start with [`mobile/README.md`](mobile/README.md).
+For mobile build and package documentation, start with [`mobile/README.md`](mobile/README.md).
 
-This index covers every tracked human-authored document in `docs/`: the 36 Markdown files other than this index. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, plugin metadata, or top-level scorecards. See [`scorecards/README.md`](../scorecards/README.md) for the scorecards.
+This index covers every tracked human-authored document in `docs/`: the Markdown files other than this index. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, plugin metadata, or top-level scorecards. See [`scorecards/README.md`](../scorecards/README.md) for the scorecards.
 
 Lifecycle labels:
 
@@ -22,7 +22,6 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `current` | [`DESIGN.md`](../DESIGN.md) | Read this first for current end-to-end flows, trust boundaries, architecture, CI, infrastructure, and releases. |
 | `contributor` | [`mobile/README.md`](mobile/README.md) | Mobile documentation hub for the React Native workspace, native JSI replacements, wrappers, build guides, and package-specific references. |
 
 ## Accounts and private state
@@ -66,10 +65,12 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `ops` | [`deploy-runbook.md`](deploy-runbook.md) | Mainnet operator procedure for deploying the L2 Obsidion contracts and L1 `OxideAccountFactory`, funding, validating, and handing off registry state. |
+| `ops` | [`deploy-runbook.md`](deploy-runbook.md) | Mainnet operator procedure for deploying the L2 Obsidion contracts, funding, validating, and handing off registry state (the L1 `OxideAccountFactory` is oxide's, read from their manifest — not a deploy step). |
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime and build configuration, dry-run limits, sequencing, smoke tests, and rollback expectations. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
+| `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, swap-on-withdraw as the worked example, teardown, and the failure modes that surface as silence. |
 | `ops` | [`mobile/sandbox.md`](mobile/sandbox.md) | Local mobile sandbox setup with the same Oxide manifest structure as hosted environments, including contract and service deployment, funding, app configuration, smoke checks, and troubleshooting. |
+| `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, and the gated Postgres precision views. |
 
 ## Mobile implementation and contributor guides
 
@@ -78,7 +79,8 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `contributor` | [`mobile/QUICKSTART.md`](mobile/QUICKSTART.md) | Requirements and steps for initial setup, native builds, CocoaPods, and device launch. |
 | `current` | [`mobile/generations.md`](mobile/generations.md) | Current v4/v5 architecture: separate frozen v4 and active v5 native trees, wrappers, Metro resolution, and boot paths. |
 | `contributor` | [`mobile/FOUNDATION.md`](mobile/FOUNDATION.md) | React Native `@aztec/foundation` fork differences, dependencies, upgrade procedure, and usage. |
-| `contributor` | [`mobile/PXE.md`](mobile/PXE.md) | Use of upstream PXE, proving-progress events from injected components, mobile prover/store/simulator injection, and upgrades. |
+| `contributor` | [`mobile/PXE.md`](mobile/PXE.md) | Use of upstream PXE, mobile prover/store/simulator injection, and upgrades. |
+| `contributor` | [`mobile/proving-progress.md`](mobile/proving-progress.md) | Where each proving stage is emitted (the wallet's `proveTx` boundary and the injected prover), the `ProvingStage` union, perf logs, and package layout. |
 | `contributor` | [`mobile/acvm_rn_js.md`](mobile/acvm_rn_js.md) | Native ACVM JSI module architecture, API, build steps, and performance. |
 | `contributor` | [`mobile/bb-rn-js.md`](mobile/bb-rn-js.md) | Native Barretenberg replacement architecture, API, upstream divergence, integration, build, and performance. |
 | `contributor` | [`mobile/noirc_abi_rn.md`](mobile/noirc_abi_rn.md) | Native Noir ABI JSI module architecture, API, limitations, and build steps. |

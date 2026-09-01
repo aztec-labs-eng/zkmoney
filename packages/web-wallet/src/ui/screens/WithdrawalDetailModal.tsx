@@ -1,48 +1,43 @@
 /**
- * Withdrawal detail — the L2→L1 counterpart of the deposit detail modal: hero amount and phase
- * badge over the times, the amount breakdown, the recipient and every leg of the transfer, each
- * linked to its explorer, closing on what the record is still waiting for (`waitingNote`).
- *
- * While the exit is in flight the sheet also walks the phase ladder the tracker is on
- * (`WITHDRAWAL_STEPS`, the same table mobile's tx-detail renders), so a pending withdrawal reads as
- * "proven, finalizing on L1" rather than a flat "Finalizing".
+ * Withdrawal detail — the L2→L1 counterpart of the deposit detail sheet: hero amount over a facts
+ * card whose Status row names the leg the tracker is on and flips to Paid when the L1 release
+ * lands. The sheet stays open on the live store row, so the status updates as phases advance.
  *
  * The re-check and the manual finalize it offers are the row's own, handed back so one owner drives
  * the chain watcher and the exit handoff.
  */
-import {
-  truncateMiddle,
-  withdrawalAmounts,
-  WITHDRAWAL_STEPS,
-  withdrawalStepIndex,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
-import {
-  ConfirmationSheetDetailRow,
-  PrimaryGradientButton,
-  StatusBadge,
-  TopNavIconButton,
-  type StatusBadgeStyle,
-} from "@obsidion/web-ds"
+import { withdrawalAmounts, type WithdrawalRecord } from "@obsidion/front-core"
+import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
+import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
-import { l2TxUrl } from "../../lib/explorer"
 import { waitingNote } from "../../features/withdraw/waitingNote"
-import { HashRow, l1TxUrl, whenLabel } from "../detailRows"
-import { StageProgress } from "../StageProgress"
+import { l2TxUrl } from "../../lib/explorer"
+import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
+import { shortAddr, usdFigure } from "../format"
+import { Modal } from "../Modal"
+import { DepositFact } from "./DepositFact"
+import { DepositHashFact } from "./DepositHashFact"
+import { DepositStatusValue } from "./DepositStatusValue"
 
-/** Phase wording shared with the feed row, where a `done` withdrawal carries no status at all. */
-export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
-  submitting: "Pending",
-  l2_mined: "Finalizing",
-  awaiting_proven: "Finalizing",
-  finalizing_l1: "Finalizing",
-  done: undefined,
-  failed: "Failed",
-}
+/** Per-phase sheet status: the leg in flight, then Paid / Failed. */
+const PHASE_STATUS: Record<WithdrawalRecord["phase"], { label: string; badge: StatusBadgeStyle }> =
+  {
+    submitting: { label: "Waiting for Aztec confirmation", badge: "pending" },
+    l2_mined: { label: "Waiting to be proven", badge: "pending" },
+    awaiting_proven: { label: "Waiting to be proven", badge: "pending" },
+    finalizing_l1: { label: "Releasing on Ethereum", badge: "pending" },
+    done: { label: "Paid", badge: "awaitingClaim" },
+    failed: { label: "Failed", badge: "failed" },
+  }
 
-function badgeStyleFor(phase: WithdrawalRecord["phase"]): StatusBadgeStyle {
-  if (phase === "failed") return "failed"
-  return phase === "done" ? "awaitingClaim" : "pending"
+export function withdrawalStatus(record: Pick<WithdrawalRecord, "phase" | "finalizeTxHash">): {
+  label: string
+  badge: StatusBadgeStyle
+} {
+  const status = PHASE_STATUS[record.phase]
+  return record.phase === "finalizing_l1" && record.finalizeTxHash
+    ? { ...status, label: "Waiting for your finalization" }
+    : status
 }
 
 export function WithdrawalDetailModal({
@@ -50,8 +45,11 @@ export function WithdrawalDetailModal({
   amount,
   onCheckAgain,
   onFinalize,
+  notice,
   onClose,
 }: {
+  /** Full text of the notification that opened this detail. */
+  notice?: string
   record: WithdrawalRecord
   /** Headline figure, as the feed row shows it. */
   amount: string
@@ -63,111 +61,103 @@ export function WithdrawalDetailModal({
 }) {
   const config = getConfig()
   const note = waitingNote(record)
-  const pending = record.phase !== "done" && record.phase !== "failed"
   const amounts = withdrawalAmounts(record)
-  // The hero already carries the burn amount, so the breakdown only accounts for where it goes. A
-  // failed exit released nothing, so it names no recipient figure.
+  // A failed exit released nothing, so it names no fee or recipient figure.
   const showBreakdown = amounts.tipKnown && amounts.netAtomic > 0n && record.phase !== "failed"
+  const recipientUrl = l1AddressUrl(record.recipient)
 
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 8,
-          }}
-        >
-          <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-            Withdrawal
-          </span>
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-        </div>
+    <Modal
+      variant="create"
+      label="Withdrawal details"
+      className="ww-sheet ww-sheet--detail"
+      onClose={onClose}
+    >
+      <span className="ww-deposit__connect-icon ww-sheet__icon">
+        <Icon name="tray-withdraw" size={32} color="#fff" />
+      </span>
+      <div className="ww-sheet__title">
+        <GradientText size={32} weight={700}>
+          {amount}
+        </GradientText>
+        <small>{whenLabel(record.endTime ?? record.startTime)}</small>
+      </div>
 
-        <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
-          <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
-          <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
-            <StatusBadge
-              label={WITHDRAWAL_PHASE_LABEL[record.phase] ?? "Complete"}
-              badgeStyle={badgeStyleFor(record.phase)}
-            />
-          </div>
-        </div>
+      {notice && <p className="ww-txd__notice">{notice}</p>}
 
-        {pending && (
-          <div style={{ marginBottom: 16 }}>
-            <StageProgress
-              stages={WITHDRAWAL_STEPS.map((step) => ({ key: step.phase, label: step.label }))}
-              activeKey={WITHDRAWAL_STEPS[withdrawalStepIndex(record.phase)]?.phase}
-            />
-          </div>
-        )}
-
-        <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
-        {record.endTime && (
-          <ConfirmationSheetDetailRow label="Completed" value={whenLabel(record.endTime)} />
-        )}
-        {showBreakdown && (
-          <>
-            <ConfirmationSheetDetailRow
-              label="Withdrawal fee"
-              value={`${amounts.tipDisplay} ${record.tokenSymbol}`}
-            />
-            <ConfirmationSheetDetailRow
-              label="Recipient receives"
-              value={`${amounts.netDisplay} ${record.tokenSymbol}`}
-            />
-          </>
-        )}
-        <ConfirmationSheetDetailRow
-          label="Recipient"
-          value={record.recipientAlias ?? truncateMiddle(record.recipient, 12)}
-        />
-        {record.l2TxHash && (
-          <HashRow
-            label="L2 transaction"
+      <div className="ww-sheet__facts">
+        <DepositFact label="Status">
+          <DepositStatusValue {...withdrawalStatus(record)} />
+        </DepositFact>
+        <DepositFact label="To">
+          <b>
+            {record.recipientAlias && `${record.recipientAlias} · `}
+            {recipientUrl ? (
+              <a href={recipientUrl} target="_blank" rel="noreferrer">
+                {shortAddr(record.recipient)}
+              </a>
+            ) : (
+              shortAddr(record.recipient)
+            )}
+          </b>
+        </DepositFact>
+        {record.l2TxHash ? (
+          <DepositHashFact
+            label="Tx Hash"
             hash={record.l2TxHash}
             url={l2TxUrl(config.network, config.nodeUrl, record.l2TxHash)}
           />
+        ) : (
+          <DepositFact label="Tx Hash">
+            <b>--</b>
+          </DepositFact>
+        )}
+        <DepositFact label="Token">
+          <b>{record.tokenSymbol}</b>
+        </DepositFact>
+        <DepositFact label="Network">
+          <b>
+            <img src={ethIcon} alt="" width={16} height={16} />
+            Ethereum (ERC20)
+          </b>
+        </DepositFact>
+        <DepositFact label="Sent">
+          <b>{usdFigure(amounts.grossDisplay)}</b>
+        </DepositFact>
+        {showBreakdown && (
+          <DepositFact label="Fee">
+            <b>-{usdFigure(amounts.tipDisplay)}</b>
+          </DepositFact>
         )}
         {record.l1TxHash && (
-          <HashRow label="L1 transaction" hash={record.l1TxHash} url={l1TxUrl(record.l1TxHash)} />
+          <DepositHashFact label="L1 tx" hash={record.l1TxHash} url={l1TxUrl(record.l1TxHash)} />
         )}
         {record.finalizeTxHash && (
-          <HashRow
-            label="Finalization"
+          <DepositHashFact
+            label="Finalization tx"
             hash={record.finalizeTxHash}
             url={l1TxUrl(record.finalizeTxHash)}
           />
         )}
-
-        {note && (
-          <p
-            style={{
-              color: "var(--text-secondary)",
-              fontSize: 13,
-              lineHeight: 1.5,
-              margin: "16px 0 0",
-            }}
-          >
-            {note}
-          </p>
-        )}
-        {(onCheckAgain || onFinalize) && (
-          <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 8 }}>
-            {onCheckAgain && (
-              <PrimaryGradientButton
-                title="Check again"
-                buttonStyle={onFinalize ? "dark" : undefined}
-                onClick={onCheckAgain}
-              />
-            )}
-            {onFinalize && <PrimaryGradientButton title="Finalize manually" onClick={onFinalize} />}
-          </div>
+        {showBreakdown && (
+          <>
+            <hr className="ww-divider" />
+            <DepositFact label="Recipient receives">
+              <b>{usdFigure(amounts.netDisplay)}</b>
+            </DepositFact>
+          </>
         )}
       </div>
-    </div>
+
+      {note && <p className="ww-sheet__note">{note}</p>}
+      {onCheckAgain && (
+        <PrimaryGradientButton
+          title="Check again"
+          buttonStyle={onFinalize ? "dark" : undefined}
+          onClick={onCheckAgain}
+        />
+      )}
+      {onFinalize && <PrimaryGradientButton title="Finalize manually" onClick={onFinalize} />}
+    </Modal>
   )
 }

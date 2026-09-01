@@ -1,0 +1,161 @@
+/**
+ * The plan is what the burn and the broadcast both commit to: the escrow address must be the
+ * CREATE2 image of the exact args the deploy calldata carries, or the withdrawal funds an address
+ * the factory can never deploy to. These tests pin that internal consistency plus the argument
+ * order of the broadcast call.
+ */
+import { describe, expect, it, vi } from "vitest"
+import { decodeFunctionData } from "viem"
+import {
+  predictSwapEscrowAddressLocally,
+  SwapEscrowFactoryAbi,
+  SwapRoute,
+} from "@oxide/l1-contracts"
+import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import {
+  planSwapOnWithdraw,
+  sandboxSwapOnWithdrawQuote,
+  swapBroadcastCall,
+  swapRouteForOutput,
+} from "../../src/oxide/swapOnWithdraw.js"
+
+const FACTORY = "0x00000000000000000000000000000000000fac70"
+const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f"
+const RECIPIENT = "0x0000000000000000000000000000000000000b0b"
+const NONCE = `0x${"11".repeat(32)}` as const
+
+const plan = (overrides: Partial<Parameters<typeof planSwapOnWithdraw>[0]> = {}) =>
+  planSwapOnWithdraw({
+    swapEscrowFactory: FACTORY,
+    output: "USDT",
+    l1Recipient: RECIPIENT,
+    amount: 100n * 10n ** 18n,
+    processorTip: 10n ** 17n,
+    proverTip: 0n,
+    fpcFundingCut: 0n,
+    relayerTip: 0n,
+    ...overrides,
+  })
+
+describe("planSwapOnWithdraw", () => {
+  it("maps outputs onto Oxide's SwapRoute enum", () => {
+    expect(swapRouteForOutput("USDC")).toBe(SwapRoute.USDC)
+    expect(swapRouteForOutput("USDT")).toBe(SwapRoute.USDT)
+    expect(swapRouteForOutput("ETH")).toBe(SwapRoute.ETH)
+  })
+
+  it("commits the escrow address to the exact args the deploy calldata carries", () => {
+    const result = plan({ nonce: NONCE, relayerTip: 5n * 10n ** 18n })
+    const decoded = decodeFunctionData({
+      abi: SwapEscrowFactoryAbi,
+      data: result.deployCalldata,
+    }) as { functionName: string; args: readonly [Record<string, unknown>] }
+    expect(decoded.functionName).toBe("deploy")
+    expect(decoded.args[0]).toMatchObject({
+      route: SwapRoute.USDT,
+      recipient: expect.stringMatching(new RegExp(RECIPIENT, "i")),
+      relayerTip: 5n * 10n ** 18n,
+      nonce: NONCE,
+    })
+    expect(result.escrow).toBe(predictSwapEscrowAddressLocally(FACTORY, result.escrowArgs))
+  })
+
+  it("draws fresh nonces, so repeat withdrawals never share an escrow", () => {
+    const a = plan()
+    const b = plan()
+    expect(a.escrowArgs.nonce).not.toBe(b.escrowArgs.nonce)
+    expect(a.escrow).not.toBe(b.escrow)
+  })
+
+  it("rejects deductions that leave nothing to swap", () => {
+    // input = 100 - 0.1 - cut - tip; the factory executes only above zero, so the boundary is <= 0.
+    expect(() => plan({ relayerTip: 100n * 10n ** 18n - 10n ** 17n })).toThrow(/nothing left/)
+    expect(() => plan({ relayerTip: 100n * 10n ** 18n - 10n ** 17n - 1n })).not.toThrow()
+  })
+
+  it("counts the portal's FPC funding cut against the swap input", () => {
+    // The portal skims the cut to FPC_FUNDER before releasing, so the escrow never sees it: the
+    // same tip that clears with a zero cut must fail once the cut consumes the remainder.
+    const tip = 100n * 10n ** 18n - 10n ** 17n - 1n
+    expect(() => plan({ relayerTip: tip })).not.toThrow()
+    expect(() => plan({ relayerTip: tip, fpcFundingCut: 1n })).toThrow(/nothing left/)
+  })
+})
+
+describe("sandboxSwapOnWithdrawQuote", () => {
+  const IMPL = "0x0000000000000000000000000000000000001111"
+  const ROUTER = "0x0000000000000000000000000000000000002222"
+  const TOKENS = {
+    USDC: "0x000000000000000000000000000000000000c0c0",
+    USDT: "0x000000000000000000000000000000000000c0c1",
+    WETH: `0x${"ee".repeat(20)}`,
+  } as const
+
+  const client = (rate: bigint) =>
+    ({
+      readContract: vi.fn(
+        async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+          switch (functionName) {
+            case "IMPLEMENTATION":
+              return IMPL
+            case "UNISWAP_UNIVERSAL_ROUTER":
+              return ROUTER
+            case "USDC":
+            case "USDT":
+            case "WETH":
+              return TOKENS[functionName]
+            case "rate":
+              return rate
+            default:
+              throw new Error(`unexpected read: ${functionName} ${JSON.stringify(args)}`)
+          }
+        },
+      ),
+    } as never)
+
+  it("prices with the mock router's own payout rule: amountIn * rate / 1e18", async () => {
+    const c = client(99n * 10n ** 16n)
+    const quote = await sandboxSwapOnWithdrawQuote(c, FACTORY, "USDC", 2n * 10n ** 18n)
+    expect(quote).toEqual({ amountOut: 198n * 10n ** 16n, decimals: 18 })
+  })
+
+  it("reads the rate for the route's output token — WETH on the ETH route", async () => {
+    const c = client(10n ** 18n / 3000n)
+    await sandboxSwapOnWithdrawQuote(c, FACTORY, "ETH", 10n ** 18n)
+    const rateCall = (c as { readContract: ReturnType<typeof vi.fn> }).readContract.mock.calls.find(
+      ([{ functionName }]: [{ functionName: string }]) => functionName === "rate",
+    )!
+    expect(rateCall[0].args).toEqual([TOKENS.WETH])
+    expect(rateCall[0].address).toBe(ROUTER)
+  })
+
+  it("rejects a zero input like the mainnet reader", async () => {
+    await expect(sandboxSwapOnWithdrawQuote(client(1n), FACTORY, "USDT", 0n)).rejects.toThrow(
+      /greater than zero/,
+    )
+  })
+})
+
+describe("swapBroadcastCall", () => {
+  it("dispatches the smallest tier with (factory, dai, bytesLen, fields)", () => {
+    const broadcast16k = vi.fn(() => "interaction")
+    const broadcaster = {
+      methods: { broadcast_l1_operation_16k: broadcast16k },
+    } as unknown as SIPABroadcasterContract
+    const result = plan({ nonce: NONCE })
+
+    const interaction = swapBroadcastCall(broadcaster, result, {
+      swapEscrowFactory: FACTORY,
+      dai: DAI,
+    })
+
+    expect(interaction).toBe("interaction")
+    expect(broadcast16k).toHaveBeenCalledTimes(1)
+    const [target, payoutToken, bytesLen, fields] = broadcast16k.mock.calls[0]! as unknown[]
+    expect(String(target)).toBe(FACTORY)
+    expect(String(payoutToken)).toBe(DAI)
+    // The deploy call is selector + (uint8, address, uint256, bytes32) head/tuple encoding.
+    expect(bytesLen).toBe((result.deployCalldata.length - 2) / 2)
+    expect(Array.isArray(fields)).toBe(true)
+  })
+})

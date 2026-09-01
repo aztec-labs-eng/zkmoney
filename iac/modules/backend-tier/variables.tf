@@ -126,30 +126,24 @@ variable "account_service_track_deployed_image" {
 }
 
 variable "account_service_enabled_services" {
-  description = "account-service ENABLED_SERVICES. Full a1 gasless path is \"domain,paymaster,bundler\"; \"domain\" for a phased first deploy; adding \"xauth\" enables browser onboarding and declares the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secret shells — seed them in the same window or the pre-roll validate gate blocks every deploy."
+  description = "account-service ENABLED_SERVICES. \"domain\" — the NameClaim + SignedTerms signer — is the only sub-service the claim server mounts; config.ts refuses any other name at boot."
   type        = string
 }
 
 variable "account_service_chain_id" {
-  description = "OXIDE_ACCOUNT_CHAIN_ID (11155111 = Sepolia, 1 = mainnet). Unset in the service, config.ts defaults to 31337 — which would also bypass auth."
+  description = "OXIDE_ACCOUNT_CHAIN_ID (11155111 = Sepolia, 1 = mainnet). Unread by a profile-fed image (the profile supplies the chain id); kept for an image that predates the profile, where an unset value defaults to 31337 and would also bypass auth."
   type        = string
 }
 
-variable "account_service_ens_domain" {
-  description = "Wire ENS domain for the x-session name binding (/domain/sign only signs claims for namehash(<handle>.<this domain>)). Fixed per network, like the chain id. null = the tier serves no browser onboarding: the OXIDE_ACCOUNT_{ACCEPTED_CREDENTIALS,X_REDIRECT_URI,ENS_DOMAIN} env trio is omitted and the CloudFront edge doesn't forward the x-obsidion-session header trio."
-  type        = string
-  default     = null
-}
+variable "account_service_test_mode" {
+  description = "Run account-service with IS_TEST_MODE + ALLOW_TEST_MODE: the bootstrap-key credential gate becomes a pass-through and rate limits switch off, so any caller can claim any free tag — sandbox-parity onboarding for test tiers. A full auth bypass on the registration signer; refused on prod (validated here AND pinned false in environment.tf)."
+  type        = bool
+  default     = false
 
-variable "account_service_x_redirect_uri" {
-  description = "Where X returns the user after consent — must match the X app registration byte-for-byte. Public by nature (rides in the authorize URL; served unauthenticated by GET /xauth/info), so a tfvar rather than an SSM secret. Only read when account_service_ens_domain is set."
-  type        = string
-  default     = null
-}
-
-variable "account_service_x_min_account_age_days" {
-  description = "OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS — the age floor /xauth/session enforces on the X account behind a session (the price on the Sybil anchor). \"0\" disables the check outright, including its fail-closed refusal of an account whose created_at is unreadable. Only read when account_service_ens_domain is set."
-  type        = string
+  validation {
+    condition     = !(var.account_service_test_mode && var.env == "prod")
+    error_message = "account_service_test_mode is forbidden on prod — it disables the credential gate and rate limits on the registration signer."
+  }
 }
 
 variable "account_service_origin_read_timeout" {
@@ -194,6 +188,12 @@ variable "enable_web_wallet" {
   type        = bool
 }
 
+variable "enable_web_wallet_previews" {
+  description = "Serve per-PR wallet previews at wallet-pr-<n>.<zone> via one shared wildcard CloudFront distribution. Staging-only by intent — a preview host serves unreviewed PR bundles."
+  type        = bool
+  default     = false
+}
+
 variable "web_wallet_proxy_lambda_zip_path" {
   description = "Pre-built svc-proxy Lambda zip (stub-zip-friendly — the publish script's update-function-code owns the real code post-bring-up)."
   type        = string
@@ -207,8 +207,25 @@ variable "enable_config_service" {
   type        = bool
 }
 
+variable "enable_account_service_profile" {
+  description = "Feed account-service its chain id, L1 RPC, Registry and RegistrationController from a config profile instead of the OXIDE_ACCOUNT_* env/SSM values. Requires enable_config_service."
+  type        = bool
+  default     = false
+}
+
 variable "config_service_bucket_name" {
   description = "Globally-unique S3 bucket name for the config service. null derives <name_prefix>-config-service."
   type        = string
   default     = null
+}
+
+variable "config_profile_id" {
+  description = "Which profile document this tier's services fetch, without the .json (one file under packages/backend/config-service/profiles/). Selects the URL only. Names the tier AND its rollup generation, so a rollup migration bumps it."
+  type        = string
+  default     = "staging-v5"
+}
+
+variable "config_expected_profile_id" {
+  description = "The profileId this tier demands the fetched document declare. Deliberately NOT derived from config_profile_id: if one input chose both the URL and the identity, the runtime check would confirm itself and mispointing a tier at another profile would pass. Set from the tier's own identity (see environment.tf), so repointing the URL alone fails at boot."
+  type        = string
 }

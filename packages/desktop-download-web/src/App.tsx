@@ -1,21 +1,12 @@
 import { useMemo } from "react"
 import { DocView } from "./DocView"
-import { DOC_PAGES } from "./docs"
+import { NotFound } from "./NotFound"
+import { resolveRoute } from "./docs"
 import { Downloads } from "./sections/Downloads"
 import { Hero } from "./sections/Hero"
 import { SmallPrint } from "./sections/SmallPrint"
 import { Verify } from "./sections/Verify"
 import { detectPlatform } from "./platform"
-
-/**
- * Route by pathname at load — /guide and /how-it-works are the bundled docs, everything else is
- * the download page. Docs are plain <a> navigations (each load is a route pick, no client
- * router); vercel.json rewrites those paths to index.html on the deployed slot.
- */
-function currentDoc() {
-  const path = window.location.pathname.replace(/\/+$/, "") || "/"
-  return DOC_PAGES[path] ?? null
-}
 
 function DownloadPage() {
   const detected = useMemo(detectPlatform, [])
@@ -31,14 +22,20 @@ function DownloadPage() {
 }
 
 export function App() {
-  const doc = useMemo(currentDoc, [])
+  const route = useMemo(() => resolveRoute(window.location.pathname), [])
 
   return (
     <div className="dlw-page">
       <div className="dlw-bg" aria-hidden="true">
         <div className="dlw-bg__glow" />
       </div>
-      {doc ? <DocView page={doc} /> : <DownloadPage />}
+      {route.kind === "doc" ? (
+        <DocView page={route.page} path={route.path} />
+      ) : route.kind === "not-found" ? (
+        <NotFound />
+      ) : (
+        <DownloadPage />
+      )}
     </div>
   )
 }

@@ -26,7 +26,8 @@
         "frozenDepositRefundVkSha256": "418408ba77d17a4ea786df82bbf882ba46d9b929725a9a655e48fefcca00db65",
         "pool": "0xE3DA16A0419FCa74BDeC9c7B318E51c61ec55AFb",
         "subsidyManager": "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294",
-        "l2SipaBroadcaster": "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796"
+        "l2SipaBroadcaster": "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796",
+        "swapEscrowFactory": "0x35Ac1eBBeFDa199e0Ac1b4c8dAd88e64a1D67AcA"
       },
       "history": [
         {

@@ -1,7 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from "vitest"
 import { EmailMismatchError } from "@obsidion/sdk"
 
 const FRAGMENT = "abc123"
@@ -19,7 +19,7 @@ const cancelSponsoredLink = vi.fn()
 const CHAIN_NOW = 1_800_000_000
 const chainNowRef = { now: CHAIN_NOW }
 const creatorActionRef: { action: "cancel" | "reclaim" | null } = { action: null }
-let creatorRow: unknown = null
+const emitLinkOpened = vi.fn()
 /** Resolves when the in-flight status check should finish — hang it to assert sign-in stays parallel. */
 let resolveViewLink: ((value: unknown) => void) | undefined
 const viewLinkMock = vi.fn(
@@ -31,6 +31,10 @@ const viewLinkMock = vi.fn(
 
 /** Per-test account state: no `obsidionAccount` = locked or never entered on this browser. */
 const accountState: { obsidionAccount?: unknown; accountExists?: boolean } = {}
+/** This browser's onboarded identity — null is a visitor, who gets the signup page instead. */
+let identity: { handle: string; address: string } | null = null
+/** The creator's own row for this link; without one an onboarded visitor is handed to Home. */
+let creatorRow: unknown = null
 /** Decode flavor — email claim path needs this to hit obtainEmailClaimProof. */
 let linkFlavor: "direct" | "email" = "direct"
 
@@ -46,13 +50,15 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAccountContext: () => ({ ...accountState, retryUnlock }),
   useAztecContext: () => aztec,
   useAssetContext: () => asset,
   useContractServiceContext: () => contracts,
   isPaylinkAlreadySpentRevert: () => false,
   PAYLINK_ALREADY_SPENT_MESSAGE: "already spent",
+  NETWORK_STORAGE_KEY: "obsidion_network",
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({ unlock }) }))
 vi.mock("../src/features/paylink/chainTime", () => ({
@@ -60,6 +66,12 @@ vi.mock("../src/features/paylink/chainTime", () => ({
 }))
 vi.mock("../src/features/paylink/creatorLinkActions", () => ({
   creatorLinkAction: () => creatorActionRef.action,
+}))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  loadOnboardedIdentity: () => identity,
+}))
+vi.mock("../src/features/paylink/PaylinkVisitorScreen", () => ({
+  PaylinkVisitorScreen: () => <div data-testid="visitor" />,
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   decodeLink: (fragment: string) => ({
@@ -76,6 +88,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   creatorRowFor: vi.fn(async () => creatorRow),
   refundSponsoredLink: (...args: unknown[]) => refundSponsoredLink(...args),
   cancelSponsoredLink: (...args: unknown[]) => cancelSponsoredLink(...args),
+  emitLinkOpened: (...args: unknown[]) => emitLinkOpened(...args),
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({
   emailClaimAvailable: () => true,
@@ -96,6 +109,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 // The DS drags in liquid-glass optics jsdom can't render; the test is about which CTA appears.
 vi.mock("@obsidion/web-ds", () => ({
+  AuroraBackground: () => null,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   CopyableLinkRow: ({ url }: { url: string }) => <div>{url}</div>,
   DoubleCheckIcon: () => null,
@@ -120,8 +135,11 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { LinkViewScreen } = await import("../src/features/paylink/LinkViewScreen")
+import { seedBootConfig } from "./seedBootConfig"
 
 describe("LinkViewScreen sign-in", () => {
+  beforeAll(seedBootConfig)
+
   let container: HTMLDivElement
   let root: Root
 
@@ -162,7 +180,8 @@ describe("LinkViewScreen sign-in", () => {
     linkFlavor = "direct"
     chainNowRef.now = CHAIN_NOW
     creatorActionRef.action = null
-    creatorRow = null
+    identity = { handle: "creator", address: "0xself" }
+    creatorRow = { obsidionAccountAddress: "0xself" }
     aztec.rollupAddress = ROLLUP_ADDRESS
     delete accountState.obsidionAccount
     delete accountState.accountExists
@@ -193,6 +212,23 @@ describe("LinkViewScreen sign-in", () => {
     await settleStatus()
     expect(cta()?.textContent).toBe("Claim privately")
     expect(cta()?.disabled).toBe(false)
+  })
+
+  // Claim-funnel top: exactly one link_opened per mounted fragment, carrying only the network
+  // identity and the fragment (both stay on-device; emitLinkOpened derives the hashed join key).
+  it("emits link_opened once per fragment, as soon as the rollup address is known", async () => {
+    await render()
+    expect(emitLinkOpened).toHaveBeenCalledTimes(1)
+    expect(emitLinkOpened).toHaveBeenCalledWith(ROLLUP_ADDRESS, FRAGMENT)
+    await settleStatus()
+    await render() // re-render with the same fragment must not re-fire
+    expect(emitLinkOpened).toHaveBeenCalledTimes(1)
+  })
+
+  it("holds link_opened until the rollup address hydrates", async () => {
+    aztec.rollupAddress = ""
+    await render()
+    expect(emitLinkOpened).not.toHaveBeenCalled()
   })
 
   it("disables the claim CTA until the rollup address hydrates", async () => {
@@ -257,6 +293,38 @@ describe("LinkViewScreen sign-in", () => {
     await act(async () => cta()!.click())
     expect(unlock).not.toHaveBeenCalled()
     expect(navigate).toHaveBeenCalledWith("/enter", { state: { next: `/link#${FRAGMENT}` } })
+  })
+
+  // A browser with no identity can't claim; the amount leads into signup instead.
+  it("hands a visitor with no account to the signup page", async () => {
+    identity = null
+    creatorRow = null
+    await render()
+    expect(container.querySelector("[data-testid=visitor]")).not.toBeNull()
+    expect(cta()).toBeNull()
+  })
+
+  it("keeps the signup page after this mount writes an identity", async () => {
+    identity = null
+    creatorRow = null
+    await render()
+    identity = { handle: "alice", address: "0xself" }
+    accountState.obsidionAccount = account
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={[`/link#${FRAGMENT}`]}>
+          <LinkViewScreen />
+        </MemoryRouter>,
+      )
+    })
+    expect(container.querySelector("[data-testid=visitor]")).not.toBeNull()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("hands an onboarded inbound visitor to Home for the claim modal", async () => {
+    creatorRow = null
+    await render()
+    expect(navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
   it("surfaces an email mismatch as a notify modal — no stack, no Report", async () => {

@@ -2,14 +2,16 @@
 // (schema v2 or v3). Lives in the leaf package so every consumer shares ONE
 // canonical validator with zero `@aztec/*` runtime weight:
 //   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
-//   - the address-registry `sync-from-oxide` patcher
-//   - the standalone web-faucet Vercel function
+//   - front-core's loadOxideManifestTuple (wallet-side fetch seam)
+//   - account-service's own loader (backend-side; cannot take front-core's weight)
 //
 // The manifest's `versions.<pinned>.current` block carries the ATOMIC tuple:
 // attestation couples `enclaveUrl` ↔ `portal` ↔ `pcr0` (the enclave is verified
 // against the on-chain portal binding), so consumers must never mix that triple
-// across tuples or sources, and it is read ONLY from `current` — `history[]`
-// entries point at dead enclaves within hours. Schema v2's `dev.json`
+// across tuples or sources. The LIVE triple is read only from `current`;
+// `history[]` tuples (extractOxideEnvHistory) identify retired deployments for
+// residual-funds detection — their `enclaveUrl`/`pcr0` point at dead enclaves
+// within hours and must never be attested against. Schema v2's `dev.json`
 // additionally relocated the deployment-wide `token` / `certManager` /
 // `nitroValidator` into a top-level `shared` block (sibling of `versions`);
 // those three are sourced `shared ?? current` (the `current` fallback covers
@@ -17,7 +19,6 @@
 // same manifest fetch because they are not part of the enclave↔portal↔pcr0
 // attestation triple.
 
-import { OXIDE_ENV_PROFILES, type Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
 
 /**
@@ -38,34 +39,6 @@ const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
 /** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
 export class OxideManifestValidationError extends Error {}
-
-/**
- * Resolve which oxide env profile (if any) applies. Single source of truth
- * for the precedence, shared by ContractService and wallet-mobile's release
- * guard so the guard inspects the exact URL the runtime will fetch:
- *
- *   1. `addressRegistryURL === ""` → none, UNCONDITIONALLY. That is the
- *      deploy script's "local registry file is the source of truth" mode —
- *      an overlay there would make getContractAddress report addresses that
- *      aren't in the local registry and the deploy would skip contracts that
- *      aren't actually on-chain.
- *   2. explicit override: a profile forces it; `null` disables.
- *   3. default: `OXIDE_ENV_PROFILES[network]` — only testnet has a baked
- *      default. Sandbox and mainnet get their profile from the override arm
- *      (step 2): sandbox via the local-smoke selector, mainnet env-supplied
- *      (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B).
- */
-export function resolveOxideEnvProfile(
-  network: Network | undefined,
-  override: OxideEnvProfile | null | undefined,
-  addressRegistryURL: string,
-): OxideEnvProfile | null {
-  if (addressRegistryURL === "") return null
-  if (override === null) return null
-  if (override) return override
-  if (!network) return null
-  return OXIDE_ENV_PROFILES[network] ?? null
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -88,14 +61,16 @@ export function isAllZeroHex(value: string): boolean {
 /** L1 address that is well-formed AND not the zero address (a zero address is truthy). */
 export function requireNonZeroL1Address(value: unknown, field: string): string {
   const v = requirePattern(value, L1_ADDRESS, field)
-  if (isAllZeroHex(v)) throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
+  if (isAllZeroHex(v))
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
   return v
 }
 
 /** L2 address that is well-formed AND not the zero address. */
 export function requireNonZeroL2Address(value: unknown, field: string): string {
   const v = requirePattern(value, L2_ADDRESS, field)
-  if (isAllZeroHex(v)) throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
+  if (isAllZeroHex(v))
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
   return v
 }
 
@@ -125,8 +100,9 @@ export interface ExtractOxideEnvTupleOptions {
    * Enforce the strict mainnet (`prod.json`) schema: the a1/SIPA/fee address
    * surface present as well-formed NON-ZERO addresses and a numeric
    * `rollupVersion`. `accountFactory`/`entryPoint`/`ensDomain` are NOT required
-   * here — the app hardcodes entryPoint/ensDomain and reads the self-deployed
-   * factory from the address registry. Off for testnet/staging/dev/sandbox,
+   * here — the app hardcodes entryPoint/ensDomain, and the factory (oxide's on
+   * every network) is demanded non-zero by its consumers, not by the parser,
+   * so a pre-ship prod.json still parses. Off for testnet/staging/dev/sandbox,
    * which tolerate the leaner tuple.
    */
   requireProdSchema?: boolean
@@ -140,11 +116,13 @@ export interface ExtractOxideEnvTupleOptions {
 
 /**
  * Apply the strict mainnet gate to an already-extracted tuple. Split out from
- * extractOxideEnvTuple so the cached-tuple path — which restores a persisted
- * OxideEnvTuple without re-parsing the raw manifest — can reuse the exact same
- * checks, so a stale/mismatched cached tuple cannot go live on mainnet.
+ * extractOxideEnvTuple so a caller holding a tuple it did not parse itself runs
+ * the exact same checks, and no unvetted tuple can go live on mainnet.
  */
-export function assertProdOxideTuple(tuple: OxideEnvTuple, opts: ExtractOxideEnvTupleOptions): void {
+export function assertProdOxideTuple(
+  tuple: OxideEnvTuple,
+  opts: ExtractOxideEnvTupleOptions,
+): void {
   if (opts.requireProdSchema) {
     if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
       throw new OxideManifestValidationError(
@@ -163,6 +141,12 @@ export function assertProdOxideTuple(tuple: OxideEnvTuple, opts: ExtractOxideEnv
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
     requireNonZeroL2Address(tuple.l2Token, "l2Token")
+    // Optional — a manifest without the swap stack simply offers no swap routes. A PUBLISHED
+    // placeholder is the dangerous case: the burn pays a CREATE2 escrow derived from this factory,
+    // and nothing can ever deploy at an address derived from zero.
+    if (tuple.swapEscrowFactory !== undefined) {
+      requireNonZeroL1Address(tuple.swapEscrowFactory, "swapEscrowFactory")
+    }
   }
   if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
     throw new OxideManifestValidationError(
@@ -183,11 +167,11 @@ export function assertProdOxideTuple(tuple: OxideEnvTuple, opts: ExtractOxideEnv
  * informational fields (gitSha, pcr0, rollupVersion) are copied as strings
  * when present so a cosmetic manifest change cannot brick address resolution.
  */
-export function extractOxideEnvTuple(
+/** Shared schema gates + version-block lookup for `current` and `history` extraction. */
+function requireVersionBlock(
   manifest: unknown,
   version: string,
-  opts?: ExtractOxideEnvTupleOptions,
-): { tuple: OxideEnvTuple; timestampMs: number } {
+): { versionBlock: Record<string, unknown>; shared: Record<string, unknown> } {
   if (!isRecord(manifest)) {
     throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
   }
@@ -212,18 +196,61 @@ export function extractOxideEnvTuple(
       )} — app update may be required`,
     )
   }
+  // Schema-v2 `dev.json` relocated the deployment-wide `token` / `certManager` /
+  // `nitroValidator` into a top-level `shared` block (sibling of `versions`);
+  // `staging.json` still carries them flat in the entry. Read `shared` once and
+  // source those fields `shared ?? entry` (see the header note).
+  const shared: Record<string, unknown> = isRecord(manifest.shared) ? manifest.shared : {}
+  return { versionBlock, shared }
+}
+
+export function extractOxideEnvTuple(
+  manifest: unknown,
+  version: string,
+  opts?: ExtractOxideEnvTupleOptions,
+): { tuple: OxideEnvTuple; timestampMs: number } {
+  const { versionBlock, shared } = requireVersionBlock(manifest, version)
   if (!isRecord(versionBlock.current)) {
     throw new OxideManifestValidationError(
       `oxide env registry: versions.${version}.current is missing`,
     )
   }
-  const current = versionBlock.current
-  // Schema-v2 `dev.json` relocated the deployment-wide `token` / `certManager` /
-  // `nitroValidator` into a top-level `shared` block (sibling of `versions`);
-  // `staging.json` still carries them flat in `current`. Read `shared` once and
-  // source those three fields `shared ?? current` (see the header note).
-  const shared: Record<string, unknown> = isRecord(manifest.shared) ? manifest.shared : {}
+  const parsed = parseDeploymentEntry(versionBlock.current, shared, version)
+  if (opts) assertProdOxideTuple(parsed.tuple, opts)
+  return parsed
+}
 
+/**
+ * The retired deployments of a version stream (`versions.<v>.history[]`), newest-first as
+ * published. Every historic portal may still hold user funds, so these tuples are the residual
+ * probe's inputs. Absent or empty history → `[]`; a malformed entry throws — one validator, one
+ * strictness (callers that want lenience catch).
+ */
+export function extractOxideEnvHistory(manifest: unknown, version: string): OxideEnvTuple[] {
+  const { versionBlock, shared } = requireVersionBlock(manifest, version)
+  const history = versionBlock.history
+  if (history === undefined || history === null) return []
+  if (!Array.isArray(history)) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: versions.${version}.history is not an array`,
+    )
+  }
+  return history.map((entry, i) => {
+    if (!isRecord(entry)) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: versions.${version}.history[${i}] is not an object`,
+      )
+    }
+    return parseDeploymentEntry(entry, shared, version).tuple
+  })
+}
+
+/** Validate one deployment entry (`current` or a `history[]` element) into an OxideEnvTuple. */
+function parseDeploymentEntry(
+  current: Record<string, unknown>,
+  shared: Record<string, unknown>,
+  version: string,
+): { tuple: OxideEnvTuple; timestampMs: number } {
   const timestamp = requirePattern(current.timestamp, /^\d{4}-\d{2}-\d{2}T/, "timestamp")
   const timestampMs = Date.parse(timestamp)
   if (Number.isNaN(timestampMs)) {
@@ -248,10 +275,14 @@ export function extractOxideEnvTuple(
       shared.accountRegistry ?? current.accountRegistry ?? shared.registry ?? current.registry,
     ),
     accountFactory: optionalString(shared.accountFactory ?? current.accountFactory),
+    registrationController: optionalString(
+      shared.registrationController ?? current.registrationController,
+    ),
     paymaster: optionalString(shared.paymaster ?? current.paymaster),
     entryPoint: optionalString(shared.entryPoint ?? current.entryPoint),
     ensDomain: optionalString(shared.ensDomain ?? current.ensDomain),
     sipaFactory: optionalString(shared.sipaFactory ?? current.sipaFactory),
+    sipaResolver: optionalString(shared.sipaResolver ?? current.sipaResolver),
     depositFeeStore: optionalString(shared.depositFeeStore ?? current.depositFeeStore),
     resolverProofVerifier: optionalString(
       shared.resolverProofVerifier ?? current.resolverProofVerifier,
@@ -266,7 +297,9 @@ export function extractOxideEnvTuple(
     unprocessedDepositRefundVerifier: optionalString(current.unprocessedDepositRefundVerifier),
     frozenNotesRefundVkSha256: optionalString(current.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(current.frozenDepositRefundVkSha256),
+    swapEscrowFactory: optionalString(current.swapEscrowFactory),
+    fpcBeneficiary: optionalString(current.fpcBeneficiary),
+    fpcBeneficiarySalt: optionalString(current.fpcBeneficiarySalt),
   }
-  if (opts) assertProdOxideTuple(tuple, opts)
   return { tuple: Object.freeze(tuple), timestampMs }
 }

@@ -1,6 +1,6 @@
 /**
  * ClaimFPC's `configure` config — the only genuinely ClaimFPC-specific part of its deploy.
- * Everything else (idempotency, fee-juice funding, registry recording) rides the deploy
+ * Everything else (idempotency, fee-juice funding, envelope emission) rides the deploy
  * framework's step graph in src/deploy.ts.
  *
  * The config is one-shot IMMUTABLE, so every input has to match the target chain exactly:
@@ -116,8 +116,8 @@ function canonicalConfigValue(value: unknown): unknown {
 }
 
 /**
- * Fingerprint of the constructor config, recorded in the address registry beside the deployed
- * address so the deploy can tell an existing ClaimFPC apart from a still-correct one.
+ * Fingerprint of the constructor config, published in the profile's claimFpc meta beside the
+ * deployed address so the deploy can tell an existing ClaimFPC apart from a still-correct one.
  *
  * The config is immutable on-chain and every input is deployment-coupled — the oxide token and
  * SIPA broadcaster addresses, the registry's EIP-712 domain separator, the account factory and its
@@ -184,7 +184,7 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 }
 
 /**
- * The per-call sponsorable set: asserted-token spends the wallet needs to move value (including the
+ * The per-call sponsorable set: oxide-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
  * email paylink create/claim/refund pairs, the alpha account's setup + intent-authorization
  * entrypoints, and the vendored `broadcast_sipa`.

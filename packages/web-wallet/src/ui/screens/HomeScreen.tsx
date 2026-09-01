@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { HomeQuickActionsRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
@@ -9,21 +9,25 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
+import { ShareTagModal } from "../../features/contacts/ShareTagModal"
+import { RegisterNameCard, SecureNameNoticeCard } from "../../features/onboarding/SecureNameNoticeCard"
+import { getConfig } from "../../config/env"
+import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
+import { peekClaimStash } from "../../features/paylink/claimStash"
+import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
 } from "../../features/onboarding/webRegistration"
-import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
+import { writeClipboard } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 /**
  * Home. Reached only with a claimed identity (App.tsx gate). Balance comes from
- * the shared front-core asset layer (same as mobile); the SIPA sync loop runs
- * here while the page is open and refreshes that layer when a deposit is
- * claimed.
+ * the shared front-core asset layer (same as mobile).
  */
 const HOME_TXN_TABS = ["Transactions", "Pending"] as const
 
@@ -72,6 +76,13 @@ function HomeTransactions({
 }
 
 export function HomeScreen() {
+  // Registration funds ride the SIPA rail only once their claim inputs are recorded; one pass here
+  // seeds any funds-bearing registration the rail does not know (self-initiated intent tracking).
+  useEffect(() => {
+    const timer = setTimeout(() => void healRegistrationDeposits(getConfig()).catch(() => {}), 4_000)
+    return () => clearTimeout(timer)
+  }, [])
+
   const navigate = useNavigate()
   const identity = loadWalletIdentity()
   // Until the boot detection settles a pending registration, the tag renders as
@@ -81,8 +92,25 @@ export function HomeScreen() {
   const { walletBalance, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [inviteOpen, setInviteOpen] = useState(true)
-  useSipaDeposits()
+  const [shareTagOpen, setShareTagOpen] = useState(false)
+  // An inbound paylink stashed by /link — prompts until claimed or dismissed.
+  const [claimFragment, setClaimFragment] = useState(peekClaimStash)
+  const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
   const { entries, hydrated, detailModals } = useActivityEntries()
+  const requestEntries = entries.filter((entry) => entry.incomingRequest)
+  const txnEntries = entries.filter((entry) => !entry.incomingRequest)
+  const feedEntries: ActivityEntry[] = claim.pendingRow
+    ? [
+        {
+          id: "pending-paylink-claim",
+          ts: claim.pendingRow.ts,
+          direction: "in",
+          pending: true,
+          node: claim.pendingRow.node,
+        },
+        ...txnEntries,
+      ]
+    : txnEntries
 
   // ponytail: placeholder until the referral programme ships its real link format
   const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
@@ -90,6 +118,8 @@ export function HomeScreen() {
   return (
     <>
       <LostRegistrationNoticeCard />
+      <SecureNameNoticeCard />
+      <RegisterNameCard />
       {claiming && identity && (
         // The only place web offers the manual completion path — unreachable from here
         // otherwise, and an escalated claim has no background driver left behind it.
@@ -103,7 +133,7 @@ export function HomeScreen() {
           }}
           onClick={() => navigate(`/claim/${identity.handle}`)}
         >
-          @{identity.handle} · {escalated ? "still claiming — check" : "claiming…"}
+          @{identity.handle} · {escalated ? "still claiming, check" : "claiming…"}
         </button>
       )}
 
@@ -132,24 +162,26 @@ export function HomeScreen() {
           </div>
           <HomeQuickActionsRow
             actions={[
-              { title: "Deposit", icon: "coins", onClick: () => navigate("/receive") },
+              { title: "Deposit", icon: "coins", onClick: () => navigate("/deposit") },
               { title: "Send", icon: "send", onClick: () => navigate("/send") },
-              {
-                title: "Receive",
-                icon: "arrow-down",
-                onClick: () => navigate("/contacts/my-code"),
-              },
+              { title: "Receive", icon: "arrow-down", onClick: () => navigate("/receive") },
               { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
             ]}
           />
-          {hydrated && entries.length === 0 ? (
+          {hydrated &&
+            requestEntries.map((e) => (
+              <div key={e.id} className="ww-home__request">
+                {e.node}
+              </div>
+            ))}
+          {hydrated && feedEntries.length === 0 ? (
             <div className="ww-home__cta">
               <img src={daiCoins} alt="" />
-              <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/receive")} />
+              <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/deposit")} />
             </div>
           ) : (
             <HomeTransactions
-              entries={entries}
+              entries={feedEntries}
               hydrated={hydrated}
               onViewAll={() => navigate("/activity")}
             />
@@ -157,6 +189,7 @@ export function HomeScreen() {
         </section>
 
         <aside className="ww-home__rail">
+          {claim.toast}
           <button
             type="button"
             className="zkm-btn-reset ww-banner ww-banner--paylink"
@@ -175,7 +208,7 @@ export function HomeScreen() {
           <button
             type="button"
             className="zkm-btn-reset ww-banner ww-banner--row"
-            onClick={() => navigate("/contacts/my-code")}
+            onClick={() => setShareTagOpen(true)}
           >
             <img src={shareTag} alt="" />
             <span className="ww-banner__text">
@@ -208,7 +241,7 @@ export function HomeScreen() {
                 <button
                   type="button"
                   className="zkm-btn-reset"
-                  onClick={() => void navigator.clipboard.writeText(`https://${inviteLink}`)}
+                  onClick={() => void writeClipboard(`https://${inviteLink}`)}
                 >
                   Copy link
                 </button>
@@ -234,7 +267,9 @@ export function HomeScreen() {
         </aside>
       </div>
 
+      {claim.modal}
       {detailModals}
+      {shareTagOpen && <ShareTagModal onClose={() => setShareTagOpen(false)} />}
     </>
   )
 }

@@ -66,41 +66,36 @@ module "backend_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-staging"
 
-  # The application shape is the same in both tiers. Tier differences above tune capacity,
-  # credentials, networking, and existing-resource adoption rather than removing services.
-  enable_oidc_jwk_cron  = true
-  enable_zkmoney_api    = true
+  # zkmoney-api and paylink run the same in both tiers. The profile-dependent services do not:
+  # jwk-cron boots from a profile document and account-service profile mode reads one, so both stay
+  # off on prod until a mainnet profile is authored and a config-service store serves it — which is
+  # also why config-service itself is staging-only for now.
+  enable_oidc_jwk_cron = var.environment == "prod" ? false : true
+  enable_zkmoney_api   = true
+  # The store stands up on every tier, including prod: creating the bucket and its distribution is
+  # what a first publish needs, and nothing reads prod's until the consumer gate below flips.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
   enable_web_wallet = true
+  # Preview hosts serve unreviewed PR bundles — never on prod.
+  enable_web_wallet_previews = var.environment != "prod"
 
-  oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
-  # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
-  # tiers until the first CI roll registers a revision; an operator can then opt into tracking.
-  oidc_jwk_cron_track_deployed_image = coalesce(var.oidc_jwk_cron_track_deployed_image, false)
+  # Turning this on is what moves the three hand-seeded OXIDE_ACCOUNT_* addresses onto the document.
+  enable_account_service_profile = var.environment == "prod" ? false : true
+
+  oidc_jwk_cron_image_tag            = var.oidc_jwk_cron_image_tag
+  oidc_jwk_cron_track_deployed_image = var.oidc_jwk_cron_track_deployed_image
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
-  # Full gasless stack + browser onboarding (xauth) on both tiers. Seed the tier's two X-OAuth
-  # secrets before its account-service roll — the pre-roll validate gate blocks without them.
-  account_service_enabled_services = coalesce(
-    var.account_service_enabled_services,
-    "domain,paymaster,bundler,xauth"
-  )
-  # The Registry name domain — fixed per network, like the chain id. oxide's prod.json leaves
-  # ensDomain empty by design; the wallet hardcodes zk.money on mainnet the same way.
-  account_service_ens_domain = var.environment == "prod" ? "zk.money" : "oxidestaging.eth"
-  # Staging drops the X account-age floor to a day so a test handle is usable almost immediately;
-  # prod keeps the 365-day price on the Sybil anchor. Non-zero on purpose — 0 would also skip the
-  # fail-closed refusal of an unreadable created_at, and staging is where that branch gets exercised.
-  account_service_x_min_account_age_days = var.environment == "prod" ? "365" : "1"
-  account_service_x_redirect_uri = coalesce(
-    var.account_service_x_redirect_uri,
-    var.environment == "prod"
-    ? "https://wallet.zk.money/auth/x/callback"
-    : "https://wallet.staging.zk.money/auth/x/callback"
-  )
+  # "domain" is the whole claim server; config.ts refuses any other sub-service name.
+  account_service_enabled_services = coalesce(var.account_service_enabled_services, "domain")
+  # Full auth bypass on the registration signer (any tag, no bootstrap-key credential, no rate
+  # limits) — sandbox/CI only, never a deployed tier: a test-mode wallet presents the placeholder
+  # keyId "test", which breaks the campaign<->wallet same-keyId hand-off. The module refuses it on
+  # prod outright.
+  account_service_test_mode = false
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
@@ -116,6 +111,11 @@ module "backend_tier" {
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
 
   config_service_bucket_name = var.config_service_bucket_name
+  # Which document to fetch is an operator knob; which identity the tier accepts is a property of
+  # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
+  # able to catch a tier pointed at the wrong profile. The id names the tier and its rollup
+  # generation, so a rollup migration bumps it here — which is the deliberate redeploy.
+  config_expected_profile_id = var.environment == "prod" ? "mainnet-v5" : "staging-v5"
 }
 
 # One-shot forgetting of the retired REPLACE shells (staging; prod never created any). The

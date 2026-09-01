@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
 import { formatUnits } from "viem"
@@ -12,7 +12,7 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { SendScreen } from "../contacts/SendScreen"
-import { PayWorking } from "../contacts/PayWorking"
+import { BEAT_FOR_STAGE, PayWorking } from "../contacts/PayWorking"
 import type { PayStage } from "../contacts/contactPay"
 import type { CreateStage } from "./types"
 import {
@@ -22,7 +22,7 @@ import {
 } from "./sponsoredPaylink"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
-import { useBack } from "../../ui/hooks"
+import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { usd } from "../../ui/format"
 
 type Phase = "amount" | "options" | "confirm" | "working"
@@ -50,8 +50,12 @@ export function NewLinkScreen() {
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
   const [stage, setStage] = useState<PayStage>("resolving")
+  const [failedOnce, setFailedOnce] = useState(false)
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
+
+  useEffect(() => fireEvent("paylink_create_opened"), [])
+  useProvingOutcome(phase === "working", "paylink-create", stage)
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed >= MIN_AMOUNT
@@ -75,7 +79,15 @@ export function NewLinkScreen() {
   // The asset layer connects async after mount; the CTA waits for the full deps set.
   const ready = !!deps
 
+  // Input complete (amount + options), review sheet next — email_locked is decided by here.
+  const toConfirm = () => {
+    fireEvent("paylink_create_amount_confirmed", { email_locked: emailLocked })
+    setPhase("confirm")
+  }
+
   const create = async () => {
+    fireEvent("paylink_create_submitted", { email_locked: emailLocked })
+    if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-create" })
     setPhase("working")
     setStage("resolving")
     cancelled.current = false
@@ -100,6 +112,7 @@ export function NewLinkScreen() {
       }
       showReportableError(e, "paylink:create")
       fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
+      setFailedOnce(true)
       setPhase("confirm")
     }
   }
@@ -122,7 +135,7 @@ export function NewLinkScreen() {
         <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
           {phase === "working" ? (
             <PayWorking
-              stage={stage}
+              beat={BEAT_FOR_STAGE[stage]}
               onCancel={() => {
                 cancelled.current = true
               }}
@@ -227,7 +240,7 @@ export function NewLinkScreen() {
                           error={
                             trimmedEmail && !validEmail ? "Enter a valid email address" : undefined
                           }
-                          onSubmit={() => canConfirm && setPhase("confirm")}
+                          onSubmit={() => canConfirm && toConfirm()}
                         />
                       )}
                     </div>
@@ -235,7 +248,7 @@ export function NewLinkScreen() {
                   <PrimaryGradientButton
                     title="Confirm"
                     isDisabled={!canConfirm}
-                    onClick={() => setPhase("confirm")}
+                    onClick={toConfirm}
                   />
                 </div>
               )}
@@ -259,6 +272,7 @@ export function NewLinkScreen() {
                   {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
                   {overspent && <span className="ww-pay__error">Balance not enough</span>}
                   <PrimaryGradientButton
+                    testId="paylink-create"
                     title={ready ? "Create paylink" : "Connecting…"}
                     isDisabled={!ready || overspent}
                     onClick={create}

@@ -14,19 +14,23 @@ export interface SelectedContact {
   provenance?: "deposit-attested" | "saved-recipient"
 }
 
-type ChatTransferStatus = "pending" | "confirmed" | "failed" | "cancelled"
+/** `proving` is a send with no txHash yet — nothing is on-chain, so it is not even in a mempool. */
+type ChatTransferStatus = "proving" | "pending" | "confirmed" | "failed" | "cancelled"
 
 export type ChatMessageRole =
   | "received-confirmed"
+  | "received-proving"
   | "received-pending"
   | "received-failed"
   | "received-cancelled"
   | "sent-confirmed"
+  | "sent-proving"
   | "sent-pending"
   | "sent-failed"
   | "sent-cancelled"
   | "request-out"
   | "request-in"
+  | "request-paid"
   | "request-declined"
 
 /** One chat bubble. Structurally identical to mobile's SwiftUI `NativeContactChatMessageDTO`. */
@@ -213,13 +217,11 @@ export function buildChatMessages(
   for (const r of requests) {
     if (r.contactTag.toLowerCase() !== tag) continue
 
-    // Map the request's lifecycle to a bubble. Outgoing requests (the ones the
-    // user creates) render pending + terminal states, driven by RequestStorage
-    // status: the delivery layer flips a row to fulfilled/declined when the
-    // requestee pays or declines over XMTP. Incoming requests render only while
-    // pending — once the user pays, the send transaction itself renders the
-    // payment (so a fulfilled incoming row would double-show), and a declined
-    // incoming request is hidden.
+    // Map the request's lifecycle to a bubble, driven by RequestStorage status:
+    // the delivery layer flips a row to fulfilled/declined when the peer pays or
+    // declines over XMTP. Incoming requests render while pending and as "Paid"
+    // once the user pays (the send tx renders separately); a declined incoming
+    // request is hidden.
     let role: ChatMessageRole | null = null
     let amount = `${r.direction === "outgoing" ? "-" : "+"}$${r.amount.toFixed(2)}`
     if (r.status === "pending") {
@@ -233,12 +235,15 @@ export function buildChatMessages(
       if (r.fulfillmentTxHash && renderedTxHashes.has(r.fulfillmentTxHash.toLowerCase())) continue
       role = "received-confirmed"
       amount = `+$${r.amount.toFixed(2)}`
+    } else if (r.direction === "incoming" && r.status === "fulfilled") {
+      role = "request-paid"
+      amount = `$${r.amount.toFixed(2)}`
     } else if (r.direction === "outgoing" && r.status === "declined") {
       // The contact rejected the request (strikethrough "Rejected" bubble).
       role = "request-declined"
       amount = `$${r.amount.toFixed(2)}`
     }
-    // cancelled (and non-pending incoming) requests don't surface in the chat.
+    // cancelled requests and declined incoming requests don't surface in the chat.
     if (!role) continue
 
     messages.push({
@@ -297,7 +302,9 @@ function transactionStatus(tx: Transaction): ChatTransferStatus {
     return "failed"
   }
   if (tx.status === "pending" || tx.detailedStatus === QueueStatus.PENDING) {
-    return "pending"
+    // The hash is minted from the proven tx just before submission, so a pending row without one
+    // has not reached a mempool yet — the difference the chat draws as a spinner vs a single tick.
+    return tx.txHash ? "pending" : "proving"
   }
   return "confirmed"
 }
@@ -307,7 +314,7 @@ function transferRole(direction: "sent" | "received", status: ChatTransferStatus
 }
 
 function transferTimeLabel(status: ChatTransferStatus, timestamp: number): string {
-  if (status === "pending") return "Pending"
+  if (status === "proving" || status === "pending") return "Pending"
   if (status === "failed") return "Failed"
   if (status === "cancelled") return "Cancelled"
   return formatTimeLabel(timestamp)

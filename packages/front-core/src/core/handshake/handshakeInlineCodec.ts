@@ -33,6 +33,7 @@ import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { bytesToHex, getAddress, hexToBytes } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { MAX_TAG_LENGTH, TAG_REGEX } from "../../utils/normalizeTag"
 
 /* -------------------------------------------------------------------------- */
 /*  Packet type                                                               */
@@ -50,8 +51,8 @@ export type HandshakeKind = "handshake"
  * The inline handshake packet. Self-contained identity: a scanner learns
  * everything it needs to add the sharer + connect back, with no server fetch.
  *
- * `name` is intentionally NOT a packet field — it lives in the link host
- * (`{name}.zk.money/connect#…`) and is read from there by the scanner.
+ * The sharer's `tag` is a packet field: the link host carries no identity, so the scanner reads
+ * the tag from here and cross-checks it against the registry.
  *
  * `version` couples the format version with the chain it targets (e.g.
  * `"1.0:testnet"`) so an unknown / foreign version rejects. The address fields
@@ -72,6 +73,8 @@ export interface HandshakeInlinePacket {
   l2Address?: string
   /** Optional mint time (epoch ms) for staleness display — advisory only. */
   time?: number
+  /** The sharer's registry tag, bare and lowercase. Absent for a non-discoverable sharer. */
+  tag?: string
 }
 
 /* -------------------------------------------------------------------------- */
@@ -109,6 +112,7 @@ const KEY_UUID = 5
 const KEY_STEALTH = 6
 const KEY_L2 = 7
 const KEY_TIME = 8
+const KEY_TAG = 9
 
 /** Every key the current wire format knows. An unknown key fails closed. */
 const KNOWN_KEYS = new Set<number>([
@@ -120,13 +124,13 @@ const KNOWN_KEYS = new Set<number>([
   KEY_STEALTH,
   KEY_L2,
   KEY_TIME,
+  KEY_TAG,
 ])
 
 const EVM_SIZE = 20 // bytes — Ethereum / XMTP-format address
 const UUID_SIZE = 16 // bytes — per-share uuid
 const AZTEC_SIZE = 32 // bytes — Aztec L2 address (field element)
-const UUID_V4 =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 /* -------------------------------------------------------------------------- */
 /*  Errors                                                                    */
@@ -183,6 +187,7 @@ export function encodeInline(packet: HandshakeInlinePacket): string {
     if (!isWireTime(packet.time)) throw new HandshakeEncodeError("Invalid time")
     map.set(KEY_TIME, packet.time)
   }
+  if (packet.tag !== undefined) map.set(KEY_TAG, asTag(packet.tag, HandshakeEncodeError))
 
   return toBase64Url(cborEncode(map))
 }
@@ -251,6 +256,9 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
     if (!isWireTime(time)) throw new HandshakeDecodeError()
     packet.time = time
   }
+
+  const tag = readOptional(decoded, KEY_TAG)
+  if (tag !== undefined) packet.tag = asTag(tag, HandshakeDecodeError)
 
   return packet
 }
@@ -344,6 +352,18 @@ function bytesToAztec(value: unknown): string {
   return a.toString()
 }
 
+/**
+ * The tag's only validator, so it must reject rather than sanitize. `verifyTag` folds an invalid
+ * tag into "unregistered" (`registryResolution.ts`), which would skip the registry cross-check
+ * entirely and store a payment route under a homograph.
+ */
+function asTag(value: unknown, Err: ErrCtor): string {
+  if (typeof value !== "string" || value.length > MAX_TAG_LENGTH || !TAG_REGEX.test(value)) {
+    throw new Err("Invalid tag")
+  }
+  return value
+}
+
 function uuidToBytes(uuid: string, Err: ErrCtor): Uint8Array {
   if (typeof uuid !== "string" || !UUID_V4.test(uuid)) {
     throw new Err("Invalid uuid (expected UUID v4)")
@@ -353,7 +373,10 @@ function uuidToBytes(uuid: string, Err: ErrCtor): Uint8Array {
 
 function bytesToUuid(value: unknown): string {
   const hex = bytesToHex(asBytes(value, UUID_SIZE)).slice(2)
-  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(
+    16,
+    20,
+  )}-${hex.slice(20)}`
   if (!UUID_V4.test(uuid)) throw new HandshakeDecodeError()
   return uuid
 }

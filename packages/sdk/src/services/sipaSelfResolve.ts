@@ -13,6 +13,7 @@ import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { predictSIPA, type SipaDeployArgs } from "@oxide/l1-contracts"
 import type { Address, Hex, PublicClient } from "viem"
+import { buildDepositIntent, readDepositSIPAImplementation, type SipaIntent } from "./sipaIntents.js"
 import {
   MAX_NONCE,
   computeStealthRecipientHash,
@@ -74,7 +75,7 @@ export class SipaSelfResolver {
   }
 
   /**
-   * {@link resolve} + the Registry's CREATE2 prediction in one step — the standard self-generated
+   * {@link resolve} + the SIPAFactory's CREATE2 prediction in one step — the standard self-generated
    * deposit address, shaped exactly as `SIPABroadcaster.broadcast_sipa` publishes it (resweepable,
    * derived recovery key). The one method here that reads L1. Deterministic in `(day, nonce)`,
    * so callers re-derive rather than persisting the secret.
@@ -84,14 +85,22 @@ export class SipaSelfResolver {
     day: number
     nonce?: number
     publicClient: PublicClient
-    accountRegistry: Address
+    /** The permanent CREATE2 deployer every SIPA address commits to. */
+    sipaFactory: Address
     depositPool: Address
     depositFeeStore: Address
     rollupVersion: bigint
   }): Promise<SelfResolvedSipa> {
     const resolution = await this.resolve(args.user, args.day, args.nonce)
-    const sipaArgs: SipaDeployArgs = {
+    // A self-broadcast deposit is the deposit intent; its clone delegates to the deposit impl.
+    const implementation = await readDepositSIPAImplementation(args.publicClient, args.sipaFactory)
+    const intent = buildDepositIntent({
+      implementation,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
+    })
+    const sipaArgs: SipaDeployArgs = {
+      implementation,
+      intentHash: intent.intentHash,
       recoveryAddress: resolution.recoveryAddress.toString() as Address,
       rollupVersion: args.rollupVersion,
       depositPool: args.depositPool,
@@ -100,22 +109,25 @@ export class SipaSelfResolver {
     }
     const sipaAddress = await predictSIPA(
       args.publicClient,
-      args.accountRegistry,
-      sipaArgs.recipientCommitment,
+      args.sipaFactory,
+      sipaArgs.implementation,
+      sipaArgs.intentHash,
       sipaArgs.recoveryAddress,
       sipaArgs.rollupVersion,
       sipaArgs.depositPool,
       sipaArgs.depositFeeStore,
       sipaArgs.resweepable,
     )
-    return { sipaAddress, sipaArgs, resolution }
+    return { sipaAddress, sipaArgs, intent, resolution }
   }
 }
 
 /** A self-resolved SIPA with its on-chain CREATE2 prediction. */
 export interface SelfResolvedSipa {
   sipaAddress: Address
-  /** The address's CREATE2 preimage, in the Registry's deploy-args shape. */
+  /** The address's CREATE2 preimage, in the SIPAFactory's deploy-args shape. */
   sipaArgs: SipaDeployArgs
+  /** The built deposit intent — `intentData`/`proofs` the broadcast publishes and the sweep reveals. */
+  intent: SipaIntent
   resolution: SipaSelfResolution
 }

@@ -1,0 +1,51 @@
+name: CI — Oxide Pin On v5
+
+# Gates the FINAL merge only: `vendor/oxide` must point at a commit that is on
+# oxide's `v5`. Pinning ahead of merge is how swap-on-withdraw and the SIPA
+# intent work were developed, so this deliberately does not run on every branch
+# — it runs when a PR asks to enter next/main, and on those branches directly.
+#
+# What it prevents: `next` sat pinned to an unmerged oxide branch. Everything
+# built, so nothing flagged it, and the cost landed on a downstream stack as a
+# `vendor/oxide` conflict that neither side could resolve — a submodule holds
+# one value, and no single SHA satisfied both branches.
+#
+# Escape hatch: the `pin-pre-merge` label. It records a deliberate pre-merge pin
+# rather than hiding it, and has to come off before the PR can go in.
+on:
+  pull_request:
+    branches: [next, main]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  push:
+    branches: [next, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-oxide-pin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pin-on-v5:
+    name: vendor/oxide pin is on v5
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Drafts are exempt for the same reason feature branches are: the pin is
+    # allowed to be ahead while the oxide side is still in review.
+    if: |
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      !contains(github.event.pull_request.labels.*.name, 'pin-pre-merge')
+    steps:
+      # No `submodules:` — the pin is a gitlink in this repo's tree, and the
+      # check reads ancestry from the API, so oxide is never cloned.
+      - uses: actions/checkout@v4
+
+      - name: Assert the pin is on oxide v5
+        env:
+          # Same org, but the default GITHUB_TOKEN is still scoped to this
+          # repository alone and 404s on oxide. OXIDE_SUBMODULE_PAT already carries
+          # the oxide read access every submodule checkout needs, so it is the
+          # working default; OXIDE_READ_TOKEN stays ahead of it as an override for a
+          # narrower, read-only credential. The step says so explicitly when the
+          # read fails.
+          GH_TOKEN: ${{ secrets.OXIDE_READ_TOKEN || secrets.OXIDE_SUBMODULE_PAT || secrets.GITHUB_TOKEN }}
+        run: .github/scripts/assert-oxide-pin-on-v5.sh

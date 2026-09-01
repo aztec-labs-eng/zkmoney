@@ -27,18 +27,15 @@ vi.mock("expo-constants", () => ({
   },
 }))
 // `readTimingBenchFlag` mirrors the real env-var reader so cases can toggle it
-// via the env var, matching production behavior. The oxide-manifest exports
-// (ADDRESS_REGISTRY_URL / SERVICE_PORTS / resolveOxideEnvProfile) and the https
-// TESTNET URL must resolve for config.ts's release guards to reach the
-// timing-bench warning without first tripping the dev.json / HTTPS guards.
+// via the env var, matching production behavior. `SERVICE_PORTS` and the https
+// TESTNET URL must resolve for config.ts's release guards to reach the timing-bench warning
+// without first tripping the dev.json / HTTPS guards.
 vi.mock("@obsidion/sdk", () => ({
-  ADDRESS_REGISTRY_URL: "https://registry.example/addresses",
   AZTEC_NODE_URL: "http://localhost:8080",
   L1_RPC_URL: { LOCAL: "http://localhost:8545" },
   Network: { SANDBOX: "sandbox", TESTNET: "testnet" },
-  SERVICE_PORTS: { addressRegistry: 8082 },
+  SERVICE_PORTS: { configService: 8083 },
   TESTNET_NODE_URL: "https://testnet.example",
-  resolveOxideEnvProfile: () => null,
   readTimingBenchFlag: () => process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH === "true",
 }))
 
@@ -59,6 +56,9 @@ describe("config.ts timing-benchmark release alarm", () => {
   beforeEach(() => {
     vi.resetModules()
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false" // keep the test-account guard inert
+    // Keep the release profile-URL guard inert — the alarm under test is what should fire.
+    process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL = "https://profiles.example/profiles/staging.json"
+    process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "staging"
     hoisted.benchmarkBuild = "false"
     alarmSpy = vi.spyOn(console, "error").mockImplementation(() => {})
   })
@@ -69,6 +69,8 @@ describe("config.ts timing-benchmark release alarm", () => {
     if (ORIGINAL_BENCH === undefined) delete process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH
     else process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH = ORIGINAL_BENCH
     delete process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD
+    delete process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL
+    delete process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID
     delete (globalThis as Record<string, unknown>).__DEV__
     vi.restoreAllMocks()
   })

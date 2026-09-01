@@ -39,6 +39,7 @@ import {
 } from "./demoFlag"
 import {
   activityDeposits,
+  demoClaimFragments,
   demoContacts,
   demoRequests,
   demoTransactions,
@@ -230,5 +231,9 @@ export async function seedDemo(scenario: DemoScenario): Promise<void> {
     await seedTransactions(demoTransactions(now))
     await seedWithdrawals(demoWithdrawals(now))
     await seedDeposits(activityDeposits(now))
+    const claims = demoClaimFragments()
+    console.info(
+      `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,
+    )
   }
 }

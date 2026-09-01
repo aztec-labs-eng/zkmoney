@@ -12,7 +12,7 @@ export { L1_RPC_URL } from "../config"
 
 /**
  * Pick the viem chain for the active NETWORK. Driven by `l1ChainIdForNetwork` so
- * this stays in lockstep with PXE `l1ChainId` (DESIGN.md §5.7).
+ * this stays in lockstep with PXE `l1ChainId`.
  */
 function pickTargetChain() {
   switch (l1ChainIdForNetwork(NETWORK as Network)) {
@@ -32,14 +32,13 @@ export const TARGET_CHAIN = pickTargetChain()
 
 export const MAINNET_CHAIN = mainnet
 
-// L1 contract addresses — from the address registry via ContractService.
+// L1 contract addresses — from the config profile via ContractService.
 // setL1Addresses() is a boot fast-path, not a precondition: the getters pull
 // from the live ContractService singleton on first use, so no consumer depends
 // on which boot path ran first (the v4 path installs its own service via
 // adoptInstance, the v5 path constructs one in ContractServiceProvider).
 let _l1Token: Address | null = null
 let _l1Portal: Address | null = null
-let _l1Factory: Address | null = null
 
 // Single in-flight fetch: concurrent first-callers await one registry read.
 let _l1Loading: Promise<void> | null = null
@@ -67,14 +66,6 @@ export async function getL1PortalAddress(): Promise<Address> {
   await ensureL1Addresses()
   return _l1Portal!
 }
-// `_l1Factory` is the legacy CREATE2 stealth factory on testnet and the
-// self-deployed OxideAccountFactory on mainnet — same registry slot, per-network
-// semantics. Absent on sandbox, so this stays fail-loud rather than handing back null.
-export async function getL1FactoryAddress(): Promise<Address> {
-  await ensureL1Addresses()
-  if (!_l1Factory) throw new Error(`L1 factory address is not configured for network ${NETWORK}`)
-  return _l1Factory
-}
 export function isL1AddressesLoaded(): boolean {
   return _l1Token !== null
 }
@@ -83,19 +74,11 @@ export function isL1AddressesLoaded(): boolean {
 // so this bakes the active NETWORK's value once at module load.
 export const TOKEN_DECIMALS = tokenDecimalsForNetwork(NETWORK as Network)
 
-/**
- * Boot fast-path: seeds the addresses so the first getter call skips the fetch.
- * `factory` is optional: it is the legacy CREATE2 stealth factory on testnet and
- * the self-deployed OxideAccountFactory on mainnet; absent on sandbox.
- */
-export function setL1Addresses(addresses: { token: string; portal: string; factory?: string }) {
+/** Boot fast-path: seeds the addresses so the first getter call skips the fetch. */
+export function setL1Addresses(addresses: { token: string; portal: string }) {
   _l1Token = addresses.token as Address
   _l1Portal = addresses.portal as Address
-  _l1Factory = addresses.factory ? (addresses.factory as Address) : null
-  logger.log(
-    `[L1 Addresses] token=${_l1Token}, portal=${_l1Portal}` +
-      (_l1Factory ? `, factory=${_l1Factory}` : ""),
-  )
+  logger.log(`[L1 Addresses] token=${_l1Token}, portal=${_l1Portal}`)
 }
 
 export const APP_METADATA = {

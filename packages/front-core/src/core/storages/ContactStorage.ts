@@ -326,6 +326,7 @@ export class ContactStorage {
   private loadPromise: Promise<void> | null = null
   /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly (mobile). */
   private lock?: StorageLock
+  private listeners = new Set<() => void>()
 
   private constructor(storage: IStorageAdapter, lock?: StorageLock) {
     this.storage = storage
@@ -333,7 +334,24 @@ export class ContactStorage {
     // Another context wrote the book — drop the cache so the next read reloads.
     storage.subscribe?.(CONTACT_STORAGE_KEY, () => {
       this.loadPromise = null
+      this.notify()
     })
+  }
+
+  /**
+   * Fires after every write, this context's or another's. Background writers (the XMTP receive
+   * pipeline auto-adding a verified sender) are why long-lived views can't just read once on mount.
+   * Returns the unsubscribe.
+   */
+  public onChange(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) listener()
   }
 
   static get(storage?: IStorageAdapter, lock?: StorageLock): ContactStorage {
@@ -498,6 +516,7 @@ export class ContactStorage {
 
   private async saveToStorage(): Promise<void> {
     await this.storage.setItem(CONTACT_STORAGE_KEY, JSON.stringify(this.entries))
+    this.notify()
   }
 
   /**

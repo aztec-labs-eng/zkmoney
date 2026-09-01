@@ -1,21 +1,31 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { useLocation, useNavigate, useParams } from "react-router-dom"
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
+import type { Address, Hex } from "viem"
 import {
+  deriveBootstrapKey,
   isRegistrationEscalated,
   useAccountContext,
   useAztecContext,
   useConfigValue,
+  type NameClaimResponse,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
-  type XSessionCredential,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
-import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
+import { checkAdmission, registrationAdmits } from "../identity/admission"
+import {
+  clearWalletIdentity,
+  loadWalletIdentity,
+  saveWalletIdentity,
+} from "../identity/walletIdentity"
+import { peekClaimStash } from "../paylink/claimStash"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   buildRetrySignDeps,
   claimTag,
@@ -23,7 +33,6 @@ import {
   getClaimStatus,
   PasskeyMismatchError,
   reusePasskeyAccount,
-  signInWithX,
   type ClaimTagOutcome,
   type OnboardingKeys,
 } from "./oxideOnboarding"
@@ -40,15 +49,33 @@ import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingModal } from "./OnboardingModal"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
-import { CreateAccountModal } from "./steps/CreateAccountModal"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
+import { DepositTermsModal } from "./steps/DepositTermsModal"
+import { useDepositWatch } from "./useDepositWatch"
+import { RegistrationDepositPanel } from "./steps/RegistrationDepositPanel"
+import {
+  depositChainLabel,
+  loadRegistrationTerms,
+  recordRegistrationDeposit,
+  saveRegistrationTerms,
+  useRegistrationAmounts,
+  useRegistrationTerms,
+} from "./registrationTerms"
+import {
+  reportRegistrationDepositFunded,
+  reportRegistrationDepositSwept,
+} from "./registrationFunnel"
 
-type Step = "invite" | "create" | "claim" | "allset" | "carousel" | "pending"
+type Step = "invite" | "terms" | "create" | "claim" | "allset" | "carousel" | "pending"
 
-// Age past which a stuck claim warrants the retry lead and the urgency copy. Presentation only —
-// the machine guards the claim budget.
+// Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
+// Presentation only; the machine guards the claim budget. A record still waiting for its deposit
+// is never "stuck": the user has to send it.
 const PENDING_URGENCY_MS = 5 * 60_000
+/** The pending step re-checks the claim on its own at this cadence; the address-side spinner
+ *  wakes with each check and pauses in between (tap it to check now). */
+const AUTO_CHECK_MS = 24_000
 const URGENCY_TICK_MS = 30_000
 // A background confirm writes the identity moments after the record close — wait it out before
 // discriminating on identity presence.
@@ -57,28 +84,50 @@ const CONFIRM_SETTLE_MS = 1_500
 const ALL_SET_MS = 1_400
 
 const BUSY_LABELS = {
-  signin: "Waiting for X sign-in…",
   passkey: "Confirm your passkey…",
   checking: "Checking your claim…",
 } as const
 
 const subscribePendingStore = (onChange: () => void) => getPendingStore().onListChanged(onChange)
 
-/** A fresh op could help: no custody bookmark, escalation, a failed receipt, or expiry-scale age. */
+/** A re-broadcast could help: the relayers never heard the SIPA, escalation, or a funded record
+ *  left unconfirmed past the urgency age. */
 const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boolean =>
-  !hasCustody(record) ||
+  !record.broadcast ||
   isRegistrationEscalated(record, nowMs) ||
-  record.receiptFailedHash !== undefined ||
-  nowMs - record.startTime > PENDING_URGENCY_MS
+  (hasCustody(record) && nowMs - record.startTime > PENDING_URGENCY_MS)
+
+/**
+ * One-line cause for the modal error. viem errors carry the whole call (args, docs link,
+ * version) in `message`; `shortMessage` is the human line. Other errors keep their first line.
+ */
+const errorSummary = (err: unknown): string => {
+  if (!(err instanceof Error)) return ""
+  const short = (err as { shortMessage?: unknown }).shortMessage
+  const line = (typeof short === "string" ? short : err.message).split("\n")[0].trim()
+  return line.replace(/\.$/, "")
+}
+
+const withCause = (lead: string, err: unknown): string => {
+  const cause = errorSummary(err)
+  return `${lead}${cause ? `. ${cause}` : ""}. Try again.`
+}
 
 const passkeyErrorMessage = (err: unknown): string => {
   if (err instanceof Error && err.name === "NotAllowedError") {
-    return "The passkey prompt was closed before it finished — nothing was created. Try again when you're ready."
+    return "The passkey prompt was closed before it finished. Nothing was created. Try again when you're ready."
   }
-  return `Couldn't create your passkey${
-    err instanceof Error ? ` — ${err.message}` : ""
-  }. Try again.`
+  return withCause("Couldn't create your passkey", err)
 }
+
+const enterErrorMessage = (err: unknown): string => {
+  if (err instanceof Error && err.name === "NotAllowedError") {
+    return "The passkey prompt was closed before it finished. Try again when you're ready."
+  }
+  return withCause("Couldn't enter with your passkey", err)
+}
+
+const claimErrorMessage = (err: unknown): string => withCause("Couldn't claim your tag", err)
 
 /**
  * Signup wizard (/claim/:handle?), ULT-667: a full-bleed invitation page with
@@ -95,15 +144,40 @@ const passkeyErrorMessage = (err: unknown): string => {
  * sponsored batch, so no setup step depends on this session. The identity is
  * saved at that point — before the carousel — so closing the tab mid-carousel
  * just skips it. An open durable record enters at the pending step. Its
- * same-tag retry — a FORCED resume tick over the record, with sign-deps built
- * lazily (in-memory keys, or X sign-in + passkey reuse) — leads only when the
+ * same-tag retry — a FORCED resume tick over the record, recovering the
+ * passkey first when this tab holds no in-memory keys — leads only when the
  * record says a fresh op could help (retryWarranted); a healthy in-flight
  * record leads with the status check instead. Start-over renders only while
  * abandonment can succeed.
  */
-export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
+export function OnboardingScreen({
+  embedded = false,
+  inviteHeader,
+}: {
+  embedded?: boolean
+  /** Landing-layout content above the invitation step (the /link paylink summary). */
+  inviteHeader?: ReactNode
+}) {
   const { handle: routeHandle } = useParams()
   const { pathname } = useLocation()
+  const [params] = useSearchParams()
+  // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
+  // user already holds the shared passkey, so the wizard opens on the create step with entering
+  // as the lead instead of asking them to "unlock access" and create.
+  const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle)
+  // The rest of the hand-off contract, all optional: `fee=waived` (the campaign's reservation
+  // carried a fee waiver; a hint for the terms step, the claim after the passkey decides),
+  // `until=<unix s>` (the reservation deadline), and `cred`/`pk` (the credential id and its raw
+  // public key) so the assertion is one prompt instead of the two-assertion key recovery.
+  const freeHint = params.get("fee") === "waived"
+  // src=campaign is a constant cohort label the campaign hand-off appends — never a per-user id.
+  const entryCohort =
+    params.get("src") === "campaign" ? "campaign" : routeHandle ? "link" : "direct"
+  const untilHint = Number(params.get("until")) || undefined
+  const passkeyHints = {
+    credentialId: params.get("cred") ?? undefined,
+    pubkeyHex: params.get("pk") ?? undefined,
+  }
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -111,29 +185,74 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const next = useNextRoute()
   // Omit empty `next` so a direct /claim visit doesn't write `{ next: undefined }` into history.
   const go = (to: string) => navigate(to, { replace: true, ...(next ? { state: { next } } : {}) })
+  // A stashed inbound paylink claims on Home (ClaimLinkModal), not on /link's split layout.
+  const intoWallet = () => go(peekClaimStash() ? "/" : next ?? "/")
 
   // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
   // is unconfirmed either way, and this step is where web offers the retry, the status check, and
   // the start-over. It is also where the tag surfaces link back to. Sponsored account setup is
   // deferred to the first sponsored batch (subscribeContext), so there is no L2 step to resume.
   // The snapshot only seeds the initial step/handle — the pending surface reads the live record.
-  const [openRecord] = useState(() => getPendingStore().current())
+  // A hand-off names the tag and the passkey to use; a record this origin left in flight for
+  // ANOTHER tag does not capture it (the record stays tracked, and is abandoned below if it can be).
+  const [openRecord] = useState(() => {
+    const open = getPendingStore().current()
+    return passkeyEntry && open && open.tag !== routeHandle ? null : open
+  })
   const [mock] = useState(mockOnboarding)
-  const [step, setStep] = useState<Step>(() => mock?.step ?? (openRecord ? "pending" : "invite"))
+  const [step, setStep] = useState<Step>(
+    () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "terms" : "invite"),
+  )
   const [handle, setHandle] = useState(mock?.handle ?? routeHandle ?? openRecord?.tag ?? "")
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
   const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim">("passkey")
   const [modalError, setModalError] = useState<string>()
-  const [pendingReason, setPendingReason] = useState<"ambiguous" | "needs_signin">()
-  // No-keys retry is two explicit clicks (sign in, then the passkey assertion in its own
-  // user-activation window). Memory-only: a reload resets to the sign-in stage.
-  const [retryStage, setRetryStage] = useState<"signin" | "passkey">("signin")
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
+  const [queuedNote, setQueuedNote] = useState<string>()
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
+  const [broadcastInFlight, setBroadcastInFlight] = useState(false)
+  const autoRebroadcastRef = useRef(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
+  // The fresh NameClaim a live claim just returned — the deposit panel's deadline/waiver source.
+  // In memory only, same as the session result it comes from: a resumed record (reload) has none,
+  // and the panel falls back to address + the deployment's flat minimum/fee. Dev preview
+  // (?mock=deposit|deposit-free|funded) seeds this directly instead of ever claiming for real.
+  const [freshClaim, setFreshClaim] = useState<NameClaimResponse | undefined>(() =>
+    mock?.depositPhase
+      ? {
+          signature: "0x00",
+          nonce: "1",
+          deadline: String(Math.floor(Date.now() / 1000) + 3600),
+          ...(mock.free
+            ? { waiver: { signature: "0x00", nonce: "1", deadline: "9999999999" } }
+            : {}),
+        }
+      : undefined,
+  )
+  // Dev preview only: a synthetic record so the deposit panel's states render without a real claim
+  // or sandbox deposit. Never written to the real store — see dev/mockOnboarding.ts.
+  const [mockRecord] = useState<PendingRegistrationRecord | null>(() =>
+    mock?.depositPhase
+      ? {
+          account: `0x${"0".repeat(38)}f1`,
+          tag: mock.handle,
+          nameHash: `0x${"11".repeat(32)}` as Hex,
+          l2Address: `0x${"22".repeat(32)}` as Hex,
+          l1ChainId: config.l1ChainId,
+          sipaAddress: `0x${"0".repeat(38)}c3`,
+          beneficiaryId: 1,
+          depositToken: `0x${"0".repeat(38)}d4`,
+          broadcast: true,
+          phase: mock.depositPhase,
+          retries: 0,
+          startTime: Date.now(),
+          ...(mock.depositPhase === "funded" ? { fundedAt: Date.now() } : {}),
+        }
+      : null,
+  )
   const { busy, run } = useAsyncAction()
   const addressRef = useRef<string | undefined>(undefined)
   // The claim step runs after the account exists — thread the derived key material between them.
@@ -144,46 +263,47 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   // Survives a reload from the durable record, so the pending step still knows which account it
   // is watching — including after a terminal close makes the record invisible to current().
   const oxideAccountRef = useRef<string | undefined>(openRecord?.account)
-  // The X session credential gates every account-service call in this burst. Deliberately a ref and
-  // never persisted: it dies with the tab, so the wallet carries no live link to a social account.
-  const credentialRef = useRef<XSessionCredential | undefined>(undefined)
   // Keys recovered via the pending step's passkey reuse end at the identity write, never the
   // all-set/carousel funnel — that funnel belongs to live signup sessions.
   const recoveredRef = useRef(false)
   const retryInFlight = useRef(false)
 
-  // Lets the user abandon an X sign-in: COOP hides the popup once it navigates to x.com, so an
-  // abandoned consent page is otherwise only caught by the 5-minute timeout.
-  const signInAbort = useRef<AbortController | undefined>(undefined)
+  // Bumped by the invite step's own cancel — the handle-availability read has no client-side abort,
+  // so this just makes a settled response a no-op instead of resolving the busy state under it.
+  const inviteGen = useRef(0)
 
   // Live record: escape predicate, urgency clock, feedback line, and terminal routing all read
-  // this, never the mount snapshot. RecordStorage emits on every field write.
-  const record = useSyncExternalStore(subscribePendingStore, () => {
+  // this, never the mount snapshot. RecordStorage emits on every field write. A dev-preview record
+  // always wins — it never lives in the real store, so the live read would otherwise see nothing.
+  const liveRecord = useSyncExternalStore(subscribePendingStore, () => {
     const store = getPendingStore()
     return store.current() ?? (oxideAccountRef.current ? store.get(oxideAccountRef.current) : null)
   })
+  const record = mockRecord ?? liveRecord
   useEffect(() => {
     if (record) oxideAccountRef.current = record.account
   }, [record])
 
-  // Opt-in consent, prompted once and persisted either way. The funnel starts at the decision, so a
-  // granting user's first event is not dropped behind the modal. `asked` only ever goes false→true,
-  // so this effect fires exactly once.
+  // Consent lands at the end of signup, so every onboarding event above fires behind a closed
+  // gate and never leaves the device. This marks the start of the measurable session — the
+  // wallet — not the start of onboarding. `asked` only goes false→true, so it fires once.
   const { value: asked, setValue: setAsked } = useConfigValue("analyticsAsked")
   const { setValue: setConsent } = useConfigValue("analyticsConsent")
+  // The consent prompt is the last thing between a finished signup and the wallet.
+  const [consentPending, setConsentPending] = useState(false)
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     if (!asked) return
     startedAtRef.current = performance.now()
-    fireEvent("onboarding_started", { has_claim_link: !!routeHandle })
-  }, [asked, routeHandle])
+    fireEvent("onboarding_started", { has_claim_link: !!routeHandle, entry: entryCohort })
+  }, [asked, routeHandle, entryCohort])
 
   const logIn = () => {
     const taken = inviteNotice?.kind === "taken" ? inviteNotice.handle : undefined
     go(taken ? `/enter?handle=${encodeURIComponent(taken)}` : "/enter")
   }
 
-  /** "Unlock access": X sign-in, then the claim-status read gates create vs. already-claimed. */
+  /** "Unlock access": the claim-status read gates create vs. already-claimed. */
   // ponytail: dev mock — spin briefly, then advance; no backend, no analytics.
   const mockAdvance = (to: Step) => {
     setModalBusy(true)
@@ -196,30 +316,29 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const unlockAccess = async (chosenHandle: string) => {
     if (mock) {
       setHandle(chosenHandle)
-      setStep("create")
+      setStep("terms")
       return
     }
     setInviteNotice(undefined)
     setInviteBusy(true)
+    const gen = ++inviteGen.current
     try {
-      signInAbort.current = new AbortController()
+      setHandle(chosenHandle)
       const elapsed = lapTimer()
-      const session = await signInWithX(chosenHandle, config, signInAbort.current.signal)
-      credentialRef.current = session.credential
-      setHandle(session.handle)
-      const status = await getClaimStatus(session.handle)
-      fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), claim_status: status })
-      if (status === "claimed") setInviteNotice({ kind: "taken", handle: session.handle })
+      const status = await getClaimStatus(chosenHandle)
+      if (gen !== inviteGen.current) return
+      fireEvent("onboarding_handle_checked", { duration_ms: elapsed(), claim_status: status })
+      if (status === "claimed") setInviteNotice({ kind: "taken", handle: chosenHandle })
       else if (keysRef.current) {
         // Cancelled-but-completed ceremony: keys are already in memory — claim without a second click.
         setCreateBusyPhase("claim")
         setModalBusy(true)
         setStep("create")
         void claimTagStep()
-      } else setStep("create")
+      } else setStep("terms")
     } catch (err) {
-      if (err instanceof Error && err.message === "X sign-in was cancelled") return
-      fireEvent("action_failed", { action: "signin", code: failureCode(err) })
+      if (gen !== inviteGen.current) return
+      fireEvent("action_failed", { action: "unlock_access", code: failureCode(err) })
       setInviteNotice({
         kind: "error",
         message: `Couldn't verify that handle${
@@ -227,22 +346,27 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
         }. Try again.`,
       })
     } finally {
-      setInviteBusy(false)
+      if (gen === inviteGen.current) setInviteBusy(false)
     }
   }
 
+  /** Abandons the handle-availability read: a settled response after this becomes a no-op. */
+  const cancelUnlock = () => {
+    inviteGen.current++
+    setInviteBusy(false)
+  }
+
   /**
-   * "Create account": passkey ceremony + key derivation, then the claim on the
-   * same spinner. A cancelled ceremony that completes anyway keeps its keys so
-   * the next click claims without minting a second passkey. A failed claim drops
-   * to ClaimTagModal so it can be retried independently.
+   * The shared create/enter body: acquire the account keys (mint a fresh passkey, or reuse the
+   * shared campaign one), then claim the handle on the same spinner. A cancelled ceremony that
+   * completes anyway keeps its keys so the next click claims without a second prompt. A failed
+   * claim drops to ClaimTagModal so it can be retried independently.
    */
-  const createAccountStep = async () => {
+  const acquireAndClaim = async (
+    acquire: () => Promise<OnboardingKeys>,
+    mode: "create" | "enter",
+  ) => {
     setModalError(undefined)
-    if (mock) {
-      setCreateBusyPhase("claim")
-      return mockAdvance("allset")
-    }
     if (keysRef.current) {
       setCreateBusyPhase("claim")
       return claimTagStep()
@@ -252,26 +376,25 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     setModalBusy(true)
     try {
       const elapsed = lapTimer()
-      // Fresh passkey account — same front-core path as mobile.
-      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
-      const keys = await collectOnboardingKeys(account)
+      const keys = await acquire()
       keysRef.current = keys
-      addressRef.current = account.getAddress().toString()
+      addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
-      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "create" })
+      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
       setCreateBusyPhase("claim")
-      applyClaimOutcome(await claimWithAnalytics(keys))
+      await applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
       if (gen !== opGen.current) return
       if (keysRef.current) {
         fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
-        setModalError(
-          `Couldn't claim your tag${err instanceof Error ? ` — ${err.message}` : ""}. Try again.`,
-        )
+        setModalError(claimErrorMessage(err))
         setStep("claim")
       } else {
-        fireEvent("action_failed", { action: "create_account", code: failureCode(err) })
-        setModalError(passkeyErrorMessage(err))
+        fireEvent("action_failed", {
+          action: mode === "create" ? "create_account" : "enter_passkey",
+          code: failureCode(err),
+        })
+        setModalError(mode === "create" ? passkeyErrorMessage(err) : enterErrorMessage(err))
       }
     } finally {
       if (gen === opGen.current) {
@@ -281,10 +404,102 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
+  /**
+   * "Create account": mint a fresh passkey — same front-core path as mobile — then claim. A
+   * nameless identity already owns the root passkey: assert it, pinned to the identity's account,
+   * instead of minting a second one — the claimed name must land on the account that entered.
+   */
+  const createAccountStep = () => {
+    if (mock) {
+      setCreateBusyPhase("claim")
+      return mockAdvance("allset")
+    }
+    const identity = loadWalletIdentity()
+    const namelessAddress = identity && !identity.handle ? identity.address : undefined
+    return acquireAndClaim(async () => {
+      if (namelessAddress) {
+        if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
+        const root = await getAuthService()?.rootCredentialId?.()
+        const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, {
+          credentialId: root,
+        })
+        setObsidionAccount(keys.account)
+        return keys
+      }
+      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
+      return collectOnboardingKeys(account)
+    }, "create")
+  }
+
+  /**
+   * "Enter without a name": the wallet runs nameless and Home prompts for the registration later.
+   * No claim; admission still gates, so only an off-waitlist passkey enters. A hand-off arrives
+   * with the campaign's passkey already made, so it is asserted rather than minting a second one.
+   */
+  const enterNameless = async () => {
+    if (mock) return mockAdvance("allset")
+    setHandle("")
+    setModalError(undefined)
+    const gen = ++opGen.current
+    setCreateBusyPhase("passkey")
+    setModalBusy(true)
+    setStep("create")
+    try {
+      if (!keysRef.current) {
+        const elapsed = lapTimer()
+        if (passkeyEntry && !obsidionWallet)
+          throw new Error("wallet is still starting, try again in a moment")
+        const keys = passkeyEntry
+          ? await reusePasskeyAccount(obsidionWallet!, undefined, passkeyHints)
+          : await collectOnboardingKeys(
+              await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "zk.money"),
+            )
+        if (gen !== opGen.current) return
+        keysRef.current = keys
+        addressRef.current = keys.account.getAddress().toString()
+        fireEvent("onboarding_account_created", {
+          duration_ms: elapsed(),
+          mode: passkeyEntry ? "enter" : "create",
+        })
+      }
+      await finishSignup("")
+    } catch (err) {
+      if (gen !== opGen.current) return
+      fireEvent("action_failed", {
+        action: passkeyEntry ? "enter_passkey" : "create_account",
+        code: failureCode(err),
+      })
+      setModalError(passkeyEntry ? enterErrorMessage(err) : passkeyErrorMessage(err))
+    } finally {
+      if (gen === opGen.current) {
+        setModalBusy(false)
+        setCreateBusyPhase("passkey")
+      }
+    }
+  }
+
+  /**
+   * "Enter with your passkey": the campaign made a passkey on the same RP, so reusing it (one
+   * assertion) re-derives the SAME account here. Then the reserved handle is claimed by deposit
+   * exactly like a fresh account — the reservation is held under this account's own bootstrap key.
+   */
+  const enterPasskeyStep = () => {
+    if (mock) {
+      setCreateBusyPhase("claim")
+      return mockAdvance("allset")
+    }
+    return acquireAndClaim(async () => {
+      if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
+      const keys = await reusePasskeyAccount(obsidionWallet, undefined, passkeyHints)
+      setObsidionAccount(keys.account)
+      return keys
+    }, "enter")
+  }
+
   const claimWithAnalytics = (keys: OnboardingKeys) => {
     const elapsed = lapTimer()
     const lap = lapTimer()
-    return claimTag(handle, keys, config, credentialRef.current, (stage) =>
+    return claimTag(handle, keys, config, obsidionWallet, (stage) =>
       fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
@@ -310,32 +525,156 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
    * The signup is complete once the account-service holds the op: save the
    * identity NOW (before the carousel), so cancelling or closing anything from
    * here on cannot strand a claimed tag without a wallet identity.
+   *
+   * The handle is a parameter, never the `handle` state: enterNameless completes inside a render
+   * closure that may still hold a prefilled handle, and persisting it would give the nameless
+   * wallet a name it never claimed (waving it past NameGate).
    */
-  const completeSignup = () => {
+  const completeSignup = (effectiveHandle: string) => {
     const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
     const stillPending = rec !== null && rec.phase !== "confirmed"
+    // The persisted terms are the waiver authority; a custody/nameless completion has none.
+    const completedTerms = rec ? loadRegistrationTerms(rec.account) : undefined
     fireEvent("onboarding_completed", {
       total_duration_ms: Math.round(performance.now() - startedAtRef.current),
+      named: !!effectiveHandle,
+      fee_waived: completedTerms ? completedTerms.feeWaived === true : undefined,
     })
     saveWalletIdentity({
-      handle,
+      ...(effectiveHandle ? { handle: effectiveHandle } : {}),
       address: addressRef.current!,
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
     })
-    setPendingReason(undefined)
     setStep("allset")
   }
 
-  /** Route a claim outcome: custody completes the signup; pending is resumable, never failure copy. */
-  const applyClaimOutcome = (outcome: ClaimTagOutcome) => {
+  const waitlistNote = (position?: number | null) =>
+    position != null
+      ? `You're #${position.toLocaleString("en-US")} in line. Deposit the minimum to enter now.`
+      : "You're still in line. Deposit the minimum to enter now."
+
+  /**
+   * Entry decision at completion: no wallet entry while waitlisted. A funded or confirmed
+   * registration admits by itself (the paid queue-skip); otherwise the campaign is asked with a
+   * bootstrap-key signature. Queued, unknown, or unreachable fails closed: the deposit panel
+   * stays up with the line note (WalletGate would bounce the identity anyway), and a nameless
+   * attempt steers back to the name step, since skipping the line needs a name to deposit for.
+   */
+  const finishSignup = async (effectiveHandle: string) => {
+    const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
+    if (registrationAdmits(rec?.phase ?? "", addressRef.current ?? ""))
+      return completeSignup(effectiveHandle)
+    let position: number | null | undefined
+    if (keysRef.current) {
+      const check = await checkAdmission(
+        deriveBootstrapKey(keysRef.current.secretKey),
+        addressRef.current ?? "",
+        "onboarding",
+      )
+      if (check.status === "granted") return completeSignup(effectiveHandle)
+      if (check.status === "queued") position = check.queuePosition
+    }
+    if (rec) {
+      setQueuedNote(waitlistNote(position))
+      setStep("pending")
+    } else {
+      steerToInvite({
+        kind: "error",
+        message: "You're still in line. Register a name with a deposit to enter now.",
+      })
+    }
+  }
+
+  // Whether the user asked for the deposit address on the terms step. A waived claim skips the
+  // gate only when they chose to enter first (registration-fee.md Campaign: Free names).
+  const depositIntentRef = useRef(true)
+
+  // The hand-off's passkey and tag win over whatever this origin holds: a different local
+  // identity or root passkey is signed out (the passkey itself survives; /enter recovers it), and
+  // an in-flight record for another tag that holds no deposit is abandoned so nothing pins it.
+  useEffect(() => {
+    if (!passkeyEntry || !routeHandle || mock) return
+    void (async () => {
+      const auth = getAuthService()
+      const root = await auth?.rootCredentialId?.()
+      const identity = loadWalletIdentity()
+      const otherPasskey =
+        passkeyHints.credentialId !== undefined &&
+        root !== undefined &&
+        root !== passkeyHints.credentialId
+      const otherIdentity = identity !== null && identity.handle !== routeHandle
+      if (otherPasskey || otherIdentity) {
+        auth?.clear?.()
+        clearWalletIdentity()
+      }
+      const open = getPendingStore().current()
+      if (open && open.tag !== routeHandle && !hasCustody(open)) {
+        await abandonPendingRegistration()
+      }
+    })()
+    // Mount only: the hand-off is read once, like the rest of the URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /**
+   * Terms accepted: the passkey ceremony runs right away (assert the campaign's existing passkey,
+   * or create one), then the claim, then the address. One prompt, no explainer in between; the
+   * create modal only shows again if the ceremony fails and needs a retry.
+   */
+  const leaveTerms = (wantsDeposit: boolean) => {
+    depositIntentRef.current = wantsDeposit
+    setStep("create")
+    if (mock) return
+    // fee_waived here is the hand-off hint; the authoritative waiver rides onboarding_completed.
+    fireEvent("registration_terms_accepted", { fee_waived: freeHint, deposit_intent: wantsDeposit })
+    if (passkeyEntry) void enterPasskeyStep()
+    else void createAccountStep()
+  }
+
+  /**
+   * Route a claim outcome: custody completes the signup; pending is resumable, never failure copy.
+   * A waived fee with no deposit intent has no gate: the wallet opens now and reminds the user to
+   * deposit the minimum before the claim deadline.
+   */
+  const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
     if (outcome.kind === "custody") {
-      completeSignup()
-    } else {
-      setPendingReason(outcome.reason)
-      setStep("pending")
+      completeSignup(handle)
+      return
     }
+    saveRegistrationTerms({
+      account: outcome.oxideAccount,
+      tag: handle,
+      deadline: Number(outcome.claim.deadline),
+      ...(outcome.claim.terms
+        ? { fee: outcome.claim.terms.fee, minDeposit: outcome.claim.terms.minDeposit }
+        : {}),
+      feeWaived: outcome.claim.terms?.fee === "0",
+    })
+    setFreshClaim(outcome.claim)
+    watchDeferredBroadcast(outcome.broadcastDone)
+    if (outcome.claim.terms?.fee === "0" && !depositIntentRef.current) {
+      await finishSignup(handle)
+      return
+    }
+    setStep("pending")
+  }
+
+  /**
+   * The deferred broadcast behind the revealed address: the address-side spinner runs until it
+   * lands, and one silent in-session retry (keys are still in memory, no prompt) covers a
+   * transient failure before the manual pill takes over.
+   */
+  const watchDeferredBroadcast = (done?: Promise<boolean>) => {
+    if (!done) return
+    setBroadcastInFlight(true)
+    void done.then((ok) => {
+      setBroadcastInFlight(false)
+      if (ok || !keysRef.current || autoRebroadcastRef.current) return
+      autoRebroadcastRef.current = true
+      void retryClaim()
+    })
   }
 
   /**
@@ -354,13 +693,11 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     const gen = ++opGen.current
     setModalBusy(true)
     try {
-      applyClaimOutcome(await claimWithAnalytics(keys))
+      await applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
       fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
       if (gen !== opGen.current) return
-      setModalError(
-        `Couldn't claim your tag${err instanceof Error ? ` — ${err.message}` : ""}. Try again.`,
-      )
+      setModalError(claimErrorMessage(err))
       setStep("claim")
     } finally {
       if (gen === opGen.current) setModalBusy(false)
@@ -383,19 +720,35 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     })
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
-    go(next ?? "/")
+    intoWallet()
   }
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
   const steerToInvite = (notice?: InviteNotice) => {
-    setPendingReason(undefined)
-    setRetryStage("signin")
     setInviteNotice(notice)
     setStep("invite")
     if (pathname.startsWith("/claim")) go("/claim")
   }
 
   const takenNotice = (tag: string): InviteNotice => ({ kind: "taken", handle: tag })
+
+  /**
+   * The name went to someone else: nothing of this attempt carries over. Keys and identity leave
+   * the session so the next tag starts from a fresh passkey, and the landing says what happened.
+   */
+  const lossHandledFor = useRef<string | undefined>(undefined)
+  const restartAfterLoss = (tag: string) => {
+    // The direct path and the store listener can both see the same loss; one restart is enough.
+    if (lossHandledFor.current === tag) return
+    lossHandledFor.current = tag
+    opGen.current++
+    setModalBusy(false)
+    keysRef.current = undefined
+    recoveredRef.current = false
+    getAuthService()?.clear?.()
+    clearWalletIdentity()
+    steerToInvite(takenNotice(tag))
+  }
   const failedNotice: InviteNotice = {
     kind: "error",
     message: "The claim could not be completed. Unlock access to try again.",
@@ -416,25 +769,32 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       go("/enter")
       return true
     }
-    if (outcome === "taken" || outcome === "failed") {
-      steerToInvite(outcome === "taken" ? takenNotice(pinned.tag) : failedNotice)
+    if (outcome === "taken") {
+      restartAfterLoss(pinned.tag)
+      return true
+    }
+    if (outcome === "failed") {
+      steerToInvite(failedNotice)
       return true
     }
     const latest = getPendingStore().get(pinned.account)
     if (outcome === "confirmed") {
-      setPendingReason(undefined)
-      if (keysRef.current && !recoveredRef.current) completeSignup()
+      if (keysRef.current && !recoveredRef.current) completeSignup(handle)
       else enterWithRecordIdentity(latest ?? pinned)
       return true
     }
-    if (latest?.phase === "failed_taken" || latest?.phase === "failed_terminal") {
-      steerToInvite(latest.phase === "failed_taken" ? takenNotice(pinned.tag) : failedNotice)
+    if (latest?.phase === "failed_taken") {
+      restartAfterLoss(pinned.tag)
+      return true
+    }
+    if (latest?.phase === "failed_terminal") {
+      steerToInvite(failedNotice)
       return true
     }
     if (latest?.phase === "confirmed") {
-      setPendingReason(undefined)
       const identity = loadWalletIdentity()
-      go(identity && identity.handle === latest.tag ? next ?? "/" : "/enter")
+      if (identity && identity.handle === latest.tag) intoWallet()
+      else go("/enter")
       return true
     }
     return false
@@ -442,14 +802,39 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
 
   /**
    * The forced resume tick — the machine decides between detection, in-window replay, and
-   * re-sign; the UI never destroys the record's custody bookmarks. Sign-deps stay lazy: the
-   * machine invokes them only when a tick actually reaches the re-sign branch.
+   * re-sign (e.g. a reverted op from an expired NameClaim deadline requesting a fresh one); the
+   * UI never destroys the record's custody bookmarks. Sign-deps stay lazy: the machine invokes
+   * them only when a tick actually reaches the re-sign branch, and only a test-mode
+   * account-service can satisfy the gate today (see `buildRetrySignDeps`).
    */
   const forcedTick = async (rec: PendingRegistrationRecord) => {
     setBusyStage("checking")
     const deps = await buildWebDetectionDeps(config, {
-      getSignDeps: async () =>
-        keysRef.current ? buildRetrySignDeps(keysRef.current, config, credentialRef.current) : null,
+      getSignDeps: async () => {
+        if (!keysRef.current) return null
+        const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config, obsidionWallet)
+        // A re-issued claim carries a new deadline (and maybe a waiver); the terms shown follow it.
+        const { accountService } = signDeps
+        return {
+          ...signDeps,
+          accountService: {
+            signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+              const claim = await accountService.signDomain(...args)
+              saveRegistrationTerms({
+                account: rec.account,
+                tag: rec.tag,
+                deadline: Number(claim.deadline),
+                ...(claim.terms
+                  ? { fee: claim.terms.fee, minDeposit: claim.terms.minDeposit }
+                  : {}),
+                feeWaived: claim.terms?.fee === "0",
+                depositAmount: loadRegistrationTerms(rec.account)?.depositAmount,
+              })
+              return claim
+            },
+          },
+        }
+      },
     })
     const outcome = await runDetectionTick(deps, {
       force: true,
@@ -460,83 +845,83 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     setLastCheckedAt(Date.now())
   }
 
-  /** X sign-in pinned to the record's tag. The user's own cancel is consumed, not reported. */
-  const freshSignIn = async (tag: string): Promise<boolean> => {
-    setBusyStage("signin")
-    signInAbort.current = new AbortController()
-    const elapsed = lapTimer()
-    try {
-      const session = await signInWithX(tag, config, signInAbort.current.signal)
-      credentialRef.current = session.credential
-      setPendingReason(undefined)
-      fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), retry: true, tag })
-      return true
-    } catch (err) {
-      if (err instanceof Error && err.message === "X sign-in was cancelled") return false
-      throw err
-    }
-  }
-
   /**
-   * Primary recovery: a forced tick over the open record, sign-deps built lazily per leg. Keys in
-   * memory ride a credential-validity check (a stale credential's 401 degrades to a silent backoff
-   * inside the machine, so sign in first). No keys takes two explicit clicks — sign in, then the
-   * passkey assertion in its own user-activation window, reused and verified against the record's
-   * l2Address before anything commits.
+   * Primary recovery: reuse the passkey when this tab holds no in-memory keys (its own
+   * user-activation window, verified against the record's l2Address before anything commits),
+   * then a forced tick over the open record.
    */
   const retryClaim = () => {
     // Guarded BEFORE run: a second click must not toggle the shared busy state off mid-flight.
     const rec = getPendingStore().current()
     if (!rec || retryInFlight.current) return
     retryInFlight.current = true
-    return run(async () => {
-      try {
-        setInlineNotice(undefined)
-        if (keysRef.current) {
-          if (!credentialRef.current?.valid && !(await freshSignIn(rec.tag))) return
-          await forcedTick(rec)
-          return
-        }
-        if (retryStage === "signin") {
-          if (await freshSignIn(rec.tag)) setRetryStage("passkey")
-          return
-        }
-        // The staged credential is memory-only; one that expired between the clicks re-runs
-        // sign-in rather than arming a doomed assertion.
-        if (credentialRef.current && !credentialRef.current.valid) {
-          setRetryStage("signin")
-          return
-        }
-        if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
-        setBusyStage("passkey")
-        let keys: OnboardingKeys
+    return run(
+      async () => {
         try {
-          keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address)
-        } catch (err) {
-          if (err instanceof PasskeyMismatchError) {
-            setInlineNotice(
-              "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
-            )
-            return
+          setInlineNotice(undefined)
+          if (!keysRef.current) {
+            if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
+            setBusyStage("passkey")
+            let keys: OnboardingKeys
+            try {
+              keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address, passkeyHints)
+            } catch (err) {
+              if (err instanceof PasskeyMismatchError) {
+                setInlineNotice(
+                  "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
+                )
+                return
+              }
+              if (err instanceof Error && err.name === "NotAllowedError") {
+                setInlineNotice(
+                  "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
+                )
+                return
+              }
+              throw err
+            }
+            setObsidionAccount(keys.account)
+            keysRef.current = keys
+            addressRef.current = keys.account.getAddress().toString()
+            recoveredRef.current = true
           }
-          if (err instanceof Error && err.name === "NotAllowedError") {
-            setInlineNotice(
-              "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
-            )
-            return
-          }
-          throw err
+          await forcedTick(rec)
+        } finally {
+          retryInFlight.current = false
+          setBusyStage(undefined)
         }
-        setObsidionAccount(keys.account)
-        keysRef.current = keys
-        addressRef.current = keys.account.getAddress().toString()
-        recoveredRef.current = true
-        await forcedTick(rec)
-      } finally {
-        retryInFlight.current = false
-        setBusyStage(undefined)
-      }
-    }, "pending_retry")
+      },
+      "pending_retry",
+      "registration:deposit",
+    )
+  }
+
+  /**
+   * The reservation lapsed before any deposit. A name the registry already shows as someone
+   * else's is a loss; otherwise the record is marked un-broadcast so the forced tick re-signs a
+   * fresh claim (the claim server lets the same key take over its own lapsed reservation) and
+   * re-publishes the same address. A reservation another key holds surfaces as `taken` from that tick.
+   */
+  const reregisterAfterExpiry = () => {
+    const rec = getPendingStore().current()
+    if (!rec || retryInFlight.current) return
+    return run(
+      async () => {
+        setInlineNotice(undefined)
+        setBusyStage("checking")
+        const status = await getClaimStatus(rec.tag)
+        if (status === "claimed") {
+          await getPendingStore().close(rec.account, "failed_taken")
+          restartAfterLoss(rec.tag)
+          return
+        }
+        await getPendingStore().upsert(rec.account, { broadcast: false })
+      },
+      "reregister_check",
+      "registration:deposit",
+    )?.then(() => {
+      if (getPendingStore().current()?.broadcast === false) return retryClaim()
+    })
   }
 
   /** Secondary: a forced detection tick (no sign half) settles what the chain and bundler know. */
@@ -545,62 +930,69 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     // that became current meanwhile must not be driven by this stale click.
     const rec = getPendingStore().current()
     if (!rec) return
-    return run(async () => {
-      const outcome = await runDetectionTick(await buildWebDetectionDeps(config), {
-        force: true,
-        expectedRecord: { account: rec.account, nameHash: rec.nameHash },
-      })
-      if (routeSettledOutcome(outcome, rec)) return
-      const latest = getPendingStore().get(rec.account)
-      // Custody proven: the wizard can end — a reloaded tab enters on the record's identity.
-      if (latest?.userOpHash !== undefined) {
-        setPendingReason(undefined)
-        if (keysRef.current && !recoveredRef.current) {
-          completeSignup()
+    return run(
+      async () => {
+        const outcome = await runDetectionTick(await buildWebDetectionDeps(config), {
+          force: true,
+          expectedRecord: { account: rec.account, nameHash: rec.nameHash },
+        })
+        if (routeSettledOutcome(outcome, rec)) return
+        const latest = getPendingStore().get(rec.account)
+        // Deposit landed: the wizard can end — a reloaded tab enters on the record's identity.
+        if (latest && hasCustody(latest)) {
+          if (keysRef.current && !recoveredRef.current) {
+            completeSignup(handle)
+            return
+          }
+          enterWithRecordIdentity(latest)
           return
         }
-        enterWithRecordIdentity(latest)
-        return
-      }
-      setNowMs(Date.now())
-      setLastCheckedAt(Date.now())
-    }, "check_pending")
+        setNowMs(Date.now())
+        setLastCheckedAt(Date.now())
+      },
+      "check_pending",
+      "registration:deposit",
+    )
   }
-
-  /**
-   * Abandon the open claim and start fresh. Refused while the op may still land — that record is
-   * the only thing watching a name about to become the user's, so the step stays put and the status
-   * check settles it instead.
-   */
-  const startOver = () =>
-    run(async () => {
-      if (!(await abandonPendingRegistration())) {
-        throw new Error(`@${record?.tag ?? handle} may still be landing — check the status first.`)
-      }
-      steerToInvite()
-    }, "start_over")
 
   // Background closes (the detection loop or a concurrent tick) land here; our own tick routes
   // first, and the step change clears the settle timer. `confirmed` covers needs_recovery too, so
   // without wizard keys the branch discriminates on identity presence — never a fabricated one.
+  // Instant access (E4, registration-fee.md Campaign): `funded` enters exactly like `confirmed` — a
+  // deposit above the minimum activates the moment it's seen, without waiting for the relayer's
+  // sweep. Skipped in a dev preview (`mock`), which must never navigate the screen it demonstrates.
   useEffect(() => {
-    if (step !== "pending" || !record) return
-    if (record.phase === "failed_taken" || record.phase === "failed_terminal") {
-      steerToInvite(record.phase === "failed_taken" ? takenNotice(record.tag) : failedNotice)
+    if (step !== "pending" || !record || mock) return
+    if (record.sweptAt !== undefined) {
+      reportRegistrationDepositSwept(
+        record.account,
+        record.sweptAt - (record.fundedAt ?? record.startTime),
+      )
+    }
+    if (record.phase === "failed_taken") {
+      restartAfterLoss(record.tag)
       return
     }
-    if (record.phase !== "confirmed") return
+    if (record.phase === "failed_terminal") {
+      steerToInvite(failedNotice)
+      return
+    }
+    if (record.phase !== "confirmed" && record.phase !== "funded") return
     if (keysRef.current && !recoveredRef.current) {
-      completeSignup()
+      completeSignup(handle)
+      return
+    }
+    if (record.phase === "funded") {
+      enterWithRecordIdentity(record)
       return
     }
     const timer = setTimeout(() => {
       const identity = loadWalletIdentity()
-      if (identity && identity.handle === record.tag) go(next ?? "/")
+      if (identity && identity.handle === record.tag) intoWallet()
       else go("/enter")
     }, CONFIRM_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [step, record, navigate, next])
+  }, [step, record, navigate, next, mock])
 
   // Coarse clock behind the urgency copy and the feedback line's relative timestamp.
   useEffect(() => {
@@ -609,83 +1001,222 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     return () => clearInterval(timer)
   }, [step])
 
+  /**
+   * The single exit from signup into the wallet. Consent is asked here and nowhere earlier: by
+   * this point the account exists, so the question lands on someone who has finished rather than
+   * over the page they arrived on. Everything the gate would have covered has already run, so a
+   * grant here starts reporting from the wallet onward, not from onboarding.
+   */
+  const finishOnboarding = () => (asked ? intoWallet() : setConsentPending(true))
+
   // "All set!" holds briefly, then the carousel — except embedded surfaces (the /request pane),
-  // which return straight to their flow instead of hijacking it with the carousel.
+  // which return straight to their flow instead of hijacking it with the carousel. Either way the
+  // next thing after it is the exit above.
   useEffect(() => {
     if (step !== "allset") return
     const timer = setTimeout(() => {
-      if (embedded) go(next ?? "/")
+      if (embedded) finishOnboarding()
       else setStep("carousel")
     }, ALL_SET_MS)
     return () => clearTimeout(timer)
-  }, [step, embedded, next])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- finishOnboarding is stable per render
+  }, [step, embedded, next, asked])
 
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
   const pendingTag = record?.tag ?? handle
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
   const openPending =
-    record !== null && (record.phase === "submitted" || record.phase === "claiming")
+    record !== null && (record.phase === "awaiting_deposit" || record.phase === "funded")
   const custodyHeld = openPending && hasCustody(record)
-  const pendingUrgent = openPending && nowMs - record.startTime > PENDING_URGENCY_MS
+  const awaitingDeposit = openPending && record.phase === "awaiting_deposit"
+  const pendingUrgent =
+    openPending &&
+    (custodyHeld || !record.broadcast) &&
+    nowMs - record.startTime > PENDING_URGENCY_MS
   // CTA prominence follows record state, like the detection cadence: a healthy in-flight record
   // gets the status check, not a retry that would visibly do nothing.
-  const showRetry = openPending && retryWarranted(record, nowMs)
+  // The deferred broadcast is still working the record; a retry would race it, not help it.
+  const showRetry = openPending && retryWarranted(record, nowMs) && !broadcastInFlight
+  // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
+  // reload still shows them. Signed amounts win; the chain read prices only a terms-less claim.
+  const terms = useRegistrationTerms(record?.account)
+  const feeWaived = freshClaim?.terms?.fee === "0" || terms?.feeWaived === true
+  const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline
+  const chainAmounts = useRegistrationAmounts(
+    config,
+    (step === "terms" || step === "pending") && !mock,
+  )
+  const signedAmounts = freshClaim?.terms
+    ? { minimum: BigInt(freshClaim.terms.minDeposit), fee: BigInt(freshClaim.terms.fee) }
+    : terms?.fee !== undefined && terms.minDeposit !== undefined
+    ? { minimum: BigInt(terms.minDeposit), fee: BigInt(terms.fee) }
+    : undefined
+  const amounts = mock ? { minimum: mock.minimum, fee: mock.fee } : signedAmounts ?? chainAmounts
+  const chainLabel = depositChainLabel(config)
+  // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
+  // promotes the record right away instead of waiting for the detection cadence.
+  const depositSeen = useDepositWatch(
+    config,
+    awaitingDeposit && !wrongChain && !mock && record
+      ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
+      : null,
+  )
+  const depositSeenAny = awaitingDeposit && depositSeen > 0n
+  // Celebration is reserved for a deposit that covers the quote; a short one keeps the panel,
+  // which prices the top-up. The machine's own floor stays the funded authority.
+  const quotedTotal = amounts.minimum + (feeWaived ? 0n : amounts.fee)
+  const depositReceived = depositSeenAny && (quotedTotal === 0n || depositSeen >= quotedTotal)
+  const nudgedRef = useRef(false)
+  useEffect(() => {
+    if (!depositSeenAny || !record) return
+    reportRegistrationDepositFunded(record.sipaAddress, Date.now() - record.startTime)
+    recordRegistrationDeposit(record.account, record.tag, depositSeen)
+    if (nudgedRef.current || busy) return
+    nudgedRef.current = true
+    void checkPendingStatus()
+  }, [depositSeenAny, depositSeen, record, busy])
+  // The step checks itself: the same tick the Check status pill runs, every AUTO_CHECK_MS while
+  // nothing else is running, so a sweep or confirmation is noticed without a click.
+  const busyRef = useRef(busy)
+  busyRef.current = busy
+  useEffect(() => {
+    if (step !== "pending" || !openPending || wrongChain || mock) return
+    const timer = setInterval(() => {
+      if (busyRef.current) return
+      void checkPendingStatus()
+    }, AUTO_CHECK_MS)
+    return () => clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- checkPendingStatus reads live state
+  }, [step, openPending, wrongChain, mock])
+  // Wall clock against the claim's chain-time deadline; custody keeps the machine's own recovery.
+  const reservationExpired =
+    awaitingDeposit &&
+    !custodyHeld &&
+    !depositSeenAny &&
+    claimDeadline !== undefined &&
+    nowMs > claimDeadline * 1000
+  const lapseReportedRef = useRef(false)
+  useEffect(() => {
+    if (!reservationExpired || lapseReportedRef.current || mock) return
+    lapseReportedRef.current = true
+    fireEvent("registration_lapsed", { phase: record?.phase ?? "none" })
+  }, [reservationExpired, record, mock])
+  const pendingTitle = (() => {
+    if ((custodyHeld || depositReceived) && !wrongChain)
+      return `Deposit received for @${pendingTag}`
+    if (reservationExpired && !wrongChain) return "Reservation expired"
+    if (awaitingDeposit && !wrongChain) return `Register @${pendingTag}`
+    return `Claiming @${pendingTag}…`
+  })()
   const pendingBody = (() => {
     if (wrongChain) {
       return "This claim was started on a different network. Open the wallet on that network to finish it."
     }
-    if (pendingReason === "needs_signin") {
-      const base =
-        "Your session expired before the claim could be submitted. Sign in again to finish claiming your tag — your progress is saved."
-      return pendingUrgent
-        ? `${base} It's been a few minutes — retry below to push it through.`
-        : base
-    }
     if (pendingUrgent) {
-      return `@${pendingTag} has been waiting longer than expected — retry below to give it another push. Nothing is lost.`
+      return `@${pendingTag} has been waiting longer than expected. Retry below to give it another push. Nothing is lost.`
     }
-    return "Your claim is still being submitted. This can take a moment — nothing is lost, and you can check again any time."
+    if (custodyHeld || depositReceived) {
+      return "Your deposit is in. The name is being confirmed on-chain and you can enter the wallet now."
+    }
+    if (reservationExpired) {
+      return `The reservation for @${pendingTag} ended before a deposit arrived. If it is still free you can reserve it again; if someone else took it, you start over with a new tag.`
+    }
+    if (awaitingDeposit) {
+      return feeWaived
+        ? `@${pendingTag} is reserved for you and the fee is waived. Send the minimum deposit, or enter now and deposit before the reservation ends.`
+        : `@${pendingTag} is reserved for you. Send the deposit below and it is yours as soon as it lands.`
+    }
+    return "Your claim is being confirmed. This can take a moment. Nothing is lost, and you can check again any time."
   })()
-  const checkFeedback = (() => {
-    if (lastCheckedAt === undefined || record === null) return null
+  // The live check, beside the address: the spinner says the step is watching and tapping it
+  // checks now; the last check sits as small text under the address. No standalone button.
+  const checkStatus =
+    record === null ? undefined : (
+      <button
+        type="button"
+        className={`zkm-btn-reset zkm-pressable ww-deposit-address-block__check${
+          busy || broadcastInFlight ? "" : " ww-deposit-address-block__check--idle"
+        }`}
+        aria-label="Check again"
+        onClick={checkPendingStatus}
+        disabled={busy}
+      >
+        <Spinner size={12} />
+      </button>
+    )
+  const checkNote = (() => {
+    if (record === null) return undefined
+    if (broadcastInFlight) return "Publishing your deposit address…"
+    if (busy) return "Checking…"
+    if (lastCheckedAt === undefined) return undefined
     const minutes = Math.floor((nowMs - lastCheckedAt) / 60_000)
-    const rel = minutes < 1 ? "just now" : `${minutes}m ago`
-    if (record.receiptConfirmedAt !== undefined) {
-      return `Checked ${rel} — your claim is being confirmed on-chain`
-    }
-    if (record.userOpHash !== undefined) return `Checked ${rel} — submitted — confirming…`
-    return `Checked ${rel} — still waiting`
+    return `Checked ${minutes < 1 ? "just now" : `${minutes}m ago`}`
   })()
+  const enterDepositLater = () => {
+    if (!record) return
+    if (keysRef.current) return void finishSignup(handle)
+    // Record-only session (reloaded tab): no key to sign an admission check with, so entry
+    // rides the cached grant or the paid skip; otherwise the line note explains the wait.
+    if (registrationAdmits(record.phase, record.l2Address)) return enterWithRecordIdentity(record)
+    setQueuedNote(waitlistNote())
+  }
+  /**
+   * The way out of the deposit screen that abandons nothing: keys and identity leave this session
+   * (the passkey and the record survive, so the watcher keeps running and /enter or a later visit
+   * resumes), and the invitation landing is back for another tag or another passkey.
+   */
+  const logOut = () => {
+    opGen.current++
+    setModalBusy(false)
+    keysRef.current = undefined
+    recoveredRef.current = false
+    getAuthService()?.clear?.()
+    clearWalletIdentity()
+    steerToInvite()
+  }
   const retryTitle = (() => {
     if (busy && busyStage) return BUSY_LABELS[busyStage]
-    if (keysRef.current) return `Retry claiming @${pendingTag}`
-    return retryStage === "passkey" ? "Use your passkey to finish" : "Sign in and retry"
+    return `Register @${pendingTag}`
   })()
-  const pendingLinkStyle = {
-    background: "none",
-    border: "none",
-    color: "var(--text-secondary)",
-    cursor: "pointer",
-    fontSize: 13,
-  } as const
+  // Rendered beside every terminal step, including the carousel, which returns early.
+  const consentModal = consentPending ? (
+    <AnalyticsConsentModal
+      onChoose={(granted) => {
+        setConsentPending(false)
+        void (async () => {
+          await setConsent(granted)
+          await setAsked(true)
+          fireEvent("onboarding_started", { has_claim_link: !!routeHandle, entry: entryCohort })
+          intoWallet()
+        })()
+      }}
+    />
+  ) : null
 
   const modals = (
     <>
-      {!asked && (
-        <AnalyticsConsentModal
-          onChoose={(granted) => {
-            void setConsent(granted)
-            void setAsked(true)
-          }}
-        />
-      )}
-      {step === "create" && (
-        <CreateAccountModal
+      {/* One frame from the terms through the ceremony + claim: the spinner sits under the terms. */}
+      {(step === "terms" || step === "create") && (
+        <DepositTermsModal
           handle={handle}
-          busy={modalBusy}
-          busyPhase={createBusyPhase}
-          error={modalError}
-          onCreate={() => void createAccountStep()}
+          minimum={amounts.minimum}
+          fee={amounts.fee}
+          tokenSymbol={WALLET_TOKEN_SYMBOL}
+          tokenDecimals={tokenDecimalsForNetwork(config.network)}
+          chainLabel={chainLabel}
+          free={freeHint || Boolean(mock?.free)}
+          deadline={untilHint}
+          busy={step === "create" && modalBusy}
+          busyLabel={
+            createBusyPhase === "claim"
+              ? "Preparing deposit address..."
+              : passkeyEntry
+              ? "Confirming with your passkey..."
+              : "Creating your passkey..."
+          }
+          error={step === "create" ? modalError : undefined}
+          onDeposit={() => leaveTerms(true)}
+          onEnterLater={() => (freeHint || mock?.free ? leaveTerms(false) : void enterNameless())}
           onCancel={cancelModalOp}
           onClose={() => steerToInvite()}
         />
@@ -702,55 +1233,87 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       )}
       {step === "allset" && <AllSetModal />}
       {step === "pending" && (
-        <OnboardingModal>
+        <OnboardingModal className="ww-modal--create">
+          <div className="ww-invite-modal-head">
+            <span className="ww-invite-modal-badge">
+              <Icon name="at" size={28} color="#fff" />
+            </span>
+            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{pendingTitle}</h2>
+          </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "8px 4px" }}>
-            <span style={{ fontWeight: 700 }}>Claiming @{pendingTag}…</span>
             <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{pendingBody}</span>
-            {inlineNotice && (
-              <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>{inlineNotice}</span>
-            )}
-            {checkFeedback && (
-              <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>{checkFeedback}</span>
-            )}
-            {openPending && !wrongChain && showRetry && (
-              <>
-                <PrimaryGradientButton title={retryTitle} isDisabled={busy} onClick={retryClaim} />
-                <button
-                  type="button"
-                  onClick={checkPendingStatus}
-                  disabled={busy}
-                  style={pendingLinkStyle}
-                >
-                  Check status
-                </button>
-              </>
-            )}
-            {openPending && !wrongChain && !showRetry && (
-              <PrimaryGradientButton
-                title="Check status"
-                isDisabled={busy}
-                onClick={checkPendingStatus}
+            {openPending && !wrongChain && !reservationExpired && record && (
+              <RegistrationDepositPanel
+                address={record.sipaAddress as Address}
+                token={record.depositToken as Address}
+                chainId={record.l1ChainId}
+                minimum={amounts.minimum}
+                fee={amounts.fee}
+                tokenSymbol={WALLET_TOKEN_SYMBOL}
+                tokenDecimals={tokenDecimalsForNetwork(config.network)}
+                chainLabel={chainLabel}
+                free={feeWaived}
+                deadline={claimDeadline}
+                funded={record.phase === "funded"}
+                received={depositSeenAny ? depositSeen : undefined}
+                checkStatus={checkStatus}
+                checkNote={checkNote}
               />
             )}
-            {busy && busyStage === "signin" && (
-              <button
-                type="button"
-                onClick={() => signInAbort.current?.abort()}
-                style={pendingLinkStyle}
-              >
-                Cancel sign-in
-              </button>
+            {inlineNotice && <span className="ww-deposit-feedback">{inlineNotice}</span>}
+            {queuedNote && <span className="ww-deposit-feedback">{queuedNote}</span>}
+            {openPending && !wrongChain && (
+              <div className="ww-deposit-actions">
+                {reservationExpired && (
+                  <PrimaryGradientButton
+                    title={
+                      busy && busyStage ? BUSY_LABELS[busyStage] : `Register @${pendingTag} again`
+                    }
+                    isDisabled={busy}
+                    onClick={reregisterAfterExpiry}
+                  />
+                )}
+                {!reservationExpired && awaitingDeposit && feeWaived && (
+                  <PrimaryGradientButton
+                    title="Enter now, deposit later"
+                    isDisabled={busy}
+                    onClick={enterDepositLater}
+                  />
+                )}
+                {/* Deliberately secondary: the deposit address stays valid across a failed
+                    broadcast, and the retry costs a passkey prompt when no keys are in memory.
+                    The check lives beside the address as the clickable spinner. */}
+                {!reservationExpired && showRetry && (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                    onClick={retryClaim}
+                    disabled={busy}
+                  >
+                    {retryTitle}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit-actions__link"
+                  onClick={logOut}
+                  disabled={busy}
+                >
+                  Log out
+                </button>
+              </div>
             )}
-            {/* Withheld (not offered-then-refused) while custody means the op may still land. */}
-            {openPending && !custodyHeld && (
-              <button type="button" onClick={startOver} disabled={busy} style={pendingLinkStyle}>
-                Start over
-              </button>
-            )}
-            {custodyHeld && (
-              <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-                Start over isn't available while your earlier submission may still land.
-              </span>
+            {wrongChain && (
+              <div className="ww-deposit-actions">
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit-actions__link"
+                  onClick={logOut}
+                  disabled={busy}
+                >
+                  Log out
+                </button>
+              </div>
             )}
           </div>
         </OnboardingModal>
@@ -765,10 +1328,12 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       <InvitationStep
         initialHandle={routeHandle ?? openRecord?.tag ?? undefined}
         busy={inviteBusy}
+        header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
-        onCancelSignIn={() => signInAbort.current?.abort()}
+        onCancelSignIn={cancelUnlock}
+        onSkipName={openRecord ? undefined : () => void enterNameless()}
       />
     </>
   )
@@ -778,13 +1343,15 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       <>
         {invitation}
         {modals}
+        {consentModal}
       </>
     )
   }
   if (step === "carousel") {
     return (
       <InvitationChrome topBar={false}>
-        <OnboardingCarousel handle={handle} onDone={() => go(next ?? "/")} />
+        <OnboardingCarousel handle={handle} onDone={finishOnboarding} />
+        {consentModal}
       </InvitationChrome>
     )
   }
@@ -792,6 +1359,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     <InvitationChrome>
       {invitation}
       {modals}
+      {consentModal}
     </InvitationChrome>
   )
 }

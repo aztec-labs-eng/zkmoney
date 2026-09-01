@@ -8,8 +8,8 @@
  * run against the fake wallet, not a mocked one.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { Fr } from "@aztec/aztec.js/fields"
-import { deriveRecoveryAddress } from "@obsidion/sdk"
+import { Fr, Point } from "@aztec/aztec.js/fields"
+import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
 import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
 import type {
   Contact,
@@ -33,10 +33,12 @@ export const DEMO_SIGNING_KEY_HEX = "11".repeat(32)
 export const DEMO_HANDLE = "demo"
 export const DEMO_CREDENTIAL_ID = "demo-credential"
 export const DEMO_PASSKEY_PUBKEY_HEX = "c1".repeat(64)
-export const DEMO_L2_ADDRESS = `0x${"3f".repeat(32)}`
+// Must stay below the BN254 field modulus — a real AztecAddress is a field element, and the
+// handshake codec rejects anything that is not.
+export const DEMO_L2_ADDRESS = `0x${"1f".repeat(32)}`
 export const DEMO_COMPLETE_ADDRESS = `0x${"ab".repeat(288)}`
 
-/** L2 asserted token — the address TokenStorage and BalanceStorage agree on. */
+/** L2 oxide token — the address TokenStorage and BalanceStorage agree on. */
 export const DEMO_L2_TOKEN = `0x${"5c".repeat(32)}`
 export const DEMO_L1_TOKEN = "0xb0de1000000000000000000000000000000b01d0" as Address
 
@@ -57,9 +59,10 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   enclaveUrl: "https://enclave.invalid",
   pcr0: "0".repeat(96),
   rollupVersion: "1",
+  // The self-sweep binds its CREATE2 args and its deploy call to the factory.
   sipaFactory: "0x5117a0000000000000000000000000000000fac7",
+  sipaResolver: "0x8e50100000000000000000000000000000005e12",
   pool: "0x9001000000000000000000000000000000000001",
-  // The self-sweep binds its CREATE2 args and its `SIPA.sweep` call to these.
   registry: "0x1e61000000000000000000000000000000015ada",
   depositFeeStore: "0xfee500000000000000000000000000000000f0ee",
   subsidyManager: "0x5ab500000000000000000000000000000000d1da",
@@ -181,7 +184,9 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
       ageMs: STUCK_SWEEP_MS + 20 * MINUTE,
       fee: DEMO_FEE,
     },
-    { seed: "d3", phase: "sweeping" as const, amount: "42", ageMs: 4 * MINUTE, fee: DEMO_FEE },
+    // Clearly inside the STUCK_SWEEP_MS window: seeded AT the threshold it reads stuck by the
+    // time anything evaluates it (the check is >= against a later Date.now()).
+    { seed: "d3", phase: "sweeping" as const, amount: "42", ageMs: 2 * MINUTE, fee: DEMO_FEE },
     {
       seed: "d4",
       phase: "recovered" as const,
@@ -331,8 +336,18 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
 export function demoTransactions(now: number): Transaction[] {
   const [ada, bo, cleo] = CONTACT_ADDRESSES as [string, string, string]
   return [
-    // Web's send path persists a row only once the send succeeds, so this and the `failed` row
-    // below model states only mobile writes today. Kept for the statuses the feed must draw.
+    // The two pending sends are the chat's delivery marks: no hash yet means the proof is still
+    // running (spinner), a hash means it is in the mempool (one tick).
+    {
+      action: "send",
+      token: daiToken(18),
+      to: ada,
+      timestamp: now - 2 * MINUTE,
+      status: "pending",
+      // Pre-submit rows persist with an empty hash until the wallet mints the real one.
+      txHash: "",
+      queueId: "demo-send-proving",
+    },
     {
       action: "send",
       token: daiToken(42),
@@ -547,13 +562,53 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
 }
 
 /**
- * Every request row the list draws. All three are `kind: "contact"` — a `"link"` request is a
- * shape only mobile writes. The token trio and `networkId` come with every row: the announce (and
- * the receiver's ingest on the incoming one) carries them alongside the display amount.
+ * Every request row the list draws: contact requests in both directions plus a shareable link
+ * request. The token trio and `networkId` come with every row: the announce (and the receiver's
+ * ingest on the incoming one) carries them alongside the display amount.
  */
 export function demoRequests(now: number, networkId: string): PaymentRequest[] {
   const token = { tokenAddress: DEMO_L2_TOKEN, tokenDecimals: 18, networkId }
   return [
+    {
+      ...token,
+      // The share URL re-encodes id / addresses as BN254 fields, so this row alone needs
+      // sub-modulus hex values (DEMO_L2_TOKEN's 0x5c… pattern exceeds the field).
+      id: hash("0d"),
+      tokenAddress: hash("1b"),
+      contactTag: "",
+      amount: 10,
+      amountAtomic: atomic("10"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "outgoing",
+      status: "pending",
+      // Newest row in the feed so the Home pending tab's three-row cut keeps it visible.
+      createdAt: now - MINUTE,
+      kind: "link",
+      note: "Pizza dinner",
+      expiresAt: now + 7 * DAY,
+      requesterTag: "demo",
+      requesterAddress: hash("2c"),
+    },
+    {
+      ...token,
+      // Paid but not yet credited: its SIPA (seed "ea" below) is funded, so the row reads
+      // "Payment detected" and the deposit itself collapses into this row.
+      id: hash("0e"),
+      tokenAddress: hash("1b"),
+      contactTag: "",
+      amount: 25,
+      amountAtomic: atomic("25"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "outgoing",
+      status: "pending",
+      createdAt: now - 4 * MINUTE,
+      kind: "link",
+      note: "Concert ticket",
+      expiresAt: now + 6 * DAY,
+      requesterTag: "demo",
+      requesterAddress: hash("2c"),
+      sipaAddress: address("ea"),
+    },
     {
       ...token,
       id: "req_demo_in",
@@ -591,6 +646,7 @@ export function demoRequests(now: number, networkId: string): PaymentRequest[] {
       status: "pending",
       createdAt: now - 40 * MINUTE,
       kind: "contact",
+      note: "Pizza dinner",
     },
     {
       ...token,
@@ -653,6 +709,8 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       claimTxHash: hash("e8"),
     },
     { seed: "e2", phase: "sweeping" as const, amount: "95", ageMs: 3 * MINUTE, fee: DEMO_FEE },
+    // Funds for the "Concert ticket" request link: hidden as a deposit row, shown on that row.
+    { seed: "ea", phase: "sweeping" as const, amount: "25", ageMs: 2 * MINUTE, fee: DEMO_FEE },
     // Sweep log read, L1->L2 message not yet settled. The claim scan writes the net into both
     // `amount` and `netAmount` here, so the gross 75 the row shows is the net plus the stamped fee.
     {
@@ -693,4 +751,36 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
     // Address published, never paid — the feed hides it.
     { seed: "e8", phase: "broadcast" as const, amount: "0", ageMs: 30 * MINUTE },
   ].map((spec) => depositFrom(spec, now))
+}
+
+/**
+ * Deterministic claimable paylink fragments — someone else's links, so /link#<fragment> hands off
+ * to the Home claim modal. The tagging key is the Grumpkin generator; nothing here can be spent.
+ */
+export function demoClaimFragments(): { direct: string; email: string } {
+  const taggingPublicKey = Point.fromString(
+    "0x00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c",
+  )
+  const txHash = "0x0093c3aabbccddeeff00112233445566778899aabbccddeeff00112233444623"
+  const amount = parseUnits("100", 18)
+  return {
+    direct: encodePaylinkInline({
+      secret: new Fr(0x11n),
+      initHash: new Fr(0x22n),
+      txHash,
+      paylinkType: "paylinkDirect",
+      amount,
+      taggingPublicKey,
+    }),
+    email: encodePaylinkInline({
+      secret: new Fr(0x33n),
+      initHash: new Fr(0x44n),
+      txHash,
+      paylinkType: "paylinkEmail",
+      amount,
+      taggingPublicKey,
+      email: "satoshi@gmail.com",
+      commitment: new Fr(0x55n),
+    }),
+  }
 }

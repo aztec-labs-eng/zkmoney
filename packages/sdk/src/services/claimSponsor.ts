@@ -56,18 +56,18 @@ export interface ClaimSponsorContext {
 const policyCache = new WeakMap<object, Promise<ClaimFpcPolicy>>()
 
 /**
- * The ClaimFPC address plus the integrity-checked policy committed to its registry record, from one
- * read of that record. On a process's first registry read the metadata fetch is what repopulates
- * the stored address, so the address is taken after it — the other way round, a persisted
- * pre-redeploy address pairs with the freshly published root and every sponsored call fails
- * simulation. A warm service serves a consistent pair either way.
+ * The ClaimFPC address plus the integrity-checked policy committed to its record, from one read of
+ * that record. `getContractRecord` is what makes it one read: taken separately, the pair can span a
+ * config change or a first registry fetch and yield a policy that parses cleanly but belongs to a
+ * different FPC instance, so every sponsored call fails simulation.
  */
 export async function loadClaimFpcPolicy(
   contractService: ContractService,
 ): Promise<{ policy: ClaimFpcPolicy; fpcAddress: AztecAddress | undefined }> {
-  const metadata = await contractService.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)
-  const fpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
-  const manifest = metadata?.policyManifest
+  const { meta, address: fpcAddress } = await contractService.getContractRecord(
+    DEFAULT_CONTRACTS.claimFpc,
+  )
+  const manifest = meta?.policyManifest
   if (!manifest || typeof manifest !== "object") {
     return { policy: await parseClaimFpcPolicyManifest(manifest), fpcAddress }
   }
@@ -119,6 +119,7 @@ export async function buildAccountBatchCall(
 ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput }> {
   const accountArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
+    user,
   )
   const methods = Contract.at(user, accountArtifact, wallet).methods
   const interaction = setupPubkey
