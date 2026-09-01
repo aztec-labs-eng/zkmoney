@@ -3395,11 +3395,13 @@ launcher is trusted only once it says so.** `start-servers-sandbox.sh` keeps wor
 config-service and account-service answer `/health` — the mock enclave still has to start and
 register, the oxide relayer has to finish its runtime build and boot (the deposit-flow e2e needs a
 live sweeper), and every service it started is torn down if that fails. `sandbox-up.sh` therefore holds
-its endpoint summary until the launcher writes `LAUNCHER_READY_FILE` (at the idle `wait` that is its
-steady state) or exits, and fails the run on any endpoint that is not 200 — resolver-service on 5070
-excepted, since it finishes a one-time build in the background and gates SIPA deposits only. Absent
+its endpoint summary until the launcher touches the `LAUNCHER_READY_FILE` it was handed (at the idle
+`wait` that is its steady state) or exits, and fails the run on any endpoint that is not 200. Absent
 that gate the summary was a snapshot taken mid-bring-up, reporting ports the launcher killed seconds
-later. Two properties keep it from being reached at all. The enclave wait must clear BOTH enclave
+later. Resolver-service on 5070 gets a bounded wait rather than an exemption — it finishes a
+one-time build in the background, and a resolver that is merely slow and one that died are the same
+`000` otherwise, which is how a dead resolver stalled the whole deposit rail unnoticed. The relayer
+has no HTTP surface, so the summary checks its process. Two properties keep it from being reached at all. The enclave wait must clear BOTH enclave
 ports: tee-proxy binds the HTTP one and serves `/health` at once, while the enclave behind it binds
 TCP 5001 only after Barretenberg CRS init and worker spin-up (`mock-oxide-tee/index.ts` fills the uncompressed `~/.bb-crs` cache in-process before the pool spawns — each worker inits a 1-point CRS that bb accepts only from that cache, so a cold cache otherwise fails every worker and their racing downloads tear the file for other bb.js readers), and registration reaches that backend
 through the proxy — so waiting on `/health` alone hands registration the `502`/`ECONNREFUSED` the
@@ -4340,7 +4342,12 @@ oxide manifest, awaited on both routes before any manifest consumer), then accou
 resolver-service and oxide-relayer (deposits mode), sourcing generated `.env.sandbox` files when
 present — account-service's profile triple is additionally passed explicitly at its launch, like
 `PORT`, so a warm sandbox's pre-migration env file cannot strand the profile-only boot. Both vendored runners carry a hard dependency the local stack must satisfy: the resolver's rate limit is fleet-wide by construction and it refuses to start in any mode but `watcher` without a shared store, so the backend compose file runs an unpersisted Redis beside the Postgres account-service uses, and the relayer's manifest parse hard-requires `current.fpcFunder` — zero on sandbox, where the portal is deployed with no funder and a zero cut — with no absent-means-zero default of the kind the subsidy managers get. `--with-enclave` additionally starts and registers the mock TEE/enclave (§3.5)
-and flips the relayer to `deposits,withdrawals`. The app wires its TEE signer for sandbox the same
+and flips the relayer to `deposits,withdrawals`. One thing the launcher supplies that neither the
+manifest nor the compose file does: fee juice on the resolver's L2 account, which pays for every
+`broadcast_sipa` — `sandbox-up.sh` tops it up through `pnpm oxide:sandbox:fund-resolver` (idempotent
+above a floor) because an empty balance stalls the deposit rail silently: the SIPA is discovered,
+never broadcast, never swept. Upstream that balance comes from oxide's resolver cutover; sandbox
+parity has no equivalent. The app wires its TEE signer for sandbox the same
 way as testnet/mainnet — from the manifest's `portal`/`enclaveUrl` tuple, with an injected
 `transformEnclaveUrl` hook rewriting `localhost` to the device's LAN IP on a physical device —
 rather than skipping TEE-signed operations on sandbox entirely.

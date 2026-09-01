@@ -101,7 +101,7 @@ async function main() {
     console.error("❌ --recipient is required")
     process.exit(1)
   }
-  if (!values.sponsoredFpcAddress) {
+  if (!values.sponsoredFpcAddress && values.network !== Network.SANDBOX) {
     console.error("❌ --sponsoredFpcAddress is required (Aztec's Sponsored FPC for claim tx fee)")
     process.exit(1)
   }
@@ -205,7 +205,15 @@ async function main() {
     console.log(`   ✅ Ready to bridge (${mintCount} mints, balance: ${currentL1})`)
   }
 
-  // 6. Bridge from L1 to L2 (or use saved bridge result for claim-only mode)
+  // 6. Register Aztec's Sponsored FPC.
+  console.log("\n🔧 Registering Aztec's Sponsored FPC...")
+  // Sandbox uses the canonical salt-derived SponsoredFPC; passing an address would select the testnet artifact.
+  const aztecFeePaymentMethod = await new FPCDeployer(wallet).registerAndGetExistingSponsoredFPC(
+    isSandbox ? undefined : sponsoredFpcAddress,
+  )
+  console.log("   ✅ Aztec FPC registered")
+
+  // 7. Bridge from L1 to L2 (or use saved bridge result for claim-only mode)
   let bridgeResult
   if (values.claimOnly) {
     console.log("\n📋 Claim-only mode — using saved bridge result")
@@ -238,14 +246,6 @@ async function main() {
       })}`,
     )
   }
-
-  // 7. Register Aztec's Sponsored FPC for paying claim tx fee (bootstrap pattern)
-  console.log("\n🔧 Registering Aztec's Sponsored FPC for claim tx fee...")
-  const fpcDeployer = new FPCDeployer(wallet)
-  const aztecFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
-    sponsoredFpcAddress,
-  )
-  console.log("   ✅ Aztec FPC registered")
 
   // 8. Claim fee juice on L2
   console.log("\n📥 Claiming fee juice on L2...")
