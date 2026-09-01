@@ -15,8 +15,29 @@ export function DevPanel() {
   const app = useApp()
   const [open, setOpen] = useState(false)
   const [signOutResult, setSignOutResult] = useState("")
+  const [waitlistResult, setWaitlistResult] = useState("")
   const [, bump] = useState(0)
   const rerender = () => bump((n) => n + 1)
+
+  // The wallet reads admission from the database, so the toggle writes there first and only
+  // mirrors it into client state once the write lands.
+  const setWaitlist = async (granted: boolean) => {
+    setWaitlistResult("")
+    try {
+      const res = await fetch("/api/dev/admission", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ granted }),
+      })
+      if (!res.ok) {
+        setWaitlistResult(res.status === 401 ? "sign in first" : `failed (${res.status})`)
+        return
+      }
+      app.setAdmissionStatus(granted ? "granted" : "queued")
+    } catch {
+      setWaitlistResult("failed (backend unreachable)")
+    }
+  }
 
   const signOut = async () => {
     try {
@@ -88,6 +109,37 @@ export function DevPanel() {
         ))}
       </div>
 
+      <label>Waitlist</label>
+      <div className="lcw-dev__row">
+        {(
+          [
+            ["queued", "on waitlist"],
+            ["granted", "off waitlist"],
+          ] as const
+        ).map(([status, label]) => (
+          <button
+            key={status}
+            className={app.admissionStatus === status ? "is-active" : ""}
+            onClick={() => void setWaitlist(status === "granted")}
+          >
+            {label}
+          </button>
+        ))}
+        {waitlistResult && <span className="lcw-dev__note">{waitlistResult}</span>}
+      </div>
+
+      <label>Free-tag window</label>
+      <div className="lcw-dev__row">
+        {(["auto", "free", "expired"] as const).map((value) => (
+          <button
+            key={value}
+            className={devKnobs.waiver === value ? "is-active" : ""}
+            onClick={() => knob("waiver", value)}
+          >
+            {value}
+          </button>
+        ))}
+      </div>
       <label>Next signature outcome</label>
       <div className="lcw-dev__row">
         {(["success", "already-claimed", "failure"] as const).map((value) => (

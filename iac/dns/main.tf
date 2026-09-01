@@ -76,6 +76,9 @@ locals {
   default_cdn_domains = { dev = "cdn.launch.dev.zk.money", staging = "cdn.launch.staging.zk.money" }
   default_web_domains = { dev = "launch.dev.zk.money", staging = "launch.staging.zk.money" }
 
+  # Staging only: the desktop-download-web Vercel project has no dev deployment.
+  default_download_domains = { staging = "download.staging.zk.money" }
+
   launch_api_domain = var.launch_api_domain == "" ? null : (
     var.launch_api_domain != null ? var.launch_api_domain : lookup(local.default_api_domains, var.environment, null)
   )
@@ -84,6 +87,9 @@ locals {
   )
   launch_web_domain = var.launch_web_domain == "" ? null : (
     var.launch_web_domain != null ? var.launch_web_domain : lookup(local.default_web_domains, var.environment, null)
+  )
+  download_web_domain = var.download_web_domain == "" ? null : (
+    var.download_web_domain != null ? var.download_web_domain : lookup(local.default_download_domains, var.environment, null)
   )
 }
 
@@ -200,4 +206,18 @@ resource "aws_route53_record" "launch_web" {
   # The staging zone is adopted with pre-existing hand-created records; take them over.
   allow_overwrite = true
   records         = [var.launch_web_vercel_target]
+}
+
+# The desktop download page (desktop-download-web Vercel project). This specific record wins over
+# the *.staging.zk.money wildcard the backend tier points at the wallet preview CloudFront (see
+# aws_route53_record.web_wallet_previews in iac/modules/backend-tier/web-wallet.tf).
+resource "aws_route53_record" "download_web" {
+  count   = local.download_web_domain != null ? 1 : 0
+  zone_id = aws_route53_zone.env.zone_id
+  name    = local.download_web_domain
+  type    = "CNAME"
+  ttl     = 300
+  # The staging zone is adopted with pre-existing hand-created records; take them over.
+  allow_overwrite = true
+  records         = [var.download_web_vercel_target]
 }

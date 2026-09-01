@@ -1,14 +1,15 @@
 /**
- * TEE-attested asserted-token operations under ClaimFPC sponsorship — the
+ * TEE-attested oxide-token operations under ClaimFPC sponsorship — the
  * composition of `buildTeeOperation` (single-sim staged execution, TEE
  * signing, capsule assembly, `publish_da`) with `buildClaimSponsorPayload`
  * (NO_FROM entrypoint batches).
  *
  * Shape parity with the account-entrypoint variant, with two differences the
  * sponsored batch imposes:
- *   - calls are `FunctionCall` structs dispatched by the FPC (whitelisted:
- *     `publish_da` ByAddress on the token, the
- *     operation targets ByClass), not an account `BatchCall`;
+ *   - calls are `FunctionCall` structs dispatched by the FPC, matched against
+ *     its policy (the shipped single `ByAny` entry matches them all; class
+ *     witnesses are still supplied so a per-call ByClass policy also matches),
+ *     not an account `BatchCall`;
  *   - capsules ride the ExecutionPayload tx-globally (`extraCapsules`) —
  *     they are keyed by (contract, slot), so per-call attachment was never
  *     load-bearing.
@@ -40,7 +41,7 @@ import {
   type SpendMetadataResolver,
   type DepositSpendMetadataResolver,
   buildTokenOperation,
-  collectTokenEffects,
+  collectAccountingEffects,
 } from "../oxide/index.js"
 import {
   priceDeclaredEffectDeltas,
@@ -103,7 +104,8 @@ export interface SponsoredTeeOperationResult {
   sendOpts: {
     additionalScopes: AztecAddress[]
     finalize: PayloadFinalizer
-    /** The batch's whitelist gas, declared as the tx's limits — see `claimFpcSponsoredFee`. */
+    /** What the policy budgets this batch at, declared as the tx's limits — see
+     * `claimFpcSponsoredFee`. */
     fee: ReturnType<typeof claimFpcSponsoredFee>
   }
 }
@@ -212,7 +214,7 @@ export async function buildSponsoredTeeOperation(
     const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
     const anchorBlockHash = await anchorBlockHeader.hash()
 
-    const collected = await collectTokenEffects(tokenContract.address, simResult.offchainEffects)
+    const collected = collectAccountingEffects(tokenContract.address, simResult.offchainEffects)
 
     const deposits: SpentDeposit[] = []
     if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {
@@ -366,10 +368,10 @@ export async function buildSponsoredTeeOperation(
     return { payload: finalizedPayload, gasDelta }
   }
 
-  // The finalized batch appends `publish_da`, whose whitelist entry (and inventory marginal) is
-  // zero — the operation entries budget their own DA leg — so the simulated calls price the whole
-  // tx.
-  const fee = claimFpcSponsoredFee(innerCalls)
+  // The finalized batch appends `publish_da`, which the flat caps cover and whose inventory
+  // marginal is zero (the operation entries budget their own DA leg), so the simulated calls
+  // price the whole tx under either policy shape.
+  const fee = claimFpcSponsoredFee(args.policy, innerCalls)
 
   return { payload, sendOpts: { additionalScopes, finalize, fee } }
 }

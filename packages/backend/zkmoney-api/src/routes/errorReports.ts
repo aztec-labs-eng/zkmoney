@@ -42,6 +42,8 @@ export function createErrorReportsRouter(pool: Pool): Router {
   router.post("/", globalLimiter, reportsLimiter, async (req, res) => {
     const parsed = ErrorReportSchema.safeParse(req.body)
     if (!parsed.success) {
+      // Never log the body — reports carry free text; issue paths only.
+      console.warn("[error-reports] invalid body:", parsed.error.issues.map((i) => i.path.join(".")).join(","))
       res.status(400).json({ error: "invalid report" })
       return
     }

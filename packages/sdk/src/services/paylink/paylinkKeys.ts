@@ -5,6 +5,7 @@ import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { computeSharedTaggingSecret } from "@aztec/stdlib/logs"
 import {
   CompleteAddress,
   ContractInstanceWithAddress,
@@ -185,6 +186,64 @@ export async function buildPaylinkCompleteAddress(
   publicKeys: PublicKeys,
 ): Promise<CompleteAddress> {
   return CompleteAddress.create(instance.address, publicKeys, await computePartialAddress(instance))
+}
+
+/**
+ * The ECDH point behind the `(creator -> escrow)` tag on the escrow's token note.
+ *
+ * A create that leaves the tx-level tag sender at the creator makes that note discoverable only
+ * where the creator is a local account. This point is what a link holder registers instead (see
+ * {@link registerEscrowTagSecret}) -- `AppTaggingSecret` silos and directs a registered point
+ * exactly as it does a sender-derived one, so the tags coincide. The creator computes it from the
+ * escrow's side, which is the side a link rebuilds; ECDH is symmetric, so both agree.
+ *
+ * Scoped to one ephemeral escrow, and the link it rides already authorizes spending that escrow.
+ */
+export async function computeEscrowTagSecret(args: {
+  instance: ContractInstanceWithAddress
+  keyMaterial: PaylinkKeyMaterial
+  creator: AztecAddress
+}): Promise<PublicKey> {
+  const completeAddress = await buildPaylinkCompleteAddress(
+    args.instance,
+    args.keyMaterial.publicKeys,
+  )
+  const point = await computeSharedTaggingSecret(
+    completeAddress,
+    deriveMasterIncomingViewingSecretKey(args.keyMaterial.secretKey),
+    args.creator,
+  )
+  if (!point) {
+    throw new Error(`escrow tag secret: ${args.creator.toString()} is not a valid address`)
+  }
+  return point
+}
+
+/**
+ * Register a link-borne escrow tag secret so this PXE discovers the escrow's token note. Adding a
+ * source clears the contract-sync cache, so every contract re-syncs against it -- a claim pays one
+ * extra sweep, which is why this is called on claim paths only.
+ */
+export async function registerEscrowTagSecret(args: {
+  wallet: ObsidionWallet
+  escrow: AztecAddress
+  secret: PublicKey
+}): Promise<void> {
+  const pxe = args.wallet.pxe as unknown as {
+    registerTaggingSecretSource?: (source: {
+      kind: "arbitrary-secret"
+      recipient: AztecAddress
+      secret: PublicKey
+    }) => Promise<void>
+  }
+  if (typeof pxe.registerTaggingSecretSource !== "function") {
+    throw new Error("PXE.registerTaggingSecretSource() is missing — requires @aztec/pxe >= v5")
+  }
+  await pxe.registerTaggingSecretSource({
+    kind: "arbitrary-secret",
+    recipient: args.escrow,
+    secret: args.secret,
+  })
 }
 
 export async function registerPaylinkContractWithKeys(args: {

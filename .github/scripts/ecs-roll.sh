@@ -4,7 +4,10 @@
 # service — the Scheduler resolves the family to LATEST on each fire, so registering
 # the revision is the whole deploy.
 #
-# Usage: ecs-roll.sh <cluster> <service> <new-image> <service|scheduled>
+# A service that declares a migration entry (packages/backend/images.json) has it applied against
+# the newly registered revision before the service is updated onto it.
+#
+# Usage: ecs-roll.sh <cluster> <service> <new-image> <service|scheduled> [migrate-entry]
 
 set -euo pipefail
 
@@ -12,6 +15,9 @@ CLUSTER="${1:?cluster argument required}"
 SERVICE="${2:?service argument required}"
 NEW_IMAGE="${3:?new-image argument required}"
 KIND="${4:?kind argument required (service|scheduled)}"
+MIGRATE_ENTRY="${5:-}"
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
 
 if [[ "${KIND}" != "service" && "${KIND}" != "scheduled" ]]; then
   echo "::error::kind must be 'service' or 'scheduled', got '${KIND}'"
@@ -62,6 +68,12 @@ if [ "${KIND}" = "scheduled" ]; then
   exit 0
 fi
 
+# Between the register and the update, so the migration runs on exactly the image about to be
+# deployed and the schema is already there when the first new task boots.
+if [ -n "${MIGRATE_ENTRY}" ]; then
+  "${HERE}/db-migrate.sh" "${CLUSTER}" "${SERVICE}" "${NEW_ARN}" "${MIGRATE_ENTRY}"
+fi
+
 aws ecs update-service \
   --cluster "${CLUSTER}" \
   --service "${SERVICE}" \
@@ -72,5 +84,15 @@ aws ecs update-service \
 # Waits up to 10 min (40 polls × 15s). On a timeout check /ecs/${SERVICE} in
 # CloudWatch Logs for boot errors.
 aws ecs wait services-stable --cluster "${CLUSTER}" --services "${SERVICE}"
+
+# A circuit-breaker rollback settles into "stable" too, so the wait alone proves nothing — compare
+# what the service RUNS against what we registered, or a rolled-back deploy reports success.
+RUNNING=$(aws ecs describe-services \
+  --cluster "${CLUSTER}" --services "${SERVICE}" \
+  --query 'services[0].taskDefinition' --output text)
+if [ "${RUNNING}" != "${NEW_ARN}" ]; then
+  echo "::error::${SERVICE} is running ${RUNNING##*/}, not ${NEW_ARN##*/} — the deployment was rolled back. Check /ecs/${SERVICE} in CloudWatch Logs for boot errors."
+  exit 1
+fi
 
 echo "::notice::${SERVICE} stable on ${NEW_ARN}"

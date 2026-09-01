@@ -21,7 +21,8 @@
       "@/utils/*": ["./src/utils/*"],
       "@/constants/*": ["./src/constants/*"],
       "@aztec/foundation/*": ["../aztec/foundation/dest/*"],
-      "@oxide/oxide-lib/*": ["../../../vendor/oxide/yarn-project/oxide-lib/dest/*"]
+      "@oxide/oxide-lib/*": ["../../../vendor/oxide/yarn-project/oxide-lib/dest/*"],
+      "@oxide/oxide-client/*": ["../../../vendor/oxide/yarn-project/oxide-client/dest/*"]
     }
   },
   "exclude": ["node_modules", "../../front-core/dist/assets", "test"],

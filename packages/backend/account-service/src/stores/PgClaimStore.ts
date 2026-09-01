@@ -13,8 +13,8 @@
  * `attempts` a per-retention-cycle cap rather than a lifetime one — a credentialed
  * caller may spend it again once its row is swept. `user_address` is stored as a
  * keyed digest, never raw — it is only ever compared for equality. `key_id` carries
- * a credential-kind prefix ("app-attest:" / "x-session:" / "test:") so the two
- * subject spaces cannot collide.
+ * a credential-kind prefix ("bootstrap-key:" / "test:") so the two subject spaces
+ * cannot collide.
  */
 
 import type { Pool, PoolClient } from "pg"

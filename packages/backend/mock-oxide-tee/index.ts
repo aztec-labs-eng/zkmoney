@@ -1,3 +1,4 @@
+import { BackendType, Barretenberg } from "@aztec/bb.js"
 import { startEnclave } from "@oxide/tee-enclave/start.js"
 
 function requireEnv(name: string): string {
@@ -14,6 +15,12 @@ const localDevPcr0 = Buffer.from(pcr0Hex, "hex")
 if (localDevPcr0.length !== 48) {
   throw new Error(`OXIDE_LOCAL_DEV_PCR0_HEX must decode to 48 bytes, got ${localDevPcr0.length}`)
 }
+
+// Each enclave worker inits a 1-point CRS, which bb only accepts from the uncompressed on-disk
+// cache: a cold cache makes every worker download a 32-byte compressed file bb rejects, and the
+// workers' concurrent writes tear the cache for anyone else reading it. Fill it once, up front.
+const bb = await Barretenberg.new({ backend: BackendType.Wasm, threads: 1, srsSize: 2 ** 19 })
+await bb.destroy()
 
 await startEnclave({
   async attest(userData: Buffer): Promise<Buffer> {

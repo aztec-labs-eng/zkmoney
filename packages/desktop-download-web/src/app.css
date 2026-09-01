@@ -19,6 +19,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+html {
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  touch-action: manipulation;
+}
+
 .dlw-page {
   position: relative;
   min-height: 100vh;
@@ -266,16 +275,90 @@ body {
   }
 }
 
-/* ---- Doc pages (/guide, /how-it-works) ---------------------------------- */
+/* ---- Doc pages ---------------------------------------------------------- */
 
 .dlw-main--doc {
-  max-width: 720px;
+  max-width: 1000px;
   padding-top: 56px;
   gap: var(--space-16, 16px);
 }
 
+.dlw-doc-layout {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: var(--space-40, 40px);
+  align-items: start;
+}
+
 .dlw-doc-nav {
-  margin-bottom: var(--space-8, 8px);
+  position: sticky;
+  top: 56px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24, 24px);
+}
+
+.dlw-doc-nav__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8, 8px);
+}
+
+.dlw-doc-nav__title {
+  margin: 0;
+  color: var(--text-tertiary, #8a8a8a);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.dlw-doc-nav__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dlw-doc-nav__link {
+  display: block;
+  padding: 6px 10px;
+  margin-left: -10px;
+  border-radius: 6px;
+  color: var(--text-secondary, #c9c9c9);
+  text-decoration: none;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.dlw-doc-nav__link:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary, #fdfdfd);
+}
+
+.dlw-doc-nav__link[aria-current="page"] {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text-primary, #fdfdfd);
+}
+
+.dlw-doc-nav__home {
+  color: var(--text-tertiary, #8a8a8a);
+  text-decoration: none;
+}
+
+.dlw-doc-nav__home:hover {
+  color: var(--text-primary, #fdfdfd);
+}
+
+@media (max-width: 860px) {
+  .dlw-doc-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-24, 24px);
+  }
+
+  .dlw-doc-nav {
+    position: static;
+  }
 }
 
 .dlw-doc {

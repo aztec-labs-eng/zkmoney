@@ -1,55 +1,28 @@
 /**
- * The "no funds" guards: an unpaid deposit address never surfaces as a pending activity row, and
- * paylink / withdraw / contact-send for more than the balance can't be started (all fail-open while
- * the balance is still unknown — the balance loads after mount, and a false block is worse than a
- * late one).
+ * The "no funds" guards: paylink / withdraw / contact-send for more than the balance can't be
+ * started (all fail-open while the balance is still unknown — the balance loads after mount, and a
+ * false block is worse than a late one). The unpaid-deposit-address guard the feed applies is
+ * `isUnfundedSipaDeposit`, covered in front-core alongside the store it reads.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  ScreeningProvider,
-  passThroughScreener,
-  type SIPADepositRecord,
-} from "@obsidion/front-core"
-import { isUnfundedSipaDeposit } from "../src/ui/screens/activityView"
+import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 
-const record = (patch: Partial<SIPADepositRecord>): SIPADepositRecord =>
-  ({
-    sipaAddress: "0xdead",
-    recipientL2Address: "0xaa",
-    messageSecret: "0x1",
-    recipientHash: "0x2",
-    recoveryAddress: "0x3",
-    l1ChainId: 11155111,
-    amount: "0",
-    tokenSymbol: "DAI",
-    phase: "broadcast",
-    startTime: 1,
-    ...patch,
-  } as SIPADepositRecord)
-
-describe("isUnfundedSipaDeposit", () => {
-  it("hides a broadcast address nobody paid", () => {
-    expect(isUnfundedSipaDeposit(record({}))).toBe(true)
-    expect(isUnfundedSipaDeposit(record({ phase: "resolved" }))).toBe(true)
-  })
-
-  it("shows anything with evidence funds arrived", () => {
-    expect(isUnfundedSipaDeposit(record({ amount: "5" }))).toBe(false)
-    expect(isUnfundedSipaDeposit(record({ phase: "sweeping" }))).toBe(false)
-    expect(isUnfundedSipaDeposit(record({ phase: "claimed", amount: "5" }))).toBe(false)
-    // A sweep landed but the claim keeps failing: the phase never advances, and hiding it would
-    // hide real money sitting on L1.
-    expect(isUnfundedSipaDeposit(record({ sweepTxHash: "0xfeed" as `0x${string}` }))).toBe(false)
-    expect(isUnfundedSipaDeposit(record({ inboxIndex: "7" }))).toBe(false)
-  })
-})
-
-const balance = { walletAsset: null as { balance: number } | null, walletBalance: "0.00" }
+const balance = {
+  walletAsset: null as { balance: number; balanceAtomic: bigint; decimals: number } | null,
+  walletBalance: "0.00",
+}
 let assetsLoaded = true
 let pendingDeposits = false
+const l1Wallet = {
+  account: null as string | null,
+  walletName: null as string | null,
+  connecting: false,
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
@@ -64,27 +37,36 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useBalance: () => ({ ...balance, assetsLoaded }),
   ContactStorage: {
     get: () => ({
-      getEntries: async () => [{ tag: "alice", name: "Alice", address: `0x${"11".repeat(32)}` }],
+      getEntries: async () => [
+        { tag: "alice", name: "Alice", address: `0x${"11".repeat(32)}` },
+        {
+          name: "Rainbow",
+          address: "0x1111111111111111111111111111111111111111",
+          addressKind: "ethereum-l1",
+          l1Wallet: { provider: "rainbow", lastUsedAt: 1 },
+        },
+      ],
     }),
   },
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
+  DEFAULT_CLAIM_WINDOW_DAYS: 30,
   createSponsoredLink: vi.fn(),
   hasPendingDeposits: () => pendingDeposits,
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: vi.fn() }))
-vi.mock("../src/features/contacts/contactPay", () => ({
-  sendToContact: vi.fn(),
-  requestFromContact: vi.fn(),
+vi.mock("../src/features/withdraw/useWithdrawals", () => ({
+  useWithdrawals: () => ({ records: [], hydrated: true, checkAgain: vi.fn() }),
 }))
-vi.mock("../src/features/contacts/requestActions", () => ({ fulfillRequestById: vi.fn() }))
-vi.mock("../src/features/contacts/registryResolution", () => ({ resolveTagForCommit: vi.fn() }))
-vi.mock("../src/features/contacts/useInlineContactSearch", () => ({ addContact: vi.fn() }))
+vi.mock("../src/features/contacts/contactPay", () => ({
+  runContactPay: vi.fn(),
+}))
+vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
-  useL1Wallet: () => ({ account: null, connecting: false, connect: vi.fn() }),
+  useL1Wallet: () => l1Wallet,
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545" }),
@@ -104,23 +86,42 @@ vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: () => null,
   CopyableLinkRow: () => null,
   DoubleCheckIcon: () => null,
+  GradientInitialAvatar: () => null,
+  GradientSpinner: () => null,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  Toast: ({ message }: { message: string }) => <span>{message}</span>,
+  TopNavIconButton: () => null,
+  avatarColors: () => ["#000", "#fff"],
   GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
-  PrimaryGradientButton: ({ title, isDisabled }: { title: string; isDisabled?: boolean }) => (
-    <button disabled={isDisabled}>{title}</button>
+  PrimaryGradientButton: ({
+    title,
+    isDisabled,
+    onClick,
+  }: {
+    title: string
+    isDisabled?: boolean
+    onClick?: () => void
+  }) => (
+    <button disabled={isDisabled} onClick={onClick}>
+      {title}
+    </button>
   ),
   ScreenNavBar: () => null,
   TextField: ({
     error,
     onChange,
     value,
+    trailing,
   }: {
     error?: string
     onChange: (v: string) => void
     value?: string
+    trailing?: React.ReactNode
   }) => (
     <>
       <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+      {trailing}
       {error && <span>{error}</span>}
     </>
   ),
@@ -153,11 +154,14 @@ describe.each([
     ),
     // Paylink has a single amount field.
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: (c: HTMLDivElement) => c.querySelector("button") as HTMLButtonElement,
+    cta: (c: HTMLDivElement) =>
+      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Next")!,
     prep: async (_c: HTMLDivElement) => {},
   },
   {
     name: "WithdrawScreen",
+    // The processor tip is charged on top of the typed amount, so the ceiling is balance - tip.
+    feeOnTop: 0.1,
     render: () => (
       <MemoryRouter>
         <ScreeningProvider screener={passThroughScreener}>
@@ -165,18 +169,27 @@ describe.each([
         </ScreeningProvider>
       </MemoryRouter>
     ),
-    // Recipient first, amount second.
-    amountInput: (c: HTMLDivElement) => c.querySelectorAll("input")[1] as HTMLInputElement,
+    // Wallet name, recipient, then the amount inside the modal Continue opens.
+    amountInput: (c: HTMLDivElement) => c.querySelectorAll("input")[2] as HTMLInputElement,
     cta: (c: HTMLDivElement) =>
-      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Continue")!,
+      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Withdraw money")!,
     prep: async (c: HTMLDivElement) => {
       await act(async () => {
         typeInto(
-          c.querySelectorAll("input")[0] as HTMLInputElement,
+          c.querySelectorAll("input")[1] as HTMLInputElement,
           "0x1111111111111111111111111111111111111111",
         )
       })
-      // Continue also gates on recipient screening; let the debounced pass-through verdict land.
+      // Continue gates on recipient screening; let the debounced pass-through verdict land.
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 350))
+      })
+      await act(async () => {
+        Array.from(c.querySelectorAll("button"))
+          .find((b) => b.textContent === "Continue")!
+          .click()
+      })
+      // The modal screens the recipient again before its CTA can enable.
       await act(async () => {
         await new Promise((r) => setTimeout(r, 350))
       })
@@ -192,7 +205,8 @@ describe.each([
       </MemoryRouter>
     ),
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: (c: HTMLDivElement) => c.querySelector("button") as HTMLButtonElement,
+    cta: (c: HTMLDivElement) =>
+      Array.from(c.querySelectorAll("button")).find((b) => b.textContent !== "MAX")!,
     // ContactStorage.getEntries resolves on the next microtask before the amount field mounts.
     prep: async (c: HTMLDivElement) => {
       await act(async () => {
@@ -201,7 +215,7 @@ describe.each([
       expect(c.querySelector("input")).toBeTruthy()
     },
   },
-])("$name — overspend gate", ({ render, amountInput, cta, prep }) => {
+])("$name — overspend gate", ({ render, amountInput, cta, prep, feeOnTop = 0 }) => {
   let container: HTMLDivElement
   let root: Root
 
@@ -230,23 +244,64 @@ describe.each([
   it("blocks an empty account — the balance is known to be $0", async () => {
     await type("5")
     expect(cta(container).disabled).toBe(true)
-    expect(container.textContent).toContain("Not enough funds")
+    expect(container.textContent).toMatch(/Not enough funds|Balance not enough/)
   })
 
   it("blocks more than the balance, allows up to it", async () => {
-    balance.walletAsset = { balance: 10 }
+    balance.walletAsset = { balance: 10, balanceAtomic: 10n * 10n ** 18n, decimals: 18 }
     balance.walletBalance = "10.00"
     await type("25")
     expect(cta(container).disabled).toBe(true)
-    await type("10")
+    await type(String(10 - feeOnTop))
     expect(cta(container).disabled).toBe(false)
-    expect(container.textContent).not.toContain("Not enough funds")
+    expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
   })
 
   it("stays open while the balance is still loading", async () => {
     assetsLoaded = false
     await type("25")
     expect(cta(container).disabled).toBe(false)
+  })
+})
+
+/**
+ * The Number balance rounds 1.999999999999999999 to 2; the escrow is funded from the exact string,
+ * so MAX must fill the base-unit-exact value and the gate must compare base units.
+ */
+describe("NewLinkScreen — MAX precision", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(async () => {
+    assetsLoaded = true
+    pendingDeposits = false
+    balance.walletAsset = { balance: 2, balanceAtomic: 2n * 10n ** 18n - 1n, decimals: 18 }
+    balance.walletBalance = "2.00"
+    ;({ container, root } = mountHarness(<div />))
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <NewLinkScreen />
+        </MemoryRouter>,
+      )
+    })
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("MAX fills the exact balance and it is spendable; the rounded value is not", async () => {
+    const input = container.querySelector("input") as HTMLInputElement
+    const buttons = () => Array.from(container.querySelectorAll("button"))
+    const cta = () => buttons().find((b) => b.textContent === "Next")!
+    const max = buttons().find((b) => b.textContent === "MAX")!
+    await act(async () => max.click())
+    expect(input.value).toBe("1.999999999999999999")
+    expect(cta().disabled).toBe(false)
+    await act(async () => typeInto(input, "2"))
+    expect(cta().disabled).toBe(true)
   })
 })
 
@@ -284,6 +339,79 @@ describe("NewLinkScreen — parked deposits", () => {
       typeInto(container.querySelector("input") as HTMLInputElement, "5")
     })
     expect((container.querySelector("button") as HTMLButtonElement).disabled).toBe(false)
-    expect(container.textContent).not.toContain("Not enough funds")
+    expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
+  })
+})
+
+describe("WithdrawScreen — saved wallets", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(async () => {
+    ;({ container, root } = mountHarness(<div />))
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ScreeningProvider screener={passThroughScreener}>
+            <WithdrawScreen />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+      await Promise.resolve()
+    })
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    l1Wallet.account = null
+    l1Wallet.walletName = null
+    l1Wallet.disconnect.mockClear()
+  })
+
+  it("shows saved wallets directly beneath the address input", () => {
+    const fields = container.querySelector(".ww-deposit__fields")!
+    const addressField = Array.from(fields.querySelectorAll(".ww-withdraw__field")).find(
+      (field) =>
+        field.querySelector("input")?.getAttribute("placeholder") === "Enter or paste address",
+    )!
+    const savedWallets = container.querySelector(".ww-withdraw__saved")!
+    const connectWallet = container.querySelector(".ww-deposit__connect")!
+
+    expect(fields.contains(savedWallets)).toBe(true)
+    expect(
+      addressField.compareDocumentPosition(savedWallets) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      savedWallets.compareDocumentPosition(connectWallet) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it("offers disconnect below the connected-wallet button", async () => {
+    l1Wallet.account = "0x1111111111111111111111111111111111111111"
+    l1Wallet.walletName = "Rainbow"
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ScreeningProvider screener={passThroughScreener}>
+            <WithdrawScreen />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+    })
+
+    const connectWallet = container.querySelector(".ww-deposit__connect")!
+    const disconnect = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Disconnect",
+    )!
+
+    expect(disconnect).toBeDefined()
+    expect(
+      connectWallet.compareDocumentPosition(disconnect) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    await act(async () => disconnect.click())
+    expect(l1Wallet.disconnect).toHaveBeenCalledOnce()
   })
 })

@@ -1,5 +1,5 @@
 /**
- * The ClaimFPC gas inventory, from both ends it has to satisfy.
+ * The ClaimFPC gas inventory, from every end it has to satisfy.
  *
  * Derivation canary: `deriveClaimFpcGasBudgets` carries its own cross-checks and throws on any of:
  * `CLAIM_FPC_OVERHEAD_GAS` disagreeing with the kernel's metering constants or the measured table; a
@@ -11,17 +11,24 @@
  * spend recursion against the vendored oxide token source so a bumped pin that moves the ladder
  * fails here.
  *
- * Declared-limits canary: what a sponsored send actually declares (`claimFpcSponsoredFee`) has to
- * cover every measured tx of its shape and still fit the ceiling the deploy priced from the same
- * numbers. Sandbox fees are ~200,000x below testnet's, so no sandbox suite can catch a declared
- * limit that overshoots a whitelist ceiling — that arithmetic is pinned here instead.
+ * Declared-limits canary: what a sponsored send declares (`claimFpcSponsoredFee`) has to cover
+ * every measured tx of its shape and still fit the ceiling the deploy priced from the same numbers
+ * — under both policy shapes, since the deployed policy is what picks the declaration. Sandbox fees
+ * are ~200,000x below testnet's, so no sandbox suite can catch a declared limit that overshoots a
+ * policy ceiling; that arithmetic is pinned here instead.
+ *
+ * Cap-sizing canary: the flat caps the shipped open policy runs on must dominate every measured
+ * shape AND every per-call inventory sum, which is what makes them a safe declaration for any batch
+ * the product actually sends.
  */
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
 import { claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
 import {
+  CLAIM_FPC_BATCH_CAPS,
   claimFpcBatchGas,
   claimFpcCallGas,
   claimFpcSponsoredFee,
@@ -31,6 +38,11 @@ import { deriveClaimFpcGasBudgets } from "../../src/feePaymentMethod/claimFpcGas
 import { SPEND_LADDER } from "../../src/feePaymentMethod/claimFpcGasModel.js"
 import { CLAIM_FPC_GAS_TABLE } from "../../src/feePaymentMethod/claimFpcGasTable.js"
 import { meterClaimFpcOverheadGas } from "../../src/feePaymentMethod/claimFpcOverhead.js"
+import {
+  KIND_BY_ADDRESS,
+  KIND_BY_ANY,
+  buildClaimFpcPolicy,
+} from "../../src/feePaymentMethod/claimSponsoredCall.js"
 import { flavorCalls } from "../utils/claimFpcShapes.js"
 
 const OXIDE_TOKEN_MAIN = join(
@@ -39,7 +51,7 @@ const OXIDE_TOKEN_MAIN = join(
 )
 
 /**
- * The fee-per-gas the deployed whitelist prices its ceilings at
+ * The fee-per-gas a deployed policy prices its ceilings at
  * (MAX_FEE_PER_{DA,L2}_GAS in packages/backend/src/claimFpcConfig.ts). A deploy that lowers it
  * without the declared-limits side following turns every sponsored tx into the assertion failure
  * these cases exist to prevent.
@@ -59,6 +71,21 @@ function maxPossibleFee(
 ): bigint {
   return BigInt(gas.daGas) * feePerDaGas + BigInt(gas.l2Gas) * feePerL2Gas
 }
+
+/** The shipped policy: one `ByAny` leaf budgeted at the caps, priced as the deploy prices it. */
+const BY_ANY_BUDGET = maxPossibleFee(CLAIM_FPC_BATCH_CAPS, CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS)
+const openPolicy = () =>
+  buildClaimFpcPolicy([
+    { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: BY_ANY_BUDGET },
+  ])
+/** A per-call policy — its entries' targets are irrelevant to which GAS a client declares. */
+const perCallPolicy = () =>
+  buildClaimFpcPolicy([
+    { kind: KIND_BY_ADDRESS, target: new Fr(0x101n), selector: new Fr(0x202n), max_fee: 1n },
+  ])
+
+/** Bracketed keys are sponsored-batch shapes; `refuel` is the FPC's own entrypoint tx. */
+const batchFlavors = Object.entries(CLAIM_FPC_GAS_TABLE).filter(([key]) => key.includes("["))
 
 describe("ClaimFPC gas derivation", () => {
   it("charges the overhead the metering constants derive", () => {
@@ -97,8 +124,8 @@ describe("ClaimFPC gas derivation", () => {
   })
 })
 
-describe("ClaimFPC declared gas limits", () => {
-  it("prices every whitelisted call and refuses the rest", () => {
+describe("ClaimFPC per-call inventory", () => {
+  it("prices every per-call-budgeted call and refuses the rest", () => {
     const budgets = deriveClaimFpcGasBudgets()
     expect(claimFpcCallGas({ name: "entrypoint_setup_intents_only" })).toEqual(budgets.mSetup)
     expect(claimFpcCallGas({ name: "authorize_intents" })).toEqual(budgets.mAuth)
@@ -114,39 +141,23 @@ describe("ClaimFPC declared gas limits", () => {
     expect(budgets.mPaylinkEmailClaim.l2Gas).toBeGreaterThan(budgets.mPaylinkClaim.l2Gas)
     // The DA leg rides its operation's budget, so it adds nothing of its own.
     expect(claimFpcCallGas({ name: "publish_da" })).toEqual({ daGas: 0, l2Gas: 0 })
-    expect(() => claimFpcCallGas({ name: "mint_to_private" })).toThrow(/cannot sponsor/)
+    expect(() => claimFpcCallGas({ name: "mint_to_private" })).toThrow(/no per-call gas budget/)
   })
 
   it("charges the entrypoint overhead once per batch", () => {
     const { base, mAuth, mSipa } = deriveClaimFpcGasBudgets()
     expect(claimFpcBatchGas([])).toEqual(base)
-    expect(
-      claimFpcBatchGas([{ name: "authorize_intents" }, { name: "broadcast_sipa" }]),
-    ).toEqual({
+    expect(claimFpcBatchGas([{ name: "authorize_intents" }, { name: "broadcast_sipa" }])).toEqual({
       daGas: base.daGas + mAuth.daGas + mSipa.daGas,
       l2Gas: base.l2Gas + mAuth.l2Gas + mSipa.l2Gas,
     })
   })
 
-  it("pins refuel's declared limits to the artifact global and the measured table", () => {
-    // refuel is the FPC's own entrypoint tx (fixed shape), so declared == artifact == measured
-    // exactly; claimFpcRefuelFee throws on table drift, and the sandbox e2e pins the live send.
-    const measured = CLAIM_FPC_GAS_TABLE["refuel"]!
-    expect(claimFpcRefuelGas()).toEqual({ daGas: measured.daGas, l2Gas: measured.l2Gas })
-    const { gasSettings } = claimFpcRefuelFee()
-    expect(gasSettings.teardownGasLimits.l2Gas).toBe(0)
-    expect({ daGas: gasSettings.gasLimits.daGas, l2Gas: gasSettings.gasLimits.l2Gas }).toEqual(
-      claimFpcRefuelGas(),
-    )
-  })
-
-  it("declares limits that cover every measured sponsored batch and fit its ceiling", () => {
-    // Bracketed keys are sponsored-batch shapes; `refuel` (its own entrypoint) is pinned above.
-    const batchFlavors = Object.entries(CLAIM_FPC_GAS_TABLE).filter(([key]) => key.includes("["))
+  it("declares limits that cover every measured sponsored batch and fit its ceiling", async () => {
+    const policy = await perCallPolicy()
     expect(batchFlavors.length).toBe(Object.keys(CLAIM_FPC_GAS_TABLE).length - 1)
     for (const [tableKey, measured] of batchFlavors) {
-      const calls = callsOf(tableKey)
-      const { gasSettings } = claimFpcSponsoredFee(calls)
+      const { gasSettings } = claimFpcSponsoredFee(policy, callsOf(tableKey))
       // The assert sums both limits, and no sponsorable call registers a public teardown function.
       expect(gasSettings.teardownGasLimits.l2Gas, tableKey).toBe(0)
       const declared = {
@@ -165,28 +176,71 @@ describe("ClaimFPC declared gas limits", () => {
         maxPossibleFee(declared, 0n, TESTNET_DECLARED_FEE_PER_L2_GAS),
         `${tableKey} at testnet fees`,
       ).toBeLessThanOrEqual(ceiling)
-      expect(
-        maxPossibleFee(declared, CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS),
-        `${tableKey} at the sponsored price`,
-      ).toBeLessThanOrEqual(ceiling)
+    }
+  })
+})
+
+describe("ClaimFPC flat batch caps", () => {
+  it("declares the caps for any batch an open policy sponsors", async () => {
+    const policy = await openPolicy()
+    // Shape-independent by construction: an open policy has no per-call inventory to consult, and
+    // the calls below are not even in one.
+    for (const calls of [[], [{ name: "mint_to_private" }, { name: "some_third_party_call" }]]) {
+      const { gasSettings } = claimFpcSponsoredFee(policy, calls)
+      expect(gasSettings.teardownGasLimits.l2Gas).toBe(0)
+      expect({ daGas: gasSettings.gasLimits.daGas, l2Gas: gasSettings.gasLimits.l2Gas }).toEqual(
+        CLAIM_FPC_BATCH_CAPS,
+      )
     }
   })
 
-  it("fits ceilings that the estimation-pass defaults blow past", () => {
-    // Why the helper exists: left to default, the gas-estimation simulation declares three times
-    // MAX_PROCESSABLE_L2_GAS (GasSettings.forEstimation) and a real send the network's per-tx
-    // admission limit — both an order of magnitude above any sponsored batch, so the fee assert
-    // rejects txs the FPC would have paid for. Numbers are testnet's (txsLimits.gas l2 6_540_000).
-    const declared = claimFpcSponsoredFee([
-      { name: "entrypoint_setup_intents_only" },
-      { name: "broadcast_sipa" },
-    ]).gasSettings.gasLimits
-    const ceiling = maxPossibleFee(declared, CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS)
+  it("covers every measured shape and every per-call inventory sum", () => {
+    for (const [tableKey, measured] of batchFlavors) {
+      expect(CLAIM_FPC_BATCH_CAPS.daGas, `${tableKey} daGas`).toBeGreaterThanOrEqual(measured.daGas)
+      expect(CLAIM_FPC_BATCH_CAPS.l2Gas, `${tableKey} l2Gas`).toBeGreaterThanOrEqual(measured.l2Gas)
+      // The worst-case per-call budgets sit above their measured shapes, so covering them is the
+      // stronger statement: a per-call policy could be swapped in without moving the caps.
+      const inventory = claimFpcBatchGas(callsOf(tableKey))
+      expect(CLAIM_FPC_BATCH_CAPS.daGas, `${tableKey} inventory daGas`).toBeGreaterThanOrEqual(
+        inventory.daGas,
+      )
+      expect(CLAIM_FPC_BATCH_CAPS.l2Gas, `${tableKey} inventory l2Gas`).toBeGreaterThanOrEqual(
+        inventory.l2Gas,
+      )
+    }
+  })
+
+  it("leaves fee headroom the defaults would spend", () => {
+    // The circuit's cap for an open batch: the entrypoint overhead plus the ByAny budget, both at
+    // the config's price. Why declare at all — left to default, the gas-estimation simulation
+    // declares three times MAX_PROCESSABLE_L2_GAS (GasSettings.forEstimation), already past the
+    // ceiling, and a real send the network's per-tx admission limit, which fits today's testnet fee
+    // with ~1% to spare and so breaks on the first uptick. Declaring the caps keeps 3x.
+    // Numbers are testnet's (txsLimits.gas l2 6_540_000).
+    const ceiling =
+      maxPossibleFee(claimFpcOverheadGas(), CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS) + BY_ANY_BUDGET
     const atTestnetFees = (l2Gas: number) =>
       maxPossibleFee({ daGas: 0, l2Gas }, 0n, TESTNET_DECLARED_FEE_PER_L2_GAS)
 
-    expect(atTestnetFees(declared.l2Gas)).toBeLessThanOrEqual(ceiling)
+    expect(atTestnetFees(CLAIM_FPC_BATCH_CAPS.l2Gas) * 3n).toBeLessThanOrEqual(ceiling)
+    expect(
+      maxPossibleFee(CLAIM_FPC_BATCH_CAPS, CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS),
+    ).toBeLessThanOrEqual(ceiling)
     expect(atTestnetFees(3 * 6_540_000)).toBeGreaterThan(ceiling)
-    expect(atTestnetFees(6_540_000 + 6_540_000 / 8)).toBeGreaterThan(ceiling)
+    expect(atTestnetFees(6_540_000 + 6_540_000 / 8)).toBeGreaterThan((ceiling * 95n) / 100n)
+  })
+})
+
+describe("ClaimFPC refuel", () => {
+  it("pins refuel's declared limits to the artifact global and the measured table", () => {
+    // refuel is the FPC's own entrypoint tx (fixed shape), so declared == artifact == measured
+    // exactly; claimFpcRefuelFee throws on table drift, and the sandbox e2e pins the live send.
+    const measured = CLAIM_FPC_GAS_TABLE["refuel"]!
+    expect(claimFpcRefuelGas()).toEqual({ daGas: measured.daGas, l2Gas: measured.l2Gas })
+    const { gasSettings } = claimFpcRefuelFee()
+    expect(gasSettings.teardownGasLimits.l2Gas).toBe(0)
+    expect({ daGas: gasSettings.gasLimits.daGas, l2Gas: gasSettings.gasLimits.l2Gas }).toEqual(
+      claimFpcRefuelGas(),
+    )
   })
 })

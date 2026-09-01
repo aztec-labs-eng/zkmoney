@@ -68,6 +68,10 @@ export function useInlineAddContact({
   // responses when the user keeps typing.
   const currentResolveTagRef = useRef<string | null>(null)
 
+  // A second Add tap lands before `isSaving` re-renders, so the state flag can't gate re-entry.
+  // Without this both saves clear the duplicate check and the second write throws out of storage.
+  const savingRef = useRef(false)
+
   const resolveTag = useCallback(
     async (rawTag: string) => {
       const tag = normalizeTag(rawTag)
@@ -102,7 +106,7 @@ export function useInlineAddContact({
   const saveResolvedTag = useCallback(
     async (rawTag: string): Promise<InlineAddedContact | null> => {
       const tag = normalizeTag(rawTag)
-      if (!tag) return null
+      if (!tag || savingRef.current) return null
 
       const cached = lastResolved
       const address =
@@ -112,6 +116,7 @@ export function useInlineAddContact({
         return null
       }
 
+      savingRef.current = true
       setIsSaving(true)
       setSaveError("")
       try {
@@ -121,10 +126,10 @@ export function useInlineAddContact({
         }
 
         const entries = await getContacts()
-        if (entries.some((e) => e.tag === tag)) {
-          setSaveError(`@${tag}.zk.money is already in your contacts`)
-          return null
-        }
+        // Already saved (including entries the payment directory hides, so the search surface never
+        // matched it locally) — the caller opens the contact either way.
+        const existing = entries.find((e) => e.tag === tag)
+        if (existing) return { tag, address: existing.address }
 
         const response = await addContact(tag, address, undefined, undefined, tag)
         if (!response.success) {
@@ -138,6 +143,7 @@ export function useInlineAddContact({
         setSaveError(err instanceof Error ? err.message : "Could not add contact")
         return null
       } finally {
+        savingRef.current = false
         setIsSaving(false)
       }
     },

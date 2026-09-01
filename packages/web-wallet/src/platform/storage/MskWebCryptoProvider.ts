@@ -1,15 +1,15 @@
 /**
  * Web `CryptoProvider` over WebCrypto AES-256-GCM, keyed by
- * `WebAlphaAuthService.getDerivedKey("zkjwt-store")` (MSK-derived; the MSK itself never crosses
+ * `WebAlphaAuthService.getDerivedKey(domain)` (MSK-derived; the MSK itself never crosses
  * this module). Mirrors mobile's `MskDerivedCryptoProvider`, including the printable envelope
- * `<iv-hex>:<ciphertext-hex>:<auth-tag-hex>`.
+ * `<iv-hex>:<ciphertext-hex>:<auth-tag-hex>`. Callers pick the domain (`zkjwt-store`,
+ * `pending-store`, …) so each encrypted blob family has its own key.
  */
 import type { AlphaAuthService } from "@obsidion/sdk"
 import type { CryptoProvider, KnownDerivedKeyDomain } from "@obsidion/front-core"
 
 const IV_BYTES = 12
 const TAG_BYTES = 16
-const ZKJWT_STORE_DOMAIN: KnownDerivedKeyDomain = "zkjwt-store"
 
 const toHex = (bytes: Uint8Array) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
@@ -26,11 +26,14 @@ function fromHex(hex: string): Uint8Array {
 export class MskWebCryptoProvider implements CryptoProvider {
   private key?: CryptoKey
 
-  constructor(private readonly authService: Pick<AlphaAuthService, "getDerivedKey">) {}
+  constructor(
+    private readonly authService: Pick<AlphaAuthService, "getDerivedKey">,
+    private readonly domain: KnownDerivedKeyDomain,
+  ) {}
 
   private async getKey(): Promise<CryptoKey> {
     if (this.key) return this.key
-    const raw = await this.authService.getDerivedKey(ZKJWT_STORE_DOMAIN)
+    const raw = await this.authService.getDerivedKey(this.domain)
     this.key = await crypto.subtle.importKey("raw", raw as BufferSource, "AES-GCM", false, [
       "encrypt",
       "decrypt",

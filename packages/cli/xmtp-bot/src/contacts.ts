@@ -51,9 +51,8 @@ export async function persistScannedContact(
   contacts: ContactStorage,
   storage: IStorageAdapter,
   packet: HandshakeInlinePacket,
-  linkName: string | null,
 ): Promise<void> {
-  const tag = linkName ?? undefined
+  const tag = packet.tag
   const entry: Contact = {
     name: tag ?? packet.xmtpHandle,
     address: packet.l2Address ?? packet.xmtpHandle,

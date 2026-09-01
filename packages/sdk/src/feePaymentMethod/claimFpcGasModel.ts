@@ -1,13 +1,14 @@
 /**
- * Side-effect gas model for the ClaimFPC whitelist: prices each sponsorable flavor from the
- * kernel's metering constants and the contracts' actual side effects, so whitelist ceilings are
+ * Side-effect gas model for ClaimFPC per-call policy entries: prices each sponsorable flavor from
+ * the kernel's metering constants and the contracts' actual side effects, so per-call ceilings are
  * WORST-CASE TX SHAPES, not measured samples times a fudge factor.
  *
- * One model serves both sides of the whitelist: the deploy prices these shapes into the entries'
- * `max_fee` (packages/backend/src/claimFpcConfig.ts), and the wallet declares the same shapes as a
- * sponsored tx's gas limits (`claimFpcBatchGas`) — the FPC's fee assert bounds DECLARED limits, so
- * a client that lets them default to the network's per-tx maximum can never fit inside a ceiling
- * derived from real gas.
+ * One model serves both sides of a per-call policy: the deploy prices these shapes into the
+ * entries' `max_fee` (packages/backend/src/claimFpcConfig.ts), and the wallet declares the same
+ * shapes as a sponsored tx's gas limits (`claimFpcBatchGas`) — the FPC's fee assert bounds DECLARED
+ * limits, so a client that lets them default to the network's per-tx maximum can never fit inside a
+ * ceiling derived from real gas. The shipped open policy budgets a batch flat instead, and these
+ * per-flavor numbers are what size those caps.
  *
  * A private tx is metered purely on countable side effects (nullifiers, note hashes, private-log
  * fields, L2->L1 messages), so a flavor's budget is derivable once its shape is known:

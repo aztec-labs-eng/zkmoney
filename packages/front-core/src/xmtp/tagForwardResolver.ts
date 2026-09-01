@@ -2,6 +2,8 @@ import {
   TagValidationError,
   type RegistryTagResolution,
 } from "../core/services/RegistryTagResolver.js"
+import { normalizeTag } from "../utils/normalizeTag.js"
+import type { ClaimedTagVerifier } from "./ConnectBackReceiver.js"
 import type { ITagForwardResolver } from "./receiverTypes.js"
 
 /**
@@ -25,5 +27,28 @@ export function createTagForwardResolver(
       }
       return resolution.status === "resolved" ? { l2Address: resolution.l2Address } : null
     },
+  }
+}
+
+/**
+ * Accept a scanner-claimed tag only when a fresh Registry read publishes this
+ * sender's XMTP address. Invalid / unpublished / mismatched tags return null
+ * (handle-only). A transport throw is rethrown so the receiver defers rather
+ * than persisting a handle-only row that can never upgrade.
+ */
+export function createClaimedTagVerifier(
+  resolveTag: (tag: string) => Promise<RegistryTagResolution>,
+): ClaimedTagVerifier {
+  return async (tag, senderXmtp) => {
+    let resolution: RegistryTagResolution
+    try {
+      resolution = await resolveTag(tag)
+    } catch (cause) {
+      if (cause instanceof TagValidationError) return null
+      throw cause
+    }
+    if (resolution.status !== "resolved" || !resolution.xmtpAddress) return null
+    if (resolution.xmtpAddress.toLowerCase() !== senderXmtp.toLowerCase()) return null
+    return { tag: normalizeTag(tag), l2: resolution.l2Address }
   }
 }

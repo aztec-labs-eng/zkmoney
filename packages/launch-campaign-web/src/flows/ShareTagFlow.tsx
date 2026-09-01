@@ -8,9 +8,9 @@ import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import { useInviteUrl, useOgCardUrl } from "../invites"
 import { IS_PRODUCTION } from "../mocks"
-import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
+import { usePostRewardAction } from "../state/useAdmission"
 
 /**
  * ULT-565 entry point B: the Queue Actions row for users who skipped sharing on Screen 2. The
@@ -21,12 +21,16 @@ export function ShareTagFlow() {
   const [step, setStep] = useState<"entry" | "success">("entry")
   const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
   const ogCard = useOgCardUrl()
+  const rewardAction = usePostRewardAction()
   if (!user) return null
 
   const onShare = () => {
-    if (!ready) return
-    openXCompose(shareUrl)
-    postRewardAction("share-tag-on-x")
+    // Only production posts the invite link to X, so only production must wait for a real,
+    // attributable URL. Outside it the share just credits and advances — a URL it never posts must
+    // not gate the button (that left it permanently disabled whenever /api/invites/mine was unset).
+    if (IS_PRODUCTION && !ready) return
+    if (IS_PRODUCTION) openXCompose(shareUrl)
+    rewardAction.mutate("share-tag-on-x")
     markTagShared()
     setStep("success")
   }
@@ -59,11 +63,10 @@ export function ShareTagFlow() {
           Show your support for private payments by sharing your @tag.
         </p>
         <ShareCard user={user} ogImageUrl={ogCard.url} ogImagePending={ogCard.pending} />
-        {/* Sharing outside production would post links to a gated environment. */}
         <GradientButton
           className="lcw-share__cta"
           onClick={onShare}
-          disabled={!ready || !IS_PRODUCTION}
+          disabled={IS_PRODUCTION && !ready}
         >
           Share on <XGlyph />
         </GradientButton>

@@ -4,6 +4,7 @@
   "awsRegion": "eu-west-2",
   "network": "mainnet",
   "ssmPrefix": "/obsidion/prod",
+  "l1RpcUrl": "https://ethereum-rpc.publicnode.com",
   "shared": {
     "l1ChainId": 1,
     "xmtpEnv": "production",

@@ -3,12 +3,12 @@
  * `Clones._cloneCodeWithImmutableArgs`) — the scheme `SIPAFactory` uses to deploy
  * each SIPA at the pinned vendor/oxide commit. `computeSIPAAddress` assembles:
  *
- *   0x61 ‖ uint16(args.length + 0x2d) ‖ HEAD ‖ sipaImplementation ‖ TAIL ‖ args
+ *   0x61 ‖ uint16(args.length + 0x2d) ‖ HEAD ‖ implementation ‖ TAIL ‖ args
  *
  * then CREATE2(salt 0, keccak256(initCode), deployer = Registry). Unlike the old
  * full-constructor creation code, this template is a fixed OZ constant — not derived
  * from the vendored SIPA bytecode — so the load-bearing check is the anvil parity
- * test (computeSIPAAddress === the rebuilt Registry.predictSIPA), not a byte-for-byte
+ * test (computeSIPAAddress === the rebuilt SIPAFactory.predictSIPA), not a byte-for-byte
  * compare against a vendored artifact.
  */
 

@@ -39,13 +39,13 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
   `node iac/scripts/kms-eoa-address.mjs "$(TF_DATA_DIR=.terraform-prod terraform
   -chdir=iac/deployment output -raw domain_owner_alias)"`.
 - **todo** — Retire the paymaster-signer KMS key + bundler SSM param (created by an earlier slice;
-  sponsorship + bundling are Pimlico-hosted, so neither is used): the next `terraform apply`
+  the claim server neither sponsors nor bundles, so neither is used): the next `terraform apply`
   schedules the `account_service_paymaster_signer` KMS deletion (7-day window), and the seeded
   `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` param can be deleted with
   `aws ssm delete-parameter`.
-- **todo** — Seed the Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
-  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`) via `iac/scripts/seed-secrets.sh prod` after
-  creating the sponsorship policy in the Pimlico dashboard — it is the spend cap.
+- **todo** — Seed the standard registration schedule (`ACCOUNT_REGISTRATION_FEE`,
+  `ACCOUNT_REGISTRATION_MIN`, fee-token base units) via `iac/scripts/seed-secrets.sh prod` —
+  mandatory at boot once the mainnet oxide manifest carries the `RegistrationController`.
 
 > The KMS-signing PoC keys (`module.eoa` / `module.eoa_byok`) are gone from the config; the apply
 > that drops them schedules a 7-day KMS deletion (their funded EOA is preserved offline). See the
@@ -82,8 +82,8 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   No separate flip step — `track_deployed_image` defaults to `true`, so every later apply reuses the
   CI-rolled image automatically.
 
-The address registry (S3 + CloudFront) is created here but **populated by the contract deploy**
-(Phase 5), not the backend workflow.
+The address registry (S3 + CloudFront) is created here; its addresses/* objects are frozen
+(released pre-profile builds read them) — services boot from the config profile (Phase 5).
 
 ## Phase 3 — Seed the remaining SSM secrets
 
@@ -100,11 +100,14 @@ existing). It:
 - **generates** `common/ADMIN_SECRET_KEY` and `common/FPC_PASSWORD` if unset, backing up any
   freshly generated value to a 0600 file;
 - **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
-  Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
-  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
-- leaves `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` to `.github/scripts/sync-oxide-pins.sh prod` (run it
-  once the oxide env manifest carries the mainnet stack);
+  standard registration schedule (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
+
+The Registry is not an SSM value: account-service resolves it (and the optional
+RegistrationController) from its profile document and the oxide manifest at boot. The account
+factory is oxide's on every network, read from their manifest by the deploy — never seeded. Any
+pre-profile `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` parameters are dead — nothing reads them; delete
+them (a one-off operator action).
 
 Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate). It cross-checks the
 tier's required keys from `iac/secrets/manifest.json` — required now that prod has no `REPLACE`
@@ -129,14 +132,14 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
   run purges rows the outgoing task generation wrote during the ECS overlap; a missed run degrades
   retention timing, never correctness.
 
-## Phase 5 — Deploy mainnet contracts + publish the address registry
+## Phase 5 — Deploy mainnet contracts + publish the profile
 
-- **todo** — Deploy contracts to mainnet and upload `addresses/<version>.json` +
-  `addresses/latest.json` to the address-registry S3 bucket. **Gap:** there is no
-  `deploy-contracts-prod.yml` yet (only staging) — build it from `deploy-contracts-staging.yml`, or
-  run `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand
-  (the same full-graph deploy + registry upload the staging workflow runs). Services read the
-  registry via the `address_registry_url` output.
+- **todo** — Deploy contracts to mainnet through `Deploy new version` (target: prod) or
+  `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand — the
+  full-graph deploy whose manifest-slice envelope the profile publish composes and finalizes as
+  the single store write. The deploy refuses at the early manifest gate
+  (`check-manifest-factory.sh`) while oxide's mainnet manifest still carries the zero
+  `accountFactory` placeholder; services boot from the published profile document.
 
 ## Phase 6 — On-chain wiring (account-service)
 
@@ -148,12 +151,9 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 
 ## Phase 7 — Cut the release
 
-- **todo** — Phased first launch (recommended): `account_service_enabled_services = "domain"` first
-  — proves App-Attest with nothing sponsorable — then flip to `"domain,paymaster,bundler"` once the
-  Pimlico credentials are seeded.
 - **todo** — Dispatch `release-prod.yml`: fast-forwards `main` to `next`'s tip (reviewer-gated;
   no tag is cut).
-- **todo** — Dispatch `deploy-new-version.yml` (target: prod, `skip_contracts: true`) from `main`;
+- **todo** — Dispatch `deploy-new-version.yml` (target: prod, `contracts` unticked) from `main`;
   it **pauses for reviewer approval** (the `production` environment) before building + rolling —
   the first actual service roll.
 - **todo** — Verify healthy on the `*.cloudfront.net` domains first (the ECS ones need a
@@ -192,7 +192,11 @@ Reverse the deferral in this order:
    so the flipped flag adds `oidc-jwk-cron` on the next deploy.
 3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then a
    `deploy-new-version.yml` (target: prod) dispatch builds + rolls it (register-only for
-   scheduled tasks).
+   scheduled tasks). The first apply of a brand-new family MUST pass
+   `-var 'oidc_jwk_cron_track_deployed_image=false'` alongside a real
+   `-var 'oidc_jwk_cron_image_tag=<sha>'`, same as account-service in Phase 2 — the track data
+   source errors before any revision exists. Drop both overrides after that roll; the var defaults
+   to `true`, so every later apply reuses the CI-rolled image.
 
 Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment
 state list | grep -i jwk` shows what will be created.

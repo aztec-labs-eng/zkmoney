@@ -4,13 +4,13 @@ import { resolve } from "path"
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront"
 import { loadProfileFile } from "./profiles.ts"
-import { type ConfigProfile, parseConfigProfile } from "./schema.ts"
+import { type ConfigProfile, parseConfigProfile } from "@obsidion/config-client"
 
 /**
  * Bucket/distribution arrive as flags or env — deliberately no environment-name switch anywhere,
  * so the same invocation shape serves every tier once prod and staging converge on one root.
  *
- *   pnpm publish:profile -- --profile profiles/staging.json --bucket <b> --distribution <id> [--dry-run]
+ *   pnpm publish:profile -- --profile profiles/staging-v5.json --bucket <b> --distribution <id> [--dry-run]
  */
 
 export interface PublishOptions {
@@ -33,8 +33,8 @@ export interface PublishPlan {
   invalidationPaths: string[]
 }
 
-// Short but shared TTL: a canonical flip must land within a minute; must-revalidate stops
-// stale-if-error extensions from resurrecting a torn-down profile.
+// Short but shared TTL: a moved `current` must reach consumers within a minute; must-revalidate
+// stops stale-if-error extensions from resurrecting a torn-down profile.
 const CACHE_CONTROL = "public, max-age=60, must-revalidate"
 
 function resolveGitSha(explicit?: string): string {

@@ -10,14 +10,7 @@
  * prepared transaction to a helper page in the user's default browser and the funds go to an
  * address the user types (any EOA can submit — only `target` is paid).
  */
-import {
-  createPublicClient,
-  erc20Abi,
-  isAddress,
-  type Address,
-  type Hex,
-  type PublicClient,
-} from "viem"
+import { erc20Abi, isAddress, type Address, type Hex, type PublicClient } from "viem"
 import {
   depositAmounts,
   deriveStealthKey,
@@ -26,15 +19,15 @@ import {
   type SIPADepositRecord,
   type SipaRecoveryDeps,
 } from "@obsidion/front-core"
-import { getConfig, l1ChainFor, l1Transport, type WebWalletConfig } from "../../config/env"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { getConfig, l1ChainFor, type WebWalletConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getL1Clients } from "./l1Wallet"
 
 /** How long a `sweeping` record has to sit before it offers recovery. Anchored on `startTime`. */
-export const STUCK_SWEEP_MS = 30 * 60_000
+export const STUCK_SWEEP_MS = 4 * 60_000
 
 /** Why a record offers the exit: `unsweepable` can never be swept, `stuck` still can. */
 export type RecoveryReason = "unsweepable" | "stuck"
@@ -122,16 +115,22 @@ export async function recoverSipaDeposit(
   })
 }
 
-/** The injected wallet pays the gas and is itself the destination. */
+/**
+ * The injected wallet pays the gas and is itself the destination. Receipts are polled over the
+ * app's own RPC, not the wallet's: connected over a scanned QR the wallet is a phone behind a
+ * WalletConnect relay, and plenty of mobile wallets answer no reads at all. `readClient` overrides
+ * that for callers whose environment cannot reach the RPC.
+ */
 export async function injectedWalletChannel(
   config: WebWalletConfig,
-  opts: { from?: Hex; onStage?: (stage: L1ExitStage) => void } = {},
+  opts: {
+    from?: Hex
+    onStage?: (stage: L1ExitStage) => void
+    readClient?: PublicClient
+  } = {},
 ): Promise<L1ExitChannel> {
-  const { walletClient, publicClient, account, chain } = await getL1Clients(
-    config.l1ChainId,
-    config.l1RpcUrl,
-    opts.from,
-  )
+  const { walletClient, account, chain } = await getL1Clients(config.l1ChainId, opts.from)
+  const publicClient = opts.readClient ?? l1PublicClient(config)
   return {
     target: account,
     sendTransaction: (to, data) => {
@@ -206,7 +205,7 @@ export async function recoverDeposit(
   opts: RecoverDepositOptions = {},
 ): Promise<Hex> {
   const config = getConfig()
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const publicClient = l1PublicClient(config)
   const tuple = await getOxideTuple(config)
   const token = requireTupleField(tuple, "token") as Address
 

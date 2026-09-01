@@ -49,6 +49,10 @@ export default defineConfig({
         __dirname,
         "../../proving-progress/src/index.ts",
       ),
+      // Same missing-dist story: CI never builds the config-profile leaf, whose package entry is
+      // `dist/`. profileBoot's tests run the real helper (only `fetch` is injected), so this
+      // resolves to source rather than being mocked away.
+      "@obsidion/config-client": path.resolve(__dirname, "../../config-client/src/index.ts"),
       // Same missing-dist story: these ship only ./dest entries, which the
       // mobile CI runner never builds. Resolve to source TS.
       "@obsidion/aztec-react-native-prover": path.resolve(
@@ -86,6 +90,10 @@ export default defineConfig({
       "@oxide/oxide-lib/l1_operation_calldata.js": path.resolve(
         __dirname,
         "../../../vendor/oxide/yarn-project/oxide-lib/dest/l1_operation_calldata.js",
+      ),
+      "@oxide/oxide-client/broadcaster_calls.js": path.resolve(
+        __dirname,
+        "../../../vendor/oxide/yarn-project/oxide-client/dest/broadcaster_calls.js",
       ),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),

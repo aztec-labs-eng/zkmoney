@@ -40,13 +40,13 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import {
   ACCOUNT_SERVICE_TEST_MODE,
   ACCOUNT_SERVICE_URL,
+  getOxideEnvProfile,
   IS_TEST_ACCOUNT,
   L1_RPC_URL,
   NETWORK,
   NODE_URL,
   OXIDE_ENV_OVERRIDE,
   toDeviceUrl,
-  USE_HARDCODED_ARTIFACT,
 } from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
 import { MobileAlphaAuthService } from "../platform/passkey/MobileAlphaAuthService"
@@ -112,8 +112,11 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
   const hasLocalState = useCallback(makeHasLocalState(networkName), [networkName])
   const [migrationRunning, setMigrationRunning] = useState(false)
 
+  // The node the app actually booted against, not the baked constant: a config profile supplies
+  // the canonical node URL and a mainnet profile build may leave `NODE_URL` empty. Probing the
+  // wrong one fails silently — detection swallows the error and simply never offers the exit.
   const { cta, migratable, recheck } = useMigrationDetection({
-    nodeUrl: NODE_URL,
+    nodeUrl: currentNetwork?.nodeUrl || NODE_URL,
     hasLocalState,
     paused: migrationRunning,
   })
@@ -125,9 +128,10 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
   const v5Address = obsidionAccount?.getAddress().toString().toLowerCase()
   const updateRegistryAddress = useMemo(() => {
     if (!v5Address) return undefined
+    const canonicalOxide = getOxideEnvProfile()
     return makeRegistryAddressUpdate({
-      manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-      manifestVersion: OXIDE_ENV_OVERRIDE.version,
+      manifestUrl: canonicalOxide.manifestUrl,
+      manifestVersion: canonicalOxide.version,
       accountServiceUrl: ACCOUNT_SERVICE_URL,
       accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
       isTestAccount: IS_TEST_ACCOUNT,
@@ -161,11 +165,12 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       // and the broadcaster address are hard dependencies of the exit — same deferral rule.
       const broadcasterAddress = oxideTuple?.l2SipaBroadcaster
       if (!obsidionWallet || !broadcasterAddress) return null
+      const canonicalOxide = getOxideEnvProfile()
       const reclaimDeps = makeReclaimViaSipaDeps({
         userTag,
         v5Account,
-        manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-        manifestVersion: OXIDE_ENV_OVERRIDE.version,
+        manifestUrl: canonicalOxide.manifestUrl,
+        manifestVersion: canonicalOxide.version,
         publicClient,
         chain: TARGET_CHAIN,
         selfHealRecord: updateRegistryAddress,
@@ -221,11 +226,8 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         // The frozen band's own registry — the app's base URLs now point at the
         // canonical (v5) band. Pin the frozen slot's object directly: the hosted
         // registry (CloudFront) only serves /addresses/<version>.json, and the local
-        // Express registry serves the same route. The artifact flag mirrors the boot
-        // contractServiceOptions: without useHardcodedArtifact the v4 service tries
-        // a remote artifact download that sandbox doesn't serve ("Cannot fetch artifact ...").
+        // Express registry serves the same route.
         contractOptions: {
-          useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
           addressRegistryURL: frozen.services?.addressRegistry
             ? toDeviceUrl(
                 `${frozen.services.addressRegistry}/addresses/${
@@ -234,9 +236,11 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
               )
             : undefined,
         },
-        // Remote networks read the frozen v4 tuple from the shipped dual-band oxide
-        // manifest; sandbox keeps the frozen registry's /oxide/sandbox.json fallback.
-        frozenManifestUrl: NETWORK === Network.SANDBOX ? undefined : OXIDE_ENV_OVERRIDE.manifestUrl,
+        // Remote networks read the frozen v4 tuple from the shipped dual-band oxide manifest;
+        // sandbox keeps the frozen registry's /oxide/sandbox.json fallback. The BAKED pointer, not
+        // the canonical accessor: a config profile moves the canonical version, never the frozen generation.
+        frozenManifestUrl:
+          NETWORK === Network.SANDBOX ? undefined : OXIDE_ENV_OVERRIDE?.manifestUrl,
         // Anchor-state witnesses are cached the first time they're fetched — the node
         // prunes the freeze block's world state within hours, and the cache lets a
         // later proving run still succeed.

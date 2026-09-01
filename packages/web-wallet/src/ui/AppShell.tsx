@@ -1,14 +1,27 @@
-import {
-  AuroraBackground,
-  GradientInitialAvatar,
-  GradientText,
-  Icon,
-  IconCircle,
-  TabBarShell,
-  ZkMoneyRoot,
-} from "@obsidion/web-ds"
+import { GradientInitialAvatar, Icon, Toast, ZkMoneyRoot } from "@obsidion/web-ds"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
+import { ShareTagModal } from "../features/contacts/ShareTagModal"
+import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
+import { logout } from "../features/identity/logout"
+import glow from "../assets/home/glow.svg"
+import { BrandLockup } from "./BrandLockup"
+import { LogoutModal } from "./LogoutModal"
+import {
+  NotificationsPanel,
+  freshToasts,
+  notificationRoute,
+  toastKey,
+  useNotificationsPanelOpen,
+} from "./NotificationsPanel"
+import {
+  useAccountContext,
+  useAppNotifications,
+  type AppNotificationEntry,
+} from "@obsidion/front-core"
+import { webStorage } from "../platform/storage/WebStorageAdapter"
+import { isDemoMode } from "../dev/demoFlag"
 import "./shell.css"
 
 /** Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below. */
@@ -20,159 +33,256 @@ export function AppShell() {
   )
 }
 
-const BRAND_FEATURES = [
-  {
-    icon: "lock-shield",
-    title: "Private by default",
-    body: "Balances and payments are encrypted — nothing hits the public chain.",
-  },
-  {
-    icon: "fingerprint",
-    title: "Secured by your passkey",
-    body: "No seed phrases and nothing stored on a server. Only you can enter.",
-  },
-  {
-    icon: "gift",
-    title: "Free to start",
-    body: "Your first transactions are sponsored with your claimed @tag.",
-  },
-]
+type NavItem = { label: string; icon: string; path: string }
 
-/**
- * Onboarding / public landing: brand panel (aurora, wordmark, feature rows)
- * beside a centered sheet card hosting the step content — claim, enter, and
- * `/link#…`. The panel hides under 960px; the pane keeps its own aurora so the
- * card never sits on a flat black canvas.
- */
-export function OnboardingLayout() {
-  return (
-    <div className="ww-onboard">
-      <div className="ww-onboard__brand">
-        <AuroraBackground style={{ position: "absolute", inset: 0 }} />
-        <div className="ww-onboard__brand-row">
-          <Icon name="lock-shield" size={20} color="#A000FF" />
-          <GradientText gradient="brand" size={18} weight={700}>
-            zk.money
-          </GradientText>
-        </div>
-        <div className="ww-onboard__brand-inner">
-          <GradientText gradient="title" size={40} weight={700} style={{ lineHeight: 1.15 }}>
-            Your money, private by default.
-          </GradientText>
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-24)" }}>
-            {BRAND_FEATURES.map((f) => (
-              <div key={f.icon} className="ww-onboard__feature">
-                <IconCircle name={f.icon} />
-                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span
-                    className="zkm-type-card-title"
-                    style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
-                  >
-                    {f.title}
-                  </span>
-                  <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {f.body}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-          <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-            Built on Aztec — zero-knowledge proofs, on your device.
-          </span>
-        </div>
-      </div>
-      <div className="ww-onboard__pane">
-        <AuroraBackground style={{ position: "absolute", inset: 0 }} />
-        <div className="ww-onboard-card">
-          <Outlet />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-const NAV_ITEMS = [
-  { path: "/", label: "Home", icon: "home" },
-  { path: "/activity", label: "Activity", icon: "history-clock" },
-  { path: "/contacts", label: "Contacts", icon: "person" },
-  { path: "/settings", label: "Settings", icon: "lock-shield" },
+const NAV_MAIN: NavItem[] = [
+  { label: "Home", icon: "home", path: "/" },
+  { label: "Contacts", icon: "person", path: "/contacts" },
+  { label: "Deposit", icon: "coins", path: "/deposit" },
+  { label: "Send", icon: "send", path: "/send" },
+  { label: "Receive", icon: "arrow-down", path: "/receive" },
+  { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
+  { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
+const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 
 function activePath(pathname: string): string {
-  if (pathname.startsWith("/activity")) return "/activity"
   if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/contacts"
-  if (pathname.startsWith("/settings")) return "/settings"
+  for (const p of [
+    "/activity",
+    "/settings",
+    "/deposit",
+    "/receive",
+    "/withdraw",
+    "/send",
+    "/links",
+  ]) {
+    if (pathname.startsWith(p)) return p
+  }
   return "/"
 }
 
 /**
- * Wallet layout: fixed sidebar (nav + account card) beside a scrolling content
- * column. Phone widths hide the sidebar and navigate via the bottom tab bar
- * instead (the swap is CSS-only — see shell.css breakpoints).
+ * Wallet layout: fixed sidebar menu beside a scrolling content column over the
+ * brand glow. Phones hide the sidebar behind a hamburger; it slides in as a
+ * full-height drawer (CSS-only swap — see shell.css breakpoints).
  */
 export function SidebarLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const identity = loadWalletIdentity()
   const active = activePath(location.pathname)
+  const [open, setOpen] = useState(false)
+  const [logoutPrompt, setLogoutPrompt] = useState(false)
+  const [shareTag, setShareTag] = useState(false)
+  // Same unlock condition as UnlockGate: the bell must not surface stored notifications
+  // above the locked pane.
+  const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
+
+  useEffect(() => setOpen(false), [location.pathname])
+
+  const go = (item: NavItem) => {
+    setOpen(false)
+    navigate(item.path)
+  }
+
+  const navButton = (item: NavItem) => (
+    <button
+      key={item.label}
+      type="button"
+      className={["zkm-btn-reset ww-nav-item", active === item.path ? "ww-nav-item--active" : ""]
+        .filter(Boolean)
+        .join(" ")}
+      onClick={() => go(item)}
+    >
+      <Icon name={item.icon} size={24} />
+      <span>{item.label}</span>
+    </button>
+  )
 
   return (
     <div className="ww-shell">
-      <nav className="ww-sidebar">
-        <div className="ww-sidebar__brand">
-          <Icon name="lock-shield" size={20} color="#A000FF" />
-          <GradientText gradient="brand" size={18} weight={700}>
-            zk.money
-          </GradientText>
-        </div>
-        {NAV_ITEMS.map((item) => (
-          <button
-            key={item.path}
-            type="button"
-            className={[
-              "zkm-btn-reset ww-nav-item",
-              active === item.path ? "ww-nav-item--active" : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            onClick={() => navigate(item.path)}
-          >
-            <Icon name={item.icon} size={18} />
-            <span>{item.label}</span>
-          </button>
-        ))}
-        <div style={{ flex: 1 }} />
-        {identity && (
-          <div className="ww-sidebar__account">
-            <GradientInitialAvatar name={identity.handle} size={36} ringed />
-            <div className="ww-sidebar__account-meta">
-              <GradientText gradient="brand" size={13} weight={700}>
-                @{identity.handle}
-              </GradientText>
-              <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-                zk.money
-              </span>
-            </div>
+      <img className="ww-shell__glow" src={glow} alt="" aria-hidden />
+      <header className="ww-mobilebar">
+        <BrandLockup />
+        <button
+          type="button"
+          className="zkm-btn-reset ww-iconbtn"
+          aria-label="Open menu"
+          onClick={() => setOpen(true)}
+        >
+          <Icon name="menu" size={24} />
+        </button>
+      </header>
+      {open && <div className="ww-drawer-scrim" onClick={() => setOpen(false)} />}
+      <nav className={["ww-sidebar", open ? "ww-sidebar--open" : ""].filter(Boolean).join(" ")}>
+        <div className="ww-sidebar__head">
+          <BrandLockup />
+          <div className="ww-sidebar__head-actions">
+            <button
+              type="button"
+              className="zkm-btn-reset ww-iconbtn ww-iconbtn--brand"
+              aria-label="Share @tag"
+              onClick={() => setShareTag(true)}
+            >
+              <Icon name="qr-code" size={24} color="#fff" />
+            </button>
+            <button
+              type="button"
+              className="zkm-btn-reset ww-iconbtn"
+              aria-label="Close menu"
+              onClick={() => setOpen(false)}
+            >
+              <Icon name="x" size={24} />
+            </button>
           </div>
-        )}
+        </div>
+        <hr className="ww-divider" />
+        <div className="ww-sidebar__menu">
+          {NAV_MAIN.map(navButton)}
+          <hr className="ww-divider" />
+          {navButton(NAV_SETTINGS)}
+        </div>
+        <button
+          type="button"
+          className="zkm-btn-reset ww-nav-item"
+          onClick={() => setLogoutPrompt(true)}
+        >
+          <Icon name="logout" size={24} />
+          <span>Logout</span>
+        </button>
       </nav>
       <main className="ww-main">
         <div className="ww-content">
+          <div className="ww-topbar">
+            <TagSearchBar />
+            <div className="ww-topbar__actions">
+              {unlocked && <NotificationsBell />}
+              <button
+                type="button"
+                className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
+                aria-label="Share @tag"
+                onClick={() => setShareTag(true)}
+              >
+                <Icon name="qr-code" size={24} />
+              </button>
+              {identity && (
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-account"
+                  onClick={() => navigate("/settings")}
+                >
+                  <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
+                  <span className="ww-account__meta">
+                    {identity.handle ? (
+                      <>
+                        <span>@{identity.handle}</span>
+                        <span>.zk.money</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{`${identity.address.slice(0, 8)}…`}</span>
+                        <span>no name yet</span>
+                      </>
+                    )}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
           <Outlet />
         </div>
       </main>
-      <div className="ww-tabbar">
-        <TabBarShell
-          tabs={NAV_ITEMS.map((item) => ({
-            name: item.path,
-            label: item.label,
-            icon: item.icon,
-          }))}
-          activeTab={active}
-          onTabChange={(path) => navigate(path)}
+      {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
+      {shareTag && <ShareTagModal onClose={() => setShareTag(false)} />}
+    </div>
+  )
+}
+
+/** Bell + dropdown. Closing by any route marks everything read (mobile parity). */
+function NotificationsBell() {
+  const navigate = useNavigate()
+  const [open, setOpen] = useNotificationsPanelOpen()
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications(webStorage)
+  const close = useCallback(() => {
+    setOpen(false)
+    void markAllRead()
+  }, [markAllRead])
+
+  // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind the
+  // bell. An id leaves the queue once its toast has shown.
+  const seen = useRef<Set<string> | null>(null)
+  const [queue, setQueue] = useState<AppNotificationEntry[]>([])
+  const toast = queue[0] ?? null
+  useEffect(() => {
+    if (!hydrated) return
+    if (!seen.current) {
+      seen.current = new Set(entries.map(toastKey))
+      return
+    }
+    const fresh = freshToasts(entries, seen.current)
+    fresh.forEach((e) => seen.current!.add(toastKey(e)))
+    if (fresh.length) setQueue((q) => [...q, ...fresh])
+  }, [entries, hydrated])
+  const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(dropToast, 8000)
+    return () => clearTimeout(t)
+  }, [toast, dropToast])
+  // Opening the panel shows the same entries; a toast for a dismissed entry has nothing to open.
+  useEffect(() => {
+    if (open) setQueue([])
+  }, [open])
+  useEffect(() => {
+    if (toast && !entries.some((e) => e.id === toast.id)) dropToast()
+  }, [entries, toast, dropToast])
+  const openToast = () => {
+    if (!toast) return
+    void dismiss(toast.id)
+    dropToast()
+    const route = notificationRoute(toast)
+    if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (!anchorRef.current?.contains(e.target as Node)) close()
+    }
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close()
+    document.addEventListener("mousedown", onDown)
+    document.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onDown)
+      document.removeEventListener("keydown", onKey)
+    }
+  }, [open, close])
+
+  return (
+    <div className="ww-notifications__anchor" ref={anchorRef}>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
+        aria-label="Notifications"
+        aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        <Icon name="bell" size={24} />
+        {unreadCount > 0 && <span className="ww-notifications__bell-dot" />}
+      </button>
+      {open && <NotificationsPanel onClose={close} />}
+      {toast && !open && (
+        <Toast
+          className="ww-notifications__toast"
+          kind={toast.severity === "error" ? "error" : "success"}
+          message={`${toast.title} — ${toast.description}`}
+          actionLabel={notificationRoute(toast) ? "Open" : undefined}
+          onAction={openToast}
+          onDismiss={dropToast}
         />
-      </div>
+      )}
     </div>
   )
 }

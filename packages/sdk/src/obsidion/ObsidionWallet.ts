@@ -67,14 +67,8 @@ import {
   type DefaultAccountEntrypointOptions,
 } from "@aztec/entrypoints/account"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
-import {
-  ObsidionFeeJuicePaymentMethod,
-  PrivateFeePaymentMethod,
-  PublicFeePaymentMethod,
-} from "../feePaymentMethod/index.js"
-import { Visibility } from "@obsidion/core/constants"
+import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/index.js"
 import { ClientFeeService } from "../services/ClientFeeService.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import {
@@ -128,8 +122,6 @@ export type GetObsidionAccountWalletOptions = {
 }
 
 export interface FeePaymentOptions {
-  visibility?: Visibility
-  fpcPaymentType?: FPCPaymentType
   gasSettings?: GasSettings
 }
 
@@ -317,12 +309,6 @@ export function nextOperationId(kind: TxKind): string {
   return _nextOperationId(kind)
 }
 
-// Strict manual-sync guard — see `pxeSync.ts`. Re-exported here because this
-// class is its primary consumer and existing imports (subclass wallets, the
-// SDK barrel) resolve it from `./ObsidionWallet.js`.
-import { syncPXE } from "./pxeSync.js"
-export { syncPXE }
-
 /**
  * Account-type tag for stub-class selection during kernelless simulation.
  *
@@ -451,11 +437,9 @@ export class ObsidionWallet extends BaseWallet {
    * `autoSync: false`); the only caller is the DI unit test suite, which
    * injects stub PXEs.
    *
-   * A future caller injecting a REAL PXE must construct it from the patched
-   * @aztec/pxe@4.3.0 (see {@link syncPXE} — wallet operations throw on an
-   * unpatched package) and should pass `autoSync: false`; an auto-syncing
-   * PXE works but pays its internal sync on top of the wallet's explicit
-   * one. Stubs used in tests must provide a no-op `sync()` when they
+   * A future caller injecting a REAL PXE should pass `autoSync: false`; an
+   * auto-syncing PXE works but pays its internal sync on top of the wallet's
+   * explicit one. Stubs used in tests must provide a no-op `sync()` when they
    * exercise wallet methods that sync.
    */
   static async createWithPXE(
@@ -606,74 +590,28 @@ export class ObsidionWallet extends BaseWallet {
     from: AztecAddress,
     options?: FeePaymentOptions,
   ): Promise<SendInteractionOptions> {
-    // Resolve paymentType FIRST so the fail-closed guard can fire before any
-    // side-effecting work (ContractService.getInstance, getGasSettings) gets
-    // a chance to throw a generic initialization error and pre-empt the
-    // typed-error guarantee.
-    const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
-
-    // Early fail-closed: SPONSOR_FPC paymentType with no feeService configured
-    // (mount-order window before FeeServiceContext setup, or non-mobile callers
-    // that never wire one). Today this silently fell through to constructing
+    // Fail closed before any side-effecting work (ContractService.getInstance,
+    // getGasSettings), so a missing feeService surfaces as a typed error rather than a
+    // generic initialization failure. The path this replaced fell through to constructing
     // ObsidionFeeJuicePaymentMethod(sponsorFPC_addr) — drainable on mainnet.
-    // After the fix, throw a typed error so callers can dispatch on it.
-    if (paymentType === FPCPaymentType.SPONSOR_FPC && !this.feeService) {
+    if (!this.feeService) {
       throw new FeeUnavailableError("feeService-not-configured")
     }
 
     const contractService = ContractService.getInstance()
     const gas = options?.gasSettings || (await this.getGasSettings())
 
-    // 1. Sponsor-zk via FeeService. ClientFeeService produces typed
-    //    FeeUnavailableError directly — let it propagate, no catch here.
-    if (this.feeService && paymentType === FPCPaymentType.SPONSOR_FPC) {
-      const fpcAddress = await contractService.getContractAddress(
-        getFPCContractName(FPCPaymentType.OBSIDION_FPC),
-      )
-      if (fpcAddress) {
-        const paymentMethod = await this.feeService.getFeePaymentMethod(from, fpcAddress, gas)
-        return { from, fee: { paymentMethod } }
-      }
-      // OBSIDION_FPC address missing: fall through to Branch 2, whose
-      // SPONSOR_FPC arm now throws typed FeeUnavailableError (was: silent
-      // drainable construction).
-    }
-
-    // 2. Default path. For SPONSOR_FPC paymentType we throw typed FeeUnavailableError
-    //    BEFORE any address resolution — `sponsorFPC` is no longer a valid
-    //    resolution target after the fail-closed fix, regardless of whether the
-    //    contract is registered in ContractService. This catches the
-    //    OBSIDION_FPC-missing fallthrough from Branch 1 with a typed error
-    //    even when sponsorFPC is also missing (which would otherwise have hit
-    //    the generic `FPC address not found` throw below).
-    if (paymentType === FPCPaymentType.SPONSOR_FPC) {
+    // Sponsor-zk via FeeService. ClientFeeService produces typed FeeUnavailableError
+    // directly — let it propagate, no catch here.
+    const fpcAddress = await contractService.getContractAddress(
+      getFPCContractName(FPCPaymentType.OBSIDION_FPC),
+    )
+    if (!fpcAddress) {
       throw new FeeUnavailableError("feeService-not-configured")
     }
 
-    // Token FPC path (USDC/EURC) — unchanged behavior.
-    const contractName = getFPCContractName(paymentType)
-    const fpcAddress = await contractService.getContractAddress(contractName)
-    console.log(
-      `[Wallet] FPC address for ${contractName}: ${fpcAddress?.toString().slice(0, 10)}...`,
-    )
-
-    if (!fpcAddress) {
-      throw new Error(`FPC address not found for payment type: ${paymentType}`)
-    }
-
-    let paymentMethod: FeePaymentMethod
-    console.log(`[Wallet] Using default path: paymentType=${paymentType}`)
-    const visibility = options?.visibility ?? Visibility.PUBLIC
-    if (visibility === Visibility.PRIVATE) {
-      paymentMethod = new PrivateFeePaymentMethod(fpcAddress, from, this, gas)
-    } else {
-      paymentMethod = new PublicFeePaymentMethod(fpcAddress, from, this, gas)
-    }
-
-    return {
-      from,
-      fee: { paymentMethod },
-    }
+    const paymentMethod = await this.feeService.getFeePaymentMethod(from, fpcAddress, gas)
+    return { from, fee: { paymentMethod } }
   }
 
   // TODO: use this with the simulation results
@@ -935,10 +873,9 @@ export class ObsidionWallet extends BaseWallet {
   // ────────────────────────────────────────────────────────────────────────
   // Manual PXE sync discipline
   //
-  // The PXE is constructed with `autoSync: false` (backported patch on
-  // @aztec/pxe@4.3.0 — see patches/), so block/note sync happens strictly on
-  // demand, exactly where the wallet decides, instead of inside every pxe.*
-  // operation. The sync points are:
+  // The PXE is constructed with `autoSync: false`, so block/note sync
+  // happens strictly on demand, exactly where the wallet decides, instead of
+  // inside every pxe.* operation. The sync points are:
   //   - `sendTx`: ONE sync covering pre-simulation + staged finalize +
   //     proving (previously three internal syncs for a TEE send).
   //   - `simulateTx` (standalone), and the read-path entry points below:
@@ -948,7 +885,7 @@ export class ObsidionWallet extends BaseWallet {
   //     wallets) opt in via `proveTxWithProgress`'s `sync` flag.
   // There is no boot-time sync. The one operation that can legitimately run
   // before any consumer-driven sync — `updateContract`'s anchor read during
-  // contract registration — syncs internally in the patched PXE.
+  // contract registration — syncs internally in the PXE.
   //
   // ANCHOR PIN: adopting a newer anchor block wipes the PXE's contract-sync
   // cache (`BlockSynchronizer.updateAnchorBlockHeader` →
@@ -984,7 +921,7 @@ export class ObsidionWallet extends BaseWallet {
     if (this.anchorPinDepth > 0) {
       return
     }
-    await syncPXE(this.pxe)
+    await this.pxe.sync()
   }
 
   override async executeUtility(
@@ -1060,7 +997,7 @@ export class ObsidionWallet extends BaseWallet {
        * `estimate(pre-sim) + finalize.gasDelta`, and the proven tx is
        * checked against them before submission.
        *
-       * The oxide/TEE asserted-token dispatch (`buildTeeOperation`) is the
+       * The oxide/TEE oxide-token dispatch (`buildTeeOperation`) is the
        * canonical producer; it threads this through
        * `BuildTeeOperationSendOpts` → `sendAndWait` → here.
        */
@@ -1134,7 +1071,7 @@ export class ObsidionWallet extends BaseWallet {
     try {
       const t_entrySync = timingBench ? benchNow() : 0
       if (!anchorAlreadyPinned) {
-        await syncPXE(this.pxe)
+        await this.pxe.sync()
       }
       entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
     } catch (err) {
@@ -1663,7 +1600,7 @@ export class ObsidionWallet extends BaseWallet {
           // symmetric with the finalizer's `contributeTee` gate — an unstaged
           // send has no TEE leg to pair with, and a wallet-minted id is
           // invisible to the finalizer; contributing either would only mint a
-          // never-finalizable orphan. `sync` = the entry `syncPXE` span plus
+          // never-finalizable orphan. `sync` = the entry `pxe.sync()` span plus
           // the residual prove-stats sync; `incomplete` when prove stats were
           // absent (never zeros-as-data). The registry auto-finalizes once
           // the TEE leg (finalizer) also reports.
