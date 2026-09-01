@@ -208,13 +208,7 @@ async function main() {
     console.log(`   ✅ Ready to bridge (${mintCount} mints, balance: ${currentL1})`)
   }
 
-  // 6. Register Aztec's Sponsored FPC. Ahead of the bridge, not just the claim: on sandbox the
-  // bridge drives its own empty blocks, and those txs fall back to the sponsored method too — an
-  // unregistered FPC fails them with "SponsoredFPC not deployed".
-  //
-  // Sandbox runs the canonical upstream SponsoredFPC that the oxide deploy publishes, so it takes
-  // the sdk's own register/resolve pair; FPCDeployer's override path carries a different artifact
-  // whose class id does not match, and every call through it fails on the selector lookup.
+  // 6. Register Aztec's Sponsored FPC.
   console.log("\n🔧 Registering Aztec's Sponsored FPC...")
   let aztecFeePaymentMethod: FeePaymentMethod
   if (isSandbox) {
