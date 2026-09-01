@@ -47,4 +47,6 @@ That creates the API Gateway domain, the API mapping, and the Route 53 alias rec
 
 `launch.<env>.zk.money` is a CNAME to Vercel (`launch_web_vercel_target`, default `cname.vercel-dns.com`; override it if the Vercel dashboard shows a project-specific target). DNS alone doesn't serve anything: add the domain to the `launch-campaign-web` Vercel project too, and point it at the wanted deployment (dev: `vercel alias set <deploy-url> launch.dev.zk.money`; staging: attach the domain to the `staging` custom environment so `next` deploys land on it). Vercel provisions the TLS certificate once both sides are in place.
 
+`download.staging.zk.money` is the same shape for the `desktop-download-web` project (`download_web_vercel_target`, a project-specific target): attach the domain to that project's `staging` custom environment so `next` deploys land on it. Staging only — the project has no dev deployment. The specific record wins over the `*.staging.zk.money` preview wildcard the backend tier writes into the same zone. A custom domain doesn't lift Vercel's SSO gate; to make the page open without a Vercel account, also relax deployment protection for the `staging` custom environment.
+
 Any other records for these environments belong in this zone too; add them here rather than hand-editing the console.

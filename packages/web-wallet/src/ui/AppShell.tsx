@@ -1,19 +1,12 @@
-import {
-  AuroraBackground,
-  GradientInitialAvatar,
-  GradientText,
-  Icon,
-  Toast,
-  ZkMoneyRoot,
-} from "@obsidion/web-ds"
+import { GradientInitialAvatar, Icon, Toast, ZkMoneyRoot } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
-import appIconGlow from "../assets/home/app-icon-glow.svg"
 import glow from "../assets/home/glow.svg"
+import { BrandLockup } from "./BrandLockup"
 import { LogoutModal } from "./LogoutModal"
 import {
   NotificationsPanel,
@@ -37,47 +30,6 @@ export function AppShell() {
     <ZkMoneyRoot flush style={{ minHeight: "100dvh" }}>
       <Outlet />
     </ZkMoneyRoot>
-  )
-}
-
-/**
- * Public landing: brand panel (aurora, wordmark) beside a centered sheet card
- * hosting the content — `/link#…` and the 404. The panel hides under 960px; the
- * pane keeps its own aurora so the card never sits on a flat black canvas.
- */
-export function OnboardingLayout() {
-  return (
-    <div className="ww-onboard">
-      <div className="ww-onboard__brand">
-        <AuroraBackground style={{ position: "absolute", inset: 0 }} />
-        <div className="ww-onboard__brand-row">
-          <Icon name="lock-shield" size={20} color="#A000FF" />
-          <GradientText gradient="brand" size={18} weight={700}>
-            zk.money
-          </GradientText>
-        </div>
-      </div>
-      <div className="ww-onboard__pane">
-        <AuroraBackground style={{ position: "absolute", inset: 0 }} />
-        <div className="ww-onboard-card">
-          <Outlet />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** App-store tile + wordmark. */
-export function BrandLockup() {
-  return (
-    <div className="ww-brand">
-      <span className="ww-brand__tile" aria-hidden>
-        <img src={appIconGlow} alt="" />
-        <span>zk.</span>
-        <span>money</span>
-      </span>
-      <span className="ww-brand__name">zk.money</span>
-    </div>
   )
 }
 

@@ -21,6 +21,11 @@ const contracts = { contractService: {} }
 
 const navigate = vi.hoisted(() => vi.fn())
 const readL1TokenBalance = vi.hoisted(() => vi.fn(async () => 0n))
+const fireEvent = vi.hoisted(() => vi.fn())
+vi.mock("../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/analytics")>()),
+  fireEvent,
+}))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
@@ -179,6 +184,7 @@ describe("DepositScreen — claiming gate", () => {
     await act(async () => generate!.click())
     expect(depositAddress).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("0xdeadbeef")
+    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: false })
   })
 
   it("auto-shows a pooled address on open — no click — but never while the tag is unconfirmed", async () => {
@@ -202,6 +208,7 @@ describe("DepositScreen — claiming gate", () => {
     // expensive path was never touched.
     expect(container.textContent).toContain("0xp001ed")
     expect(depositAddress).not.toHaveBeenCalled()
+    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: true })
   })
 
   it("stays shut after a boot that found no record to settle the pending identity", async () => {
@@ -261,6 +268,39 @@ describe("DepositScreen — claiming gate", () => {
       readL1TokenBalance.mockResolvedValue(5n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(navigate).toHaveBeenCalledWith("/")
+      // The external transfer is the funnel's funded step — bucketed, never the exact amount.
+      expect(fireEvent).toHaveBeenCalledWith("deposit_funded", {
+        funding: "external",
+        amount_bucket: "<5",
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("emits deposit_funded once even when two slow polls settle together", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    vi.useFakeTimers()
+    try {
+      await render()
+      const generate = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Generate",
+      )
+      await act(async () => generate!.click())
+
+      // Two ticks elapse while both reads hang, then both settle funded at once.
+      const settlers: Array<(b: bigint) => void> = []
+      const hang = () => new Promise<bigint>((resolve) => settlers.push(resolve))
+      readL1TokenBalance.mockImplementationOnce(hang).mockImplementationOnce(hang)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(settlers).toHaveLength(2)
+      await act(async () => settlers.forEach((s) => s(5n)))
+
+      expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_funded")).toHaveLength(1)
+      expect(navigate).toHaveBeenCalledTimes(1)
     } finally {
       vi.useRealTimers()
     }

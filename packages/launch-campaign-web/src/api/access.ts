@@ -87,7 +87,9 @@ export async function grantAccess(
       "next" in selector
         ? { pending: await nextInQueue(tx, selector.next), alreadyGranted: [] }
         : await byHandles(tx, selector.handles)
-    if (options.apply) await stamp(tx, pending)
+    // Lane: queue-front promotions vs operator picks — the deposit lane is stamped by no one yet
+    // (the wallet's funded registration never writes back here).
+    if (options.apply) await stamp(tx, pending, "next" in selector ? "queue" : "grant")
     return { applied: options.apply, granted: pending, alreadyGranted }
   })
 }
@@ -123,14 +125,14 @@ async function byHandles(
   }
 }
 
-async function stamp(tx: Db, targets: GrantTarget[]): Promise<void> {
+async function stamp(tx: Db, targets: GrantTarget[], lane: "grant" | "queue"): Promise<void> {
   if (targets.length === 0) return
   const ids = targets.map((target) => target.id)
   const changes = await dbRun(
     tx,
-    `update "user" set "access_granted_at" = ?
+    `update "user" set "access_granted_at" = ?, "access_granted_lane" = ?
      where "id" in (${placeholders(ids)}) and "access_granted_at" is null`,
-    [new Date().toISOString(), ...ids],
+    [new Date().toISOString(), lane, ...ids],
   )
   if (changes !== ids.length) throw new Error(`updated ${changes} of ${ids.length} rows`)
 }
@@ -141,10 +143,11 @@ async function stamp(tx: Db, targets: GrantTarget[]): Promise<void> {
  * so simulating it client-side alone would never let the user in.
  */
 export async function setAccessGranted(db: Db, userId: string, granted: boolean): Promise<void> {
-  await dbRun(db, `update "user" set "access_granted_at" = ? where "id" = ?`, [
-    granted ? new Date().toISOString() : null,
-    userId,
-  ])
+  await dbRun(
+    db,
+    `update "user" set "access_granted_at" = ?, "access_granted_lane" = ? where "id" = ?`,
+    [granted ? new Date().toISOString() : null, granted ? "grant" : null, userId],
+  )
 }
 
 export async function runAccess(db: Db, argv: string[]): Promise<string> {

@@ -91,6 +91,10 @@ export default defineConfig({
         __dirname,
         "../../../vendor/oxide/yarn-project/oxide-lib/dest/l1_operation_calldata.js",
       ),
+      "@oxide/oxide-client/broadcaster_calls.js": path.resolve(
+        __dirname,
+        "../../../vendor/oxide/yarn-project/oxide-client/dest/broadcaster_calls.js",
+      ),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
       // CI runs wallet-mobile tests without building the mobile foundation fork
