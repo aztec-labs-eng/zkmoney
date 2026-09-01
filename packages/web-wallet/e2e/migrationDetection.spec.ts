@@ -18,7 +18,7 @@ import { addVirtualAuthenticator, forwardBrowserProblems, onboard } from "./help
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
 const FUND_AMOUNT = (100n * 10n ** 18n).toString()
-const MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
+const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 
 test("migration detection: historic-deployment funds pop the modal", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT + 420_000)
@@ -32,7 +32,7 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   // notes at create-time (redeemPendingDeposits' sole caller is createSponsoredLink), so a $5
   // link create follows.
   const fundOut = execSync(
-    `pnpm exec tsx scripts/fundSandboxAssertedDeposit.ts ${address} ${FUND_AMOUNT}`,
+    `pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${address} ${FUND_AMOUNT}`,
     { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
   ).toString()
   const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)
