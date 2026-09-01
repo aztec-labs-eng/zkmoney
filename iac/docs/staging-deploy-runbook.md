@@ -124,7 +124,7 @@ workstation.
 
 - `slot`: leave empty to deploy the checkout's compiled-in `CONTRACT_SERVICE_VERSION`
   (**`0.0.3`** on v5), the slot clients read; any other value deploys fine and is then invisible
-  to them (DESIGN.md §3.1). Not a release number. Re-run the same slot to add or replace a
+  to them. Not a release number. Re-run the same slot to add or replace a
   contract. There is no per-contract scoping: the run always walks the full contract graph, and
   the on-chain inventory decides what actually deploys.
 
@@ -172,7 +172,7 @@ The tag-resolution ENS resolver (`deploy-ens-staging` + the `ens-gateway`
 CCIP-Read service) has been **decommissioned** — the wallet no longer resolves
 tags through an L1 ENS resolver, and both the workflow and the service are gone
 from this tier. **Skip this step.** Tag resolution now reads the oxide `Registry`
-on-chain directly (see DESIGN.md).
+on-chain directly.
 
 ---
 
@@ -308,11 +308,16 @@ and writes `/obsidion/staging/account-service/DATABASE_URL`.
 
 ### AS-7 — Apply schema migrations
 
-account-service does **not** auto-migrate on boot, and its `migrate.ts` reads
-`DATABASE_URL` from `process.env` — populated on ECS only inside the running app
-process (by the boot-time loader), never in an exec shell (and the runtime image
-has no AWS CLI). So do **not** `aws ecs execute-command … pnpm db:migrate`.
-Instead tunnel RDS to a local checkout and run the real `migrate.ts`:
+The roll applies them. `packages/backend/images.json` declares a migration entry
+for account-service and zkmoney-api, so `ecs-roll.sh` runs `src/db/migrate.ts` as
+a one-off Fargate task on the newly registered revision before it updates the
+service; a non-zero exit fails the deploy with the service still on its previous
+revision. The runner resolves `DATABASE_URL` from SSM exactly as the app does, so
+nothing needs it in the task definition.
+
+Nothing to do here on a normal deploy. Two cases still need the manual path —
+seeding a database before its first roll, and repairing a tier whose schema
+drifted out of band. Tunnel RDS to a local checkout and run the same `migrate.ts`:
 
 ```sh
 # 1) forward RDS:5432 to localhost through the bastion (SSM; no repo on the bastion)
@@ -335,11 +340,11 @@ purge is predicate-guarded so re-runs are no-ops; the service role has
 `packages/backend/account-service/src/db/migrations/*.sql` files as heredocs
 into a bastion `psql` session.
 
-For a release carrying a data migration (first: `008`, the plaintext-identity
-purge), run the migrate step **before AND after** the AS-8 roll — the trailing
-run purges rows the outgoing task generation wrote during the ECS overlap.
-Correctness never depends on the ordering (new code cannot match pre-`008`
-rows), so a missed run degrades retention timing, not behavior.
+A release carrying a data migration (first: `008`, the plaintext-identity purge)
+still wants a second run **after** the AS-8 roll, to purge rows the outgoing task
+generation wrote during the ECS overlap. Correctness never depends on it (new code
+cannot match pre-`008` rows), so a missed run degrades retention timing, not
+behavior.
 
 ### AS-8 — Flip `track_deployed_image`, re-roll, smoke
 
@@ -375,9 +380,14 @@ side that lost; check `/ecs/obsidion-staging-account-service`.
 
 > **Test-mode posture (security).** `IS_TEST_MODE` makes the bootstrap-key gate a
 > pass-through and switches the rate limiter off, so any caller can claim any free
-> tag. Staging runs it deliberately (`account_service_test_mode`, sandbox-parity
-> onboarding); prod refuses it three ways (module validation, `environment.tf`, and
-> the always-declared task-def keys).
+> tag — and a test-mode wallet presents the placeholder keyId `test`, breaking the
+> campaign↔wallet same-keyId hand-off. Both tiers run with it off
+> (`account_service_test_mode = false`; sandbox/CI only); prod additionally refuses
+> it three ways (module validation, `environment.tf`, and the always-declared
+> task-def keys). The paired wallet-build knob is
+> `WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE` on the `staging` and `Preview` GitHub
+> Environments — leave it unset (testnet builds fail closed to the real gate); a
+> test-mode wallet against a real-mode tier 401s on every gated route.
 
 > **FREEZE incident switch.** On a suspected key compromise the fast first
 > response is `FREEZE` — every mutating handler 503s while `/health` + info stay
@@ -441,10 +451,10 @@ step 3c). Steps mirror AS-1 → AS-8:
    all deploys — always seed the version with it.
 
    Do NOT rotate casually: a rotation orphans every in-flight created↔claimed
-   join for a full 30-day claim window (DESIGN.md §2.3). When you do rotate,
+   join for a full 30-day claim window. When you do rotate,
    bump `ANALYTICS_PEPPER_VERSION` alongside it so history stays partitioned.
 3c. **(Optional) arm PostHog** — the seeder generates `POSTHOG_PAYLINK_PEPPER`
-   unconditionally, so the PostHog dual-write (DESIGN.md §2.3) arms on a single
+   unconditionally, so the PostHog dual-write arms on a single
    value: answer the `zkmoney-api/POSTHOG_API_KEY` prompt with the project API
    key, or leave it empty — forwarding stays off, Postgres is unaffected, and
    the key can be seeded later (`seed-secrets.sh` skips live values, so a

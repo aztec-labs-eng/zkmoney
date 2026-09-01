@@ -16,22 +16,30 @@ const PORTAL_B = "0x" + "bb".repeat(20)
 const L2_TOKEN_A = "0x" + "01".repeat(32)
 const L2_TOKEN_B = "0x" + "02".repeat(32)
 
-function manifest(overrides: { portal: string; l2Token: string; timestamp: string }) {
+function entry(overrides: { portal: string; l2Token: string; timestamp: string }) {
+  return {
+    version: VERSION,
+    gitSha: "deadbeef",
+    timestamp: overrides.timestamp,
+    portal: overrides.portal,
+    l2Token: overrides.l2Token,
+    enclaveUrl: "https://tee.example.test/rpc",
+    pcr0: "0x" + "dd".repeat(48),
+    rollupVersion: "7",
+  }
+}
+
+function manifest(
+  overrides: { portal: string; l2Token: string; timestamp: string },
+  history?: Array<{ portal: string; l2Token: string; timestamp: string }>,
+) {
   return {
     schemaVersion: "3",
     shared: { token: "0x" + "cc".repeat(20) },
     versions: {
       [VERSION]: {
-        current: {
-          version: VERSION,
-          gitSha: "deadbeef",
-          timestamp: overrides.timestamp,
-          portal: overrides.portal,
-          l2Token: overrides.l2Token,
-          enclaveUrl: "https://tee.example.test/rpc",
-          pcr0: "0x" + "dd".repeat(48),
-          rollupVersion: "7",
-        },
+        current: entry(overrides),
+        ...(history ? { history: history.map(entry) } : {}),
       },
     },
   }
@@ -140,5 +148,38 @@ describe("IntraRollupMigrationService.detectMigration", () => {
         fetchImpl,
       }),
     ).rejects.toThrow(/manifest fetch failed \(503\)/)
+  })
+})
+
+describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
+  it("returns current plus the retired tuples, empty when history is absent", async () => {
+    const bare = await IntraRollupMigrationService.detectHistoricDeployments({
+      manifestUrl: MANIFEST_URL,
+      version: VERSION,
+      fetchImpl: fetchReturning(manifest(TUPLE_B)),
+    })
+    expect(bare.current.portal).toBe(PORTAL_B)
+    expect(bare.historic).toEqual([])
+
+    const rolled = await IntraRollupMigrationService.detectHistoricDeployments({
+      manifestUrl: MANIFEST_URL,
+      version: VERSION,
+      fetchImpl: fetchReturning(manifest(TUPLE_B, [TUPLE_A])),
+    })
+    expect(rolled.current.portal).toBe(PORTAL_B)
+    expect(rolled.historic).toHaveLength(1)
+    expect(rolled.historic[0]!.portal).toBe(PORTAL_A)
+    expect(rolled.historic[0]!.l2Token).toBe(L2_TOKEN_A)
+  })
+
+  it("throws on a failed fetch", async () => {
+    const fetchImpl = (async () => ({ ok: false, status: 500 } as Response)) as typeof fetch
+    await expect(
+      IntraRollupMigrationService.detectHistoricDeployments({
+        manifestUrl: MANIFEST_URL,
+        version: VERSION,
+        fetchImpl,
+      }),
+    ).rejects.toThrow(/manifest fetch failed \(500\)/)
   })
 })

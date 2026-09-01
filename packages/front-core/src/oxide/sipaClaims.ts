@@ -203,16 +203,16 @@ const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
 ] as const
 
 // The deposit intent-type implementation every discovered-deposit clone delegates to is an
-// immutable of the Registry, so it never changes for a given registry — memoize the read
+// immutable of the SIPAFactory, so it never changes for a given factory — memoize the read
 // across syncs, keyed by address.
 const depositImplementationCache = new Map<string, Promise<Address>>()
 
-function readDepositSIPAImplementation(publicClient: PublicClient, registry: Address): Promise<Address> {
-  const key = registry.toLowerCase()
+function readDepositSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
+  const key = sipaFactory.toLowerCase()
   let cached = depositImplementationCache.get(key)
   if (!cached) {
     cached = publicClient.readContract({
-      address: registry,
+      address: sipaFactory,
       abi: DEPOSIT_SIPA_IMPLEMENTATION_ABI,
       functionName: "depositSIPAImplementation",
     })
@@ -223,9 +223,9 @@ function readDepositSIPAImplementation(publicClient: PublicClient, registry: Add
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
   const { tuple } = deps
-  if (!tuple.registry || !tuple.pool || !tuple.depositFeeStore || !tuple.portal) {
+  if (!tuple.sipaFactory || !tuple.pool || !tuple.depositFeeStore || !tuple.portal) {
     throw new Error(
-      "oxide manifest lacks the SIPA surface (registry / pool / depositFeeStore / portal) — " +
+      "oxide manifest lacks the SIPA surface (sipaFactory / pool / depositFeeStore / portal) — " +
         "SIPA deposit sync requires a dev.json-shaped deployment",
     )
   }
@@ -247,11 +247,11 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     failed: 0,
   }
 
-  // A received deposit is the deposit intent, so its clone delegates to the Registry's
+  // A received deposit is the deposit intent, so its clone delegates to the factory's
   // deposit implementation; the offline address derivation needs it, read once per sync
   // (memoized across syncs).
   const depositImplementation = EthAddress.fromString(
-    await readDepositSIPAImplementation(deps.publicClient, tuple.registry as Address),
+    await readDepositSIPAImplementation(deps.publicClient, tuple.sipaFactory as Address),
   )
 
   const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
@@ -384,7 +384,7 @@ async function syncOneNote(
   const sipaAddress =
     local ??
     (computeSIPAAddress({
-      registry: EthAddress.fromString(tuple.registry!),
+      sipaFactory: EthAddress.fromString(tuple.sipaFactory!),
       implementation: depositImplementation,
       intentHash,
       recoveryAddress,

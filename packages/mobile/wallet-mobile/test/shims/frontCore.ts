@@ -251,7 +251,7 @@ export {
 export {
   createOxideL1Reader,
   createRegistrationDepositReader,
-  fetchSignupResolver,
+  fetchSignupResolverOperator,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
   resolveStoredR1Key,

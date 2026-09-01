@@ -8,12 +8,15 @@ export function DepositQrSheet({
   address,
   paymentUri,
   copied,
+  title = "Deposit address",
   onCopy,
   onClose,
 }: {
   address: string
   paymentUri: string
   copied: boolean
+  /** Names the address for the flow showing it — a request payer is not depositing. */
+  title?: string
   onCopy: () => void
   onClose: () => void
 }) {
@@ -27,12 +30,12 @@ export function DepositQrSheet({
           <img src={walletLineIcon} alt="" width={32} height={29} />
         </span>
         <GradientText size={24} weight={700}>
-          Deposit address
+          {title}
         </GradientText>
         <GradientQrCard
           payload={paymentUri}
           label={shortAddr(address)}
-          ariaLabel="Deposit address QR code"
+          ariaLabel={`${title} QR code`}
           copied={copied}
           onCopy={onCopy}
         />

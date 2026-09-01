@@ -5,7 +5,8 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 import {
   AccountRegistryAbi,
-  deployAccountRegistryAndSIPAFactory,
+  deployAccountRegistryStack,
+  updateRegistrationController,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
@@ -104,10 +105,16 @@ export interface DeploymentResultWithNitro {
   registryAddress: Address
   /**
    * The oxide AccountRegistry the Pool binds as the sole issuer of SIPAs it admits deposits from —
-   * NOT `registryAddress`, which is the Aztec rollup registry. Any test that deploys a SIPA must
-   * use this one, or the Pool rejects its deposit with `Pool__CallerNotSIPA`.
+   * NOT `registryAddress`, which is the Aztec rollup registry.
    */
   accountRegistry: Address
+  /**
+   * The permanent CREATE2 deployer of every SIPA. Any test that deploys a SIPA must deploy through
+   * this one, or the Pool rejects its deposit with `Pool__CallerNotSIPA`.
+   */
+  sipaFactory: Address
+  /** The CCIP resolution module blessed as the registry's `latestResolver`. */
+  sipaResolver: Address
   /** The `OxideAccountFactory` register() predicts owners from + deploys — present only with `registration`. */
   accountFactory?: Address
   pool: Address
@@ -199,37 +206,39 @@ export async function deploySandboxOxidePortalStack(
     ) as Address
   }
   const reg = options.registration
-  const { accountRegistry } = await deployAccountRegistryAndSIPAFactory(
+  const { accountRegistry, sipaFactory, sipaResolver } = await deployAccountRegistryStack(
     walletClient,
     publicClient,
     account.address,
     account.address,
-    accountFactory ?? account.address,
   )
   if (reg) {
     const registrationController = await deployRegistrationController(
       walletClient,
       publicClient,
       accountRegistry,
+      sipaFactory,
+      accountFactory ?? account.address,
       testToken,
       reg.registrationMin,
       reg.registrationFee,
       reg.feeBeneficiary,
     )
-    for (const [functionName, args] of [
-      ["setRegistrationController", [registrationController]],
-      ["transferDomainOwnership", [reg.domainOwner]],
-    ] as const) {
-      const hash = await walletClient.writeContract({
-        account,
-        chain: walletClient.chain!,
-        address: accountRegistry,
-        abi: AccountRegistryAbi,
-        functionName,
-        args,
-      } as never)
-      await publicClient.waitForTransactionReceipt({ hash })
-    }
+    await updateRegistrationController(
+      walletClient,
+      publicClient,
+      accountRegistry,
+      registrationController,
+    )
+    const hash = await walletClient.writeContract({
+      account,
+      chain: walletClient.chain!,
+      address: accountRegistry,
+      abi: AccountRegistryAbi,
+      functionName: "transferDomainOwnership",
+      args: [reg.domainOwner],
+    } as never)
+    await publicClient.waitForTransactionReceipt({ hash })
   }
   const poolEth = await deployPool(
     extendedClient,
@@ -272,6 +281,8 @@ export async function deploySandboxOxidePortalStack(
     testToken,
     registryAddress: aztec.registry.toString() as Address,
     accountRegistry,
+    sipaFactory,
+    sipaResolver,
     accountFactory,
     pool: poolEth.toString() as Address,
     portal,

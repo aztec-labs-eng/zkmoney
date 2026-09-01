@@ -140,6 +140,18 @@ describe("loadConfig", () => {
       expect(config.predicate?.baseUrl).toBe("https://staging.api.predicate.io")
     })
 
+    it("VITE_PREDICATE_DISABLED=true turns screening off despite a complete config", () => {
+      expect(
+        loadConfig({ ...testnetEnv, ...complete, VITE_PREDICATE_DISABLED: "true" }).predicate,
+      ).toBeUndefined()
+    })
+
+    it("refuses the disable switch on mainnet", () => {
+      expect(() =>
+        loadConfig({ ...mainnetEnv, ...complete, VITE_PREDICATE_DISABLED: "true" }),
+      ).toThrow(/not valid on mainnet/)
+    })
+
     it("rejects a partial credential pair", () => {
       expect(() => loadConfig({ ...sandboxEnv, VITE_PREDICATE_API_KEY: "key" })).toThrow(
         /Partial Predicate/,

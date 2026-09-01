@@ -2,7 +2,7 @@ import { createPublicClient, parseAbi, type Address, type PublicClient } from "v
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
-  fetchSignupResolver,
+  fetchSignupResolverOperator,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
@@ -81,7 +81,7 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
   field: K,
 ): NonNullable<OxideEnvTuple[K]> {
   const value = tuple[field]
-  if (value === undefined || value === null) {
+  if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
     throw new Error(`oxide manifest lacks ${String(field)}`)
   }
   return value
@@ -106,10 +106,10 @@ export async function oxideEnvFor(config: WebWalletConfig): Promise<{
 }> {
   const tuple = await getOxideTuple(config)
   const publicClient = l1PublicClient(config)
-  const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
+  const resolverOperator = await fetchSignupResolverOperator(publicClient, tuple, config.network)
   const accountFactory = resolveOxideAccountFactory({ tuple })
   const env = oxideEnvFromTuple(tuple, {
-    resolver,
+    resolverOperator,
     l1ChainId: config.l1ChainId,
     accountFactory,
   })

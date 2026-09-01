@@ -59,6 +59,8 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("@obsidion/front-core", () => ({
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
+  formatDateLabel: () => "Today",
+  formatTimeLabel: () => "14:32",
 }))
 
 type Stage = (s: string) => void
@@ -173,6 +175,7 @@ describe("useClaimLinkFlow", () => {
     expect(container.textContent).toContain("Accept to receive money in your account")
     expect(button("Decline")).toBeDefined()
     expect(button("Accept")).toBeDefined()
+    expect(container.textContent).toContain("Today, 14:32")
     const link = container.querySelector<HTMLAnchorElement>("a.ww-request-detail__hash")
     expect(link?.href).toBe("https://explorer/0x0093c3aabbccddee")
   })
