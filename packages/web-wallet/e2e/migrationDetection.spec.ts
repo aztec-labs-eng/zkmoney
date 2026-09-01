@@ -76,7 +76,7 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   // record is cleared before the roll: the historic probe must rediscover the identity from the
   // retired broadcaster note alone. Depending on relayer timing it will be either an L1 balance
   // (in transit) or a Sweep whose deposit nullifier is still absent (unclaimed); both are residual.
-  await page.getByRole("button", { name: "Deposit" }).click()
+  await page.getByRole("navigation").getByRole("button", { name: "Deposit" }).click()
   // A pooled pre-broadcast address shows on its own; an empty pool leaves the Generate fallback.
   const addrButton = page.locator(".ww-deposit__addr")
   const generateButton = page.getByRole("button", { name: "Generate" })
