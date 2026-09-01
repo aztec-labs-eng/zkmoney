@@ -42,11 +42,17 @@ mkdir -p "$LOG_DIR"
 
 # The config leaf, built before anything starts. Both the profile generator and the config server
 # import its compiled output, and its build wipes @obsidion/core's dist — harmless here, but not
-# once services are running off that dist. Unconditional: a stale dist would have the generator and
-# the app exercising code the checkout no longer contains.
-say "building @obsidion/config-client"
-(cd "$REPO_ROOT/packages/backend" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
-  echo "@obsidion/config-client build failed (see $LOG_DIR/config-build.log)"; exit 1; }
+# once services are running off that dist. Unconditional by default: a stale dist would have the
+# generator and the app exercising code the checkout no longer contains.
+# SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD=1 opts out, for a caller that just built the leaf itself and
+# knows the dist is current — CI's web-wallet-e2e job, which builds the chain two steps earlier.
+if [ "${SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD:-0}" = "1" ]; then
+  say "skipping @obsidion/config-client build (SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD=1)"
+else
+  say "building @obsidion/config-client"
+  (cd "$REPO_ROOT/packages/backend" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
+    echo "@obsidion/config-client build failed (see $LOG_DIR/config-build.log)"; exit 1; }
+fi
 
 # --no-ticker is consumed here; everything else is forwarded to the launcher.
 # Seed --with-enclave (web paylinks need the TEE co-signer) so the array is never

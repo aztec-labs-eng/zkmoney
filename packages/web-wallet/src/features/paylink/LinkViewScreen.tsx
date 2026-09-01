@@ -418,6 +418,7 @@ export function LinkViewScreen() {
                     />
                   ) : null}
                   <PrimaryGradientButton
+                    testId="link-copy"
                     title={copied ? "Copied!" : "Copy link"}
                     buttonStyle={expiredCreatorLink ? "dark" : undefined}
                     onClick={() => copy(link.url)}
@@ -427,6 +428,7 @@ export function LinkViewScreen() {
                 <>
                   {obsidionAccount ? (
                     <PrimaryGradientButton
+                      testId="link-claim"
                       title={
                         link.flavor === "email" ? "Sign in with Google & claim" : "Claim privately"
                       }
@@ -441,6 +443,7 @@ export function LinkViewScreen() {
                     />
                   )}
                   <PrimaryGradientButton
+                    testId="link-copy"
                     title={copied ? "Copied!" : "Copy link"}
                     buttonStyle="dark"
                     onClick={() => copy(link.url)}

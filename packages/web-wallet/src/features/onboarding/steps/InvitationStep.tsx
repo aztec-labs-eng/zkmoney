@@ -141,7 +141,12 @@ export function InvitationStep({
             <Icon name="check-circle" size={18} color="var(--accent-green)" />
           </span>
         )}
-        <button type="submit" className="ww-invite__unlock" disabled={!valid || busy}>
+        <button
+          type="submit"
+          data-testid="unlock-access"
+          className="ww-invite__unlock"
+          disabled={!valid || busy}
+        >
           {busy ? <Spinner size={14} color="#fff" /> : <>Unlock access &rarr;</>}
         </button>
       </form>

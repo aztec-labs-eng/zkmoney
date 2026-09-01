@@ -388,7 +388,10 @@ RELAYER_MODES="deposits,l1-operations"
 if [ "$WITH_ENCLAVE" = "1" ]; then
   RELAYER_MODES="deposits,withdrawals,l1-operations"
 fi
-(cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" ./run.sh) &
+# Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits
+# against this number, and a wait tuned to a value nobody set silently changes on a vendor bump.
+(cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" \
+  OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-5000}" ./run.sh) &
 PID_RELAYER=$!
 
 # run.sh builds its runtime copy before the relayer process exists — minutes on a cold

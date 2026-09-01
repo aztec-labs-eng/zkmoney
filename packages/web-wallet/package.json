@@ -14,6 +14,10 @@
     "sandbox:up": "../../scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "../../scripts/dev-env/sandbox-down.sh",
     "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:debug": "PWDEBUG=1 playwright test",
+    "test:e2e:report": "playwright show-report",
     "test:e2e:onboarding": "playwright test onboarding",
     "test:e2e:paylink": "playwright test paylink",
     "test:e2e:withdraw-swap": "playwright test withdraw-swap"
