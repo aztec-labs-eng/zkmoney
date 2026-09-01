@@ -1,7 +1,6 @@
 // Shared lazy-start simulation primitives. The SEND (usePaymentFlow), WITHDRAW
 // (useWithdrawFlow), and PAYLINK-create (SendFundsLinkNative) speculative-prepare
 // orchestration all consume these through the shared `useLazyPrepare` hook.
-// See DESIGN.md §3.7.
 import { readTimingBenchFlag } from "@obsidion/sdk"
 import { logger } from "@/utils/logger"
 

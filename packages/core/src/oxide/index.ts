@@ -144,6 +144,12 @@ export function assertProdOxideTuple(
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
     requireNonZeroL2Address(tuple.l2Token, "l2Token")
+    // Optional — a manifest without the swap stack simply offers no swap routes. A PUBLISHED
+    // placeholder is the dangerous case: the burn pays a CREATE2 escrow derived from this factory,
+    // and nothing can ever deploy at an address derived from zero.
+    if (tuple.swapEscrowFactory !== undefined) {
+      requireNonZeroL1Address(tuple.swapEscrowFactory, "swapEscrowFactory")
+    }
   }
   if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
     throw new OxideManifestValidationError(
@@ -294,6 +300,7 @@ function parseDeploymentEntry(
     unprocessedDepositRefundVerifier: optionalString(current.unprocessedDepositRefundVerifier),
     frozenNotesRefundVkSha256: optionalString(current.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(current.frozenDepositRefundVkSha256),
+    swapEscrowFactory: optionalString(current.swapEscrowFactory),
     fpcBeneficiary: optionalString(current.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(current.fpcBeneficiarySalt),
   }

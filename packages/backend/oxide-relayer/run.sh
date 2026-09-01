@@ -20,10 +20,12 @@
 #
 # Usage:
 #   ./run.sh [--rebuild | --build-only] [extra relayer args…]
-#   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts);
-#   inline env vars still override it. Modes default to deposits-only — withdrawals
-#   need a registered enclave (FleetSigner.connect fails without one), so set
-#   OXIDE_RELAYER_MODES=deposits,withdrawals once the enclave is registered
+#   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
+#   which sets OXIDE_RELAYER_MODES=deposits,l1-operations — l1-operations submits
+#   broadcast L1 operations such as swap-on-withdraw escrow deploys, with the
+#   caveat on --allow-unprofitable below); inline env
+#   vars still override it. Withdrawals additionally need a registered enclave
+#   (FleetSigner.connect fails without one), so add them once one is registered
 #   (start-servers-sandbox.sh --with-enclave does this).
 #
 # Env (any of these can live in .env.sandbox instead of the command line):
@@ -138,7 +140,17 @@ echo "== state db tag: $DEPLOYMENT_TAG =="
 # The Pool draws deposit and withdrawal subsidies from distinct manager contracts,
 # both published in the sandbox manifest. Each is passed for its address but left
 # unfunded — --allow-unprofitable covers withdrawals too, so the relayer finalizes
-# zero-tip exits by absorbing the gas itself instead of drawing a subsidy reward.
+# exits by absorbing the gas itself instead of drawing a subsidy reward.
+#
+# The flag also removes the floor for l1-operations, and there it is currently HARMFUL: the
+# submitter accepts a zero-payout quote, so it fires the escrow `deploy` while the withdrawal is
+# still in flight. That call is a balance-gated no-op, mines successfully, and the operation is
+# marked `executed` for good — so the swap never runs once the funds land. It cannot simply be
+# turned off either: ChainlinkPriceOracle resolves to the MAINNET feed address on a local devnet
+# and nothing etches a stub there, so pricing a minPayout would throw. The fix is upstream (defer a
+# zero-payout operation under every policy); until the pin carries it, complete a sandbox swap by
+# calling SwapEscrowFactory.deploy yourself.
+#
 # deposits-only is the baseline; withdrawals additionally need a registered
 # enclave. --resolver-scope all is the relayer's own CLI default, stated explicitly.
 MODES="${OXIDE_RELAYER_MODES:-deposits}"

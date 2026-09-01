@@ -181,6 +181,26 @@ describe("extractOxideEnvTuple — mainnet prod gate", () => {
     expect(() => extractOxideEnvTuple(m, "v4", PROD_OPTS)).toThrow(/rollupVersion/)
   })
 
+  // The swap stack is optional, so absence must stay lenient — but a zero placeholder would send
+  // the burn to a CREATE2 escrow derived from factory 0x0, which nothing can ever deploy.
+  it("accepts a manifest with swapEscrowFactory absent (the swap stack is optional)", () => {
+    expect(() => extractOxideEnvTuple(prodManifest(), "v4", PROD_OPTS)).not.toThrow()
+  })
+
+  it("rejects a zero or malformed swapEscrowFactory once published", () => {
+    for (const bad of [ZERO_L1, L2_SHAPED, "0x1234"]) {
+      const m = prodManifest()
+      m.versions.v4.current.swapEscrowFactory = bad
+      expect(() => extractOxideEnvTuple(m, "v4", PROD_OPTS)).toThrow(/swapEscrowFactory/)
+    }
+  })
+
+  it("accepts a well-formed non-zero swapEscrowFactory", () => {
+    const m = prodManifest()
+    m.versions.v4.current.swapEscrowFactory = L1_SHAPED
+    expect(() => extractOxideEnvTuple(m, "v4", PROD_OPTS)).not.toThrow()
+  })
+
   it("rejects a gitSha mismatch even when the version string matches", () => {
     expect(() =>
       extractOxideEnvTuple(prodManifest(), "v4", {

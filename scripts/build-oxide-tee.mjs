@@ -223,8 +223,10 @@ if (!tsc) {
 // don't build. oxide-client's broadcaster.ts wraps the SIPABroadcaster L2
 // contract from @oxide/noir-contracts.js — a generated package we don't
 // vendor (the wallet types that contract itself via @obsidion/contracts) —
-// and the barrel index.ts re-exports it, so both drop out. Consumers import
-// oxide-client via subpaths (fleet_signer.js,
+// and the barrel index.ts re-exports it, so both drop out, along with
+// swap_on_withdraw.ts, which imports broadcaster.ts (the sdk ports
+// `buildSwapOnWithdraw` over the wallet's own broadcaster binding instead).
+// Consumers import oxide-client via subpaths (fleet_signer.js,
 // token_operations_collector.js, …), never the barrel.
 //
 // tee-enclave's src/testing/ holds worker entrypoints that only its own *.test.ts
@@ -233,7 +235,7 @@ if (!tsc) {
 // (and that in turn forbids emit). Excluding the whole directory keeps them out of a
 // build that emits, and covers any worker oxide adds later.
 const EXTRA_EXCLUDES = {
-  "oxide-client": ["src/broadcaster.ts", "src/index.ts"],
+  "oxide-client": ["src/broadcaster.ts", "src/index.ts", "src/swap_on_withdraw.ts"],
   "tee-enclave": ["src/testing/**"],
 }
 

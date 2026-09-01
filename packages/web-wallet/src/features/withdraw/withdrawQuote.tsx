@@ -1,17 +1,22 @@
 import { useEffect, useState } from "react"
-import { Network } from "@obsidion/core/constants"
 import {
+  Network,
+  SWAP_ON_WITHDRAW_RELAYER_TIP,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
+import {
+  readFpcFundingCut,
+  sandboxSwapOnWithdrawQuote,
+  swapInputAmount,
   SwapOnWithdrawQuoteReader,
   type SwapOnWithdrawOutput,
   type SwapOnWithdrawQuote,
 } from "@obsidion/sdk"
-import { formatUnits, parseUnits } from "viem"
+import { formatUnits, parseUnits, type Address, type PublicClient } from "viem"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
-import {
-  withdrawalReceiveAsset,
-  type WithdrawalReceiveAsset,
-} from "./withdrawAssets"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { tokenAmount } from "../../ui/format"
+import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 
 export type WithdrawalQuoteState =
   | { status: "idle" }
@@ -24,15 +29,83 @@ export type RequestWithdrawalQuote = (
   amountInAtomic: bigint,
 ) => Promise<SwapOnWithdrawQuote>
 
+// An immutable on a per-deployment portal, so read it once.
+let fpcFundingCutCache: { portal: Address; value: Promise<bigint> } | undefined
+
+function fpcFundingCut(client: PublicClient, portal: Address): Promise<bigint> {
+  if (fpcFundingCutCache?.portal !== portal) {
+    const value = readFpcFundingCut(client, portal)
+    fpcFundingCutCache = { portal, value }
+    value.catch(() => {
+      if (fpcFundingCutCache?.value === value) fpcFundingCutCache = undefined
+    })
+  }
+  return fpcFundingCutCache.value
+}
+
 async function requestWithdrawalQuote(
   output: SwapOnWithdrawOutput,
   amountInAtomic: bigint,
 ): Promise<SwapOnWithdrawQuote> {
   const config = getConfig()
-  return new SwapOnWithdrawQuoteReader(
-    l1PublicClient(config),
-    config.network,
-  ).quoteExactInput(output, amountInAtomic)
+  const tuple = await getOxideTuple(config)
+  const client = l1PublicClient(config)
+  // Quote what the escrow will actually swap, not the typed amount: the portal pays the tips and
+  // the FPC cut out of the burn, then the escrow holds back its relayer tip.
+  const swapInput = swapInputAmount(amountInAtomic, {
+    processorTip: WITHDRAW_PROCESSOR_TIP,
+    proverTip: 0n,
+    fpcFundingCut: await fpcFundingCut(client, requireTupleField(tuple, "portal") as Address),
+    relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
+  })
+  if (swapInput <= 0n) throw new RangeError("Amount does not cover the withdrawal fees")
+  // Sandbox quotes come from the mock router's own rate, so the estimate matches the executed
+  // swap exactly; mainnet quotes come from Uniswap's QuoterV2.
+  if (config.network === Network.SANDBOX) {
+    return sandboxSwapOnWithdrawQuote(
+      client,
+      requireTupleField(tuple, "swapEscrowFactory") as Address,
+      output,
+      swapInput,
+    )
+  }
+  return new SwapOnWithdrawQuoteReader(client, config.network).quoteExactInput(output, swapInput)
+}
+
+/**
+ * The atomic floor a swap withdrawal has to clear: the processor tip plus everything the escrow's
+ * own deductions take, so `planSwapOnWithdraw` has something left to swap. Zero for a direct DAI
+ * withdrawal, and zero until the manifest answers — the form then only applies its own minimum, and
+ * a too-small swap would still be caught at plan time.
+ */
+export function useSwapMinimumAtomic(receiveAsset: WithdrawalReceiveAsset): bigint {
+  const [floor, setFloor] = useState(0n)
+
+  useEffect(() => {
+    if (receiveAsset === "DAI") {
+      setFloor(0n)
+      return
+    }
+    let active = true
+    void (async () => {
+      try {
+        const config = getConfig()
+        const tuple = await getOxideTuple(config)
+        const cut = await fpcFundingCut(
+          l1PublicClient(config),
+          requireTupleField(tuple, "portal") as Address,
+        )
+        if (active) setFloor(WITHDRAW_PROCESSOR_TIP + cut + SWAP_ON_WITHDRAW_RELAYER_TIP)
+      } catch {
+        if (active) setFloor(0n)
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [receiveAsset])
+
+  return floor
 }
 
 /** Debounced, stale-safe quote state for one exact source-asset amount. */
@@ -71,7 +144,8 @@ export function useWithdrawalQuote({
       setState({ status: "ready", amountOut: amountInAtomic, decimals: 18 })
       return
     }
-    if (network !== Network.MAINNET) {
+    // Testnet has no swap stack; sandbox and mainnet both have a quote source.
+    if (network !== Network.MAINNET && network !== Network.SANDBOX) {
       setState({ status: "unavailable" })
       return
     }
@@ -114,7 +188,7 @@ export function WithdrawalEstimate({
       case "unavailable":
         return "Estimate unavailable"
       case "ready":
-        return `${formatUnits(state.amountOut, state.decimals)} ${option.symbol}`
+        return `${tokenAmount(formatUnits(state.amountOut, state.decimals))} ${option.symbol}`
     }
   })()
 
@@ -131,7 +205,8 @@ export function WithdrawalEstimate({
       </div>
       {!option.direct && (
         <small>
-          Estimate uses current pool state. Final amount can change before L1 execution.
+          Already net of withdrawal and swap fees. Estimate uses current pool state; the final
+          amount can change before L1 execution.
         </small>
       )}
     </div>

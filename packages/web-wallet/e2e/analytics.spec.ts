@@ -1,11 +1,10 @@
 import { expect, test, type Page } from "@playwright/test"
-import { addVirtualAuthenticator, onboard } from "./helpers"
+import { addVirtualAuthenticator, FLOW_TIMEOUT, onboard } from "./helpers"
 
 // The consent gate end to end, through the REAL modal → config → fireEvent
 // transport. The prompt is the last step of signup ("Let's go!" on the carousel),
 // so these specs drive onboard() and intercept the ingest baked by
 // playwright.config.ts — nothing listens on it.
-const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "content-type",
@@ -21,7 +20,7 @@ async function interceptEvents(page: Page, onRequest: (method: string, body?: un
 }
 
 test("consent granted: the funnel entry posts to the ingest API", async ({ context, page }) => {
-  test.setTimeout(FLOW_TIMEOUT + 420_000)
+  test.setTimeout(FLOW_TIMEOUT)
   const events: Record<string, unknown>[] = []
   await interceptEvents(page, (method, body) => {
     if (method === "POST") events.push(body as Record<string, unknown>)
@@ -43,7 +42,7 @@ test("consent declined: nothing is ever sent and the decline persists", async ({
   context,
   page,
 }) => {
-  test.setTimeout(FLOW_TIMEOUT + 420_000)
+  test.setTimeout(FLOW_TIMEOUT)
   const attempts: string[] = []
   await interceptEvents(page, (method) => attempts.push(method))
   await addVirtualAuthenticator(context, page)

@@ -40,7 +40,7 @@ pub contract ObsidionFPC {
     struct Storage<Context> {
         admin: PublicImmutable<AztecAddress, Context>,
         // Single consolidated config (max_fee + trusted vkey + trusted root). The private
-        // entrypoint reads this exactly once per execution. See `config.nr` / DESIGN.md section 2.2.2.
+        // entrypoint reads this exactly once per execution. See `config.nr`.
         config: DelayedPublicMutable<Config, CONFIG_UPDATE_DELAY, Context>,
     }
 

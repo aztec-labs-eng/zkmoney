@@ -1,4 +1,4 @@
-# account-service — the registration claim server (DESIGN.md §3.5). The one signing key
+# account-service — the registration claim server. The one signing key
 # (domainOwner) is held per domain_owner_key_mode: a KMS key wired as an ARN + kms:Sign grant, or a
 # raw SSM SecureString + ALLOW_RAW_KEYS.
 

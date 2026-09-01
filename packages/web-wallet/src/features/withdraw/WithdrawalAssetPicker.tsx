@@ -1,10 +1,40 @@
-import { useId, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { Icon } from "@obsidion/web-ds"
+import { getConfig } from "../../config/env"
+import { getOxideTuple } from "../../config/oxideTuple"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
-  type WithdrawalReceiveAsset,
+  withdrawalReceiveAssets,
+  type WithdrawalReceiveAssetOption,
 } from "./withdrawAssets"
+import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+
+/**
+ * Which outputs this deployment can actually deliver, per its oxide manifest. DAI-only until the
+ * tuple answers, so a slow or failed manifest fetch never offers a swap route the relayer cannot
+ * execute.
+ */
+function useReceiveAssetOptions(): readonly WithdrawalReceiveAssetOption[] {
+  const [options, setOptions] = useState<readonly WithdrawalReceiveAssetOption[]>(() =>
+    WITHDRAWAL_RECEIVE_ASSETS.filter((o) => o.direct),
+  )
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const tuple = await getOxideTuple(getConfig())
+        if (active) setOptions(withdrawalReceiveAssets(tuple))
+      } catch {
+        // Stay DAI-only: a manifest we cannot read cannot promise a relayer either.
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [])
+  return options
+}
 
 export function WithdrawalAssetPicker({
   value,
@@ -14,12 +44,16 @@ export function WithdrawalAssetPicker({
   onChange: (asset: WithdrawalReceiveAsset) => void
 }) {
   const [open, setOpen] = useState(false)
+  const options = useReceiveAssetOptions()
   const labelId = useId()
   const listboxId = useId()
   const selected = withdrawalReceiveAsset(value)
 
   return (
-    <div className="ww-deposit__fact" onKeyDown={(event) => event.key === "Escape" && setOpen(false)}>
+    <div
+      className="ww-deposit__fact"
+      onKeyDown={(event) => event.key === "Escape" && setOpen(false)}
+    >
       <span id={labelId}>Receive as</span>
       <button
         type="button"
@@ -35,13 +69,8 @@ export function WithdrawalAssetPicker({
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
       </button>
       {open && (
-        <div
-          id={listboxId}
-          className="ww-deposit__picker"
-          role="listbox"
-          aria-labelledby={labelId}
-        >
-          {WITHDRAWAL_RECEIVE_ASSETS.map((option) => (
+        <div id={listboxId} className="ww-deposit__picker" role="listbox" aria-labelledby={labelId}>
+          {options.map((option) => (
             <button
               key={option.id}
               type="button"

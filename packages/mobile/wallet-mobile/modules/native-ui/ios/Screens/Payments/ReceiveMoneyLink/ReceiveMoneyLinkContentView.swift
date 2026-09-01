@@ -10,8 +10,8 @@ import UIKit
 ///
 /// Requester-side UI only: the link string is generated client-side by the React
 /// `useReceiveMoneyLink` hook (no backend write, no escrow contract). What
-/// happens when someone OPENS the link (payment routing) is deferred — see
-/// DESIGN.md §3.4. This is NOT the send-side escrow paylink.
+/// happens when someone OPENS the link (payment routing) is deferred.
+/// This is NOT the send-side escrow paylink.
 struct ReceiveMoneyLinkContentView: View {
     @ObservedObject var viewModel: ReceiveMoneyLinkViewModel
     var onBack: (() -> Void)?
