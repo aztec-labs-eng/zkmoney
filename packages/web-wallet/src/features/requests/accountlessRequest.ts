@@ -88,7 +88,7 @@ async function resolveSipaViaCcip(
     timeoutMs?: number
   },
 ): Promise<Address> {
-  const registry = requireTupleField(deps.tuple, "registry") as Address
+  const sipaResolver = requireTupleField(deps.tuple, "sipaResolver") as Address
   const ensDomain = requireTupleField(deps.tuple, "ensDomain")
   const timeoutMs = deps.timeoutMs ?? 60_000
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -100,7 +100,7 @@ async function resolveSipaViaCcip(
   })
   try {
     return await Promise.race([
-      resolveSipaAddress(deps.publicClient, registry, `${packet.requesterTag}.${ensDomain}`),
+      resolveSipaAddress(deps.publicClient, sipaResolver, `${packet.requesterTag}.${ensDomain}`),
       deadline,
     ])
   } finally {

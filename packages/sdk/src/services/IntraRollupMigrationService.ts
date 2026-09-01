@@ -13,7 +13,7 @@ import {
 } from "@oxide/l1-contracts"
 import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractOxideEnvHistory, extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 
@@ -42,7 +42,7 @@ export interface IntraRollupMigrationDeps {
   /** New deployment's SIPA wiring (the sweep itself is the relayer's job, so no subsidy manager). */
   to: {
     portal: Hex
-    accountRegistry: Hex
+    sipaFactory: Hex
     pool: Hex
     depositFeeStore: Hex
   }
@@ -131,6 +131,32 @@ export interface MigrationDetection {
  */
 export class IntraRollupMigrationService {
   constructor(private readonly deps: IntraRollupMigrationDeps) {}
+
+  /**
+   * Fetch the oxide env manifest and return the pinned version's live deployment alongside its
+   * retired ones (`versions.<v>.history[]`). Every historic portal may still hold user funds —
+   * the historic tuples are the residual probe's inputs, and `historic.length === 0` is the
+   * steady state that costs nothing. No cache: unlike {@link detectMigration}, presence of
+   * history is a manifest fact, not a diff.
+   */
+  static async detectHistoricDeployments(args: {
+    manifestUrl: string
+    version: string
+    fetchImpl?: typeof fetch
+  }): Promise<{ current: OxideEnvTuple; historic: OxideEnvTuple[] }> {
+    const fetchImpl = args.fetchImpl ?? fetch
+    const res = await fetchImpl(args.manifestUrl)
+    if (!res.ok) {
+      throw new Error(
+        `detectHistoricDeployments: manifest fetch failed (${res.status}) at ${args.manifestUrl}`,
+      )
+    }
+    const manifest = await res.json()
+    return {
+      current: extractOxideEnvTuple(manifest, args.version).tuple,
+      historic: extractOxideEnvHistory(manifest, args.version),
+    }
+  }
 
   /**
    * Fetch the oxide env manifest and report whether the pinned version's deployment rolled since
@@ -231,7 +257,7 @@ export class IntraRollupMigrationService {
       day,
       nonce: args.nonce,
       publicClient,
-      accountRegistry: to.accountRegistry as Address,
+      sipaFactory: to.sipaFactory as Address,
       depositPool: to.pool as Address,
       depositFeeStore: to.depositFeeStore as Address,
       rollupVersion: BigInt((await node.getNodeInfo()).rollupVersion),

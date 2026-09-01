@@ -23,7 +23,21 @@ export const PAGE_BUDGET = 300
 /** Top-level `docs/` is the documentation vault — its .obsidian config and stray .txt included. */
 export const DOC_PREFIXES = ["docs/"]
 
-export const isDoc = (f) => /\.mdx?$/.test(f) || DOC_PREFIXES.some((p) => f.startsWith(p))
+/**
+ * Markdown that a deployed page bundles at build time is that page's source, not vault prose: the
+ * download page imports it with `?raw`, and its route/link tests read it. Editing one changes what
+ * ships, so it must not be stripped before the flags are computed.
+ */
+export const BUNDLED_DOC_PATHS = [
+  "packages/desktop-download-web/content/",
+  "packages/web-wallet-desktop/USER-GUIDE.md",
+  "packages/web-wallet-desktop/HOW-IT-WORKS.md",
+]
+
+export const isBundledDoc = (f) => BUNDLED_DOC_PATHS.some((p) => f.startsWith(p))
+
+export const isDoc = (f) =>
+  !isBundledDoc(f) && (/\.mdx?$/.test(f) || DOC_PREFIXES.some((p) => f.startsWith(p)))
 
 export const stripDocs = (files) => (files.includes(ALL) ? files : files.filter((f) => !isDoc(f)))
 
@@ -122,7 +136,14 @@ export function computeFlags(rawFiles) {
     // job) — the only per-PR CI that reaches the package; deploys live on
     // deploy-desktop-download-web.yml. design-system is in scope because main.tsx bundles its
     // CSS + fonts via relative imports.
-    desktop_download_page: all || any("packages/desktop-download-web/", "packages/design-system/"),
+    desktop_download_page:
+      all ||
+      any(
+        "packages/desktop-download-web/",
+        "packages/design-system/",
+        "packages/web-wallet-desktop/USER-GUIDE.md",
+        "packages/web-wallet-desktop/HOW-IT-WORKS.md",
+      ),
 
     // bb-rn parity on macos-15 (ci-bb-rn.yml) — the scarcest runner minutes in the repo, so this
     // list stays tight.

@@ -86,8 +86,6 @@ export interface LazyPrepareHandle {
  * re-arm-loop hazard lives in the effect deps); only the imperative logic is
  * shared. The returned handles are identity-stable across renders, so listing
  * them in a flow's effect dep array never re-triggers the effect.
- *
- * See DESIGN.md §3.7.
  */
 export function useLazyPrepare(config: LazyPrepareConfig): LazyPrepareHandle {
   // The five lazy refs (owned here) + the runner ref.

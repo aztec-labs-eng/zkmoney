@@ -97,7 +97,16 @@ export function ActivityListRow({
       {avatarNode}
       <div className="zkm-activity-row__who">
         <div className="zkm-activity-row__name-line">
-          <span className="zkm-activity-row__name">{counterparty}</span>
+          <span
+            className={
+              // Long titles (addresses, sentences) get a readable shrink floor; see styles.css.
+              counterparty.length > 8
+                ? "zkm-activity-row__name zkm-activity-row__name--long"
+                : "zkm-activity-row__name"
+            }
+          >
+            {counterparty}
+          </span>
           {counterpartyBadge && (
             <span className="zkm-activity-row__name-badge">{counterpartyBadge}</span>
           )}

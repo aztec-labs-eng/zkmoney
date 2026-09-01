@@ -5,18 +5,18 @@ import { Network } from "@obsidion/core/constants"
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
 
 const sdkMocks = vi.hoisted(() => ({
-  fetchSipaResolverRecords: vi.fn(),
-  selectManifestSipaResolver: vi.fn(),
+  fetchSipaResolverOperators: vi.fn(),
+  selectManifestResolverOperator: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  fetchSipaResolverRecords: sdkMocks.fetchSipaResolverRecords,
-  selectManifestSipaResolver: sdkMocks.selectManifestSipaResolver,
+  fetchSipaResolverOperators: sdkMocks.fetchSipaResolverOperators,
+  selectManifestResolverOperator: sdkMocks.selectManifestResolverOperator,
 }))
 
 import { PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
 import {
-  fetchSignupResolver,
+  fetchSignupResolverOperator,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
   resolveStoredR1Key,
@@ -36,7 +36,7 @@ const DEV_TUPLE = {
 const RESOLVER = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 
 describe("oxideEnvFromTuple", () => {
-  const OPTS = { resolver: RESOLVER, l1ChainId: 11155111, accountFactory: FACTORY }
+  const OPTS = { resolverOperator: RESOLVER, l1ChainId: 11155111, accountFactory: FACTORY }
 
   it("maps the registration block (supplied factory → factory, string rollupVersion → bigint, token → feeToken)", () => {
     const env = oxideEnvFromTuple(DEV_TUPLE, OPTS)
@@ -45,7 +45,7 @@ describe("oxideEnvFromTuple", () => {
       factory: FACTORY,
       entryPoint: "0x0000000000000000000000000000000000000003",
       ensDomain: "oxidestaging.eth",
-      resolver: RESOLVER,
+      resolverOperator: RESOLVER,
       rollupVersion: 3n,
       l1ChainId: 11155111,
       feeToken: "0x0000000000000000000000000000000000000004",
@@ -88,7 +88,7 @@ describe("resolveOxideAccountFactory", () => {
   })
 })
 
-describe("fetchSignupResolver", () => {
+describe("fetchSignupResolverOperator", () => {
   afterEach(() => vi.resetAllMocks())
 
   const LIVE_TUPLE = {
@@ -100,14 +100,14 @@ describe("fetchSignupResolver", () => {
 
   it("selects the manifest-matched record (preferring the known operator) and records its owner", async () => {
     const records = [{ owner: "0xdead" }]
-    sdkMocks.fetchSipaResolverRecords.mockResolvedValue(records)
-    sdkMocks.selectManifestSipaResolver.mockReturnValue({ owner: RESOLVER })
+    sdkMocks.fetchSipaResolverOperators.mockResolvedValue(records)
+    sdkMocks.selectManifestResolverOperator.mockReturnValue({ owner: RESOLVER })
 
-    const owner = await fetchSignupResolver({} as never, LIVE_TUPLE, Network.TESTNET)
+    const owner = await fetchSignupResolverOperator({} as never, LIVE_TUPLE, Network.TESTNET)
 
     expect(owner).toBe(RESOLVER)
-    expect(sdkMocks.fetchSipaResolverRecords).toHaveBeenCalledWith({}, LIVE_TUPLE.registry)
-    expect(sdkMocks.selectManifestSipaResolver).toHaveBeenCalledWith(records, {
+    expect(sdkMocks.fetchSipaResolverOperators).toHaveBeenCalledWith({}, LIVE_TUPLE.registry)
+    expect(sdkMocks.selectManifestResolverOperator).toHaveBeenCalledWith(records, {
       pool: LIVE_TUPLE.pool,
       depositFeeStore: LIVE_TUPLE.depositFeeStore,
       resolverGatewayUrl: LIVE_TUPLE.resolverGatewayUrl,
@@ -118,10 +118,10 @@ describe("fetchSignupResolver", () => {
 
   it("throws before any read when the manifest lacks the resolver-selection surface", async () => {
     const tuple = { ...LIVE_TUPLE, depositFeeStore: undefined } as unknown as OxideEnvTuple
-    await expect(fetchSignupResolver({} as never, tuple, Network.TESTNET)).rejects.toThrow(
+    await expect(fetchSignupResolverOperator({} as never, tuple, Network.TESTNET)).rejects.toThrow(
       /resolver-selection surface/,
     )
-    expect(sdkMocks.fetchSipaResolverRecords).not.toHaveBeenCalled()
+    expect(sdkMocks.fetchSipaResolverOperators).not.toHaveBeenCalled()
   })
 })
 

@@ -116,10 +116,10 @@ function run(cmd, args, cwd) {
 
 // --- Upstream-build steps (idempotent) -------------------------------------
 
-// The forge/ABI sentinels are existence-based, so a vendor pin bump would
-// otherwise leave stale L1 artifacts (and gen_abis crashing on interfaces the
-// stale `out/` lacks). Stamp the submodule SHA; on mismatch, invalidate the
-// forge outputs + generated ABIs so they rebuild against the new pin.
+// The forge/ABI sentinels are existence-based and the tsc step below is mtime-based, so a vendor
+// pin bump would otherwise leave stale L1 artifacts (and gen_abis crashing on interfaces the
+// stale `out/` lacks). Stamp the submodule SHA; on mismatch, invalidate the forge outputs,
+// generated ABIs and every package's `dest/` so they rebuild against the new pin.
 // A container build has no repo to ask — `.dockerignore` excludes `.git` — and no
 // stale artifacts either, since the stage starts clean. So a missing SHA means
 // "nothing to invalidate", not a build failure. `OXIDE_VENDOR_SHA` supplies it
@@ -142,10 +142,17 @@ if (
   vendorSha &&
   (!existsSync(VENDOR_SHA_STAMP) || readFileSync(VENDOR_SHA_STAMP, "utf8").trim() !== vendorSha)
 ) {
-  console.error(`vendor/oxide pin moved (or first build) — clearing forge outputs + ABIs`)
+  console.error(`vendor/oxide pin moved (or first build) — clearing forge outputs, ABIs and dest/`)
   rmSync(resolve(L1_CONTRACTS, "out"), { recursive: true, force: true })
   rmSync(resolve(NITRO, "out"), { recursive: true, force: true })
   rmSync(ABI_DIR, { recursive: true, force: true })
+  // tsc emits into dest/ without pruning it, so a module the old pin had and the new one dropped
+  // survives as an orphan importing symbols the regenerated modules no longer export — and the
+  // mtime check below sees a dest/ newer than src/ and skips the package entirely. Neither the
+  // failure nor the skip is visible here: it surfaces later as a SyntaxError from a consumer.
+  for (const pkg of PACKAGES) {
+    rmSync(resolve(YARN_PROJECT, pkg, "dest"), { recursive: true, force: true })
+  }
 }
 
 if (!existsSync(SENTINELS.yarnInstall)) {
@@ -216,8 +223,10 @@ if (!tsc) {
 // don't build. oxide-client's broadcaster.ts wraps the SIPABroadcaster L2
 // contract from @oxide/noir-contracts.js — a generated package we don't
 // vendor (the wallet types that contract itself via @obsidion/contracts) —
-// and the barrel index.ts re-exports it, so both drop out. Consumers import
-// oxide-client via subpaths (fleet_signer.js,
+// and the barrel index.ts re-exports it, so both drop out, along with
+// swap_on_withdraw.ts, which imports broadcaster.ts (the sdk ports
+// `buildSwapOnWithdraw` over the wallet's own broadcaster binding instead).
+// Consumers import oxide-client via subpaths (fleet_signer.js,
 // token_operations_collector.js, …), never the barrel.
 //
 // tee-enclave's src/testing/ holds worker entrypoints that only its own *.test.ts
@@ -226,7 +235,7 @@ if (!tsc) {
 // (and that in turn forbids emit). Excluding the whole directory keeps them out of a
 // build that emits, and covers any worker oxide adds later.
 const EXTRA_EXCLUDES = {
-  "oxide-client": ["src/broadcaster.ts", "src/index.ts"],
+  "oxide-client": ["src/broadcaster.ts", "src/index.ts", "src/swap_on_withdraw.ts"],
   "tee-enclave": ["src/testing/**"],
 }
 

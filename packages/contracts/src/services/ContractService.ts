@@ -586,7 +586,7 @@ export class ContractService {
 
   /**
    * `knownAddress` anchors the fetch so the caller's (name, address) pair stays one generation's;
-   * an anchored fetch bypasses the shared cache in BOTH directions (DESIGN.md §5.3).
+   * an anchored fetch bypasses the shared cache in BOTH directions.
    */
   public async getArtifactForContract(
     contract: ContractName,

@@ -382,12 +382,16 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   fi
 fi
 
-# 6. Oxide relayer — deposits-only baseline; deposits+withdrawals once the enclave is registered.
-RELAYER_MODES="deposits"
+# 6. Oxide relayer — deposits + broadcast L1 operations (swap-on-withdraw escrow deploys)
+# baseline; withdrawals additionally need the registered enclave.
+RELAYER_MODES="deposits,l1-operations"
 if [ "$WITH_ENCLAVE" = "1" ]; then
-  RELAYER_MODES="deposits,withdrawals"
+  RELAYER_MODES="deposits,withdrawals,l1-operations"
 fi
-(cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" ./run.sh) &
+# Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits
+# against this number, and a wait tuned to a value nobody set silently changes on a vendor bump.
+(cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" \
+  OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-5000}" ./run.sh) &
 PID_RELAYER=$!
 
 # run.sh builds its runtime copy before the relayer process exists — minutes on a cold
@@ -416,4 +420,11 @@ echo ""
 echo "Press Ctrl+C to stop all services"
 
 trap "echo 'Stopping...'; kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+
+# Steady state: every service is started and no start-up path above can still tear them down. A
+# supervising sandbox-up.sh waits on this before it trusts the ports.
+if [ -n "${LAUNCHER_READY_FILE:-}" ]; then
+  : > "$LAUNCHER_READY_FILE"
+fi
+
 wait

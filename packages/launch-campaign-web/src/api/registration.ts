@@ -20,6 +20,7 @@ import { namehash } from "viem"
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+const ACCOUNT_SERVICE_USER_AGENT = "obsidion-launch-campaign"
 /** Bare tag shape, mirroring the client's `HANDLE_RE` (Register.tsx): the label the wire nameHash
  * commits to (registration-fee.md). Kept in sync so the proxy rejects the same inputs the UI does. */
 const BARE_TAG = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
@@ -63,7 +64,11 @@ function postJson(
         port: u.port,
         path: `${u.pathname}${u.search}`,
         method: "POST",
-        headers: { ...headers, "content-length": Buffer.byteLength(payload) },
+        headers: {
+          ...headers,
+          "user-agent": ACCOUNT_SERVICE_USER_AGENT,
+          "content-length": Buffer.byteLength(payload),
+        },
       },
       (res) => {
         const chunks: Buffer[] = []
@@ -144,6 +149,7 @@ function getJson(url: string): Promise<CheckAvailabilityResult> {
         port: u.port,
         path: `${u.pathname}${u.search}`,
         method: "GET",
+        headers: { "user-agent": ACCOUNT_SERVICE_USER_AGENT },
       },
       (res) => {
         const chunks: Buffer[] = []

@@ -13,12 +13,18 @@
 import type { Address, Hex, PublicClient } from "viem"
 import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecAddress } from "@aztec/aztec.js/addresses"
+import { EthAddress, type AztecAddress } from "@aztec/aztec.js/addresses"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import type { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import {
+  computeDepositMessageHash,
+  computeSiloedDepositMessageNullifier,
+} from "@oxide/oxide-lib/deposit_message_hashing.js"
 import {
   DepositFeeStoreAbi,
   SIPAAbi,
   OxidePortalEventsAbi,
-  encodeDeploySIPAContract,
+  encodeDeploySIPA,
   encodeRegistrationProofs,
   encodeSweep,
   type DomainAuthArg,
@@ -51,6 +57,49 @@ function toBigInt(value: unknown): bigint {
     return (value as { toBigInt(): bigint }).toBigInt()
   }
   return BigInt(value as number | string)
+}
+
+/**
+ * Chain-authoritative consumed check for one same-rollup SIPA sweep. The nullifier is derived from
+ * the deposit message and the recipient's NHK, then looked up at the live rollup tip; no wallet
+ * deposit record or local claimed-index list participates.
+ */
+export async function isSipaDepositClaimed(
+  node: Pick<AztecNode, "getNullifierMembershipWitness">,
+  params: {
+    l1Portal: Address
+    l1ChainId: bigint
+    l2Token: AztecAddress
+    rollupVersion: bigint
+    recipient: AztecAddress
+    messageSecret: Fr
+    amount: bigint
+    inboxIndex: bigint
+    masterNullifierHidingKey: GrumpkinScalar
+  },
+): Promise<boolean> {
+  // oxide-lib currently resolves its Aztec value classes through a second workspace pin. The
+  // values are wire-identical; keep the nominal-version bridge at this package boundary.
+  const messageHash = await computeDepositMessageHash(
+    {
+      l1Portal: EthAddress.fromString(params.l1Portal),
+      l1ChainId: params.l1ChainId,
+      l2Portal: params.l2Token,
+      rollupVersion: params.rollupVersion,
+    } as never,
+    {
+      sharedSecretSalt: params.messageSecret,
+      recipient: params.recipient,
+      amount: params.amount,
+      messageLeafIndex: new Fr(params.inboxIndex),
+    } as never,
+  )
+  const nullifier = await computeSiloedDepositMessageNullifier(
+    params.l2Token as never,
+    messageHash,
+    params.masterNullifierHidingKey as never,
+  )
+  return (await node.getNullifierMembershipWitness("latest", nullifier as never)) !== undefined
 }
 
 /**
@@ -327,7 +376,7 @@ export function encodeRecoverErc20Call(params: {
  * fallback for when no relayer picks a discovered deposit up). Mirrors the
  * relayer's own construction: an undeployed SIPA is deployed and swept
  * atomically through Multicall3 `aggregate3` (both sub-calls all-or-nothing);
- * a deployed SIPA is swept directly — a second `deploySIPAContract` would
+ * a deployed SIPA is swept directly — a second `deploySIPA` would
  * revert on the CREATE2 collision. Pass the recipient's own L1 address as
  * `sweepArgs.relayer` so the pool tip returns to them. Submission is the
  * caller's channel (external wallet pays gas).
@@ -335,7 +384,8 @@ export function encodeRecoverErc20Call(params: {
 export function buildSipaSweepCall(params: {
   /** Whether the SIPA already has code (`getCode` non-empty). */
   deployed: boolean
-  registry: Address
+  /** The CREATE2 deployer the deploy leg targets. */
+  sipaFactory: Address
   sipa: Address
   deployArgs: SipaDeployArgs
   sweepArgs: SweepArgs
@@ -347,9 +397,9 @@ export function buildSipaSweepCall(params: {
   }
   const calls = [
     {
-      target: params.registry,
+      target: params.sipaFactory,
       allowFailure: false,
-      callData: encodeDeploySIPAContract(params.deployArgs),
+      callData: encodeDeploySIPA(params.deployArgs),
     },
     { target: params.sipa, allowFailure: false, callData: sweepData },
   ]
@@ -370,11 +420,12 @@ export function buildSipaSweepCall(params: {
 export function buildRegistrationSweepCall(params: {
   /** Whether the SIPA already has code (`getCode` non-empty). */
   deployed: boolean
-  registry: Address
+  /** The CREATE2 deployer the deploy leg targets. */
+  sipaFactory: Address
   sipa: Address
   /** The registration SIPA's create2 deploy args; its `intentHash` is `keccak256(registrationData)`. */
   deployArgs: SipaDeployArgs
-  /** ABI-encoded `RegistrationRecord` — the sweep's revealed `intentData`. */
+  /** ABI-encoded registration intent — the sweep's revealed `intentData`. */
   registrationData: Hex
   consentSig: Hex
   domainAuth: DomainAuthArg
@@ -388,7 +439,7 @@ export function buildRegistrationSweepCall(params: {
 }): SipaSweepCall {
   return buildSipaSweepCall({
     deployed: params.deployed,
-    registry: params.registry,
+    sipaFactory: params.sipaFactory,
     sipa: params.sipa,
     deployArgs: params.deployArgs,
     sweepArgs: {

@@ -14,20 +14,32 @@ const bootModeEnv = {
   VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
 }
 
+// Watching a flow run (`pnpm test:e2e:headed`): E2E_SLOW_MO pads every action so the UI is
+// readable at human speed instead of flashing past.
+const SLOW_MO = Number(process.env.E2E_SLOW_MO ?? 0)
+
 export default defineConfig({
   testDir: "e2e",
   workers: 1,
   timeout: 600_000,
   expect: { timeout: 30_000 },
-  reporter: [["list"]],
+  // The HTML report is what CI uploads; `pnpm test:e2e:report` opens the last local one.
+  reporter: [["list"], ["html", { open: "never" }]],
   use: {
     ...devices["Desktop Chrome"],
     baseURL: `http://localhost:${PORT}`,
+    // A failed run has to be diagnosable from the artifact alone — these flows are minutes long
+    // and mostly unreproducible locally. Trace carries the DOM/network/console timeline; the
+    // video shows what the flow looked like when it stalled.
+    trace: "retain-on-failure",
+    video: "retain-on-failure",
+    screenshot: "only-on-failure",
     launchOptions: {
       // --disable-dev-shm-usage: WASM proving churns a large heap; the default
       // /dev/shm is too small in headless/container runs and the tab crashes
       // ("target closed") — route shared memory to /tmp instead.
       args: ["--disable-dev-shm-usage"],
+      slowMo: SLOW_MO,
     },
   },
   webServer: {

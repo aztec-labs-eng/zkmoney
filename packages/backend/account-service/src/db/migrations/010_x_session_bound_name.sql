@@ -1,7 +1,7 @@
 -- The session's name binding: HMAC(pepper, "x-session:bound-name" ‖ NUL ‖ nameHashBytes) over the
 -- verified handle's wire nameHash. /domain/sign hashes the incoming nameHash the same way and
 -- refuses a mismatch — the tag a browser claims is the handle X vouched for, never the client's
--- input (DESIGN.md §3.5). A digest rather than the handle or its raw nameHash: this table is why
+-- input. A digest rather than the handle or its raw nameHash: this table is why
 -- migration 004 hashed the X user id, and a raw namehash over an enumerable handle space is
 -- dictionary-reversible.
 --

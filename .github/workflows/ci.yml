@@ -208,6 +208,8 @@ jobs:
       # `pnpm build` is vite + swc and never runs tsc, so typecheck explicitly.
       - name: Typecheck
         run: pnpm --filter "@obsidion/desktop-download-web" typecheck
+      - name: Test
+        run: pnpm --filter "@obsidion/desktop-download-web" test
       - name: Build
         run: pnpm --filter "@obsidion/desktop-download-web" build
 

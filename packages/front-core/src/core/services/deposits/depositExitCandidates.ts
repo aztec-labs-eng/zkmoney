@@ -38,13 +38,15 @@ export interface DepositExitEnumeration {
   residuals: DepositExitResidual[]
 }
 
-/** Production `RefundDepositL1Reads` over a viem client + the frozen portal (sdk log readers). */
+/** Production `RefundDepositL1Reads` over a viem client + the relevant portal (sdk log readers). */
 export function createDepositExitL1Reads(
   publicClient: PublicClient,
   portal: Address,
+  range?: { fromBlock: bigint; toBlock: bigint },
 ): RefundDepositL1Reads<{ toString(): string }> {
   return {
-    readSweepEvents: (sipaAddress) => readSweepEvents(publicClient, sipaAddress as Address),
+    readSweepEvents: (sipaAddress) =>
+      readSweepEvents(publicClient, sipaAddress as Address, range?.fromBlock, range?.toBlock),
     readDepositMessageKey: (sweepTxHash, inboxIndex) =>
       readDepositMessageKey(publicClient, portal, sweepTxHash as Hex, inboxIndex),
   }
