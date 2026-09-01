@@ -23,6 +23,29 @@ is idempotent — it completes a partially-up stack, detects a wiped chain under
 `sandbox.json`, and never restarts a healthy anvil/aztec. Logs land in
 `/tmp/webwallet-sandbox-logs/`.
 
+### Watching the e2e
+
+The flows are minutes long and mostly assert on user-visible copy, so seeing one run is the
+fastest way to judge what they actually cover.
+
+```shell
+pnpm test:e2e:ui                        # Playwright UI: timeline + DOM snapshot per step
+pnpm test:e2e:headed                    # real browser window, full suite
+pnpm test:e2e:headed paylink            # ...one spec
+E2E_SLOW_MO=250 pnpm test:e2e:headed    # pad every action so the UI is readable
+pnpm test:e2e:debug                     # Playwright Inspector, step through
+pnpm test:e2e:report                    # open the HTML report from the last run
+```
+
+Every run leaves an HTML report in `playwright-report/`; a failing test additionally keeps a
+trace, a video and a screenshot under `test-results/` (open one with
+`pnpm exec playwright show-trace <trace.zip>`). CI uploads both as the `web-wallet-e2e-report`
+artifact. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry
+enough evidence to diagnose it.
+
+`PW_REUSE_SERVER=1` reuses whatever already serves the port instead of rebuilding — worth it while
+iterating on a spec, wrong the moment you touch app source or a contract artifact.
+
 ## Pointing it at another network
 
 Every network-dependent value resolves once in `src/config/env.ts` — `resolveBootConfig()` runs

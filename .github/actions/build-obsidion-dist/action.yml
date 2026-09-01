@@ -1,0 +1,77 @@
+name: Build @obsidion dist chain
+description: >-
+  The core -> contracts -> sdk -> front-core dist chain the browser wallet resolves from, restored
+  from cache or built on a miss.
+
+# Deliberately a cache rather than a producer job the consumers depend on: the e2e shards already
+# run this build concurrently, so lifting it into a producer would remove ~1.7 min of parallel work
+# and add ~3.6 min of serial work ahead of it — a net loss on the critical path. Every consumer
+# shares the key, so whichever runs first warms the rest.
+#
+# LOAD-BEARING KEY: `packages/contracts/dist/artifacts/target/` holds COPIES of the compiled
+# contract artifacts, so a hit serves whatever artifacts the cached dist was built from — not the
+# ones the run downloaded. The key must therefore name every input that can change an artifact: the
+# Noir sources and Nargo.tomls, aztec-version (the compiler), and oxide-sha (the vendored
+# contracts). Drop one and a stale artifact ships silently — a client encoding against an ABI the
+# deployed contract does not have.
+
+inputs:
+  oxide-sha:
+    description: Vendored oxide commit, from init-oxide-submodule.sh.
+    required: true
+  aztec-version:
+    description: Aztec toolchain version — the Noir compiler the artifacts came from.
+    required: true
+
+outputs:
+  cache-hit:
+    description: Whether the chain was restored rather than built.
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ cannot shorten the rebuild —
+    # the build step is skipped wholesale on a hit instead.
+    - uses: actions/cache@v4
+      id: cache
+      with:
+        path: |
+          packages/core/dist
+          packages/config-client/dist
+          packages/contracts/dist
+          packages/proving-progress/dist
+          packages/sdk/dist
+          packages/front-core/dist
+          vendor/oxide/l1-contracts/node_modules
+          vendor/oxide/l1-contracts/out
+          vendor/oxide/l1-contracts/lib/nitro-validator/out
+          vendor/oxide/yarn-project/l1-contracts/src/abis
+          vendor/oxide/yarn-project/oxide-lib/dest
+          vendor/oxide/yarn-project/resolver-lib/dest
+          vendor/oxide/yarn-project/tee-enclave/dest
+          vendor/oxide/yarn-project/l1-contracts/dest
+          vendor/oxide/yarn-project/refund-proof/dest
+          vendor/oxide/yarn-project/oxide-client/dest
+          vendor/oxide/noir-projects/frozen_notes_refund/target
+          vendor/oxide/noir-projects/frozen_deposit_refund/target
+          vendor/oxide/noir-projects/unprocessed_deposit_refund/target
+        key:
+          web-deps-${{ inputs.oxide-sha }}-${{ inputs.aztec-version }}-${{
+          hashFiles('packages/core/src/**', 'packages/core/package.json',
+          'packages/config-client/src/**', 'packages/config-client/package.json',
+          'packages/contracts/src/**/*.ts',
+          'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+          'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
+          'packages/contracts/package.json', 'packages/proving-progress/src/**',
+          'packages/proving-progress/package.json', 'packages/sdk/src/**',
+          'packages/sdk/package.json', 'packages/front-core/src/**',
+          'packages/front-core/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
+
+    # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
+    # build:sdk chains core -> contracts -> sdk plus build-oxide-tee (the vendored @oxide packages).
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        pnpm --filter @obsidion/config-client build
+        cd packages/front-core && pnpm build:sdk && pnpm build
