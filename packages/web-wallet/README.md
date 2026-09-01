@@ -7,7 +7,7 @@ title: web-wallet — launch-campaign browser wallet
 The zk.money **web wallet** for the launch campaign: users claim their X handle as their username,
 see their private L2 balances, and generate payment links. The package holds the running app —
 onboarding (passkey → gasless L1 claim → ClaimFPC sponsored setup), the paylink and SIPA-deposit
-rails, the browser platform seams, the Playwright e2e, and the design docs.
+rails, the browser platform seams, and the Playwright e2e.
 
 ## Run it locally
 
@@ -22,6 +22,29 @@ All four run from `packages/web-wallet/` (`sandbox:down` also exists at the repo
 is idempotent — it completes a partially-up stack, detects a wiped chain under a surviving
 `sandbox.json`, and never restarts a healthy anvil/aztec. Logs land in
 `/tmp/webwallet-sandbox-logs/`.
+
+### Watching the e2e
+
+The flows are minutes long and mostly assert on user-visible copy, so seeing one run is the
+fastest way to judge what they actually cover.
+
+```shell
+pnpm test:e2e:ui                        # Playwright UI: timeline + DOM snapshot per step
+pnpm test:e2e:headed                    # real browser window, full suite
+pnpm test:e2e:headed paylink            # ...one spec
+E2E_SLOW_MO=250 pnpm test:e2e:headed    # pad every action so the UI is readable
+pnpm test:e2e:debug                     # Playwright Inspector, step through
+pnpm test:e2e:report                    # open the HTML report from the last run
+```
+
+Every run leaves an HTML report in `playwright-report/`; a failing test additionally keeps a
+trace, a video and a screenshot under `test-results/` (open one with
+`pnpm exec playwright show-trace <trace.zip>`). CI uploads both as the `web-wallet-e2e-report`
+artifact. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry
+enough evidence to diagnose it.
+
+`PW_REUSE_SERVER=1` reuses whatever already serves the port instead of rebuilding — worth it while
+iterating on a spec, wrong the moment you touch app source or a contract artifact.
 
 ## Pointing it at another network
 
@@ -327,13 +350,13 @@ without the flag carries none of it. Caveats and how to read a report:
 
 - **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth
   session gates the existing domain-owner `NameClaim` signature, and the claimed tag is the
-  session's server-verified X handle (DESIGN.md §3.5).
+  session's server-verified X handle.
 - **Account** → same `ObsidionAccountAlpha` accounts as mobile; the MSK derives from the passkey's
   WebAuthn PRF, so browser and iOS produce the same address from the same synced passkey.
 - **Balances / sends / receives** → full PXE in the browser (WASM proving), oxide token + TEE
   co-signing + SIPA deposits.
 - **Gasless txs** → `ClaimFPC`, a separate top-of-callstack FPC whose eligibility witness is the
-  user's own NameClaim + bootstrap-key binding (DESIGN.md §2.2.3).
+  user's own NameClaim + bootstrap-key binding.
 
 ## Decisions (settled)
 

@@ -5,8 +5,6 @@ Obsidion's **name-claim server** for deposit-gated registration
 to claim an oxide `Registry` name, plus the operator-signed `SignedTerms` issued beside it that set
 the registration fee and minimum deposit for that name.
 
-Design: DESIGN.md §3.5 (backend services).
-
 ## Status
 
 - ✅ **domain-signer** — the standalone EIP-712 `NameClaim` signer. Self-contained: needs only the
@@ -40,8 +38,8 @@ tables.
 
 ## Boot config
 
-The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names
-(DESIGN.md §5.3) — the only source, on every tier: the chain id from the document's `shared`
+The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names —
+the only source, on every tier: the chain id from the document's `shared`
 block, then the `Registry` and (when present) `RegistrationController` from the oxide manifest the
 resolved version points at. `src/profileBoot.ts` refuses a document whose `network` or `profileId`
 disagrees with `NETWORK` / `CONFIG_EXPECTED_PROFILE_ID`, and a manifest whose chain id disagrees

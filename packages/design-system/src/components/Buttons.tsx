@@ -15,6 +15,8 @@ export interface PrimaryGradientButtonProps {
   onClick?: () => void
   className?: string
   style?: CSSProperties
+  /** Stable hook for the e2e. Set it on CTAs that drive a flow, so a copy change is not a red suite. */
+  testId?: string
 }
 
 /** Optics for the "dark" secondary capsule. Chrome/Edge bend the live backdrop
@@ -41,6 +43,7 @@ export function PrimaryGradientButton({
   onClick,
   className,
   style,
+  testId,
 }: PrimaryGradientButtonProps) {
   const disabled = isLoading || isDisabled
   const label = (
@@ -54,6 +57,7 @@ export function PrimaryGradientButton({
     return (
       <Glass
         role="button"
+        data-testid={testId}
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled || undefined}
         className={[
@@ -81,6 +85,7 @@ export function PrimaryGradientButton({
   return (
     <button
       type="button"
+      data-testid={testId}
       className={[
         "zkm-btn-reset zkm-pressable zkm-primary-btn",
         buttonStyle === "danger" ? "zkm-primary-btn--danger" : "zkm-primary-btn--gradient",
