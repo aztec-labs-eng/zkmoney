@@ -763,6 +763,12 @@ jobs:
       # sandbox-up builds (~4m16s and ~1m18s measured), and both are pure functions of the vendor
       # pin — run.sh and sandbox-up.sh each stamp .vendor-sha and skip when it matches. Restoring
       # them here is what turns bring-up from ~8.7 min into ~2.5 min.
+      #
+      # A cache only — bring-up still builds them inline on a miss. Starting the relayer build
+      # early in the background does not work: it needs vendor/oxide/.../l1-contracts/src/abis,
+      # which `Build @obsidion dist chain` generates, and it must finish before `sandbox:up` or the
+      # launcher's own run.sh races it. That leaves no window worth using, and a miss only happens
+      # when the vendor pin moves.
       # The relayer's sqlite state is deployment-scoped and must NOT be cached: it is namespaced by
       # the l2Token of a chain that no longer exists by the next run, and the relayer refuses to
       # reuse it ("state database deployment mismatch").
@@ -778,24 +784,6 @@ jobs:
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
         run: rm -f packages/backend/oxide-relayer/runtime/*.sqlite3*
-
-      # On a miss, build the relayer NOW and in the background: it is self-contained (its own yarn
-      # realm under runtime/, no pnpm workspace involvement) so it needs nothing but the vendored
-      # tree and the contract artifacts downloaded above. That hides its ~4 min behind the install,
-      # the @obsidion build and both contract deploys, which is the same overlap trick sdk-tests
-      # and fpc-helpers already use for their sandbox launch.
-      - name: Start relayer runtime build (cache miss only)
-        if: steps.oxide-runtime-cache.outputs.cache-hit != 'true'
-        run: |
-          # The vendored relayer realm pins yarn@4.5.2 through corepack, and yarn is not a
-          # dependency we install. `setup-pnpm` normally provides the shim, but it runs after this
-          # step so the build can overlap it — so enable corepack here. Safe because
-          # `actions/setup-node` has already put a writable tool-cache node at the head of PATH,
-          # which is what `corepack enable`'s symlink into node's prefix needs.
-          corepack enable
-          nohup ./run.sh --build-only > /tmp/relayer-build.log 2>&1 &
-          echo $! > /tmp/relayer-build.pid
-        working-directory: packages/backend/oxide-relayer
 
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
@@ -813,19 +801,6 @@ jobs:
         with:
           oxide-sha: ${{ env.OXIDE_SHA }}
           aztec-version: ${{ env.AZTEC_VERSION }}
-
-      # Fail here rather than inside sandbox-up, where a dead background build would surface as an
-      # opaque "relayer did not start" after its own 12-minute wait. `wait` is not usable: each
-      # step is its own shell, and the build is a child of the step that launched it — so poll the
-      # pid, then let the built entrypoint be the success condition.
-      - name: Await relayer runtime build (cache miss only)
-        if: steps.oxide-runtime-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 20
-        run: |
-          while kill -0 "$(cat /tmp/relayer-build.pid)" 2>/dev/null; do sleep 5; done
-          if [ ! -f packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js ]; then
-            echo "relayer runtime build produced no entrypoint:"; tail -60 /tmp/relayer-build.log; exit 1
-          fi
 
       # Playwright's own bundled Chromium (config uses devices["Desktop Chrome"], no
       # system-Chromium executablePath); browsers cached keyed on the resolved version.
