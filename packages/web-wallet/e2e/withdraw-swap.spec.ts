@@ -67,25 +67,39 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
   await expect(confirm).toBeEnabled({ timeout: 180_000 })
   await confirm.click()
 
-  // The detail sheet is fed by WithdrawalTrackingService and changes to Paid only after the
-  // relayer's real L1 transaction, so this is deliberately stronger than a UI success toast. It
-  // proves the burn was released to the escrow — not that the swap ran.
-  await expect(page.getByText("Paid", { exact: true })).toBeVisible({ timeout: 600_000 })
-
-  // The persisted record is the documented recovery handle: with the recipient it rebuilds the
-  // factory deploy args by hand.
-  const swap = await page.evaluate(() => {
-    const key = Object.keys(localStorage).find((k) => k.endsWith("@obsidion/withdrawals/records"))
-    const records = JSON.parse(localStorage.getItem(key!) ?? "[]") as Array<{
-      swapOutput?: string
-      swapEscrow?: string
-      swapNonce?: string
-      swapRelayerTip?: string
-      recipient: string
-    }>
-    return records.find((r) => r.swapOutput)
-  })
+  // Once the burn is signed the modal hands off to the notifications panel, so the persisted
+  // record is the signal: WithdrawalTrackingService flips it to `done` only after the relayer's
+  // real L1 release — deliberately stronger than a UI toast. It proves the burn was released to
+  // the escrow, not that the swap ran. The proven tip only advances with mined L2 blocks, so
+  // drive between checks. The record is also the documented recovery handle: with the recipient
+  // it rebuilds the factory deploy args by hand.
+  const swapRecord = () =>
+    page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.endsWith("@obsidion/withdrawals/records"))
+      const records = Object.values(
+        JSON.parse(localStorage.getItem(key!) ?? "{}") as Record<
+          string,
+          {
+            phase: string
+            swapOutput?: string
+            swapEscrow?: string
+            swapNonce?: string
+            swapRelayerTip?: string
+            recipient: string
+          }
+        >,
+      )
+      return records.find((r) => r.swapOutput) ?? null
+    })
+  let swap = await swapRecord()
+  for (let i = 0; i < 40 && swap?.phase !== "done"; i++) {
+    driveBlocks(1)
+    await page.waitForTimeout(10_000)
+    swap = await swapRecord()
+  }
   expect(swap, "the withdrawal record must carry the escrow plan").toBeTruthy()
+  expect(swap!.phase).toBe("done")
+  await expect(page.getByText(/Withdrawal complete/)).toBeVisible({ timeout: 30_000 })
   expect(swap!.swapEscrow).toBeTruthy()
   expect(swap!.swapNonce).toBeTruthy()
 
