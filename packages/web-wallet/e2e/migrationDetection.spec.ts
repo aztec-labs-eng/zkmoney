@@ -44,15 +44,19 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   )
 
   await page.getByRole("button", { name: "Create payment link" }).click()
-  await page.getByLabel("Amount (zkUSD)").fill("5")
-  await page.getByRole("button", { name: "Continue" }).click()
-  await expect(page.getByRole("button", { name: "Create link" })).toBeEnabled({ timeout: 180_000 })
-  await page.getByRole("button", { name: "Create link" }).click()
-  await raceErrorModal(page, "Link created")
+  await page.getByLabel("Amount", { exact: true }).fill("5")
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("button", { name: "Confirm" }).click()
+  await expect(page.getByText("Charged amount")).toBeVisible()
+  // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
+  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({ timeout: 180_000 })
+  await page.getByRole("button", { name: "Create paylink" }).click()
+  await raceErrorModal(page, "Additional information")
 
-  // Balance lands as real notes ($100 deposit − $5 escrowed). The success screen has no
-  // "Go to wallet" — close the new-link modal to land back on home.
+  // Balance lands as real notes ($100 deposit − $5 escrowed). Success is the link's own detail
+  // sheet over Activity — close it and return Home for the balance read.
   await page.getByRole("button", { name: "Close" }).click()
+  await page.getByRole("button", { name: "Home" }).click()
   await expect(page.getByText("$95.00", { exact: true })).toBeVisible({ timeout: 240_000 })
 
   // Steady state: the real sandbox manifest has history: [] — no modal.
