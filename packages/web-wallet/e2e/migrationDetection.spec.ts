@@ -38,10 +38,11 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)
   if (!paramsMatch)
     throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${fundOut.slice(-800)}`)
-  await page.evaluate(
-    (p) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p])),
-    JSON.parse(paramsMatch[1]!),
-  )
+  await page.evaluate((p) => {
+    localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p]))
+    // The deposit screen's first-visit disclaimer would sit over the Generate button below.
+    localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
+  }, JSON.parse(paramsMatch[1]!))
 
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("5")
@@ -49,7 +50,9 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   await page.getByRole("button", { name: "Confirm" }).click()
   await expect(page.getByText("Charged amount")).toBeVisible()
   // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
-  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({ timeout: 180_000 })
+  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
+    timeout: 180_000,
+  })
   await page.getByRole("button", { name: "Create paylink" }).click()
   await raceErrorModal(page, "Additional information")
 
