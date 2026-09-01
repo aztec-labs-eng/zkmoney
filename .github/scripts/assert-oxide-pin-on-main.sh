@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail when the committed `vendor/oxide` pin is not an ancestor of oxide's `v5`.
+# Fail when the committed `vendor/oxide` pin is not an ancestor of oxide's `main`.
 #
 # A pin reachable only from an unmerged oxide branch builds fine and passes every
 # other gate, so it goes unnoticed until a downstream branch pins something else
@@ -8,11 +8,11 @@
 # a feature is in flight; carrying it INTO next/main is what this rejects.
 #
 # Asks the API rather than cloning: the pin is a gitlink in this repo's own tree,
-# and `compare/v5...<pin>` answers ancestry without fetching oxide at all.
+# and `compare/main...<pin>` answers ancestry without fetching oxide at all.
 set -euo pipefail
 
 OXIDE_REPO="${OXIDE_REPO:-aztec-labs-eng/oxide}"
-OXIDE_BRANCH="${OXIDE_BRANCH:-v5}"
+OXIDE_BRANCH="${OXIDE_BRANCH:-main}"
 
 pin=$(git ls-tree HEAD vendor/oxide | awk '{print $3}')
 if [ -z "$pin" ]; then
@@ -21,12 +21,12 @@ if [ -z "$pin" ]; then
 fi
 echo "vendor/oxide pin: $pin"
 
-# behind    → pin is a strict ancestor of v5
-# identical → pin IS v5's tip
-# ahead / diverged → not on v5
+# behind    → pin is a strict ancestor of main
+# identical → pin IS main's tip
+# ahead / diverged → not on main
 # `gh api` writes the error body to STDOUT on a failed call, so a `|| echo unreachable`
 # fallback would capture the body concatenated with the sentinel and fall through to the
-# "not on v5" arm — reporting a bad pin when the real fault is a token that cannot read
+# "not on main" arm — reporting a bad pin when the real fault is a token that cannot read
 # oxide. Overwrite on non-zero exit instead, so the sentinel is the only value that survives.
 if ! status=$(gh api "repos/${OXIDE_REPO}/compare/${OXIDE_BRANCH}...${pin}" --jq '.status' 2>/dev/null); then
   status="unreachable"
