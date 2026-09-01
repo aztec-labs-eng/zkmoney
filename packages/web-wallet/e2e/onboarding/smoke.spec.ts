@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { collectPageErrors } from "./helpers"
+import { collectPageErrors } from "../support/browser"
 
 // Wallet routes require a passkey breadcrumb AND a claimed identity (App.tsx
 // gate) — seed both so "/" gets past the identity gate and exercises the full

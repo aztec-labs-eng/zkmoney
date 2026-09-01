@@ -3,9 +3,9 @@ import {
   addVirtualAuthenticator,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
-  onboard,
   wipeBrowserData,
-} from "./helpers"
+} from "../support/browser"
+import { onboard } from "../support/onboarding"
 
 // The real-components onboarding flow (test plan §1 exit criterion, first half):
 // passkey (PRF) → MSK → L2 account → NameClaim through account-service → the revealed
@@ -13,7 +13,7 @@ import {
 // quote → the relayer's sweep registers the name and the detection tick settles the
 // identity. The ClaimFPC subscribe + account setup ride the registration broadcast's
 // sponsored batch. account-service runs in test mode (sandbox); everything else is
-// live. The stage-by-stage on-chain assertions live in `onboard` (helpers.ts).
+// live. The stage-by-stage on-chain assertions live in `onboard` (support/onboarding.ts).
 test("onboarding: passkey → deposit-funded claim → home", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)
   const handle = `pw${Date.now().toString(36)}`

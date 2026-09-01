@@ -13,6 +13,14 @@
 const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 
 /**
+ * Waiting on a chain-driven phase change — the relayer's deposit poll, its sweep, and the L1→L2
+ * credit ripening in a mined block. The interval is wide on purpose: each mined block costs a slot
+ * of chain time ({@link CHAIN_SECONDS_PER_BLOCK}), so a tight poll would warp the chain by hours
+ * over a suite run and walk the App Attest FPC into the next UTC day.
+ */
+export const CHAIN_POLL = { timeout: 180_000, intervals: [10_000] }
+
+/**
  * Chain seconds one mined block costs — one slot on the local network. Measured against a running
  * sandbox, not assumed.
  *
@@ -22,16 +30,23 @@ const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
  */
 export const CHAIN_SECONDS_PER_BLOCK = 72
 
+/**
+ * The sequencer refuses an empty block while it is already building one. The chain advances
+ * either way, which is all a caller of {@link mineBlocks} wants, so this is a no-op and not a
+ * failure — a poll that mines between reads must not die because a real block got there first.
+ */
+const BUSY_BUILDING = /runBuild returned undefined/
+
 async function nodeDebug(method: string, params: unknown[] = []): Promise<void> {
   const res = await fetch(NODE_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: `nodeDebug_${method}`, params }),
   })
-  if (!res.ok) {
-    throw new Error(`nodeDebug_${method} on ${NODE_URL}: HTTP ${res.status} ${await res.text()}`)
-  }
-  const body = (await res.json()) as { error?: { message?: string } }
+  const raw = await res.text()
+  if (BUSY_BUILDING.test(raw)) return
+  if (!res.ok) throw new Error(`nodeDebug_${method} on ${NODE_URL}: HTTP ${res.status} ${raw}`)
+  const body = JSON.parse(raw) as { error?: { message?: string } }
   if (body.error) {
     // Both calls need the automine sequencer `--local-network` runs; say so, because the failure
     // otherwise reads as a transport problem.
@@ -54,4 +69,9 @@ export async function mineBlocks(count = 1): Promise<void> {
  */
 export async function warpChainBy(seconds: number): Promise<void> {
   await nodeDebug("warpL2TimeAtLeastBy", [seconds])
+}
+
+/** Advances L1 and L2 time to at least `unixSeconds` — see {@link ./global-setup.ts}. */
+export async function warpChainTo(unixSeconds: number): Promise<void> {
+  await nodeDebug("warpL2TimeAtLeastTo", [unixSeconds])
 }

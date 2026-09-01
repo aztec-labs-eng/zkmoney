@@ -563,9 +563,9 @@ jobs:
       - name: Run web-wallet unit tests
         run: cd packages/web-wallet && pnpm test
 
-  # Seconds-long gate that turns e2e/shards.json into the matrix below, failing if a spec file is
-  # in no shard (it would silently never run) or in two. Its own job because a matrix cannot be
-  # computed from a step inside the job it configures.
+  # Seconds-long gate that turns e2e/support/shards.json into the matrix below, failing if a spec
+  # file is in no shard (it would silently never run) or in two. Its own job because a matrix
+  # cannot be computed from a step inside the job it configures.
   e2e-shards:
     name: E2E Shard Map
     runs-on: ubuntu-latest
@@ -577,7 +577,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: map
-        run: echo "matrix=$(node e2e/verify-shards.mjs)" >> "$GITHUB_OUTPUT"
+        run: echo "matrix=$(node e2e/support/verify-shards.mjs)" >> "$GITHUB_OUTPUT"
         working-directory: packages/web-wallet
 
   web-wallet-e2e:
@@ -593,7 +593,8 @@ jobs:
     # sandbox, so there is no shared anvil nonce, chain clock or PXE store to race — the hazards
     # that make `workers > 1` against a single chain a bad trade under a zero-retry policy. The
     # price is that every shard repays the same ~6 min of setup + bring-up, so the group list in
-    # e2e/shards.json is balanced by measured duration and kept as short as the slowest group allows.
+    # e2e/support/shards.json is balanced by measured duration and kept as short as the slowest
+    # group allows.
     strategy:
       fail-fast: false
       matrix:
