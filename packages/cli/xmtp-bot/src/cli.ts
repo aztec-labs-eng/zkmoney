@@ -15,7 +15,6 @@ import { log } from "./log.ts"
 import { installOutputScrubber, redactUrl, scrubUrls } from "./redact.ts"
 import { runRegister } from "./commands/register.ts"
 import { runSendPayment } from "./commands/sendPayment.ts"
-import { runSendBadMetadata } from "./commands/sendBadMetadata.ts"
 import { runListen } from "./commands/listen.ts"
 import { runSendRequest } from "./commands/sendRequest.ts"
 import { runListRequests } from "./commands/listRequests.ts"
@@ -116,11 +115,12 @@ export function createProgram(): Command {
   program
     .command("send-payment <recipient> <amount>")
     .description(
-      "Send <amount> DAI (human-readable, e.g. 10) to <recipient> with verified XMTP metadata",
+      "Send <amount> DAI (human-readable, e.g. 10) to <recipient>; the sender tag rides the on-chain meta",
     )
-    .action(async (recipient: string, amount: string) => {
+    .option("--note <text>", "memo carried in the on-chain Transfer.meta (max 145 UTF-8 bytes)")
+    .action(async (recipient: string, amount: string, cmdOpts: { note?: string }) => {
       const { tag, config } = await buildConfig(program)
-      await runSendPayment({ tag, recipient, amount, config })
+      await runSendPayment({ tag, recipient, amount, note: cmdOpts.note, config })
     })
 
   program
@@ -132,24 +132,9 @@ export function createProgram(): Command {
     })
 
   program
-    .command("send-bad-metadata <recipient> <amountAtomic>")
-    .description("Send a hand-crafted (unverified) payment metadata message")
-    .option("--token <address>", "token contract address (defaults to DAI fixture)")
-    .action(async (recipient: string, amountAtomic: string, cmdOpts: { token?: string }) => {
-      const { tag, config } = await buildConfig(program)
-      await runSendBadMetadata({
-        tag,
-        recipient,
-        amountAtomic,
-        tokenAddress: cmdOpts.token,
-        config,
-      })
-    })
-
-  program
     .command("listen")
     .description(
-      "Run the full counterparty: receive pipeline (verified transfers, contacts, requests) " +
+      "Run the full counterparty: chain-scanned transfers plus the XMTP pipeline (contacts, requests) " +
         "with auto-pay of capped requests",
     )
     .option(

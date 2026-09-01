@@ -58,7 +58,13 @@ export interface AztecWallet {
    * `TransferEvent` via PXE sync — no offchain envelope is shipped on the
    * XMTP wire.
    */
-  transferToTag(args: { recipientL2Address: string; amount: string }): Promise<{
+  transferToTag(args: {
+    recipientL2Address: string
+    amount: string
+    requestId?: string
+    senderTag?: string
+    memo?: string
+  }): Promise<{
     txHash: string
     amountAtomic: bigint
   }>
@@ -267,18 +273,20 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       const result = await tokenService.sendToken(recipientAddress, args.amount, {
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
+        requestId: args.requestId,
+        senderTag: args.senderTag,
+        memo: args.memo,
         sendOptions: {
           from: account.getAddress(),
           fee: { paymentMethod: sponsoredFeePaymentMethod },
         },
       })
 
-      // Early-broadcast mode: we send the message as soon as the tx is submitted.
       const txHashString = await result.txHash
       const sentTxEffects = (await result.sentTx) as { amount?: bigint }
       const amountAtomic = sentTxEffects?.amount ?? 0n
 
-      log.info("transfer submitted (early broadcast)", {
+      log.info("transfer submitted", {
         txHash: txHashString,
         amountAtomic: amountAtomic.toString(),
       })

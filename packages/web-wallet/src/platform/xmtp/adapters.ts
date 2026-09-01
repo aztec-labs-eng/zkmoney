@@ -1,72 +1,28 @@
 /**
- * Web implementations of the front-core receiver ports (stage-3 inbox): transfer verification over
- * the asset layer's TokenService + browser PXE, sender-tag resolution over the Registry binder
- * (always a fresh manifest — the contact cache never vouches for a sender), and store writes over
- * the web singletons (TransactionStorage, RequestStorage, ContactStorage).
+ * Web implementations of the front-core receiver ports (stage-3 inbox): sender-tag resolution over
+ * the Registry binder (always a fresh manifest — the contact cache never vouches for a sender) and
+ * store writes over the web singletons (RequestStorage, ContactStorage). Transfer receive is
+ * chain-native (`TransferScannerMount`), not an XMTP port.
  */
 
-import { TxHash } from "@aztec/stdlib/tx"
-import type { ObsidionWallet, TokenService } from "@obsidion/sdk"
 import {
-  createTokenTransferVerifier,
   incomingRequestToRow,
   type Contact,
   type ContactsByL2,
-  type ITokenTransferVerifier,
   type IncomingRequestInput,
-  type PendingHintNodeLike,
-  type PendingHintTxReceiptLike,
   type RequestStorage,
   type RequestStoreWrites,
   type RequestTagBindingResolver,
   type RequestTerminalStatus,
-  type TransferEventClaimsEnvelope,
-  type VerifiedTransferEvent,
 } from "@obsidion/front-core"
 import { verifyTag } from "../../features/contacts/registryResolution"
-
-/** Live asset-layer services, read at verify time — the client can outlive a tokenService swap. */
-export interface TransferVerifierServices {
-  tokenService: TokenService | null | undefined
-  wallet: ObsidionWallet | undefined
-}
-
-/**
- * `ITokenTransferVerifier` over the shared `createTokenTransferVerifier` factory, reading the live
- * asset-layer services per verify. While the asset layer is not connected yet, every verify returns
- * the transient `threw` outcome so the driver retries.
- */
-export function createTransferVerifier(
-  services: () => TransferVerifierServices,
-): ITokenTransferVerifier {
-  return {
-    async verify(
-      claims: TransferEventClaimsEnvelope,
-    ): Promise<
-      | { ok: true; event: VerifiedTransferEvent }
-      | { ok: false; reason: "rejected" | "threw"; cause?: unknown }
-    > {
-      const { tokenService, wallet } = services()
-      if (!tokenService || !wallet) {
-        return { ok: false, reason: "threw", cause: new Error("asset layer not ready") }
-      }
-      return createTokenTransferVerifier({
-        tokenService,
-        wallet,
-        onRegistrationWarn: (err) =>
-          console.warn(
-            "[webTransferVerifier] sender registration failed; verify may not surface the event",
-            err,
-          ),
-      }).verify(claims)
-    },
-  }
-}
 
 /**
  * Contact lookup + auto-add for transfer attribution. `registerL2` mirrors mobile: a first-time
  * verified sender (tag registry-resolved and proven against the on-chain event) is added to the
- * contact book via the idempotent `addOrMergeContact` — an existing colliding row wins unchanged.
+ * contact book via the idempotent `addOrMergeContact` — an existing colliding row wins unchanged,
+ * EXCEPT a `pending-handshake` row, which that method replaces outright. This path skips those, so
+ * an unsolicited transfer can never finish a handshake the user is still waiting on.
  */
 export function createContactsByL2(contacts: {
   getEntries(): Promise<Contact[]>
@@ -88,6 +44,17 @@ export function createContactsByL2(contacts: {
       }
     },
     async registerL2({ tag, l2Address }: { tag: string; l2Address: string }): Promise<void> {
+      // A stranger who claims a tag the user is mid-handshake with could otherwise take over that
+      // contact by sending dust: the merge REPLACES a pending row on a tag/name collision.
+      const needle = tag.toLowerCase()
+      const entries = await contacts.getEntries().catch(() => [] as Contact[])
+      const collidesWithPending = entries.some(
+        (e) =>
+          (e.addressKind as string | undefined) === "pending-handshake" &&
+          ((e.tag ?? "").toLowerCase() === needle || (e.name ?? "").toLowerCase() === needle),
+      )
+      if (collidesWithPending) return
+
       await contacts.addOrMergeContact({
         name: tag,
         address: l2Address,
@@ -119,29 +86,9 @@ export function createRequestBindingResolver(
 export function createRequestStoreWrites(store: RequestStorage): RequestStoreWrites {
   return {
     findById: (requestId: string) => store.findById(requestId),
-    recordFulfillmentClaim: (requestId: string, txHash: string) =>
-      store.recordFulfillmentClaim(requestId, txHash),
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input)),
     applyStatus: (requestId, status: RequestTerminalStatus, txHash?: string) =>
       store.applyStatus(requestId, status, txHash),
   }
 }
-
-/** Receipt probe over the wallet's Aztec node; throws while the wallet is absent so the receiver defers. */
-export function createNodeAdapter(
-  getWallet: () => ObsidionWallet | undefined,
-): PendingHintNodeLike {
-  return {
-    async getTxReceipt(txHash: string): Promise<PendingHintTxReceiptLike> {
-      const wallet = getWallet()
-      if (!wallet) throw new Error("wallet not ready")
-      const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
-      return {
-        status: receipt.status as PendingHintTxReceiptLike["status"],
-        blockNumber: receipt.blockNumber,
-      }
-    },
-  }
-}
-

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { Fr } from "@aztec/aztec.js/fields"
 import {
   RequestStorage,
   RequestDelivery,
@@ -50,7 +51,8 @@ export function usePaymentRequests() {
       tokenDecimals,
     }: AddOutgoingArgs): Promise<PaymentRequest> => {
       const request: PaymentRequest = {
-        id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
+        id: Fr.random().toString(),
         contactTag,
         amount,
         asset,
