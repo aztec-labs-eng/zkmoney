@@ -31,6 +31,7 @@ import {
 } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
+import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
   DepositSpendMetadataResolver,
   Operation,
@@ -68,6 +69,10 @@ export type VerifyTransferClaimsResult =
         to: AztecAddress
         amount: bigint
         blockNumber: number
+        /** Sender-asserted `meta` fields (request id, tag, memo), when set. */
+        requestId?: string
+        senderTag?: string
+        memo?: string
       }
     }
   | { ok: false; reason: "mismatch" | "not-yet-available" | "threw"; cause?: unknown }
@@ -294,7 +299,7 @@ export class TokenService extends ServiceContractBase {
           op.from,
           op.to,
           op.amount,
-          emptyTransferMeta(),
+          op.meta ?? emptyTransferMeta(),
           op.authwitNonce ?? 0,
         ).with({ capsules })
       case "withdraw":
@@ -394,6 +399,12 @@ export class TokenService extends ServiceContractBase {
       resolveSpendMetadata?: SpendMetadataResolver
       /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+      /** Payment request this send fulfils; rides the `Transfer` event meta as its reference entry. */
+      requestId?: string
+      /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
+      senderTag?: string
+      /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
+      memo?: string
     }>,
   ) {
     this.assertPositiveAmount(amount, "Send")
@@ -469,6 +480,7 @@ export class TokenService extends ServiceContractBase {
                 from: userAccount.getAddress(),
                 to: recipient,
                 amount: rawAmount,
+                meta: buildTransferMetaForSend(options ?? {}),
               },
             ],
             buildOperationCall: (op, capsules) =>
@@ -574,6 +586,7 @@ export class TokenService extends ServiceContractBase {
           to: AztecAddress.fromStringUnsafe(match.event.to.toString()),
           amount: BigInt(match.event.amount),
           blockNumber: match.metadata.l2BlockNumber,
+          ...decodeTransferMeta(match.event.meta),
         },
       }
     } catch (cause) {
@@ -762,6 +775,12 @@ export class TokenService extends ServiceContractBase {
       useRawAmount?: boolean
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+      /** Payment request this send fulfils; rides the `Transfer` event meta as its reference entry. */
+      requestId?: string
+      /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
+      senderTag?: string
+      /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
+      memo?: string
     }>,
   ): Promise<{
     txHash: string
@@ -804,6 +823,7 @@ export class TokenService extends ServiceContractBase {
       to: recipient,
       amount: rawAmount,
       authwitNonce,
+      meta: buildTransferMetaForSend(options ?? {}),
     }
     const transferInteraction = this.buildTokenOperationCall(tokenContract, transferOp, [])
     const intentHash = await computeAuthWitMessageHash(
