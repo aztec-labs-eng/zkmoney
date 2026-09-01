@@ -52,10 +52,14 @@ say "building @obsidion/config-client"
 # Seed --with-enclave (web paylinks need the TEE co-signer) so the array is never
 # empty — "${arr[@]}" on an empty array trips `set -u` on macOS bash 3.2.
 TICKER=1
+FORCE_DEPLOY=0
 SERVER_ARGS=(--with-enclave)
 for arg in "$@"; do
   case "$arg" in
     --no-ticker) TICKER=0 ;;
+    # sandbox-up owns the deployment phase; consume this flag here so the
+    # backend launcher does not deploy the same deterministic accounts again.
+    --force-deploy) FORCE_DEPLOY=1 ;;
     *) SERVER_ARGS+=("$arg") ;;
   esac
 done
@@ -132,6 +136,18 @@ if [ -f "$MANIFEST" ]; then
   fi
 fi
 
+# A surviving manifest points at a live deployment. The oxide deploy is not safe to replay over it:
+# deterministic L2 accounts collide with their existing initialization nullifiers after the new L1
+# contracts have already been deployed, leaving the sandbox in a partially updated state.
+if [ "$FORCE_DEPLOY" = "1" ] && [ -f "$MANIFEST" ]; then
+  echo "Cannot --force-deploy over a live sandbox: deterministic L2 accounts would collide (Existing nullifier)."
+  echo "For a cold redeploy, run:"
+  echo ""
+  echo "  pnpm sandbox:down --wipe"
+  echo "  pnpm sandbox:up"
+  exit 1
+fi
+
 # ── 3. Vendored oxide packages + generated noir-contracts.js ────────────────
 say "building vendored @oxide/* (idempotent)"
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
@@ -171,7 +187,7 @@ say "@oxide/noir-contracts.js OK"
 # ── 3b. Oxide sandbox stack (Registry, portal, factories, manifest) ─────────
 # The service launcher would also do this, but the obsidion deploy below runs
 # first and the proven order is oxide-stack-first.
-if [ ! -f "$MANIFEST" ]; then
+if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   say "deploying oxide sandbox stack"
   (cd "$BACKEND_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
     echo "oxide sandbox deploy failed (see $LOG_DIR/oxide-deploy.log)"; exit 1; }
@@ -198,15 +214,19 @@ say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
   echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
 # The obsidion contracts come from the envelope the deploy just wrote; the oxide token is
 # oxide's, reached through its manifest (the envelope cannot express it by design).
-node -e "
-const env = require('$ENVELOPE_JSON')
-const missing = ['sponsorFPC','oidcKeyRegistry','claimFpc'].filter(k => !env?.contracts?.[k]?.address)
-if (env?.slot !== '$DEPLOY_VERSION') missing.push('envelope slot ' + env?.slot + ' != $DEPLOY_VERSION')
-const manifest = require('$MANIFEST')
+node -e '
+const [envelopePath, deployVersion, manifestPath] = process.argv.slice(1)
+const env = require(envelopePath)
+const missing = ["sponsorFPC", "oidcKeyRegistry", "claimFpc"].filter(key => !env?.contracts?.[key]?.address)
+if (env?.slot !== deployVersion) missing.push("envelope slot " + env?.slot + " != " + deployVersion)
+const manifest = require(manifestPath)
 const stack = Object.keys(manifest?.versions ?? {})[0]
-if (!manifest?.versions?.[stack]?.current?.l2Token) missing.push('oxideToken (manifest l2Token)')
-if (missing.length) { console.error('missing sandbox addresses: ' + missing.join(', ')); process.exit(1) }
-"
+if (!manifest?.versions?.[stack]?.current?.l2Token) missing.push("oxideToken (manifest l2Token)")
+if (missing.length) {
+  console.error("missing sandbox addresses: " + missing.join(", "))
+  process.exit(1)
+}
+' "$ENVELOPE_JSON" "$DEPLOY_VERSION" "$MANIFEST"
 say "obsidion contracts OK"
 
 # ── 4b. Resolver broadcaster fee juice ──────────────────────────────────────
