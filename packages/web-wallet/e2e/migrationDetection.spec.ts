@@ -132,7 +132,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await page.getByRole("button", { name: "Home" }).click()
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
-    await page.getByRole("button", { name: "Withdraw" }).click()
+    await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
     await page.getByPlaceholder("Enter or paste address").fill(WITHDRAW_EOA)
     await page.getByRole("button", { name: "Continue" }).click()
     await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
