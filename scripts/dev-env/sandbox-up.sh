@@ -339,7 +339,7 @@ wait_http http://localhost:5070/health 60 >/dev/null 2>&1 || true
 say "endpoint summary"
 UNHEALTHY=""
 for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "5060/health" "5070/health" "5090/health"; do
-  code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p")
+  code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p" || true)
   printf "  %-30s %s\n" "$p" "$code"
   [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
 done
