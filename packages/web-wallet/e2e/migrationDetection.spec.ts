@@ -53,11 +53,24 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   await page.getByRole("button", { name: "Create paylink" }).click()
   await raceErrorModal(page, "Additional information")
 
-  // Balance lands as real notes ($100 deposit − $5 escrowed). Success is the link's own detail
-  // sheet over Activity — close it and return Home for the balance read.
+  // Balance lands as real notes: $100 deposit − $5 escrowed, plus the registration deposit's
+  // remainder whenever its sweep credits — so assert the redemption landed (≥ $95), not a fixed
+  // figure. The hero balance is the only bare $N.NN element on Home (rows carry +/− prefixes).
   await page.getByRole("button", { name: "Close" }).click()
   await page.getByRole("button", { name: "Home" }).click()
-  await expect(page.getByText("$95.00", { exact: true })).toBeVisible({ timeout: 240_000 })
+  await expect
+    .poll(
+      async () => {
+        const text = await page
+          .getByText(/^\$[\d,]+\.\d{2}$/)
+          .first()
+          .textContent()
+          .catch(() => null)
+        return text ? Number.parseFloat(text.replace(/[$,]/g, "")) : 0
+      },
+      { timeout: 240_000, intervals: [5_000] },
+    )
+    .toBeGreaterThanOrEqual(95)
 
   // Publish a genuine same-rollup SIPA, then fund it directly on L1. The wallet's own deposit
   // record is cleared before the roll: the historic probe must rediscover the identity from the
