@@ -8,7 +8,7 @@ use std::meta::derive;
 /// packed into a single struct so they live in ONE `DelayedPublicMutable` slot. A private read of
 /// a `DelayedPublicMutable` costs one historical public-storage read regardless of `T`'s packed
 /// length, so grouping them collapses the entrypoint's three reads into one (6 node round-trips ->
-/// 2). The cost is a shared mutation delay across the three fields. See DESIGN.md section 2.2.2.
+/// 2). The cost is a shared mutation delay across the three fields.
 ///
 /// Trust is a single pair (`trusted_vkey`, `trusted_root`), checked by equality in-circuit. There
 /// is always exactly one valid pair -- "revoke" means replace via `set_trusted_vkey` /

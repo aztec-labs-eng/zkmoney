@@ -43,6 +43,14 @@ export type PushEnableResult =
    * failure); retryable, and the permission prompt will not reappear. */
   | "unavailable"
 
+let lastFailure: unknown = null
+
+/** What broke the last enableWebPush run — the flow itself swallows errors to stay retryable,
+ * so the error-report path reads it here. */
+export function lastPushFailure(): unknown {
+  return lastFailure
+}
+
 /** Full subscribe flow. "enabled" strictly means the backend holds the subscription; anything
  * short of that stays retryable so the UI cannot show an "Enabled" that delivers nothing. */
 export async function enableWebPush(): Promise<PushEnableResult> {
@@ -54,7 +62,10 @@ export async function enableWebPush(): Promise<PushEnableResult> {
   const permission = await Notification.requestPermission()
   if (permission === "denied") return "denied"
   if (permission !== "granted") return "dismissed"
-  if (!publicKey) return DEV_TOOLS_ENABLED ? "enabled" : "unavailable"
+  if (!publicKey) {
+    lastFailure = new Error("VAPID public key unavailable")
+    return DEV_TOOLS_ENABLED ? "enabled" : "unavailable"
+  }
 
   try {
     const registration = await navigator.serviceWorker.register("/push-sw.js")
@@ -70,7 +81,8 @@ export async function enableWebPush(): Promise<PushEnableResult> {
     })
     if (!save.ok) throw new Error(`saving subscription failed: ${save.status}`)
     return "enabled"
-  } catch {
+  } catch (err) {
+    lastFailure = err
     return "unavailable"
   }
 }

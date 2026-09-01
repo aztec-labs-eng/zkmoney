@@ -161,12 +161,34 @@ const buildTargetManifest: Plugin = {
   },
 }
 
+// VITE_PROFILER=true is the only build that carries the profiler, and it downlevels. Zone.js sees an await boundary only when
+// async/await is compiled to a generator driven by a user-space `Promise.resolve().then()`: V8's
+// fast-await path resumes a native async function without ever calling that, and the profiler's
+// spans then all land as roots. `chrome54` is the newest engine predating async/await, so it forces
+// exactly that lowering, and it lowers the whole bundle — a dep that keeps native async/await
+// breaks the chain on its own. A browser target rather than an `esNNNN` one because the wallet and
+// aztec are full of `10n`: the chunk pass downgrades an un-lowerable BigInt literal to a warning,
+// where an ES target refuses the build outright.
+//
+// This is `build.target` alone, so it is a whole-bundle pass over the emitted chunks — `oxc.target`
+// would lower the same code per module but hard-fails on those BigInt literals, and it is the
+// dev-server path anyway, which long wallet flows already cannot use (see optimizeDeps below).
+// Profile against `pnpm build && pnpm preview`.
+//
+// The lowering is not free: a profiling build's absolute timings run slower than production's, so
+// read proportions from it and compare only against another profiling build, never against a
+// production one.
+//
+// Reads process.env, not import.meta.env: this is the config that BAKES the latter.
+const buildTarget = process.env.VITE_PROFILER === "true" ? "chrome54" : undefined
+
 export default defineConfig({
   // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
   // builds emit circuit/oracle traces.
   define: {
     "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
   },
+  ...(buildTarget ? { build: { target: buildTarget } } : {}),
   plugins: [
     react(),
     nodePolyfills({ include: ["buffer", "assert", "util"] }),

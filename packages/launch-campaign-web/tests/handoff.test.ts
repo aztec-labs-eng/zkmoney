@@ -13,7 +13,7 @@ const BASE = "http://localhost:5173"
 describe("buildWalletHandoffUrl", () => {
   it("always marks the passkey entry and encodes the handle", () => {
     expect(buildWalletHandoffUrl(BASE, "al ice", null, null)).toBe(
-      `${BASE}/claim/al%20ice?entry=passkey`,
+      `${BASE}/claim/al%20ice?entry=passkey&src=campaign`,
     )
   })
 
@@ -28,6 +28,7 @@ describe("buildWalletHandoffUrl", () => {
     )
     expect(Object.fromEntries(url.searchParams)).toEqual({
       entry: "passkey",
+      src: "campaign",
       fee: "waived",
       until: "1756000000",
       cred: "AbC_-",
@@ -39,7 +40,11 @@ describe("buildWalletHandoffUrl", () => {
     const url = new URL(
       buildWalletHandoffUrl(BASE, "alice", { handle: "alice", free: false }, { credentialId: "x" }),
     )
-    expect(Object.fromEntries(url.searchParams)).toEqual({ entry: "passkey", cred: "x" })
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      entry: "passkey",
+      src: "campaign",
+      cred: "x",
+    })
   })
 })
 

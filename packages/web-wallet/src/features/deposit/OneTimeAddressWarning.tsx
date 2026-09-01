@@ -11,23 +11,54 @@ export function hideOneTimeAddressWarning(): void {
   localStorage.setItem(HIDE_KEY, "true")
 }
 
-const WARNING_POINTS = (symbol: string) => [
-  {
-    icon: "coins",
-    title: "Risk of loss",
-    body: `Only send ${symbol} on Ethereum (ERC20). Sending wrong requires manual recovery.`,
-  },
-  {
-    icon: "history-clock",
-    title: "This address changes every time",
-    body: "A new address is generated each time you open this screen. Don't save it for future use.",
-  },
-  {
-    icon: "shield-check",
-    title: "Keep it single use",
-    body: "Sending to this address more than once reduces your privacy. Use it only one time.",
-  },
-]
+export interface OneTimeAddressPoint {
+  id: "loss" | "rotates" | "single-use"
+  icon: string
+  title: string
+  body: string
+}
+
+/** What a payer has to know about a single-use SIPA address, wherever one is shown. */
+export function oneTimeAddressPoints(symbol: string): OneTimeAddressPoint[] {
+  return [
+    {
+      id: "loss",
+      icon: "coins",
+      title: "Risk of loss",
+      body: `Only send ${symbol} on Ethereum (ERC20). Sending wrong requires manual recovery.`,
+    },
+    {
+      id: "rotates",
+      icon: "history-clock",
+      title: "This address changes every time",
+      body: "A new address is generated each time you open this screen. Don't save it for future use.",
+    },
+    {
+      id: "single-use",
+      icon: "shield-check",
+      title: "Keep it single use",
+      body: "Sending to this address more than once reduces your privacy. Use it only one time.",
+    },
+  ]
+}
+
+export function OneTimeAddressPoints({ points }: { points: OneTimeAddressPoint[] }) {
+  return (
+    <div className="ww-deposit-warning__points">
+      {points.map((p) => (
+        <div key={p.id} className="ww-deposit-warning__point">
+          <span className="ww-deposit-warning__point-icon">
+            <Icon name={p.icon} size={24} color="#fff" />
+          </span>
+          <span className="ww-deposit__connect-text">
+            <b>{p.title}</b>
+            <span>{p.body}</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 export function OneTimeAddressWarning({
   symbol,
@@ -54,19 +85,7 @@ export function OneTimeAddressWarning({
           <br />
           one-time address
         </GradientText>
-        <div className="ww-deposit-warning__points">
-          {WARNING_POINTS(symbol).map((p) => (
-            <div key={p.title} className="ww-deposit-warning__point">
-              <span className="ww-deposit-warning__point-icon">
-                <Icon name={p.icon} size={24} color="#fff" />
-              </span>
-              <span className="ww-deposit__connect-text">
-                <b>{p.title}</b>
-                <span>{p.body}</span>
-              </span>
-            </div>
-          ))}
-        </div>
+        <OneTimeAddressPoints points={oneTimeAddressPoints(symbol)} />
         <div className="ww-deposit-warning__actions">
           <label className="ww-deposit-warning__again">
             <input

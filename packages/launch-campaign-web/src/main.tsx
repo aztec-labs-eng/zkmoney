@@ -7,9 +7,12 @@ import "./app.css"
 import { App } from "./App"
 import { prefetchEligibilityTree } from "./eligibility"
 import { captureInviteParam } from "./invites"
+import { captureTrafficSource } from "./lib/trafficSource"
 import { preloadImages } from "./preloadImages"
 import { wagmiAdapter } from "./wallet/config"
 
+// Source first: it reads ?invite before captureInviteParam strips it.
+captureTrafficSource()
 captureInviteParam()
 preloadImages()
 prefetchEligibilityTree()

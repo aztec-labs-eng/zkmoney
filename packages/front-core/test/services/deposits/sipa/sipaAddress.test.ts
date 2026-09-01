@@ -26,7 +26,7 @@ import { predictSIPA } from "@obsidion/sdk"
 import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
 
 const INPUTS = {
-  registry: EthAddress.fromString("0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"),
+  sipaFactory: EthAddress.fromString("0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"),
   implementation: EthAddress.fromString("0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4"),
   intentHash: Buffer.from("2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171", "hex"),
   recoveryAddress: EthAddress.fromString("0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"),
@@ -67,10 +67,10 @@ function abiEncodedArgs(inputs: typeof INPUTS): Hex {
 }
 
 describe("computeSIPAAddress (ERC-1167 clone)", () => {
-  it("matches an independent viem CREATE2 over the clone init code (deployer = Registry, salt = 0)", () => {
+  it("matches an independent viem CREATE2 over the clone init code (deployer = SIPAFactory, salt = 0)", () => {
     const expected = getContractAddress({
       opcode: "CREATE2",
-      from: INPUTS.registry.toString() as `0x${string}`,
+      from: INPUTS.sipaFactory.toString() as `0x${string}`,
       salt: `0x${"00".repeat(32)}`,
       bytecode: cloneInitCode(INPUTS.implementation, abiEncodedArgs(INPUTS)),
     })
@@ -95,7 +95,7 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
     expect(
       computeSIPAAddress({
         ...INPUTS,
-        registry: EthAddress.fromString("0x239474855dff1eb58dca3ee877d599e3c6bd0bd2"),
+        sipaFactory: EthAddress.fromString("0x239474855dff1eb58dca3ee877d599e3c6bd0bd2"),
       }).toString(),
     ).not.toBe(base)
   })
@@ -112,10 +112,10 @@ const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
 ] as const
 
 describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => {
-  it("offline derivation equals the deployed Registry.predictSIPA", async () => {
+  it("offline derivation equals the deployed SIPAFactory.predictSIPA", async () => {
     const manifest = await (await fetch("https://d1162cdsa8f9md.cloudfront.net/dev.json")).json()
     const { tuple } = extractOxideEnvTuple(manifest, "v4")
-    if (!tuple.registry || !tuple.pool || !tuple.depositFeeStore) {
+    if (!tuple.sipaFactory || !tuple.pool || !tuple.depositFeeStore) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
     const client = createPublicClient({
@@ -123,13 +123,13 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
     }) as PublicClient
 
     const implementation = await client.readContract({
-      address: tuple.registry as `0x${string}`,
+      address: tuple.sipaFactory as `0x${string}`,
       abi: DEPOSIT_SIPA_IMPLEMENTATION_ABI,
       functionName: "depositSIPAImplementation",
     })
     const inputs = {
       ...INPUTS,
-      registry: EthAddress.fromString(tuple.registry),
+      sipaFactory: EthAddress.fromString(tuple.sipaFactory),
       implementation: EthAddress.fromString(implementation),
       rollupVersion: BigInt(tuple.rollupVersion),
       depositPool: EthAddress.fromString(tuple.pool),
@@ -137,7 +137,7 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
     }
     const onChain = await predictSIPA(
       client as never,
-      tuple.registry as never,
+      tuple.sipaFactory as never,
       inputs.implementation.toString() as never,
       `0x${inputs.intentHash.toString("hex")}` as never,
       inputs.recoveryAddress.toString() as never,

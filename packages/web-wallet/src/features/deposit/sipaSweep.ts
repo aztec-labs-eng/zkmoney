@@ -70,7 +70,7 @@ export function canSelfSweep(
 
 /** The manifest surface the derivation and the sweep bind to. */
 export interface SweepManifest {
-  registry: Address
+  sipaFactory: Address
   pool: Address
   depositFeeStore: Address
   subsidyManager: Address
@@ -169,7 +169,7 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
 
   const call = (deps.build ?? buildSipaSweepCall)({
     deployed,
-    registry: manifest.registry,
+    sipaFactory: manifest.sipaFactory,
     sipa: record.sipaAddress,
     deployArgs,
     sweepArgs: {
@@ -206,7 +206,7 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
     throw new Error(`oxide manifest has a non-numeric rollupVersion ("${rollupVersion}")`)
   }
   return {
-    registry: requireTupleField(tuple, "registry") as Address,
+    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
     pool: requireTupleField(tuple, "pool") as Address,
     depositFeeStore: requireTupleField(tuple, "depositFeeStore") as Address,
     subsidyManager: requireTupleField(tuple, "subsidyManager") as Address,
@@ -269,7 +269,7 @@ export async function selfSweep(
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const manifest = sweepManifestFrom(await getOxideTuple(config))
-  const implementation = await readDepositSIPAImplementation(publicClient, manifest.registry)
+  const implementation = await readDepositSIPAImplementation(publicClient, manifest.sipaFactory)
   const channel = await sweepChannel({ config, record, publicClient, opts })
 
   return await selfSweepDeposit(record, {
@@ -283,19 +283,19 @@ export async function selfSweep(
         token,
         depositFeeStore: manifest.depositFeeStore,
       }),
-    predict: (args) => Promise.resolve(sipaAddressFromArgs(manifest.registry, args)),
+    predict: (args) => Promise.resolve(sipaAddressFromArgs(manifest.sipaFactory, args)),
     store: SIPADepositStore.get(new WebStorageAdapter()),
   })
 }
 
 /**
  * Offline create2 prediction from the viem-shaped deploy args — the deposit intent's SIPA address.
- * Mirrors `SIPAFactory.computeSIPA`; the on-chain `Registry.predictSIPA` stays the source of truth,
- * this is the pre-deploy parity check.
+ * Mirrors `SIPAFactory.predictSIPA`, which stays the source of truth; this is the pre-deploy
+ * parity check.
  */
-function sipaAddressFromArgs(registry: Address, args: SipaDeployArgs): Address {
+function sipaAddressFromArgs(sipaFactory: Address, args: SipaDeployArgs): Address {
   return computeSIPAAddress({
-    registry: EthAddress.fromString(registry),
+    sipaFactory: EthAddress.fromString(sipaFactory),
     implementation: EthAddress.fromString(args.implementation),
     intentHash: Buffer.from(args.intentHash.slice(2), "hex"),
     recoveryAddress: EthAddress.fromString(args.recoveryAddress),

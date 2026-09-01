@@ -1,5 +1,7 @@
+import { useEffect } from "react"
 import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
+import { ping, pingOncePerVisit } from "../lib/metrics"
 import { DEV_TOOLS_ENABLED, devKnobs } from "../mocks"
 import { reservationIsFree, reservationTerms, walletHandoffUrl } from "../registration/handoff"
 import { depositAmountLabel, signedTermsLabel } from "../registration/registrationFee"
@@ -8,6 +10,9 @@ import { useApp } from "../state/app"
 /** "You're in!" — replaces the queue hub once the backend grants access. */
 export function Granted() {
   const { user } = useApp()
+  useEffect(() => {
+    pingOncePerVisit("campaign_granted_seen")
+  }, [])
   if (!user) return null
 
   // The batch route keeps the tag free while its window is open; after that it costs the fee.
@@ -39,7 +44,10 @@ export function Granted() {
          * itself with a bootstrap-key signature (/api/admission/verify). */}
         <GradientButton
           className="lcw-granted__launch"
-          onClick={() => window.open(walletHandoffUrl(user.handle), "_blank", "noopener")}
+          onClick={() => {
+            ping("campaign_launch_app_clicked")
+            window.open(walletHandoffUrl(user.handle), "_blank", "noopener")
+          }}
         >
           Launch app
         </GradientButton>

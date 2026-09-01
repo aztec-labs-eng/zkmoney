@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 import {
   addVirtualAuthenticator,
+  FLOW_TIMEOUT,
   forwardBrowserProblems,
   onboard,
   wipeBrowserData,
@@ -13,10 +14,8 @@ import {
 // identity. The ClaimFPC subscribe + account setup ride the registration broadcast's
 // sponsored batch. account-service runs in test mode (sandbox); everything else is
 // live. The stage-by-stage on-chain assertions live in `onboard` (helpers.ts).
-const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
-
 test("onboarding: passkey → deposit-funded claim → home", async ({ context, page }) => {
-  test.setTimeout(FLOW_TIMEOUT + 420_000)
+  test.setTimeout(FLOW_TIMEOUT)
   const handle = `pw${Date.now().toString(36)}`
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
@@ -36,23 +35,17 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // The identity is gone, so the wallet route bounces to /claim — a redirect the guard only reaches
   // once the PXE is up, which is why the wipe above has to leave a clean store behind it.
   await page.goto("/")
-  const retry = page.getByRole("button", { name: "Retry" })
-  const signUp = page.getByRole("button", { name: /Unlock access/ })
-  for (let i = 0; i < 5 && !(await signUp.isVisible()); i++) {
-    await expect(signUp.or(retry)).toBeVisible({ timeout: 120_000 })
-    if (await retry.isVisible()) await retry.click({ timeout: 5_000 }).catch(() => {})
-  }
+  await expect(page.getByTestId("unlock-access")).toBeVisible({
+    timeout: 180_000,
+  })
   await expect(page).toHaveURL(/\/claim$/)
   await page.goto("/enter")
-  // /enter fires the passkey prompt itself. A clean store boots first time; the Retry lane stays
-  // for the ordinary flakes (a slow node, a sequencer hiccup) that the app surfaces the same way.
+  // /enter fires the passkey prompt itself, and the wipe left a clean store behind it, so the
+  // recovered account resolves first time. A "Retry" here is a regression, not weather.
   const accountFound = page.getByRole("textbox", { name: "Your tag" })
-  for (let i = 0; i < 5 && !(await accountFound.isVisible()); i++) {
-    await expect(accountFound.or(retry)).toBeVisible({ timeout: 600_000 })
-    if (await retry.isVisible()) await retry.click({ timeout: 5_000 }).catch(() => {})
-  }
+  await expect(accountFound).toBeVisible({ timeout: 180_000 })
   await accountFound.fill(handle)
   await page.getByRole("button", { name: "Login" }).click()
-  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 600_000 })
+  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 180_000 })
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 })

@@ -98,7 +98,7 @@ export type Operation =
        *
        * The TEE only sees the offchain effects (insertions / nullifications) the nested token call
        * emits; it neither knows nor cares about the outer contract. `args.tokenContract` is still the
-       * token contract — used by `collectTokenEffects` (filtering by token address) and by capsule
+       * token contract — used by `collectAccountingEffects` (filtering by token address) and by capsule
        * slot derivation. The outer call DOES NOT contribute to `deposits` / `withdrawals`; if you need
        * a bridge withdraw, use the dedicated `withdraw` operation kind.
        *

@@ -12,6 +12,7 @@ import {
   truncateMiddle,
   useAssetContext,
   useAztecContext,
+  withdrawalRecipients,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
@@ -38,6 +39,12 @@ const STAGE_LABEL: Record<L1ExitStage, string> = {
 const EXPLAINER =
   "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction completes without doing anything and the withdrawal still finishes."
 
+// A swap withdrawal burned to a counterfactual escrow, so this transaction releases DAI THERE, not
+// to the recipient and not in the asset they chose. A separate L1 operation deploys the escrow and
+// runs the swap; finalizing here does not do it.
+const SWAP_EXPLAINER =
+  "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction, and you can send it yourself. It releases the DAI to the swap escrow this withdrawal committed to — not to your recipient directly. The swap into your chosen asset is a separate step a relayer runs once the escrow is funded, so the recipient is paid after that, not by this transaction."
+
 export function WithdrawalExitModal({
   record,
   onClose,
@@ -48,6 +55,9 @@ export function WithdrawalExitModal({
   const config = getConfig()
   const amount = `${record.amount} ${record.tokenSymbol}`
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
+  const { release, viaEscrow } = withdrawalRecipients(record)
+  const swap = viaEscrow ? record.swapOutput : undefined
+  const releasedTo = viaEscrow ? truncateMiddle(release, 12) : recipient
   const { obsidionWallet } = useAztecContext()
   const { teeSigner } = useAssetContext()
   const { copied, copy } = useCopy()
@@ -102,11 +112,20 @@ export function WithdrawalExitModal({
         {phase === "form" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {EXPLAINER}
+              {swap ? SWAP_EXPLAINER : EXPLAINER}
             </p>
             <div>
               <ConfirmationSheetDetailRow label="Amount" value={amount} />
-              <ConfirmationSheetDetailRow label="Recipient" value={recipient} />
+              <ConfirmationSheetDetailRow
+                label={swap ? "Released to" : "Recipient"}
+                value={releasedTo}
+              />
+              {swap && (
+                <ConfirmationSheetDetailRow
+                  label="Then swapped to"
+                  value={`${swap} for ${recipient}`}
+                />
+              )}
               <ConfirmationSheetDetailRow
                 label="Network"
                 value={l1ChainFor(config.l1ChainId).name}
@@ -158,7 +177,9 @@ export function WithdrawalExitModal({
                   margin: "12px 0 0",
                 }}
               >
-                {`${amount} released to ${recipient}.`}
+                {swap
+                  ? `${amount} released to the swap escrow. Your recipient is paid in ${swap} once a relayer runs the swap.`
+                  : `${amount} released to ${recipient}.`}
               </p>
             </div>
             {txHash && <HashRow label="Transaction ID" hash={txHash} url={l1TxUrl(txHash)} />}

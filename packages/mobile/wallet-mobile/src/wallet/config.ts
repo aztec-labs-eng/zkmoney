@@ -12,7 +12,7 @@ export { L1_RPC_URL } from "../config"
 
 /**
  * Pick the viem chain for the active NETWORK. Driven by `l1ChainIdForNetwork` so
- * this stays in lockstep with PXE `l1ChainId` (DESIGN.md §5.7).
+ * this stays in lockstep with PXE `l1ChainId`.
  */
 function pickTargetChain() {
   switch (l1ChainIdForNetwork(NETWORK as Network)) {

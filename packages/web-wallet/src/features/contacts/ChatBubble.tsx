@@ -60,7 +60,11 @@ export function ChatBubble({
               {message.timeLabel}
               {view.tick === "proving" && <Spinner size={12} />}
               {/* A received row is only ever recorded once it is on-chain, so it never doubles. */}
-              {view.tick === "sent" && <Icon name="check" size={14} color="#2ecc71" />}
+              {/* Mempool tick stays muted — green is reserved for mined, or a Pending bubble
+                  reads as success. */}
+              {view.tick === "sent" && (
+                <Icon name="check" size={14} color="var(--text-secondary)" />
+              )}
               {view.tick === "mined" && (
                 <Icon name={right ? "double-check" : "check"} size={14} color="#2ecc71" />
               )}
