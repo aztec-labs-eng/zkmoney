@@ -7,9 +7,7 @@ title: "Mainnet migration checklist"
 The single source of truth for turning on mainnet. The codebase is prepped so that bring-up is
 **publish a manifest, fill in values, and flip a flag** — not a code scramble. Every mainnet code
 path is already compiled and gated off in shipped testnet builds; this document enumerates the
-values that gate it on, who owns each, and where each is set. See
-[DESIGN.md → Mainnet migration](../DESIGN.md#57-mainnet-migration) for the network/config model
-behind it.
+values that gate it on, who owns each, and where each is set.
 
 The per-service `.env.mainnet.example` templates are the **executable form** of this checklist — one
 present-and-blank slot per var, per process. This document is the human-readable master and
@@ -33,7 +31,7 @@ and the operator-side deploys remain.
 - **Version + gitSha** → **v5** (decided 2026-08-19; the earlier v4-same-sha answer is retired —
   the launch ships the v5 stack only). The mainnet profile pins oxide's v5 mainnet cut; its gitSha
   and manifest values are value-fills at cutover, and the vendor pin must sit on an
-  interface-identical cut (DESIGN.md §5.5).
+  interface-identical cut.
 - **Manifest-drift tolerance** → same-sha means no drift; mainnet keeps `manifest-incompatible`
   **fatal** (a wrong manifest fails closed rather than degrading to empty registry rows with real
   funds).

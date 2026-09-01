@@ -355,7 +355,7 @@ export const L1_CHAIN_ID = {
   MAINNET: 1,
 }
 
-/** Network → L1 chain id. The only per-network PXE/L1 axis (DESIGN.md §5.7). */
+/** Network → L1 chain id. The only per-network PXE/L1 axis. */
 export const L1_CHAIN_ID_BY_NETWORK: Record<Network, number> = {
   [Network.SANDBOX]: L1_CHAIN_ID.LOCAL,
   [Network.TESTNET]: L1_CHAIN_ID.SEPOLIA,

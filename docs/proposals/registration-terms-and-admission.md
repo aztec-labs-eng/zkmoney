@@ -3,15 +3,14 @@ title: Signed registration terms and waitlist-gated entry
 description: >-
   Operator-signed {fee, minDeposit} terms replacing the binary fee waiver, and wallet entry gated
   on campaign admission
-status: Implemented on this branch; DESIGN.md lockstep lands with the sipa/6 docs layer
+status: Implemented on this branch; docs lockstep lands with the sipa/6 docs layer
 ---
 
 # Signed registration terms and waitlist-gated entry
 
 Three flow changes over the remove-x stack (registration-fee.md), reconciled with the ULT-727
-admission stack. DESIGN.md's registration sections are rewritten in the sipa/6 docs layer; this file
-carries the deltas so that rewrite can absorb them — updating the pre-remove-x DESIGN.md on this
-branch would describe the wrong baseline.
+admission stack. The registration docs are rewritten in the sipa/6 docs layer; this file carries the
+deltas so that rewrite can absorb them.
 
 ## 1. Signed terms replace the fee waiver
 

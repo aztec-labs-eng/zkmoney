@@ -10,7 +10,7 @@ import {
 } from "./helpers"
 
 /**
- * Checkpoint walk for the deposit-driven registration machine (DESIGN.md §3.4.3): one registration
+ * Checkpoint walk for the deposit-driven registration machine: one registration
  * is driven through a fault at each phase boundary and must converge to `confirmed` on-chain.
  *
  *   checkpoint 1: claim blocked  → a durable `awaiting_deposit` record exists (stamped BEFORE the
