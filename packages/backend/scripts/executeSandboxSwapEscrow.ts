@@ -37,7 +37,7 @@ import { mnemonicToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
 const HERE = resolve(new URL(".", import.meta.url).pathname)
-const MANIFEST_JSON = resolve(HERE, "../address-registry/sandbox.json")
+const MANIFEST_JSON = resolve(HERE, "../config-service/generated/oxide/sandbox.json")
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 const VERSION = process.env.OXIDE_VERSION || "v4"
 
