@@ -1,5 +1,5 @@
 /**
- * account-service — the name-claim server (DESIGN.md §3.5).
+ * account-service — the name-claim server.
  *
  * Factory + guarded-main shape (mirrors ens-gateway): createApp(config) returns
  * the app + services + shutdown and never calls listen; main() listens only when

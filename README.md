@@ -1,23 +1,5 @@
 # zk.money Wallet
 
-Aztec-based privacy wallet — mobile (primary), backend services, and smart contracts.
-
-Aztec SDK: **v4.3.0** | Testnet: `v4.testnet.rpc.aztec-labs.com`
-
-## Packages
-
-```
-packages/
-  core/              — Leaf shared types + constants (@obsidion/core; ./types and ./constants subpaths)
-  contracts/         — Noir contracts + TS service layer (@obsidion/contracts)
-  sdk/               — Wallet SDK on top of contracts (@obsidion/sdk)
-  front-core/        — Shared React hooks & services (@obsidion/front-core)
-  backend/           — Express API services + workers
-                       (config-service, account-service, oidc-jwk-cron)
-  proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
-  mobile/            — React Native + Expo mobile app (nested pnpm workspace)
-```
-
 ## Quick Start
 
 ### Prerequisites

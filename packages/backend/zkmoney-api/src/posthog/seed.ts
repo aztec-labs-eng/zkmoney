@@ -1,0 +1,227 @@
+/**
+ * Idempotent PostHog seeder over the seedSpec dashboards, driven by PostHog's private API (a
+ * personal API key — NOT the ingest project key the forwarder uses). Matches server objects by
+ * exact name, creates what is missing, PATCHes drift, and reports seeded insights whose name left
+ * the spec (--prune soft-deletes those). Names are the identity: renaming a spec insight creates a
+ * new one and orphans the old.
+ *
+ * Drift detection is subset-based: the stored query must contain every key/value the spec sets
+ * (the server may add defaults on save without triggering churn), and the insight must carry the
+ * seed tag, the spec description, and its dashboard placement. Extra tags and extra dashboard
+ * placements added by analysts are preserved on update.
+ */
+import { DASHBOARDS, SEED_TAG, type DashboardSpec } from "./seedSpec.js"
+
+export interface SeedTarget {
+  /** Private API host (https://us.posthog.com / https://eu.posthog.com), not the ingest host. */
+  host: string
+  projectId: string
+  /** Personal API key with insight:write + dashboard:write on the project. */
+  apiKey: string
+  fetchFn?: typeof fetch
+}
+
+export interface SeedOptions {
+  /** Report the plan without writing. */
+  dry?: boolean
+  /** Soft-delete seeded insights whose name is no longer in the spec. */
+  prune?: boolean
+  dashboards?: DashboardSpec[]
+}
+
+export type SeedActionKind = "create" | "update" | "unchanged" | "orphan" | "prune"
+
+export interface SeedAction {
+  kind: SeedActionKind
+  type: "dashboard" | "insight"
+  name: string
+}
+
+export interface SeedSummary {
+  actions: SeedAction[]
+  dry: boolean
+}
+
+interface RemoteDashboard {
+  id: number
+  name: string | null
+  description?: string | null
+  tags?: string[]
+  deleted?: boolean
+}
+
+interface RemoteInsight {
+  id: number
+  name: string | null
+  description?: string | null
+  query?: unknown
+  dashboards?: number[]
+  tags?: string[]
+  deleted?: boolean
+}
+
+async function request<T>(
+  target: SeedTarget,
+  method: "GET" | "POST" | "PATCH",
+  url: string,
+  body?: unknown,
+): Promise<T> {
+  const fetchFn = target.fetchFn ?? fetch
+  const res = await fetchFn(url, {
+    method,
+    headers: {
+      "authorization": `Bearer ${target.apiKey}`,
+      "content-type": "application/json",
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => "")).slice(0, 300)
+    throw new Error(`PostHog ${method} ${url} -> ${res.status}: ${detail}`)
+  }
+  return (await res.json()) as T
+}
+
+function apiRoot(target: SeedTarget): string {
+  return `${target.host.replace(/\/$/, "")}/api/projects/${target.projectId}`
+}
+
+/** Walk PostHog's paginated list responses to the end. */
+async function listAll<T>(target: SeedTarget, resource: string): Promise<T[]> {
+  const out: T[] = []
+  let url: string | null = `${apiRoot(target)}/${resource}/?limit=100`
+  while (url) {
+    const page: { results: T[]; next: string | null } = await request(target, "GET", url)
+    out.push(...page.results)
+    url = page.next
+  }
+  return out
+}
+
+/** True when every key/value `spec` sets exists identically in `stored` (extra stored keys pass). */
+export function isSubset(spec: unknown, stored: unknown): boolean {
+  if (Array.isArray(spec)) {
+    return (
+      Array.isArray(stored) &&
+      spec.length === stored.length &&
+      spec.every((item, i) => isSubset(item, stored[i]))
+    )
+  }
+  if (spec && typeof spec === "object") {
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)) return false
+    return Object.entries(spec).every(([key, value]) =>
+      isSubset(value, (stored as Record<string, unknown>)[key]),
+    )
+  }
+  return spec === stored
+}
+
+const byName = <T extends { name: string | null; deleted?: boolean }>(
+  rows: T[],
+): Map<string, T> => {
+  const map = new Map<string, T>()
+  for (const row of rows) {
+    if (row.name && !row.deleted && !map.has(row.name)) map.set(row.name, row)
+  }
+  return map
+}
+
+export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Promise<SeedSummary> {
+  const spec = options.dashboards ?? DASHBOARDS
+  const dry = options.dry === true
+  const actions: SeedAction[] = []
+  const root = apiRoot(target)
+
+  const remoteDashboards = byName(await listAll<RemoteDashboard>(target, "dashboards"))
+  const dashboardIds = new Map<string, number>()
+
+  for (const dashboard of spec) {
+    const existing = remoteDashboards.get(dashboard.name)
+    if (!existing) {
+      actions.push({ kind: "create", type: "dashboard", name: dashboard.name })
+      if (!dry) {
+        const created = await request<RemoteDashboard>(target, "POST", `${root}/dashboards/`, {
+          name: dashboard.name,
+          description: dashboard.description,
+          tags: [SEED_TAG],
+        })
+        dashboardIds.set(dashboard.name, created.id)
+      }
+      continue
+    }
+    dashboardIds.set(dashboard.name, existing.id)
+    const tags = existing.tags ?? []
+    if (existing.description === dashboard.description && tags.includes(SEED_TAG)) {
+      actions.push({ kind: "unchanged", type: "dashboard", name: dashboard.name })
+    } else {
+      actions.push({ kind: "update", type: "dashboard", name: dashboard.name })
+      if (!dry) {
+        await request(target, "PATCH", `${root}/dashboards/${existing.id}/`, {
+          description: dashboard.description,
+          tags: tags.includes(SEED_TAG) ? tags : [...tags, SEED_TAG],
+        })
+      }
+    }
+  }
+
+  const remoteInsights = byName(await listAll<RemoteInsight>(target, "insights"))
+  const specInsightNames = new Set<string>()
+
+  for (const dashboard of spec) {
+    const dashboardId = dashboardIds.get(dashboard.name)
+    for (const insight of dashboard.insights) {
+      specInsightNames.add(insight.name)
+      const existing = remoteInsights.get(insight.name)
+      if (!existing) {
+        actions.push({ kind: "create", type: "insight", name: insight.name })
+        if (!dry) {
+          await request(target, "POST", `${root}/insights/`, {
+            name: insight.name,
+            description: insight.description,
+            query: insight.query,
+            tags: [SEED_TAG],
+            // dashboardId is always set outside --dry: the dashboard was found or just created.
+            dashboards: [dashboardId],
+          })
+        }
+        continue
+      }
+      const tags = existing.tags ?? []
+      const placements = existing.dashboards ?? []
+      const placed = dashboardId === undefined || placements.includes(dashboardId)
+      const current =
+        isSubset(insight.query, existing.query) &&
+        existing.description === insight.description &&
+        tags.includes(SEED_TAG) &&
+        placed
+      if (current) {
+        actions.push({ kind: "unchanged", type: "insight", name: insight.name })
+        continue
+      }
+      actions.push({ kind: "update", type: "insight", name: insight.name })
+      if (!dry) {
+        await request(target, "PATCH", `${root}/insights/${existing.id}/`, {
+          description: insight.description,
+          query: insight.query,
+          tags: tags.includes(SEED_TAG) ? tags : [...tags, SEED_TAG],
+          dashboards: placed ? placements : [...placements, dashboardId],
+        })
+      }
+    }
+  }
+
+  // Seeded insights whose name left the spec. Dashboards are never pruned — only reported by
+  // their own orphan action would be ambiguous with analyst-owned ones, so spec removal of a
+  // dashboard leaves it in place for a human to delete.
+  for (const [name, insight] of remoteInsights) {
+    if (specInsightNames.has(name) || !(insight.tags ?? []).includes(SEED_TAG)) continue
+    if (options.prune) {
+      actions.push({ kind: "prune", type: "insight", name })
+      if (!dry) await request(target, "PATCH", `${root}/insights/${insight.id}/`, { deleted: true })
+    } else {
+      actions.push({ kind: "orphan", type: "insight", name })
+    }
+  }
+
+  return { actions, dry }
+}

@@ -11,6 +11,7 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { encodePacked, keccak256, type Hex } from "viem"
 import { BatchCall, NO_WAIT } from "@aztec/aztec.js/contracts"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import { ContractService, DEFAULT_CONTRACTS, SIPABroadcasterContract } from "@obsidion/sdk"
 
 import { MAX_EXIT_CALLS_PER_TX } from "@obsidion/core/constants"
@@ -142,7 +143,8 @@ export async function broadcastExitOperations(
 
   const encoded = payloads.map((payload) => {
     const calldata = Buffer.from(payload.calldata.replace(/^0x/, ""), "hex")
-    const { tier, bytesLen, fields } = encodeL1OperationCalldata(calldata)
+    // Tier probe for the guard only; `broadcastL1Operation` re-derives it when building the call.
+    const { tier } = encodeL1OperationCalldata(calldata)
     if (tier.method !== EXPECTED_TIER_METHOD) {
       // A larger tier means more field arguments on a private call — a materially bigger circuit to
       // prove on device. Fail loudly rather than silently paying for it.
@@ -151,7 +153,7 @@ export async function broadcastExitOperations(
           `${tier.method}; the exit is sized for ${EXPECTED_TIER_METHOD} and its cost model assumes it`,
       )
     }
-    return { payload, tier, bytesLen, fields }
+    return { payload, calldata }
   })
 
   return withCanonicalToolchainLease(async () => {
@@ -160,16 +162,14 @@ export async function broadcastExitOperations(
       deps,
       AztecAddress.fromStringUnsafe(deps.broadcasterAddress),
     )
-    // The encoder owns the tier→method mapping; dispatching on `tier.method` is the same call
-    // oxide-client's `broadcastL1Operation` makes. Inlined because that module ships only as
-    // TypeScript source in the vendored workspace — importing it would mean building the vendored
-    // yarn tree in-tree, which mixes module realms and breaks cross-package instanceof.
-    const interactions = encoded.map(({ payload, tier, bytesLen, fields }) =>
-      (broadcaster.methods as Record<string, (...a: unknown[]) => unknown>)[tier.method](
+    // `broadcastL1Operation` is typed over the structural `L1OperationBroadcaster`, so the wallet's
+    // own codegen'd bindings satisfy it — no `@oxide/noir-contracts.js` in the import chain.
+    const interactions = encoded.map(({ payload, calldata }) =>
+      broadcastL1Operation(
+        broadcaster,
         EthAddress.fromString(payload.target),
         EthAddress.fromString(payload.payoutToken),
-        bytesLen,
-        fields,
+        calldata,
       ),
     )
     // One entrypoint transaction: the fee call plus these calls fill the 5-slot payload. All

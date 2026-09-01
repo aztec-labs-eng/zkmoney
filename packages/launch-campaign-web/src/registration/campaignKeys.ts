@@ -15,7 +15,7 @@
  * DIFFERENT account and breaks the hand-off.
  */
 
-import { type Hex, keccak256, namehash, toHex } from "viem"
+import { concatHex, type Hex, hexToBytes, keccak256, namehash, stringToHex, toHex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 
 /**
@@ -25,8 +25,8 @@ import { privateKeyToAccount } from "viem/accounts"
  * passkey, so the name reserved here and the account funded in the wallet are one account. Never
  * change it — a different salt silently derives a different account for the same passkey.
  */
-export const MSK_PRF_SALT: Uint8Array = new Uint8Array(
-  Buffer.from("a8e51261f6a147fd70b4506ac31275c61255aa4054b8fb72c169a180242fbbc6", "hex"),
+export const MSK_PRF_SALT: Uint8Array = hexToBytes(
+  "0xa8e51261f6a147fd70b4506ac31275c61255aa4054b8fb72c169a180242fbbc6",
 )
 
 /** BN254 (alt_bn128) scalar field order — the same modulus the wallet's MSK (an `Fr`) reduces into. */
@@ -59,8 +59,7 @@ export function deriveCampaignMsk(prfOutput: Uint8Array): Hex {
  * `oxideAccountKeys.deriveScalar`.
  */
 function deriveScalar(secretHex: Hex, label: string, order: bigint): bigint {
-  const scalar =
-    BigInt(keccak256(`${secretHex}${Buffer.from(label, "utf8").toString("hex")}` as Hex)) % order
+  const scalar = BigInt(keccak256(concatHex([secretHex, stringToHex(label)]))) % order
   return scalar === 0n ? 1n : scalar
 }
 

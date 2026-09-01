@@ -2,8 +2,7 @@ import { z } from "zod"
 
 /**
  * One document per profile at `profiles/<profileId>.json`; the id names the tier + rollup
- * generation, `network` the chain; a new rollup is a NEW document, never a new version. Full
- * model + trust story: DESIGN.md §5.3.
+ * generation, `network` the chain; a new rollup is a NEW document, never a new version.
  */
 
 /**
@@ -47,8 +46,8 @@ const contractName = z
 
 /**
  * L2 requires `classId` (`address` optional — a class can exist with no instance); L1 is
- * `{address}` alone, a separate shape so an L2 entry cannot omit its class and validate. Trust
- * model: DESIGN.md §5.3. `meta` is per-contract config, validated fail-closed by its consumer.
+ * `{address}` alone, a separate shape so an L2 entry cannot omit its class and validate.
+ * `meta` is per-contract config, validated fail-closed by its consumer.
  */
 const l1ContractEntry = z.strictObject({
   address: l1Address,
@@ -112,8 +111,7 @@ const versionSchema = z.strictObject({
     expectedGitSha: fullGitSha.optional(),
     /**
      * Publish-stamp of the pinned manifest entry — the entry identity a git sha cannot be; any
-     * change to the live entry moves it. Readers + rationale: DESIGN.md §5.3. Required; the
-     * epoch instant means "not recorded yet".
+     * change to the live entry moves it. Required; the epoch instant means "not recorded yet".
      */
     expectedEntryTimestamp: isoInstantMs,
   }),
@@ -123,8 +121,8 @@ const versionSchema = z.strictObject({
    */
   contracts: z.record(contractName, contractEntry),
   /**
-   * Hashes, never full vkeys; reported, never bound — consumers compare and warn, never adopt
-   * (DESIGN.md §5.3). Omit the block rather than serve a zero hash.
+   * Hashes, never full vkeys; reported, never bound — consumers compare and warn, never adopt.
+   * Omit the block rather than serve a zero hash.
    */
   vkeys: z
     .strictObject({
@@ -184,7 +182,7 @@ const baseSchema = z.strictObject({
   shared: sharedSchema,
   /**
    * The live version — named, not inferred, so rollback and prepublication stay expressible.
-   * Append-only is operator POLICY, not enforcement (DESIGN.md §5.3). Must name a key of
+   * Append-only is operator POLICY, not enforcement. Must name a key of
    * `versions` (checked below).
    */
   current: versionId,

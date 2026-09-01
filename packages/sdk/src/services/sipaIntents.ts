@@ -16,35 +16,35 @@ import type { Fr } from "@aztec/aztec.js/fields"
 import {
   encodeDepositIntentData,
   encodeIntentPayload,
+  encodeRegistrationIntentData,
   encodeRegistrationProofs,
-  encodeRegistrationRecord,
   type DomainAuthArg,
-  type RegistrationRecord,
+  type RegistrationIntent,
   type SignedTermsArg,
 } from "@oxide/l1-contracts"
 import { packIntentPayload } from "@oxide/oxide-lib/intent_payload.js"
 import { keccak256, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
 
-/** The Registry's intent-type implementation getters — deployment-constant per registry. */
+/** The SIPAFactory's intent-type implementation getters — deployment-constant per factory. */
 const SIPA_IMPLEMENTATION_ABI = [
   { type: "function", name: "depositSIPAImplementation", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "registrationSIPAImplementation", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
 ] as const satisfies Abi
 
-/** Read the deposit intent-type implementation (`Registry.depositSIPAImplementation()`). */
-export async function readDepositSIPAImplementation(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
+/** Read the deposit intent-type implementation (`SIPAFactory.depositSIPAImplementation()`). */
+export async function readDepositSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
   return (await publicClient.readContract({
-    address: accountRegistry,
+    address: sipaFactory,
     abi: SIPA_IMPLEMENTATION_ABI,
     functionName: "depositSIPAImplementation",
   })) as Address
 }
 
-/** Read the registration intent-type implementation (`Registry.registrationSIPAImplementation()`). */
-export async function readRegistrationSIPAImplementation(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
+/** Read the registration intent-type implementation (`SIPAFactory.registrationSIPAImplementation()`). */
+export async function readRegistrationSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
   return (await publicClient.readContract({
-    address: accountRegistry,
+    address: sipaFactory,
     abi: SIPA_IMPLEMENTATION_ABI,
     functionName: "registrationSIPAImplementation",
   })) as Address
@@ -72,17 +72,17 @@ export function buildDepositIntent(params: { implementation: Address; recipientC
 }
 
 /**
- * The registration intent: register the record, fee to the beneficiary, remainder to the
- * owner. `implementation` is `Registry.registrationSIPAImplementation()`.
+ * The registration intent: register the identity record, fee to the beneficiary, remainder to the
+ * owner. `implementation` is `SIPAFactory.registrationSIPAImplementation()`.
  */
 export function buildRegistrationIntent(params: {
   implementation: Address
-  record: RegistrationRecord
+  intent: RegistrationIntent
   consentSig: Hex
   domainAuth: DomainAuthArg
   signedTerms: SignedTermsArg
 }): SipaIntent {
-  const intentData = encodeRegistrationRecord(params.record)
+  const intentData = encodeRegistrationIntentData(params.intent)
   const proofs = encodeRegistrationProofs({
     consentSig: params.consentSig,
     domainAuth: params.domainAuth,
@@ -143,8 +143,8 @@ export function buildSipaBroadcast(
   )
 }
 
-/** Re-exported so a caller names the record/auth shapes the builders take from one import site. */
-export type { RegistrationRecord, DomainAuthArg }
+/** Re-exported so a caller names the intent/auth shapes the builders take from one import site. */
+export type { RegistrationIntent, DomainAuthArg }
 export type { RegistrationProofs, K1PointArg } from "@oxide/l1-contracts"
 /** Re-exported so an out-of-workspace caller (the web wallet's registration broadcast) can assemble a
  *  registration intent's `proofs` without importing the vendored package directly. */

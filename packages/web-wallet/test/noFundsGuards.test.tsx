@@ -68,6 +68,15 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => l1Wallet,
 }))
+// The picker gates the swap routes on the manifest, so the screen tests need a swap-capable tuple
+// to exercise all four outputs.
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({
+    swapEscrowFactory: `0x${"fa".repeat(20)}`,
+  }),
+  // The ETH route probes the recipient for code; a codeless answer keeps the warning silent.
+  l1PublicClient: () => ({ getCode: async () => "0x" }),
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545" }),
 }))
@@ -385,6 +394,42 @@ describe("WithdrawScreen — saved wallets", () => {
     expect(
       savedWallets.compareDocumentPosition(connectWallet) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+  })
+
+  it("offers all receive assets with accessible state and carries the selection into the modal", async () => {
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!
+    expect(trigger.textContent).toContain("DAI")
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+
+    await act(async () => trigger.click())
+    expect(trigger.getAttribute("aria-expanded")).toBe("true")
+    const options = Array.from(container.querySelectorAll<HTMLElement>('[role="option"]'))
+    expect(options.map((option) => option.querySelector("b")?.textContent)).toEqual([
+      "DAI",
+      "USDC",
+      "USDT",
+      "ETH",
+    ])
+    expect(options[0]?.getAttribute("aria-selected")).toBe("true")
+
+    await act(async () => options[1]?.click())
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    expect(trigger.textContent).toContain("USDC")
+
+    await act(async () => {
+      typeInto(
+        container.querySelectorAll("input")[1] as HTMLInputElement,
+        "0x1111111111111111111111111111111111111111",
+      )
+      await new Promise((resolve) => setTimeout(resolve, 350))
+    })
+    await act(async () => {
+      Array.from(container.querySelectorAll("button"))
+        .find((button) => button.textContent === "Continue")!
+        .click()
+    })
+
+    expect(container.querySelector(".ww-modal")?.textContent).toContain("Receive asUSDC")
   })
 
   it("offers disconnect below the connected-wallet button", async () => {

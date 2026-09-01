@@ -102,15 +102,30 @@ fi
 [ "${preflight}" != true ] ||
   { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }
 
-# A bridge claim lives off-chain between "bridged on L1" and "claimed on L2"; losing this file
-# between runs strands the bridged funds. Everything else re-derives from the chain.
-STATE_FILE="packages/backend/.deploy-state/${NETWORK}/state.json"
-STATE_KEY="deploy-state/${NETWORK}.json"
+# A bridge claim lives off-chain between "bridged on L1" and "claimed on L2"; losing these files
+# between runs strands the bridged funds. Everything else re-derives from the chain. Two files, two
+# bridging paths: the framework's graph funding (state.json) and the PasswordFPC bootstrap
+# (passwordFpcBootstrap.json), which holds either a pre-send marker or, once the deposit has mined,
+# the claim record carrying the secret.
+STATE_DIR="packages/backend/.deploy-state/${NETWORK}"
+STATE_FILES=(state.json passwordFpcBootstrap.json)
+STATE_PREFIX="deploy-state/${NETWORK}"
 if [ "${dry_run}" != true ]; then
-  mkdir -p "$(dirname "${STATE_FILE}")"
-  if aws s3 cp "s3://${STATE_BUCKET}/${STATE_KEY}" "${STATE_FILE}" 2>/dev/null; then
-    echo "Restored bridge-claim resume state for ${NETWORK}"
-  fi
+  mkdir -p "${STATE_DIR}"
+  for f in "${STATE_FILES[@]}"; do
+    key="${STATE_PREFIX}/${f}"
+    [ "${f}" = state.json ] && key="deploy-state/${NETWORK}.json"   # pre-existing key, kept as-is
+    # Only a confirmed absence may continue. Treating a 403, an expired credential or a transient
+    # 5xx as "no object" would let the run bridge again while the real claim secret sits in S3.
+    err="$(aws s3 cp "s3://${STATE_BUCKET}/${key}" "${STATE_DIR}/${f}" 2>&1)" && {
+      echo "Restored ${f} for ${NETWORK}"
+      continue
+    }
+    case "${err}" in
+      *NoSuchKey*|*"Not Found"*|*404*) echo "No stored ${f} for ${NETWORK} yet" ;;
+      *) echo "Cannot read s3://${STATE_BUCKET}/${key}: ${err}" >&2; exit 1 ;;
+    esac
+  done
 fi
 
 args=(--network "${NETWORK}" --version "${SLOT}")
@@ -123,10 +138,15 @@ if [ "${dry_run}" = true ]; then
   exit "${status}"
 fi
 
-# Persist the resume state even on failure so a re-run resumes. no-store stops CloudFront caching
-# a partial.
-if [ -f "${STATE_FILE}" ]; then
-  aws s3 cp "${STATE_FILE}" "s3://${STATE_BUCKET}/${STATE_KEY}" \
-    --content-type application/json --cache-control "no-store"
-fi
+# Persist the resume state even on failure so a re-run resumes — especially on failure, since that
+# is exactly when a bridged-but-unclaimed deposit exists. no-store stops CloudFront caching a
+# partial.
+for f in "${STATE_FILES[@]}"; do
+  key="${STATE_PREFIX}/${f}"
+  [ "${f}" = state.json ] && key="deploy-state/${NETWORK}.json"
+  if [ -f "${STATE_DIR}/${f}" ]; then
+    aws s3 cp "${STATE_DIR}/${f}" "s3://${STATE_BUCKET}/${key}" \
+      --content-type application/json --cache-control "no-store"
+  fi
+done
 exit "${status}"
