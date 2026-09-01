@@ -34,7 +34,7 @@ const BACKEND_DIR = resolve(REPO_ROOT, "packages/backend")
 const RELAYER_DIR = resolve(BACKEND_DIR, "oxide-relayer")
 const LOG_DIR = resolve(REPO_ROOT, "packages/web-wallet/test-results/migration-relayers")
 const FUND_AMOUNT = (100n * 10n ** 18n).toString()
-const REGISTRY_URL = "http://localhost:8082"
+const REGISTRY_URL = "http://localhost:8083"
 const MANIFEST_URL = `${REGISTRY_URL}/oxide/sandbox.json`
 const L1_RPC_URL = "http://localhost:8545"
 /** Unrelated EOA receiving the pre-roll withdrawal; fresh per run so a reused chain cannot leak
@@ -64,7 +64,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // notes at create-time (redeemPendingDeposits' sole caller is createSponsoredLink), so a $5
     // link create follows.
     const fundOut = execSync(
-      `pnpm exec tsx scripts/fundSandboxAssertedDeposit.ts ${address} ${FUND_AMOUNT}`,
+      `pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${address} ${FUND_AMOUNT}`,
       { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
     ).toString()
     const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)

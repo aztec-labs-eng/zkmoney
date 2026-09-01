@@ -10,8 +10,11 @@
 // against the on-chain portal binding), so consumers must never mix that triple
 // across tuples or sources. The LIVE triple is read only from `current`;
 // `history[]` tuples (extractOxideEnvHistory) identify retired deployments for
-// residual-funds detection — their `enclaveUrl`/`pcr0` point at dead enclaves
-// within hours and must never be attested against. Schema v2's `dev.json`
+// residual-funds detection AND supply the enclave the migration burn is
+// co-signed against — a historic entry's `enclaveUrl` ↔ `portal` ↔ `pcr0`
+// triple stays atomic exactly like `current`'s, and oxide keeps a retired
+// enclave serving through the migration window (a dead one fails the burn
+// loudly, never silently). Schema v2's `dev.json`
 // additionally relocated the deployment-wide `token` / `certManager` /
 // `nitroValidator` into a top-level `shared` block (sibling of `versions`);
 // those three are sourced `shared ?? current` (the `current` fallback covers
