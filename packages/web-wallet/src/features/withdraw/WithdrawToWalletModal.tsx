@@ -21,6 +21,12 @@ import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
+import { getConfig } from "../../config/env"
+import { useWithdrawalQuote, WithdrawalEstimate } from "./withdrawQuote"
+import {
+  withdrawalReceiveAsset,
+  type WithdrawalReceiveAsset,
+} from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
 export const WITHDRAW_TIP_DISPLAY = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
@@ -40,12 +46,15 @@ const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 export function WithdrawToWalletModal({
   recipient,
   walletName,
+  receiveAsset,
   onClose,
   onDone,
 }: {
   recipient: Address
   /** User label for the destination; saved with the contact on success. */
   walletName?: string
+  /** UI-only output choice; submission remains the direct withdrawal path in this draft. */
+  receiveAsset: WithdrawalReceiveAsset
   onClose: () => void
   onDone: (record: WithdrawalRecord) => void
 }) {
@@ -93,6 +102,15 @@ export function WithdrawToWalletModal({
   // `charged` is the decimal-safe parse, so it is undefined for anything the burn would reject.
   const charged = chargedAmount(amount, WITHDRAW_TIP_DISPLAY, DEFAULT_DECIMALS)
   const valid = charged !== undefined && parsed >= minimum
+  const quote = useWithdrawalQuote({
+    receiveAsset,
+    // The burn is `charged`, and the quote nets the processor tip off its own input — so quoting
+    // the typed amount would subtract that tip a second time and under-state every estimate.
+    amountDisplay: charged ?? amount,
+    amountInDecimals: walletAsset?.decimals ?? DEFAULT_DECIMALS,
+    enabled: valid,
+    network: getConfig().network,
+  })
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent =
     assetsLoaded &&
@@ -106,6 +124,7 @@ export function WithdrawToWalletModal({
     : "0"
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
+  const receiveOption = withdrawalReceiveAsset(receiveAsset)
 
   const run = async () => {
     if (!valid) return
@@ -182,6 +201,14 @@ export function WithdrawToWalletModal({
           </div>
         </>
       )}
+      <div className="ww-deposit__fact">
+        <span>Receive as</span>
+        <b>
+          <img src={receiveOption.icon} alt="" width={16} height={16} />
+          {receiveOption.symbol}
+        </b>
+      </div>
+      <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
       <div className="ww-deposit__fact">
         <span>You receive</span>
         <b>{valid ? usd(parsed) : "$--"}</b>
