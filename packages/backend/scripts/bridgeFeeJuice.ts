@@ -37,11 +37,8 @@ import {
   L1_CHAIN_ID,
   Network,
   createNode,
-  getSponsoredFeePaymentMethod,
-  registerSponsoredFPC,
 } from "@obsidion/sdk"
 import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
-import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
 import { getDeployAdminAccount } from "../src/adminAccount.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -104,7 +101,7 @@ async function main() {
     console.error("❌ --recipient is required")
     process.exit(1)
   }
-  if (!values.sponsoredFpcAddress) {
+  if (!values.sponsoredFpcAddress && values.network !== Network.SANDBOX) {
     console.error("❌ --sponsoredFpcAddress is required (Aztec's Sponsored FPC for claim tx fee)")
     process.exit(1)
   }
@@ -210,14 +207,10 @@ async function main() {
 
   // 6. Register Aztec's Sponsored FPC.
   console.log("\n🔧 Registering Aztec's Sponsored FPC...")
-  let aztecFeePaymentMethod: FeePaymentMethod
-  if (isSandbox) {
-    await registerSponsoredFPC(wallet.pxe)
-    aztecFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
-  } else {
-    const fpcDeployer = new FPCDeployer(wallet)
-    aztecFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(sponsoredFpcAddress)
-  }
+  // Sandbox uses the canonical salt-derived SponsoredFPC; passing an address would select the testnet artifact.
+  const aztecFeePaymentMethod = await new FPCDeployer(wallet).registerAndGetExistingSponsoredFPC(
+    isSandbox ? undefined : sponsoredFpcAddress,
+  )
   console.log("   ✅ Aztec FPC registered")
 
   // 7. Bridge from L1 to L2 (or use saved bridge result for claim-only mode)

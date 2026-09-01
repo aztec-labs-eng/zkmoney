@@ -15,16 +15,10 @@
 import { parseArgs } from "node:util"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import {
-  AZTEC_NODE_URL,
-  L1_CHAIN_ID,
-  L1_RPC_URL,
-  createNode,
-  getSponsoredFeePaymentMethod,
-  registerSponsoredFPC,
-} from "@obsidion/sdk"
+import { AZTEC_NODE_URL, L1_CHAIN_ID, L1_RPC_URL, createNode } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
+import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
 import { getDeployAdminAccount } from "../src/adminAccount.js"
 import { resolverL2Address } from "./deploySandboxOxide.js"
 import dotenv from "dotenv"
@@ -77,8 +71,7 @@ async function main(): Promise<void> {
 
   // The bridge drives its own empty blocks on sandbox and those txs pay through the sponsored
   // method, so the FPC has to be registered before the bridge, not just before the claim.
-  await registerSponsoredFPC(wallet.pxe)
-  const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+  const paymentMethod = await new FPCDeployer(wallet).registerAndGetExistingSponsoredFPC()
 
   const amount = BigInt(values.amount!) * FEE_JUICE
   console.log(`  bridging ${values.amount} fee juice...`)
