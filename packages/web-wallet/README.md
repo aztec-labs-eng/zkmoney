@@ -7,7 +7,7 @@ title: web-wallet — launch-campaign browser wallet
 The zk.money **web wallet** for the launch campaign: users claim their X handle as their username,
 see their private L2 balances, and generate payment links. The package holds the running app —
 onboarding (passkey → gasless L1 claim → ClaimFPC sponsored setup), the paylink and SIPA-deposit
-rails, the browser platform seams, the Playwright e2e, and the design docs.
+rails, the browser platform seams, and the Playwright e2e.
 
 ## Run it locally
 
@@ -327,13 +327,13 @@ without the flag carries none of it. Caveats and how to read a report:
 
 - **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth
   session gates the existing domain-owner `NameClaim` signature, and the claimed tag is the
-  session's server-verified X handle (DESIGN.md §3.5).
+  session's server-verified X handle.
 - **Account** → same `ObsidionAccountAlpha` accounts as mobile; the MSK derives from the passkey's
   WebAuthn PRF, so browser and iOS produce the same address from the same synced passkey.
 - **Balances / sends / receives** → full PXE in the browser (WASM proving), oxide token + TEE
   co-signing + SIPA deposits.
 - **Gasless txs** → `ClaimFPC`, a separate top-of-callstack FPC whose eligibility witness is the
-  user's own NameClaim + bootstrap-key binding (DESIGN.md §2.2.3).
+  user's own NameClaim + bootstrap-key binding.
 
 ## Decisions (settled)
 

@@ -6,9 +6,8 @@ title: TEE Attestation — Operator Runbook
 > **RETIRED / STALE (2026-07-03).** This document describes the TEE operations stack from the
 > deleted `packages/backend/bridge-relayer` package. Do not use it as a current runbook. For current
 > behavior and instructions, see the [vendored oxide overview](../../vendor/oxide/README.md),
-> [oxide TEE-enclave docs](../../vendor/oxide/yarn-project/tee-enclave/README.md),
-> [oxide fleet operations docs](../../vendor/oxide/enclave/fleet/README.md), and
-> [DESIGN.md](../../DESIGN.md).
+> [oxide TEE-enclave docs](../../vendor/oxide/yarn-project/tee-enclave/README.md), and
+> [oxide fleet operations docs](../../vendor/oxide/enclave/fleet/README.md).
 >
 > **Known outdated details:** `bridge-relayer` is deleted; `TEEPortal` is now `OxidePortal`;
 > `registerTee` takes six arguments, including the P-256 enclave encryption key as `(X, Y)`;

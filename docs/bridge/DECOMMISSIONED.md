@@ -5,9 +5,10 @@ title: CREATE2 stealth / ens-gateway decommission record
 # CREATE2 stealth / ens-gateway decommission record
 
 The bespoke tag + stealth-deposit stack was removed from this branch on 2026-07-03. SIPA (see
-DESIGN.md §3.4.4) is the only deposit flow, and tag resolution reads the oxide Registry. The custom
-withdrawal stack was also retired. Current withdrawals are oxide-native: oxide's hosted relayer
-finalizes L2→L1 exits through the Atlatl Pool (see DESIGN.md §2.4.2).
+[sipa-deposits.md](sipa-deposits.md)) is the only deposit flow, and tag resolution reads the oxide
+Registry. The custom withdrawal stack was also retired. Current withdrawals are oxide-native:
+oxide's hosted relayer finalizes L2→L1 exits through the Atlatl Pool (see
+[withdrawals.md](withdrawals.md)).
 
 ## Drain gate (pre-deletion checklist)
 

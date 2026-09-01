@@ -4,7 +4,7 @@ title: zk.money Documentation Index
 
 # zk.money documentation index
 
-Read [`DESIGN.md`](../DESIGN.md) first. It is the authoritative system design for the wallet, protocols, package architecture, backend services, CI, infrastructure, and release model. For mobile build and package documentation, start with [`mobile/README.md`](mobile/README.md).
+For mobile build and package documentation, start with [`mobile/README.md`](mobile/README.md).
 
 This index covers every tracked human-authored document in `docs/`: the Markdown files other than this index. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, plugin metadata, or top-level scorecards. See [`scorecards/README.md`](../scorecards/README.md) for the scorecards.
 
@@ -22,7 +22,6 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `current` | [`DESIGN.md`](../DESIGN.md) | Read this first for current end-to-end flows, trust boundaries, architecture, CI, infrastructure, and releases. |
 | `contributor` | [`mobile/README.md`](mobile/README.md) | Mobile documentation hub for the React Native workspace, native JSI replacements, wrappers, build guides, and package-specific references. |
 
 ## Accounts and private state

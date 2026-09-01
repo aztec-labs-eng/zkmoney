@@ -302,8 +302,7 @@ svc-proxy Lambda code, syncs assets in the load-bearing order (hashed immutable 
 
 Rollback: S3 versioning — restore the previous `index.html` (it pins the previous hashed assets,
 which the publish never deletes) + invalidate; or re-dispatch at the prior green SHA. CDN/origin
-incident: the desktop launcher (DESIGN.md §3.9) is the user-side escape hatch, independent of
-this hosting.
+incident: the desktop launcher is the user-side escape hatch, independent of this hosting.
 
 ---
 

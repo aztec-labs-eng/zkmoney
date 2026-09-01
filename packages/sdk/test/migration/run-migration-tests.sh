@@ -100,7 +100,7 @@ fi
 # dual-tree files come from this branch; the shared v4 helpers come frozen with
 # the alpha sources (the snapshot cut leaves an alpha worktree at $V4_TREE). All
 # deep `../../src/...` imports rewrite to the snapshot's @obsidion/sdk-impl-v4
-# export surface. See DESIGN.md §3.4 (generation coexistence).
+# export surface.
 log "vendoring v4 test helpers into $V4_TESTS/_vendored"
 V="$V4_TESTS/_vendored"
 rm -rf "$V"; mkdir -p "$V/migration" "$V/utils/tee" "$V/services/paylink"

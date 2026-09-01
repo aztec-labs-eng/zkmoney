@@ -57,7 +57,7 @@ test("the config-client leaf reaches every suite that consumes it", () => {
 })
 
 test("a docs-only change sets neither app nor backend", () => {
-  const flags = computeFlags(["DESIGN.md", "docs/mobile/README.md"])
+  const flags = computeFlags(["README.md", "docs/mobile/README.md"])
 
   assert.equal(flags.app, false)
   assert.equal(flags.backend, false)
