@@ -10,6 +10,7 @@ import { deriveStealthKey } from "@obsidion/front-core"
 import {
   fetchSipaResolverOperators,
   IntraRollupMigrationService,
+  loadTeeSigner,
   Network,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
@@ -20,9 +21,8 @@ import {
   type IntraRollupMigrationResult,
   type ObsidionAccount,
   type ObsidionWallet,
-  type TeeSigner,
 } from "@obsidion/sdk"
-import type { Hex } from "viem"
+import { createPublicClient, fallback, http, type Hex } from "viem"
 import { getConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -36,7 +36,6 @@ export async function runIntraRollupMigration(params: {
   toTokenService: TokenService
   historic: OxideEnvTuple
   current: OxideEnvTuple
-  teeSigner?: TeeSigner
 }): Promise<IntraRollupMigrationResult> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
@@ -58,11 +57,24 @@ export async function runIntraRollupMigration(params: {
     resolver.resolverPublicKey,
   )
 
+  // The burn on token A is validated against deployment A's TEE binding, so the live signer
+  // (bound to the current portal) cannot co-sign it. Connect to the HISTORIC tuple's own
+  // enclave + portal — the same shape createOxideTeeSignerSource uses for the live one,
+  // config.enclaveUrl override included. A dead historic enclave fails loudly here.
+  const historicTeeSigner = await loadTeeSigner(
+    config.enclaveUrl ? `${config.enclaveUrl}/rpc` : params.historic.enclaveUrl,
+    params.historic.portal as Hex,
+    createPublicClient({
+      chain: config.l1Chain,
+      transport: fallback([http(config.l1RpcUrl, { timeout: 10_000 })]),
+    }) as unknown as Parameters<typeof loadTeeSigner>[2],
+  )
+
   const fromTokenService = await TokenService.create(
     params.wallet,
     params.account,
     AztecAddress.fromStringUnsafe(params.historic.l2Token),
-    params.teeSigner,
+    historicTeeSigner,
   )
 
   const migration = new IntraRollupMigrationService({

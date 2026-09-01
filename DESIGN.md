@@ -1194,8 +1194,9 @@ oxide-owned addresses from the selected manifest at runtime instead of from bake
 it auto-tracks deployment rolls and can point at a local oxide stack without code edits. The
 canonical validator is `extractOxideEnvTuple` in the aztec-free leaf `@obsidion/core/oxide`
 (`extractOxideEnvHistory` beside it parses `versions.<v>.history[]` retired-deployment tuples with
-the identical per-entry validation — their `enclaveUrl`/`pcr0` point at dead enclaves and are never
-attested against);
+the identical per-entry validation — a historic entry's `enclaveUrl`↔`portal`↔`pcr0` triple stays
+atomic like `current`'s, and the migration burn attests against it: oxide keeps a retired enclave
+serving through the migration window, and a dead one fails the burn loudly, never silently);
 `resolveOxideEnvProfile` — fed by the config profile's version, or by the mobile
 `EXPO_PUBLIC_OXIDE_ENV` selector — is the single source of truth for which manifest
 URL + pinned version the runtime fetches (the mobile release guards inspect that same URL — §3.4,

@@ -25,7 +25,7 @@ import { runIntraRollupMigration } from "./runIntraRollupMigration"
 export function MigrationDetectionMount() {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService, teeSigner, loadAssets } = useAssetContext()
+  const { tokenService, loadAssets } = useAssetContext()
   const { contractService } = useContractServiceContext()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
@@ -81,7 +81,6 @@ export function MigrationDetectionMount() {
         toTokenService: tokenService,
         historic: migratable.tuple,
         current,
-        teeSigner,
       })
       await loadAssets({ bypassLoadingCheck: true })
       await refresh()
