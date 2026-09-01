@@ -14,6 +14,7 @@
   "shards": [
     { "name": "paylink", "specs": "paylink" },
     { "name": "registration", "specs": "onboarding.spec registration-recovery smoke" },
-    { "name": "analytics + ui", "specs": "analytics onboarding-ui intents" }
+    { "name": "migration", "specs": "migrationDetection" },
+    { "name": "analytics + ui", "specs": "analytics onboarding-ui intents withdraw-swap" }
   ]
 }

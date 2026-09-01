@@ -1,19 +1,31 @@
 /**
- * Refundable-deposit enumeration for the v4→v5 migration: swept-but-never-claimed SIPA deposits
- * eligible for the frozen-deposit refund (`MigrationService.exitFrozenDeposit`). Sources are the
- * persisted records (`messageSecret`) and durable L1 log reads — never L2 broadcaster notes,
- * which may sit in unproven blocks at freeze time. Pure: records and pre-bound L1 readers are
- * injected.
+ * Refundable-deposit enumeration for migration.
  *
- * v1 cannot distinguish frozen-deposit from unprocessed-deposit eligibility (needs the freeze
- * archive), so the output is a superset: a near-freeze sweep may fail its proof build.
+ * The same-rollup path is chain/PXE-derived: synced broadcaster notes supply SIPA identities and
+ * L1 `Sweep` + portal `Deposit` events supply refundable deposits. It requires no wallet records.
+ * The record input remains as a compatibility surface for existing record-based callers.
  */
 import type { SIPADepositPhase, SIPADepositRecord } from "./SIPADepositStore"
 
-/**
- * L1 log readers, pre-bound to their client/portal by the caller (the sdk's `readSweepEvents` /
- * `readDepositMessageKey` shapes).
- */
+/** The minimum secret-bearing identity needed to find refundable value on L1. */
+export interface RefundableSipaSource {
+  sipaAddress: string
+  recipientL2Address: string
+  /** Fr hex. */
+  messageSecret: string
+  origin: "broadcaster-note" | "legacy-record"
+  /** Used only by non-migration callers that deliberately retain local dedup policy. */
+  claimedInboxIndexes?: readonly string[]
+}
+
+/** Plain-data form of one note synced from this rollup's SIPABroadcaster. */
+export interface RefundableSipaNote {
+  /** The broadcaster note's `shared_secret_salt`, as Fr hex. */
+  messageSecret: string
+  resweepable: boolean
+}
+
+/** L1 readers pre-bound to the relevant portal and, for migration, an explicit scan range. */
 export interface RefundDepositL1Reads<TFr> {
   readSweepEvents(
     sipaAddress: string,
@@ -21,85 +33,118 @@ export interface RefundDepositL1Reads<TFr> {
   readDepositMessageKey(sweepTxHash: string, inboxIndex: bigint): Promise<TFr | null>
 }
 
-/**
- * One swept-but-unclaimed deposit's per-deposit proof inputs. Caller policy (l1Recipient,
- * processorTip, token, recipient key material) stays out of this shape.
- */
 export interface RefundableDeposit<TFr> {
   sipaAddress: string
   l2Recipient: string
-  /** Fr hex, as persisted on the record. */
   messageSecret: string
   messageKey: TFr
-  /** The sweep's inbox leaf index — the `Deposit` event's leaf index. */
   messageLeafIndex: bigint
-  /** Net amount the sweep escrowed in the portal (gross − fee) — what the refund proof must claim. */
   amount: bigint
-  /** The sweep's L1 block, when the reader supplies it — the inbox sibling-path scan anchor. */
   sweepBlockNumber?: bigint
 }
 
-/**
- * A frozen-deposit refund exists only behind a confirmed sweep. `claimed` stays scanned: a
- * topped-up SIPA is re-swept without a new broadcast, so a terminal record can still hold
- * unclaimed sweep indexes — the `claimedInboxIndexes` dedup filters the spent ones.
- */
+/** A broadcast SIPA that still holds L1 funds and has not yet been fully swept. */
+export interface InTransitSipaDeposit {
+  source: RefundableSipaSource
+  balance: bigint
+}
+
+export interface RefundableDepositScan<TFr> {
+  refundable: RefundableDeposit<TFr>[]
+  inTransit: InTransitSipaDeposit[]
+}
+
+/** Legacy phase policy retained for record-based callers. */
 export function isSweptDepositRecord(record: SIPADepositRecord): boolean {
   const phase: SIPADepositPhase = record.phase
   if (phase === "pendingClaim" || phase === "claimed") return true
   return phase === "sweeping" && !!record.sweepTxHash
 }
 
+function legacySources(args: {
+  records: readonly SIPADepositRecord[]
+  recipientL2Address: string
+  includeLocallyClaimed?: boolean
+}): RefundableSipaSource[] {
+  const recipient = args.recipientL2Address.toLowerCase()
+  return args.records
+    .filter(
+      (record) =>
+        record.recipientL2Address.toLowerCase() === recipient &&
+        !!record.messageSecret &&
+        (args.includeLocallyClaimed || isSweptDepositRecord(record)),
+    )
+    .map((record) => ({
+      sipaAddress: record.sipaAddress,
+      recipientL2Address: record.recipientL2Address,
+      messageSecret: record.messageSecret,
+      origin: "legacy-record" as const,
+      claimedInboxIndexes: args.includeLocallyClaimed ? [] : record.claimedInboxIndexes,
+    }))
+}
+
 /**
- * Enumerate refund-input sets at (record × unclaimed `Sweep` index) granularity for `records`
- * bound to `recipientL2Address`, deduped against each record's `claimedInboxIndexes`. Per-record
- * and per-sweep failures are isolated — one bad SIPA must not hide the rest.
+ * Enumerate at `(SIPA identity × Sweep index)` granularity. Supplying `sources` is the same-rollup
+ * migration path and never reads wallet storage: note-derived identities plus L1 events decide the
+ * result. The `records` form preserves existing caller behavior.
  */
 export async function enumerateRefundableDeposits<TFr>(args: {
-  records: readonly SIPADepositRecord[]
+  sources?: readonly RefundableSipaSource[]
+  records?: readonly SIPADepositRecord[]
   l1Reads: RefundDepositL1Reads<TFr>
-  recipientL2Address: string
-  /**
-   * Migration mode: treat locally-claimed sweep indexes as candidates too. At portal freeze the
-   * local claim state can lie — a claim consumed only in unproven history is erased on-chain —
-   * so migration-time callers classify by ATTEMPTING the refund, not by trusting records.
-   * Default (false) keeps the dedup for normal claim-sync callers.
-   */
+  recipientL2Address?: string
   includeLocallyClaimed?: boolean
-  /**
-   * Rethrow L1 read failures instead of isolating them. Migration-time enumeration must never
-   * present a partial view as complete; claim-sync (default) keeps the per-record isolation.
-   */
   readErrorsThrow?: boolean
-  /**
-   * Called per sweep whose L1 message key reads back null — the deposit is real but unprovable
-   * from here. Lets migration-time callers name it instead of dropping it.
-   */
   onUnreadableMessageKey?: (sipaAddress: string) => void
+  /** Same-rollup chain check; true drops a sweep already consumed on L2. */
+  isClaimed?: (deposit: RefundableDeposit<TFr>) => Promise<boolean>
 }): Promise<RefundableDeposit<TFr>[]> {
-  const recipient = args.recipientL2Address.toLowerCase()
+  return (await scanRefundableDeposits(args)).refundable
+}
+
+/**
+ * Chain-only same-rollup scan. Besides swept/unclaimed deposits, reports broadcast SIPAs whose L1
+ * token balance is still non-zero (funded/finalized but not yet fully swept). `readSipaBalance` and
+ * `isClaimed` are injected so the caller can bind the retiring deployment's token and L2 node.
+ */
+export async function scanRefundableDeposits<TFr>(args: {
+  sources?: readonly RefundableSipaSource[]
+  records?: readonly SIPADepositRecord[]
+  l1Reads: RefundDepositL1Reads<TFr>
+  recipientL2Address?: string
+  includeLocallyClaimed?: boolean
+  readErrorsThrow?: boolean
+  onUnreadableMessageKey?: (sipaAddress: string) => void
+  readSipaBalance?: (sipaAddress: string) => Promise<bigint>
+  isClaimed?: (deposit: RefundableDeposit<TFr>) => Promise<boolean>
+}): Promise<RefundableDepositScan<TFr>> {
+  const sources =
+    args.sources ??
+    legacySources({
+      records: args.records ?? [],
+      recipientL2Address: args.recipientL2Address ?? "",
+      includeLocallyClaimed: args.includeLocallyClaimed,
+    })
   const out: RefundableDeposit<TFr>[] = []
+  const inTransit: InTransitSipaDeposit[] = []
 
-  for (const record of args.records) {
-    if (record.recipientL2Address.toLowerCase() !== recipient) continue
-    // The local phase gate is a cheap pre-filter for normal claim-sync. In migration mode it can
-    // strand value — a sweep-in-flight or un-advanced record is still refundable if L1 shows a
-    // Sweep — so skip it and let readSweepEvents (below) be the authority. messageSecret is a real
-    // proof input, so it stays required in both modes.
-    if (!args.includeLocallyClaimed && !isSweptDepositRecord(record)) continue
-    if (!record.messageSecret) continue
-
-    // Read-sweeps → dedup-vs-claimedInboxIndexes → read-message-key mirrors the claim path in
-    // syncSipaDeposits (wallet-mobile sipaClaims.ts); that path claims + stores, this one only
-    // collects proof inputs.
+  for (const source of sources) {
+    if (args.readSipaBalance) {
+      try {
+        const balance = await args.readSipaBalance(source.sipaAddress)
+        if (balance > 0n) inTransit.push({ source, balance })
+      } catch (err) {
+        if (args.readErrorsThrow) throw err
+      }
+    }
     let sweeps: Awaited<ReturnType<RefundDepositL1Reads<TFr>["readSweepEvents"]>>
     try {
-      sweeps = await args.l1Reads.readSweepEvents(record.sipaAddress)
+      sweeps = await args.l1Reads.readSweepEvents(source.sipaAddress)
     } catch (err) {
       if (args.readErrorsThrow) throw err
       continue
     }
-    const claimed = new Set(args.includeLocallyClaimed ? [] : (record.claimedInboxIndexes ?? []))
+    const claimed = new Set(source.claimedInboxIndexes ?? [])
     for (const sweep of sweeps) {
       if (claimed.has(sweep.index.toString())) continue
       let messageKey: TFr | null
@@ -110,19 +155,26 @@ export async function enumerateRefundableDeposits<TFr>(args: {
         continue
       }
       if (messageKey === null) {
-        args.onUnreadableMessageKey?.(record.sipaAddress)
+        args.onUnreadableMessageKey?.(source.sipaAddress)
         continue
       }
-      out.push({
-        sipaAddress: record.sipaAddress,
-        l2Recipient: record.recipientL2Address,
-        messageSecret: record.messageSecret,
+      const deposit: RefundableDeposit<TFr> = {
+        sipaAddress: source.sipaAddress,
+        l2Recipient: source.recipientL2Address,
+        messageSecret: source.messageSecret,
         messageKey,
         messageLeafIndex: sweep.index,
         amount: sweep.amount,
         sweepBlockNumber: sweep.blockNumber,
-      })
+      }
+      try {
+        if (args.isClaimed && (await args.isClaimed(deposit))) continue
+      } catch (err) {
+        if (args.readErrorsThrow) throw err
+        continue
+      }
+      out.push(deposit)
     }
   }
-  return out
+  return { refundable: out, inTransit }
 }
