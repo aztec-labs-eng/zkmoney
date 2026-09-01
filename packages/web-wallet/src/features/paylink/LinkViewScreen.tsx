@@ -35,16 +35,13 @@ import {
   viewLink,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
-import { latestChainSeconds } from "./chainTime"
+import { CHAIN_POLL_MS, latestChainSeconds } from "./chainTime"
 import { formatClaimCountdown, isPaylinkNotYetClaimable } from "./claimWindow"
 import { creatorLinkAction, type CreatorLinkAction } from "./creatorLinkActions"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { stashClaimLink } from "./claimStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
 import { usePaylinkDeps } from "./usePaylinkDeps"
-
-/** Chain timestamps move per block, not per wall-clock second — poll the tip so the countdown is honest. */
-const CHAIN_POLL_MS = 1000
 
 type ClaimStage = CreateStage | EmailClaimStage
 
@@ -267,10 +264,7 @@ export function LinkViewScreen() {
   const recover = async (action: CreatorLinkAction) => {
     const tag = action === "reclaim" ? "paylink:reclaim" : "paylink:cancel"
     if (!claimDeps) {
-      showReportableError(
-        new Error("The wallet is still loading — try again in a moment"),
-        tag,
-      )
+      showReportableError(new Error("The wallet is still loading — try again in a moment"), tag)
       return
     }
     if (reclaimFailedOnce) fireEvent("retry_clicked", { flow: "paylink-reclaim" })
@@ -453,7 +447,9 @@ export function LinkViewScreen() {
                       lineHeight: 1.45,
                     }}
                   >
-                    {`Claim available in ${formatClaimCountdown((claimableFrom ?? 0) - (chainNow ?? 0))}`}
+                    {`Claim available in ${formatClaimCountdown(
+                      (claimableFrom ?? 0) - (chainNow ?? 0),
+                    )}`}
                   </div>
                   <PrimaryGradientButton
                     testId="link-copy"

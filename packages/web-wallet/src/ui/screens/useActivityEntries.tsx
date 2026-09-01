@@ -37,7 +37,7 @@ import {
 } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
-import { latestChainSeconds } from "../../features/paylink/chainTime"
+import { CHAIN_POLL_MS, latestChainSeconds } from "../../features/paylink/chainTime"
 import {
   canManualRegistrationSweep,
   registrationRecordForSipa,
@@ -422,12 +422,22 @@ export function useActivityEntries(): ActivityEntriesState {
     return () => globalEventEmitter.offTransactionsUpdated(onUpdate)
   }, [])
 
+  // Poll, not fetch-once: rows offer Cancel during grace and Reclaim after expiry, and a mounted
+  // list must flip actions when chain time crosses those boundaries.
   useEffect(() => {
     const node = paylinkDeps?.wallet.node
     if (!node) return
-    void latestChainSeconds(node)
-      .then(setChainNow)
-      .catch(() => {})
+    let cancelled = false
+    const tick = () =>
+      void latestChainSeconds(node)
+        .then((ts) => !cancelled && setChainNow(ts))
+        .catch(() => {})
+    tick()
+    const id = setInterval(tick, CHAIN_POLL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
   }, [paylinkDeps, transactions])
 
   useEffect(() => {

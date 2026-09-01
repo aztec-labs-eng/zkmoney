@@ -1,5 +1,8 @@
 import type { AztecNode } from "@aztec/aztec.js/node"
 
+/** Chain timestamps move per block, not per wall-clock second — poll the tip so time gates stay honest. */
+export const CHAIN_POLL_MS = 1000
+
 /**
  * Unix seconds at the L2 tip. Paylink `from_claimable` / `until_claimable` are chain timestamps;
  * the sandbox clock and `Date.now()` routinely diverge (no ticker, per-block slot warp), so UI

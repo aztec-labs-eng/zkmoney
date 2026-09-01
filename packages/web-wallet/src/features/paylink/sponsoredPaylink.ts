@@ -349,6 +349,14 @@ async function createSponsoredLinkFlow(
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
+  // Web holds no MSK at rest — a locked session would derive random secrets, and the signing
+  // ceremony that unlocks it runs too late to help. Fail before any funds move.
+  const masterSecret = await getAuthService().getSecretKey()
+  if (!masterSecret) throw new Error("wallet is locked — unlock before creating a paylink")
+
+  // Anchor the windows AFTER the passkey ceremony — a slow approval must not eat the grace
+  // period the creator is promised. Proving/inclusion delay still shortens it, but that is
+  // machine time, not a human wait.
   const chainNow = BigInt(await latestChainSeconds(deps.wallet.node))
   // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
@@ -366,11 +374,6 @@ async function createSponsoredLinkFlow(
       `paylink grace period (${graceSeconds}s) must be shorter than the claim window (${windowSeconds}s)`,
     )
   }
-
-  // Web holds no MSK at rest — a locked session would derive random secrets, and the signing
-  // ceremony that unlocks it runs too late to help. Fail before any funds move.
-  const masterSecret = await getAuthService().getSecretKey()
-  if (!masterSecret) throw new Error("wallet is locked — unlock before creating a paylink")
 
   const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human, {
     flavor,

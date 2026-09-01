@@ -2,7 +2,8 @@ import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
-import { addVirtualAuthenticator, driveBlocks, forwardBrowserProblems, onboard } from "./helpers"
+import { addVirtualAuthenticator, forwardBrowserProblems, onboard } from "./helpers"
+import { mineBlocks } from "./chain"
 
 // The wallet-side swap withdrawal rail: fund a real sandbox account, select a swap output,
 // submit the sponsored burn, wait for the L1 release, then complete the swap and assert the output
@@ -58,7 +59,7 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
   // ripens with mined L2 blocks, so drive between checks.
   const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw money" })
   for (let i = 0; i < 12 && !(await withdrawMoney.isEnabled()); i++) {
-    driveBlocks(2)
+    await mineBlocks(2)
     await page.waitForTimeout(30_000)
   }
   await expect(withdrawMoney).toBeEnabled({ timeout: 60_000 })
@@ -93,7 +94,7 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
     })
   let swap = await swapRecord()
   for (let i = 0; i < 40 && swap?.phase !== "done"; i++) {
-    driveBlocks(1)
+    await mineBlocks(1)
     await page.waitForTimeout(10_000)
     swap = await swapRecord()
   }

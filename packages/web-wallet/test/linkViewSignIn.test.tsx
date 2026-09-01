@@ -62,6 +62,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({ unlock }) }))
 vi.mock("../src/features/paylink/chainTime", () => ({
+  CHAIN_POLL_MS: 1000,
   latestChainSeconds: async () => chainNowRef.now,
 }))
 vi.mock("../src/features/paylink/creatorLinkActions", () => ({
