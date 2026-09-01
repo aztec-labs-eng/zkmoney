@@ -628,10 +628,18 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
-      # The relayer runtime and the generated @oxide/noir-contracts.js are the two slowest things
-      # sandbox-up builds (~4m16s and ~1m18s measured), and both are pure functions of the vendor
-      # pin — run.sh and sandbox-up.sh each stamp .vendor-sha and skip when it matches. Restoring
-      # them here is what turns bring-up from ~8.7 min into ~2.5 min.
+      # The relayer runtime is the slowest thing sandbox-up builds (~4m16s measured) and a pure
+      # function of the vendor pin: run.sh rsyncs, yarn-installs and builds a self-contained copy
+      # under runtime/, stamping runtime/.vendor-sha, and skips the whole thing when it matches.
+      # Caching that one directory is safe precisely because the stamp lives INSIDE it — restoring
+      # the tree restores the signal and the outputs together.
+      #
+      # The generated @oxide/noir-contracts.js (~1m18s) is deliberately NOT cached, though it looks
+      # like the same shape. Its materialization emits four things — artifacts/, dest/, src/ and a
+      # yarn node_modules/ — while the stamp sits in dest/. Caching dest/ alone restores the "already
+      # built" signal without artifacts/, and sandbox-up then skips the rebuild and the oxide deploy
+      # dies on a missing SIPABroadcaster.json. Caching all four would mean caching a package
+      # manager's symlink tree, which is not worth 1m18s.
       #
       # A cache only — bring-up still builds them inline on a miss. Starting the relayer build
       # early in the background does not work: it needs vendor/oxide/.../l1-contracts/src/abis,
@@ -647,8 +655,9 @@ jobs:
         with:
           path: |
             packages/backend/oxide-relayer/runtime
-            vendor/oxide/yarn-project/noir-contracts.js/dest
-          key: oxide-runtime-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
+          # v2: the previous key's archive also carried noir-contracts.js/dest, and restoring that
+          # is the bug described above — a new key is what stops the old entry being served.
+          key: oxide-runtime-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
