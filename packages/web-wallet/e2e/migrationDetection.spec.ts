@@ -76,44 +76,65 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     )
 
     await page.getByRole("button", { name: "Create payment link" }).click()
-    await page.getByLabel("Amount (zkUSD)").fill("5")
-    await page.getByRole("button", { name: "Continue" }).click()
-    await expect(page.getByRole("button", { name: "Create link" })).toBeEnabled({
+    await page.getByLabel("Amount", { exact: true }).fill("5")
+    await page.getByRole("button", { name: "Next" }).click()
+    await page.getByRole("button", { name: "Confirm" }).click()
+    await expect(page.getByText("Charged amount")).toBeVisible()
+    // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
+    await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
       timeout: 180_000,
     })
-    await page.getByRole("button", { name: "Create link" }).click()
-    await raceErrorModal(page, "Link created")
+    await page.getByRole("button", { name: "Create paylink" }).click()
+    await raceErrorModal(page, "Additional information")
 
-    // Balance lands as real notes ($100 deposit − $5 escrowed). The success screen has no
-    // "Go to wallet" — close it to land back on home.
+    // Balance lands as real notes ($100 deposit − $5 escrowed). Success is the link's own detail
+    // sheet over Activity — close it and return Home for the balance read.
     await page.getByRole("button", { name: "Close" }).click()
+    await page.getByRole("button", { name: "Home" }).click()
     await expect(page.getByText("$95.00", { exact: true })).toBeVisible({ timeout: 240_000 })
 
-    // Publish a genuine SIPA on A, then fund it directly on L1. Nothing is added to the browser's
-    // SIPADepositStore: the historic probe must rediscover the identity from the retired
-    // broadcaster note.
-    await page.getByRole("button", { name: "Add funds" }).click()
-    await page.getByRole("button", { name: "Generate deposit address" }).click()
-    const sipaAddress = page.getByText(/^0x[0-9a-fA-F]{40}$/).first()
-    await expect(sipaAddress).toBeVisible({ timeout: 900_000 })
-    const sipa = (await sipaAddress.textContent())!
-    await expect(page.getByText(/Single-use/)).toBeVisible({ timeout: 900_000 })
+    // Publish a genuine SIPA on A, then fund it directly on L1. The wallet's own deposit record
+    // is dropped afterwards: the historic probe must rediscover the identity from the retired
+    // broadcaster note alone.
+    await page.getByRole("button", { name: "Deposit" }).click()
+    // A pooled pre-broadcast address shows on its own; an empty pool leaves the Generate fallback.
+    const addrButton = page.locator(".ww-deposit__addr")
+    const generateButton = page.getByRole("button", { name: "Generate" })
+    await expect(addrButton.or(generateButton).first()).toBeVisible({ timeout: 240_000 })
+    if (await generateButton.isVisible()) await generateButton.click()
+    // The address renders only after its broadcast lands, so it is sweepable once visible.
+    await expect(addrButton).toBeVisible({ timeout: 900_000 })
+    const sipa = (await addrButton.getAttribute("title"))!
     execSync(
       // Above the deposit-fee floor so the relayer CAN sweep it into A.
       `pnpm exec tsx scripts/fundSipaSandbox.ts --sipa ${sipa} --amount 300000000000 --skipBlockAdvance`,
       { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
     )
-    // In-app navigation only: a full reload locks the wallet behind the passkey prompt.
+    // Drop the wallet's own record so the probe's rediscovery runs from the broadcaster note + L1
+    // alone. In-app navigation only: a full reload locks the wallet behind the passkey prompt.
+    await page.evaluate(() => {
+      const id = localStorage.getItem("webwallet.storageId")
+      if (id) localStorage.removeItem(`obsidion.${id}.@obsidion/sipa-deposits/records`)
+    })
     await page.getByRole("button", { name: "Home" }).click()
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
     await page.getByRole("button", { name: "Withdraw" }).click()
-    await page.getByLabel("Ethereum address").fill(WITHDRAW_EOA)
-    await page.getByLabel(/^Amount/).fill(WITHDRAW_AMOUNT)
+    await page.getByPlaceholder("Enter or paste address").fill(WITHDRAW_EOA)
     await page.getByRole("button", { name: "Continue" }).click()
-    await page.getByRole("button", { name: "Withdraw" }).click()
-    await raceErrorModal(page, "View in Activity")
-    await page.getByRole("button", { name: "Done" }).click()
+    await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
+    await page.getByRole("button", { name: "Withdraw money" }).click()
+    // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
+    await expect(page.getByRole("button", { name: "Confirm Withdrawal" })).toBeEnabled({
+      timeout: 180_000,
+    })
+    await page.getByRole("button", { name: "Confirm Withdrawal" }).click()
+    // Success is the withdrawal detail sheet; "Tx Hash" is its always-present fact.
+    await raceErrorModal(page, "Tx Hash")
+    await page
+      .getByRole("dialog", { name: "Withdrawal details" })
+      .getByRole("button", { name: "Close" })
+      .click()
     const manifestA = await manifest(page)
     const token = manifestA.shared.token
     const portalA = manifestA.versions[OXIDE_SANDBOX_VERSION_KEY].current.portal as string
@@ -199,7 +220,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // ...and the wallet observes it: the record is stamped with portal A, so the tracker polls
     // A's `$isWithdrawalSpent` even though the live deployment is now B.
     await page.getByRole("button", { name: "Open withdrawal details" }).first().click()
-    await expect(page.getByText("Complete", { exact: true })).toBeVisible({ timeout: 600_000 })
+    await expect(page.getByText("Paid", { exact: true })).toBeVisible({ timeout: 600_000 })
     await page.getByRole("button", { name: "Close" }).click()
 
     // The unclaimed SIPA on A keeps the reminder loud: a fresh boot re-detects, without a
