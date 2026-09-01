@@ -1,0 +1,127 @@
+/**
+ * Reads and walks over an onboarded wallet: what the home screen says the balance is, and the
+ * deposit rail that puts a real one there.
+ */
+import { expect, type Page } from "@playwright/test"
+import { CHAIN_POLL, mineBlocks } from "./chain"
+import { readAccountStorage } from "./browser"
+import { fundSipaAddress } from "./l1"
+
+// SIPADepositStore key, under the account-scoped namespace.
+const DEPOSITS_KEY = "@obsidion/sipa-deposits/records"
+
+export interface StoredDepositRecord {
+  sipaAddress: string
+  phase: string
+}
+
+export async function depositRecords(page: Page): Promise<StoredDepositRecord[]> {
+  const records = await readAccountStorage<Record<string, StoredDepositRecord>>(page, DEPOSITS_KEY)
+  return records ? Object.values(records) : []
+}
+
+/**
+ * Click a wallet sidebar entry. Scoped to the nav because the home quick actions carry the same
+ * four labels, and an unscoped "Deposit" matches both.
+ */
+export async function navigateTo(page: Page, label: string) {
+  await page.getByRole("navigation").getByRole("button", { name: label, exact: true }).click()
+}
+
+/** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
+export async function walletBalance(page: Page): Promise<number> {
+  const text = await page.getByTestId("wallet-balance").innerText()
+  return Number.parseFloat(text.replace(/[^0-9.]/g, "")) || 0
+}
+
+/**
+ * The home balance as a poll assertion — apply the matcher at the call site, so a failure names the
+ * balance it actually saw instead of `expected true, received false`. Mines between reads, because
+ * a credit ripens in a block and nothing mines on its own under `--no-ticker`.
+ */
+export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
+  return expect.poll(
+    async () => {
+      await mineBlocks(1)
+      return walletBalance(page)
+    },
+    { ...CHAIN_POLL, timeout },
+  )
+}
+
+/**
+ * The depth the background refill fills the SIPA pool to before stopping. Mirrors
+ * `SIPA_POOL_TARGET` in src/features/deposit/sipaGateway.ts, which the e2e cannot import (it would
+ * pull the browser module graph into Node).
+ */
+export const SIPA_POOL_TARGET = 5
+
+/**
+ * Wait until the wallet's pool of pre-broadcast deposit addresses is `depth` deep.
+ *
+ * The pool is the no-proof path: the SIPA sync loop derives and publishes addresses ahead of
+ * demand, and opening the deposit screen pops one. Waiting for it is not just faster, it is what
+ * keeps a flow to ONE publish at a time — two sponsored txs from one account collide on a nullifier
+ * the mempool will not replace at a zero fee, and the refill publishes in the background whenever
+ * the pool is short. Pass {@link SIPA_POOL_TARGET} for flows that publish an address of their own
+ * (a fresh derivation, which never draws from the pool): at that depth the refill loop has exited,
+ * so nothing of its own is in flight.
+ */
+export async function waitForDepositPool(page: Page, depth = 1) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          (want) =>
+            Object.keys(localStorage)
+              .filter((k) => k.startsWith("webwallet.sipa.address.") && k.endsWith(".pool"))
+              .some(
+                (k) => (JSON.parse(localStorage.getItem(k) ?? "[]") as unknown[]).length >= want,
+              ),
+          depth,
+        ),
+      { timeout: 300_000, intervals: [3_000] },
+    )
+    .toBe(true)
+}
+
+/**
+ * Wait for the registration deposit's residual to show up as balance.
+ *
+ * It is the one credit a freshly onboarded wallet receives on its own, and it lands a while after
+ * onboarding hands over to home — so a balance snapshotted before it rises by itself afterwards,
+ * and every later comparison against that snapshot is a coin flip. Getting it out of the way first
+ * is what makes "the balance went down by what I spent" a fact rather than a race.
+ */
+async function expectRegistrationCredited(page: Page) {
+  await pollBalance(page).toBeGreaterThan(0)
+}
+
+/**
+ * Fund the wallet the way a user does: take the deposit screen's one-time SIPA address, send the
+ * token to it on L1, and wait for the relayer's sweep to land as a spendable balance. Returns the
+ * address that was funded.
+ */
+export async function depositIntoWallet(page: Page, tokens: bigint): Promise<string> {
+  await expectRegistrationCredited(page)
+  const before = await walletBalance(page)
+  await waitForDepositPool(page)
+  await navigateTo(page, "Deposit")
+  // The privacy disclaimer fronts the screen on first arrival, with "Don't show this again" already
+  // ticked — so it appears once per wallet, and a second deposit goes straight to the address.
+  const gotIt = page.getByRole("button", { name: "Got it!" })
+  if (await gotIt.isVisible({ timeout: 15_000 }).catch(() => false)) await gotIt.click()
+
+  const address = page.getByTestId("deposit-address")
+  await expect(address).toBeVisible({ timeout: 60_000 })
+  const sipa = (await address.getAttribute("title"))!
+  expect(sipa).toMatch(/^0x[0-9a-fA-F]{40}$/)
+
+  await fundSipaAddress(sipa, tokens * 10n ** 18n)
+  // The screen watches L1 and leaves for home when it sees the transfer, but the relayer sweeps
+  // the address on a shorter cycle than that poll — so the balance, not the navigation, is the
+  // signal to wait on.
+  await navigateTo(page, "Home")
+  await pollBalance(page).toBeGreaterThan(before)
+  return sipa
+}

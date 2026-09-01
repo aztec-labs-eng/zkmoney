@@ -1,15 +1,12 @@
 import { expect, test } from "@playwright/test"
-import { mineBlocks } from "./chain"
+import { CHAIN_POLL, mineBlocks } from "../support/chain"
+import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
+import { fundRegistrationDeposit } from "../support/l1"
 import {
-  addVirtualAuthenticator,
-  CHAIN_POLL,
-  FLOW_TIMEOUT,
-  forwardBrowserProblems,
-  fundRegistrationDeposit,
   hasSettledIdentity,
   pendingRegistrationRecord as pendingRecord,
   revealedDepositAddress,
-} from "./helpers"
+} from "../support/onboarding"
 
 /**
  * Checkpoint walk for the deposit-driven registration machine: one registration

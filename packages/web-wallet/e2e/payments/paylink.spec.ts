@@ -1,15 +1,13 @@
-import { execSync } from "node:child_process"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
-import { expect, test } from "@playwright/test"
-import { warpChainBy } from "./chain"
+import { expect, test, type Page } from "@playwright/test"
+import { warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
-  hasCachedNameClaim,
-  onboard,
-} from "./helpers"
+  raceErrorModal,
+} from "../support/browser"
+import { fundWalletBalance } from "../support/l1"
+import { hasCachedNameClaim, onboard } from "../support/onboarding"
 
 // The paylink rail on the REAL (oxide/asserted) token, end to end:
 // onboard (ClaimFPC subscription) → fund via the bridge's stored-unclaimed-
@@ -27,8 +25,7 @@ import {
 // Mirrors VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS in playwright.config.ts — the window the e2e build
 // bakes in so the creator's post-expiry reclaim is reachable inside a test.
 const EMAIL_CLAIM_WINDOW_SECONDS = 90
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
-const FUND_AMOUNT = (100n * 10n ** 18n).toString()
+const FUND_AMOUNT = 100n * 10n ** 18n
 
 test("paylink: sponsored create → sponsored claim", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)
@@ -39,20 +36,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
 
   const address = await onboard(page, handle, FLOW_TIMEOUT)
 
-  // Fund: L1 portal deposit addressed to this account; the STORE PARAMS go
-  // into localStorage, where the gateway redeems them (free utility sim) and
-  // the paylink deposit claims them lazily in-tx.
-  const fundOut = execSync(
-    `pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${address} ${FUND_AMOUNT}`,
-    { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
-  ).toString()
-  const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)
-  if (!paramsMatch)
-    throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${fundOut.slice(-800)}`)
-  await page.evaluate(
-    (p) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p])),
-    JSON.parse(paramsMatch[1]!),
-  )
+  await fundWalletBalance(page, address, FUND_AMOUNT)
 
   // Create: payment-link card → amount → confirm → sponsored deposit (one
   // passkey signature covers the escrow's funding pull; the proof runs
@@ -132,7 +116,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
  * From the created link's detail sheet: copy the claim URL and open it in-app. An in-app push (not
  * `page.goto`) keeps the unlocked session — a reload would memory-lose the MSK.
  */
-async function openCopiedLink(page: import("@playwright/test").Page) {
+async function openCopiedLink(page: Page) {
   await page.getByRole("button", { name: "Copy paylink" }).click()
   const url = await page.evaluate(() => navigator.clipboard.readText())
   expect(url).toContain("/link#")
@@ -140,18 +124,4 @@ async function openCopiedLink(page: import("@playwright/test").Page) {
     history.pushState(null, "", href)
     dispatchEvent(new PopStateEvent("popstate"))
   }, url)
-}
-
-/** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
-async function raceErrorModal(page: import("@playwright/test").Page, successText: string) {
-  await Promise.race([
-    page.getByText(successText).waitFor({ timeout: 300_000 }),
-    page
-      .getByRole("alertdialog")
-      .waitFor({ timeout: 300_000 })
-      .then(async () => {
-        const body = await page.locator("body").innerText()
-        throw new Error(`flow surfaced an error instead of "${successText}": ${body.slice(0, 400)}`)
-      }),
-  ])
 }

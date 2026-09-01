@@ -2,8 +2,9 @@ import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
-import { addVirtualAuthenticator, forwardBrowserProblems, onboard } from "./helpers"
-import { mineBlocks } from "./chain"
+import { mineBlocks } from "../support/chain"
+import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/browser"
+import { onboard } from "../support/onboarding"
 
 // The wallet-side swap withdrawal rail: fund a real sandbox account, select a swap output,
 // submit the sponsored burn, wait for the L1 release, then complete the swap and assert the output
@@ -18,7 +19,7 @@ import { mineBlocks } from "./chain"
 // good. Asserting only the "Paid" phase would pass with the swap never happening, which is exactly
 // how that went unnoticed.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
+const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
 // The balance is the registration deposit's change (REGISTRATION_MIN + REGISTRATION_FEE minus the
 // sweep's deposit fee, ≈$14.75 on the sandbox's zero fee schedule); `webwallet.pendingDeposits` is
 // redeemed by the paylink rail only, so a parked portal deposit would never reach a withdrawal.
@@ -28,11 +29,15 @@ const WITHDRAW_AMOUNT = "10"
 const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 
 test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async ({ context, page }) => {
-  // First-ever CI run (the spec predates e2e/shards.json and was never registered): the swap
-  // escrow ends the flow with ESCROW_DAI: 0 on the CI sandbox — the swap-on-withdraw rail's
-  // sandbox wiring needs verification by its owner before this can gate merges.
-  test.fixme(true, "swap escrow receives no DAI on the CI sandbox — swap-on-withdraw rail unverified there")
-  test.setTimeout(FLOW_TIMEOUT + 420_000)
+  // First-ever CI run (the spec predates the shard map and was never registered): the swap escrow
+  // ends the flow with ESCROW_DAI: 0 on the CI sandbox — the swap-on-withdraw rail's sandbox wiring
+  // needs verification by its owner before this can gate merges. It DOES pass on a fresh local
+  // sandbox (1.6 min), so what differs is the CI stack, not the spec.
+  test.fixme(
+    true,
+    "swap escrow receives no DAI on the CI sandbox — swap-on-withdraw rail unverified there",
+  )
+  test.setTimeout(FLOW_TIMEOUT)
   forwardBrowserProblems(page)
   await addVirtualAuthenticator(context, page)
 

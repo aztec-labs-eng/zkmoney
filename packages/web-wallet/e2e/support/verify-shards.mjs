@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Guards e2e/shards.json against the spec files on disk: every spec must be claimed by exactly one
+ * Guards shards.json against the spec files on disk: every spec must be claimed by exactly one
  * shard. Without this, adding a spec and forgetting the matrix means it silently never runs on CI —
  * a green tick for a test nobody executed.
  *
@@ -11,8 +11,19 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const here = dirname(fileURLToPath(import.meta.url))
+const root = resolve(here, "..")
 const { shards } = JSON.parse(readFileSync(resolve(here, "shards.json"), "utf8"))
-const specs = readdirSync(here).filter((f) => f.endsWith(".spec.ts"))
+
+/** Every spec under e2e/, as the slash-joined path Playwright's filters match against. */
+function specsUnder(dir, prefix = "") {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) return specsUnder(resolve(dir, entry.name), path)
+    return entry.name.endsWith(".spec.ts") ? [path] : []
+  })
+}
+
+const specs = specsUnder(root)
 
 // A shard's `specs` are Playwright path filters — substrings matched against the spec path.
 const claims = new Map(specs.map((s) => [s, []]))
@@ -36,7 +47,7 @@ for (const [spec, owners] of doubled) {
   problems.push(`${spec} is claimed by ${owners.length} shards: ${owners.join(", ")}`)
 }
 if (problems.length) {
-  console.error(`e2e/shards.json is out of sync with e2e/:\n  - ${problems.join("\n  - ")}`)
+  console.error(`e2e/support/shards.json is out of sync with e2e/:\n  - ${problems.join("\n  - ")}`)
   process.exit(1)
 }
 
