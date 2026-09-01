@@ -2,7 +2,7 @@ import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
-import { addVirtualAuthenticator, forwardBrowserProblems, onboard } from "./helpers"
+import { addVirtualAuthenticator, driveBlocks, forwardBrowserProblems, onboard } from "./helpers"
 
 // The wallet-side swap withdrawal rail: fund a real sandbox account, select a swap output,
 // submit the sponsored burn, wait for the L1 release, then complete the swap and assert the output
@@ -18,9 +18,11 @@ import { addVirtualAuthenticator, forwardBrowserProblems, onboard } from "./help
 // how that went unnoticed.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
-const FUND_AMOUNT = (100n * 10n ** 18n).toString()
-// Above the processor tip plus the manifest's relayer tip, so the escrow has something to swap.
-const WITHDRAW_AMOUNT = "20"
+// The balance is the registration deposit's change (REGISTRATION_MIN + REGISTRATION_FEE minus the
+// sweep's deposit fee, ≈$14.75 on the sandbox's zero fee schedule); `webwallet.pendingDeposits` is
+// redeemed by the paylink rail only, so a parked portal deposit would never reach a withdrawal.
+// 10 plus the processor tip fits that balance and clears the ≈$5.1 swap floor with DAI to spare.
+const WITHDRAW_AMOUNT = "10"
 // The second deterministic Anvil account is a valid, distinct L1 withdrawal recipient.
 const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 
@@ -30,22 +32,7 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
   await addVirtualAuthenticator(context, page)
 
   const handle = `ws${Date.now().toString(36)}`
-  const address = await onboard(page, handle, FLOW_TIMEOUT)
-
-  // Put oxide DAI in the account through the same stored-unclaimed deposit rail used by the
-  // other browser integration tests. The first withdrawal then claims the deposit lazily in-tx.
-  const fundOut = execSync(
-    `pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${address} ${FUND_AMOUNT}`,
-    { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
-  ).toString()
-  const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)
-  if (!paramsMatch) {
-    throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${fundOut.slice(-800)}`)
-  }
-  await page.evaluate(
-    (params) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([params])),
-    JSON.parse(paramsMatch[1]!),
-  )
+  await onboard(page, handle, FLOW_TIMEOUT)
 
   await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
   await page.getByPlaceholder("Enter or paste address").fill(RECIPIENT)
@@ -66,7 +53,16 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toBeVisible({ timeout: 60_000 })
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toContainText("USDC")
 
-  await amountDialog.getByRole("button", { name: "Withdraw money" }).click()
+  // The registration change is credited by note discovery after onboarding settles, so the
+  // overspend gate can still be up when the amount goes in; under --no-ticker (CI) the credit only
+  // ripens with mined L2 blocks, so drive between checks.
+  const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw money" })
+  for (let i = 0; i < 12 && !(await withdrawMoney.isEnabled()); i++) {
+    driveBlocks(2)
+    await page.waitForTimeout(30_000)
+  }
+  await expect(withdrawMoney).toBeEnabled({ timeout: 60_000 })
+  await withdrawMoney.click()
   const confirm = amountDialog.getByRole("button", { name: "Confirm Withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 180_000 })
   await confirm.click()
