@@ -442,16 +442,17 @@ export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 // runtime, fetched as one atomic tuple by OxideEnvRegistryClient in
 // @obsidion/contracts.
 //
-// "v5" is the canonical post-cutover stream (its tuple's rollupVersion matches
-// the canonical GENERATIONS entry); "v4" is the frozen band's stream, still
-// read by the migration exit. The manifest's other keys (vtest, mitch, alvaro)
-// are personal dev streams: never pin those, and never follow "latest".
+// "v1" is the prod stream deployed from oxide `main` (its tuple's rollupVersion
+// matches the canonical GENERATIONS entry); "v5" is the stream the wallet ran
+// before it; "v4" is the frozen band's stream, still read by the migration exit.
+// The manifest's other keys (vtest, mitch, alvaro) are personal dev streams:
+// never pin those, and never follow "latest".
 //
 // dev.json must NEVER ship in a released binary — wallet-mobile's release
 // guard throws on it in non-dev builds. It is reachable only via the
 // EXPO_PUBLIC_OXIDE_ENV=dev selector plus the local-smoke escape hatch in
 // wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
-export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4", "v5"]
+export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v1", "v4", "v5"]
 
 // Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
 // design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on
