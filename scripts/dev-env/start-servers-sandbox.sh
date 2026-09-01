@@ -416,4 +416,11 @@ echo ""
 echo "Press Ctrl+C to stop all services"
 
 trap "echo 'Stopping...'; kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+
+# Steady state: every service is started and no start-up path above can still tear them down. A
+# supervising sandbox-up.sh waits on this before it trusts the ports.
+if [ -n "${LAUNCHER_READY_FILE:-}" ]; then
+  : > "$LAUNCHER_READY_FILE"
+fi
+
 wait

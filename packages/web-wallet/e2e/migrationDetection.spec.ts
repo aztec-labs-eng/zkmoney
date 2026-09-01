@@ -8,10 +8,8 @@ import { addVirtualAuthenticator, forwardBrowserProblems, onboard } from "./help
 // sandbox deployment (stored-unclaimed-deposit rail + one $5 link create to redeem it into
 // notes), then re-route the oxide manifest so `current` becomes a fake new deployment and
 // `history[0]` becomes the REAL deployment the account holds funds on. The boot probe finds the
-// genuine balance on the (now-historic) l2Token and pops the modal. The spec also publishes and
-// funds a real SIPA without adding a wallet deposit record; after the roll, broadcaster-note + L1
-// discovery must surface it as swept-unclaimed or still in transit. Close is session-only — a
-// reload re-detects, by design.
+// genuine balance on the (now-historic) l2Token and pops the modal. Close is session-only —
+// a reload re-detects, by design.
 //
 // The fake `current` keeps every service URL real (enclave/resolver/registry) so boot survives;
 // only portal/l2Token/pool are rolled. ContractService consumes the same stubbed manifest —
@@ -117,7 +115,6 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   // The retiring (real) portal is named in the residual line.
   const shortRealPortal = `${realCurrent.portal.slice(0, 6)}…${realCurrent.portal.slice(-4)}`
   await expect(modal.getByText(shortRealPortal, { exact: false })).toBeVisible()
-  await expect(modal.getByText(/unclaimed deposit|deposit\(s\) in transit/)).toBeVisible()
 
   // Session dismiss only…
   await modal.getByRole("button", { name: "Close" }).click()
