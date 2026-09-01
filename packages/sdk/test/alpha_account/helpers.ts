@@ -8,7 +8,7 @@ import type { TxExecutionRequest } from "@aztec/stdlib/tx"
 import type { PXE } from "@aztec/pxe/server"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
-import type { AssertedTokenContract } from "../../src/index.js"
+import type { OxideTokenContract } from "../../src/index.js"
 import { buildTeeOperation } from "../../src/index.js"
 import { proveTxWithProgress } from "../../src/obsidion/proving-progress-helpers.js"
 import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
@@ -18,18 +18,18 @@ import type {
   Operation,
   SpendMetadataResolver,
 } from "../../src/oxide/index.js"
-import type { AssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import type { OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { profileExecutionPayload } from "../utils/profiler.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
-export type AssertedTokenTeeTestContext = {
+export type OxideTokenTeeTestContext = {
   wallet: ObsidionWalletTest
-  tokenContract: AssertedTokenContract
+  tokenContract: OxideTokenContract
   teeSigner: TeeSigner
   paymentMethod: SponsoredFeePaymentMethod
 }
 
-export function teeContextFromSandbox(sandbox: AssertedTokenSandbox): AssertedTokenTeeTestContext {
+export function teeContextFromSandbox(sandbox: OxideTokenSandbox): OxideTokenTeeTestContext {
   return {
     wallet: sandbox.wallet,
     tokenContract: sandbox.tokenContract,
@@ -74,9 +74,9 @@ export type TeeCallResult = {
   }
 }
 
-/** AssertedToken needs TEE capsules; bare `.send()` fails in brillig note preprocessing. */
-export async function buildAssertedTokenTeeCall(
-  ctx: AssertedTokenTeeTestContext,
+/** OxideToken needs TEE capsules; bare `.send()` fails in brillig note preprocessing. */
+export async function buildOxideTokenTeeCall(
+  ctx: OxideTokenTeeTestContext,
   from: AztecAddress,
   op: Operation,
   resolveSpendMetadata: SpendMetadataResolver,
@@ -117,11 +117,11 @@ export async function buildAssertedTokenTeeCall(
 }
 
 export async function buildAlphaTeeCall(
-  ctx: AssertedTokenTeeTestContext,
+  ctx: OxideTokenTeeTestContext,
   account: ObsidionAccount,
   op: Operation,
 ): Promise<TeeCallResult> {
-  return buildAssertedTokenTeeCall(
+  return buildOxideTokenTeeCall(
     ctx,
     account.getAddress(),
     op,
@@ -130,15 +130,15 @@ export async function buildAlphaTeeCall(
   )
 }
 
-export async function sendAssertedTokenTransferViaTee(
-  ctx: AssertedTokenTeeTestContext,
+export async function sendOxideTokenTransferViaTee(
+  ctx: OxideTokenTeeTestContext,
   from: AztecAddress,
   to: AztecAddress,
   amount: bigint,
   resolveSpendMetadata: SpendMetadataResolver,
   resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
 ) {
-  const { batchCall, sendOptions } = await buildAssertedTokenTeeCall(
+  const { batchCall, sendOptions } = await buildOxideTokenTeeCall(
     ctx,
     from,
     { kind: "transfer", from, to, amount },
@@ -149,7 +149,7 @@ export async function sendAssertedTokenTransferViaTee(
 }
 
 export async function sendAlphaTransferViaTee(
-  ctx: AssertedTokenTeeTestContext,
+  ctx: OxideTokenTeeTestContext,
   account: ObsidionAccount,
   to: AztecAddress,
   amount: bigint,
@@ -164,7 +164,7 @@ export async function sendAlphaTransferViaTee(
 }
 
 export async function profileTeeBatch(
-  ctx: AssertedTokenTeeTestContext,
+  ctx: OxideTokenTeeTestContext,
   batchCall: BatchCall,
   from: AztecAddress,
   label: string,
@@ -173,7 +173,7 @@ export async function profileTeeBatch(
 }
 
 /** Alpha-account tests: spend metadata comes from the account's own keys. */
-export function createAlphaTeeHelpers(ctx: AssertedTokenTeeTestContext) {
+export function createAlphaTeeHelpers(ctx: OxideTokenTeeTestContext) {
   return {
     buildTeeCall: (account: ObsidionAccount, op: Operation) => buildAlphaTeeCall(ctx, account, op),
     sendTransferViaTee: (account: ObsidionAccount, to: AztecAddress, amount: bigint) =>
@@ -184,15 +184,15 @@ export function createAlphaTeeHelpers(ctx: AssertedTokenTeeTestContext) {
 }
 
 /** Schnorr-fixture callers (e.g. recovery priming): use the sandbox metadata resolvers. */
-export function createAssertedTokenTeeHelpers(
-  ctx: AssertedTokenTeeTestContext,
+export function createOxideTokenTeeHelpers(
+  ctx: OxideTokenTeeTestContext,
   resolveSpendMetadata: SpendMetadataResolver,
   resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
 ) {
   return {
     buildTeeCall: (from: AztecAddress, op: Operation) =>
-      buildAssertedTokenTeeCall(ctx, from, op, resolveSpendMetadata, resolveDepositSpendMetadata),
+      buildOxideTokenTeeCall(ctx, from, op, resolveSpendMetadata, resolveDepositSpendMetadata),
     sendTransferViaTee: (from: AztecAddress, to: AztecAddress, amount: bigint) =>
-      sendAssertedTokenTransferViaTee(ctx, from, to, amount, resolveSpendMetadata, resolveDepositSpendMetadata),
+      sendOxideTokenTransferViaTee(ctx, from, to, amount, resolveSpendMetadata, resolveDepositSpendMetadata),
   }
 }

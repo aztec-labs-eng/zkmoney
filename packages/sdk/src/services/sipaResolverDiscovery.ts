@@ -1,76 +1,98 @@
 /**
- * SIPA resolver discovery — the L1 `Registry` reads that locate the Labs
- * resolver's L2 broadcast account. The env manifest does not carry that
- * address; the on-chain resolver record is the only source
- * (`Registry.getResolvers()` → `resolvers(owner).l2Address`). The caller
+ * SIPA resolver-operator discovery — the L1 `Registry` reads that locate the Labs
+ * operator's L2 broadcast account. The env manifest does not carry that address;
+ * the on-chain `ResolverOperator` record is the only source. The caller
  * (wallet-mobile discovery setup) feeds `l2Address` to `pxe.registerSender`
- * so the PXE can discover the resolver's broadcast SIPA notes.
+ * so the PXE can discover the operator's broadcast SIPA notes.
+ *
+ * The registry keeps no operator enumeration, so the candidate set comes from the
+ * `ResolverOperatorUpdated` history: one log per (re-)registration, deduped by
+ * operator address, then each survivor's current record read back on-chain.
  *
  * Lives in sdk because these are contract reads; front-core never originates
  * a contract call.
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { AccountRegistryAbi, readResolver } from "@oxide/l1-contracts"
+import { AccountRegistryAbi, readResolverOperator } from "@oxide/l1-contracts"
 import { Network } from "@obsidion/core/constants"
 import type { SipaK1Point } from "./sipaStealth.js"
 
-export interface SipaResolverRecord {
-  /** The resolver's L1 record-owner EOA (the `resolverSignup` caller). */
+export interface SipaResolverOperatorRecord {
+  /** The operator's L1 record-owner EOA (the `updateResolverOperator` caller). */
   owner: Address
-  /** The L2 account the resolver broadcasts SIPA notes from — the `registerSender` target. */
+  /** The L2 account the operator broadcasts SIPA notes from — the `registerSender` target. */
   l2Address: Hex
-  /** The resolver's CCIP gateway URL template. */
+  /** The operator's CCIP gateway URL template. */
   url: string
-  depositPool: Address
+  /** The TEE portal the operator's SIPAs deposit into — the SIPA's `depositPool` arg. */
+  oxidePortal: Address
   depositFeeStore: Address
-  /** The resolver's stealth-derivation key — the ECDH counterparty a self-resolving
+  /** The operator's stealth-derivation key — the ECDH counterparty a self-resolving
    * recipient derives against, not the recipient's own key. */
   resolverPublicKey: SipaK1Point
 }
 
-/** Read every registered resolver record off the Registry. */
-export async function fetchSipaResolverRecords(
+/**
+ * Every resolver operator the Registry has ever recorded, at its current values.
+ * An operator whose record was never written (or was zeroed) is dropped — an empty
+ * `url` is the registry's uninitialized sentinel.
+ */
+export async function fetchSipaResolverOperators(
   publicClient: PublicClient,
   registry: Address,
-): Promise<SipaResolverRecord[]> {
-  const owners = (await publicClient.readContract({
+): Promise<SipaResolverOperatorRecord[]> {
+  const logs = await publicClient.getContractEvents({
     address: registry,
     abi: AccountRegistryAbi,
-    functionName: "getResolvers",
-  } as any)) as Address[]
-  return Promise.all(
+    eventName: "ResolverOperatorUpdated",
+    fromBlock: "earliest",
+    toBlock: "latest",
+  } as any)
+  const owners = [
+    ...new Map(
+      logs
+        .map(
+          (log) =>
+            (log as { args?: { resolverOperatorAddress?: Address } }).args?.resolverOperatorAddress,
+        )
+        .filter((owner): owner is Address => !!owner)
+        .map((owner) => [owner.toLowerCase(), owner] as const),
+    ).values(),
+  ]
+  const records = await Promise.all(
     owners.map(async (owner) => {
       const {
         l2Address,
         url,
-        depositPool,
+        oxidePortal,
         depositFeeStore,
         publicKey: resolverPublicKey,
-      } = await readResolver(publicClient, registry, owner)
-      return { owner, l2Address, url, depositPool, depositFeeStore, resolverPublicKey }
+      } = await readResolverOperator(publicClient, registry, owner)
+      return { owner, l2Address, url, oxidePortal, depositFeeStore, resolverPublicKey }
     }),
   )
+  return records.filter((record) => record.url.length > 0)
 }
 
 /**
  * The known Labs resolver-operator EOA on the CURRENT staging deployment, used ONLY
  * as the anti-squatter tie-break (`preferredOwner`) when selecting among
- * manifest-matched resolver records — `resolverSignup` is permissionless and the
- * owner key is the one record field a squatter cannot copy. It is NOT authoritative
- * and MUST NOT be recorded into `User.resolver` directly: resolver owners rotate on
+ * manifest-matched operator records — `updateResolverOperator` is permissionless and
+ * the owner key is the one record field a squatter cannot copy. It is NOT authoritative
+ * and MUST NOT be recorded into `User.resolverOperator` directly: operators rotate on
  * oxide deployment rolls, and a stale owner baked into the user record makes every
  * subsequent resolve of that tag revert with `Registry__ResolverNotFound`. Staleness
  * HERE degrades gracefully (selection falls back to the manifest-matched record) but
  * silently forfeits the squatter defense — refresh this alongside the vendor pin on
- * each roll (`Registry.getResolvers()` on the live staging registry).
+ * each roll (the live staging registry's `ResolverOperatorUpdated` history).
  */
 export const PREFERRED_RESOLVER_OWNER: Address = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
 
 /**
- * Per-network anti-squatter policy for `selectManifestSipaResolver`, shared by
- * ALL resolver callers (signup, SIPA deposit discovery, and the ClaimFPC deploy that pins the
- * resolver key its users must derive against) so they can't drift — a deploy pinning one
+ * Per-network anti-squatter policy for `selectManifestResolverOperator`, shared by
+ * ALL resolver-operator callers (signup, SIPA deposit discovery, and the ClaimFPC deploy that pins
+ * the operator key its users must derive against) so they can't drift — a deploy pinning one
  * resolver's key while clients derive against another rejects every proof.
  * Testnet/sandbox use the known staging operator as the `preferredOwner`
  * tie-break; the first mainnet build ships with NO known operator and instead
@@ -88,12 +110,12 @@ export function resolverSelectionPolicy(network: Network): {
 }
 
 /**
- * Pick the resolver whose record matches the manifest's pool + fee store (+
- * gateway URL when the manifest carries one) — i.e. the resolver publishing
- * for the CURRENT deployment. Resolver records survive deployment rolls, so
+ * Pick the operator whose record matches the manifest's pool + fee store (+
+ * gateway URL when the manifest carries one) — i.e. the operator publishing
+ * for the CURRENT deployment. Operator records survive deployment rolls, so
  * a multi-record array can contain stale entries pointing at retired pools;
  * selecting one of those would register a sender that never broadcasts for
- * deposits on the live pool. `resolverSignup` is permissionless, so a
+ * deposits on the live pool. `updateResolverOperator` is permissionless, so a
  * squatter can also register manifest-matching values — callers that know
  * the operator's EOA pass it as `preferredOwner`, which wins over any other
  * candidate (a squatter can copy every record field except the owner key).
@@ -101,8 +123,8 @@ export function resolverSelectionPolicy(network: Network): {
  * `failOnAmbiguousMatch` so multiple manifest-matching candidates fail closed
  * rather than silently first-matching a possible squatter.
  */
-export function selectManifestSipaResolver(
-  records: SipaResolverRecord[],
+export function selectManifestResolverOperator(
+  records: SipaResolverOperatorRecord[],
   manifest: {
     pool: string
     depositFeeStore: string
@@ -110,17 +132,17 @@ export function selectManifestSipaResolver(
     preferredOwner?: string
     failOnAmbiguousMatch?: boolean
   },
-): SipaResolverRecord {
+): SipaResolverOperatorRecord {
   const candidates = records.filter(
     (record) =>
-      record.depositPool.toLowerCase() === manifest.pool.toLowerCase() &&
+      record.oxidePortal.toLowerCase() === manifest.pool.toLowerCase() &&
       record.depositFeeStore.toLowerCase() === manifest.depositFeeStore.toLowerCase() &&
       (!manifest.resolverGatewayUrl || record.url === manifest.resolverGatewayUrl),
   )
   if (candidates.length === 0) {
     throw new Error(
-      `no resolver record matches the manifest pool ${manifest.pool} + fee store ` +
-        `${manifest.depositFeeStore} (${records.length} registered resolver(s))`,
+      `no resolver-operator record matches the manifest pool ${manifest.pool} + fee store ` +
+        `${manifest.depositFeeStore} (${records.length} registered operator(s))`,
     )
   }
   const preferred =
@@ -131,7 +153,7 @@ export function selectManifestSipaResolver(
   if (preferred) return preferred
   if (manifest.failOnAmbiguousMatch && candidates.length > 1) {
     throw new Error(
-      `${candidates.length} resolver records match the manifest pool ${manifest.pool} + fee ` +
+      `${candidates.length} resolver-operator records match the manifest pool ${manifest.pool} + fee ` +
         `store ${manifest.depositFeeStore} and no preferred owner disambiguates them — refusing ` +
         `to first-match (anti-squatter fail-closed).`,
     )

@@ -8,8 +8,7 @@ export function validateRequest<T extends z.ZodTypeAny>(
 ) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const data =
-        source === "body" ? req.body : source === "params" ? req.params : req.query
+      const data = source === "body" ? req.body : source === "params" ? req.params : req.query
       const validated = await schema.parseAsync(data)
       if (source === "body") req.body = validated
       else if (source === "params") req.params = validated as any

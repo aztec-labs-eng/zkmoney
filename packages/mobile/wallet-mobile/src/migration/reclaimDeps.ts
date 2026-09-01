@@ -31,7 +31,7 @@ export interface ReclaimDepsPrimitives {
   userTag: string
   /** The v5 account the app discovers/claims SIPA deposits with — the record must name it. */
   v5Account: string
-  /** The canonical oxide manifest URL + version (config's OXIDE_ENV_OVERRIDE). */
+  /** The canonical oxide manifest URL + version (config's `getOxideEnvProfile()`). */
   manifestUrl: string
   manifestVersion: string
   /** CCIP-capable L1 read client for the resolve. */
@@ -137,7 +137,7 @@ export function makeReclaimViaSipaDeps(p: ReclaimDepsPrimitives): ReclaimViaSipa
       assertRecipientResolvable(res.status, p.userTag, canonical.version)
       if (res.status === "resolved") assertRecipientIsSelf(res.l2Address, p.v5Account, p.userTag)
       const name = `${p.userTag}.${tuple.ensDomain}`
-      return resolveSipaAddress(p.publicClient as never, tuple.registry as Address, name)
+      return resolveSipaAddress(p.publicClient as never, tuple.sipaResolver as Address, name)
     },
   }
 }

@@ -30,7 +30,7 @@
 #   L1_PRIVATE_KEY         required — the relayer EOA key (a local anvil key;
 #                          any key boots with --disable-submission true)
 #   OXIDE_ENV_REGISTRY_URL required — the local sandbox manifest URL/path
-#                          (address-registry's /oxide/sandbox.json); no default,
+#                          (config-service's /oxide/sandbox.json); no default,
 #                          so a missing sandbox manifest fails loudly here
 #   L1_RPC_URL             optional L1 RPC (default: http://localhost:8545)
 #   AZTEC_NODE_URL         optional Aztec node RPC (default: http://localhost:8080)
@@ -144,7 +144,7 @@ echo "== state db tag: $DEPLOYMENT_TAG =="
 MODES="${OXIDE_RELAYER_MODES:-deposits}"
 ARGS=(run
   --deployment-env-manifest "$ENV_REGISTRY_URL" --version "${OXIDE_VERSION:-v4}"
-  --l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
+  --read-l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
   --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}"
   --modes "$MODES"
   --signer env --private-key-env L1_PRIVATE_KEY

@@ -1,15 +1,16 @@
 /**
- * The oxide env tuple for a deploy target, sdk-free so registry tooling can load it without a
- * @obsidion/sdk build. `deployContracts` runs ContractService with the oxide overlay deliberately
- * disabled (the local registry file is its source of truth), so the manifest is loaded here rather
- * than through `getOxideClient()`. Sandbox reads the file `deploySandboxOxide.ts` just wrote; other
- * networks fetch the shipped profile.
+ * The oxide env tuple for a deploy target, sdk-free so deploy tooling can load it without the
+ * @obsidion/sdk build. `deployContracts` runs ContractService with the
+ * oxide overlay deliberately disabled (the run's own deployments are its source of truth), so the
+ * manifest is loaded here rather than through `getOxideClient()`. Sandbox reads the file
+ * `deploySandboxOxide.ts` just wrote; other networks take the `OXIDE_MANIFEST_URL`/`OXIDE_VERSION`
+ * pair, which the caller supplies — there is no baked per-network pointer to fall back to.
  *
  * The source is returned alongside the tuple: the deployment manifest pins the entry this read
  * resolved, and `versions.<stack>.current` moves under it.
  */
 import { readFileSync } from "fs"
-import { OXIDE_ENV_PROFILES, OXIDE_SANDBOX_VERSION_KEY, Network } from "@obsidion/core/constants"
+import { OXIDE_SANDBOX_VERSION_KEY, Network } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -36,12 +37,11 @@ export async function loadOxideTupleForDeploy(
     }
   }
 
-  const profile = OXIDE_ENV_PROFILES[network]
-  const manifestUrl = override ?? profile?.manifestUrl
-  const stack = process.env.OXIDE_VERSION ?? profile?.version
+  const manifestUrl = override
+  const stack = process.env.OXIDE_VERSION
   if (!manifestUrl || !stack) {
     throw new Error(
-      `no oxide manifest profile for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_VERSION`,
+      `no oxide manifest pointer for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_VERSION`,
     )
   }
   const response = await fetch(manifestUrl)

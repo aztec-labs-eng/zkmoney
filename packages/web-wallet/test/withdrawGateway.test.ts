@@ -62,6 +62,11 @@ describe("submitSponsoredWithdrawal", () => {
     )
   })
 
+  it("stamps the recipient alias onto the record", async () => {
+    const record = await submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), "Rainbow")
+    expect(record.recipientAlias).toBe("Rainbow")
+  })
+
   it("leaves a pre-mine failure without a tip, so it shows no breakdown", async () => {
     const failing = deps()
     failing.tokenService.exitToL1PrivateSponsored = (async () => {
@@ -75,5 +80,15 @@ describe("submitSponsoredWithdrawal", () => {
     const [record] = getWithdrawalStore().list()
     expect(record?.phase).toBe("failed")
     expect(record?.processorTip).toBeUndefined()
+  })
+
+  it("drops the seeded record when the stage callback cancels before the burn", async () => {
+    const cancel = (stage: string) => {
+      if (stage === "proving") throw new Error("Cancelled")
+    }
+    await expect(submitSponsoredWithdrawal(deps(), RECIPIENT, "120", cancel)).rejects.toThrow(
+      /Cancelled/,
+    )
+    expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 })

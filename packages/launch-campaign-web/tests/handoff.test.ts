@@ -1,0 +1,141 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import {
+  buildWalletHandoffUrl,
+  FREE_TAG_WINDOW_DAYS,
+  reservationTerms,
+  rememberReservation,
+  reservationIsFree,
+  walletHandoffUrl,
+} from "../src/registration/handoff"
+
+const BASE = "http://localhost:5173"
+
+describe("buildWalletHandoffUrl", () => {
+  it("always marks the passkey entry and encodes the handle", () => {
+    expect(buildWalletHandoffUrl(BASE, "al ice", null, null)).toBe(
+      `${BASE}/claim/al%20ice?entry=passkey&src=campaign`,
+    )
+  })
+
+  it("carries the waiver, deadline, and passkey hints when known", () => {
+    const url = new URL(
+      buildWalletHandoffUrl(
+        BASE,
+        "alice",
+        { handle: "alice", free: true, deadline: "1756000000" },
+        { credentialId: "AbC_-", pubkeyHex: "9f".repeat(64) },
+      ),
+    )
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      entry: "passkey",
+      src: "campaign",
+      fee: "waived",
+      until: "1756000000",
+      cred: "AbC_-",
+      pk: "9f".repeat(64),
+    })
+  })
+
+  it("omits what it does not know: no waiver, no deadline, no public key", () => {
+    const url = new URL(
+      buildWalletHandoffUrl(BASE, "alice", { handle: "alice", free: false }, { credentialId: "x" }),
+    )
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      entry: "passkey",
+      src: "campaign",
+      cred: "x",
+    })
+  })
+})
+
+/** Tests run in node; the reservation hint lives in localStorage. */
+function installLocalStorage(): void {
+  const store = new Map<string, string>()
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+      clear: () => store.clear(),
+    },
+  })
+}
+
+describe("walletHandoffUrl", () => {
+  beforeEach(installLocalStorage)
+  afterEach(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage
+  })
+
+  it("carries a granted waiver through to the wallet", () => {
+    rememberReservation({ handle: "alice", free: true, deadline: "1790000000" })
+    const url = new URL(walletHandoffUrl("alice"))
+    expect(url.pathname).toBe("/claim/alice")
+    expect(url.searchParams.get("fee")).toBe("waived")
+    expect(url.searchParams.get("until")).toBe("1790000000")
+  })
+
+  it("says nothing about the fee when the claim carried no waiver", () => {
+    rememberReservation({ handle: "alice", free: false })
+    expect(new URL(walletHandoffUrl("alice")).searchParams.has("fee")).toBe(false)
+  })
+
+  // The queue's deposit row quotes the minimum alone off this, so the window has to bound it.
+  it("keeps the tag free until the window closes, per name", () => {
+    const reservedAt = 1_760_000_000_000
+    const day = 24 * 60 * 60 * 1000
+    expect(reservationIsFree("alice", reservedAt)).toBe(false)
+    rememberReservation({ handle: "alice", free: true, reservedAt })
+    expect(reservationIsFree("alice", reservedAt + day)).toBe(true)
+    expect(reservationIsFree("alice", reservedAt + FREE_TAG_WINDOW_DAYS * day)).toBe(false)
+    expect(reservationIsFree("bob", reservedAt + day)).toBe(false)
+  })
+
+  // The controller verifies this struct, so it must reach the wallet byte-for-byte.
+  it("hands the operator-signed terms to the wallet", () => {
+    const terms = {
+      fee: "0",
+      minDeposit: "10000000000000000000",
+      nonce: "42",
+      deadline: "1790000000",
+      signature: `0x${"ab".repeat(65)}` as `0x${string}`,
+    }
+    rememberReservation({ handle: "alice", free: true, reservedAt: Date.now(), terms })
+    expect(reservationTerms("alice")).toEqual(terms)
+
+    const encoded = new URL(walletHandoffUrl("alice")).searchParams.get("terms")
+    expect(encoded).toBeTruthy()
+    const decoded = JSON.parse(
+      atob((encoded as string).replace(/-/g, "+").replace(/_/g, "/")),
+    ) as typeof terms
+    expect(decoded).toEqual(terms)
+  })
+
+  // The signed fee outranks the window: a claim that priced the tag is the authority.
+  it("lets the signed terms decide free, not the window", () => {
+    const reservedAt = Date.now()
+    rememberReservation({
+      handle: "alice",
+      free: true,
+      reservedAt,
+      terms: {
+        fee: "5000000000000000000",
+        minDeposit: "10000000000000000000",
+        nonce: "1",
+        deadline: "1790000000",
+        signature: `0x${"cd".repeat(65)}` as `0x${string}`,
+      },
+    })
+    expect(reservationIsFree("alice", reservedAt)).toBe(false)
+  })
+
+  // The hint is per-name, so a stale one cannot waive a different reservation. The wallet's own
+  // /domain/sign still decides, so a dropped hint costs a re-quote, never a wrong price.
+  it("drops a hint held for a different name", () => {
+    rememberReservation({ handle: "alice", free: true, deadline: "1790000000" })
+    const url = new URL(walletHandoffUrl("bob"))
+    expect(url.pathname).toBe("/claim/bob")
+    expect(url.searchParams.has("fee")).toBe(false)
+  })
+})

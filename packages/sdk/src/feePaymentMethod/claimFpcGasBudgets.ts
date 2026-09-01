@@ -2,14 +2,15 @@
  * The ClaimFPC gas inventory: the gas each sponsorable call costs, cross-checked against the
  * measured table before anything is derived from it.
  *
- * Two consumers, one derivation. The deploy prices these numbers into the whitelist entries'
- * `max_fee` (packages/backend/src/claimFpcConfig.ts adds the fee-per-gas knob); the wallet
- * declares them as a sponsored tx's gas limits (`claimFpcBatchGas`). Because the circuit's
+ * Three consumers, one derivation. A per-call policy's deploy prices these numbers into its
+ * entries' `max_fee` (packages/backend/src/claimFpcConfig.ts adds the fee-per-gas knob); a wallet
+ * under such a policy declares them as a sponsored tx's gas limits (`claimFpcBatchGas`); and the
+ * flat caps the shipped open policy uses instead are sized against them. Because the circuit's
  * `_assert_fee_within_max` bounds `(gas_limits + teardown_gas_limits) x max_fees_per_gas` against
- * the batch's summed budget, the two MUST come from the same numbers: a batch whose declared
- * limits exceed its budgeted gas cannot be proven at any price.
+ * the batch's budget, the deploy and the client MUST come from the same numbers: a batch whose
+ * declared limits exceed its budgeted gas cannot be proven at any price.
  *
- * Whitelist fee derivation: the entrypoint's own overhead (protocol per-tx gas + the FPC's fixed
+ * Per-call fee derivation: the entrypoint's own overhead (protocol per-tx gas + the FPC's fixed
  * side effects) is the contract's `CLAIM_FPC_OVERHEAD_GAS`, which the circuit prices at the config's
  * fee-per-gas and charges once per batch — never a deploy input. Each entry budgets the WORST-CASE
  * MARGINAL of its call from the side-effect model (claimFpcGasModel.ts): fixed-shape calls get
@@ -17,9 +18,9 @@
  * capsule ceiling — explicit shapes, no multipliers. The measured table (CLAIM_FPC_GAS_TABLE) is
  * the model's canary: fixed shapes must match it to the gas, worst-case shapes must dominate it,
  * and the publish_da chunking must reproduce the measured claim pair exactly. A missing
- * measurement or a failed cross-check throws where the numbers are used — the deploy's config build
- * and the wallet's first sponsored send alike: measure (CLAIMFPC_GAS_REPORT=1, sdk fpc suites) and
- * fix the model, never guess.
+ * measurement or a failed cross-check throws where the numbers are used — a per-call config build,
+ * a client declaration, and the cap-sizing test alike: measure (CLAIMFPC_GAS_REPORT=1, sdk fpc
+ * suites) and fix the model, never guess.
  */
 import {
   EMAIL_CLAIM_PUBLIC_CALLS,
@@ -125,10 +126,10 @@ function verifiedOverheadGas(declared: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx {
 }
 
 /**
- * All gas budgets the whitelist derives from: the verified base, the fixed-shape marginals
+ * All gas budgets a per-call policy derives from: the verified base, the fixed-shape marginals
  * (asserted equal to their measured values), and the worst-case spend budgets (asserted to
- * dominate theirs). The deploy prices these into the entries' `max_fee`; the wallet declares them
- * as a batch's gas limits.
+ * dominate theirs). A per-call deploy prices these into its entries' `max_fee`; a client under it
+ * declares them as a batch's gas limits.
  */
 export function deriveClaimFpcGasBudgets(
   overheadGas: ClaimFpcMeasuredTx = meterClaimFpcOverheadGas(),

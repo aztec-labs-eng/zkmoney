@@ -44,7 +44,7 @@ import {
   deployDepositFeeStore,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
-  encodeDeploySIPAContract,
+  encodeDeploySIPA,
   encodeSweep,
 } from "@oxide/l1-contracts"
 import { parseUnits } from "viem"
@@ -55,7 +55,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { secp256k1 } from "@noble/curves/secp256k1"
 
 import {
-  type AssertedTokenContract,
+  type OxideTokenContract,
   type ContractService,
   DEFAULT_CONTRACTS,
   fetchSipaNotes,
@@ -75,10 +75,10 @@ import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.j
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import {
   OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
-  initializePortalAndRegisterTeeForAssertedToken,
-  setupAssertedTokenSandbox,
+  initializePortalAndRegisterTeeForOxideToken,
+  setupOxideTokenSandbox,
   type SandboxTeePortalStack,
-} from "../utils/assertedTokenOxideSandbox.js"
+} from "../utils/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import { deployHarnessTeePortalStack, erc20BalanceOf } from "./oxideStackHarness.js"
 
@@ -116,7 +116,7 @@ describe("same-rollup portal migration: portal A → portal B", () => {
 
   let stackA: SandboxTeePortalStack
   let tokenServiceA: TokenService
-  let tokenA: AssertedTokenContract
+  let tokenA: OxideTokenContract
   /** Stack A's registered TEE signer — signs the real withdrawal finalization on portal A. */
   let teeSignerA: LocalTeeSigner
   /** SIPA wiring and chain facts for the independent, pre-migration portal-A deposit. */
@@ -128,7 +128,7 @@ describe("same-rollup portal migration: portal A → portal B", () => {
 
   let stackB: SandboxTeePortalStack
   let tokenServiceB: TokenService
-  let tokenB: AssertedTokenContract
+  let tokenB: OxideTokenContract
   let teeSignerB: LocalTeeSigner
   /** SIPA wiring for deployment B: fee store + a subsidy manager bound to portal B. */
   let feeStoreB: Address
@@ -140,7 +140,7 @@ describe("same-rollup portal migration: portal A → portal B", () => {
   let migratedAmount: bigint
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "500" })
+    const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "500" })
     ;({
       node,
       wallet,
@@ -247,7 +247,7 @@ describe("same-rollup portal migration: portal A → portal B", () => {
     )
     const refundableDeployHash = await extendedClient.sendTransaction({
       to: stackA.l1Deployment.accountRegistry as Address,
-      data: encodeDeploySIPAContract(refundableSipa.sipaArgs),
+      data: encodeDeploySIPA(refundableSipa.sipaArgs),
     })
     const refundableDeployReceipt = await extendedClient.waitForTransactionReceipt({
       hash: refundableDeployHash,
@@ -324,15 +324,15 @@ describe("same-rollup portal migration: portal A → portal B", () => {
 
     // The registry slot is single-valued and deployToken already pointed it at B — what a rolled
     // manifest does. Restated here so the intent survives a deployToken refactor.
-    await contractService.setContractAddress(DEFAULT_CONTRACTS.assertedToken, tokenB.address)
-    await initializePortalAndRegisterTeeForAssertedToken({
+    await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenB.address)
+    await initializePortalAndRegisterTeeForOxideToken({
       teeSigner: teeSignerB,
       oxideStack: stackB,
       l2BridgeAddress: tokenB.address,
       wallet,
       relayerAccount: holder,
       feePaymentMethod: sponsoredFeePaymentMethod,
-      bridgeArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
+      bridgeArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
     })
 
     tokenServiceB = await TokenService.create(wallet, holder, tokenB.address, teeSignerB)
@@ -397,7 +397,7 @@ describe("same-rollup portal migration: portal A → portal B", () => {
         selfResolver,
         to: {
           portal: stackB.l1Deployment.tokenPortal as Hex,
-          accountRegistry: stackB.l1Deployment.accountRegistry as Hex,
+          sipaFactory: stackB.l1Deployment.sipaFactory as Hex,
           pool: stackB.l1Deployment.pool as Hex,
           depositFeeStore: feeStoreB as Hex,
         },
@@ -439,8 +439,8 @@ describe("same-rollup portal migration: portal A → portal B", () => {
           await new Promise((r) => setTimeout(r, 2_000))
         }
         const deployHash = await extendedClient.sendTransaction({
-          to: stackB.l1Deployment.accountRegistry as Address,
-          data: encodeDeploySIPAContract(sipa.sipaArgs),
+          to: stackB.l1Deployment.sipaFactory as Address,
+          data: encodeDeploySIPA(sipa.sipaArgs),
         })
         await extendedClient.waitForTransactionReceipt({ hash: deployHash })
         const sweepHash = await extendedClient.sendTransaction({

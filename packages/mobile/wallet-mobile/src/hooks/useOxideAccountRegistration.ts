@@ -1,53 +1,38 @@
 /**
- * a1 gasless onboarding: register `<tag>.<ensDomain>` on oxide's Registry by
- * deploying the phone's L1 OxideAccount and landing `userSignup` gaslessly through
- * our account-service.
+ * Mobile side of tag registration.
  *
- * The foreground session (`startOxideRegistrationSession`) returns as soon as the server takes
- * custody of the op; `useOxideRegistrationResume` (driven by RegistrationResumeMount) carries the
- * pending record to confirmation. An interrupted attempt is resumable because the flow re-derives
- * the same account from the wallet secret and picks up via its `readUserAddress` / `409`
- * pre-checks.
+ * Registration is deposit-gated (registration-fee.md: registration by deposit): the session needs a
+ * registration-SIPA deriver and a sponsored L2 broadcast (`deriveRegistrationSipa` / `broadcast` in
+ * `OxideRegistrationDeps`). Neither is wired on mobile yet, so `useOxideAccountRegistration` fails
+ * fast with `MobileRegistrationUnsupportedError` instead of driving a session it cannot finish.
  *
- * The resume tick splits its dependencies: detection (status/receipt/registry reads) is built
- * with the Keychain LOCKED — read-only client, public RPC, no master secret — and the re-sign
- * half is a lazy provider that touches the secret only when a tick actually reaches that branch.
+ * `useOxideRegistrationResume` still runs the DETECTION half over any pending record: registry +
+ * deposit reads on a public client — no Keychain — so an in-flight registration confirms (or closes
+ * on a lost name race) without secrets. The re-broadcast branch needs the sign deps this build
+ * cannot provide; `getSignDeps` returns null, which the machine treats as "stay pending, consume no
+ * retry budget".
  */
 
 import { useCallback } from "react"
-import { type Hex, type PublicClient, createPublicClient, http } from "viem"
+import { type Address, type PublicClient, createPublicClient, http } from "viem"
 import {
-  AccountServiceClient,
   createOxideL1Reader,
-  fetchSignupResolver,
+  createRegistrationDepositReader,
+  fetchSignupResolverOperator,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
-  resolveStoredR1Key,
   resumeOxideRegistration,
-  startOxideRegistrationSession,
-  useAccountContext,
   type OxideL1Reader,
   type OxideRegistrationEnv,
   type OxideResumeOutcome,
   type OxideSessionResult,
   type OxideSignDeps,
+  type RegistrationDepositReader,
 } from "@obsidion/front-core"
-import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 
-import {
-  ACCOUNT_SERVICE_TEST_MODE,
-  ACCOUNT_SERVICE_URL,
-  L1_RPC_URL,
-  NETWORK,
-  OXIDE_ENV_OVERRIDE,
-} from "../config"
+import { ACCOUNT_SERVICE_URL, L1_RPC_URL, NETWORK } from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
-import {
-  AccountServiceAttestClient,
-  appAttestAssertionProvider,
-} from "../platform/accountService/AccountServiceAttestClient"
-import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
 import { pendingRegistrationStore } from "../onboarding/pendingRegistrationStore"
 import {
   deviceLocalTagSources,
@@ -55,146 +40,75 @@ import {
 } from "../onboarding/resolveLocalRegistrationTag"
 import { logger } from "@/utils/logger"
 
-// Bundling is async (the client polls /bundler/receipt), so no single a1 HTTP call
-// waits on an L1 receipt — but Pimlico's sponsor call simulates the op and a slow
-// L1 RPC can stretch it. Keep generous headroom over the per-request default.
-const A1_HTTP_TIMEOUT_MS = 240_000
-
 interface RegistrationAccount {
   getAddress(): { toString(): string }
 }
 
+export {
+  MobileRegistrationUnsupportedError,
+  startMobileRegistration,
+} from "../onboarding/mobileRegistrationGate"
+import { startMobileRegistration } from "../onboarding/mobileRegistrationGate"
+
 /**
- * The a1 environment plus the L1 reader, from the pinned manifest. Credential-free and
- * secret-free, so the resume tick's detection half can build it with the wallet locked.
+ * The registration environment plus the chain readers, from the pinned manifest. Credential-free
+ * and secret-free, so the resume tick's detection half can build it with the wallet locked.
  */
-async function loadRegistrationEnv(): Promise<{ env: OxideRegistrationEnv; l1: OxideL1Reader }> {
-  // Resolve the a1 env tuple from the pinned manifest via the shared loader
-  // (mainnet prod gate applied; testnet/sandbox unchanged).
+async function loadRegistrationEnv(): Promise<{
+  env: OxideRegistrationEnv
+  l1: OxideL1Reader
+  deposits: RegistrationDepositReader
+}> {
   const tuple = await loadOxideManifestTuple()
   const publicClient = createPublicClient({
     chain: TARGET_CHAIN,
     transport: http(L1_RPC_URL),
   }) as PublicClient
 
-  // The resolver recorded into `User.resolver` is read from the live Registry
-  // (manifest-matched record), never pinned — resolver owners change on oxide
-  // deployment rolls, and a stale owner in the user record makes every resolve
+  // The operator recorded into `User.resolverOperator` is read from the live Registry
+  // (manifest-matched record), never pinned — operators change on oxide
+  // deployment rolls, and a stale operator in the user record makes every resolve
   // of the tag revert with `Registry__ResolverNotFound`.
-  const resolver = await fetchSignupResolver(publicClient, tuple, NETWORK)
-  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
-  // published registry (prod.json's is zero); on testnet it stays the manifest's.
-  const accountFactory = await resolveOxideAccountFactory({
-    network: NETWORK,
-    tuple,
-    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
-  })
+  const resolverOperator = await fetchSignupResolverOperator(publicClient, tuple, NETWORK)
+  const accountFactory = resolveOxideAccountFactory({ tuple })
   const env = oxideEnvFromTuple(tuple, {
-    resolver,
+    resolverOperator,
     l1ChainId: TARGET_CHAIN.id,
     accountFactory,
   })
-  return { env, l1: createOxideL1Reader(publicClient) }
-}
-
-function buildAccountServiceClient(): AccountServiceClient {
-  return new AccountServiceClient(ACCOUNT_SERVICE_URL, {
-    timeoutMs: A1_HTTP_TIMEOUT_MS,
-    testMode: ACCOUNT_SERVICE_TEST_MODE,
-    assertionProvider: appAttestAssertionProvider,
-  })
-}
-
-function buildAttestClient(accountService: AccountServiceClient): AccountServiceAttestClient {
-  return new AccountServiceAttestClient(
-    accountService,
-    {
-      getAccountKeyId: () => AppAttestStorage.get().getAccountKeyId(),
-      saveAccountKeyId: (keyId) => AppAttestStorage.get().saveAccountKeyId(keyId),
-    },
-    { testMode: ACCOUNT_SERVICE_TEST_MODE },
-  )
+  if (!tuple.depositFeeStore) {
+    throw new Error("oxide manifest lacks depositFeeStore — the resume tick's deposit reads need it")
+  }
+  return {
+    env,
+    l1: createOxideL1Reader(publicClient),
+    deposits: createRegistrationDepositReader({
+      publicClient,
+      depositFeeStore: tuple.depositFeeStore as Address,
+      registry: env.registry,
+    }),
+  }
 }
 
 export function useOxideAccountRegistration() {
-  const { getSecretKey, obsidionAccount } = useAccountContext()
-
   return useCallback(
-    async (
-      tag: string,
-      accountOverride?: RegistrationAccount,
-    ): Promise<OxideSessionResult> => {
-      logger.log("[OxideRegistration] start", {
-        tag,
-        accountServiceUrl: ACCOUNT_SERVICE_URL,
-        accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
-        manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-        version: OXIDE_ENV_OVERRIDE.version,
-      })
-      if (!ACCOUNT_SERVICE_URL) throw new Error("a1 onboarding requires ACCOUNT_SERVICE_URL")
-
-      const masterSecret = await getSecretKey()
-      if (!masterSecret) throw new Error("a1 onboarding: secret key unavailable")
-      const account: RegistrationAccount | undefined = accountOverride ?? obsidionAccount
-      const l2Address = account?.getAddress().toString()
-      if (!l2Address) throw new Error("a1 onboarding: account address unavailable")
-
-      const { env, l1 } = await loadRegistrationEnv()
-      const accountService = buildAccountServiceClient()
-      const attest = buildAttestClient(accountService)
-      // The stored passkey key, installed as the first r1 key in the same sponsored batch
-      // (no ceremony — popup-free). Undefined until a passkey exists; then the account
-      // onboards k1-only and control stays with the bootstrap key.
-      const r1Key = await resolveStoredR1Key()
-
-      // The stealth scalar is deterministically re-derivable from the wallet secret
-      // (deriveStealthKey), so SP-B recovers it without persistence here.
-      const deps = {
-        tag,
-        env,
-        masterSecret,
-        l2Address: l2Address as Hex,
-        accountService,
-        attest,
-        r1Key,
-        l1,
-      }
-      return startOxideRegistrationSession({
-        ...deps,
-        pendingStore: pendingRegistrationStore(),
-        resolveLocalTag: (nameHash) =>
-          resolveLocalRegistrationTag(
-            nameHash,
-            env.ensDomain,
-            deviceLocalTagSources({ tag, l2Address }),
-          ),
-      })
+    async (tag: string, _accountOverride?: RegistrationAccount): Promise<OxideSessionResult> => {
+      logger.log("[OxideRegistration] start refused — deposit flow not ported", { tag })
+      return startMobileRegistration()
     },
-    [getSecretKey, obsidionAccount],
+    [],
   )
 }
 
 /**
- * One resume tick over the pending record (no-op when none is open). Detection runs on a
- * read-only client and public RPC — no Keychain read, so it works before unlock. `force`
- * (a user-tapped retry) bypasses the backoff gate; the background poller omits it.
+ * One resume tick over the pending record (no-op when none is open). Detection runs on a public
+ * client — no Keychain read, so it works before unlock. `force` (a user-tapped retry) bypasses the
+ * backoff gate; the background poller omits it.
  */
 export function useOxideRegistrationResume() {
-  const { getSecretKey } = useAccountContext()
-
-  // Lazy + account-scoped: only a tick that actually reaches the re-sign branch pays for the
-  // Keychain prompt. A locked wallet (or a cancelled prompt) returns null, which leaves the tick
-  // pending with zero retry budget consumed. The machine itself verifies the unlocked secret
-  // derives the record's account before arming anything.
-  const getSignDeps = useCallback(
-    async (): Promise<OxideSignDeps | null> => {
-      const masterSecret = await getSecretKey().catch(() => null)
-      if (!masterSecret) return null
-      const accountService = buildAccountServiceClient()
-      return { masterSecret, accountService, attest: buildAttestClient(accountService) }
-    },
-    [getSecretKey],
-  )
+  // The re-broadcast branch needs OxideSignDeps (SIPA deriver + sponsored L2 broadcast) this build
+  // cannot provide; null keeps the tick pending with zero retry budget consumed.
+  const getSignDeps = useCallback(async (): Promise<OxideSignDeps | null> => null, [])
 
   return useCallback(
     async (opts: { force?: boolean } = {}): Promise<OxideResumeOutcome> => {
@@ -207,20 +121,16 @@ export function useOxideRegistrationResume() {
         return "pending"
       }
 
-      const { env, l1 } = await loadRegistrationEnv()
+      const { env, l1, deposits } = await loadRegistrationEnv()
       return resumeOxideRegistration(
         {
           env,
           l1,
-          readClient: new AccountServiceClient(ACCOUNT_SERVICE_URL, { readOnly: true }),
+          deposits,
           pendingStore: pendingRegistrationStore(),
           getSignDeps,
           resolveLocalTag: (nameHash) =>
-            resolveLocalRegistrationTag(
-              nameHash,
-              env.ensDomain,
-              deviceLocalTagSources(record),
-            ),
+            resolveLocalRegistrationTag(nameHash, env.ensDomain, deviceLocalTagSources(record)),
         },
         {
           ...opts,

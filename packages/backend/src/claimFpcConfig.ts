@@ -1,12 +1,22 @@
 /**
  * ClaimFPC's `configure` config — the only genuinely ClaimFPC-specific part of its deploy.
- * Everything else (idempotency, fee-juice funding, registry recording) rides the deploy
+ * Everything else (idempotency, fee-juice funding, envelope emission) rides the deploy
  * framework's step graph in src/deploy.ts.
  *
  * The config is one-shot IMMUTABLE, so every input has to match the target chain exactly:
  * the Registry's EIP-712 domain separator (chain-scoped), the OxideAccountFactory + its clone
- * implementation, the domain owner whose NameClaim signatures the FPC will accept, and the
- * whitelist of calls it agrees to sponsor. A whitelisted class/selector change means a redeploy.
+ * implementation, and the domain owner whose NameClaim signatures the FPC will accept.
+ *
+ * The sponsorship policy comes in two shapes, chosen by `CLAIM_FPC_POLICY_MODE`:
+ *   - "open" (shipped): a single `ByAny` entry — any private, non-FPC call an eligible user batches
+ *     is dispatchable, and the spend brakes are that entry's flat per-batch budget, the fee-per-gas
+ *     ceilings below, and the daily allowance. No call set is committed, so no per-flavor artifacts
+ *     or addresses feed the build and an oxide deployment roll cannot invalidate the sponsorship
+ *     surface (the eligibility constants remain deployment-coupled).
+ *   - "per-call": the whitelist — one entry per sponsorable (target|class, selector), each budgeted
+ *     from the sdk's measured gas inventory. Tighter, and coupled to both the product surface and
+ *     the oxide deployment: every new sponsorable flow is a redeploy.
+ * Either way the policy is deploy-time immutable — changing it means a new FPC.
  */
 import { readFileSync } from "fs"
 import { createHash } from "crypto"
@@ -22,26 +32,30 @@ import {
   deriveClaimFpcGasBudgets,
   type ClaimFpcMeasuredTx,
   KIND_BY_ADDRESS,
+  KIND_BY_ANY,
   KIND_BY_CLASS,
   buildClaimFpcPolicy,
   bytes32ToFieldPair,
   serializeClaimFpcPolicy,
   type ClaimFpcConfig,
+  type ClaimFpcWhitelistEntry,
 } from "@obsidion/sdk"
 import { PORTAL_CONSTANT_SECRET } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@obsidion/core/constants"
 
 /**
- * The deployer knob: the fee-per-gas the FPC is willing to sponsor, per dimension. Shipped in the
- * config, so the circuit prices its own overhead gas with it; entry ceilings are worst-case gas
- * (the sdk's claimFpcGasModel.ts) priced at the same rate.
+ * The deployer knob: the fee-per-gas the FPC is willing to sponsor, per dimension. The circuit
+ * prices its own overhead gas with it, and every policy entry's budget is gas priced at the same
+ * rate — the shared batch caps for the `ByAny` entry, the sdk's inventory gas for a per-call one —
+ * so the worst case per batch is that gas x this knob.
  *
- * A sponsored batch declares that same worst-case gas as its limits (`claimFpcSponsoredFee`) and
- * lets the wallet price it — the worst-case predicted min fee plus the base wallet's 1.5x padding.
- * The whitelist assert therefore reduces to a comparison of the two fee-per-gas figures, and this
- * knob is exactly the headroom: sponsorship keeps working while `padded min fee <= 1e13` and pauses
- * above it until the fee falls or a redeploy raises the knob. That pause IS the drain brake under a
- * sustained spike, and the config is immutable by design.
+ * A sponsored batch declares the same gas as its limits (`claimFpcSponsoredFee`) and lets the
+ * wallet price the fee-per-gas — the worst-case predicted min fee plus the base wallet's 1.5x
+ * padding. The policy assert therefore reduces to a comparison of the two fee-per-gas figures:
+ * sponsorship keeps working while `padded min fee <= 1e13` and pauses above it until the fee falls
+ * or a redeploy raises the knob. That pause IS the drain brake under a sustained spike, and the
+ * config is immutable by design.
  *
  * Reference (api.clustec.xyz/networks/{testnet,mainnet}/fees/stats + node getPredictedMinFees,
  * 2026-08-06): testnet L2 base fee ~1.95e12 fj per mana, worst predicted slot ~2.23e12, so a
@@ -55,14 +69,18 @@ const MAX_FEE_PER_L2_GAS = 10n ** 13n
 const MAX_DAILY_TX = 100
 const REFILL_PERIOD_SECONDS = 86400n
 
+/** The `ByAny` entry's per-batch budget: the shared caps at the knob's price. */
+const BATCH_CAPS_MAX_FEE =
+  BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS) * MAX_FEE_PER_DA_GAS +
+  BigInt(CLAIM_FPC_MAX_BATCH_L2_GAS) * MAX_FEE_PER_L2_GAS
+
 /**
- * An entry's ceiling: its inventory gas at the knob's price. The gas itself — and every
- * model-vs-measured cross-check behind it — comes from the sdk's `deriveClaimFpcGasBudgets`, which
- * clients use to declare the same numbers as limits. Pricing is the only fee decision left here.
+ * The policy shape this deploy commits (header). Flipping it to "per-call" is the whole switch:
+ * `deploy.ts` then resolves the artifacts and oxide addresses the entries name, and clients follow
+ * the manifest on their own (`claimFpcPolicySponsorsAnyCall` picks which gas they declare).
  */
-function pricedFee(gas: ClaimFpcMeasuredTx): bigint {
-  return BigInt(gas.daGas) * MAX_FEE_PER_DA_GAS + BigInt(gas.l2Gas) * MAX_FEE_PER_L2_GAS
-}
+export type ClaimFpcPolicyMode = "open" | "per-call"
+export const CLAIM_FPC_POLICY_MODE: ClaimFpcPolicyMode = "open"
 
 const FACTORY_IMPLEMENTATION_ABI = [
   {
@@ -98,8 +116,8 @@ function canonicalConfigValue(value: unknown): unknown {
 }
 
 /**
- * Fingerprint of the constructor config, recorded in the address registry beside the deployed
- * address so the deploy can tell an existing ClaimFPC apart from a still-correct one.
+ * Fingerprint of the constructor config, published in the profile's claimFpc meta beside the
+ * deployed address so the deploy can tell an existing ClaimFPC apart from a still-correct one.
  *
  * The config is immutable on-chain and every input is deployment-coupled — the oxide token and
  * SIPA broadcaster addresses, the registry's EIP-712 domain separator, the account factory and its
@@ -112,6 +130,33 @@ export function hashClaimFpcConfig(config: ClaimFpcConfig): string {
   return `0x${createHash("sha256").update(canonical).digest("hex")}`
 }
 
+/** What a per-call policy names: the sponsorable targets and the artifacts their selectors come from. */
+export interface ClaimFpcPerCallPolicyInputs {
+  /** The L2 oxide token this FPC sponsors transfers on. */
+  token: AztecAddress
+  artifacts: {
+    token: ContractArtifact
+    paylinkDirect: ContractArtifact
+    paylinkEmail: ContractArtifact
+    account: ContractArtifact
+    /** The vendored SIPABroadcaster — its `broadcast_sipa` is committed BY_ADDRESS. */
+    sipaBroadcaster: ContractArtifact
+  }
+  /**
+   * SIPA self-broadcast: the broadcaster the committed call targets. Every per-call deployment
+   * pins this — self-generated deposit addresses are part of the product surface.
+   */
+  sipa: {
+    /** L2 SIPABroadcaster the committed broadcast call targets. */
+    broadcaster: AztecAddress
+  }
+}
+
+/** The policy this deploy commits — see `CLAIM_FPC_POLICY_MODE`. */
+export type ClaimFpcPolicySpec =
+  | { mode: "open" }
+  | ({ mode: "per-call" } & ClaimFpcPerCallPolicyInputs)
+
 export interface ClaimFpcConfigInputs {
   /** L1 read client for the target chain. */
   l1: PublicClient
@@ -123,24 +168,13 @@ export interface ClaimFpcConfigInputs {
   chainId: number
   /** Uncompressed secp256k1 domain-owner key (0x04 || x || y). */
   domainOwnerPubKey: Hex
-  /** The L2 oxide token this FPC sponsors transfers on. */
-  token: AztecAddress
-  artifacts: {
-    token: ContractArtifact
-    paylinkDirect: ContractArtifact
-    paylinkEmail: ContractArtifact
-    account: ContractArtifact
-    /** The vendored SIPABroadcaster — its `broadcast_sipa` is whitelisted BY_ADDRESS. */
-    sipaBroadcaster: ContractArtifact
-  }
-  /**
-   * SIPA self-broadcast: the broadcaster the whitelisted call targets. Every deployment pins
-   * this — self-generated deposit addresses are part of the product surface.
-   */
-  sipa: {
-    /** L2 SIPABroadcaster the whitelisted broadcast call targets. */
-    broadcaster: AztecAddress
-  }
+  /** The sponsorship policy to commit. */
+  policy: ClaimFpcPolicySpec
+}
+
+/** An entry's ceiling: its gas at the knob's price. Pricing is the only fee decision here. */
+function pricedFee(gas: ClaimFpcMeasuredTx): bigint {
+  return BigInt(gas.daGas) * MAX_FEE_PER_DA_GAS + BigInt(gas.l2Gas) * MAX_FEE_PER_L2_GAS
 }
 
 async function selectorField(artifact: ContractArtifact, name: string): Promise<Fr> {
@@ -150,43 +184,25 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 }
 
 /**
- * The sponsorable call set: asserted-token spends the wallet needs to move value (including the
+ * The per-call sponsorable set: oxide-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
  * email paylink create/claim pairs plus the email post-expiry refund, the alpha account's setup +
- * intent-authorization entrypoints, and the FPC's own `broadcast_sipa`.
+ * intent-authorization entrypoints, and the vendored `broadcast_sipa`.
+ *
+ * Every `max_fee` is DERIVED: the gas — and every model-vs-measured cross-check behind it — comes
+ * from the sdk's `deriveClaimFpcGasBudgets`, which clients under such a policy declare as their
+ * limits. The compiled circuit's own `CLAIM_FPC_OVERHEAD_GAS` goes in, so a deploy prices the
+ * overhead the artifact it is about to deploy actually charges.
  */
-export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
-  const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa } = inputs
-
-  const implementation = (await l1.readContract({
-    address: factory,
-    abi: FACTORY_IMPLEMENTATION_ABI,
-    functionName: "implementation",
-  })) as Hex
-
-  const separator = toBytes(
-    domainSeparator({
-      domain: { name: "Oxide AccountRegistry", version: "1", chainId, verifyingContract: registry },
-    }),
-  )
-  const ownerPub = toBytes(domainOwnerPubKey)
-  if (ownerPub.length !== 65 || ownerPub[0] !== 0x04) {
-    throw new Error(
-      `domain owner public key must be 65 bytes uncompressed (0x04 || x || y), got ${ownerPub.length}`,
-    )
-  }
-  const [xHi, xLo] = bytes32ToFieldPair(ownerPub.slice(1, 33))
-  const [yHi, yLo] = bytes32ToFieldPair(ownerPub.slice(33, 65))
-  const [sepHi, sepLo] = bytes32ToFieldPair(separator)
-
+export async function buildClaimFpcPerCallEntries(
+  inputs: ClaimFpcPerCallPolicyInputs,
+): Promise<ClaimFpcWhitelistEntry[]> {
+  const { token, artifacts, sipa } = inputs
   const accountClassId = (await getContractClassFromArtifact(artifacts.account)).id
   const paylinkClassId = (await getContractClassFromArtifact(artifacts.paylinkDirect)).id
   const paylinkEmailClassId = (await getContractClassFromArtifact(artifacts.paylinkEmail)).id
   const tokenField = token.toField()
 
-  // The compiled circuit's own `CLAIM_FPC_OVERHEAD_GAS` goes in, so a deploy prices the overhead
-  // the artifact it is about to deploy actually charges. Clients pass nothing and get the
-  // metering-constant derivation, which this asserts equal to the artifact's number.
   const {
     mAuth,
     mSipa,
@@ -198,7 +214,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     mPaylinkEmailClaim,
   } = deriveClaimFpcGasBudgets(claimFpcOverheadGas())
 
-  const entries = [
+  return [
     {
       kind: KIND_BY_ADDRESS,
       target: tokenField,
@@ -276,6 +292,40 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
       max_fee: pricedFee(mSipa),
     },
   ]
+}
+
+/**
+ * Build the immutable `configure` payload: NameClaim eligibility constants plus the spend brakes,
+ * with the sponsorship policy in whichever shape `inputs.policy` names (header).
+ */
+export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
+  const { l1, registry, factory, chainId, domainOwnerPubKey } = inputs
+
+  const implementation = (await l1.readContract({
+    address: factory,
+    abi: FACTORY_IMPLEMENTATION_ABI,
+    functionName: "implementation",
+  })) as Hex
+
+  const separator = toBytes(
+    domainSeparator({
+      domain: { name: "Oxide AccountRegistry", version: "1", chainId, verifyingContract: registry },
+    }),
+  )
+  const ownerPub = toBytes(domainOwnerPubKey)
+  if (ownerPub.length !== 65 || ownerPub[0] !== 0x04) {
+    throw new Error(
+      `domain owner public key must be 65 bytes uncompressed (0x04 || x || y), got ${ownerPub.length}`,
+    )
+  }
+  const [xHi, xLo] = bytes32ToFieldPair(ownerPub.slice(1, 33))
+  const [yHi, yLo] = bytes32ToFieldPair(ownerPub.slice(33, 65))
+  const [sepHi, sepLo] = bytes32ToFieldPair(separator)
+
+  const entries =
+    inputs.policy.mode === "open"
+      ? [{ kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: BATCH_CAPS_MAX_FEE }]
+      : await buildClaimFpcPerCallEntries(inputs.policy)
   const policy = await buildClaimFpcPolicy(entries)
   const config: ClaimFpcConfig = {
     domain_owner_pub_key_x_hi: xHi,
@@ -299,18 +349,30 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 }
 
 /**
- * The SIPA self-broadcast pin for a deploy target. Every ClaimFPC deployment carries it, so a
- * manifest without the SIPA surface fails the deploy loudly instead of shipping an FPC that
- * rejects every broadcast.
+ * The oxide addresses a per-call policy commits entries for. They are deployment-coupled, so a
+ * manifest missing any of them fails the deploy loudly instead of shipping an FPC that rejects the
+ * flows it was meant to sponsor.
  */
-export function resolveClaimFpcSipaPins(tuple: OxideEnvTuple): ClaimFpcConfigInputs["sipa"] {
-  if (!tuple.registry || !tuple.l2SipaBroadcaster || !tuple.pool || !tuple.depositFeeStore) {
+export function resolveClaimFpcPerCallPins(
+  tuple: OxideEnvTuple,
+): Pick<ClaimFpcPerCallPolicyInputs, "token" | "sipa"> {
+  if (
+    !tuple.registry ||
+    !tuple.l2Token ||
+    !tuple.l2SipaBroadcaster ||
+    !tuple.pool ||
+    !tuple.depositFeeStore
+  ) {
     throw new Error(
-      "oxide manifest lacks the SIPA surface (registry / l2SipaBroadcaster / pool / " +
-        "depositFeeStore) — ClaimFPC cannot pin its self-broadcast config without it",
+      "oxide manifest lacks the per-call policy surface (registry / l2Token / " +
+        "l2SipaBroadcaster / pool / depositFeeStore) — a per-call ClaimFPC policy cannot pin its " +
+        "token and self-broadcast entries without it",
     )
   }
-  return { broadcaster: AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster) }
+  return {
+    token: AztecAddress.fromStringUnsafe(tuple.l2Token),
+    sipa: { broadcaster: AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster) },
+  }
 }
 
 export { loadOxideTupleForDeploy } from "./oxideEnv.js"
@@ -362,7 +424,9 @@ async function kmsPublicKey(keyArn: string): Promise<Hex> {
   const resp = await new KMSClient({ region }).send(new GetPublicKeyCommand({ KeyId: keyArn }))
   if (!resp.PublicKey) throw new Error(`KMS GetPublicKey(${keyArn}) returned no PublicKey`)
   if (resp.KeySpec !== "ECC_SECG_P256K1") {
-    throw new Error(`KMS key ${keyArn} has KeySpec ${resp.KeySpec ?? "unknown"}, expected ECC_SECG_P256K1`)
+    throw new Error(
+      `KMS key ${keyArn} has KeySpec ${resp.KeySpec ?? "unknown"}, expected ECC_SECG_P256K1`,
+    )
   }
   const spki = Buffer.from(resp.PublicKey)
   if (spki.length < 65 || spki[spki.length - 65] !== 0x04) {

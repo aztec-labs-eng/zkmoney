@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { ActivityListRow, GradientInitialAvatar, avatarColors } from "@obsidion/web-ds"
 import {
   ActivityFeed,
@@ -11,6 +11,7 @@ import {
   canSelfFinalizeWithdrawal,
   globalEventEmitter,
   isSettledSipaPhase,
+  isUnfundedSipaDeposit,
   isWithdrawalDelayed,
   payerForPaidLink,
   requestLinkedSipaAddresses,
@@ -26,19 +27,29 @@ import {
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import {
-  cancelRequestById,
-  declineRequestById,
-  remindRequestById,
-} from "../../features/contacts/requestActions"
+import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
+import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { DepositExitModal } from "../../features/deposit/DepositExitModal"
-import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
+import {
+  isStuckSweep,
+  recoveryReasonFor,
+  type RecoveryReason,
+} from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import {
+  canManualRegistrationSweep,
+  registrationRecordForSipa,
+} from "../../features/onboarding/registrationSweep"
+import {
+  registrationTagForSipa,
+  useRegistrationDepositEntry,
+} from "../../features/onboarding/useRegistrationDepositEntry"
 import type { CreatorLinkAction } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
-import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
+import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
+import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
@@ -48,13 +59,25 @@ import {
   buildActivityRows,
   depositRowAmount,
   depositRowStatusLabel,
-  isUnfundedSipaDeposit,
   linkFragmentOf,
+  sipaDepositIntentRow,
+  txNoteFor,
   type ActivityRowView,
+  type SipaDepositIntentRow,
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
-import { WithdrawalDetailModal, WITHDRAWAL_PHASE_LABEL } from "./WithdrawalDetailModal"
+import { WithdrawalDetailModal } from "./WithdrawalDetailModal"
+
+/** Feed-row wording per phase; a `done` withdrawal carries no status at all. */
+export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
+  submitting: "Pending",
+  l2_mined: "Mined",
+  awaiting_proven: "Proving",
+  finalizing_l1: "Finalizing",
+  done: undefined,
+  failed: "Failed",
+}
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
@@ -76,10 +99,30 @@ function depositExitOffer(record: SIPADepositRecord): {
   title: string
 } | null {
   const reason = recoveryReasonFor(record)
-  const canSweep = canSelfSweep(record)
+  // A registration-backed deposit follows the registration's own gate on the rail's stuck clock;
+  // see registrationRecordForSipa for why the plain sweep can never move one.
+  const registration = registrationRecordForSipa(record.sipaAddress)
+  const canSweep = registration
+    ? isStuckSweep(record) && canManualRegistrationSweep(registration)
+    : canSelfSweep(record)
   if (!reason && !canSweep) return null
   const waiting = reason === "stuck" || canSweep
   return { reason, canSweep, waiting, title: waiting ? "Sweep manually" : "Recover" }
+}
+
+/**
+ * The detail sheet's offer: the row's clocked offer when it exists, else a manual sweep for any
+ * still-pending deposit that carries its derived pair — opening the detail IS the "I want to act
+ * now" signal, so the sheet never makes the user wait out the row's stuck clock.
+ */
+function depositDetailOffer(record: SIPADepositRecord): ReturnType<typeof depositExitOffer> {
+  const clocked = depositExitOffer(record)
+  if (clocked) return clocked
+  if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") return null
+  if (!record.recipientHash || !record.recoveryAddress) return null
+  const registration = registrationRecordForSipa(record.sipaAddress)
+  if (registration && !canManualRegistrationSweep(registration)) return null
+  return { reason: null, canSweep: true, waiting: true, title: "Sweep manually" }
 }
 
 function WithdrawalRow({
@@ -126,18 +169,23 @@ function WithdrawalRow({
 }
 
 function DepositRow({
-  record,
+  row,
   onOpen,
   onExit,
 }: {
-  record: SIPADepositRecord
+  /** The deposit projected onto its intent: a plain DepositIntent, or a RegistrationIntent that
+   *  keeps the `@name` identity. */
+  row: SipaDepositIntentRow
   onOpen: () => void
   onExit: () => void
 }) {
+  const { record } = row
   const offer = depositExitOffer(record)
+  const registration = row.intent === "registration" ? row : undefined
   return (
     <ActivityListRow
-      counterparty="Deposit"
+      counterparty={registration ? `@${registration.name}` : "Deposit"}
+      counterpartyBadge={registration ? "Registration" : undefined}
       timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={depositRowAmount(record, !!offer)}
       statusLabel={depositRowStatusLabel(record)}
@@ -157,8 +205,14 @@ function bridgeItemTime(item: BridgeActivityItem): number {
 
 /** What each recovery calls itself, in the words the detail sheet's button uses. */
 const LINK_RECOVERY_TITLE: Record<CreatorLinkAction, string> = {
-  reclaim: "Reclaim funds",
-  cancel: "Cancel link",
+  reclaim: "Reclaim",
+  cancel: "Cancel",
+}
+
+/** Share sheet where the browser has one; clipboard otherwise. */
+function shareLink(url: string): void {
+  if (typeof navigator.share === "function") void navigator.share({ url }).catch(() => {})
+  else void navigator.clipboard?.writeText(url).catch(() => {})
 }
 
 /**
@@ -183,7 +237,8 @@ type BridgeExit =
     }
   | { kind: "withdrawal"; record: WithdrawalRecord }
 
-/** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel action sets. */
+/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Share on a
+ *  link (mobile still offers Cancel there; web does not, since nothing can revoke a minted link). */
 export function RequestRow({
   row,
   reminded,
@@ -201,6 +256,7 @@ export function RequestRow({
   onRemind: (id: string) => void
   onOpen?: () => void
 }) {
+  const isLink = row.kind === "outgoingLink"
   const actions =
     row.kind === "incoming"
       ? [
@@ -216,14 +272,18 @@ export function RequestRow({
             onClick: () => !reminded && onRemind(row.id),
           },
         ]
-      : [{ title: "Cancel", onClick: () => onCancel(row.id) }]
+      : // A minted link is a bearer document whose SIPA is already broadcast, so there is nothing
+      // local to cancel — the row offers sharing only, and expiry closes it.
+      onOpen
+      ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
+      : []
   const content = (
     <ActivityListRow
-      counterparty={row.counterparty}
-      counterpartyBadge="Requested"
+      counterparty={isLink ? "Requested via paylink" : row.counterparty}
+      counterpartyBadge={isLink ? undefined : "Requested"}
       timestamp={rowTimestamp(row.timestampMs)}
       amount={row.amount}
-      statusLabel={row.statusLabel}
+      statusLabel={isLink && row.statusLabel === "Pending" ? "Unpaid" : row.statusLabel}
       avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
       avatar={
         row.contactTag ? (
@@ -236,16 +296,19 @@ export function RequestRow({
       }
       actions={actions}
       onClick={onOpen}
-      ariaLabel={onOpen ? "Open request link details" : undefined}
+      ariaLabel={onOpen ? "Open request details" : undefined}
     />
   )
   return content
 }
 
 export interface ActivityEntry {
+  id: string
   ts: number
   direction: "in" | "out"
   pending: boolean
+  /** A pending incoming contact request — Home lifts these out of the list into their own slot. */
+  incomingRequest?: boolean
   node: ReactNode
 }
 
@@ -270,6 +333,30 @@ export interface ActivityEntriesState {
  * outgoing link is omitted — the paid-link row is the canonical incoming entry; the detail modal's
  * Paid by row comes from `payerForPaidLink`.
  */
+/**
+ * Bridge row a notification tap asks to open. Producers lowercase the SIPA address; records keep it
+ * checksummed. A reorg notice carries only the tx hash, which the reorg monitor takes from the
+ * withdrawal's burn tx or the deposit's claim tx.
+ */
+export function findBridgeItem(
+  items: ActivityItem[],
+  state: { openWithdrawalId?: string; openDepositAddress?: string; openTxHash?: string },
+): BridgeActivityItem | undefined {
+  const { openWithdrawalId, openDepositAddress } = state
+  const deposit = openDepositAddress?.toLowerCase()
+  const txHash = state.openTxHash?.toLowerCase()
+  if (!openWithdrawalId && !deposit && !txHash) return undefined
+  return items.find(
+    (item): item is BridgeActivityItem =>
+      (item.kind === "bridge.withdrawal" &&
+        (item.record.localId === openWithdrawalId ||
+          (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash))) ||
+      (item.kind === "bridge.sipaDeposit" &&
+        (item.record.sipaAddress.toLowerCase() === deposit ||
+          (!!txHash && item.record.claimTxHash?.toLowerCase() === txHash))),
+  )
+}
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
@@ -277,6 +364,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const { checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const paylinkDeps = usePaylinkDeps()
   const feed = useMemo(getActivityFeed, [])
+  const registrationDeposit = useRegistrationDepositEntry()
   const { hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
@@ -290,14 +378,32 @@ export function useActivityEntries(): ActivityEntriesState {
   // Held by id, not by value: the tracker advances the record while the sheet is
   // open and the ladder has to follow it.
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
-  const [depositDetail, setDepositDetail] = useState<SIPADepositRecord | null>(null)
+  const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
+  const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
+  const [incomingDetail, setIncomingDetail] = useState<PaymentRequest | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
   const [linkRecovery, setLinkRecovery] = useState<LinkRecovery | null>(null)
 
   useEffect(() => feed.onChanged(setItems), [feed])
+
+  // A just-created paylink or a tapped notification lands here with its row key in router state;
+  // open its detail once the row exists, then clear the state so a back/refresh doesn't reopen it.
+  const routerState = useLocation().state as {
+    openTxHash?: string
+    openWithdrawalId?: string
+    openDepositAddress?: string
+    /** Full text of the notification that opened the detail. */
+    notice?: string
+  } | null
+  const routerNotice = routerState?.notice
+  // Set only when a notification opens a detail; every row tap clears it.
+  const [notice, setNotice] = useState<string>()
+  const openTxHash = routerState?.openTxHash
+  const openWithdrawalId = routerState?.openWithdrawalId
+  const openDepositAddress = routerState?.openDepositAddress
 
   useEffect(() => {
     const storage = webStorage
@@ -326,15 +432,27 @@ export function useActivityEntries(): ActivityEntriesState {
   }, [])
 
   const onDecline = useCallback((id: string) => void declineRequestById(id).catch(console.warn), [])
-  const onCancel = useCallback((id: string) => void cancelRequestById(id).catch(console.warn), [])
+  // Every cancel goes through the shared confirm sheet (RequestDetailModal at its confirm step).
+  const onCancel = useCallback((id: string) => setCancelRequestId(id), [])
+  const requestsById = useMemo(
+    () => new Map(requests.map((request) => [request.id, request])),
+    [requests],
+  )
   const onSend = useCallback(
     (row: RequestRowView) =>
       // Request context rides router state: ContactPayScreen prefills the amount, works for an
       // unsaved requester tag, and fulfills the request after the send lands.
       navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
-        state: { request: { id: row.id, tag: row.contactTag, amount: row.amountValue } },
+        state: {
+          request: {
+            id: row.id,
+            tag: row.contactTag,
+            amount: row.amountValue,
+            note: requestsById.get(row.id)?.note,
+          },
+        },
       }),
-    [navigate],
+    [navigate, requestsById],
   )
   const onRemind = useCallback(
     (id: string) => {
@@ -350,14 +468,29 @@ export function useActivityEntries(): ActivityEntriesState {
     return buildActivityRows(visible, directory)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
   }, [transactions, requests, directory.contacts])
-  const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
-  const requestsById = useMemo(
-    () => new Map(requests.map((request) => [request.id, request])),
-    [requests],
-  )
+  useEffect(() => {
+    if (!openTxHash) return
+    const row = rows.find((r) => r.txHash === openTxHash)
+    if (!row) return
+    setDetail(row)
+    setNotice(routerNotice)
+    navigate(".", { replace: true, state: null })
+  }, [openTxHash, routerNotice, rows, navigate])
+  useEffect(() => {
+    const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress, openTxHash })
+    if (!hit) return
+    if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
+    else if (hit.kind === "bridge.sipaDeposit") setDepositDetailId(hit.record.sipaAddress)
+    setNotice(routerNotice)
+    navigate(".", { replace: true, state: null })
+  }, [openWithdrawalId, openDepositAddress, openTxHash, routerNotice, items, navigate])
   const sipaRecords = useMemo(
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
+  )
+  const requestRows = useMemo(
+    () => buildRequestRows(requests, Date.now(), sipaRecords),
+    [requests, sipaRecords],
   )
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaRecords, transactions),
@@ -376,9 +509,9 @@ export function useActivityEntries(): ActivityEntriesState {
   }
 
   const openDepositExit = (record: SIPADepositRecord) => {
-    const offer = depositExitOffer(record)
+    const offer = depositDetailOffer(record)
     if (!offer) return
-    setDepositDetail(null)
+    setDepositDetailId(null)
     setExit({ kind: "deposit", record, reason: offer.reason, canSweep: offer.canSweep })
   }
 
@@ -407,7 +540,13 @@ export function useActivityEntries(): ActivityEntriesState {
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
 
-  const depositDetailExit = depositDetail ? depositExitOffer(depositDetail) : null
+  const depositDetail =
+    items.find(
+      (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
+        item.kind === "bridge.sipaDeposit" &&
+        item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
+    )?.record ?? null
+  const depositDetailExit = depositDetail ? depositDetailOffer(depositDetail) : null
 
   const withdrawalDetail =
     items.find(
@@ -417,9 +556,11 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
+      id: row.id,
       ts: row.timestampMs,
       direction: row.direction,
       pending: true,
+      incomingRequest: row.kind === "incoming",
       node: (
         <RequestRow
           key={row.id}
@@ -429,11 +570,18 @@ export function useActivityEntries(): ActivityEntriesState {
           onSend={onSend}
           onCancel={onCancel}
           onRemind={onRemind}
-          onOpen={row.kind === "outgoingLink" ? () => openLinkDetail(row.id) : undefined}
+          onOpen={
+            row.kind === "outgoingLink"
+              ? () => openLinkDetail(row.id)
+              : row.kind === "incoming"
+              ? () => setIncomingDetail(requestsById.get(row.id) ?? null)
+              : undefined
+          }
         />
       ),
     })),
     ...paidLinkRows.map((row) => ({
+      id: row.id,
       ts: row.timestampMs,
       direction: "in" as const,
       pending: false,
@@ -452,6 +600,7 @@ export function useActivityEntries(): ActivityEntriesState {
       ),
     })),
     ...rows.map((row) => ({
+      id: row.id,
       ts: row.timestampMs,
       direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
       pending: row.statusLabel === "Pending",
@@ -472,19 +621,30 @@ export function useActivityEntries(): ActivityEntriesState {
               />
             ) : undefined
           }
-          onClick={() => setDetail(row)}
+          onClick={() => {
+            setNotice(undefined)
+            setDetail(row)
+          }}
           ariaLabel="Open transaction details"
-          actions={
-            row.creatorAction
+          actions={[
+            ...(row.creatorAction
               ? [
                   {
                     title: LINK_RECOVERY_TITLE[row.creatorAction],
-                    actionStyle: "gradient" as const,
                     onClick: () => openLinkRecovery(row),
                   },
                 ]
-              : []
-          }
+              : []),
+            ...(row.paylink && row.paylinkStatus === "awaitingClaim"
+              ? [
+                  {
+                    title: "Share",
+                    actionStyle: "gradient" as const,
+                    onClick: () => shareLink(row.paylink!),
+                  },
+                ]
+              : []),
+          ]}
         />
       ),
     })),
@@ -492,6 +652,7 @@ export function useActivityEntries(): ActivityEntriesState {
       if (item.kind === "bridge.withdrawal") {
         return [
           {
+            id: item.record.localId,
             ts: bridgeItemTime(item),
             direction: "out",
             pending: item.record.phase !== "done" && item.record.phase !== "failed",
@@ -500,7 +661,10 @@ export function useActivityEntries(): ActivityEntriesState {
                 key={item.record.localId}
                 record={item.record}
                 onCheckAgain={(hash) => void checkAgain(hash)}
-                onOpen={() => setWithdrawalDetailId(item.record.localId)}
+                onOpen={() => {
+                  setNotice(undefined)
+                  setWithdrawalDetailId(item.record.localId)
+                }}
                 onFinalize={() => openWithdrawalExit(item.record)}
               />
             ),
@@ -516,14 +680,21 @@ export function useActivityEntries(): ActivityEntriesState {
         }
         return [
           {
+            id: item.record.sipaAddress,
             ts: bridgeItemTime(item),
             direction: "in",
             pending: !isSettledSipaPhase(item.record.phase),
             node: (
               <DepositRow
                 key={item.record.sipaAddress}
-                record={item.record}
-                onOpen={() => setDepositDetail(item.record)}
+                row={sipaDepositIntentRow(
+                  item.record,
+                  registrationTagForSipa(item.record.sipaAddress),
+                )}
+                onOpen={() => {
+                  setNotice(undefined)
+                  setDepositDetailId(item.record.sipaAddress)
+                }}
                 onExit={() => openDepositExit(item.record)}
               />
             ),
@@ -532,6 +703,17 @@ export function useActivityEntries(): ActivityEntriesState {
       }
       return []
     }),
+    ...(registrationDeposit
+      ? [
+          {
+            id: "registration-deposit",
+            ts: registrationDeposit.ts,
+            direction: "in" as const,
+            pending: true,
+            node: registrationDeposit.node,
+          },
+        ]
+      : []),
   ].sort((a, b) => b.ts - a.ts)
 
   return {
@@ -539,11 +721,20 @@ export function useActivityEntries(): ActivityEntriesState {
     hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
     detailModals: (
       <>
-        {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+        {registrationDeposit?.modal}
+        {detail && (
+          <TxDetailModal
+            row={detail}
+            note={txNoteFor(detail, requests)}
+            notice={notice}
+            onClose={() => setDetail(null)}
+          />
+        )}
         {withdrawalDetail && (
           <WithdrawalDetailModal
             record={withdrawalDetail}
             amount={`-${withdrawalDetail.amount} ${withdrawalDetail.tokenSymbol}`}
+            notice={notice}
             onClose={() => setWithdrawalDetailId(null)}
             onCheckAgain={
               isWithdrawalDelayed(withdrawalDetail) && withdrawalDetail.l2TxHash
@@ -563,7 +754,7 @@ export function useActivityEntries(): ActivityEntriesState {
         {depositDetail && (
           <DepositDetailModal
             record={depositDetail}
-            amount={depositRowAmount(depositDetail, !!depositDetailExit)}
+            registrationTag={registrationTagForSipa(depositDetail.sipaAddress)}
             exit={
               depositDetailExit
                 ? {
@@ -572,7 +763,8 @@ export function useActivityEntries(): ActivityEntriesState {
                   }
                 : undefined
             }
-            onClose={() => setDepositDetail(null)}
+            notice={notice}
+            onClose={() => setDepositDetailId(null)}
           />
         )}
         {exit?.kind === "deposit" && (
@@ -597,12 +789,34 @@ export function useActivityEntries(): ActivityEntriesState {
         {exit?.kind === "withdrawal" && (
           <WithdrawalExitModal record={exit.record} onClose={() => setExit(null)} />
         )}
+        {incomingDetail && (
+          <IncomingRequestDetailModal
+            request={incomingDetail}
+            onClose={() => setIncomingDetail(null)}
+            onDecline={() => {
+              setIncomingDetail(null)
+              onDecline(incomingDetail.id)
+            }}
+            onSend={() => {
+              const row = requestRows.find((r) => r.id === incomingDetail.id)
+              setIncomingDetail(null)
+              if (row) onSend(row)
+            }}
+          />
+        )}
         {requestLinkDetail && (
-          <RequestLinkDetailModal
+          <SharePaylinkModal
             request={requestLinkDetail}
             requesterTag={loadWalletIdentity()?.handle ?? ""}
             payer={payerForRequest(requestLinkDetail)}
             onClose={() => setRequestLinkDetail(null)}
+          />
+        )}
+        {cancelRequestId && (
+          <RequestDetailModal
+            requestId={cancelRequestId}
+            initialStep="confirm"
+            onClose={() => setCancelRequestId(null)}
           />
         )}
       </>

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ProvingStage, provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
+import type { PXE } from "@aztec/pxe/client/lazy"
 import {
   PerfBucketAccumulator,
   proveTxWithProgress,
@@ -30,7 +31,8 @@ describe("proveTxWithProgress", () => {
 
     let proveTxCalled = false
     let emitsAtProveTxEntry = 0
-    const stubPxe = {
+    const stubPxe: Pick<PXE, "proveTx" | "sync"> = {
+      async sync() {},
       async proveTx() {
         proveTxCalled = true
         emitsAtProveTxEntry = events.length
@@ -45,7 +47,8 @@ describe("proveTxWithProgress", () => {
   })
 
   it("propagates errors from pxe.proveTx without swallowing", async () => {
-    const stubPxe = {
+    const stubPxe: Pick<PXE, "proveTx" | "sync"> = {
+      async sync() {},
       async proveTx() {
         throw new Error("simulation reverted")
       },
@@ -57,7 +60,8 @@ describe("proveTxWithProgress", () => {
     let resetCount = 0
     provingProgress.on("reset", () => resetCount++)
 
-    const stubPxe = {
+    const stubPxe: Pick<PXE, "proveTx" | "sync"> = {
+      async sync() {},
       async proveTx() {
         throw new Error("circuit failed")
       },
@@ -68,7 +72,7 @@ describe("proveTxWithProgress", () => {
 
   it("calls pxe.sync() before proveTx when opts.sync is set, and not otherwise", async () => {
     const calls: string[] = []
-    const stubPxe = {
+    const stubPxe: Pick<PXE, "proveTx" | "sync"> = {
       async sync() {
         calls.push("sync")
       },
@@ -91,9 +95,9 @@ describe("proveTxWithProgress", () => {
     provingProgress.on("reset", () => resetCount++)
 
     let proveTxCalled = false
-    const stubPxe = {
+    const stubPxe: Pick<PXE, "proveTx" | "sync"> = {
       async sync() {
-        throw new Error("PXE.sync() is missing")
+        throw new Error("sync failure")
       },
       async proveTx() {
         proveTxCalled = true
@@ -103,7 +107,7 @@ describe("proveTxWithProgress", () => {
 
     await expect(
       proveTxWithProgress(stubPxe, {} as any, { scopes: [] }, { sync: true }),
-    ).rejects.toThrow("PXE.sync() is missing")
+    ).rejects.toThrow("sync failure")
     expect(resetCount).toBe(1) // sync runs inside the try → catch clears the stage
     expect(proveTxCalled).toBe(false)
   })

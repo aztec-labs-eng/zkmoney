@@ -16,24 +16,22 @@ import { resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
-import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import { SERVICE_PORTS } from "@obsidion/core/constants"
 import type { Address } from "viem"
 import { extractSharedAddresses } from "./sharedAddresses.js"
 import {
   DEFAULT_AZTEC_NODE_URL,
   DEFAULT_L1_RPC_URL,
   DEFAULT_MANIFEST_PATH,
-  DEFAULT_REGISTRY_PATH,
   DEFAULT_VERSION,
   atomicWrite,
   deployLocalOxideSandbox,
   ensureSandboxResolver,
-  mergeRegistryFallback,
   sandboxCurrentFromOutputs,
 } from "./deploySandboxOxide.js"
 import { registerSandboxEnclaveFromManifest } from "./registerSandboxEnclave.js"
 
-const DEFAULT_HISTORIC_PATH = "address-registry/sandbox.historic.json"
+const DEFAULT_HISTORIC_PATH = "config-service/generated/oxide/sandbox.historic.json"
 
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
@@ -44,7 +42,6 @@ async function main(): Promise<void> {
     options: {
       manifestPath: { type: "string", default: DEFAULT_MANIFEST_PATH },
       historicPath: { type: "string", default: DEFAULT_HISTORIC_PATH },
-      registryPath: { type: "string", default: DEFAULT_REGISTRY_PATH },
       version: { type: "string", default: env("OXIDE_SANDBOX_VERSION", DEFAULT_VERSION) },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -66,7 +63,6 @@ Wait until Home shows the notes, then run this.`)
   const version = String(values.version)
   const manifestPath = resolve(String(values.manifestPath))
   const historicPath = resolve(String(values.historicPath))
-  const registryPath = resolve(String(values.registryPath))
   const l1RpcUrl = env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
   const aztecNodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
 
@@ -153,15 +149,6 @@ Wait until Home shows the notes, then run this.`)
   console.log(`  current portal ${newCurrent.portal}`)
   console.log(`  historic portal ${oldCurrent.portal} (history[${oldHistory.length}])`)
 
-  mergeRegistryFallback({
-    registryPath,
-    network: "sandbox",
-    contractVersion: CONTRACT_SERVICE_VERSION,
-    token: outputs.token,
-    portal: outputs.portal,
-    l2Token: outputs.l2Token,
-  })
-
   try {
     await registerSandboxEnclaveFromManifest(manifestPath)
   } catch (error) {
@@ -190,15 +177,15 @@ Wait until Home shows the notes, then run this.`)
   }
 
   const portOffset = Number(env("PORT_OFFSET", "0"))
-  const registryUrl = `${env("OXIDE_SANDBOX_HOST_URL", "http://localhost")}:${8082 + portOffset}`
+  const configServiceUrl = `${env("OXIDE_SANDBOX_HOST_URL", "http://localhost")}:${SERVICE_PORTS.configService + portOffset}`
   console.log(`
 Next:
   1. Start a historic relayer (finalizes burns on portal A):
-       OXIDE_ENV_REGISTRY_URL=${registryUrl}/oxide/sandbox.historic.json \\
+       OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.historic.json \\
        OXIDE_RELAYER_MODES=deposits,withdrawals \\
        ./oxide-relayer/run.sh
   2. Restart the current relayer (sweeps SIPAs into portal B):
-       OXIDE_ENV_REGISTRY_URL=${registryUrl}/oxide/sandbox.json \\
+       OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.json \\
        OXIDE_RELAYER_MODES=deposits,withdrawals \\
        ./oxide-relayer/run.sh
   3. Reload the web wallet (fresh tab — a live tab caches the pre-roll FPC record). Detection is boot-only.

@@ -28,9 +28,9 @@ variable "publish_dns" {
 # ─── Service image tags ──────────────────────────────────────────────────────
 
 variable "oidc_jwk_cron_track_deployed_image" {
-  description = "Reuse the live task-def image (true) vs pin oidc_jwk_cron_image_tag (false). Null takes the per-tier default: prod true (steady state — CI roll jobs own the image); staging false, because the family is brand-new (renamed from email-registry-jwk-cron) and the track data source errors until the first CI roll registers it — flip staging's branch in environment.tf to true after that roll."
+  description = "Reuse the live task-def image (true) or pin oidc_jwk_cron_image_tag (false). true is the steady state — CI roll jobs own the image. Only set false temporarily when bringing up a brand-new task-def family from scratch, since the track data source fails on its first apply before any revision exists. See iac/docs/staging-deploy-runbook.md."
   type        = bool
-  default     = null
+  default     = true
 }
 
 variable "oidc_jwk_cron_image_tag" {
@@ -66,33 +66,15 @@ variable "zkmoney_api_track_deployed_image" {
 # ─── account-service ─────────────────────────────────────────────────────────
 
 variable "account_service_enabled_services" {
-  description = "account-service ENABLED_SERVICES. Null takes the default \"domain,paymaster,bundler,xauth\" — the full gasless stack plus browser onboarding, both tiers. Set \"domain\" for a phased bring-up that proves App-Attest with zero funds at risk; paymaster/bundler fail closed until OXIDE_ACCOUNT_PIMLICO_API_KEY (+ the sponsorship policy id) is seeded. \"xauth\" also flips OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS to \"app-attest,x-session\" and requires the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secrets, which must be seeded in the same window or the pre-roll validate gate blocks every deploy."
-  type        = string
-  default     = null
-}
-
-variable "account_service_x_redirect_uri" {
-  description = "Where X returns the user after consent: the tier's wallet origin + /auth/x/callback (null takes that per-tier default). Registered byte-for-byte on the X app or the code exchange is refused — swapping it to http://localhost:5173/auth/x/callback for local testing takes the deployed wallet out of service. Public by nature (it rides in the authorize URL and GET /xauth/info serves it unauthenticated), so a tfvar rather than an SSM secret."
+  description = "account-service ENABLED_SERVICES. Null takes \"domain\" — the NameClaim + SignedTerms signer, the only sub-service the claim server mounts; config.ts refuses any other name at boot."
   type        = string
   default     = null
 }
 
 # ─── Lambda packaging ────────────────────────────────────────────────────────
 
-variable "paylink_get_lambda_zip_path" {
-  description = "Path to the pre-built paylink-get Lambda zip. Stub-zip-friendly for first bring-up — the module ignore_changes on filename/source_code_hash, so CI's update-function-code owns the real code post-bring-up and this value is never revisited."
-  type        = string
-  default     = "../scripts/lambda-stub.zip"
-}
-
-variable "paylink_store_lambda_zip_path" {
-  description = "Path to the pre-built paylink-store Lambda zip. Same stub semantics as paylink_get_lambda_zip_path."
-  type        = string
-  default     = "../scripts/lambda-stub.zip"
-}
-
 variable "web_wallet_proxy_lambda_zip_path" {
-  description = "Path to the pre-built web-wallet svc-proxy Lambda zip. Same stub semantics — deployctl web deploy rolls the real code."
+  description = "Path to the pre-built web-wallet svc-proxy Lambda zip. Stub-zip-friendly for first bring-up: the module ignore_changes on filename/source_code_hash, so deployctl web deploy's update-function-code owns the real code post-bring-up and this value is never revisited."
   type        = string
   default     = "../scripts/lambda-stub.zip"
 }

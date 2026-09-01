@@ -10,6 +10,7 @@ import { AddressInput, type LookupState } from "../components/AddressInput"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { Modal, PrivacyBanner, Spinner } from "../components/Modal"
+import { ReportErrorLink } from "../components/ReportError"
 import { SIGN_MESSAGE } from "../../lib/eligibility/constants"
 import { generateProof } from "../../lib/eligibility/prover"
 import { recoverSignerAddress } from "../../lib/eligibility/prover/inputs"
@@ -28,6 +29,7 @@ import {
 } from "../eligibility"
 import { ROLE_ORDER, type RoleId } from "../mocks"
 import { useApp } from "../state/app"
+import { useInvalidateAdmission } from "../state/useAdmission"
 import { useAppKit } from "../wallet/appkit"
 
 const HELPER_SIGN_ACTIVE =
@@ -43,9 +45,10 @@ const FLAVOR: Record<
   zk: {
     role: "past-zk-user",
     title: "Past zk.money user",
-    subtext: "Sign with the wallet address you used on zk.money",
+    subtext:
+      "Past zk.money users get free access. Sign with the wallet address you used on zk.money.",
     chipTitle: "Past zk.money user",
-    chipSub: "Early access",
+    chipSub: "Free early access",
     art: verifyCoinsZk,
   },
   aztec: {
@@ -67,7 +70,7 @@ type Step =
   | { id: "proving" }
   | { id: "submitting" }
   | { id: "success" }
-  | { id: "error"; message?: string }
+  | { id: "error"; message?: string; cause?: unknown }
   | { id: "claimed" }
 
 const BUSY_LABEL: Record<"signing" | "proving" | "submitting", string> = {
@@ -112,6 +115,7 @@ function VerifyChip({ flavor }: { flavor: VerifyFlavor }) {
  */
 export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   const { closeFlow, openFlow, markRolesVerified } = useApp()
+  const invalidateAdmission = useInvalidateAdmission()
   const f = FLAVOR[flavor]
 
   const [step, setStep] = useState<Step>({ id: "entry" })
@@ -252,13 +256,14 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
       setStep({ id: "submitting" })
       const { awarded } = await submitClaim(result)
       if (awarded) {
+        void invalidateAdmission()
         markRolesVerified([f.role])
         setStep({ id: "success" })
       } else {
         setStep({ id: "claimed" })
       }
-    } catch {
-      setStep({ id: "error" })
+    } catch (err) {
+      setStep({ id: "error", cause: err })
     }
   }
 
@@ -328,7 +333,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
           </h2>
           <p>
             {zkSuccess
-              ? "You've unlocked Early access. Watch for your invitation soon."
+              ? "You've unlocked free early access. Watch for your invitation soon."
               : "You've jumped the queue. Watch for your invitation soon."}
           </p>
           <GlassPill onClick={closeFlow}>
@@ -350,6 +355,11 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
           <h2>Something went wrong</h2>
           <p>{step.message ?? "We failed to verify the signature. Try again shortly."}</p>
           <GlassPill onClick={() => setStep({ id: "entry" })}>Close</GlassPill>
+          <ReportErrorLink
+            context="campaign:eligibility"
+            title="Eligibility claim failed"
+            error={step.cause ?? step.message ?? "eligibility claim failed"}
+          />
         </div>
       </Modal>
     )

@@ -11,7 +11,8 @@ const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
 const app = express()
-app.use(express.json({ limit: "16kb" }))
+// Mirrors app.ts: text/plain parses as JSON for the paylink-web landing ping.
+app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
 app.use("/events", createEventsRouter(pool))
 
 let server: Server
@@ -58,11 +59,319 @@ describe("POST /events", () => {
     expect(query).not.toHaveBeenCalled()
   })
 
+  it("accepts the text/plain body the landing ping arrives as", async () => {
+    const res = await fetch(`${baseUrl}/events`, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: JSON.stringify({
+        event: "paylink_landing_view",
+        platform: "paylink-web",
+        props: { path: "/claim" },
+      }),
+    })
+    expect(res.status).toBe(204)
+    const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
+    expect(params[0]).toBe("paylink_landing_view")
+    expect(params[1]).toBeNull() // no session id, by design
+  })
+
   it("maps an insert failure to a generic 500 without leaking detail", async () => {
     query.mockRejectedValueOnce(new Error("connect ECONNREFUSED postgres:5432 password=hunter2"))
     const res = await post({ event: "e" })
     expect(res.status).toBe(500)
     expect(await res.json()).toEqual({ error: "internal error" })
+  })
+
+  it("forwards to PostHog after the insert, keyed by the client analytics id", async () => {
+    const capture = vi.fn()
+    const app2 = express()
+    app2.use(express.json())
+    app2.use(
+      "/events",
+      createEventsRouter(pool, {
+        capture,
+      } as unknown as import("../src/posthog/forwarder.js").PosthogForwarder),
+    )
+    const server2 = await new Promise<Server>((resolve) => {
+      const s = app2.listen(0, () => resolve(s))
+    })
+    try {
+      const port = (server2.address() as AddressInfo).port
+      const post2 = (body: unknown) =>
+        fetch(`http://127.0.0.1:${port}/events`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+      const res = await post2({
+        event: "send_submitted",
+        session_id: sid,
+        platform: "web",
+        app_version: "dev",
+        props: {
+          duration_ms: 1234.6, // rounded server-side
+          amount_bucket: "<50",
+          email_locked: false,
+          code: "tag_taken",
+          unknown_key: "anything", // key not in the schema
+          stage: "dGVzdGV4ZmlsdA", // allowlisted key, out-of-enum (base64-shaped) value
+          reason: "alice", // allowlisted key, out-of-enum (name-shaped) value
+          action: "smuggledtag", // allowlisted key, out-of-enum value
+          flavor: "carrier-pigeon", // enum key, out-of-enum value
+          notes_used: Number.POSITIVE_INFINITY, // int key, unbounded
+          l1_wait_ms: -5, // int key, negative
+        },
+      })
+      expect(res.status).toBe(204)
+      // Positive boundary: each value must fit its key's declared domain.
+      expect(capture).toHaveBeenCalledWith({
+        event: "send_submitted",
+        distinctId: sid,
+        properties: {
+          duration_ms: 1235,
+          amount_bucket: "<50",
+          email_locked: false,
+          code: "tag_taken",
+          platform: "web",
+          app_version: "dev",
+        },
+      })
+
+      // Hostile envelope: forged identifiers degrade to anonymous / drop, never smuggle content.
+      // A 0x address is not a UUID; "paylink-web/1"-style versions and free-text platforms drop.
+      capture.mockClear()
+      await post2({
+        event: "send_submitted",
+        session_id: "0x" + "ab".repeat(20),
+        platform: "web\nweird",
+        app_version: "smuggle@1.2.3",
+      })
+      expect(capture).toHaveBeenCalledWith({
+        event: "send_submitted",
+        distinctId: "anonymous",
+        properties: {},
+      })
+
+      // The vocabulary the wallet emits today forwards intact: the admission-gate check, the
+      // nameless-wallet discriminator, and the oxide stage names.
+      capture.mockClear()
+      await post2({
+        event: "onboarding_handle_checked",
+        session_id: sid,
+        props: { duration_ms: 10, claim_status: "reserved" },
+      })
+      await post2({
+        event: "onboarding_completed",
+        session_id: sid,
+        props: { total_duration_ms: 10, named: false },
+      })
+      await post2({
+        event: "deposit_address_shown",
+        session_id: sid,
+        props: { pooled: true },
+      })
+      await post2({
+        event: "deposit_funded",
+        session_id: sid,
+        props: { funding: "external", amount_bucket: "<50" },
+      })
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        props: {
+          action: "unlock_access",
+          code: "unknown",
+          stage: "derive",
+          mode: "enter",
+          reason: "registration",
+        },
+      })
+      await post2({
+        event: "withdraw_finalization_ready",
+        session_id: sid,
+        props: { since_confirm_ms: 60_000 },
+      })
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        props: { action: "enter", code: "unknown" },
+      })
+      await post2({
+        event: "screening_blocked",
+        session_id: sid,
+        props: { flow: "deposit-exit" },
+      })
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        { duration_ms: 10, claim_status: "reserved" },
+        { total_duration_ms: 10, named: false },
+        { pooled: true },
+        { funding: "external", amount_bucket: "<50" },
+        {
+          action: "unlock_access",
+          code: "unknown",
+          stage: "derive",
+          mode: "enter",
+          reason: "registration",
+        },
+        { since_confirm_ms: 60_000 },
+        { action: "enter", code: "unknown" },
+        { flow: "deposit-exit" },
+      ])
+
+      // The campaign waitlist pings (ULT-774) forward intact: identifier-free (no session_id ⇒
+      // anonymous), platform campaign-web, closed prop sets.
+      capture.mockClear()
+      await post2({
+        event: "campaign_landing_view",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { source: "x-post", page: "invite" },
+      })
+      await post2({
+        event: "campaign_name_checked",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { status: "available" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { fee_waived: true },
+      })
+      await post2({
+        event: "campaign_reserve_failed",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { code: "passkey_cancelled" },
+      })
+      await post2({
+        event: "campaign_launch_app_clicked",
+        platform: "campaign-web",
+        app_version: "1",
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "campaign_landing_view",
+          distinctId: "anonymous",
+          properties: {
+            source: "x-post",
+            page: "invite",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_name_checked",
+          distinctId: "anonymous",
+          properties: { status: "available", platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: { fee_waived: true, platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_reserve_failed",
+          distinctId: "anonymous",
+          properties: { code: "passkey_cancelled", platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_launch_app_clicked",
+          distinctId: "anonymous",
+          properties: { platform: "campaign-web", app_version: "1" },
+        },
+      ])
+
+      // ULT-777 vocabulary forwards intact: the campaign crossing, the admission gate, and the
+      // registration-deposit funnel.
+      capture.mockClear()
+      await post2({
+        event: "onboarding_started",
+        session_id: sid,
+        props: { has_claim_link: true, entry: "campaign" },
+      })
+      await post2({
+        event: "admission_checked",
+        session_id: sid,
+        props: { outcome: "queued", surface: "enter" },
+      })
+      await post2({
+        event: "registration_terms_accepted",
+        session_id: sid,
+        props: { fee_waived: true, deposit_intent: false },
+      })
+      await post2({
+        event: "registration_deposit_funded",
+        session_id: sid,
+        props: { duration_ms: 45_000 },
+      })
+      await post2({
+        event: "registration_lapsed",
+        session_id: sid,
+        props: { phase: "awaiting_deposit" },
+      })
+      await post2({
+        event: "onboarding_completed",
+        session_id: sid,
+        props: { total_duration_ms: 10, named: true, fee_waived: false },
+      })
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        props: { action: "admission_check", code: "admission_unreachable" },
+      })
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        { has_claim_link: true, entry: "campaign" },
+        { outcome: "queued", surface: "enter" },
+        { fee_waived: true, deposit_intent: false },
+        { duration_ms: 45_000 },
+        { phase: "awaiting_deposit" },
+        { total_duration_ms: 10, named: true, fee_waived: false },
+        { action: "admission_check", code: "admission_unreachable" },
+      ])
+
+      // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.
+      capture.mockClear()
+      await post2({ event: "onboarding_signin_completed", session_id: sid })
+      await post2({ event: "onboarding_email_step", session_id: sid })
+      expect(capture).not.toHaveBeenCalled()
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        // "create" is an onboarding mode, never an action value ("enter" is both — a mode AND
+        // EnterAppScreen's live action); "rejected" was never an analytics reason; "ellipsis" was
+        // a flow value with no emitter; retry has no prop emitter.
+        props: {
+          action: "create",
+          code: "handle_missing",
+          mode: "reuse",
+          stage: "sponsor",
+          reason: "rejected",
+          flow: "ellipsis",
+          retry: true,
+        },
+      })
+      expect(capture).toHaveBeenCalledWith({
+        event: "action_failed",
+        distinctId: sid,
+        properties: {},
+      })
+
+      // Unknown event names land in Postgres (lenient ingest) but are never exported.
+      capture.mockClear()
+      expect((await post2({ event: "totally_unknown_event" })).status).toBe(204)
+      expect(capture).not.toHaveBeenCalled()
+
+      // A failed insert must not forward — Postgres is authoritative.
+      capture.mockClear()
+      query.mockRejectedValueOnce(new Error("down"))
+      await post2({ event: "send_submitted" })
+      expect(capture).not.toHaveBeenCalled()
+    } finally {
+      await new Promise<void>((resolve) => server2.close(() => resolve()))
+    }
   })
 
   // Last: the limiter counts every request this file has sent from 127.0.0.1.

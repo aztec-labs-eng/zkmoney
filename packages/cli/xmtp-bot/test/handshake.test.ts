@@ -3,6 +3,7 @@ import {
   CONNECT_FORMAT_VERSION,
   HandshakeDecodeError,
   buildHandshakeLink,
+  HANDSHAKE_LINK_BASE_URL,
   decodeInline,
   encodeInline,
   isSupportedConnectVersion,
@@ -19,23 +20,26 @@ import golden from "../../../front-core/test/handshake/fixtures/inline-golden-ve
 describe("handshake link helpers (inline)", () => {
   const packet = "owEBAgEDAEQ1quYF-_Quux42AAA-_BBB" // an opaque base64url packet token
 
-  test("buildHandshakeLink → parseConnectLink round-trips a named link", () => {
-    const link = buildHandshakeLink("sandbox-bot", packet)
-    expect(link).toBe(`sandbox-bot.zk.money/connect#${packet}`)
-    expect(parseConnectLink(link)).toEqual({ name: "sandbox-bot", packet })
+  test("buildHandshakeLink → parseConnectLink round-trips on the landing origin", () => {
+    const link = buildHandshakeLink(HANDSHAKE_LINK_BASE_URL, packet)
+    expect(link).toBe(`${HANDSHAKE_LINK_BASE_URL}/connect#${packet}`)
+    expect(parseConnectLink(link)).toBe(packet)
   })
 
-  test("buildHandshakeLink → parseConnectLink round-trips the name-less form", () => {
-    const link = buildHandshakeLink(undefined, packet)
-    expect(link).toBe(`zk.money/connect#${packet}`)
-    expect(parseConnectLink(link)).toEqual({ packet })
+  test("parseConnectLink reads no host label — every zk.money host yields the same packet", () => {
+    for (const host of [
+      "zk.money",
+      "wallet.zk.money",
+      "wallet.staging.zk.money",
+      "alice.zk.money",
+    ]) {
+      expect(parseConnectLink(`https://${host}/connect#${packet}`)).toBe(packet)
+    }
   })
 
-  test("parseConnectLink tolerates an https:// prefix and a leading @", () => {
-    const link = buildHandshakeLink("sandbox-bot", packet)
-    const expected = { name: "sandbox-bot", packet }
-    expect(parseConnectLink(`https://${link}`)).toEqual(expected)
-    expect(parseConnectLink(`@${link}`)).toEqual(expected)
+  test("parseConnectLink tolerates a missing scheme and a leading @", () => {
+    expect(parseConnectLink(`wallet.zk.money/connect#${packet}`)).toBe(packet)
+    expect(parseConnectLink(`@wallet.zk.money/connect#${packet}`)).toBe(packet)
   })
 
   test("parseConnectLink rejects unknown paths / non-connect / out-of-charset fragments", () => {
@@ -43,6 +47,7 @@ describe("handshake link helpers (inline)", () => {
     expect(parseConnectLink("sandbox-bot.zk.money")).toBeNull()
     expect(parseConnectLink("x.zk.money/connect#")).toBeNull()
     expect(parseConnectLink("x.zk.money/connect#has.dot")).toBeNull()
+    expect(parseConnectLink(`https://evil.com/connect#${packet}`)).toBeNull()
     expect(parseConnectLink("")).toBeNull()
   })
 
@@ -61,6 +66,7 @@ describe("handshake inline codec (bot mirror)", () => {
     uuid: "01234567-89ab-4def-8123-456789abcdef",
     l2Address: "0x0c1d2e3f405162738495a6b7c8d9eafb0c1d2e3f405162738495a6b7c8d9eafb",
     time: 1_750_000_000_000,
+    tag: "sandbox-bot",
   }
 
   test("encode → decode round-trips a full packet", () => {
@@ -68,16 +74,22 @@ describe("handshake inline codec (bot mirror)", () => {
   })
 
   test("the bot reads back an inline link it built itself", () => {
-    const link = buildHandshakeLink("bot", encodeInline(packet))
+    const link = buildHandshakeLink(HANDSHAKE_LINK_BASE_URL, encodeInline(packet))
     const parsed = parseConnectLink(link)
     expect(parsed).not.toBeNull()
-    expect(decodeInline(parsed!.packet)).toEqual(packet)
+    expect(decodeInline(parsed!)).toEqual(packet)
   })
 
   test("decode fails closed on a tampered packet", () => {
     const good = encodeInline(packet)
     expect(() => decodeInline(good.slice(0, good.length - 4))).toThrow(HandshakeDecodeError)
     expect(() => decodeInline("!!not base64url!!")).toThrow(HandshakeDecodeError)
+  })
+
+  test("an out-of-charset tag fails closed — the bot runs no registry cross-check", () => {
+    for (const tag of ["Bot", "-bot", "бot", "b".repeat(33)]) {
+      expect(() => encodeInline({ ...packet, tag })).toThrow()
+    }
   })
 })
 

@@ -237,13 +237,13 @@ describe("extractOxideEnvTuple — live prod.json census", () => {
   })
 })
 
-describe("assertProdOxideTuple — cached-tuple gate", () => {
+describe("assertProdOxideTuple — the standalone mainnet gate", () => {
   it("passes a fully-populated tuple with matching gitSha", () => {
     const { tuple } = extractOxideEnvTuple(prodManifest(), "v4")
     expect(() => assertProdOxideTuple(tuple, PROD_OPTS)).not.toThrow()
   })
 
-  it("throws on a cached tuple whose gitSha drifted", () => {
+  it("throws on a tuple whose gitSha drifted", () => {
     const { tuple } = extractOxideEnvTuple(prodManifest(), "v4")
     expect(() =>
       assertProdOxideTuple(tuple, {

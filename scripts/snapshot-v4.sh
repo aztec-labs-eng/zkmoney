@@ -100,10 +100,10 @@ fi
 # ---------------------------------------------------------------- 2. build v4
 # NOTE ON ORDER: the Noir contract compile + codegen (build-contracts) and the
 # sdk-chain tsc build run LATER, AFTER the oxide bootstrap — the oxide-sourced
-# contracts (asserted_token_contract, sipa_broadcaster_contract) codegen from
+# contracts (oxide_token_contract, sipa_broadcaster_contract) codegen from
 # vendor/oxide/noir-projects, so their fresh noir must exist first. Doing
 # build-contracts here (pre-bootstrap) is what vendored stale artifacts (e.g. the
-# AssertedToken claim-vs-store_deposit surface, drifted paylink class
+# OxideToken claim-vs-store_deposit surface, drifted paylink class
 # IDs). No standalone forge step runs here — the oxide bootstrap (below) compiles
 # the L1 contracts, including the TestERC20 the portal harness deploys.
 
@@ -161,7 +161,7 @@ fi
 # IDs (the @obsidion/core EXPECTED_*_CLASS_IDS pins are derived from these
 # artifacts, so they must be current). ~10-20min — it is the factory, run once
 # per cut. Covers both the @obsidion contracts and the oxide-sourced ones
-# (asserted_token_contract, sipa_broadcaster_contract).
+# (oxide_token_contract, sipa_broadcaster_contract).
 log "compiling v4 Noir contracts fresh (VERSION=$V4_VER; ~10-20min)"
 (cd "$V4_TREE" && PATH="$AZTEC_BIN:$PATH" VERSION="$V4_VER" pnpm build-contracts) ||
   die "v4 build-contracts failed"

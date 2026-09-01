@@ -3,18 +3,18 @@
  * handshake.
  *
  * A scanner (B) who resolved the sharer's (A's) encrypted connect sends an XMTP
- * **connect-back** carrying the redeemed `uuid`. This receiver runs on the
- * *sharer's* device. Given the redeemed `uuid` plus the authenticated sender's
- * XMTP address, it:
+ * **connect-back** carrying the redeemed `uuid` and, when they have one, their
+ * claimed tag. This receiver runs on the *sharer's* device. Given the redeemed
+ * `uuid` plus the authenticated sender's XMTP address, it:
  *
  *   1. Looks the `uuid` up in `IssuedConnectStorage` — the local ledger of connects
  *      THIS device minted. No entry → the connect-back doesn't correspond to a
  *      connect we issued (unknown UUID, or a reinstall lost the store). Graceful
  *      `accepted`, no add. (v5 routes unknown UUIDs to a message request.)
- *   2. Reverse-resolves the sender's XMTP address to a tag/L2 binding via the
- *      injected port (ens-gateway, off the handshake critical path — the connect
- *      is self-contained). A `null` here means the scanner simply has no gateway
- *      tag yet (404, COMMON) — NOT a failure; we still add them handle-only.
+ *   2. When the payload carries a claimed tag, `verifyClaimedTag` forward-resolves
+ *      it and accepts it only if the registry XMTP binding matches the
+ *      authenticated sender. No tag, unpublished binding, or mismatch → add
+ *      handle-only. A throw (registry 5xx) defers.
  *   3. Adds the scanner as a contact (provenance `"qr-scan"`), idempotent.
  *   4. Removes the local ledger entry (single-use). There is NO server blob to
  *      revoke in the serverless design — the uuid match + removal IS the
@@ -23,7 +23,7 @@
  * **Never throws.** Like `TransferReceiver`, every checked path returns a
  * discriminated status. Cursor semantics on the driver side:
  *   - `accepted` / `rejected` / `duplicate` → terminal, cursor advances.
- *   - `deferred` → transient failure (reverse-resolve 5xx); cursor holds, the
+ *   - `deferred` → transient failure (registry 5xx); cursor holds, the
  *     connect-back is re-presented next poll. The local entry is NOT removed on
  *     a defer, so a retry re-attempts cleanly.
  *
@@ -31,30 +31,25 @@
  * re-loop.
  *
  * Depends only on injected structural collaborators — no React Native, no XMTP
- * SDK, no mobile gateway client. front-core cannot import the mobile
- * `EnsGatewayXmtpClient`; the mount injects an adapter that satisfies
- * `XmtpReverseResolver`.
+ * SDK. The mount injects `createClaimedTagVerifier` over its Registry binding.
  */
 
 import type { Contact } from "../core/storages/ContactStorage.js"
 import type { IssuedConnectRecord } from "../core/storages/IssuedConnectStorage.js"
 
-// TODO: Change this to the new registry when it is live.
 /**
- * Reverse identity resolution port. The sharer maps the authenticated sender's
- * XMTP address back to a tag / L2 binding for display. Implementations wrap the
- * mobile `EnsGatewayXmtpClient.resolveByXmtpAddress` (bound to `ROLLUP_ID`).
+ * Accept a scanner-claimed tag only when a registry forward-resolve publishes
+ * this sender's XMTP address.
  *
- * Contract:
- *   - resolves to `{ tag, l2 }` when the address owns a gateway tag,
- *   - resolves to `null` when the address has no tag (404 — common; the scanner
- *     just hasn't registered a tag), and
+ *   - `{ tag, l2 }` when the binding matches,
+ *   - `null` when the tag is absent, unpublished, or bound to someone else,
  *   - **throws** on a transient failure (5xx / network). A throw is the only
  *     signal that the receiver should `defer` rather than proceed.
  */
-export interface XmtpReverseResolver {
-  resolveByXmtp(xmtpAddress: string): Promise<{ tag: string; l2: string } | null>
-}
+export type ClaimedTagVerifier = (
+  tag: string,
+  senderXmtp: string,
+) => Promise<{ tag: string; l2: string } | null>
 
 /**
  * Local issued-connect ledger surface the receiver consumes. Structural subset of
@@ -99,19 +94,25 @@ export interface ConnectBackInput {
    * Optional — omit when the wiring can't supply it.
    */
   ownXmtpAddress?: string | null
+  /**
+   * Scanner-claimed tag from the connect-back payload, when present. Never
+   * trusted alone — `verifyClaimedTag` forward-resolves it against the
+   * authenticated sender.
+   */
+  claimedTag?: string | null
 }
 
 export type ConnectBackStatus =
   | { status: "accepted"; added: boolean }
   | { status: "deferred"; reason: ConnectBackDeferReason }
 
-export type ConnectBackDeferReason = "reverse-resolver-unavailable" | "unexpected-throw"
+export type ConnectBackDeferReason = "claimed-tag-verifier-unavailable" | "unexpected-throw"
 
 export class ConnectBackReceiver {
   constructor(
     private readonly issued: IssuedConnectLookup,
-    private readonly resolver: XmtpReverseResolver,
     private readonly contacts: ConnectBackContacts,
+    private readonly verifyClaimedTag?: ClaimedTagVerifier,
     private readonly logger: ConnectBackReceiverLogger = noopLogger,
   ) {}
 
@@ -131,7 +132,7 @@ export class ConnectBackReceiver {
   }
 
   private async run(input: ConnectBackInput): Promise<ConnectBackStatus> {
-    const { uuid, senderXmtpAddress, ownXmtpAddress } = input
+    const { uuid, senderXmtpAddress, ownXmtpAddress, claimedTag } = input
 
     // No authenticated sender → cannot attribute the add. Terminal, no add.
     if (!senderXmtpAddress) {
@@ -150,25 +151,29 @@ export class ConnectBackReceiver {
       return accepted(false)
     }
 
-    // 2. Reverse-resolve the sender for display. `null` (404) is the COMMON
-    //    tag-less case — proceed handle-only. Only a THROW (5xx / network)
-    //    defers; deleting the connect before we've confirmed the add would orphan
-    //    state, so we hold the line and retry next poll.
-    let resolved: { tag: string; l2: string } | null
-    try {
-      resolved = await this.resolver.resolveByXmtp(senderXmtpAddress)
-    } catch (cause) {
-      this.logger.warn("[ConnectBackReceiver] reverse resolver threw", {
-        senderXmtpAddress,
-        cause: describeCause(cause),
-      })
-      return { status: "deferred", reason: "reverse-resolver-unavailable" }
+    // 2. A claimed tag is accepted only after a registry forward-resolve whose
+    //    XMTP binding matches this sender. `null` is the COMMON tag-less /
+    //    unpublished / mismatched case — proceed handle-only. Only a THROW
+    //    (5xx / network) defers; deleting the connect before we've confirmed
+    //    the add would orphan state, so we hold the line and retry.
+    let resolved: { tag: string; l2: string } | null = null
+    if (claimedTag && this.verifyClaimedTag) {
+      try {
+        resolved = await this.verifyClaimedTag(claimedTag, senderXmtpAddress)
+      } catch (cause) {
+        this.logger.warn("[ConnectBackReceiver] claimed-tag verifier threw", {
+          senderXmtpAddress,
+          claimedTag,
+          cause: describeCause(cause),
+        })
+        return { status: "deferred", reason: "claimed-tag-verifier-unavailable" }
+      }
     }
 
     // 3. Add the scanner. Idempotent: `addOrMergeContact` no-ops on ANY
     //    duplicate identity (address / tag / name) and never throws on a dup.
-    //    Tag-less (404) scanners are added handle-only, keyed on their XMTP
-    //    address so a later reverse-resolution can enrich them.
+    //    Tag-less scanners are added handle-only, keyed on their XMTP address
+    //    so a later tagged add can enrich them.
     //
     //    Defense-in-depth: after the idempotent fix this should be unreachable,
     //    but a future storage error (or a regression) must NEVER re-loop a
@@ -209,10 +214,10 @@ export class ConnectBackReceiver {
 }
 
 /**
- * Build the contact row for the scanner. When the gateway resolved a tag we use
- * the L2 address + tag (the same shape as a verified L2 contact). When it
- * returned `null` (tag-less scanner) we store a pending handshake row keyed by
- * the XMTP handle so the contact can be enriched later.
+ * Build the contact row for the scanner. A claimed tag whose registry XMTP
+ * binding matches the sender uses the L2 address + tag. Otherwise we store a
+ * pending handshake row keyed by the XMTP handle so the contact can be
+ * enriched later.
  */
 function buildContact(
   senderXmtpAddress: string,
@@ -228,9 +233,9 @@ function buildContact(
       provenance: "qr-scan",
     }
   }
-  // Tag-less (404): no L2 tag yet. Key the row on the XMTP address so the add
-  // is still idempotent and a later reverse-resolution can upgrade it. The
-  // sender address is a 20-byte Ethereum/XMTP-format handle — NOT a 32-byte L2
+  // No verifiable tag. Key the row on the XMTP address so the add is still
+  // idempotent and a later tagged connect-back can upgrade it. The sender
+  // address is a 20-byte Ethereum/XMTP-format handle — NOT a 32-byte L2
   // address — so it is stored as pending handshake state, never `"aztec-l2"`.
   return {
     name: senderXmtpAddress,

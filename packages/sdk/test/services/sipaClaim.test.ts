@@ -23,17 +23,20 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import {
   OxidePortalEventsAbi,
-  encodeDeploySIPAContract,
+  encodeDeploySIPA,
+  encodeRegistrationProofs,
   encodeSweep,
   type SipaDeployArgs,
   type SweepArgs,
 } from "@oxide/l1-contracts"
 import {
-  MULTICALL3_ADDRESS,
+  buildRegistrationSweepCall,
   buildSipaSweepCall,
+  EMPTY_SIGNED_TERMS,
   encodeRecoverErc20Call,
   fetchSipaNotes,
   isSipaDepositClaimed,
+  MULTICALL3_ADDRESS,
   readDepositFee,
   readDepositMessageKey,
   readFundingTransfers,
@@ -318,8 +321,10 @@ describe("readDepositFee", () => {
 })
 
 describe("buildSipaSweepCall", () => {
+  const recipientCommitment = `0x${"11".repeat(32)}` as const
   const deployArgs: SipaDeployArgs = {
-    recipientCommitment: `0x${"11".repeat(32)}`,
+    implementation: "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4",
+    intentHash: `0x${"22".repeat(32)}`,
     recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
     rollupVersion: 4127419662n,
     depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
@@ -330,12 +335,14 @@ describe("buildSipaSweepCall", () => {
     token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
     relayer: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
     subsidyManager: "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294",
+    intentData: recipientCommitment,
+    proofs: "0x",
   }
 
   it("sweeps a deployed SIPA directly (a second deploy would revert on the CREATE2 collision)", () => {
     const call = buildSipaSweepCall({
       deployed: true,
-      registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
+      sipaFactory: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
       sipa: SIPA,
       deployArgs,
       sweepArgs,
@@ -345,10 +352,10 @@ describe("buildSipaSweepCall", () => {
   })
 
   it("deploys and sweeps an undeployed SIPA atomically through Multicall3 aggregate3", () => {
-    const registry = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+    const sipaFactory = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
     const call = buildSipaSweepCall({
       deployed: false,
-      registry,
+      sipaFactory,
       sipa: SIPA,
       deployArgs,
       sweepArgs,
@@ -359,11 +366,69 @@ describe("buildSipaSweepCall", () => {
     expect(decoded.functionName).toBe("aggregate3")
     const [calls] = decoded.args as [{ target: Address; allowFailure: boolean; callData: Hex }[]]
     expect(calls).toHaveLength(2)
-    expect(calls[0].target.toLowerCase()).toBe(registry)
+    expect(calls[0].target.toLowerCase()).toBe(sipaFactory)
     expect(calls[0].allowFailure).toBe(false)
-    expect(calls[0].callData).toBe(encodeDeploySIPAContract(deployArgs))
+    expect(calls[0].callData).toBe(encodeDeploySIPA(deployArgs))
     expect(calls[1].target.toLowerCase()).toBe(SIPA)
     expect(calls[1].callData).toBe(encodeSweep(sweepArgs))
+  })
+})
+
+describe("buildRegistrationSweepCall", () => {
+  const registrationData = `0x${"ab".repeat(96)}` as Hex
+  const deployArgs: SipaDeployArgs = {
+    implementation: "0x9a1e3c2f5d7b8046a1c2e3f4d5b6a7089c0d1e2f",
+    intentHash: `0x${"33".repeat(32)}`,
+    recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+    rollupVersion: 4127419662n,
+    depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
+    depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
+    resweepable: false,
+  }
+  const sipaFactory = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+  const token = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
+  const relayer = "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b" as Address
+  const subsidyManager = "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294" as Address
+  const consentSig = `0x${"cd".repeat(65)}` as Hex
+  const domainAuth = { nonce: 7n, deadline: 1893456000n, signature: `0x${"ee".repeat(65)}` as Hex }
+  const args = {
+    sipaFactory,
+    sipa: SIPA,
+    deployArgs,
+    registrationData,
+    consentSig,
+    domainAuth,
+    signedTerms: EMPTY_SIGNED_TERMS,
+    token,
+    relayer,
+    subsidyManager,
+  }
+  // The registration intent is the revealed intentData; the consent/domain/terms pack as proofs.
+  const expectedSweep = (): SweepArgs => ({
+    token,
+    relayer,
+    subsidyManager,
+    intentData: registrationData,
+    proofs: encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS }),
+  })
+
+  it("sweeps a deployed registration SIPA directly, revealing the intent and its proofs", () => {
+    const call = buildRegistrationSweepCall({ deployed: true, ...args })
+    expect(call.to).toBe(SIPA)
+    expect(call.data).toBe(encodeSweep(expectedSweep()))
+  })
+
+  it("deploy-and-sweeps an undeployed registration SIPA through Multicall3 aggregate3", () => {
+    const call = buildRegistrationSweepCall({ deployed: false, ...args })
+    expect(call.to).toBe(MULTICALL3_ADDRESS)
+    const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data })
+    expect(decoded.functionName).toBe("aggregate3")
+    const [calls] = decoded.args as [{ target: Address; allowFailure: boolean; callData: Hex }[]]
+    expect(calls).toHaveLength(2)
+    expect(calls[0].target.toLowerCase()).toBe(sipaFactory)
+    expect(calls[0].callData).toBe(encodeDeploySIPA(deployArgs))
+    expect(calls[1].target.toLowerCase()).toBe(SIPA)
+    expect(calls[1].callData).toBe(encodeSweep(expectedSweep()))
   })
 })
 
@@ -373,7 +438,12 @@ describe("fetchSipaNotes", () => {
     const page = (secrets: (Fr | bigint)[]) => ({
       result: {
         len: BigInt(secrets.length),
-        storage: secrets.map((shared_secret_salt) => ({ shared_secret_salt, resweepable: false })),
+        storage: secrets.map((shared_secret_salt) => ({
+          shared_secret_salt,
+          resweepable: false,
+          intent_hash_hi: 0n,
+          intent_hash_lo: 0n,
+        })),
       },
     })
     const pages = [

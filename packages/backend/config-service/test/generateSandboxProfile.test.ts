@@ -1,0 +1,384 @@
+import { mkdtempSync, writeFileSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { describe, expect, it, vi } from "vitest"
+import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import {
+  type ConfigProfile,
+  type ConfigVersion,
+  isL2ContractEntry,
+  isSupportedVersion,
+  parseConfigProfile,
+} from "@obsidion/config-client"
+import {
+  type SandboxEndpoints,
+  SANDBOX_VERSION_ID,
+  buildSandboxProfile,
+  sandboxEndpoints,
+} from "../src/generateSandboxProfile.ts"
+
+function liveVersion(profile: ConfigProfile): ConfigVersion {
+  const entry = profile.versions[SANDBOX_VERSION_ID]
+  if (!entry || !isSupportedVersion(entry)) throw new Error("expected a supported sandbox version")
+  return entry
+}
+
+const L2 = (nibble: string) => `0x${nibble.repeat(64)}`
+const SPONSOR_FPC = L2("1")
+const OIDC_KEY_REGISTRY = L2("3")
+const CLAIM_FPC = L2("4")
+const PASSWORD_FPC = L2("5")
+const L2_TOKEN = L2("6")
+const ADMIN_ACCOUNT = L2("a")
+const ACCOUNT_FACTORY = "0x1111111111111111111111111111111111111111"
+const GIT_SHA = "e".repeat(40)
+const VKEY_HASH = L2("f")
+
+const POLICY_MANIFEST = {
+  version: 1,
+  depth: 6,
+  root: L2("7"),
+  entries: [{ kind: 2, target: L2("8"), selector: L2("9").slice(0, 66), maxFee: "10000000000000" }],
+}
+
+const classIdOf = (name: string) => {
+  const seed = [...name].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 0xffff, 7)
+  return `0x${seed.toString(16).padStart(4, "0").repeat(16)}`
+}
+
+function envelopeDoc(): any {
+  return {
+    network: "sandbox",
+    slot: CONTRACT_SERVICE_VERSION,
+    gitSha: GIT_SHA,
+    oxide: {
+      manifestUrl: "http://localhost:8083/oxide/sandbox.json",
+      stack: "v4",
+      timestamp: "2026-08-12T00:00:00.000Z",
+    },
+    contracts: {
+      accountFactory: { address: ACCOUNT_FACTORY },
+      adminAccount: { address: ADMIN_ACCOUNT, classId: classIdOf("adminAccount") },
+      sponsorFPC: { address: SPONSOR_FPC, classId: classIdOf("sponsorFPC") },
+      oidcKeyRegistry: { address: OIDC_KEY_REGISTRY, classId: classIdOf("oidcKeyRegistry") },
+      passwordFPC: { address: PASSWORD_FPC, classId: classIdOf("passwordFPC") },
+      claimFpc: {
+        address: CLAIM_FPC,
+        classId: classIdOf("claimFpc"),
+        meta: { configHash: L2("c"), policyManifest: POLICY_MANIFEST },
+      },
+      paylinkDirect: { classId: classIdOf("paylinkDirect") },
+      paylinkEmail: { classId: classIdOf("paylinkEmail") },
+      obsidionAccountAlpha: { classId: classIdOf("obsidionAccountAlpha") },
+    },
+    vkeys: { zkJwtVkeyHash: VKEY_HASH },
+  }
+}
+
+function manifestDoc(): any {
+  return {
+    schemaVersion: "3",
+    shared: {
+      chainId: "31337",
+      token: "0x2222222222222222222222222222222222222222",
+      accountRegistry: "0x3333333333333333333333333333333333333333",
+      accountFactory: ACCOUNT_FACTORY,
+    },
+    versions: {
+      // Oxide's stack key, not the wallet version the profile builds.
+      v4: {
+        current: {
+          version: "v4",
+          gitSha: "local",
+          timestamp: "2026-08-12T00:00:00.000Z",
+          portal: "0x4444444444444444444444444444444444444444",
+          pool: "0x5555555555555555555555555555555555555555",
+          l2Token: L2_TOKEN,
+          enclaveUrl: "http://localhost:5071/rpc",
+          rollupVersion: "1821665230",
+        },
+        history: [],
+      },
+    },
+  }
+}
+
+const ENDPOINTS: SandboxEndpoints = {
+  nodeUrl: "http://localhost:8080",
+  l1RpcUrl: "http://localhost:8545",
+  accountServiceUrl: "http://localhost:5060",
+  zkmoneyApiUrl: "http://localhost:5090",
+  paylinkDomain: "https://paylink.zk.money",
+  oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
+}
+
+function build(overrides: Partial<Parameters<typeof buildSandboxProfile>[0]> = {}) {
+  return buildSandboxProfile({
+    envelope: envelopeDoc(),
+    manifest: manifestDoc(),
+    endpoints: ENDPOINTS,
+    now: () => new Date("2026-08-12T09:00:00.000Z"),
+    warn: () => {},
+    ...overrides,
+  })
+}
+
+describe("sandbox profile document", () => {
+  it("validates strictly", async () => {
+    const profile = await build()
+    // Round-tripped through JSON: what the file layer will actually re-validate per request.
+    expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
+    expect(profile.profileId).toBe("sandbox")
+    expect(profile.network).toBe("sandbox")
+    expect(Object.keys(profile.versions)).toEqual([SANDBOX_VERSION_ID])
+  })
+
+  it("expires 24h after publication", async () => {
+    const profile = await build()
+    expect(profile.publishedAt).toBe("2026-08-12T09:00:00.000Z")
+    expect(profile.expiresAt).toBe("2026-08-13T09:00:00.000Z")
+  })
+
+  it("names its sole version as current", async () => {
+    const profile = await build()
+    expect(profile.current).toBe(SANDBOX_VERSION_ID)
+    expect(profile.versions[profile.current]).toBeDefined()
+  })
+
+  it("records the publish-stamp of the manifest entry it was generated from", async () => {
+    const profile = await build()
+    const recorded = liveVersion(profile).oxide.expectedEntryTimestamp
+    expect(recorded).toBe(manifestDoc().versions.v4.current.timestamp)
+    expect(Date.parse(recorded)).not.toBe(0)
+  })
+
+  it("omits the commit pin for a local oxide build", async () => {
+    expect(liveVersion(await build()).oxide).not.toHaveProperty("expectedGitSha")
+  })
+
+  it("pins the entry's commit when the manifest names one", async () => {
+    const manifest = manifestDoc()
+    manifest.versions.v4.current.gitSha = "c".repeat(40)
+    expect(liveVersion(await build({ manifest })).oxide.expectedGitSha).toBe("c".repeat(40))
+  })
+
+  it("refuses a manifest with no current entry, so nothing unpinnable is emitted", async () => {
+    const manifest = manifestDoc()
+    delete manifest.versions.v4.current
+    await expect(build({ manifest })).rejects.toThrow(/current/)
+  })
+
+  it("refuses a current entry without a parseable timestamp", async () => {
+    const manifest = manifestDoc()
+    delete manifest.versions.v4.current.timestamp
+    await expect(build({ manifest })).rejects.toThrow(/timestamp/)
+  })
+
+  it("warns when the manifest was republished after the deploy read it", async () => {
+    const manifest = manifestDoc()
+    manifest.versions.v4.current.timestamp = "2026-08-12T05:00:00.000Z"
+    const warn = vi.fn()
+    await build({ manifest, warn })
+    expect(warn.mock.calls.flat().join("\n")).toContain("after the deploy read")
+  })
+
+  it("stamps deployedAt from the injected clock, not wall time", async () => {
+    const profile = await build()
+    expect(liveVersion(profile).deployedAt).toBe("2026-08-12T09:00:00.000Z")
+  })
+
+  it("records the envelope's commit as the version's provenance", async () => {
+    // On a warm relaunch the envelope is the prior run's — the provenance names the deploy that
+    // actually produced the addresses, never the checkout regenerating the document.
+    expect(liveVersion(await build()).gitSha).toBe(GIT_SHA)
+  })
+
+  it("carries the envelope's deployed addresses", async () => {
+    const { contracts } = liveVersion(await build())
+    expect(contracts.sponsorFPC.address).toBe(SPONSOR_FPC)
+    expect(contracts.oidcKeyRegistry.address).toBe(OIDC_KEY_REGISTRY)
+    expect(contracts.claimFpc.address).toBe(CLAIM_FPC)
+    expect(contracts.passwordFPC.address).toBe(PASSWORD_FPC)
+  })
+
+  it("carries an entry for every contract the wallet dereferences at boot", async () => {
+    const { contracts } = liveVersion(await build())
+    // The initFPC pair plus the snapshot-fed reads. A schema-valid but sparse profile boots into
+    // missing addresses, which is what this pins.
+    for (const name of [
+      "sponsorFPC",
+      "oidcKeyRegistry",
+      "claimFpc",
+      "paylinkDirect",
+      "paylinkEmail",
+      "obsidionAccountAlpha",
+    ]) {
+      const entry = contracts[name]
+      expect(entry && isL2ContractEntry(entry) && entry.classId).toMatch(/^0x[0-9a-f]{64}$/)
+    }
+  })
+
+  it("skips a legacy envelope's accountFactory — the profile never carries oxide's contract", async () => {
+    const factory = liveVersion(await build()).contracts.accountFactory
+    expect(factory).toBeUndefined()
+  })
+
+  it("carries the envelope's vkeys, matching what the fleet compiled", async () => {
+    expect(liveVersion(await build()).vkeys).toEqual({ zkJwtVkeyHash: VKEY_HASH })
+  })
+
+  it("carries every endpoint in the version, so it stands alone", async () => {
+    const version = liveVersion(await build())
+    expect(version.nodeUrl).toBe(ENDPOINTS.nodeUrl)
+    expect(version.l1RpcUrl).toBe(ENDPOINTS.l1RpcUrl)
+    expect(version.accountServiceUrl).toBe(ENDPOINTS.accountServiceUrl)
+    expect(version.zkmoneyApiUrl).toBe(ENDPOINTS.zkmoneyApiUrl)
+    expect(version.paylinkDomain).toBe(ENDPOINTS.paylinkDomain)
+  })
+
+  it("names the oxide stack from the manifest, separately from the wallet version", async () => {
+    const profile = await build()
+    expect(liveVersion(profile).oxide.stack).toBe("v4")
+    expect(liveVersion(profile).oxide.manifestUrl).toBe(ENDPOINTS.oxideManifestUrl)
+    expect(profile.shared.rollupVersion).toBe("1821665230")
+  })
+})
+
+describe("contract entries", () => {
+  it("excludes adminAccount by name — the wallet has no ContractName for it", async () => {
+    const { contracts } = liveVersion(await build())
+    expect(contracts.adminAccount).toBeUndefined()
+    expect(Object.values(contracts).map((entry) => entry.address)).not.toContain(ADMIN_ACCOUNT)
+  })
+
+  it("never carries oxideToken — the envelope cannot express it, the manifest supplies it", async () => {
+    const { contracts } = liveVersion(await build())
+    expect(contracts.oxideToken).toBeUndefined()
+    expect(Object.values(contracts).map((entry) => entry.address)).not.toContain(L2_TOKEN)
+  })
+
+  it("omits a non-boot contract the envelope does not carry, with a warning", async () => {
+    const envelope = envelopeDoc()
+    delete envelope.contracts.passwordFPC
+    const warn = vi.fn()
+    const { contracts } = liveVersion(await build({ envelope, warn }))
+    expect(contracts.passwordFPC).toBeUndefined()
+    expect(warn.mock.calls.flat().join("\n")).toContain("passwordFPC")
+  })
+
+  it("omits obsidionFPC and warns, since the envelope does not carry it", async () => {
+    const warn = vi.fn()
+    const { contracts } = liveVersion(await build({ warn }))
+    expect(contracts.obsidionFPC).toBeUndefined()
+    expect(warn.mock.calls.flat().join("\n")).toContain("obsidionFPC")
+  })
+
+  it("serves ClaimFPC's config meta verbatim from the envelope", async () => {
+    const { contracts } = liveVersion(await build())
+    const claimFpc = contracts.claimFpc
+    expect(claimFpc && isL2ContractEntry(claimFpc) && claimFpc.meta?.policyManifest).toEqual(
+      POLICY_MANIFEST,
+    )
+    expect(claimFpc && isL2ContractEntry(claimFpc) && claimFpc.meta?.configHash).toBe(L2("c"))
+  })
+
+  it("pins paylinks by class alone, from the envelope", async () => {
+    const { contracts } = liveVersion(await build())
+    const direct = contracts.paylinkDirect
+    const email = contracts.paylinkEmail
+    expect(direct && isL2ContractEntry(direct) && direct.classId).toBe(classIdOf("paylinkDirect"))
+    expect(email && isL2ContractEntry(email) && email.classId).toBe(classIdOf("paylinkEmail"))
+    expect(direct?.address).toBeUndefined()
+    expect(email?.address).toBeUndefined()
+  })
+
+  it("warns about an envelope contract with no profile entry", async () => {
+    const envelope = envelopeDoc()
+    envelope.contracts.fpcUSDContract = { address: L2("d"), classId: classIdOf("fpcUSDContract") }
+    const warn = vi.fn()
+    await build({ envelope, warn })
+    expect(warn.mock.calls.flat().join("\n")).toContain("fpcUSDContract")
+  })
+})
+
+describe("failure modes", () => {
+  it("fails closed on an envelope that does not validate", async () => {
+    await expect(build({ envelope: {} })).rejects.toThrow(/envelope is invalid/)
+    const torn = envelopeDoc()
+    torn.contracts.sponsorFPC = { address: "0x1234" }
+    await expect(build({ envelope: torn })).rejects.toThrow(/envelope is invalid/)
+  })
+
+  it("fails on an envelope from another network", async () => {
+    const envelope = envelopeDoc()
+    envelope.network = "testnet"
+    await expect(build({ envelope })).rejects.toThrow(/sandbox-only/)
+  })
+
+  it("fails on an envelope slot this checkout's clients cannot read", async () => {
+    const envelope = envelopeDoc()
+    envelope.slot = "9.9.9"
+    await expect(build({ envelope })).rejects.toThrow(/CONTRACT_SERVICE_VERSION/)
+  })
+
+  it("fails when a boot-dereferenced contract is missing from the envelope", async () => {
+    const envelope = envelopeDoc()
+    delete envelope.contracts.paylinkEmail
+    await expect(build({ envelope })).rejects.toThrow(/paylinkEmail/)
+  })
+
+  it("fails closed when the claimFpc entry carries no config meta", async () => {
+    const envelope = envelopeDoc()
+    delete envelope.contracts.claimFpc.meta
+    await expect(build({ envelope })).rejects.toThrow(/claimFpc\.meta/)
+  })
+
+  it("fails closed when the claimFpc meta is half-populated", async () => {
+    const noPolicy = envelopeDoc()
+    delete noPolicy.contracts.claimFpc.meta.policyManifest
+    await expect(build({ envelope: noPolicy })).rejects.toThrow(/policyManifest/)
+    const noHash = envelopeDoc()
+    delete noHash.contracts.claimFpc.meta.configHash
+    await expect(build({ envelope: noHash })).rejects.toThrow(/claimFpc\.meta/)
+  })
+
+  it("accepts an envelope without an accountFactory entry", async () => {
+    const envelope = envelopeDoc()
+    delete envelope.contracts.accountFactory
+    const version = liveVersion(await build({ envelope }))
+    expect(version.contracts.accountFactory).toBeUndefined()
+  })
+
+  it("fails on a malformed manifest", async () => {
+    await expect(build({ manifest: {} })).rejects.toThrow()
+    await expect(build({ manifest: { schemaVersion: "3", versions: {} } })).rejects.toThrow(
+      /exactly one versions entry/,
+    )
+  })
+
+  it("blames the manifest for a missing rollupVersion, not the generated document", async () => {
+    const manifest = manifestDoc()
+    delete manifest.versions.v4.current.rollupVersion
+    await expect(build({ manifest })).rejects.toThrow(/manifest has no numeric rollupVersion/)
+  })
+})
+
+describe("sandbox endpoints", () => {
+  it("defaults to the local stack and reads the generated account-service port", () => {
+    const dir = mkdtempSync(join(tmpdir(), "config-service-endpoints-"))
+    const envFile = join(dir, ".env.sandbox")
+    writeFileSync(envFile, "ENABLED_SERVICES=domain\nPORT=5160\nIS_TEST_MODE=true\n")
+
+    expect(sandboxEndpoints({}, envFile)).toEqual({
+      nodeUrl: "http://localhost:8080",
+      l1RpcUrl: "http://localhost:8545",
+      accountServiceUrl: "http://localhost:5160",
+      zkmoneyApiUrl: "http://localhost:5090",
+      paylinkDomain: "https://paylink.zk.money",
+      oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
+    })
+    expect(sandboxEndpoints({}, join(dir, "absent")).accountServiceUrl).toBe(
+      "http://localhost:5060",
+    )
+  })
+})

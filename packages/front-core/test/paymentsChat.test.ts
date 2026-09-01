@@ -130,6 +130,13 @@ describe("buildChatMessages", () => {
     expect(result[0].timeLabel).toBe("Pending")
   })
 
+  it("maps a pending send with no hash to sent-proving — nothing is in a mempool yet", () => {
+    const tx = tokenTx({ action: "send", status: "pending", to: MARIA_ADDRESS, txHash: "" })
+    const result = buildChatMessages(maria, { transactions: [tx] })
+    expect(result[0].role).toBe("sent-proving")
+    expect(result[0].timeLabel).toBe("Pending")
+  })
+
   it("maps an incoming receive (success) to received-confirmed with positive amount", () => {
     const tx = tokenTx({
       action: "receive",
@@ -170,6 +177,24 @@ describe("buildChatMessages", () => {
     expect(roleById["r-pending"]).toBe("request-out")
     expect(roleById["r-fulfilled"]).toBe("received-confirmed")
     expect(roleById["r-declined"]).toBe("request-declined")
+  })
+
+  it("renders incoming requests: pending→request-in, fulfilled→request-paid (unsigned), drops declined", () => {
+    const pending = request({ id: "r-in-pending", direction: "incoming", status: "pending" })
+    const paid = request({
+      id: "r-in-paid",
+      direction: "incoming",
+      status: "fulfilled",
+      amount: 12.5,
+    })
+    const declined = request({ id: "r-in-declined", direction: "incoming", status: "declined" })
+    const result = buildChatMessages(maria, { requests: [pending, paid, declined] })
+    const byId = Object.fromEntries(result.map((m) => [m.id, m]))
+    expect(result).toHaveLength(2)
+    expect(byId["r-in-pending"].role).toBe("request-in")
+    expect(byId["r-in-paid"].role).toBe("request-paid")
+    expect(byId["r-in-paid"].amount).toBe("$12.50")
+    expect(byId["r-in-declined"]).toBeUndefined()
   })
 
   it("hides a fulfilled outgoing request when its fulfilling transaction renders in the chat", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
+import { Network } from "@obsidion/core/constants"
 import {
   decodeInline,
   mintQRHandshakeShare,
@@ -26,9 +27,10 @@ function makeDeps(overrides: Partial<MintQRHandshakeShareDeps> = {}): {
   const record = vi.fn(async () => {})
 
   const deps: MintQRHandshakeShareDeps = {
-    name: "alice",
+    tag: "alice",
     ownXmtpHandle: XMTP as Address,
-    chain: "testnet",
+    chain: Network.TESTNET,
+    baseUrl: "https://wallet.staging.zk.money",
     l2Address: L2,
     uuid: () => FIXED_UUID,
     now: () => FIXED_NOW,
@@ -44,20 +46,22 @@ describe("mintQRHandshakeShare (serverless generate flow)", () => {
 
     const link = await mintQRHandshakeShare(deps)
 
-    // The link is the inline form with the packet in the fragment.
+    // Minted on the wallet's own origin — the only surface that handles /connect.
+    expect(link).toBe(`https://wallet.staging.zk.money/connect#${link.split("#")[1]}`)
+
     const parsed = parseConnectLink(link)
     expect(parsed).not.toBeNull()
-    expect(parsed!.name).toBe("alice")
 
-    // Round-trip the packet through the real codec.
-    const packet = decodeInline(parsed!.packet)
-    expect(packet).toMatchObject({
+    // Round-trip the packet through the real codec. The tag rides in the BODY.
+    const packet = decodeInline(parsed!)
+    expect(packet).toEqual({
       version: "1.0:testnet",
       kind: "handshake",
       xmtpHandle: XMTP,
       uuid: FIXED_UUID,
       time: FIXED_NOW,
       l2Address: L2,
+      tag: "alice",
     })
 
     // Local record keyed by the per-share uuid (no handle/deletionKey args).
@@ -76,17 +80,47 @@ describe("mintQRHandshakeShare (serverless generate flow)", () => {
     expect(record).not.toHaveBeenCalled()
   })
 
-  it("edge: name-less owner → link collapses host to zk.money", async () => {
-    const { deps } = makeDeps({ name: undefined })
+  it("edge: tag-less owner → same host, packet simply omits the tag", async () => {
+    const { deps } = makeDeps({ tag: undefined })
     const link = await mintQRHandshakeShare(deps)
-    expect(link.startsWith("zk.money/connect#")).toBe(true)
-    expect(parseConnectLink(link)?.name).toBeUndefined()
+    expect(link.startsWith("https://wallet.staging.zk.money/connect#")).toBe(true)
+    expect(decodeInline(parseConnectLink(link)!)).not.toHaveProperty("tag")
+  })
+
+  it("edge: mints on whatever origin it is handed — a PR preview links back to itself", async () => {
+    const { deps } = makeDeps({ baseUrl: "https://wallet-pr-1220.zk.money" })
+    const link = await mintQRHandshakeShare(deps)
+    expect(link.startsWith("https://wallet-pr-1220.zk.money/connect#")).toBe(true)
+    expect(parseConnectLink(link)).not.toBeNull()
+  })
+
+  it("edge: mainnet mints on the prod wallet origin", async () => {
+    const { deps } = makeDeps({ chain: Network.MAINNET, baseUrl: "https://wallet.zk.money" })
+    const link = await mintQRHandshakeShare(deps)
+    expect(link.startsWith("https://wallet.zk.money/connect#")).toBe(true)
+    expect(decodeInline(parseConnectLink(link)!).version).toBe("1.0:mainnet")
+  })
+
+  it("edge: a non-canonical own handle is normalized before it reaches the wire", async () => {
+    const { deps } = makeDeps({ tag: "@Alice.zk.money" })
+    const link = await mintQRHandshakeShare(deps)
+    expect(decodeInline(parseConnectLink(link)!).tag).toBe("alice")
+  })
+
+  it("error: an unnormalizable tag throws and never records a dangling entry", async () => {
+    const record = vi.fn(async () => {})
+    const { deps } = makeDeps({
+      tag: "-nope-",
+      record: record as unknown as MintQRHandshakeShareDeps["record"],
+    })
+    await expect(mintQRHandshakeShare(deps)).rejects.toThrow()
+    expect(record).not.toHaveBeenCalled()
   })
 
   it("edge: omits optional address fields when not provided", async () => {
     const { deps } = makeDeps({ l2Address: undefined })
     const link = await mintQRHandshakeShare(deps)
-    const packet = decodeInline(parseConnectLink(link)!.packet)
+    const packet = decodeInline(parseConnectLink(link)!)
     expect(packet).not.toHaveProperty("l2Address")
     expect(packet).not.toHaveProperty("stealthAddress")
   })

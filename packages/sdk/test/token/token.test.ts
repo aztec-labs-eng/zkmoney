@@ -14,15 +14,15 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
-  AssertedTokenContract,
+  OxideTokenContract,
   ContractService,
   TokenService,
   buildTeeOperation,
   type FinalizedPayload,
   type PayloadFinalizer,
 } from "../../src/index.js"
-import { collectTokenEffects, type Operation } from "../../src/oxide/index.js"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
+import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { shouldProfile } from "../utils/testFlags.js"
@@ -31,7 +31,7 @@ import { emptyTransferMeta, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants
 
 const profile = shouldProfile()
 
-describe("TokenService (AssertedToken)", () => {
+describe("TokenService (OxideToken)", () => {
   let wallet: ObsidionWalletTest
   let node: AztecNode
   let networkTxGasLimits: Gas
@@ -45,18 +45,18 @@ describe("TokenService (AssertedToken)", () => {
   let deployerAccount: BaseAccount
   let recipientAccount: BaseAccount
 
-  let tokenContract: AssertedTokenContract
+  let tokenContract: OxideTokenContract
   let teeSigner: LocalTeeSigner
   let tokenDecimals: number
   let fundPrivateBalance: Awaited<
-    ReturnType<typeof setupAssertedTokenSandbox>
+    ReturnType<typeof setupOxideTokenSandbox>
   >["fundPrivateBalance"]
 
   const smallTransferAmount = "25"
   const mediumTransferAmount = "50"
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
+    const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
     ;({
       wallet,
       node,
@@ -455,7 +455,7 @@ describe("TokenService (AssertedToken)", () => {
       // cover what existing notes don't (next_deposits stops once the spend
       // amount is met), so each test drains the spender to zero notes, funds exactly
       // one deposit, then asserts the first spend emits one DEPOSIT_EFFECT —
-      // recomputed from the captured simulation with the same collectTokenEffects call
+      // recomputed from the captured simulation with the same collectAccountingEffects call
       // the send path makes when building the TEE operation.
       async function drainPrivateBalance(account: BaseAccount) {
         const balance = await tokenService.getBalance(account)
@@ -492,7 +492,7 @@ describe("TokenService (AssertedToken)", () => {
           deployerAccount,
         )
 
-        const collected = await collectTokenEffects(
+        const collected = collectAccountingEffects(
           tokenContract.address,
           capture.sim.offchainEffects,
         )
@@ -522,7 +522,7 @@ describe("TokenService (AssertedToken)", () => {
           deployerAccount,
         )
 
-        const collected = await collectTokenEffects(
+        const collected = collectAccountingEffects(
           tokenContract.address,
           capture.sim.offchainEffects,
         )

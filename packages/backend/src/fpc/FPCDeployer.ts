@@ -6,20 +6,14 @@ import {
   DEFAULT_CONTRACTS,
   SponsorFPCContract,
   getSponsoredFPCInstance,
-  getFPCContractName,
-  ObsidionFPCContract,
   ClaimFPCContract,
   ContractService,
-  fetchAcceptedAsset,
   ObsidionFeeJuicePaymentMethod,
   PasswordFPCContract,
-  CLAIM_FPC_SALT,
   claimFpcPasswordHash,
   getClaimFpcInstance,
 } from "@obsidion/sdk"
-import { CLAIM_FPC_ADDRESS_PINS, Network } from "@obsidion/core/constants"
-import { hashClaimFpcConfig } from "../claimFpcConfig.js"
-import type { ClaimFpcConfig } from "@obsidion/sdk"
+import { Network } from "@obsidion/core/constants"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
@@ -36,6 +30,8 @@ import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import assert from "assert"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { resolveClaimFpcPin } from "../claimFpcPin.js"
 
 const TestnetSponsorFPCContractArtifact = loadContractArtifact(
   TestnetSponsorFPCArtifactJson as unknown as NoirCompiledContract,
@@ -72,67 +68,6 @@ export class FPCDeployer {
   private sponsoredFPCAddress: AztecAddress | null = null
 
   constructor(private wallet: ObsidionWalletBackend, private contractService?: ContractService) {}
-
-  /**
-   * Get full FPC details by payment type
-   * Fetches address from ContractService, then loads instance and artifact
-   *
-   * @param paymentType - Payment type identifier
-   * @param sender - this is simulated, just for the sake of it :()
-   * @returns Complete FPC details or undefined if not found
-   */
-  async getFPC(
-    paymentType: FPCPaymentType,
-    sender: AztecAddress,
-  ): Promise<RegisteredFPC | undefined> {
-    // Get FPC address from ContractService
-    assert(this.contractService, "Contract service is required")
-    const fpcContractName = getFPCContractName(paymentType)
-    const fpcAddress = await this.contractService.getContractAddress(fpcContractName)
-    if (!fpcAddress) {
-      return undefined
-    }
-
-    try {
-      // Load artifact and instance
-      const artifact = await this.contractService.getArtifactForContract("fpcContract")
-      const instance = await this.wallet.node.getContract(fpcAddress)
-
-      if (!instance) {
-        console.warn(`FPC instance not found for ${paymentType} at ${fpcAddress.toString()}`)
-        return undefined
-      }
-
-      // Get the accepted asset by calling the FPC contract
-      // TODO: make this for public too
-      const assetAddress = await fetchAcceptedAsset(this.wallet, fpcAddress, sender)
-
-      return {
-        address: fpcAddress,
-        assetAddress,
-        paymentType,
-        instance,
-        artifact,
-      }
-    } catch (error) {
-      console.error(`Error loading FPC details for ${paymentType}:`, error)
-      return undefined
-    }
-  }
-
-  /**
-   * Get the asset address accepted by an FPC
-   *
-   * @param paymentType - Payment type identifier
-   * @returns Asset address or undefined if FPC not found
-   */
-  async getAssetAddress(
-    paymentType: FPCPaymentType,
-    sender: AztecAddress,
-  ): Promise<AztecAddress | undefined> {
-    const fpc = await this.getFPC(paymentType, sender)
-    return fpc?.assetAddress
-  }
 
   /**
    * Deploy a Sponsored FPC contract
@@ -192,66 +127,6 @@ export class FPCDeployer {
     return this.sponsoredFPCAddress
   }
 
-  /**
-   * Deploy the ObsidionFPC contract.
-   *
-   * The FPC pays fees on behalf of users who provide a valid sponsor-zk
-   * payload (App Attest cert-chain proof + Schnorr signature). The admin
-   * controls trusted root CAs, trusted vkeys, and `max_fee`.
-   *
-   * @param adminAddress - Address authorised to update trust roots / vkeys / max fee
-   * @param certChainVkeyHash - Initial App Attest cert-chain verification key hash
-   * @param certChainRootCaHash - Initial Apple App Attest root CA hash
-   * @param deployerAddress - Address deploying the contract
-   * @param deployOptions - Optional deployment options
-   * @returns Deployed FPC contract details
-   */
-  async deployObsidionFPC(
-    adminAddress: AztecAddress,
-    certChainVkeyHash: Fr,
-    certChainRootCaHash: Fr,
-    deployerAddress: AztecAddress,
-    deployOptions?: SendInteractionOptions,
-  ): Promise<RegisteredFPC> {
-    assert(this.contractService, "Contract service is required")
-
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.obsidionFPC,
-    )
-
-    const deployment = await ObsidionFPCContract.deploy(
-      this.wallet,
-      artifact,
-      adminAddress,
-      PLACEHOLDER_MAX_FEE,
-      certChainRootCaHash,
-      certChainVkeyHash,
-    ).send(deployOptions || { from: deployerAddress })
-
-    const fpcAddress = deployment.contract.address
-
-    console.log(`ObsidionFPC deployed at: ${fpcAddress.toString()} (admin: ${adminAddress.toString()})`)
-
-    const instance = await this.wallet.node.getContract(fpcAddress)
-    if (!instance) {
-      throw new Error(`Failed to get contract instance for ObsidionFPC at ${fpcAddress.toString()}`)
-    }
-
-    await this.wallet.pxe.registerContractClass(artifact)
-    await this.wallet.pxe.registerContract(instance)
-    await this.wallet.pxe.registerContractClass(artifact)
-
-    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.obsidionFPC, fpcAddress)
-
-    return {
-      address: fpcAddress,
-      assetAddress: AztecAddress.ZERO, // Multi-asset: no single accepted asset
-      paymentType: FPCPaymentType.OBSIDION_FPC,
-      instance,
-      artifact,
-    }
-  }
-
   async deployPasswordFPC(
     deployerAddress: AztecAddress,
     password: string,
@@ -261,8 +136,8 @@ export class FPCDeployer {
     assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.passwordFPC)
 
-    // `maxFeeCap` is a generous per-tx ceiling (parity with ObsidionFPC's PLACEHOLDER_MAX_FEE):
-    // it must clear the inflated gas limits of the wallet's fee-estimation pass, so it is a
+    // `maxFeeCap` is a generous per-tx ceiling: it must clear the inflated gas limits of the
+    // wallet's fee-estimation pass, so it is a
     // sanity ceiling rather than a tight drain bound. Drain protection rests on password secrecy.
     const deployment = await PasswordFPCContract.deploy(
       this.wallet,
@@ -298,59 +173,41 @@ export class FPCDeployer {
    * Deploy + configure ClaimFPC — campaign sponsorship for clients that cannot do App Attest.
    *
    * Two phases because the address must be deterministic (oxide's skim pool deposits to it before
-   * our config exists): a universal deploy at a fixed salt whose only initializer arg is the
+   * our config exists): a universal deploy at oxide's salt whose only initializer arg is the
    * password hash, then a one-shot password-gated `configure` carrying the whole policy (build it
    * with `buildClaimFpcConfig` so the constants match the target chain). Both phases are
    * idempotent: an already-live instance is not redeployed, an already-configured one is checked
-   * against the intended config and a mismatch fails loudly — changing config means a fresh
-   * address (sandbox derives it from the config fingerprint for unpinned portals; pinned tiers
-   * bump `CLAIM_FPC_SALT` or the password).
+   * against the intended config and a mismatch fails loudly — changing config means oxide seeding a
+   * new salt for a fresh address.
+   *
+   * `oxideTuple` is required: it carries the salt and address pair, and defaulting it would silently
+   * deploy against a fallback constant.
    */
   async deployClaimFPC(
     deployerAddress: AztecAddress,
     password: string,
     config: unknown,
     network: Network,
+    oxideTuple: Pick<OxideEnvTuple, "fpcBeneficiary" | "fpcBeneficiarySalt">,
     deployOptions?: SendInteractionOptions,
-    /** L1 portal of the oxide generation this config binds — selects the per-portal pin. */
-    portal?: string,
   ): Promise<RegisteredFPC> {
     assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
 
-    const passwordHash = await claimFpcPasswordHash(password)
+    // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying
+    // anywhere else would fund nothing. Rederiving from the salt and comparing catches an artifact
+    // or password that drifted from what oxide seeded.
+    const pin = resolveClaimFpcPin(network, oxideTuple)
+    const salt = Fr.fromHexString(pin.salt)
 
-    // Each pin is the address a portal generation's L1 FPCFunder deposits to; deploying anywhere
-    // else would fund nothing. A divergence means the artifact, salt, or password moved — update
-    // CLAIM_FPC_ADDRESS_PINS (the sdk's claimFpcAddressPin test recomputes it) and re-share the
-    // address with oxide before deploying. A portal with no pin: sandbox derives a fresh salt from
-    // the config fingerprint — the same fingerprint that triggers the redeploy, so any config
-    // drift lands on a new address instead of tripping assertClaimFpcConfigMatches — and prints
-    // the pin to record; other tiers fail closed (oxide must wire the funder first).
-    const pinTable = CLAIM_FPC_ADDRESS_PINS[network]
-    const pin = pinTable?.pins.find((p) => p.portal.toLowerCase() === portal?.toLowerCase())
-    let salt = CLAIM_FPC_SALT
-    if (!pin && pinTable) {
-      if (network !== Network.SANDBOX) {
-        throw new Error(
-          `ClaimFPC has no ${network} pin for portal ${portal} — wire the funder with oxide and ` +
-            `add the pin to CLAIM_FPC_ADDRESS_PINS before deploying`,
-        )
-      }
-      salt = new Fr(BigInt(hashClaimFpcConfig(config as ClaimFpcConfig)) >> 8n)
-    }
+    const passwordHash = await claimFpcPasswordHash(password)
     const counterfactual = await getClaimFpcInstance(artifact, passwordHash, salt)
     const fpcAddress = counterfactual.address
-    if (pin && fpcAddress.toString() !== pin.address) {
+
+    if (fpcAddress.toString() !== pin.address) {
       throw new Error(
-        `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the pinned ${network} ` +
-          `address ${pin.address} for portal ${pin.portal}`,
-      )
-    }
-    if (!pin) {
-      console.log(
-        `ClaimFPC pin for this generation (add to CLAIM_FPC_ADDRESS_PINS[${network}].pins): ` +
-          `{ portal: "${portal}", address: "${fpcAddress.toString()}" }`,
+        `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the ${network} ` +
+          `address ${pin.address} (${pin.source}, salt ${pin.salt})`,
       )
     }
 
@@ -427,7 +284,8 @@ export class FPCDeployer {
     if (drifted.length > 0) {
       throw new Error(
         `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
-          `(${drifted.join(", ")}) — bump CLAIM_FPC_SALT (or the password) to deploy a fresh instance`,
+          `(${drifted.join(", ")}) — configure is one-shot, so this needs a fresh instance: ask oxide ` +
+          `to seed a new ClaimFPC salt`,
       )
     }
   }

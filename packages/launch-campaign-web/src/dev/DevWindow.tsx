@@ -1,4 +1,5 @@
-import { setQueuePositionOverride, type QueueStatus } from "../mocks"
+import type { AdmissionStatus } from "../../lib/rewards/constants"
+import { setQueuePositionOverride } from "../mocks"
 import { useApp } from "../state/app"
 import { useQueueStats } from "../state/useQueueStats"
 
@@ -7,7 +8,7 @@ import { useQueueStats } from "../state/useQueueStats"
  * the joined user's handle, and the admission status, so every joined-user state is previewable.
  */
 export function DevWindow() {
-  const { user, queueStatus, setQueueStatus, devSetHandle, toggleDevWindow } = useApp()
+  const { user, admissionStatus, setAdmissionStatus, devSetHandle, toggleDevWindow } = useApp()
   const stats = useQueueStats()
   if (!user) return null
 
@@ -39,14 +40,13 @@ export function DevWindow() {
       <label>Handle</label>
       <input type="text" defaultValue={user.handle} onInput={(e) => onHandle(e.currentTarget.value)} />
 
-      <label>Queue status</label>
+      <label>Admission status</label>
       <select
-        value={queueStatus}
-        onChange={(e) => setQueueStatus(e.currentTarget.value as QueueStatus)}
+        value={admissionStatus}
+        onChange={(e) => setAdmissionStatus(e.currentTarget.value as AdmissionStatus)}
       >
         <option value="queued">queued</option>
         <option value="granted">granted</option>
-        <option value="denied">denied</option>
       </select>
     </div>
   )

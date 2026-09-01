@@ -30,10 +30,14 @@ export const KIND_BY_ADDRESS = 1
 export const KIND_BY_CLASS = 2
 /** A leg back into the FPC itself (an `#[only_self]` function); `target` is unused and must be zero. */
 export const KIND_BY_SELF = 3
+/** Matches ANY dispatched private call except one into the FPC itself; `target` and `selector`
+ * must be zero, and `max_fee` is a PER-BATCH budget the circuit counts at most once. A policy
+ * carrying one sponsors openly — see `claimFpcPolicySponsorsAnyCall`. */
+export const KIND_BY_ANY = 4
 
 export interface ClaimFpcWhitelistEntry {
   kind: number
-  /** Address (BY_ADDRESS), contract class id (BY_CLASS), or zero (BY_SELF). */
+  /** Address (BY_ADDRESS), contract class id (BY_CLASS), or zero (BY_SELF, BY_ANY). */
   target: Fr
   /** Function selector as a field. */
   selector: Fr
@@ -82,8 +86,8 @@ export interface ClaimFpcConfig {
   /** Refill window in seconds (86400 in production). */
   refill_period: bigint
   /** The price the FPC sponsors at, per gas dimension. The circuit prices the contract's own
-   * `CLAIM_FPC_OVERHEAD_GAS` at these once per batch; entry `max_fee`s are marginal gas priced the
-   * same way. */
+   * `CLAIM_FPC_OVERHEAD_GAS` at these once per batch; entry `max_fee`s are gas priced the same way
+   * — a call's marginal gas, or the whole-batch caps for a BY_ANY entry. */
   max_fee_per_da_gas: bigint
   max_fee_per_l2_gas: bigint
   /** Root of the fixed 64-leaf immutable sponsorship policy. */
@@ -106,7 +110,7 @@ function validatePolicyEntries(entries: ClaimFpcWhitelistEntry[]): void {
   }
   const entryKeys = new Set<string>()
   for (const entry of entries) {
-    if (![KIND_BY_ADDRESS, KIND_BY_CLASS, KIND_BY_SELF].includes(entry.kind)) {
+    if (![KIND_BY_ADDRESS, KIND_BY_CLASS, KIND_BY_SELF, KIND_BY_ANY].includes(entry.kind)) {
       throw new Error(`invalid ClaimFPC policy kind ${entry.kind}`)
     }
     if (entry.kind === KIND_BY_SELF && !entry.target.isZero()) {
@@ -114,6 +118,9 @@ function validatePolicyEntries(entries: ClaimFpcWhitelistEntry[]): void {
         `BY_SELF policy entry must carry a zero target (selector ${entry.selector}); ` +
           "the target is the FPC itself by definition",
       )
+    }
+    if (entry.kind === KIND_BY_ANY && (!entry.target.isZero() || !entry.selector.isZero())) {
+      throw new Error("BY_ANY policy entry must carry a zero target and selector")
     }
     if (entry.max_fee < 0n || entry.max_fee >= 1n << 128n) {
       throw new Error(`ClaimFPC policy max_fee must fit u128, got ${entry.max_fee}`)
@@ -311,11 +318,20 @@ interface CommonOpts {
   combinedAuthWitness?: AuthWitness
   /**
    * Tx-global capsules to carry alongside the intent capsule — the seam the
-   * TEE-attested asserted-token flows use (seed/strict-mode/signature/DA
+   * TEE-attested oxide-token flows use (seed/strict-mode/signature/DA
    * capsules are keyed by (contract, slot), so they ride the tx whole rather
    * than per-call).
    */
   extraCapsules?: Capsule[]
+}
+
+/**
+ * Does this policy sponsor any private non-FPC call? True when it commits a `BY_ANY` entry, which
+ * is what makes the batch's budget flat (that entry's per-batch `max_fee`) instead of a sum of
+ * per-call ceilings — so it also decides which gas a client declares (`claimFpcDeclaredGas`).
+ */
+export function claimFpcPolicySponsorsAnyCall(policy: ClaimFpcPolicy): boolean {
+  return policy.witnesses.some(({ entry }) => entry.kind === KIND_BY_ANY)
 }
 
 /** Select the committed leaf for every real call, then pad the fixed-width witness ABI. */
@@ -328,10 +344,18 @@ export function claimFpcPolicyMerkleProofsForCalls(
   if (calls.length > MAX_SPONSORED_CALLS) {
     throw new Error(`ClaimFPC supports at most ${MAX_SPONSORED_CALLS} calls, got ${calls.length}`)
   }
+  // A BY_ANY leaf DISABLES per-call matching for every call that is not into the FPC itself: the
+  // batch rides that one leaf and its per-batch budget. Assembly is otherwise identical either way
+  // — callers pass the class witnesses a per-call policy would need, and an open policy ignores them.
+  const byAny = policy.witnesses.find(({ entry }) => entry.kind === KIND_BY_ANY)
   const selected = calls.map((call, callIndex) => {
     const selector = call.selector.toField()
     const classWitness = classWitnesses[callIndex]
-    const witness = policy.witnesses.find(({ entry }) => {
+    // A call into the FPC needs its own BY_SELF leaf even under an open policy (a dispatched call
+    // arrives with msg_sender == the FPC, which would satisfy `#[only_self]`). Public and private
+    // calls match the same way: `selector` is the function either one runs, and for a public call
+    // the FPC re-derives it from the calldata rather than trusting this field.
+    const specific = policy.witnesses.find(({ entry }) => {
       if (!entry.selector.equals(selector)) return false
       if (entry.kind === KIND_BY_ADDRESS) return entry.target.equals(call.to.toField())
       if (entry.kind === KIND_BY_CLASS) {
@@ -339,6 +363,7 @@ export function claimFpcPolicyMerkleProofsForCalls(
       }
       return entry.kind === KIND_BY_SELF && entry.target.isZero() && call.to.equals(fpcAddress)
     })
+    const witness = byAny !== undefined && !call.to.equals(fpcAddress) ? byAny : specific
     if (!witness) {
       throw new Error(
         `ClaimFPC policy has no entry for call ${callIndex} ` +
@@ -364,7 +389,8 @@ async function buildPayload(
     throw new Error("intentHashes provided without the combined auth witness")
   }
 
-  const { calls, extraHashedArgs } = await buildSponsoredCallBatch(opts.innerCalls)
+  const { calls, extraHashedArgs, publicCalldata, publicCalldataLens } =
+    await buildSponsoredCallBatch(opts.innerCalls)
   const witnesses = Array.from({ length: MAX_SPONSORED_CALLS }, (_, i) => {
     const w = opts.classWitnesses?.[i]
     return w
@@ -385,7 +411,15 @@ async function buildPayload(
   const abi = opts.fpcArtifact.functions.find((f) => f.name === entrypoint)
   if (!abi) throw new Error(`ClaimFPC artifact has no "${entrypoint}" function`)
   const selector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
-  const args = encodeArguments(abi, [calls, witnesses, policyWitnesses, opts.user, ...extraArgs])
+  const args = encodeArguments(abi, [
+    calls,
+    witnesses,
+    policyWitnesses,
+    publicCalldata,
+    publicCalldataLens,
+    opts.user,
+    ...extraArgs,
+  ])
 
   const entrypointCall = FunctionCall.from({
     name: entrypoint,

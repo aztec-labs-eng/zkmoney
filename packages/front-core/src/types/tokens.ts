@@ -14,6 +14,8 @@ export type Asset = {
   address: string
   decimals: number
   balance: number
+  // Exact base-unit balance; `balance` is a lossy Number for display only.
+  balanceAtomic: bigint
   publicBalance: number
   privateBalance: number
   price: number

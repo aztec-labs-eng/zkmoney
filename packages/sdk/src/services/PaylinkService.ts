@@ -22,7 +22,7 @@ import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
-import { emptyTransferMeta, EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
@@ -57,6 +57,8 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
+  computeEscrowTagSecret,
+  registerEscrowTagSecret,
   registerPaylinkContractWithKeys,
   reconstructPaylinkPublicKeys,
   deriveDeterministicPaylinkKeys,
@@ -119,6 +121,9 @@ export type PaylinkParams = {
   taggingPublicKey: PublicKey
   // Creator-only: the tagging secret behind `taggingPublicKey`.
   taggingSecret?: Fr
+  // Sponsored creates only: the ECDH point behind the escrow note's `(creator -> escrow)` tag,
+  // which is what lets a claimer find that note. See `computeEscrowTagSecret`.
+  escrowTagSecret?: PublicKey
 }
 
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
@@ -320,6 +325,17 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
     )
 
+    // A sponsored create leaves its escrow's token note tagged by the creator, so a link from that
+    // path carries the point that finds it. Absent on self-tagged links, where the reconstructed
+    // escrow is itself the tag sender.
+    if (claimParams.escrowTagSecret) {
+      await registerEscrowTagSecret({
+        wallet: this.wallet,
+        escrow: instance.address,
+        secret: claimParams.escrowTagSecret,
+      })
+    }
+
     // Pre-leaf cancel gate. Closes the seconds-long window between
     // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
     // `withProvingScope` finally opens. An ids-first Back during this window
@@ -380,7 +396,7 @@ export class PaylinkService extends ServiceBase {
   /**
    * Refund a paylink — pre-claim (during the grace period) or post-claim
    * (after the claim window closes). Both flavours mint a destination note
-   * back to the depositor via the asserted-token
+   * back to the depositor via the oxide-token
    * `transfer(paylink, depositor, amount)` invoked inside
    * `execute_refund`.
    *
@@ -506,7 +522,7 @@ export class PaylinkService extends ServiceBase {
 
     // Paylink deposit nullifies sender notes via the inner
     // `transfer(sender, paylink, amount)` call inside the
-    // asserted token. `prepareDepositSubmit` wraps `buildTeeOperation` with a
+    // oxide token. `prepareDepositSubmit` wraps `buildTeeOperation` with a
     // `kind: 'outerCall'` op so the seed / TEE notes / TEE metadata /
     // strict-mode capsules are populated for the inner call — without this,
     // the token contract's `capsules::load(...).unwrap()` reverts on
@@ -702,16 +718,30 @@ export class PaylinkService extends ServiceBase {
       publicKeys: paylinkKeys.publicKeys,
     })
 
-    // Assert class ID matches expected value for supported paylink types
-    const expectedClassId = EXPECTED_PAYLINK_CLASS_IDS[escrowtype]
-    if (expectedClassId) {
-      assert(
-        instance.currentContractClassId.toString() === expectedClassId,
-        `Unexpected class ID for ${escrowtype}: got ${instance.currentContractClassId.toString()}, expected ${expectedClassId}`,
-      )
-    }
+    this.assertEscrowClass(escrowtype, instance)
 
     return { instance, secret, artifact }
+  }
+
+  /**
+   * Hold a derived escrow instance to the class the deployment states. The instance class comes
+   * from the bundled artifact, so this compares what the served config states against what this
+   * binary compiles. `getConfiguredClassId` throws when the document omits the entry — a profile
+   * cannot skip the check by leaving it out; only a local-ledger service (the deploy tooling,
+   * which states no class ids) skips.
+   * Every path that derives an escrow instance to fund must call this. A creation path that skips
+   * it can fund a counterfactual address of the old class after the deployment rolls, and the link
+   * carries no class id — so a recipient on a current build reconstructs a different address and
+   * the funds are unreachable.
+   */
+  private assertEscrowClass(escrowtype: ContractName, instance: { currentContractClassId: Fr }) {
+    const servedClassId = this.contractService.getConfiguredClassId(escrowtype)
+    if (!servedClassId) return
+    const actualClassId = instance.currentContractClassId.toString()
+    assert(
+      actualClassId.toLowerCase() === servedClassId.toLowerCase(),
+      `Unexpected class ID for ${escrowtype}: got ${actualClassId}, expected ${servedClassId}`,
+    )
   }
 
   public async getContractAddress(
@@ -1014,13 +1044,15 @@ export class PaylinkService extends ServiceBase {
       salt: new Fr(0n),
       publicKeys: paylinkKeys.publicKeys,
     })
+    this.assertEscrowClass(paylinkType, instance)
     await registerPaylinkContractWithKeys({
       wallet: this.wallet,
       instance,
       artifact,
       keyMaterial: paylinkKeys,
     })
-    // Oxide-token notes are discovered only via sender tags; the deposit tags them sender = escrow.
+    // The escrow tags its own PaylinkNote (`with_sender(self.address)` in `deposit`); this is what
+    // makes that tag scannable here. PXE skips it when the escrow is already a local account.
     await this.wallet.registerSender(instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
@@ -1083,6 +1115,10 @@ export class PaylinkService extends ServiceBase {
       },
     )
 
+    // The creator tags every note in this tx, including their own funding change note and the
+    // refreshed ClaimFPC SubscriptionNote -- both of which their PXE must still find after a
+    // reload, when the escrow is no longer one of its accounts. The escrow's token note rides the
+    // same tag, so `escrowTagSecret` below is what carries it to a claimer.
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
@@ -1107,6 +1143,11 @@ export class PaylinkService extends ServiceBase {
       email: args.email?.address,
       taggingPublicKey: paylinkKeys.taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
+      escrowTagSecret: await computeEscrowTagSecret({
+        instance,
+        keyMaterial: paylinkKeys,
+        creator: user,
+      }),
     }
   }
 
@@ -1151,7 +1192,16 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
     )
     await this.wallet.registerSender(instance.address)
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    // The escrow's token note is tagged by whoever created the link, whom this PXE does not know;
+    // the link's pre-shared point is the only route to it.
+    if (claimParams.escrowTagSecret) {
+      await registerEscrowTagSecret({
+        wallet: this.wallet,
+        escrow: instance.address,
+        secret: claimParams.escrowTagSecret,
+      })
+    }
+    const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()
@@ -1293,7 +1343,7 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
     )
     await this.wallet.registerSender(instance.address)
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()

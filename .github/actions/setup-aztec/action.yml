@@ -19,13 +19,20 @@ inputs:
 runs:
   using: composite
   steps:
+    # Hosted runners only: the archive's symlinks resolve under the saving runner's HOME
+    # (/home/runner), so restoring it onto a self-hosted box dangles the whole toolchain.
+    # Self-hosted AMIs bake ~/.aztec instead; a skipped cache falls through to the installer,
+    # whose baked-version check makes it a no-op there.
     - id: cache
+      if: runner.environment == 'github-hosted'
       uses: actions/cache@v4
       with:
         path: ~/.aztec
         key: aztec-installation-${{ inputs.version }}
 
-    - if: inputs.foundry == 'always' || (inputs.foundry == 'on-cache-miss' && steps.cache.outputs.cache-hit != 'true')
+    # on-cache-miss is hosted-only too: the self-hosted AMI bakes the pinned Foundry, and this
+    # action would shadow it with the newest nightly.
+    - if: inputs.foundry == 'always' || (inputs.foundry == 'on-cache-miss' && runner.environment == 'github-hosted' && steps.cache.outputs.cache-hit != 'true')
       uses: foundry-rs/foundry-toolchain@v1
       with:
         token: ${{ inputs.github-token }}

@@ -25,7 +25,7 @@ import {
   type SpendMetadataResolver,
   type DepositSpendMetadataResolver,
   buildTokenOperation,
-  collectTokenEffects,
+  collectAccountingEffects,
   type L2SubmitContext,
   type Operation,
 } from "../oxide/index.js"
@@ -61,7 +61,7 @@ const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 20_000
 export const ACCOUNT_MAX_CALLS = 5
 
 /**
- * Logger for the asserted-token / oxide TEE dispatch path. Surfaces enough
+ * Logger for the oxide-token / oxide TEE dispatch path. Surfaces enough
  * shape information (operation kinds, contract / signer addresses, anchor
  * hash, signature counts, batch-call selectors) to confirm at a glance that
  * a tx routed through the oxide pipeline (TEE-signed OxideToken op with
@@ -227,7 +227,7 @@ export function requireSpendMetadataResolver(
  * **Forked from** oxide-client's
  * `submit()` at `oxide/yarn-project/oxide-client/src/l2_operations.ts:115-272`.
  * Eventually upstreaming planned (deferred follow-up); until then this fork is
- * the authoritative dispatch path inside `@obsidion/sdk` for asserted-token
+ * the authoritative dispatch path inside `@obsidion/sdk` for oxide-token
  * operations.
  *
  * Surgical edits applied vs. upstream `submit()`:
@@ -259,7 +259,7 @@ export function requireSpendMetadataResolver(
  *      notes during sim when `batchSender = claimer.account`.
  *   6. Renamed `args.contract` → `args.tokenContract` throughout the function
  *      signature, body destructure, and every internal reference. Clarifies
- *      that this is always the asserted-token contract (which owns
+ *      that this is always the oxide-token contract (which owns
  *      `publish_da`), even when the per-op call goes
  *      through a different contract (paylink) supplied by the
  *      `buildOperationCall` closure.
@@ -386,7 +386,7 @@ export async function buildTeeOperation(
     const anchorBlockHash = await anchorBlockHeader.hash()
 
     // 2a. Effects collection (filters offchain effects by contract address).
-    const collected = await collectTokenEffects(tokenContract.address, simResult.offchainEffects)
+    const collected = collectAccountingEffects(tokenContract.address, simResult.offchainEffects)
 
     // Bridge assertions: spent deposits need an inbox membership witness fetched from the node.
     // Withdrawals flow through the offchain `WithdrawalEffect` the collector already parsed

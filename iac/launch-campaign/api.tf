@@ -175,8 +175,7 @@ resource "aws_apigatewayv2_stage" "api_default" {
   name        = "$default"
   auto_deploy = true
 
-  # Basic auth is checked inside the Lambda, so unthrottled floods still invoke and bill;
-  # same limits as the backend tier's paylink API.
+  # Basic auth is checked inside the Lambda, so unthrottled floods still invoke and bill.
   default_route_settings {
     throttling_burst_limit = 200
     throttling_rate_limit  = 100

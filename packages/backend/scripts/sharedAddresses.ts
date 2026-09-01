@@ -3,8 +3,10 @@
  * pure reader that extracts + validates them (plan U1). Kept dependency-free so the deploy script
  * and its test both consume it without the heavy @aztec/@oxide deploy imports.
  *
- * registry, sipaFactory, and resolverProofVerifier are ONE deploy group (the factory deploy
- * consumes the verifier) — adopt or deploy them together, never split. Sharing token + registry
+ * registry, sipaFactory, sipaResolver, and resolverProofVerifier are ONE deploy group (the resolver
+ * module binds the verifier and the registry binds the resolver) — adopt or deploy them together,
+ * never split. Only `sipaResolver` is optional in the adopt path, for the same reason
+ * `registrationController` is: a v4 band's manifest predates the split and carries neither. Sharing token + registry
  * across bands is what makes the migration reclaim work: the exited v4 token IS the v5 portal's
  * underlying, and the user's registry record is flipped in place rather than re-created.
  */
@@ -21,6 +23,11 @@ export interface SharedAddresses {
   resolverProofVerifier: string
   zkTranscriptLib?: string
   nitroValidator: string
+  /** RegistrationController blessed on the registry. Absent when adopting a v4 band (pre-controller). */
+  registrationController?: string
+  /** The CCIP resolution module the registry points at through `latestResolver`. Absent when
+   *  adopting a v4 band, whose registry predates the resolver split and resolves in-place. */
+  sipaResolver?: string
 }
 
 const SHARED_ADOPT_FIELDS = [
