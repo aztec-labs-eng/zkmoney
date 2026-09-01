@@ -32,10 +32,10 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
   const handle = `ws${Date.now().toString(36)}`
   const address = await onboard(page, handle, FLOW_TIMEOUT)
 
-  // Put asserted DAI in the account through the same stored-unclaimed deposit rail used by the
+  // Put oxide DAI in the account through the same stored-unclaimed deposit rail used by the
   // other browser integration tests. The first withdrawal then claims the deposit lazily in-tx.
   const fundOut = execSync(
-    `pnpm exec tsx scripts/fundSandboxAssertedDeposit.ts ${address} ${FUND_AMOUNT}`,
+    `pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${address} ${FUND_AMOUNT}`,
     { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
   ).toString()
   const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)
