@@ -7,23 +7,53 @@ import { DomainService } from "../src/services/domain/domain_service.js"
 import type { DomainConfig } from "../src/services/domain/config.js"
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../src/stores/PgClaimStore.js"
+import type {
+  AvailabilityStatus,
+  PgNamePolicyStore,
+  ReservationOutcome,
+  TermsGrant,
+} from "../src/stores/PgNamePolicyStore.js"
 import { HttpError } from "../src/httpError.js"
 import { createApp } from "../app.js"
 import { domainOnlyConfig } from "./harness/config.js"
+
+const TERMS_CONTRACT = `0x${"33".repeat(20)}` as Address
 
 const CONFIG: DomainConfig = {
   registry: `0x${"11".repeat(20)}` as Address,
   chainId: 31337n,
   validityWindowSeconds: 3600,
   reservationLeaseSeconds: 120,
+  reservationHoldSeconds: 1_296_000,
   maxClaimAttempts: 5,
+  registrationFee: 1_000n,
+  registrationMin: 10_000n,
+  waivedFee: 0n,
+  waivedMin: 0n,
+  reducedTermsMax: 0,
+}
+
+/** CONFIG with terms signing on: the terms contract set and the reduced cap open. */
+const TERMS_CONFIG: DomainConfig = {
+  ...CONFIG,
+  registrationController: TERMS_CONTRACT,
+  reducedTermsMax: 500,
 }
 
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
 const USER = `0x${"22".repeat(20)}` as Address
 const SIG = `0x${"cc".repeat(65)}` as Hex
 
-function makeService(nowSeconds?: () => Promise<number>, reserveResult?: ReserveResult) {
+function makeService(
+  nowSeconds?: () => Promise<number>,
+  reserveResult?: ReserveResult,
+  opts?: {
+    checkAndReserve?: ReservationOutcome
+    checkAvailability?: AvailabilityStatus
+    getOrCreateTerms?: TermsGrant
+    config?: DomainConfig
+  },
+) {
   // reserve() returns 'reserved' so signName reaches the sign+finalize path; the deadline it
   // computes from nowSeconds() is captured off the reserve params.
   const reserve = vi.fn(
@@ -39,9 +69,27 @@ function makeService(nowSeconds?: () => Promise<number>, reserveResult?: Reserve
   )
   const finalize = vi.fn(async () => ({ kind: "finalized" as const }))
   const claims = { reserve, finalize } as unknown as PgClaimStore
-  const signer = { signTypedData: vi.fn(async () => SIG), address: USER } as unknown as OperatorSigner
-  const service = new DomainService(CONFIG, signer, claims, nowSeconds)
-  return { service, reserve }
+  const checkAndReserve = vi.fn(
+    async (): Promise<ReservationOutcome> => opts?.checkAndReserve ?? "ok",
+  )
+  const getOrCreateTerms = vi.fn(
+    async (): Promise<TermsGrant> =>
+      opts?.getOrCreateTerms ?? { nonce: 999n, fee: 1_000n, minDeposit: 10_000n, reduced: false },
+  )
+  const checkAvailability = vi.fn(
+    async (): Promise<AvailabilityStatus> => opts?.checkAvailability ?? "available",
+  )
+  const policy = {
+    checkAndReserve,
+    checkAvailability,
+    getOrCreateTerms,
+  } as unknown as PgNamePolicyStore
+  const signer = {
+    signTypedData: vi.fn(async () => SIG),
+    address: USER,
+  } as unknown as OperatorSigner
+  const service = new DomainService(opts?.config ?? CONFIG, signer, claims, policy, nowSeconds)
+  return { service, reserve, checkAndReserve, checkAvailability, getOrCreateTerms }
 }
 
 afterEach(() => {
@@ -59,7 +107,7 @@ describe("DomainService — deadline clock", () => {
   })
 
   it("sources the deadline from the injected chain clock, not wall time", async () => {
-    // A chain clock warped hours ahead of wall time (the sandbox case that broke the sponsor cap).
+    // A chain clock warped hours ahead of wall time (the sandbox case wall-clock deadlines fail).
     const chainNow = Math.floor(Date.now() / 1000) + 10_000
     const { service, reserve } = makeService(async () => chainNow)
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
@@ -151,6 +199,151 @@ describe("DomainService — typed 409 reasons", () => {
   })
 })
 
+describe("DomainService — name policy gate (blocklist + global reservation)", () => {
+  it("refuses a blocked name before touching the claim ledger", async () => {
+    const { service, reserve } = makeService(undefined, undefined, { checkAndReserve: "blocked" })
+    await expect(
+      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
+    ).rejects.toMatchObject({ status: 403, options: { details: { reason: "name_blocked" } } })
+    expect(reserve).not.toHaveBeenCalled()
+  })
+
+  it("refuses a name reserved by another subject before touching the claim ledger", async () => {
+    const { service, reserve } = makeService(undefined, undefined, {
+      checkAndReserve: "held-by-other",
+    })
+    await expect(
+      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
+    ).rejects.toMatchObject({ status: 409, options: { details: { reason: "name_reserved" } } })
+    expect(reserve).not.toHaveBeenCalled()
+  })
+
+  it("reserves with this keyId and the 15-day hold deadline", async () => {
+    const { service, checkAndReserve } = makeService()
+    const before = Math.floor(Date.now() / 1000)
+    await service.signName({ keyId: "device-1", nameHash: NAME_HASH, userAddress: USER })
+    expect(checkAndReserve).toHaveBeenCalledOnce()
+    const [nameHash, keyId, deadline, nowSeconds] = checkAndReserve.mock.calls[0]
+    expect(nameHash).toBe(NAME_HASH)
+    expect(keyId).toBe("device-1")
+    expect(nowSeconds).toBeGreaterThanOrEqual(before)
+    // The reservation deadline is the HOLD (15-day cap), not the claim's short validity window.
+    expect(deadline).toBe(BigInt(nowSeconds + CONFIG.reservationHoldSeconds))
+  })
+
+  it("503s on a name-policy store failure rather than proceeding", async () => {
+    const { service, reserve } = makeService()
+    ;(
+      service as unknown as { policy: { checkAndReserve: ReturnType<typeof vi.fn> } }
+    ).policy.checkAndReserve = vi.fn(async () => {
+      throw new Error("connection reset")
+    })
+    await expect(
+      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
+    ).rejects.toMatchObject({ status: 503 })
+    expect(reserve).not.toHaveBeenCalled()
+  })
+})
+
+describe("DomainService — availability probe (unauthenticated, read-only)", () => {
+  it("reports available / reserved / blocked, issuing nothing", async () => {
+    for (const status of ["available", "reserved", "blocked"] as const) {
+      const { service, reserve, checkAvailability } = makeService(undefined, undefined, {
+        checkAvailability: status,
+      })
+      await expect(service.checkAvailability(NAME_HASH)).resolves.toBe(status)
+      expect(checkAvailability).toHaveBeenCalledOnce()
+      // A probe reserves nothing: the per-device claim ledger is never touched.
+      expect(reserve).not.toHaveBeenCalled()
+    }
+  })
+
+  it("judges reservation liveness against the injected chain clock", async () => {
+    const chainNow = Math.floor(Date.now() / 1000) + 10_000
+    const { service, checkAvailability } = makeService(async () => chainNow, undefined, {
+      checkAvailability: "reserved",
+    })
+    await service.checkAvailability(NAME_HASH)
+    expect(checkAvailability).toHaveBeenCalledWith(NAME_HASH, chainNow)
+  })
+
+  it("maps a name-policy store failure to a retryable 503", async () => {
+    const { service } = makeService()
+    ;(
+      service as unknown as { policy: { checkAvailability: ReturnType<typeof vi.fn> } }
+    ).policy.checkAvailability = vi.fn(async () => {
+      throw new Error("connection reset")
+    })
+    await expect(service.checkAvailability(NAME_HASH)).rejects.toMatchObject({ status: 503 })
+  })
+})
+
+describe("DomainService — signed registration terms", () => {
+  it("carries no terms when no terms contract is configured", async () => {
+    const { service, getOrCreateTerms } = makeService()
+    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    expect(out.terms).toBeUndefined()
+    // Never even asked: an unset registrationController short-circuits before the store is touched.
+    expect(getOrCreateTerms).not.toHaveBeenCalled()
+  })
+
+  it("attaches signed terms carrying the store's persisted schedule and nonce", async () => {
+    const { service } = makeService(undefined, undefined, {
+      getOrCreateTerms: { nonce: 999n, fee: 0n, minDeposit: 0n, reduced: true },
+      config: TERMS_CONFIG,
+    })
+    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    expect(out.terms).toBeDefined()
+    expect(out.terms?.signature).toBe(SIG)
+    // Amounts and nonce come from the durable grant, passed straight through for the caller to
+    // submit on-chain — not re-derived from config at sign time.
+    expect(out.terms?.fee).toBe("0")
+    expect(out.terms?.minDeposit).toBe("0")
+    expect(out.terms?.nonce).toBe("999")
+    // The terms ride the SAME deadline as the NameClaim they accompany.
+    expect(out.terms?.deadline).toBe(out.deadline)
+  })
+
+  it("quotes the standard schedule once the reduced cap is spent, still signed", async () => {
+    const { service } = makeService(undefined, undefined, {
+      getOrCreateTerms: { nonce: 7n, fee: 1_000n, minDeposit: 10_000n, reduced: false },
+      config: TERMS_CONFIG,
+    })
+    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    expect(out.signature).toBe(SIG)
+    expect(out.terms?.fee).toBe("1000")
+    expect(out.terms?.minDeposit).toBe("10000")
+  })
+
+  it("passes both schedules and the cap to the store, which decides", async () => {
+    const { service, getOrCreateTerms } = makeService(undefined, undefined, {
+      config: TERMS_CONFIG,
+    })
+    await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    expect(getOrCreateTerms).toHaveBeenCalledWith(
+      NAME_HASH,
+      expect.any(BigInt),
+      { fee: TERMS_CONFIG.registrationFee, minDeposit: TERMS_CONFIG.registrationMin },
+      { fee: TERMS_CONFIG.waivedFee, minDeposit: TERMS_CONFIG.waivedMin },
+      TERMS_CONFIG.reducedTermsMax,
+    )
+  })
+
+  it("degrades to no terms, without failing the claim, when the terms store errors", async () => {
+    const { service } = makeService(undefined, undefined, { config: TERMS_CONFIG })
+    ;(
+      service as unknown as { policy: { getOrCreateTerms: ReturnType<typeof vi.fn> } }
+    ).policy.getOrCreateTerms = vi.fn(async () => {
+      throw new Error("connection reset")
+    })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    expect(out.signature).toBe(SIG)
+    expect(out.terms).toBeUndefined()
+    vi.restoreAllMocks()
+  })
+})
+
 describe("/domain/sign — the two 429 classes are distinguishable on the wire", () => {
   it("the route limiter's 429 carries NO reason, so it can never terminal-fail a registration", async () => {
     // The client closes a record failed_terminal only on reason: claim_attempts_exhausted. If the
@@ -211,10 +404,9 @@ describe("HttpError — extended constructor compatibility", () => {
 })
 
 describe("createApp — domain-only clock wiring", () => {
-  it("wires chainNow from a configured L1 RPC without running the P-256 preflight", async () => {
-    // The RPC is unreachable, so a boot that dialed it (the a1 preflight) would fail;
-    // resolving proves the preflight stayed paymaster/bundler-gated. viem clients dial
-    // lazily, so building the clock client is boot-safe.
+  it("wires chainNow from a configured L1 RPC without dialing it at boot", async () => {
+    // The RPC is unreachable; resolving proves viem clients dial lazily, so building the clock
+    // client is boot-safe even against a dead endpoint.
     const { domainService, shutdown } = await createApp(
       domainOnlyConfig({ l1RpcUrl: "http://127.0.0.1:1" }),
     )

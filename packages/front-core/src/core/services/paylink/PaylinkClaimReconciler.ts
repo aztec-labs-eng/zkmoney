@@ -3,6 +3,8 @@ import { TransactionStorage } from "../../storages/TransactionStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { isRefundInFlight } from "./refundInFlight"
+import { refundParamsFromRow } from "./refundParamsFromRow"
+import type { ContractName, PaylinkService } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
 /**
@@ -234,5 +236,34 @@ export class PaylinkClaimReconciler {
         console.warn("[PaylinkClaimReconciler] row demote failed:", row.txHash, error)
       }
     }
+  }
+}
+
+/**
+ * `CheckSpent` over `PaylinkService.isPaylinkClaimed`: one nullifier read per row, sequential
+ * to avoid overlapping node RPC. A failed row is left out of the map (unknown, never "unspent")
+ * so one bad row can't trigger a false claim demote.
+ */
+export function checkSpentViaPaylinkService(
+  paylinkService: Pick<PaylinkService, "isPaylinkClaimed">,
+): CheckSpent {
+  return async (rows) => {
+    const result = new Map<string, boolean>()
+    for (const row of rows) {
+      try {
+        const params = await refundParamsFromRow(row)
+        if (!params?.taggingPublicKey) continue
+        const spent = await paylinkService.isPaylinkClaimed(
+          params.paylinkType as ContractName,
+          params.initHash,
+          params.secret,
+          params.taggingPublicKey,
+        )
+        result.set(row.txHash, spent)
+      } catch (err) {
+        logger.warn("[PaylinkClaimReconciler] checkSpent row failed:", row.txHash, err)
+      }
+    }
+    return result
   }
 }

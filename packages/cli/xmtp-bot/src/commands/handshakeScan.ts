@@ -32,10 +32,10 @@ export interface HandshakeScanOptions {
  * `buildHandshakeLink` output), or by decoding the on-screen QR with any reader.
  */
 export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void> {
-  const connect = parseConnectLink(opts.link)
-  if (!connect) {
+  const encoded = parseConnectLink(opts.link)
+  if (!encoded) {
     throw new Error(
-      `Not a handshake link: "${opts.link}". Expected {name}.zk.money/connect#<packet>`,
+      `Not a handshake link: "${opts.link}". Expected <host>.zk.money/connect#<packet>`,
     )
   }
 
@@ -47,7 +47,7 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
 
   let payload: HandshakeInlinePacket
   try {
-    payload = decodeInline(connect.packet)
+    payload = decodeInline(encoded)
   } catch (err) {
     // Fail-closed: a malformed / tampered packet (or unknown format/chain/kind).
     throw new Error(
@@ -58,7 +58,7 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
 
   log.raw({
     kind: "connect-resolved",
-    name: connect.name ?? null,
+    tag: payload.tag ?? null,
     version: payload.version,
     xmtpHandle: payload.xmtpHandle,
     uuid: payload.uuid,
@@ -78,10 +78,10 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
     return
   }
 
-  // Persist the peer before the connect-back: the packet (and the link host's
-  // name) is the only channel that ever hands the bot the sharer's L2 address.
+  // Persist the peer before the connect-back: the packet is the only channel that ever hands the
+  // bot the sharer's tag and L2 address.
   const storage = botStorage(opts.config, opts.tag)
-  await persistScannedContact(ContactStorage.get(storage), storage, payload, connect.name ?? null)
+  await persistScannedContact(ContactStorage.get(storage), storage, payload)
 
   log.info("creating XMTP client", { env: opts.config.xmtpEnv, dbPath: identity.dbPath })
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
@@ -90,6 +90,7 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
     const messageId = await sendConnectBack(client, payload.xmtpHandle, {
       version: CONNECT_BACK_VERSION,
       uuid: payload.uuid,
+      tag: opts.tag,
     })
     log.info("connect-back sent — the sharer should add this bot and revoke its connect", {
       to: payload.xmtpHandle,

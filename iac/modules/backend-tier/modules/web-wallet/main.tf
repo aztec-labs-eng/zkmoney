@@ -1,4 +1,4 @@
-# S3 + CloudFront host for the built web wallet, populated by the publish script
+# S3 + CloudFront hosts for the built web wallet, populated by the publish script
 # (deployctl web deploy), NOT by Terraform. The serving contract — COOP/COEP, SPA rewrite for
 # extension-less paths only, same-origin /svc/* proxying, no CSP — is specified in
 # docs/deploy-runbook.md §3.1; the desktop launcher's local server is the parity
@@ -7,7 +7,7 @@
 # The /svc/* proxy is GENERIC: its route table and any injected header values live in SSM under
 # the tier's web-wallet/ bundle (iac/secrets/manifest.json, seeded by iac/scripts/seed-secrets.sh)
 # — Terraform knows nothing about the upstreams. The Lambda ships as the stub zip; the publish
-# script's update-function-code owns the real code (same contract as the paylink Lambdas).
+# script's update-function-code owns the real code.
 
 # ─── Bucket ──────────────────────────────────────────────────────────────────
 
@@ -39,6 +39,14 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     status = "Enabled"
     filter {}
     noncurrent_version_expiration { noncurrent_days = 30 }
+  }
+
+  # PR previews are disposable: the close-time cleanup workflow deletes them, this catches strays.
+  rule {
+    id     = "expire-previews"
+    status = "Enabled"
+    filter { prefix = "previews/" }
+    expiration { days = 14 }
   }
 }
 
@@ -150,7 +158,7 @@ resource "aws_cloudfront_response_headers_policy" "security" {
   }
 }
 
-# ─── Distribution ────────────────────────────────────────────────────────────
+# ─── Distributions ───────────────────────────────────────────────────────────
 
 # Cache-Control rides S3 object metadata set by the publish script (hashed assets immutable,
 # index.html + the unhashed sqlite pair no-cache); CachingOptimized honors it.
@@ -261,6 +269,89 @@ resource "aws_cloudfront_distribution" "this" {
   tags = var.tags
 }
 
+# All PR hosts share one staging-only distribution. Keeping previews off the canonical wallet
+# distribution lets their viewer and rewritten paths be invalidated together without flushing the
+# deployed wallet's cache.
+resource "aws_cloudfront_distribution" "previews" {
+  count = var.preview_wildcard_alias == null ? 0 : 1
+
+  enabled             = true
+  is_ipv6_enabled     = true
+  comment             = "web wallet previews — ${var.bucket_name}"
+  aliases             = var.preview_wildcard_alias == null ? [] : [var.preview_wildcard_alias]
+  price_class         = "PriceClass_100"
+  default_root_object = "index.html"
+
+  origin {
+    domain_name              = aws_s3_bucket.this.bucket_regional_domain_name
+    origin_id                = local.s3_origin_id
+    origin_access_control_id = aws_cloudfront_origin_access_control.this.id
+  }
+
+  origin {
+    domain_name = local.proxy_domain
+    origin_id   = local.proxy_origin_id
+
+    custom_origin_config {
+      http_port              = 80
+      https_port             = 443
+      origin_protocol_policy = "https-only"
+      origin_ssl_protocols   = ["TLSv1.2"]
+    }
+
+    custom_header {
+      name  = "x-origin-verify"
+      value = random_password.origin_verify.result
+    }
+  }
+
+  default_cache_behavior {
+    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+    cached_methods         = ["GET", "HEAD"]
+    target_origin_id       = local.s3_origin_id
+    viewer_protocol_policy = "redirect-to-https"
+    compress               = true
+
+    cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.viewer_request.arn
+    }
+  }
+
+  ordered_cache_behavior {
+    path_pattern           = "/svc/*"
+    allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods         = ["GET", "HEAD"]
+    target_origin_id       = local.proxy_origin_id
+    viewer_protocol_policy = "redirect-to-https"
+    compress               = true
+
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.viewer_request.arn
+    }
+  }
+
+  restrictions {
+    geo_restriction { restriction_type = "none" }
+  }
+
+  viewer_certificate {
+    acm_certificate_arn      = var.acm_certificate_arn
+    ssl_support_method       = "sni-only"
+    minimum_protocol_version = "TLSv1.2_2021"
+  }
+
+  tags = var.tags
+}
+
 data "aws_iam_policy_document" "bucket" {
   statement {
     actions   = ["s3:GetObject"]
@@ -272,7 +363,7 @@ data "aws_iam_policy_document" "bucket" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.this.arn]
+      values   = concat([aws_cloudfront_distribution.this.arn], aws_cloudfront_distribution.previews[*].arn)
     }
   }
 
@@ -288,7 +379,7 @@ data "aws_iam_policy_document" "bucket" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.this.arn]
+      values   = concat([aws_cloudfront_distribution.this.arn], aws_cloudfront_distribution.previews[*].arn)
     }
   }
 }

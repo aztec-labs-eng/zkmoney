@@ -1,0 +1,204 @@
+/**
+ * PgNamePolicyStore — the global name-availability gate `/domain/sign` checks before issuing a
+ * NameClaim (registration-fee.md Campaign), plus the signed-registration-terms ledger.
+ *
+ * domain_claims (PgClaimStore) keys on (key_id, name_hash) — one row per device+name — so it can
+ * only ever answer "did THIS device already claim this name", never "does ANY device hold it".
+ * `name_reservations` is the missing global lock: one row per name_hash, atomically claimed or
+ * refreshed by `checkAndReserve` in a single upsert. `name_blocklist` is a pure operator-seeded deny
+ * list. `terms_grants` is a durable, idempotent record of the fee/min-deposit schedule quoted to
+ * each name, gating the ACCOUNT_FREE_WAIVER_MAX reduced-schedule cap.
+ */
+
+import { randomBytes } from "crypto"
+import type { Pool } from "pg"
+import type { Hex } from "viem"
+
+/** Rows removed per sweep pass; bounds the statement's cost. */
+const CLEANUP_BATCH = 1_000
+/** Mirrors PgClaimStore's grace: deadline is chain time, the sweep runs on wall time. */
+const RETENTION_GRACE_SECONDS = 86_400
+/** Postgres unique_violation. */
+const PG_UNIQUE_VIOLATION = "23505"
+
+export type ReservationOutcome = "ok" | "blocked" | "held-by-other"
+export type AvailabilityStatus = "available" | "reserved" | "blocked"
+export type TermsSchedule = { fee: bigint; minDeposit: bigint }
+export type TermsGrant = { nonce: bigint; fee: bigint; minDeposit: bigint; reduced: boolean }
+
+type TermsRow = { nonce: string; fee: string; min_deposit: string; reduced: boolean }
+
+const hexToBuf = (h: Hex): Buffer => Buffer.from(h.slice(2), "hex")
+const isUniqueViolation = (err: unknown): boolean =>
+  typeof err === "object" && err !== null && (err as { code?: string }).code === PG_UNIQUE_VIOLATION
+const rowToGrant = (r: TermsRow): TermsGrant => ({
+  nonce: BigInt(r.nonce),
+  fee: BigInt(r.fee),
+  minDeposit: BigInt(r.min_deposit),
+  reduced: r.reduced,
+})
+
+export class PgNamePolicyStore {
+  constructor(private readonly pool: Pool) {}
+
+  /**
+   * Blocklist check, then an atomic claim-or-refresh of the global reservation. The upsert's WHERE
+   * guard is what makes this one round trip rather than a lock-then-branch transaction: it updates
+   * (and so "wins") only when the same key_id already holds the row, or the existing deadline has
+   * lapsed — anything else leaves the row untouched and reports `held-by-other`.
+   *
+   * The hold is a HARD cap anchored at the holder's first reserve: `deadline` is set when the row
+   * is claimed (fresh, or taken over after a lapse) and a same-key re-sign inside a live hold
+   * changes NOTHING — the name frees for anyone at most `hold` after it was reserved, however
+   * often its holder re-signs. A same-key re-reserve after its own lapse is a fresh claim with a
+   * fresh anchor.
+   */
+  async checkAndReserve(
+    nameHash: Hex,
+    keyId: string,
+    deadline: bigint,
+    nowSeconds: number,
+  ): Promise<ReservationOutcome> {
+    const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
+      hexToBuf(nameHash),
+    ])
+    if (blocked.rows.length > 0) return "blocked"
+
+    const result = await this.pool.query(
+      `INSERT INTO name_reservations (name_hash, key_id, deadline)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (name_hash) DO UPDATE
+         SET key_id = EXCLUDED.key_id,
+             deadline = CASE
+               WHEN name_reservations.key_id = EXCLUDED.key_id AND name_reservations.deadline >= $4
+                 THEN name_reservations.deadline
+               ELSE EXCLUDED.deadline
+             END,
+             created_at = CASE
+               WHEN name_reservations.key_id = EXCLUDED.key_id AND name_reservations.deadline >= $4
+                 THEN name_reservations.created_at
+               ELSE now()
+             END
+         WHERE name_reservations.key_id = EXCLUDED.key_id OR name_reservations.deadline < $4
+       RETURNING name_hash`,
+      [hexToBuf(nameHash), keyId, deadline.toString(), nowSeconds],
+    )
+    return (result.rowCount ?? 0) > 0 ? "ok" : "held-by-other"
+  }
+
+  /**
+   * Read-only sibling of checkAndReserve for the unauthenticated availability probe
+   * (GET /domain/available): the SAME blocklist + live-reservation reads, but no upsert and no
+   * key_id — it answers only the global "is this name taken by anyone right now". A reservation
+   * counts only while its deadline (chain time) is still ahead of nowSeconds; a lapsed row reads
+   * `available`, exactly as checkAndReserve would let it be re-taken.
+   */
+  async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityStatus> {
+    const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
+      hexToBuf(nameHash),
+    ])
+    if (blocked.rows.length > 0) return "blocked"
+
+    const reserved = await this.pool.query(
+      `SELECT 1 FROM name_reservations WHERE name_hash = $1 AND deadline >= $2`,
+      [hexToBuf(nameHash), nowSeconds],
+    )
+    return reserved.rows.length > 0 ? "reserved" : "available"
+  }
+
+  /**
+   * Get-or-create the signed-terms row for a name. Nonce and amounts are decided once, at first
+   * issuance, and every later call returns the SAME persisted values (even against a changed
+   * schedule config) — the deadline may refresh on a re-sign, the quote must not, and the contract
+   * burns a terms nonce only on a successful `register()`, so reusing it across re-signs is safe.
+   * The reduced schedule applies while fewer than `reducedMax` reduced rows exist; every grant
+   * after that quotes the standard schedule. Standard grants get rows too — the on-chain nonce
+   * namespace is one global set across ALL signed terms.
+   *
+   * `freshNonce` is generated by the caller (matching PgClaimStore's own nonce convention) and used
+   * only for a genuinely new row. A nonce collision against a DIFFERENT name (vanishingly rare at
+   * 256 bits) is caught via the unique index and retried once with a fresh value. The re-read after
+   * a conflicting insert closes the race against a concurrent grant of the SAME name; the race
+   * between two DIFFERENT names each reading the reduced cap as not-yet-full stays open — a soft
+   * campaign cap, not a security boundary.
+   */
+  async getOrCreateTerms(
+    nameHash: Hex,
+    freshNonce: bigint,
+    standard: TermsSchedule,
+    reduced: TermsSchedule,
+    reducedMax: number,
+  ): Promise<TermsGrant> {
+    const buf = hexToBuf(nameHash)
+
+    const existing = await this.readTerms(buf)
+    if (existing) return existing
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const nonce = attempt === 0 ? freshNonce : BigInt(`0x${randomBytes(32).toString("hex")}`)
+      let inserted: { rowCount: number | null; rows: TermsRow[] }
+      try {
+        // One statement decides the schedule at insert time: reduced while the cap has room,
+        // standard otherwise.
+        inserted = await this.pool.query(
+          `INSERT INTO terms_grants (name_hash, nonce, fee, min_deposit, reduced)
+           SELECT $1, $2,
+                  CASE WHEN cap.open THEN $4::numeric ELSE $6::numeric END,
+                  CASE WHEN cap.open THEN $5::numeric ELSE $7::numeric END,
+                  cap.open
+             FROM (SELECT (SELECT count(*) FROM terms_grants WHERE reduced) < $3 AS open) AS cap
+           ON CONFLICT (name_hash) DO NOTHING
+           RETURNING nonce, fee, min_deposit, reduced`,
+          [
+            buf,
+            nonce.toString(),
+            reducedMax,
+            reduced.fee.toString(),
+            reduced.minDeposit.toString(),
+            standard.fee.toString(),
+            standard.minDeposit.toString(),
+          ],
+        )
+      } catch (err) {
+        if (!isUniqueViolation(err)) throw err
+        continue // nonce collided with a DIFFERENT name's row — retry with a fresh one
+      }
+      if ((inserted.rowCount ?? 0) > 0) return rowToGrant(inserted.rows[0])
+
+      // Lost the race for the SAME name — the winner's row is the durable truth.
+      const winner = await this.readTerms(buf)
+      if (winner) return winner
+      throw new Error("terms row missing after a same-name insert conflict")
+    }
+    throw new Error("terms nonce collided twice across different names")
+  }
+
+  private async readTerms(nameHashBuf: Buffer): Promise<TermsGrant | undefined> {
+    const result = await this.pool.query(
+      `SELECT nonce, fee, min_deposit, reduced FROM terms_grants WHERE name_hash = $1`,
+      [nameHashBuf],
+    )
+    return result.rows.length > 0 ? rowToGrant(result.rows[0] as TermsRow) : undefined
+  }
+
+  /**
+   * Delete a batch of reservations past deadline + grace, oldest first. `SKIP LOCKED` keeps a sweep
+   * from blocking a concurrent reserve holding the row lock. terms_grants is never swept — it is a
+   * permanent record of the schedule quoted to each name, not transient state.
+   */
+  async cleanupExpiredReservations(limit = CLEANUP_BATCH): Promise<number> {
+    const result = await this.pool.query(
+      `DELETE FROM name_reservations r
+        USING (
+          SELECT name_hash FROM name_reservations
+           WHERE deadline < EXTRACT(EPOCH FROM now()) - $2
+           ORDER BY deadline
+           LIMIT $1
+           FOR UPDATE SKIP LOCKED
+        ) victim
+        WHERE r.name_hash = victim.name_hash`,
+      [limit, RETENTION_GRACE_SECONDS],
+    )
+    return result.rowCount ?? 0
+  }
+}

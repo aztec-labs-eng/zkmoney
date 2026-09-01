@@ -2,7 +2,7 @@
 // (payload v2) events to fetch Requests for the shared app. Bundle with `pnpm build:api-lambda`;
 // iac/launch-campaign/api.tf deploys it behind the HTTP API's $default route. The non-HTTP event
 // shapes are our own async self-invocation for off-request work (aws/background.ts) and the
-// operator migration task (aws/db-admin.ts).
+// operator tasks (aws/db-admin.ts).
 
 import { handle } from "hono/aws-lambda"
 import { createApiApp } from "./app"
@@ -33,7 +33,7 @@ export async function handler(
     await runBackgroundTask(await getLambdaServerContext(), event)
     return { ok: true }
   }
-  // Standalone on purpose: migrations need only DATABASE_URL, never the server context.
+  // Standalone on purpose: operator tasks need only DATABASE_URL, never the server context.
   if (isDbAdminInvoke(event)) return runDbAdminTask(event)
   const httpHandler = await getHttpHandler()
   return httpHandler(event as Parameters<HttpHandler>[0], context)

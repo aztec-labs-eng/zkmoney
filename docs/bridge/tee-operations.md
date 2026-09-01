@@ -19,7 +19,7 @@ title: TEE Attestation — Operator Runbook
 
 The bridge depends on a TEE (Trusted Execution Environment) signer for note
 attestation (L2) and exit finalization (L1). Without a registered TEE, the
-oxide `AssertedTokenContract` silently drops every claim/transfer note during
+oxide `OxideTokenContract` silently drops every claim/transfer note during
 PXE discovery, and `TEEPortal.withdraw` reverts with `UnregisteredTEE`.
 
 This document covers signer onboarding, key rotation, the four DA-capsule tags
@@ -65,9 +65,9 @@ The enclave URL is no longer an env var: it is resolved at runtime from
 oxide's env-registry manifest (`https://d1162cdsa8f9md.cloudfront.net/dev.json`,
 pinned stream `v4`) via `OxideEnvRegistryClient` — the enclave IP rolls on
 every oxide redeploy, so a baked URL goes stale by design. The manifest
-profile defaults from `OXIDE_ENV_PROFILES` in `@obsidion/core/constants` and
-can be overridden per deployment with `OXIDE_ENV_REGISTRY_URL` +
-`OXIDE_VERSION` (both or neither).
+pointer comes from the deployment's `OXIDE_ENV_REGISTRY_URL` + `OXIDE_VERSION`
+pair (both or neither); a wallet takes the same pointer from its config
+profile's version.
 
 Do NOT set `TEE_SECP_SK` alongside `remote` mode — the relayer rejects mixed
 signals (the enclave provides its own identity via attestation). Setting
@@ -162,9 +162,9 @@ the production AWS Nitro path is wired.
 If `signTokenOperation` rejects start appearing in relayer logs:
 
 - Confirm `TEE_SECP_SK` (local mode) hasn't drifted across replicas, or — in
-  remote mode — that all replicas resolve the same manifest profile
-  (`OXIDE_ENV_REGISTRY_URL`/`OXIDE_VERSION` overrides, else the
-  `OXIDE_ENV_PROFILES` constant) and therefore the same enclave tuple. All
+  remote mode — that all replicas resolve the same manifest pointer
+  (`OXIDE_ENV_REGISTRY_URL`/`OXIDE_VERSION`) and therefore the same enclave
+  tuple. All
   relayer instances must use the same signing identity (same
   `approved_signers` entry).
 - Confirm the L2 bridge's

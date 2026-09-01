@@ -686,9 +686,6 @@ const createCustomResolver = (rawDefaultResolver) => {
     const workspacePackages = [
       "@aztec/foundation",
       "@aztec/simulator",
-      // NOTE: @aztec/kv-store and @aztec/bb-prover are NOT forked.
-      // We use @obsidion/aztec-sqlite-store and @obsidion/aztec-react-native-prover instead.
-      // NOTE: @aztec/pxe is no longer forked — resolves directly via npm pin.
     ]
     for (const pkg of workspacePackages) {
       if (moduleName.startsWith(pkg + "/")) {

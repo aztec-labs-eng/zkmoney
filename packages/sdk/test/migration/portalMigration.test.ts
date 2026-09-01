@@ -47,7 +47,7 @@ import {
   deployDepositFeeStore,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
-  encodeDeploySIPAContract,
+  encodeDeploySIPA,
   encodeSweep,
 } from "@oxide/l1-contracts"
 import { parseUnits } from "viem"
@@ -58,9 +58,10 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { secp256k1 } from "@noble/curves/secp256k1"
 
 import {
-  type AssertedTokenContract,
+  type OxideTokenContract,
   type ContractService,
   DEFAULT_CONTRACTS,
+  buildSipaBroadcast,
   fetchSipaNotes,
   getSipaBroadcasterArtifact,
   IntraRollupMigrationService,
@@ -79,10 +80,10 @@ import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.j
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import {
   OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
-  initializePortalAndRegisterTeeForAssertedToken,
-  setupAssertedTokenSandbox,
+  initializePortalAndRegisterTeeForOxideToken,
+  setupOxideTokenSandbox,
   type SandboxTeePortalStack,
-} from "../utils/assertedTokenOxideSandbox.js"
+} from "../utils/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import { deployHarnessTeePortalStack, erc20BalanceOf } from "./oxideStackHarness.js"
 
@@ -115,7 +116,7 @@ const l2PortalAbi = [
 /** One oxide deployment: portal + L2 token + TEE signer + the SIPA wiring the resolver hands out. */
 interface Deployment {
   stack: SandboxTeePortalStack
-  token: AssertedTokenContract
+  token: OxideTokenContract
   tokenService: TokenService
   teeSigner: LocalTeeSigner
   feeStore: Address
@@ -207,15 +208,15 @@ describe("same-rollup portal migration: A → B → C", () => {
       l2Portal: token.address,
       rollupVersion,
     })
-    await contractService.setContractAddress(DEFAULT_CONTRACTS.assertedToken, token.address)
-    await initializePortalAndRegisterTeeForAssertedToken({
+    await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, token.address)
+    await initializePortalAndRegisterTeeForOxideToken({
       teeSigner,
       oxideStack: stack,
       l2BridgeAddress: token.address,
       wallet,
       relayerAccount: holder,
       feePaymentMethod: sponsoredFeePaymentMethod,
-      bridgeArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
+      bridgeArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
     })
     const tokenService = await TokenService.create(wallet, holder, token.address, teeSigner)
     return { stack, token, tokenService, teeSigner, ...wiring }
@@ -264,8 +265,8 @@ describe("same-rollup portal migration: A → B → C", () => {
       await new Promise((r) => setTimeout(r, 2_000))
     }
     const deployHash = await extendedClient.sendTransaction({
-      to: dep.stack.l1Deployment.accountRegistry as Address,
-      data: encodeDeploySIPAContract(sipa.sipaArgs),
+      to: dep.stack.l1Deployment.sipaFactory as Address,
+      data: encodeDeploySIPA(sipa.sipaArgs),
     })
     await extendedClient.waitForTransactionReceipt({ hash: deployHash })
     const sweepHash = await extendedClient.sendTransaction({
@@ -274,6 +275,8 @@ describe("same-rollup portal migration: A → B → C", () => {
         token: underlying,
         relayer: relayerAddr,
         subsidyManager: dep.subsidyManager,
+        intentData: sipa.intent.intentData,
+        proofs: sipa.intent.proofs,
       }),
     })
     await extendedClient.waitForTransactionReceipt({ hash: sweepHash })
@@ -297,7 +300,7 @@ describe("same-rollup portal migration: A → B → C", () => {
       selfResolver: new SipaSelfResolver(Fr.random().toBigInt(), resolverPub),
       to: {
         portal: to.stack.l1Deployment.tokenPortal as Hex,
-        accountRegistry: to.stack.l1Deployment.accountRegistry as Hex,
+        sipaFactory: to.stack.l1Deployment.sipaFactory as Hex,
         pool: to.stack.l1Deployment.pool as Hex,
         depositFeeStore: to.feeStore as Hex,
       },
@@ -327,7 +330,7 @@ describe("same-rollup portal migration: A → B → C", () => {
   }
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "500" })
+    const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "500" })
     ;({
       node,
       wallet,
@@ -387,21 +390,21 @@ describe("same-rollup portal migration: A → B → C", () => {
       day: Number(preMigrationBlock.header.globalVariables.timestamp / 86_400n),
       nonce: 1,
       publicClient: A.stack.publicClient,
-      accountRegistry: A.stack.l1Deployment.accountRegistry as Address,
+      sipaFactory: A.stack.l1Deployment.sipaFactory as Address,
       depositPool: A.stack.l1Deployment.pool as Address,
       depositFeeStore: A.feeStore,
       rollupVersion,
     })
-    await broadcaster.methods
-      .broadcast_sipa(
-        holder.getAddress(),
-        refundableSipa.resolution.messageSecret,
-        EthAddress.fromString(refundableSipa.sipaArgs.recoveryAddress),
-        EthAddress.fromString(refundableSipa.sipaArgs.depositPool),
-        EthAddress.fromString(refundableSipa.sipaArgs.depositFeeStore),
-        refundableSipa.sipaArgs.resweepable,
-      )
-      .send({ from: holder.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
+    await buildSipaBroadcast(broadcaster, {
+      recipient: holder.getAddress(),
+      sharedSecretSalt: refundableSipa.resolution.messageSecret,
+      implementation: EthAddress.fromString(refundableSipa.sipaArgs.implementation),
+      recoveryAddress: EthAddress.fromString(refundableSipa.sipaArgs.recoveryAddress),
+      depositPool: EthAddress.fromString(refundableSipa.sipaArgs.depositPool),
+      depositFeeStore: EthAddress.fromString(refundableSipa.sipaArgs.depositFeeStore),
+      resweepable: refundableSipa.sipaArgs.resweepable,
+      intent: refundableSipa.intent,
+    }).send({ from: holder.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
 
     const refundableFromBlock = await A.stack.publicClient.getBlockNumber({ cacheTime: 0 })
     await mintTestTokens(
@@ -413,8 +416,8 @@ describe("same-rollup portal migration: A → B → C", () => {
     )
     const refundableDeployReceipt = await extendedClient.waitForTransactionReceipt({
       hash: await extendedClient.sendTransaction({
-        to: A.stack.l1Deployment.accountRegistry as Address,
-        data: encodeDeploySIPAContract(refundableSipa.sipaArgs),
+        to: A.stack.l1Deployment.sipaFactory as Address,
+        data: encodeDeploySIPA(refundableSipa.sipaArgs),
       }),
     })
     expect(refundableDeployReceipt.status).toBe("success")
@@ -425,6 +428,8 @@ describe("same-rollup portal migration: A → B → C", () => {
           token: underlying,
           relayer: relayerAddr,
           subsidyManager: A.subsidyManager,
+          intentData: refundableSipa.intent.intentData,
+          proofs: refundableSipa.intent.proofs,
         }),
       }),
     })

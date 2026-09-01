@@ -1,5 +1,7 @@
+import { writeClipboard } from "../ui/hooks"
 import { getConfig } from "../config/env"
-import { analyticsUrl, appVersion, sessionId } from "../lib/analytics"
+import { isDemoMode } from "../dev/demoFlag"
+import { analyticsUrl, appVersion, reportId } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 
 /** Plain-text diagnostic blob for clipboard copy. */
@@ -19,15 +21,18 @@ function errorReportText(payload: ErrorModalPayload): string {
 
 /** Writes the report to the clipboard. */
 export async function copyErrorReport(payload: ErrorModalPayload): Promise<void> {
-  await navigator.clipboard.writeText(errorReportText(payload))
+  await writeClipboard(errorReportText(payload))
 }
 
 /**
  * POSTs the report to zkmoney-api /error-reports. Consent is the user's Report click, NOT the
  * analytics consent gate — during user testing we want the stack even from users who declined
- * analytics. Returns whether the API accepted it.
+ * analytics. Returns whether the API accepted it. Demo mode stubs a success without posting:
+ * fixture errors are not real reports, and the Report button should still read "Sent" on a demo
+ * walkthrough.
  */
 export async function sendErrorReport(payload: ErrorModalPayload): Promise<boolean> {
+  if (isDemoMode()) return true
   if (!analyticsUrl) return false
   try {
     const res = await fetch(`${analyticsUrl}/error-reports`, {
@@ -39,7 +44,9 @@ export async function sendErrorReport(payload: ErrorModalPayload): Promise<boole
         // Server caps detail at 10k; keep the top of the stack, where the frames that matter are.
         detail: payload.detail?.slice(0, 8_192),
         context: payload.context,
-        session_id: sessionId(),
+        // Report-scoped id, NOT the analytics id: report free text may carry raw tags/addresses,
+        // and sharing the analytics id would let one report de-anonymize the whole event stream.
+        session_id: reportId(),
         platform: "web",
         app_version: appVersion,
       }),

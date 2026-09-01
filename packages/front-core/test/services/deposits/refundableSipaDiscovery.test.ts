@@ -15,7 +15,7 @@ import { deriveRefundableSipaSources } from "../../../src/core/services/deposits
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 
 const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
-const REGISTRY = EthAddress.fromString("0x" + "11".repeat(20))
+const SIPA_FACTORY = EthAddress.fromString("0x" + "11".repeat(20))
 const IMPLEMENTATION = EthAddress.fromString("0x" + "22".repeat(20))
 const POOL = EthAddress.fromString("0x" + "33".repeat(20))
 const FEE_STORE = EthAddress.fromString("0x" + "44".repeat(20))
@@ -43,7 +43,7 @@ describe("deriveRefundableSipaSources", () => {
         enclaveUrl: "https://enclave.invalid",
         pcr0: "",
         rollupVersion: "5",
-        registry: REGISTRY.toString(),
+        sipaFactory: SIPA_FACTORY.toString(),
         pool: POOL.toString(),
         depositFeeStore: FEE_STORE.toString(),
       },
@@ -80,6 +80,6 @@ describe("deriveRefundableSipaSources", () => {
         },
         readSipaImplementation: async () => IMPLEMENTATION.toString(),
       }),
-    ).rejects.toThrow(/lacks registry/)
+    ).rejects.toThrow(/lacks sipaFactory/)
   })
 })

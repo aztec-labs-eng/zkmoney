@@ -1,0 +1,128 @@
+/**
+ * The hand-off to the wallet (packages/web-wallet): the campaign owns picking and reserving a name
+ * (registration-fee.md Campaign); the wallet owns the deposit + register step, since only it can
+ * derive the SIPA (it needs the wallet's own keys, not this app's reservation credential — see
+ * `campaignAccount.ts`). Handing off is therefore just a deep link carrying the reserved name to the
+ * wallet's signup wizard (`/claim/:handle`, `OnboardingScreen`). `entry=passkey` tells the wizard
+ * the user already holds the shared passkey, so it leads with entering (the same passkey re-derives
+ * the same account there) rather than creating; the wallet then makes its own `/domain/sign` call —
+ * the campaign's reservation only holds the name for the short window
+ * (`ACCOUNT_RESERVATION_LEASE_SECONDS`) it takes to get there.
+ */
+
+import type { SignedTermsResponse } from "./accountServiceClient"
+import { passkeyHandoffHint } from "./campaignAccount"
+
+const DEFAULT_WALLET_URL = "http://localhost:5173"
+const RESERVATION_KEY = "lcw.reservation"
+
+function walletBaseUrl(): string {
+  return (import.meta.env.VITE_WALLET_URL || DEFAULT_WALLET_URL).replace(/\/$/, "")
+}
+
+/** The last successful reservation: what the wallet's deposit-terms modal quotes before any
+ * passkey prompt. Hints only; the wallet's own `/domain/sign` decides. */
+export interface ReservationHint {
+  handle: string
+  /** The claim carried a campaign fee waiver. */
+  free: boolean
+  /** NameClaim deadline, unix seconds. */
+  deadline?: string
+  /** When the name was reserved, unix ms: the free-tag window runs from here. */
+  reservedAt?: number
+  /** What the operator signed for this name. The only authority on the amounts. */
+  terms?: SignedTermsResponse
+}
+
+/** Deposit within this many days of reserving and the tag costs nothing; after it, only the
+ * standard schedule is offered. The claim server remains the authority on any single name. */
+export const FREE_TAG_WINDOW_DAYS = 3
+const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
+
+/** Public material of the passkey the campaign created, letting the wallet assert that one
+ * credential and pick the right recovered key instead of running a second assertion. */
+export interface PasskeyHint {
+  /** base64url credential id */
+  credentialId: string
+  /** raw 64-byte x||y public key, hex, no 0x; absent when only an assertion was seen */
+  pubkeyHex?: string
+}
+
+export function rememberReservation(hint: ReservationHint): void {
+  try {
+    localStorage.setItem(RESERVATION_KEY, JSON.stringify(hint))
+  } catch {
+    // Best-effort: without it the wallet just asks for the terms itself.
+  }
+}
+
+function storedReservation(handle: string): ReservationHint | null {
+  try {
+    const raw = localStorage.getItem(RESERVATION_KEY)
+    const hint = raw ? (JSON.parse(raw) as ReservationHint) : null
+    return hint?.handle === handle ? hint : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * `/claim/<handle>?entry=passkey&src=campaign[&fee=waived&until=…&cred=…&pk=…&terms=…]` on the
+ * wallet's origin. `entry` says the passkey exists; `src` is a constant cohort label for the
+ * wallet's analytics entry breakdown (never a per-user id); the rest are the hints above, each
+ * omitted when unknown.
+ * `terms` is the operator-signed SignedTerms struct, base64url JSON: the amounts the controller
+ * verifies, so the wallet can quote this name without re-deriving them.
+ */
+export function buildWalletHandoffUrl(
+  base: string,
+  handle: string,
+  reservation: ReservationHint | null,
+  passkey: PasskeyHint | null,
+): string {
+  const params = new URLSearchParams({ entry: "passkey", src: "campaign" })
+  if (reservation?.free) params.set("fee", "waived")
+  if (reservation?.terms) params.set("terms", encodeTerms(reservation.terms))
+  if (reservation?.deadline) params.set("until", reservation.deadline)
+  if (passkey) {
+    params.set("cred", passkey.credentialId)
+    if (passkey.pubkeyHex) params.set("pk", passkey.pubkeyHex)
+  }
+  return `${base}/claim/${encodeURIComponent(handle)}?${params}`
+}
+
+/** End of `handle`'s free-tag window, unix ms; null when nothing is reserved under that name. */
+export function freeTagWindowEndsAt(handle: string): number | null {
+  const reservedAt = storedReservation(handle)?.reservedAt
+  return reservedAt === undefined ? null : reservedAt + FREE_TAG_WINDOW_MS
+}
+
+/**
+ * Whether `handle` registers for free. The operator's signed terms decide it when present, exactly
+ * as the wallet does; the free-tag window only stands in until a claim has been signed.
+ */
+export function reservationIsFree(handle: string, now = Date.now()): boolean {
+  const hint = storedReservation(handle)
+  if (hint?.terms) return hint.terms.fee === "0"
+  const endsAt = freeTagWindowEndsAt(handle)
+  return endsAt !== null && now < endsAt
+}
+
+/** The signed terms held for `handle`, if a claim has been made under it. */
+export function reservationTerms(handle: string): SignedTermsResponse | null {
+  return storedReservation(handle)?.terms ?? null
+}
+
+/** base64url so the struct survives a query string unescaped. */
+function encodeTerms(terms: SignedTermsResponse): string {
+  return btoa(JSON.stringify(terms)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+}
+
+export function walletHandoffUrl(handle: string): string {
+  return buildWalletHandoffUrl(
+    walletBaseUrl(),
+    handle,
+    storedReservation(handle),
+    passkeyHandoffHint(),
+  )
+}

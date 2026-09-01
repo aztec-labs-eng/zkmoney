@@ -1,33 +1,23 @@
 /**
  * Credential gating for every mutating endpoint. The gate itself only binds a request to a
- * per-endpoint, service-namespaced preimage and resolves the SUBJECT that keys the sponsorship
- * ledger and the signup quota; proving possession is delegated to a `CredentialVerifier`, so a
- * deployment can accept App Attest (iOS), an X session (browsers, which have no App Attest), or
- * both. The security shape is identical either way, and both properties are load-bearing:
- *
- *   1. The signed payload is the endpoint's preimage, so a credential minted for one operation
- *      cannot be spent on another.
- *   2. A replay counter is consumed ATOMICALLY, inside the verifier, BEFORE the handler signs
- *      (the TOCTOU hardening over a read-then-write).
+ * per-endpoint, service-namespaced preimage and resolves the SUBJECT that keys the claim ledger and
+ * the name-reservation store; proving possession is delegated to a `CredentialVerifier`. The
+ * security shape has one property, load-bearing: the signed payload is the endpoint's preimage, so
+ * a credential minted for one operation cannot be spent on another.
  *
  * The subject is never taken from the request body on trust: the gate re-derives it from the
- * verified credential and rejects a mismatch, so a caller cannot spend another subject's quota.
+ * verified credential and rejects a mismatch, so a caller cannot spend another subject's claims.
  */
 
 import { createHash } from "crypto"
 import type { Request, RequestHandler } from "express"
 
-import { ASSERTION_HEADER } from "./appAttestCredential.js"
-import {
-  SESSION_COUNTER_HEADER,
-  SESSION_HEADER,
-  SESSION_SIGNATURE_HEADER,
-} from "./xSessionCredential.js"
+import { BOOTSTRAP_SIGNATURE_HEADER } from "./bootstrapKeyCredential.js"
 import { CredentialStoreUnavailable } from "../stores/storeUnavailable.js"
 
-export type CredentialKind = "app-attest" | "x-session"
+export type CredentialKind = "bootstrap-key"
 
-/** Matches the quota ledger's, the service's only other 503 for an unreachable store. */
+/** Matches the claim ledger's, the service's only other 503 for an unreachable store. */
 const STORE_UNAVAILABLE_RETRY_SEC = 5
 
 /**
@@ -36,28 +26,18 @@ const STORE_UNAVAILABLE_RETRY_SEC = 5
  * so the gate would never see the credential. The CloudFront origin-request policy in
  * `iac/deployment` (via modules/backend-tier) whitelists the same set for the same reason.
  */
-export const CREDENTIAL_HEADERS = [
-  ASSERTION_HEADER,
-  SESSION_HEADER,
-  SESSION_SIGNATURE_HEADER,
-  SESSION_COUNTER_HEADER,
-] as const
+export const CREDENTIAL_HEADERS = [BOOTSTRAP_SIGNATURE_HEADER] as const
 
 export interface CredentialVerifier {
   readonly kind: CredentialKind
   /** Whether this request carries this credential's material at all (cheap, no I/O). */
   claims(req: Request): boolean
   /**
-   * Verify the credential against `clientDataHash` and consume its replay counter atomically.
-   * Resolves the subject keying the ledger + quota, and — when the credential vouches for a
-   * specific identity — that identity's bound-name digest, the only name /domain/sign will sign
-   * for it. Throws when verification or counter consumption fails, and propagates
-   * `CredentialStoreUnavailable` from the stores it reads.
+   * Verify the credential against `clientDataHash`. Resolves the subject keying the claim ledger
+   * and the name-reservation store. Throws when verification fails, and propagates
+   * `CredentialStoreUnavailable` from any store it reads.
    */
-  verifyAndConsume(
-    req: Request,
-    clientDataHash: Buffer,
-  ): Promise<{ subject: string; boundName?: Buffer }>
+  verifyAndConsume(req: Request, clientDataHash: Buffer): Promise<{ subject: string }>
 }
 
 export interface CredentialGateOptions {
@@ -74,8 +54,6 @@ export interface CredentialGateOptions {
 export interface CredentialContext {
   credentialKind?: CredentialKind
   credentialSubject?: string
-  /** The credential's bound-name digest, when it vouches for one — the only name /domain/sign will sign for it. */
-  credentialBoundName?: Buffer
 }
 
 export function requireCredential(opts: CredentialGateOptions): RequestHandler {
@@ -103,7 +81,7 @@ export function requireCredential(opts: CredentialGateOptions): RequestHandler {
 
     try {
       const clientDataHash = createHash("sha256").update(opts.preimage(req)).digest()
-      const { subject, boundName } = await verifier.verifyAndConsume(req, clientDataHash)
+      const { subject } = await verifier.verifyAndConsume(req, clientDataHash)
       if (subject !== declared) {
         // The caller asked us to spend a subject its credential does not own.
         res.status(401).json({ error: "credential subject mismatch" })
@@ -112,7 +90,6 @@ export function requireCredential(opts: CredentialGateOptions): RequestHandler {
       const ctx = req as Request & CredentialContext
       ctx.credentialKind = verifier.kind
       ctx.credentialSubject = subject
-      ctx.credentialBoundName = boundName
       next()
     } catch (err) {
       // A store the gate had to read is down, not a credential that failed. Reporting that as 401

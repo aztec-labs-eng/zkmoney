@@ -10,7 +10,7 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) 
 vi.mock("../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/analytics")>()),
   analyticsUrl: "http://api.test",
-  sessionId: () => "test-session",
+  reportId: () => "test-report-id",
   appVersion: "test",
 }))
 // The DS button drags in liquid-glass optics that jsdom can't render; the test is about behavior.
@@ -96,7 +96,7 @@ describe("ErrorModalHost", () => {
     expect(body.message).toBe("Balance too low")
     expect(body.detail).toContain("errorModalHost.test") // the stack made it to the API
     expect(body.context).toBe("test:throw")
-    expect(body.session_id).toBe("test-session")
+    expect(body.session_id).toBe("test-report-id")
     expect(body.platform).toBe("web")
     expect(button("Sent")).toBeDefined()
 

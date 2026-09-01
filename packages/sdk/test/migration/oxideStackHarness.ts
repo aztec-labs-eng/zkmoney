@@ -1,8 +1,9 @@
 /**
  * Shared bring-up for the phase-2 (exit-and-reclaim) migration specs. This file is
  * source-compatible with BOTH trees — the current one and the v4 (alpha) worktree the
- * wrapper copies it into — because `test/utils/assertedTokenOxideSandbox.ts` and every
- * import below are identical on both branches.
+ * wrapper copies it into — because every runtime import below is identical on both
+ * branches. The sandbox-helper import is type-only, so alpha's differing spelling of
+ * that file (`assertedTokenOxideSandbox.ts`) is erased before either tree runs this.
  *
  * Differs from the sandbox helpers it mirrors in that the L1 relayer/deployer key is a
  * parameter (anvil acct0 is the harness sequencers' publisher; sharing its nonce space
@@ -22,15 +23,20 @@ import { foundry } from "viem/chains"
 
 import {
   ContractService,
-  CONTRACT_SERVICE_VERSION,
   NodeContractServiceStorage,
   Network,
   getSponsoredFPCInstance,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { SANDBOX_URL } from "../utils/constants.js"
-import type { SandboxTeePortalStack } from "../utils/assertedTokenOxideSandbox.js"
+import type { SandboxTeePortalStack } from "../utils/oxideTokenSandbox.js"
 import { deploySandboxOxidePortalStack, aztecL1WiringFromNodeInfo } from "../utils/tee/oxidePortalHarness.js"
+
+/**
+ * Spread into the ContractService options below so the property is not part of a fresh object
+ * literal — the canonical `ContractServiceOptions` has no such field, and the v4 snapshot needs it.
+ */
+const v4ArtifactCompat = { useHardcodedArtifact: true }
 
 /** Anvil acct3 — dedicated L1 deployer/relayer for migration specs (acct0 belongs to the sequencers). */
 export const MIGRATION_RELAYER_KEY =
@@ -63,12 +69,13 @@ export async function setupHarnessWallet(opts: {
 
   ContractService.resetInstance()
   const contractService = ContractService.getInstance(
-    new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX),
+    new NodeContractServiceStorage(Network.SANDBOX),
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,
-    { useHardcodedArtifact: true },
-    "",
+    // 5.x always resolves the bundled artifact and ignores the flag; the v4 snapshot's service
+    // gates on it, and without it the seed/exit run has only its cold PXE cache to read from.
+    { source: "local-ledger", oxideEnvProfile: null, ...v4ArtifactCompat },
   )
 
   await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)

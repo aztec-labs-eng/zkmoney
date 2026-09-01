@@ -19,7 +19,7 @@ let service: FpcRefuelService | undefined
 async function resolveFpc(contractService: ContractService): Promise<FpcRefuelTarget | undefined> {
   const address = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
   if (!address) return undefined
-  const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
+  const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc, address)
   return { address, artifact }
 }
 

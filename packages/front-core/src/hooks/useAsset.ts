@@ -172,7 +172,7 @@ export const useAsset = (options?: UseAssetOptions) => {
           loadAssets({ bypassLoadingCheck: true, tokenService })
         }
       } else {
-        // TokenService is single-asset (the consolidated assertedToken) —
+        // TokenService is single-asset (the consolidated oxideToken) —
         // no token name to pass. The relayer-sender registration side effect
         // is preserved via the `relayerUrl` positional arg.
         // Generation seam: a v4-canonical device constructs the v4-origin
@@ -201,11 +201,11 @@ export const useAsset = (options?: UseAssetOptions) => {
           initialTokens = []
           for (const symbol of options.initialTokensToLoad) {
             // initialTokensToLoad carries DISPLAY symbols; map to the contract
-            // identity for address resolution. The ticker is the assertedToken's
+            // identity for address resolution. The ticker is the oxideToken's
             // display symbol, not a ContractName, and superseded tickers resolve
             // here too so a caller pinned to an older one still finds the token.
             const contractName: ContractName = isWalletTokenSymbol(symbol)
-              ? "assertedToken"
+              ? "oxideToken"
               : (symbol as ContractName)
             const addr = await ContractService.getInstance().getContractAddress(contractName)
             const constEntry = assetConstants[symbol as keyof AssetConstants]
@@ -446,7 +446,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       refreshDebounceRef.current = setTimeout(async () => {
         if (cancelled) return
         try {
-          const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+          const tokenAddr = await ContractService.getInstance().getContractAddress("oxideToken")
           if (!tokenAddr) return
           const walletAsset = assetConstants.DAI
           await loadAssets({
@@ -533,7 +533,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       refreshDebounceRef.current = setTimeout(async () => {
         if (cancelled) return
         try {
-          const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+          const tokenAddr = await ContractService.getInstance().getContractAddress("oxideToken")
           if (!tokenAddr) return
           const walletAsset = assetConstants.DAI
           await loadAssets({
@@ -573,7 +573,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   // the asset set. An upgraded install can carry a pre-cutover row against the
   // current token address with 6-dp decimals (it touched staging on a 6-dp
   // build); left alone that wins in createAssetWithBalance and mis-scales
-  // paylink escrow amounts by 10^12. Scoped to the active assertedToken address
+  // paylink escrow amounts by 10^12. Scoped to the active oxideToken address
   // ONLY — a symbol/name match would wrongly rewrite a legitimately different
   // old-address record. Best-effort: any failure (address unresolved, storage
   // error) is swallowed so a refresh can never block asset loading.
@@ -588,7 +588,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     const network = currentNetwork?.type
     if (!network) return
     try {
-      const activeAddress = await ContractService.getInstance().getContractAddress("assertedToken")
+      const activeAddress = await ContractService.getInstance().getContractAddress("oxideToken")
       if (!activeAddress) return
       const addressStr = activeAddress.toString()
       const liveDecimals = tokenDecimalsForNetwork(network)
@@ -747,6 +747,10 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     // Default fallback from existing asset or 0
     const defaultBalance = existingAsset?.balance ?? 0
+    const balanceAtomic =
+      isBalanceFetched && tokenBalance !== undefined
+        ? tokenBalance
+        : existingAsset?.balanceAtomic ?? 0n
 
     // A token's own decimals win over the network-derived constants, so each
     // token renders at its real scale. The active token's persisted decimals are
@@ -772,6 +776,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       symbol: constAssetParams.symbol,
       logo: constAssetParams.logo,
       balance,
+      balanceAtomic,
       publicBalance: 0,
       privateBalance: balance,
     }

@@ -7,10 +7,10 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveStealthKey } from "@obsidion/front-core"
 import {
-  fetchSipaResolverRecords,
+  fetchSipaResolverOperators,
   IntraRollupMigrationService,
   resolverSelectionPolicy,
-  selectManifestSipaResolver,
+  selectManifestResolverOperator,
   SipaSelfResolver,
   TokenService,
   type ContractService,
@@ -40,11 +40,11 @@ export async function runIntraRollupMigration(params: {
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("wallet is locked")
 
-  const records = await fetchSipaResolverRecords(
+  const records = await fetchSipaResolverOperators(
     publicClient,
     requireTupleField(params.current, "registry") as Hex,
   )
-  const resolver = selectManifestSipaResolver(records, {
+  const resolver = selectManifestResolverOperator(records, {
     pool: requireTupleField(params.current, "pool"),
     depositFeeStore: requireTupleField(params.current, "depositFeeStore"),
     resolverGatewayUrl: params.current.resolverGatewayUrl,
@@ -70,7 +70,7 @@ export async function runIntraRollupMigration(params: {
     selfResolver,
     to: {
       portal: requireTupleField(params.current, "portal") as Hex,
-      accountRegistry: requireTupleField(params.current, "registry") as Hex,
+      sipaFactory: requireTupleField(params.current, "sipaFactory") as Hex,
       pool: requireTupleField(params.current, "pool") as Hex,
       depositFeeStore: requireTupleField(params.current, "depositFeeStore") as Hex,
     },

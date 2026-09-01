@@ -30,7 +30,7 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import { ensurePublicChecksPublished } from "../../utils/standardContracts"
 import {
   ContractService,
@@ -48,10 +48,10 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
   let creatorAddress: AztecAddress
   let paylinkService: PaylinkService
   let resolveSpendMetadata: Awaited<
-    ReturnType<typeof setupAssertedTokenSandbox>
+    ReturnType<typeof setupOxideTokenSandbox>
   >["resolveSpendMetadata"]
   let resolveDepositSpendMetadata: Awaited<
-    ReturnType<typeof setupAssertedTokenSandbox>
+    ReturnType<typeof setupOxideTokenSandbox>
   >["resolveDepositSpendMetadata"]
 
   let claimerWallet: ObsidionWalletTest
@@ -60,7 +60,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
   let claimerPaylinkService: PaylinkService
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: SENDER_ACCOUNT_INDEX,
       holderAccountIndex: SENDER_ACCOUNT_INDEX,
       initialFundHuman: "1000",
@@ -76,7 +76,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
 
     const tokenInstance = await node.getContract(token)
     const tokenArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.assertedToken,
+      DEFAULT_CONTRACTS.oxideToken,
     )
 
     // Fresh paylink_direct artifact (bypasses vitest's cached static import).

@@ -203,12 +203,13 @@
   text-align: inherit;
 }
 
-/* Press feedback matching ScaleButtonStyle (scale 0.9, opacity 0.7, spring). */
+/* Press feedback: slight shrink + dim. Subtle so a press on a wide row cannot pull edge
+   content out from under the pointer before release. */
 .zkm-pressable {
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
 }
 .zkm-pressable:active {
-  transform: scale(0.9);
+  transform: scale(0.97);
   opacity: 0.7;
 }
 
@@ -314,6 +315,14 @@
   background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
     #1a1a1a;
   color: rgba(255, 255, 255, 0.5);
+}
+.zkm-primary-btn--danger {
+  background: color-mix(in srgb, var(--accent-pink) 5%, transparent);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: var(--accent-pink);
+}
+.zkm-primary-btn--danger.zkm-primary-btn--disabled {
+  opacity: 0.4;
 }
 .zkm-primary-btn__label {
   display: inline-flex;
@@ -537,6 +546,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  overflow: hidden;
 }
 .zkm-activity-row__name {
   font-family: var(--font-display);
@@ -546,6 +556,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Floor for long titles (set by the component): the name is the line's only shrinkable item, and
+   an ellipsized address must keep readable characters ("0xF0d…", never "0.."). Short names take
+   no floor, so the badge beside them keeps its room. */
+.zkm-activity-row__name--long {
+  min-width: 56px;
 }
 .zkm-activity-row__name-badge {
   font-family: var(--font-body);
@@ -574,6 +590,7 @@
 }
 .zkm-activity-row__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 .zkm-activity-action {
@@ -582,6 +599,10 @@
   justify-content: center;
   gap: 8px;
   flex: 1 1 0;
+  /* nowrap + wrapping container: a pair that fits shares the line as before; a long label
+     ("Finalize manually") moves the button to its own full-width line instead of breaking
+     mid-label. */
+  white-space: nowrap;
   height: 38px;
   border-radius: 9999px;
   color: #fff;

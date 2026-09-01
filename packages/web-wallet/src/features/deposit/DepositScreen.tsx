@@ -1,0 +1,484 @@
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { useNavigate } from "react-router-dom"
+import {
+  SIPADepositStore,
+  type SIPADepositRecord,
+  useAztecContext,
+  useCachedRecords,
+  useContractServiceContext,
+} from "@obsidion/front-core"
+import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
+import { parseUnits, type Address } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { getConfig } from "../../config/env"
+import { showReportableError } from "../../errors/errorModal"
+import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { useCopy } from "../../ui/hooks"
+import { shortAddr, usdFigure } from "../../ui/format"
+import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
+import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
+import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
+import { DepositQrSheet } from "./DepositQrSheet"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
+import {
+  depositTokensFor,
+  loadDepositDisplayFacts,
+  type DepositTokenOption,
+} from "./loadDepositFacts"
+import { useL1Wallet } from "./l1Wallet"
+import { readL1TokenBalance } from "./l1DepositTokenBalance"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { isOneTimeAddressWarningHidden, OneTimeAddressWarning } from "./OneTimeAddressWarning"
+import {
+  DepositPrivacyDisclaimer,
+  isDepositPrivacyDisclaimerHidden,
+} from "./DepositPrivacyDisclaimer"
+import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
+import ethIcon from "../../assets/deposit/ethereum.webp"
+import connectIcon from "../../assets/deposit/eth-fill.svg"
+
+const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
+  resolving: "Deriving your deposit address",
+  broadcasting: "Publishing it to the network",
+}
+
+/** How often the address on screen is checked for a transfer nobody told us about. */
+const FUNDING_POLL_MS = 10_000
+
+/** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
+function friendlyError(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e)
+  if (/UserNotFound|User not found/i.test(msg)) {
+    return "This @tag isn't registered on the current network — your saved login is likely from a previous deployment. Clear site data and claim again."
+  }
+  return msg
+}
+
+/** Display-only stand-in for the record note discovery has not created yet. */
+function pendingDepositRecord(sent: SentDeposit, l1ChainId: number): SIPADepositRecord {
+  return {
+    sipaAddress: sent.address,
+    phase: "funding",
+    amount: sent.amount,
+    fee: parseUnits(sent.fee, DEFAULT_DECIMALS).toString(),
+    tokenSymbol: sent.tokenSymbol,
+    l1ChainId,
+    startTime: Date.now(),
+    fundingTxHash: sent.txHash,
+    walletName: sent.walletName,
+    walletAddress: sent.walletAddress,
+    // Note fields are unknown until discovery; this view never reaches the store.
+    recipientL2Address: "",
+    messageSecret: "",
+    recipientHash: "",
+    recoveryAddress: "",
+  }
+}
+
+/**
+ * Deposit: generate a single-use SIPA address for THIS wallet's `<tag>.<ensDomain>` and hand it to
+ * the user (copy / QR) or funds it from a connected wallet. Anything sent there is discovered and
+ * credited automatically by the SIPA sync loop mounted in WalletGate.
+ */
+export function DepositScreen() {
+  const navigate = useNavigate()
+  const handle = loadWalletIdentity()?.handle
+  // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
+  // publishing a deposit address for a name that may be lost must not happen at all.
+  const claiming = useTagPresentationPending()
+  const escalated = useRegistrationEscalated()
+  const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
+  const gateway = getSipaDepositGateway()
+
+  const [deposit, setDeposit] = useState<DepositAddress>()
+  const [stage, setStage] = useState<DepositStage>()
+  // Covers the gap between the click and the first gateway stage event, so a second click can't
+  // buy a second derivation.
+  const [generating, setGenerating] = useState(false)
+  const l1 = useL1Wallet({ expectedChainId: getConfig().l1ChainId, rpcUrl: getConfig().l1RpcUrl })
+  // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
+  const bridgeMode = isDesktopL1SubmitActive()
+  const canFund = bridgeMode || !!l1.account
+  // The one-time-address warning fronts every copy / QR until the user checks "Don't show this
+  // again" and confirms. "Got it" continues to the QR when that was the intent, otherwise dismisses.
+  const [warning, setWarning] = useState<"copy" | "qr">()
+  const [showQr, setShowQr] = useState(false)
+  const [fundOpen, setFundOpen] = useState(false)
+  // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
+  // until note discovery creates the store record, then that record as it advances.
+  const [sent, setSent] = useState<SentDeposit>()
+  const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
+  const { records } = useCachedRecords(depositStore)
+  const sentRecord = sent
+    ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase()) ??
+      pendingDepositRecord(sent, getConfig().l1ChainId)
+    : undefined
+  const tokens = depositTokensFor(getConfig().network)
+  const [token, setToken] = useState<DepositTokenOption>(tokens[0])
+  const [manifestToken, setManifestToken] = useState<Address>()
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
+  const [fee, setFee] = useState<string>()
+  const { copied, copy } = useCopy()
+
+  useEffect(() => {
+    fireEvent("deposit_sheet_opened")
+    void loadDepositDisplayFacts()
+      .then(({ fee, token }) => {
+        setFee(fee)
+        setManifestToken(token)
+      })
+      // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the
+      // pool still takes the real fee. Show/Copy/Deposit stay disabled until it loads.
+      .catch((e) => showReportableError(e, "deposit:facts"))
+  }, [])
+
+  // A pooled pre-broadcast address costs nothing to show — no proof, no passkey, the sponsored
+  // slot was spent at fill time — so it appears on open. Popping consumes the entry, so the next
+  // open shows a different address, same as clicking Generate.
+  useEffect(() => {
+    if (claiming || deposit || generating || !handle || !obsidionWallet || !contractService) return
+    let stale = false
+    gateway
+      .pooledDepositAddress(obsidionWallet, contractService, handle)
+      .then((pooled) => {
+        if (!pooled || stale) return
+        setDeposit(pooled)
+        fireEvent("deposit_address_shown", { pooled: true })
+      })
+      // An empty pool is not an error — the Generate button below is the fallback.
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [claiming, deposit, generating, handle, obsidionWallet, contractService, gateway])
+
+  // The fallback stays behind a click: an empty-pool derivation costs an in-browser proof and one
+  // sponsored-broadcast slot, and a first-ever publish batches the account-setup passkey
+  // assertion, which browsers only honour inside a live user-activation window.
+  const resolveAddress = useCallback((): Promise<boolean> => {
+    if (!handle || !obsidionWallet || !contractService) return Promise.resolve(false)
+    setGenerating(true)
+    const elapsed = lapTimer()
+    const stageLap = lapTimer()
+    let sawResolving = false
+    fireEvent("address_resolve_started", { fresh: false })
+    const onStage = (next: DepositStage) => {
+      if (next === "resolving") sawResolving = true
+      fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
+      setStage(next)
+    }
+    // Wait out a live publish before showing. Funds at an unpublished SIPA are not lost, but the
+    // relayer will not sweep until the broadcast lands — and a failed publish leaves the user
+    // looking at an address nobody is watching.
+    return gateway
+      .depositAddress(obsidionWallet, contractService, handle, { fresh: false, onStage })
+      .then(async (next) => {
+        fireEvent("address_resolve_succeeded", {
+          duration_ms: elapsed(),
+          cached: !sawResolving,
+          fresh: false,
+        })
+        if (next.published) {
+          const publishLap = lapTimer()
+          try {
+            await next.published
+            fireEvent("address_published", { duration_ms: publishLap() })
+          } catch (e) {
+            fireEvent("address_publish_failed", { duration_ms: publishLap(), code: failureCode(e) })
+            throw e
+          }
+        }
+        setDeposit(next)
+        fireEvent("deposit_address_shown", { pooled: false })
+        return true
+      })
+      .catch((e) => {
+        fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
+        showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
+        return false
+      })
+      .finally(() => {
+        setGenerating(false)
+        setStage(undefined)
+      })
+  }, [gateway, handle, obsidionWallet, contractService])
+
+  const ready = !!deposit && !generating && fee != null
+  const qrToken = token.address ?? manifestToken
+
+  // A third-party send leaves no local trace, and the sync loop's own funding read drops to a
+  // five-minute lane once the address is ten minutes old — too slow for a screen someone is
+  // watching. Leaving is the whole signal: the deposit shows itself in the activity feed.
+  useEffect(() => {
+    // The connected-wallet path is tracked by its own detail sheet, not by leaving.
+    if (!deposit || !qrToken || fundOpen || sent) return
+    let cancelled = false
+    // Terminal: overlapping slow reads can both settle funded before the navigation unmounts us.
+    let funded = false
+    // ponytail: only the picked token is watched; funding in another one still lands via the
+    // sync loop's own read, just without closing the screen.
+    const timer = setInterval(() => {
+      void readL1TokenBalance(qrToken, deposit.address)
+        .then((balance) => {
+          if (cancelled || funded || balance === 0n) return
+          funded = true
+          fireEvent("deposit_funded", {
+            funding: "external",
+            amount_bucket: amountBucket(balance, token.decimals),
+          })
+          navigate("/")
+        })
+        .catch((e) => {
+          if (!cancelled) console.warn("[deposit] funding poll failed:", e)
+        })
+    }, FUNDING_POLL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [deposit, qrToken, fundOpen, sent, navigate, token.decimals])
+
+  // The warning gates first use: the clipboard is written on "Got it", not before.
+  const copyAddress = () => {
+    if (isOneTimeAddressWarningHidden()) void copy(deposit!.address)
+    else setWarning("copy")
+  }
+
+  const showQrCode = () => {
+    if (isOneTimeAddressWarningHidden()) setShowQr(true)
+    else setWarning("qr")
+  }
+
+  return (
+    <div className="ww-panel ww-deposit">
+      <div className="ww-deposit__stealth">
+        <GradientText size={24} weight={700}>
+          Deposit
+        </GradientText>
+
+        {claiming ? (
+          <div className="ww-deposit__note" style={{ width: "auto" }}>
+            Your @tag is still being claimed — deposit addresses become available once it settles.{" "}
+            {escalated ? "This is taking longer than usual." : "This usually takes about a minute."}{" "}
+            {/* Web has no background re-sign — the claim page owns the status check. */}
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit__link"
+              onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
+            >
+              Check on your claim
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="ww-deposit__fields">
+              <div className="ww-deposit__facts">
+                <div className="ww-deposit__fact">
+                  <span>Token</span>
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-deposit__pill"
+                    aria-expanded={pickerOpen}
+                    onClick={() => setPickerOpen((o) => !o)}
+                  >
+                    <img src={token.icon} alt="" width={16} height={16} />
+                    {token.symbol}
+                    <Icon name={pickerOpen ? "chevron-up" : "chevron-down"} size={16} />
+                  </button>
+                  {pickerOpen && (
+                    <div className="ww-deposit__picker">
+                      {tokens.map((t) => (
+                        <button
+                          key={t.symbol}
+                          type="button"
+                          className="zkm-btn-reset ww-deposit__picker-row"
+                          aria-selected={t === token}
+                          onClick={() => {
+                            setToken(t)
+                            setPickerOpen(false)
+                          }}
+                        >
+                          <img src={t.icon} alt="" width={30} height={30} />
+                          <span>
+                            <b>{t.symbol}</b>
+                            <small>1 {t.symbol} ≈ $1</small>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="ww-deposit__fact">
+                  <span>Network</span>
+                  <b>
+                    <img src={ethIcon} alt="" width={16} height={16} />
+                    Ethereum (ERC20)
+                  </b>
+                </div>
+                <hr className="ww-divider" />
+                <div className="ww-deposit__fact">
+                  <span>Fee</span>
+                  <b>{fee ? usdFigure(fee) : "—"}</b>
+                </div>
+              </div>
+              <div className="ww-deposit__input">
+                <span>Deposit address</span>
+                {deposit ? (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-deposit__addr"
+                    onClick={copyAddress}
+                    title={deposit.address}
+                  >
+                    {shortAddr(deposit.address)}
+                    <Icon name={copied ? "check" : "copy"} size={16} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-deposit__generate"
+                    disabled={generating}
+                    onClick={resolveAddress}
+                  >
+                    {generating ? <Spinner size={12} /> : "Generate"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="ww-deposit__actions">
+              <button
+                type="button"
+                className={["zkm-btn-reset ww-deposit__btn", ready ? "zkm-pressable" : ""]
+                  .filter(Boolean)
+                  .join(" ")}
+                disabled={!ready}
+                onClick={showQrCode}
+              >
+                Show <Icon name="qr-code" size={24} />
+              </button>
+              <button
+                type="button"
+                className={["zkm-btn-reset ww-deposit__btn", ready ? "zkm-pressable" : ""]
+                  .filter(Boolean)
+                  .join(" ")}
+                disabled={!ready}
+                onClick={copyAddress}
+              >
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+
+            <p className="ww-deposit__note">
+              {generating
+                ? STAGE_LABEL[stage ?? "resolving"] ?? "Publishing it to the network"
+                : "Each time you open this screen, a new address is created. Use it only once for higher privacy."}
+            </p>
+          </>
+        )}
+      </div>
+
+      <div className="ww-deposit__or">
+        <hr className="ww-divider" />
+        <span>or</span>
+        <hr className="ww-divider" />
+      </div>
+
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+        onClick={() => {
+          if (!canFund) return void l1.connect()
+          if (fee == null) return
+          if (deposit) return setFundOpen(true)
+          // Funding needs the address the user is shown; the sheet opens once it exists.
+          if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
+        }}
+      >
+        <span className="ww-deposit__connect-icon">
+          <img src={connectIcon} alt="" width={24} height={24} />
+        </span>
+        <span className="ww-deposit__connect-text">
+          <b>
+            {canFund
+              ? bridgeMode
+                ? "Deposit from your browser"
+                : "Wallet connected"
+              : "Connect your wallet"}
+          </b>
+          <span>
+            {l1.account
+              ? shortAddr(l1.account)
+              : bridgeMode
+              ? "Approve the transfer in your regular browser"
+              : "Use WalletConnect, Rainbow, or MetaMask"}
+          </span>
+        </span>
+        <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+      </button>
+      {l1.account && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-deposit__disconnect"
+          onClick={l1.disconnect}
+        >
+          Disconnect
+        </button>
+      )}
+
+      {fundOpen && deposit && canFund && (
+        <DepositFromWalletModal
+          l1={l1}
+          deposit={deposit}
+          // The gateway only transfers the manifest token; the picker is for the copy/QR path.
+          token={tokens[0]}
+          fee={fee}
+          onClose={() => setFundOpen(false)}
+          onSent={(next) => {
+            setFundOpen(false)
+            setSent(next)
+            // The address was spent; the next visit derives a fresh one.
+            setDeposit(undefined)
+          }}
+          onSendFailed={() => setSent(undefined)}
+        />
+      )}
+
+      {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}
+
+      {disclaimer && (
+        <DepositPrivacyDisclaimer handle={handle} onClose={() => setDisclaimer(false)} />
+      )}
+
+      {warning && (
+        <OneTimeAddressWarning
+          symbol={token.symbol}
+          onClose={() => setWarning(undefined)}
+          onGotIt={() => {
+            if (warning === "qr") setShowQr(true)
+            else if (deposit) void copy(deposit.address)
+            setWarning(undefined)
+          }}
+        />
+      )}
+
+      {showQr && deposit && qrToken && (
+        <DepositQrSheet
+          address={deposit.address}
+          paymentUri={buildErc20TransferUriWithoutAmount({
+            token: qrToken,
+            chainId: getConfig().l1ChainId,
+            to: deposit.address,
+          })}
+          copied={copied}
+          onCopy={() => void copy(deposit.address)}
+          onClose={() => setShowQr(false)}
+        />
+      )}
+    </div>
+  )
+}

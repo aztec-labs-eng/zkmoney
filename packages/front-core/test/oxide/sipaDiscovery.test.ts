@@ -13,8 +13,8 @@ const { fetchRecordsMock, selectResolverMock, FAKE_ARTIFACT } = vi.hoisted(() =>
 // canonical generation stack is pinned to v4 so the combined-registration branch
 // is what's asserted.
 vi.mock("@obsidion/sdk", () => ({
-  fetchSipaResolverRecords: fetchRecordsMock,
-  selectManifestSipaResolver: selectResolverMock,
+  fetchSipaResolverOperators: fetchRecordsMock,
+  selectManifestResolverOperator: selectResolverMock,
   resolverSelectionPolicy: (network: string) =>
     network === "mainnet"
       ? { failOnAmbiguousMatch: true }

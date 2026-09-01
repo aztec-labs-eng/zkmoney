@@ -19,7 +19,7 @@
  * `ReceiveFromEthNative` with a `visible` prop.
  */
 
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { quotedDepositFee, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Linking, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
@@ -212,8 +212,12 @@ export function useReceiveFromEth({
     }
   }, [visible, publicClient])
 
-  // Fee patch stamped onto the record wherever the gross `amount` is written;
-  // omitted (not cleared) while the fee read is still pending.
+  /** The whole cost of depositing, for display and the send gate. Null until the read lands. */
+  const quotedFee = depositFeeFloor != null ? quotedDepositFee(depositFeeFloor, NETWORK) : null
+
+  // Fee patch stamped onto the record wherever the gross `amount` is written; the relayer half
+  // alone, since it feeds `gross = netAmount + fee` and the pool only ever took that. Omitted
+  // (not cleared) while the fee read is still pending.
   const depositFeePatch = (): { fee?: string } =>
     depositFeeFloorRef.current != null ? { fee: depositFeeFloorRef.current.toString() } : {}
 
@@ -239,10 +243,14 @@ export function useReceiveFromEth({
     const epoch = openEpochRef.current
     const tag = userTagRef.current
     if (!tag) throw new Error("Tag not ready yet")
-    if (!tuple?.registry || !tuple.ensDomain) throw new Error("oxide manifest not resolved yet")
+    if (!tuple?.sipaResolver || !tuple.ensDomain) throw new Error("oxide manifest not resolved yet")
 
     const name = `${tag}.${tuple.ensDomain}`
-    const address = await resolveSipaAddress(publicClient as never, tuple.registry as Address, name)
+    const address = await resolveSipaAddress(
+      publicClient as never,
+      tuple.sipaResolver as Address,
+      name,
+    )
     // A reopen/reset or a committed send bumped the epoch while this resolve was
     // in flight — it lost the race, so skip its side effects rather than clobber
     // the address now shown/funded. Still return the address for the caller.
@@ -541,11 +549,12 @@ export function useReceiveFromEth({
       if (depositFeeFloor === null) return true // floor unknown — let the chain arbitrate
       try {
         const raw = BigInt(Math.round(Number(amount) * 10 ** TOKEN_DECIMALS))
-        if (raw > depositFeeFloor) return true
-        const floorHuman = formatUnits(depositFeeFloor, TOKEN_DECIMALS)
+        const quoted = quotedDepositFee(depositFeeFloor, NETWORK)
+        if (raw > quoted) return true
+        const floorHuman = formatUnits(quoted, TOKEN_DECIMALS)
         showErrorModal({
           title: "Amount too small",
-          message: `Deposits must exceed the protocol fee of ${floorHuman} ${WALLET_TOKEN_SYMBOL} — smaller amounts can never be swept and would need manual recovery.`,
+          message: `Deposits must exceed the ${floorHuman} ${WALLET_TOKEN_SYMBOL} deposit fee — smaller amounts leave nothing to credit and would need manual recovery.`,
           context: "receive-from-eth:fee-floor",
         })
         return false
@@ -671,7 +680,7 @@ export function useReceiveFromEth({
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     networkName,
     isGenerating,
-    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
+    ...depositFeeProps(quotedFee, TOKEN_DECIMALS),
     onCopyTap: handleCopy,
     onRefreshTap: handleRefresh,
     onShareTap: handleShare,
@@ -692,7 +701,7 @@ export function useReceiveFromEth({
     currency: WALLET_TOKEN_SYMBOL,
     networkName,
     txStatus: walletConnect.txStatus,
-    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
+    ...depositFeeProps(quotedFee, TOKEN_DECIMALS),
     onSendMoney: handleSendMoney,
     onBack: () => setStep("picker"),
   }

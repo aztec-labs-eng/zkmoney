@@ -3,16 +3,16 @@
  * localStorage, the credential-free boot detection tick, the foreground poll loop that keeps
  * ticking while a record is open, the presentation gate that keeps an unconfirmed tag rendering as
  * claiming-in-progress until a confirmation write settles the identity, and the one-shot notice a
- * lost name owes the user. Detection needs no PXE, no unlock, and no X session — a read-only
+ * lost name owes the user. Detection needs no PXE, no unlock, and no credential — a read-only
  * account-service client plus public RPC.
  */
 import { useSyncExternalStore } from "react"
 import {
-  AccountServiceClient,
   NameClaimStore,
   PendingRegistrationStore,
   matchWireNameHash,
   createOxideL1Reader,
+  createRegistrationDepositReader,
   isRegistrationEscalated,
   registrationUiState,
   resumeOxideRegistration,
@@ -23,9 +23,15 @@ import {
   type ResumeOptions,
 } from "@obsidion/front-core"
 import { readNameClaimLog } from "@obsidion/sdk"
+import { loadRegistrationTerms, scheduleSource } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
-import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
+import {
+  getOxideTuple,
+  l1PublicClient,
+  oxideEnvFor,
+  requireTupleField,
+} from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -85,16 +91,30 @@ export async function buildWebDetectionDeps(
   config: WebWalletConfig,
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
-  const { env, publicClient } = await oxideEnvFor(config)
+  const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     env,
     l1: createOxideL1Reader(publicClient),
     publicClient,
-    readClient: new AccountServiceClient(config.accountServiceUrl, { readOnly: true }),
+    deposits: createRegistrationDepositReader({
+      publicClient,
+      depositFeeStore: requireTupleField(tuple, "depositFeeStore") as `0x${string}`,
+      registry: requireTupleField(tuple, "registry") as `0x${string}`,
+      // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
+      // fall back to the registry, whose controller-era build has no schedule immutables.
+      registrationController: await scheduleSource(config, publicClient as never),
+      // The record holds no bearer material; the saved terms carry the signed amounts.
+      termsFor: (account: string) => {
+        const terms = loadRegistrationTerms(account)
+        return terms?.fee !== undefined && terms.minDeposit !== undefined
+          ? { fee: BigInt(terms.fee), minDeposit: BigInt(terms.minDeposit) }
+          : undefined
+      },
+    }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
-    // Boot and loop ticks pass no getSignDeps and stay credential-free; the pending step's forced
-    // retry supplies one so the tick can reach the machine's re-sign branch.
+    // Boot and loop ticks pass no getSignDeps and stay unlock-free (registry + deposit reads only);
+    // the pending step's forced retry supplies one so the tick can reach the re-broadcast branch.
     ...extras,
   }
 }
@@ -130,11 +150,14 @@ export async function runDetectionTick(
  * the first sponsored batch subscribes with. Both are best-effort — identity settlement is
  * authoritative, and a missing cache entry costs only a recovery log scan at subscribe time.
  */
-function applyConfirmedSideEffects(deps: WebDetectionDeps, record: PendingRegistrationRecord): void {
-  // Custody → confirmed comes from the durable record, so it survives the reload that a per-tab
-  // analytics session does not.
-  if (record.submittedAt !== undefined) {
-    fireEvent("onboarding_tag_claimed", { custody_to_confirmed_ms: Date.now() - record.submittedAt })
+function applyConfirmedSideEffects(
+  deps: WebDetectionDeps,
+  record: PendingRegistrationRecord,
+): void {
+  // Deposit → confirmed comes from the durable record, so it survives the reload that a per-tab
+  // analytics session does not. `fundedAt` is the closest custody marker in the deposit model.
+  if (record.fundedAt !== undefined) {
+    fireEvent("onboarding_tag_claimed", { custody_to_confirmed_ms: Date.now() - record.fundedAt })
   }
   void cacheNameClaimFromLog(deps.publicClient, deps.env.registry, record).catch(warnCacheFailure)
 }
@@ -194,7 +217,9 @@ export function cacheConfirmedNameClaim(
 
 export function applyIdentityOutcome(outcome: OxideResumeOutcome): void {
   const identity = loadWalletIdentity()
-  if (outcome === "needs_recovery" && identity?.pending) markRecoveryNotice(identity.handle)
+  if (outcome === "needs_recovery" && identity?.pending && identity.handle) {
+    markRecoveryNotice(identity.handle)
+  }
   if (outcome === "taken" || outcome === "failed" || outcome === "needs_recovery") {
     retractPendingWalletIdentity()
   }
@@ -357,9 +382,9 @@ export function startDetectionLoop(
 
 // ── Live-record discovery ──────────────────────────────────────────────────────
 
-/** The op may still land: a promoted hash (only an accepted/duplicate POST writes one) or a stamped attempt. */
+/** The name is coming: an L1 deposit landed at the SIPA (funded) or the relayer already swept it. */
 export function hasCustody(record: PendingRegistrationRecord): boolean {
-  return record.userOpHash !== undefined || record.attempt !== undefined
+  return record.fundedAt !== undefined || record.sweptAt !== undefined
 }
 
 // ── Tag presentation gate ──────────────────────────────────────────────────────
@@ -383,7 +408,7 @@ function subscribeRegistration(onChange: () => void): () => void {
   }
 }
 
-/** Render-level gate for home/receive tag surfaces; also gates ReceiveScreen's mount effects. */
+/** Render-level gate for home/deposit tag surfaces; also gates DepositScreen's mount effects. */
 export function useTagPresentationPending(): boolean {
   return useSyncExternalStore(subscribeRegistration, () =>
     isTagPresentationPending(loadWalletIdentity()),

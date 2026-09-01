@@ -1,6 +1,8 @@
 # Mobile Sandbox Guide
 
-This guide brings up the mobile app against a local Aztec sandbox with the same Oxide manifest shape the app uses on hosted environments. Full mobile end-to-end smoke — onboarding, SIPA deposit, an L2 send, and paylink creation — is confirmed working on-device following the steps below.
+This guide brings up the mobile app against a local Aztec sandbox with the same Oxide manifest shape the app uses on hosted environments.
+
+> **Mobile cannot send L2 transactions against a sandbox brought up from this tree.** `obsidionFPC` is excluded from the default contract build, and `getDefaultSendOptions` resolves its address before it consults any fee provider — so `SimulatorFeeProvider` is unreachable and every mobile-originated L2 transaction fails with `FeeUnavailableError`, `EXPO_PUBLIC_USE_SPONSOR_FPC=true` and a funded `sponsorFPC` notwithstanding. Boot and onboarding still work — onboarding is an L1 ERC-4337 flow through account-service and its own L1 paymaster, independent of any Aztec FPC. Sends, paylink creation, and withdrawals do not. Deposit flows are not covered by this note either way; verify them against the deposit sections below rather than assuming. Mobile is deprioritized pending a replacement FPC — see [Fee sponsorship](../fees/fpc.md#1-obsidionfpc-mobile-app-attest-sponsorship).
 
 ## Prereqs
 
@@ -49,7 +51,7 @@ pnpm --prefix packages/backend oxide:sandbox:deploy
 
 This writes:
 
-- `packages/backend/address-registry/sandbox.json` for `/oxide/sandbox.json`.
+- `packages/backend/config-service/generated/oxide/sandbox.json` for `/oxide/sandbox.json`.
 - `packages/backend/*/.env.sandbox` files consumed by local services.
 - Local registry fallback slots for older readers.
 - A local Oxide `Registry` resolver record owned by the relayer key, matching the manifest pool, deposit fee store, resolver gateway URL, and deterministic resolver-service L2 sender account.
@@ -67,18 +69,18 @@ Then restart `resolver-service` (it caches a failed init attempt and won't retry
 
 ## Deploy Obsidion Sandbox Registry Contracts
 
-Deploy Obsidion's own contracts into the local sandbox registry — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`, `claimFpc`, and the canonical `PublicChecks` publication. The run always walks the whole contract graph, fee-juice funding included — there is no per-contract scoping and no force flag; the on-chain inventory decides what actually deploys.
+Deploy Obsidion's own contracts into the local sandbox registry — `sponsorFPC`, `oidcKeyRegistry`, `claimFpc`, and the canonical `PublicChecks` publication. The run always walks the whole contract graph, fee-juice funding included — there is no per-contract scoping and no force flag; the on-chain inventory decides what actually deploys.
 
 ```sh
 GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
 pnpm --prefix packages/backend run:deploy -n sandbox
 ```
 
-The command writes local sandbox addresses to `packages/backend/address-registry/deployed-contracts.json`. Those addresses are per-sandbox output and should not be committed.
+The command writes its manifest-slice envelope to `packages/backend/.deploy-state/sandbox/manifest-slice.json` — per-sandbox output, gitignored.
 
-The deploy's `fund:*` steps top up `sponsorFPC` (and the other FPCs) with fee-juice whenever a balance is below threshold, so no separate funding pass exists. That balance matters because nearly everything downstream spends through `sponsorFPC` as a fee payer once `EXPO_PUBLIC_USE_SPONSOR_FPC=true` is set — every L2 send from the app fails with `Insufficient fee payer balance` if it runs dry; a deploy re-run refills it.
+The deploy's `fund:*` steps top up `sponsorFPC` (and the other FPCs) with fee-juice whenever a balance is below threshold, so no separate funding pass exists. That balance serves backend-originated spending; the app cannot reach `sponsorFPC` as a fee payer (see the note at the top of this guide).
 
-Re-run the full deploy whenever Anvil/Aztec restarts — idempotency is against the chain (addresses are deterministic in artifact, config, and slot, and the on-chain inventory decides what deploys), so a fresh chain redeploys everything and a live one no-ops. `address-registry` re-reads `deployed-contracts.json` from disk on every request, so a fresh deploy takes effect immediately with no service restart — the addresses are fetched by the app at runtime, not baked into the JS bundle, so a plain retry (no rebuild) picks them up.
+Re-run the full deploy whenever Anvil/Aztec restarts — idempotency is against the chain (addresses are deterministic in artifact, config, and slot, and the on-chain inventory decides what deploys), so a fresh chain redeploys everything and a live one no-ops. The app reads addresses from the sandbox config profile, which is generated from the deploy's envelope — after a fresh deploy, regenerate it (`pnpm --prefix packages/backend/config-service generate:sandbox`, or just re-run the launcher, which does it every run); config-service re-reads the document per request, so no service restart or app rebuild is needed beyond that.
 
 ## Start Backend Services
 
@@ -90,7 +92,7 @@ scripts/dev-env/start-servers-sandbox.sh
 
 The launcher starts:
 
-- `address-registry` on `8082`
+- `config-service` on `8083` (the generated sandbox profile + the oxide manifest at `/oxide/sandbox.json`)
 - `account-service` on `5060`
 - `resolver-service` on `5070` (the CCIP deposit-address gateway + SIPA watcher)
 - `oxide-relayer` (sweeps funded SIPAs into the portal; deposits-only by default)
@@ -101,7 +103,7 @@ This is enough for the full SIPA deposit path: account onboarding, tag registrat
 scripts/dev-env/start-servers-sandbox.sh --with-enclave
 ```
 
-Pass `--force-deploy` to redeploy the oxide stack even if `address-registry/sandbox.json` already exists (e.g. after restarting Anvil/Aztec from a clean state — a fresh L1 has none of the previously-deployed contracts, so the old manifest is stale and every service will fail to reach them).
+Pass `--force-deploy` to redeploy the oxide stack even if the generated oxide manifest already exists (e.g. after restarting Anvil/Aztec from a clean state — a fresh L1 has none of the previously-deployed contracts, so the old manifest is stale and every service will fail to reach them).
 
 Every launcher run verifies the committed `resolver_circuit` pin (`scripts/build-oxide-resolver-circuit.sh`, idempotent on the vendor sha — the pinned vk + verifier are committed, so it checks their consistency rather than compiling); the first run additionally does a one-time out-of-tree yarn build for `resolver-service` and `oxide-relayer` (see `packages/backend/oxide-relayer/run.sh`'s header comment for why — a pnpm/yarn dual `@aztec/foundation` realm breaks `instanceof` checks at runtime). The mock enclave itself needs no such build: `@oxide/tee-enclave` is already pnpm-buildable (`scripts/build-oxide-tee.mjs`) and `tee-proxy` has zero runtime dependencies, so both run directly via `tsx` in the same realm as the rest of the backend.
 
@@ -114,9 +116,9 @@ Every launcher run verifies the committed `resolver_circuit` pin (`scripts/build
 Smoke the local endpoints:
 
 ```sh
-curl -s http://localhost:8082/health
-curl -s http://localhost:8082/addresses/latest.json
-curl -s http://localhost:8082/oxide/sandbox.json
+curl -s http://localhost:8083/health
+curl -s http://localhost:8083/profiles/sandbox.json
+curl -s http://localhost:8083/oxide/sandbox.json
 curl -s http://localhost:5060/health
 curl -s http://localhost:5070/health
 curl -s http://localhost:5071/health   # --with-enclave only
@@ -131,7 +133,7 @@ address, mint local L1 sandbox tokens and transfer them to that SIPA from the ba
 pnpm --prefix packages/backend oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 ```
 
-The helper reads `address-registry/sandbox.json` or `http://localhost:8082/oxide/sandbox.json`,
+The helper reads `config-service/generated/oxide/sandbox.json` (pass `--manifestPath` for another band's file),
 uses the local `TestERC20`, checks the configured SIPA deposit-fee floor, mints to the local
 token-owner EOA, and transfers to the SIPA address. `resolver-service` and `oxide-relayer` (started
 by the launcher above) discover and sweep it automatically — no enclave needed for deposits.
@@ -152,13 +154,13 @@ EXPO_PUBLIC_NETWORK=sandbox
 EXPO_PUBLIC_NODE_URL_SANDBOX=http://localhost:8080
 EXPO_PUBLIC_L1_RPC_URL_SANDBOX=http://localhost:8545
 
-EXPO_PUBLIC_ADDRESS_REGISTRY_URL=http://localhost:8082/addresses/latest.json
+EXPO_PUBLIC_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json
+EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID=sandbox
 EXPO_PUBLIC_ACCOUNT_SERVICE_URL=http://localhost:5060
 EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true
 
+# `local` dials config-service's /oxide/sandbox.json; no manifest URL needed.
 EXPO_PUBLIC_OXIDE_ENV=local
-EXPO_PUBLIC_OXIDE_VERSION=v4
-EXPO_PUBLIC_OXIDE_MANIFEST_URL=http://localhost:8082/oxide/sandbox.json
 EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true
 
 EXPO_PUBLIC_USE_SPONSOR_FPC=true
@@ -178,7 +180,7 @@ Restart Metro after editing `.env` or running the helper; Expo inlines `EXPO_PUB
 
 `EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true` is the mobile-side half of the local account-service `IS_TEST_MODE=true`: it registers a dummy account-service key and skips native App Attest assertions. Leave it `false` for testnet/staging.
 
-`EXPO_PUBLIC_USE_SPONSOR_FPC=true` is required on a physical device — it is unrelated to account-service and gates a completely different fee path: Aztec-native L2 send fees. Without it, `FeeServiceContext` tries the real App-Attest SponsorZk flow (testnet/mainnet-only; sandbox runs no attestation-gated fee-sponsor service), enrollment never reaches `"enrolled"`, and every send fails immediately with `FeeUnavailableError: feeService-not-configured` before any signing prompt appears. The flag is auto-true on the simulator (`IS_SIMULATOR`), which is why this only bites on-device. Setting it routes fee payment through the simple `sponsorFPC` deployed above instead.
+`EXPO_PUBLIC_USE_SPONSOR_FPC=true` selects `SimulatorFeeProvider` in `FeeServiceContext` instead of the App-Attest SponsorZk flow. It is auto-true on the simulator (`IS_SIMULATOR`). It does not currently make sends work: the provider it selects is never reached, because `getDefaultSendOptions` requires an `obsidionFPC` address first and the sandbox profile carries none. Every send fails with `FeeUnavailableError: feeService-not-configured` before any signing prompt, with or without the flag.
 
 ## Run the App
 
@@ -202,22 +204,20 @@ Native proving is representative only in a Release build. The sandbox manifest r
 All of the following are confirmed working end-to-end on-device, in this order:
 
 - Aztec node returns `node_getNodeInfo`.
-- `address-registry` serves `/oxide/sandbox.json`.
+- `config-service` serves `/profiles/sandbox.json` and `/oxide/sandbox.json`.
 - Mobile boots with `EXPO_PUBLIC_NETWORK=sandbox`.
 - Account onboarding reaches local `account-service` and completes (needs the account-service signup quota raised for repeat runs — see Troubleshooting).
 - Tag claim/registration succeeds against the local Oxide `Registry`.
 - Token balance/load path resolves the local Oxide token from the manifest.
 - The on-device `Couldn't resolve your deposit address` error clears and a SIPA address renders (needs `resolver-service`, started by the launcher).
 - A SIPA funded via `oxide:sandbox:fund-sipa` sweeps to an L2 credit (needs `oxide-relayer`, started by the launcher, and `sponsorFPC`'s canonical `SponsoredFPC` node-published — both handled automatically by a fresh `oxide:sandbox:deploy`).
-- An L2 send reaches signing, proving, and submission, and lands on-chain (needs `EXPO_PUBLIC_USE_SPONSOR_FPC=true`, `obsidionFPC` deployed, and `sponsorFPC` funded — see "Deploy Obsidion Sandbox Registry Contracts").
-- Paylink creation ("Create Link") succeeds (needs `oidcKeyRegistry` deployed — same fee-payer dependency as above).
-- With `--with-enclave`: a withdrawal or other TEE-signed send completes (needs the mock enclave registered on-chain; the app now wires the sandbox TEE signer the same way as testnet/mainnet, from the manifest's `enclaveUrl`).
+- An L2 send, paylink creation ("Create Link"), and TEE-signed withdrawals all fail at fee resolution with `FeeUnavailableError` — see the note at the top of this guide. Everything up to the fee call, including enclave registration under `--with-enclave`, is unaffected.
 
 ## Troubleshooting
 
 If the app cannot reach local services on a device, rerun
 `packages/mobile/wallet-mobile/scripts/set-device-ip.sh`, verify `EXPO_PUBLIC_DEV_MACHINE_IP`, and
-re-fetch `http://<LAN-IP>:8082/oxide/sandbox.json` from the device network. If only L1 RPC fails,
+re-fetch `http://<LAN-IP>:8083/oxide/sandbox.json` from the device network. If only L1 RPC fails,
 check `http://<LAN-IP>:8545`; Anvil must be bound to `0.0.0.0` or forwarded with `socat`.
 
 If `pnpm oxide:sandbox:deploy` fails during account-service configuration, restart Anvil and Aztec from a clean state and rerun the deploy script.
@@ -226,14 +226,14 @@ If a sponsored userOp (e.g. onboarding) fails on-chain (the client's receipt pol
 
 If the resolver-service's SIPA watcher logs `broadcast failed ... SponsoredFPC instance not registered` on every retry even after publishing the FPC (`oxide:sandbox:publish-fpc` above), restart resolver-service — its broadcaster caches a failed init attempt (`initPromise ??= this.init()`) and will keep retrying against the same missing state forever rather than re-checking.
 
-If an on-chain userOp or an app send fails with `Insufficient fee payer balance`, `sponsorFPC`'s fee-juice balance ran dry — re-run `pnpm --prefix packages/backend run:deploy -n sandbox` (its `fund:*` steps refill any FPC below threshold; see "Deploy Obsidion Sandbox Registry Contracts") and retry.
+If a backend-originated L2 transaction fails with `Insufficient fee payer balance`, `sponsorFPC`'s fee-juice balance ran dry — re-run `pnpm --prefix packages/backend run:deploy -n sandbox` (its `fund:*` steps refill any FPC below threshold; see "Deploy Obsidion Sandbox Registry Contracts") and retry. This is an Aztec L2 error: an L1 ERC-4337 userOp failure is a separate path, funded through the L1 paymaster. An app send never reaches it either — it stops earlier at fee resolution.
 
-If tapping "Create Link" (paylink) fails with `Payment service not initialized`, `oidcKeyRegistry` never deployed successfully — `usePaylinkEmail`'s `PaylinkService` construction is gated on `oidcKeyRegistryAddress` resolving, and it silently stays `null` forever if the contract isn't node-visible (no error surfaces in the UI; check `packages/backend/address-registry/deployed-contracts.json`'s `oidcKeyRegistry.address.sandbox` field, or just redeploy — it's idempotent). This gate blocks both email *and* direct paylink creation, since the confirm handler checks it before branching. Almost always caused by the same `Insufficient fee payer balance` issue above — a deploy re-run refills `sponsorFPC` and re-checks `oidcKeyRegistry` in one pass.
+If tapping "Create Link" (paylink) fails with `Payment service not initialized`, `oidcKeyRegistry` never deployed successfully — `usePaylinkEmail`'s `PaylinkService` construction is gated on `oidcKeyRegistryAddress` resolving, and it silently stays `null` forever if the contract isn't node-visible (no error surfaces in the UI; check the served sandbox profile's `oidcKeyRegistry` entry at `http://localhost:8083/profiles/sandbox.json`, or just redeploy — it's idempotent). This gate blocks both email *and* direct paylink creation, since the confirm handler checks it before branching. A deploy re-run re-checks `oidcKeyRegistry`. Note that paylink creation cannot currently complete regardless, since it is an L2 transaction — see the note at the top of this guide.
 
 If the on-device `Couldn't resolve your deposit address` error persists on a physical device even though `set-device-ip.sh` ran and other services (account-service, the manifest fetch) are reachable, the resolver gateway URL is not the culprit `toDeviceUrl` normally rewrites: viem's CCIP-read pulls the gateway URL straight from the Registry's on-chain `OffchainLookup` revert (set at deploy time, hardcoded to `localhost`), not from the manifest's `resolverGatewayUrl` field. `resolver-service`'s own request log staying empty while everything else looks reachable is the tell. This is handled by a dedicated, sandbox-only `ccipRead.request` hook on the deposit-resolve `publicClient` (`useSIPADepositFlow.ts`) that rewrites the returned URLs through `toDeviceUrl` before the gateway fetch — it's a no-op on the simulator and on testnet/mainnet (real remote gateway URLs have no `localhost` to rewrite).
 
 If enclave registration (or any other L1→L2 message wait — a deposit sweep, a withdrawal) times out with no other symptom — the L1 read/writes all succeed, addresses match, the chain is visibly producing new blocks — Aztec may have embedded its own Anvil instead of using yours. Always start the Odyssey Anvil on `8545` *before* Aztec, then run Aztec with `--l1-rpc-urls http://127.0.0.1:8545`. `aztec start --local-network` embeds its own Anvil on `127.0.0.1:8545` regardless of `--l1-rpc-urls` — that flag redirects the node, not the spawn — and that embedded Anvil is a plain, non-Odyssey chain, so P-256 gasless flows (onboarding) fail with `AA23`. Whether it steals the port is platform-dependent: on linux its bind fails against your already-bound Anvil, but on macOS a `127.0.0.1` bind wins over a `0.0.0.0` one, so it shadows yours silently. Pass `ANVIL_PORT=8546` to park it elsewhere (this is what `scripts/dev-env/sandbox-up.sh` does). Because Anvil's deployer and genesis state are deterministic, a stack deployed against the embedded chain can even produce contract addresses that match a prior deployment, which reads like a code bug rather than an environment mismatch. Confirm by checking the deployed portal's `INBOX()` against `node_getNodeInfo`'s `l1ContractAddresses.inboxAddress`.
 
-If a send fails before any passkey prompt with `FeeUnavailableError: ... feeService-not-configured`, `EXPO_PUBLIC_USE_SPONSOR_FPC=true` is missing from the on-device `.env` (see "Configure Mobile Env") — the app fell through to the real App-Attest SponsorZk flow, which sandbox cannot serve. This needs a rebuild, not just a Metro restart. If the flag is already set and this still fires, `obsidionFPC` is stale or undeployed (see "Deploy Obsidion Sandbox Registry Contracts") — no rebuild needed for that case, a redeploy is picked up immediately over HTTP. If the send instead fails *after* signing/proving, at final submission, with `Insufficient fee payer balance`, see the dedicated entry above — that's `sponsorFPC` needing funding, not this.
+A send failing before any passkey prompt with `FeeUnavailableError: ... feeService-not-configured` is the expected outcome for every mobile send here; no configuration or redeploy changes it. See the note at the top of this guide.
 
 If Release mode crashes on the manifest guard, confirm `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set only in the local `.env` used for the smoke build.

@@ -76,12 +76,14 @@ function record(flavor: string, measured: ClaimFpcMeasuredTx) {
  * recorder below is the CLAIMFPC_GAS_REPORT-gated caller. `payload` must be the payload passed to
  * sendTx (a plain send's pass-through finalizer needs it).
  */
-export function withClaimFpcGasCapture<T extends { finalize?: PayloadFinalizer }>(
+export function withClaimFpcGasCapture<T>(
   payload: ExecutionPayload,
   opts: T,
   sink: (gas: ClaimFpcMeasuredTx) => void,
 ): T {
-  const inner = opts.finalize
+  // `finalize` is optional on every send-options shape, so a constrained generic would infer the
+  // constraint instead of the caller's object (weak-type inference) and lose its other fields.
+  const inner = (opts as { finalize?: PayloadFinalizer }).finalize
   const finalize: PayloadFinalizer = async (simResult) => {
     const finalized = inner ? await inner(simResult) : { payload }
     const delta = finalized.gasDelta ?? Gas.empty()
@@ -93,11 +95,7 @@ export function withClaimFpcGasCapture<T extends { finalize?: PayloadFinalizer }
 }
 
 /** Wrap sendTx opts so the send's gas is recorded under `flavor`. Identity when the recorder is off. */
-export function withClaimFpcGasRecord<T extends { finalize?: PayloadFinalizer }>(
-  flavor: string,
-  payload: ExecutionPayload,
-  opts: T,
-): T {
+export function withClaimFpcGasRecord<T>(flavor: string, payload: ExecutionPayload, opts: T): T {
   if (!enabled()) return opts
   return withClaimFpcGasCapture(payload, opts, (gas) => record(flavor, gas))
 }

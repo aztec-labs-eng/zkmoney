@@ -21,16 +21,17 @@ import {
   createOxideL1Reader,
   deriveBootstrapKey,
   NameClaimStore,
+  resolveOxideAccountFactory,
   type NameClaimRecord,
 } from "@obsidion/front-core"
 import {
+  ContractService,
   hasClaimFpcSubscription,
   loadClaimFpcPolicy,
   loadClaimFpcPolicyForTargets,
   registerSponsorFpc,
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
-  type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -77,13 +78,16 @@ export async function claimSponsorContext(
     targets?: AztecAddress[]
   } = {},
 ): Promise<ClaimSponsorContext> {
-  const [{ policy, fpcAddress }, artifact] = await Promise.all([
-    opts.targets?.length
-      ? loadClaimFpcPolicyForTargets(deps.contractService, opts.targets)
-      : loadClaimFpcPolicy(deps.contractService),
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-  ])
+  // Sequential, not parallel: the artifact fetch is anchored to the resolved address, so it cannot
+  // start until the policy read has produced one.
+  const { policy, fpcAddress } = opts.targets?.length
+    ? await loadClaimFpcPolicyForTargets(deps.contractService, opts.targets)
+    : await loadClaimFpcPolicy(deps.contractService)
   const address = fpcAddress!
+  const artifact = await deps.contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.claimFpc,
+    address,
+  )
   // Registration leads the subscription read below. `has_subscription` is a utility call on the FPC,
   // and a PXE that holds neither the instance nor the class throws instead of answering — which the
   // read takes for "unsubscribed", replaying the one-per-account claim nullifier. Registration is
@@ -173,7 +177,7 @@ async function recoverNameClaim(
   config: WebWalletConfig,
 ): Promise<NameClaimRecord | null> {
   const tuple = await getOxideTuple(config)
-  const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
+  const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
   const publicClient = l1PublicClient(config)
 

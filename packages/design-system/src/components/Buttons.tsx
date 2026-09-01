@@ -4,8 +4,10 @@ import { Icon } from "./Icon"
 
 export interface PrimaryGradientButtonProps {
   title: string
-  /** "gradient" = brand purple→cyan primary; "dark" = liquid-glass secondary. */
-  buttonStyle?: "gradient" | "dark"
+  /** "gradient" = brand purple→cyan primary; "dark" = liquid-glass secondary; "danger" = pink capsule. */
+  buttonStyle?: "gradient" | "dark" | "danger"
+  /** Leading icon name (e.g. "share", "file-copy"). */
+  leadingIcon?: string
   /** Trailing icon name (e.g. "arrow-right"). */
   trailingIcon?: string
   isLoading?: boolean
@@ -28,10 +30,11 @@ const DARK_GLASS_OPTICS = {
   brightness: 0,
 }
 
-/** Full-width 56px capsule CTA. "gradient" = high-emphasis primary; "dark" = liquid-glass secondary. */
+/** Full-width 56px capsule CTA. "gradient" = primary; "dark" = liquid-glass secondary; "danger" = destructive. */
 export function PrimaryGradientButton({
   title,
   buttonStyle = "gradient",
+  leadingIcon,
   trailingIcon,
   isLoading = false,
   isDisabled = false,
@@ -42,6 +45,7 @@ export function PrimaryGradientButton({
   const disabled = isLoading || isDisabled
   const label = (
     <span className="zkm-primary-btn__label" style={isLoading ? { opacity: 0 } : undefined}>
+      {leadingIcon && <Icon name={leadingIcon} size={24} />}
       {title}
       {trailingIcon && <Icon name={trailingIcon} size={18} />}
     </span>
@@ -79,7 +83,7 @@ export function PrimaryGradientButton({
       type="button"
       className={[
         "zkm-btn-reset zkm-pressable zkm-primary-btn",
-        "zkm-primary-btn--gradient",
+        buttonStyle === "danger" ? "zkm-primary-btn--danger" : "zkm-primary-btn--gradient",
         disabled ? "zkm-primary-btn--disabled" : "",
         className,
       ]
@@ -177,7 +181,11 @@ export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowP
           onClick={a.disabled ? undefined : a.onClick}
         >
           <span className="zkm-quick-action__tile">
-            <Icon name={a.icon} size={26} color={a.disabled ? "rgba(255,255,255,0.35)" : "#fff"} />
+            <Icon
+              name={a.icon}
+              size={26}
+              color={a.disabled ? "rgba(255,255,255,0.35)" : "var(--text-secondary)"}
+            />
           </span>
           <span className="zkm-quick-action__caption">{a.title}</span>
         </button>

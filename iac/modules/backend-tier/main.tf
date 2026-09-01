@@ -4,16 +4,6 @@
 locals {
   name_prefix = "obsidion-${var.env}"
 
-  # Everything X sign-in derives from the single account_service_enabled_services input so the
-  # three coupled settings cannot drift — config.ts throws when they disagree.
-  account_service_sub_services = [for s in split(",", var.account_service_enabled_services) : trimspace(s)]
-  account_service_xauth        = contains(local.account_service_sub_services, "xauth")
-
-  # Browsers cannot do App Attest, so x-session is their credential — paired with app-attest so
-  # iOS keeps working on the same instance.
-  account_service_accepted_credentials = local.account_service_xauth ? "app-attest,x-session" : "app-attest"
-  account_service_browser_capable      = var.account_service_ens_domain != null
-
   # IAM namespaces only — the key-level surface lives in iac/secrets/manifest.json (GitHub
   # Environments seed it; sync-secrets.sh is the only SSM writer). Task roles are scoped to
   # /common/ plus their own service path.

@@ -17,12 +17,14 @@ import type { ContractName } from "@obsidion/core/types"
 import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
+  carryRetiredClaimFpc,
   manifestArtifacts,
   manifestClassIds,
+  manifestOxideProvenance,
   resolveManifestHandoff,
   writeManifestEnvelope,
 } from "../src/manifestSlice.js"
-import type { ManifestSliceInput } from "../src/manifestSlice.js"
+import type { ManifestEnvelope, ManifestSliceInput } from "../src/manifestSlice.js"
 
 /** A stand-in that carries only the contract it came from, so the mapping is what gets asserted. */
 const tagged = (contract: ContractName) => ({ tag: contract } as unknown as ContractArtifact)
@@ -31,14 +33,13 @@ const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntr
   (
     [
       "sponsorFPC",
-      "obsidionFPC",
       "oidcKeyRegistry",
       "passwordFPC",
       "claimFpc",
       "paylinkDirect",
       "paylinkEmail",
       "obsidionAccountAlpha",
-      "assertedToken",
+      "oxideToken",
     ] as const
   ).map((contract) => [contract, tagged(contract)]),
 )
@@ -46,29 +47,25 @@ const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntr
 const hex = (n: number, bytes: number) => "0x" + n.toString(16).padStart(bytes * 2, "0")
 const CLASS = (n: number) => hex(n, 32)
 const L2 = (n: number) => hex(0xa0 + n, 32)
-const FACTORY = hex(0xf1, 20)
 
 const CLASS_IDS: Record<string, string> = {
   adminAccount: CLASS(1),
   sponsorFPC: CLASS(2),
-  obsidionFPC: CLASS(3),
   oidcKeyRegistry: CLASS(4),
   passwordFPC: CLASS(5),
   claimFpc: CLASS(6),
   paylinkDirect: CLASS(7),
   paylinkEmail: CLASS(8),
-  alphaAccount: CLASS(9),
+  obsidionAccountAlpha: CLASS(9),
 }
 
 const POLICY_MANIFEST = { version: 1, depth: 6, root: "0x0a", entries: [] }
 
 const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSliceInput => ({
-  accountFactory: FACTORY,
   classIds: CLASS_IDS,
   addresses: {
     adminAccount: L2(1),
     sponsorFPC: L2(2),
-    obsidionFPC: L2(3),
     oidcKeyRegistry: L2(4),
     claimFpc: L2(5),
     passwordFPC: L2(6),
@@ -92,21 +89,20 @@ describe("manifest artifact mapping", () => {
     expect(manifestArtifacts(CATALOG)).toEqual({
       adminAccount: ADMIN_ACCOUNT_ARTIFACT,
       sponsorFPC: tagged("sponsorFPC"),
-      obsidionFPC: tagged("obsidionFPC"),
       oidcKeyRegistry: tagged("oidcKeyRegistry"),
       passwordFPC: tagged("passwordFPC"),
       claimFpc: tagged("claimFpc"),
       paylinkDirect: tagged("paylinkDirect"),
       paylinkEmail: tagged("paylinkEmail"),
-      alphaAccount: tagged("obsidionAccountAlpha"),
+      obsidionAccountAlpha: tagged("obsidionAccountAlpha"),
     })
   })
 
-  it("reaches for no asserted-token artifact — that address is oxide's, never copied", () => {
+  it("reaches for no oxide-token artifact — that address is oxide's, never copied", () => {
     const artifacts = manifestArtifacts(CATALOG)
 
-    expect(Object.keys(artifacts)).not.toContain("assertedToken")
-    expect(Object.values(artifacts)).not.toContainEqual(tagged("assertedToken"))
+    expect(Object.keys(artifacts)).not.toContain("oxideToken")
+    expect(Object.values(artifacts)).not.toContainEqual(tagged("oxideToken"))
   })
 
   it("fails loudly when a catalog artifact is missing", () => {
@@ -119,10 +115,8 @@ describe("manifest slice", () => {
   it("emits addresses, class ids and ClaimFPC's flat meta for a testnet deployment", () => {
     expect(buildManifestSlice(testnetInput())).toEqual({
       contracts: {
-        accountFactory: { address: FACTORY },
         adminAccount: { address: L2(1), classId: CLASS(1) },
         sponsorFPC: { address: L2(2), classId: CLASS(2) },
-        obsidionFPC: { address: L2(3), classId: CLASS(3) },
         oidcKeyRegistry: { address: L2(4), classId: CLASS(4) },
         claimFpc: {
           address: L2(5),
@@ -132,7 +126,7 @@ describe("manifest slice", () => {
         passwordFPC: { address: L2(6), classId: CLASS(5) },
         paylinkDirect: { classId: CLASS(7) },
         paylinkEmail: { classId: CLASS(8) },
-        alphaAccount: { classId: CLASS(9) },
+        obsidionAccountAlpha: { classId: CLASS(9) },
       },
       vkeys: { zkJwtVkeyHash: hex(0x2e, 32) },
     })
@@ -141,7 +135,7 @@ describe("manifest slice", () => {
   it("gives the class-only entries a class id and no address", () => {
     const { contracts } = buildManifestSlice(testnetInput())
 
-    for (const name of ["paylinkDirect", "paylinkEmail", "alphaAccount"]) {
+    for (const name of ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"]) {
       expect(contracts[name]).not.toHaveProperty("address")
       expect(contracts[name]).toHaveProperty("classId")
     }
@@ -164,16 +158,16 @@ describe("manifest slice", () => {
   it("never emits the oxide-owned token", () => {
     const { contracts } = buildManifestSlice(testnetInput())
 
-    expect(Object.keys(contracts)).not.toContain("assertedToken")
+    expect(Object.keys(contracts)).not.toContain("oxideToken")
   })
 
   it("refuses an address for anything it does not publish an instance of", () => {
     const poisoned = testnetInput({
-      addresses: { ...testnetInput().addresses, assertedToken: L2(9) },
-      classIds: { ...CLASS_IDS, assertedToken: CLASS(10) },
+      addresses: { ...testnetInput().addresses, oxideToken: L2(9) },
+      classIds: { ...CLASS_IDS, oxideToken: CLASS(10) },
     })
 
-    expect(() => buildManifestSlice(poisoned)).toThrow(/assertedToken/)
+    expect(() => buildManifestSlice(poisoned)).toThrow(/oxideToken/)
   })
 
   it("fails loudly when a deployed contract has no class id", () => {
@@ -184,7 +178,7 @@ describe("manifest slice", () => {
 })
 
 describe("manifest handoff", () => {
-  it("leaves a deploy with neither option ledger-only", () => {
+  it("leaves a deploy with neither option chain-only", () => {
     expect(resolveManifestHandoff({})).toBeUndefined()
   })
 
@@ -239,7 +233,7 @@ describe("manifest envelope", () => {
       gitSha: "a".repeat(40),
       oxide,
     })
-    expect(written.contracts.accountFactory).toEqual({ address: FACTORY })
+    expect(written.contracts.accountFactory).toBeUndefined()
     expect(written.vkeys.zkJwtVkeyHash).toEqual(hex(0x2e, 32))
   })
 
@@ -256,5 +250,75 @@ describe("manifest envelope", () => {
 
     expect(readdirSync(runDir)).toEqual(["contracts.json"])
     expect(existsSync(join(runDir, "contracts.json.tmp"))).toBe(false)
+  })
+})
+
+describe("oxide provenance", () => {
+  const read = (gitSha: string) => ({
+    manifestUrl: "https://env-registry.example/staging.json",
+    stack: "v5",
+    tuple: { timestamp: "2026-08-19T12:00:00Z", gitSha },
+  })
+
+  it("carries the entry's commit when it names one", () => {
+    expect(manifestOxideProvenance(read("a".repeat(40)))).toEqual({
+      manifestUrl: "https://env-registry.example/staging.json",
+      stack: "v5",
+      timestamp: "2026-08-19T12:00:00Z",
+      gitSha: "a".repeat(40),
+    })
+  })
+
+  it("drops a placeholder sha rather than publishing a pin nothing can match", () => {
+    for (const placeholder of ["local", "", "A".repeat(40), "abc123"]) {
+      expect(manifestOxideProvenance(read(placeholder))).not.toHaveProperty("gitSha")
+    }
+  })
+})
+
+describe("carryRetiredClaimFpc", () => {
+  const MANIFEST_A = { root: "0x0a" }
+  const MANIFEST_B = { root: "0x0b" }
+  const envelope = (claimFpc: Record<string, unknown>): ManifestEnvelope =>
+    ({ contracts: { claimFpc } } as unknown as ManifestEnvelope)
+
+  it("moves the displaced live record into retired, deduped by address", () => {
+    const prev = envelope({ address: "0x0AA", meta: { policyManifest: MANIFEST_A } })
+    const once = carryRetiredClaimFpc(prev, "0x0bb")
+    expect(once).toEqual([{ address: "0x0AA", policyManifest: MANIFEST_A }])
+    const again = carryRetiredClaimFpc(
+      envelope({ address: "0x0aa", meta: { policyManifest: MANIFEST_A, retired: once } }),
+      "0x0bb",
+    )
+    expect(again).toEqual([{ address: "0x0aa", policyManifest: MANIFEST_A }])
+  })
+
+  it("replaces a same-address entry whose manifest differs (fresh chain reuses the canonical address)", () => {
+    const prev = envelope({
+      address: "0x0aa",
+      meta: {
+        policyManifest: MANIFEST_B,
+        retired: [{ address: "0x0AA", policyManifest: MANIFEST_A }],
+      },
+    })
+    expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([
+      { address: "0x0aa", policyManifest: MANIFEST_B },
+    ])
+  })
+
+  it("drops a retired entry equal to the new live address (crash-after-retire leftovers)", () => {
+    const prev = envelope({
+      address: "0x0bb",
+      meta: {
+        policyManifest: MANIFEST_B,
+        retired: [{ address: "0x0BB", policyManifest: MANIFEST_A }],
+      },
+    })
+    expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([])
+  })
+
+  it("is empty without a previous envelope or without an address/manifest pair", () => {
+    expect(carryRetiredClaimFpc(undefined, "0x0bb")).toEqual([])
+    expect(carryRetiredClaimFpc(envelope({ address: "0x0aa", meta: {} }), "0x0bb")).toEqual([])
   })
 })

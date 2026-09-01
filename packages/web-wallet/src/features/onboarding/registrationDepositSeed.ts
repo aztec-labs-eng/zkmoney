@@ -1,0 +1,112 @@
+/**
+ * Self-initiated intent tracking for registration deposits (sipa-intents.md §Wallet): the discovery
+ * note carries no intent type, so a registration deposit's claim inputs must be recorded by the
+ * wallet itself — this seeder writes them into the SIPA rail's store, whose known-address scan then
+ * reads the L1 sweep and claims the bridged funds. `healRegistrationDeposits` covers records from
+ * before the seeder existed (or whose seed was lost): with the wallet unlocked it re-derives each
+ * custodial registration and seeds the ones whose address still re-derives.
+ */
+
+import type { Address } from "viem"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import {
+  SIPADepositStore,
+  createRegistrationSipaDeriver,
+  isTerminalRegistrationPhase,
+  type PendingRegistrationRecord,
+  type RegistrationSipaSeed,
+} from "@obsidion/front-core"
+import type { WebWalletConfig } from "../../config/env"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { loadWalletIdentity } from "../identity/walletIdentity"
+import { oxideEnvFor } from "../../config/oxideTuple"
+import { getPendingStore } from "./webRegistration"
+
+/** The rail-facing seeder the registration machine calls; idempotent — an existing record wins. */
+export function makeRegistrationDepositSeeder(env: {
+  feeToken: string
+  l1ChainId: number
+}): (seed: RegistrationSipaSeed) => Promise<void> {
+  return async (seed) => {
+    const store = SIPADepositStore.get(webStorage)
+    if (store.get(seed.sipaAddress as Address)) return
+    await store.upsert(
+      seed.sipaAddress as Address,
+      { phase: "broadcast" },
+      {
+        recipientL2Address: seed.recipientL2Address,
+        messageSecret: seed.messageSecret,
+        recipientHash: seed.recipientHash,
+        recoveryAddress: seed.recoveryAddress,
+        l1ChainId: env.l1ChainId,
+        amount: "0",
+        tokenSymbol: WALLET_TOKEN_SYMBOL,
+        startTime: Date.now(),
+        tokenAddress: env.feeToken as Address,
+      },
+    )
+  }
+}
+
+/** A registration whose funds the rail should be tracking: money touched it, or it registered. */
+function fundsBearing(record: PendingRegistrationRecord): boolean {
+  return (
+    record.phase === "confirmed" ||
+    record.fundedAt !== undefined ||
+    record.sweptAt !== undefined ||
+    record.fundingTxHash !== undefined
+  )
+}
+
+/**
+ * One pass over this wallet's registrations, seeding any funds-bearing record the rail does not
+ * know. Requires the unlocked master secret (re-derivation); silently does nothing when locked. A
+ * record whose address no longer re-derives is a previous iteration's and is skipped, per the
+ * no-backwards-compatibility rule.
+ */
+export async function healRegistrationDeposits(config: WebWalletConfig): Promise<number> {
+  const identity = loadWalletIdentity()
+  if (!identity) return 0
+  const secret = await getAuthService()?.getSecretKey?.()
+  if (!secret) return 0
+  const store = SIPADepositStore.get(webStorage)
+  const candidates = getPendingStore()
+    .list()
+    .filter(
+      (r) =>
+        r.l2Address.toLowerCase() === identity.address.toLowerCase() &&
+        (fundsBearing(r) || !isTerminalRegistrationPhase(r.phase)) &&
+        !store.get(r.sipaAddress as Address),
+    )
+  if (candidates.length === 0) return 0
+
+  const { tuple, env, publicClient } = await oxideEnvFor(config)
+  const derive = createRegistrationSipaDeriver({ publicClient, env, tuple, network: config.network })
+  const seeder = makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId })
+  let seeded = 0
+  for (const record of candidates) {
+    try {
+      const derivation = await derive({
+        owner: record.account as Address,
+        nameHash: record.nameHash,
+        l2Address: record.l2Address,
+        beneficiaryId: record.beneficiaryId,
+        masterSecret: secret,
+      })
+      if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) continue
+      await seeder({
+        sipaAddress: derivation.sipaAddress,
+        messageSecret: derivation.sharedSecretSalt,
+        recipientHash: derivation.recipientCommitment,
+        recoveryAddress: derivation.sipaArgs.recoveryAddress as `0x${string}`,
+        recipientL2Address: record.l2Address,
+      })
+      seeded += 1
+    } catch (err) {
+      console.warn("[registrationDepositSeed] heal failed for", record.tag, err)
+    }
+  }
+  if (seeded > 0) console.info(`[registrationDepositSeed] healed ${seeded} registration deposit(s)`)
+  return seeded
+}

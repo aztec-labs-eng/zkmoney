@@ -37,8 +37,9 @@ import { getOxideTuple } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { runUserFlow } from "../provingGate"
 
-/** Progress stages for the withdraw screen's StageProgress list. */
+/** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
 
 export function getWithdrawalStore(): WithdrawalStorage {
@@ -116,11 +117,25 @@ export interface WithdrawDeps {
  * errors (the sponsored send resolves only after the L2 receipt), and the
  * message is preserved for the activity row.
  */
-export async function submitSponsoredWithdrawal(
+export function submitSponsoredWithdrawal(
   deps: WithdrawDeps,
   recipient: Address,
   amountDisplay: string,
   onStage: (stage: WithdrawStage) => void,
+  recipientAlias?: string,
+): Promise<WithdrawalRecord> {
+  return runUserFlow(() =>
+    submitSponsoredWithdrawalFlow(deps, recipient, amountDisplay, onStage, recipientAlias),
+  )
+}
+
+async function submitSponsoredWithdrawalFlow(
+  deps: WithdrawDeps,
+  recipient: Address,
+  amountDisplay: string,
+  onStage: (stage: WithdrawStage) => void,
+  /** User label for the recipient; shown by the sheet and the activity row. */
+  recipientAlias?: string,
 ): Promise<WithdrawalRecord> {
   const store = getWithdrawalStore()
   await store.load()
@@ -144,6 +159,7 @@ export async function submitSponsoredWithdrawal(
     operationId,
     recipient,
     recipientProvenance: "saved-recipient",
+    recipientAlias: recipientAlias?.trim() || undefined,
     amount: amountDisplay,
     tokenSymbol: token.symbol,
     phase: "submitting",
@@ -174,7 +190,10 @@ export async function submitSponsoredWithdrawal(
     return mined
   } catch (err) {
     const message = err instanceof Error ? err.message : "Withdrawal failed"
-    await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+    // A cancel thrown from the "proving" stage callback lands before the burn: drop the seed
+    // rather than leaving a failed row behind.
+    if (message === "Cancelled") await store.remove(localId).catch(() => {})
+    else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   }
 }

@@ -55,7 +55,7 @@ import { getCertStagingEntries } from "@oxide/oxide-lib/attestation/cabundle.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
 import type { TestAttestationFixture } from "./gen_test_attestation.js"
 
-import { AssertedTokenContract } from "@obsidion/contracts"
+import { OxideTokenContract } from "@obsidion/contracts"
 import { Network, type NetworkType } from "../../../src/index.js"
 import { getBlockBaseMaxFees, waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import type { ObsidionWalletBackend } from "../../../src/obsidion/ObsidionWalletBackend.js"
@@ -76,7 +76,7 @@ export interface RegisterTeeSignerParams {
   nitroValidatorAddress: Hex
   /** Deployed L2 bridge address — `consume_signer_registration` runs on this contract. */
   l2BridgeAddress: AztecAddress
-  /** L2 bridge artifact for instantiating `AssertedTokenContract.at(...)`. */
+  /** L2 bridge artifact for instantiating `OxideTokenContract.at(...)`. */
   bridgeArtifact: ContractArtifact
   /** Aztec wallet backend that owns the `relayerAccount` PXE / sim infra. */
   wallet: ObsidionWalletBackend
@@ -196,7 +196,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
 
   // Step 6: consume on L2 — flips `approved_signers[poseidon2(x,y)]` to true.
   logger.info("Consuming registration message on L2")
-  const bridge = AssertedTokenContract.at(
+  const bridge = OxideTokenContract.at(
     l2BridgeAddress,
     params.bridgeArtifact,
     params.wallet,

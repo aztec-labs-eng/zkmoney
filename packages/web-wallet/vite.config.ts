@@ -15,13 +15,13 @@ const crossOriginIsolation = {
   "Cross-Origin-Embedder-Policy": "require-corp",
 }
 
-// account-service listens on 5060 — the SIP port, on every browser's restricted
-// list (net::ERR_UNSAFE_PORT) — so the app reaches it same-origin through this
-// proxy; the mock TEE enclave rides the same pattern (CORS-free same-origin).
-// Production fronts both behind the app origin the same way.
+// The app reaches account-service same-origin through this proxy (CORS-free); the
+// mock TEE enclave rides the same pattern. Production fronts both behind the app
+// origin the same way. account-service listens on 8060 — off the SIP ports 5060/5061,
+// which browsers and undici fetch reject (net::ERR_UNSAFE_PORT / "bad port").
 const backendProxies = {
   "/svc/account": {
-    target: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
+    target: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:8060",
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
   },
@@ -42,11 +42,13 @@ const backendProxies = {
     rewrite: (path: string) => path.replace(/^\/svc\/predicate/, ""),
   },
   // zkmoney-api (analytics + error reports). The AWS slot serves this path from its CDN's
-  // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/analytics.
-  "/svc/analytics": {
+  // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/usage.
+  "/svc/usage": {
     target: process.env.ANALYTICS_TARGET ?? "http://localhost:5070",
     changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/svc\/analytics/, ""),
+    rewrite: (path: string) => path.replace(/^\/svc\/usage/, "/v1/usage"),
+    // Stamps the ingest gate like the deployed svc-proxy; default matches zkmoney-api's .env.example.
+    headers: { "x-metrics-key": process.env.ANALYTICS_METRICS_KEY ?? "0".repeat(64) },
   },
 }
 
@@ -131,12 +133,62 @@ function gateServer(server: { middlewares: Connect.Server }) {
 // lazy PXE client's dynamic imports, killing an in-flight sync/prove. Excluding
 // them instead breaks CJS interop (detect-node). Long wallet flows must run
 // against `pnpm build && pnpm preview` (no optimizer); the e2e scripts do.
+/**
+ * Emits the config target the build actually baked, so a deploy can assert on it.
+ */
+let buildTargetEnv: Record<string, string | undefined> = {}
+const buildTargetManifest: Plugin = {
+  name: "obsidion-build-target-manifest",
+  apply: "build",
+  configResolved(config) {
+    buildTargetEnv = config.env as Record<string, string | undefined>
+  },
+  generateBundle() {
+    const env = buildTargetEnv
+    this.emitFile({
+      type: "asset",
+      fileName: "build-target.json",
+      source: JSON.stringify(
+        {
+          VITE_NETWORK: env.VITE_NETWORK ?? "",
+          VITE_CONFIG_PROFILE_URL: env.VITE_CONFIG_PROFILE_URL ?? "",
+          VITE_CONFIG_EXPECTED_PROFILE_ID: env.VITE_CONFIG_EXPECTED_PROFILE_ID ?? "",
+        },
+        null,
+        2,
+      ),
+    })
+  },
+}
+
+// VITE_PROFILER=true is the only build that carries the profiler, and it downlevels. Zone.js sees an await boundary only when
+// async/await is compiled to a generator driven by a user-space `Promise.resolve().then()`: V8's
+// fast-await path resumes a native async function without ever calling that, and the profiler's
+// spans then all land as roots. `chrome54` is the newest engine predating async/await, so it forces
+// exactly that lowering, and it lowers the whole bundle — a dep that keeps native async/await
+// breaks the chain on its own. A browser target rather than an `esNNNN` one because the wallet and
+// aztec are full of `10n`: the chunk pass downgrades an un-lowerable BigInt literal to a warning,
+// where an ES target refuses the build outright.
+//
+// This is `build.target` alone, so it is a whole-bundle pass over the emitted chunks — `oxc.target`
+// would lower the same code per module but hard-fails on those BigInt literals, and it is the
+// dev-server path anyway, which long wallet flows already cannot use (see optimizeDeps below).
+// Profile against `pnpm build && pnpm preview`.
+//
+// The lowering is not free: a profiling build's absolute timings run slower than production's, so
+// read proportions from it and compare only against another profiling build, never against a
+// production one.
+//
+// Reads process.env, not import.meta.env: this is the config that BAKES the latter.
+const buildTarget = process.env.VITE_PROFILER === "true" ? "chrome54" : undefined
+
 export default defineConfig({
   // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
   // builds emit circuit/oracle traces.
   define: {
     "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
   },
+  ...(buildTarget ? { build: { target: buildTarget } } : {}),
   plugins: [
     react(),
     nodePolyfills({ include: ["buffer", "assert", "util"] }),
@@ -144,6 +196,7 @@ export default defineConfig({
     sqliteRuntimeAssets,
     wasmContentType,
     basicAuthGate,
+    buildTargetManifest,
   ],
   // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
   // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
