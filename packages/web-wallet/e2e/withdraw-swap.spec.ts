@@ -51,14 +51,18 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
   await page.getByPlaceholder("Enter or paste address").fill(RECIPIENT)
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled({ timeout: 30_000 })
 
-  const receiveAs = page.getByRole("button", { name: /DAI/ }).first()
+  // The picker button is named by its "Receive as" label; its text is the selected asset.
+  const receiveAs = page.getByRole("button", { name: "Receive as" })
+  await expect(receiveAs).toHaveText(/DAI/, { timeout: 30_000 })
   await receiveAs.click()
   await page.getByRole("option", { name: /USDC/ }).click()
   await page.getByRole("button", { name: "Continue" }).click()
 
   // WithdrawToWalletModal predates the shared Modal component and is a plain modal div.
   const amountDialog = page.locator(".ww-modal.ww-deposit-warning")
-  await amountDialog.getByLabel("Amount", { exact: true }).fill(WITHDRAW_AMOUNT)
+  const amountInput = amountDialog.getByRole("textbox")
+  await expect(amountInput).toBeVisible({ timeout: 30_000 })
+  await amountInput.fill(WITHDRAW_AMOUNT)
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toBeVisible({ timeout: 60_000 })
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toContainText("USDC")
 
