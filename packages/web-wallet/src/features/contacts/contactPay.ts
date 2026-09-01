@@ -91,6 +91,7 @@ export function sendToContact(
     amountDisplay: string
     expectedL2Address?: string
     note?: string
+    requestId?: string
   },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
