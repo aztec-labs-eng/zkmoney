@@ -286,6 +286,19 @@ export const DASHBOARDS: DashboardSpec[] = [
         query: trends([ev("onboarding_started")], { breakdown: ["entry"] }),
       },
       {
+        name: "Campaign-to-first-payment funnel",
+        description:
+          "The ULT-505 read: campaign entrants (entry=campaign) through completion to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag onboarding.",
+        query: funnel(
+          [
+            ev("onboarding_started", { filters: [where("entry", "campaign")] }),
+            ev("onboarding_completed"),
+            ev("send_submitted"),
+          ],
+          { windowDays: 30 },
+        ),
+      },
+      {
         name: "Admission outcomes",
         description:
           "How often a verify admits vs bounces, and where. `gate` rows are the WalletGate bounce, which runs no verify and reports outcome=unknown.",
