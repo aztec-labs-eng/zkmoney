@@ -103,10 +103,8 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
   expect(swap!.swapEscrow).toBeTruthy()
   expect(swap!.swapNonce).toBeTruthy()
 
-  const ROUTE = { USDC: 0, USDT: 1, ETH: 2 } as const
-  const route = ROUTE[swap!.swapOutput as keyof typeof ROUTE]
   const out = execSync(
-    `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${route} ${swap!.recipient} ` +
+    `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${swap!.swapOutput} ${swap!.recipient} ` +
       `${swap!.swapRelayerTip} ${swap!.swapNonce}`,
     { cwd: BACKEND_DIR, stdio: "pipe", timeout: 300_000 },
   ).toString()
