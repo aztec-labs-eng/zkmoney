@@ -1,12 +1,17 @@
-name: Build @obsidion dist chain
+name: Build the @obsidion dist chain
 description: >-
-  The core -> contracts -> sdk -> front-core dist chain the browser wallet resolves from, restored
-  from cache or built on a miss.
+  The core -> contracts -> sdk chain (plus the vendored @oxide build), restored from cache or built
+  on a miss. `scope: web` widens it to config-client and front-core for the browser wallet.
 
-# Deliberately a cache rather than a producer job the consumers depend on: the e2e shards already
-# run this build concurrently, so lifting it into a producer would remove ~1.7 min of parallel work
-# and add ~3.6 min of serial work ahead of it — a net loss on the critical path. Every consumer
-# shares the key, so whichever runs first warms the rest.
+# One action for every job that needs this chain, so the path list and the key live in one place.
+# Two scopes because the sets genuinely differ: widening the sdk scope to the web superset would
+# make sdk-tests, fpc-helpers, front-core and profile-consumers miss on every front-core edit and
+# build more than they need. `web` adds two paths (blank lines in a cache `path` are ignored) and
+# selects its own key shape.
+#
+# Deliberately a cache rather than a producer job the consumers depend on: consumers already run
+# this build concurrently, so lifting it into a producer would remove parallel work and add serial
+# work ahead of it — a net loss on the critical path. Whichever job runs first warms the rest.
 #
 # LOAD-BEARING KEY: `packages/contracts/dist/artifacts/target/` holds COPIES of the compiled
 # contract artifacts, so a hit serves whatever artifacts the cached dist was built from — not the
@@ -16,6 +21,9 @@ description: >-
 # deployed contract does not have.
 
 inputs:
+  scope:
+    description: '`sdk` for the core->sdk chain; `web` to also cache config-client and front-core.'
+    default: sdk
   oxide-sha:
     description: Vendored oxide commit, from init-oxide-submodule.sh.
     required: true
@@ -38,11 +46,9 @@ runs:
       with:
         path: |
           packages/core/dist
-          packages/config-client/dist
           packages/contracts/dist
           packages/proving-progress/dist
           packages/sdk/dist
-          packages/front-core/dist
           vendor/oxide/l1-contracts/node_modules
           vendor/oxide/l1-contracts/out
           vendor/oxide/l1-contracts/lib/nitro-validator/out
@@ -56,9 +62,13 @@ runs:
           vendor/oxide/noir-projects/frozen_notes_refund/target
           vendor/oxide/noir-projects/frozen_deposit_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
+          ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
+          ${{ inputs.scope == 'web' && 'packages/front-core/dist' || '' }}
+        # Two key shapes, not one templated string: both must stay byte-identical to the keys
+        # these jobs used before this action existed, or every warm cache is thrown away.
         key:
-          web-deps-${{ inputs.oxide-sha }}-${{ inputs.aztec-version }}-${{
-          hashFiles('packages/core/src/**', 'packages/core/package.json',
+          ${{ inputs.scope == 'web' && format('web-deps-{0}-{1}-{2}', inputs.oxide-sha,
+          inputs.aztec-version, hashFiles('packages/core/src/**', 'packages/core/package.json',
           'packages/config-client/src/**', 'packages/config-client/package.json',
           'packages/contracts/src/**/*.ts',
           'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
@@ -66,11 +76,24 @@ runs:
           'packages/contracts/package.json', 'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/sdk/src/**',
           'packages/sdk/package.json', 'packages/front-core/src/**',
-          'packages/front-core/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
+          'packages/front-core/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml')) ||
+          format('sdk-build-{0}-{1}-{2}', inputs.oxide-sha, inputs.aztec-version,
+          hashFiles('packages/core/src/**',
+          'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+          'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+          'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
+          'packages/contracts/package.json', 'packages/proving-progress/src/**',
+          'packages/proving-progress/package.json', 'packages/sdk/src/**',
+          'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml')) }}
+
+    # `@obsidion/sdk`'s own build chains proving-progress -> contracts -> build-oxide-tee -> tsc, so
+    # this one command is the whole sdk-scope chain.
+    - if: steps.cache.outputs.cache-hit != 'true' && inputs.scope == 'sdk'
+      shell: bash
+      run: pnpm --filter @obsidion/sdk build
 
     # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
-    # build:sdk chains core -> contracts -> sdk plus build-oxide-tee (the vendored @oxide packages).
-    - if: steps.cache.outputs.cache-hit != 'true'
+    - if: steps.cache.outputs.cache-hit != 'true' && inputs.scope == 'web'
       shell: bash
       run: |
         pnpm --filter @obsidion/config-client build

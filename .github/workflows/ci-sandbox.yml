@@ -217,44 +217,11 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
-      # the whole build step is skipped on a hit instead. Every job building this chain shares
-      # the key, so whichever runs first warms the rest.
-      - name: Cache sdk chain build output
-        id: cache-sdk-build
-        uses: actions/cache@v4
+      - name: Build SDK dist chain
+        uses: ./.github/actions/build-dist-chain
         with:
-          path: |
-            packages/core/dist
-            packages/contracts/dist
-            packages/proving-progress/dist
-            packages/sdk/dist
-            vendor/oxide/l1-contracts/node_modules
-            vendor/oxide/l1-contracts/out
-            vendor/oxide/l1-contracts/lib/nitro-validator/out
-            vendor/oxide/yarn-project/l1-contracts/src/abis
-            vendor/oxide/yarn-project/oxide-lib/dest
-            vendor/oxide/yarn-project/resolver-lib/dest
-            vendor/oxide/yarn-project/tee-enclave/dest
-            vendor/oxide/yarn-project/l1-contracts/dest
-            vendor/oxide/yarn-project/refund-proof/dest
-            vendor/oxide/yarn-project/oxide-client/dest
-            vendor/oxide/noir-projects/frozen_notes_refund/target
-            vendor/oxide/noir-projects/frozen_deposit_refund/target
-            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
-          key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/core/src/**',
-            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
-            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-            'packages/contracts/package.json', 'packages/proving-progress/src/**',
-            'packages/proving-progress/package.json', 'packages/sdk/src/**',
-            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
-
-      - name: Build SDK (cache miss only)
-        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
-        run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
@@ -343,44 +310,11 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
-      # the whole build step is skipped on a hit instead. Every job building this chain shares
-      # the key, so whichever runs first warms the rest.
-      - name: Cache sdk chain build output
-        id: cache-sdk-build
-        uses: actions/cache@v4
+      - name: Build SDK dist chain
+        uses: ./.github/actions/build-dist-chain
         with:
-          path: |
-            packages/core/dist
-            packages/contracts/dist
-            packages/proving-progress/dist
-            packages/sdk/dist
-            vendor/oxide/l1-contracts/node_modules
-            vendor/oxide/l1-contracts/out
-            vendor/oxide/l1-contracts/lib/nitro-validator/out
-            vendor/oxide/yarn-project/l1-contracts/src/abis
-            vendor/oxide/yarn-project/oxide-lib/dest
-            vendor/oxide/yarn-project/resolver-lib/dest
-            vendor/oxide/yarn-project/tee-enclave/dest
-            vendor/oxide/yarn-project/l1-contracts/dest
-            vendor/oxide/yarn-project/refund-proof/dest
-            vendor/oxide/yarn-project/oxide-client/dest
-            vendor/oxide/noir-projects/frozen_notes_refund/target
-            vendor/oxide/noir-projects/frozen_deposit_refund/target
-            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
-          key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/core/src/**',
-            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
-            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-            'packages/contracts/package.json', 'packages/proving-progress/src/**',
-            'packages/proving-progress/package.json', 'packages/sdk/src/**',
-            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
-
-      - name: Build SDK (cache miss only)
-        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
-        run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
@@ -506,44 +440,11 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
-      # the whole build step is skipped on a hit instead. Every job building this chain shares
-      # the key, so whichever runs first warms the rest.
-      - name: Cache sdk chain build output
-        id: cache-sdk-build
-        uses: actions/cache@v4
+      - name: Build SDK dist chain
+        uses: ./.github/actions/build-dist-chain
         with:
-          path: |
-            packages/core/dist
-            packages/contracts/dist
-            packages/proving-progress/dist
-            packages/sdk/dist
-            vendor/oxide/l1-contracts/node_modules
-            vendor/oxide/l1-contracts/out
-            vendor/oxide/l1-contracts/lib/nitro-validator/out
-            vendor/oxide/yarn-project/l1-contracts/src/abis
-            vendor/oxide/yarn-project/oxide-lib/dest
-            vendor/oxide/yarn-project/resolver-lib/dest
-            vendor/oxide/yarn-project/tee-enclave/dest
-            vendor/oxide/yarn-project/l1-contracts/dest
-            vendor/oxide/yarn-project/refund-proof/dest
-            vendor/oxide/yarn-project/oxide-client/dest
-            vendor/oxide/noir-projects/frozen_notes_refund/target
-            vendor/oxide/noir-projects/frozen_deposit_refund/target
-            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
-          key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/core/src/**',
-            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
-            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-            'packages/contracts/package.json', 'packages/proving-progress/src/**',
-            'packages/proving-progress/package.json', 'packages/sdk/src/**',
-            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
-
-      - name: Build SDK (cache miss only)
-        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
-        run: cd packages/front-core && pnpm build:sdk
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Run front-core tests
         run: cd packages/front-core && pnpm test:skip-build-sdk
@@ -587,44 +488,11 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
-      # the whole build step is skipped on a hit instead. Every job building this chain shares
-      # the key, so whichever runs first warms the rest.
-      - name: Cache sdk chain build output
-        id: cache-sdk-build
-        uses: actions/cache@v4
+      - name: Build SDK dist chain
+        uses: ./.github/actions/build-dist-chain
         with:
-          path: |
-            packages/core/dist
-            packages/contracts/dist
-            packages/proving-progress/dist
-            packages/sdk/dist
-            vendor/oxide/l1-contracts/node_modules
-            vendor/oxide/l1-contracts/out
-            vendor/oxide/l1-contracts/lib/nitro-validator/out
-            vendor/oxide/yarn-project/l1-contracts/src/abis
-            vendor/oxide/yarn-project/oxide-lib/dest
-            vendor/oxide/yarn-project/resolver-lib/dest
-            vendor/oxide/yarn-project/tee-enclave/dest
-            vendor/oxide/yarn-project/l1-contracts/dest
-            vendor/oxide/yarn-project/refund-proof/dest
-            vendor/oxide/yarn-project/oxide-client/dest
-            vendor/oxide/noir-projects/frozen_notes_refund/target
-            vendor/oxide/noir-projects/frozen_deposit_refund/target
-            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
-          key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/core/src/**',
-            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
-            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-            'packages/contracts/package.json', 'packages/proving-progress/src/**',
-            'packages/proving-progress/package.json', 'packages/sdk/src/**',
-            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
-
-      - name: Build SDK (cache miss only)
-        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
-        run: cd packages/front-core && pnpm build:sdk
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       # front-core is not in the sdk chain cache above, and xmtp-bot imports it from dist/.
       - name: Build @obsidion/front-core
@@ -683,8 +551,9 @@ jobs:
       # Restored from cache when the sources are unchanged; see the action for why this is a
       # cache and not a producer job, and why its key is load-bearing.
       - name: Build @obsidion dist chain
-        uses: ./.github/actions/build-obsidion-dist
+        uses: ./.github/actions/build-dist-chain
         with:
+          scope: web
           oxide-sha: ${{ env.OXIDE_SHA }}
           aztec-version: ${{ env.AZTEC_VERSION }}
 
@@ -797,8 +666,9 @@ jobs:
       # Restored from cache when the sources are unchanged; see the action for why this is a
       # cache and not a producer job, and why its key is load-bearing.
       - name: Build @obsidion dist chain
-        uses: ./.github/actions/build-obsidion-dist
+        uses: ./.github/actions/build-dist-chain
         with:
+          scope: web
           oxide-sha: ${{ env.OXIDE_SHA }}
           aztec-version: ${{ env.AZTEC_VERSION }}
 
