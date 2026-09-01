@@ -11,7 +11,9 @@
     "build:sdk": "pnpm --prefix ../sdk build",
     "test": "pnpm build:sdk && vitest run",
     "test:skip-build-sdk": "vitest run",
-    "test:e2e:reorg": "vitest run -c vitest.e2e.config.ts",
+    "test:e2e:reorg": "vitest run -c vitest.e2e.config.ts test/e2e/reorgSandbox.e2e.ts",
+    "test:e2e:requests": "vitest run -c vitest.e2e.config.ts test/e2e/requestMetaFulfillment.e2e.ts",
+    "test:e2e:transfer-scan": "vitest run -c vitest.e2e.config.ts test/e2e/webWalletTransferScan.e2e.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
