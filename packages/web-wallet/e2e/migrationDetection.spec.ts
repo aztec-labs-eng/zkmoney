@@ -109,7 +109,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // Publish a genuine SIPA on A, then fund it directly on L1. The wallet's own deposit record
     // is dropped afterwards: the historic probe must rediscover the identity from the retired
     // broadcaster note alone.
-    await page.getByRole("button", { name: "Deposit" }).click()
+    await page.getByRole("navigation").getByRole("button", { name: "Deposit" }).click()
     // A pooled pre-broadcast address shows on its own; an empty pool leaves the Generate fallback.
     const addrButton = page.locator(".ww-deposit__addr")
     const generateButton = page.getByRole("button", { name: "Generate" })
