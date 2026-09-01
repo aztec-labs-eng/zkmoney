@@ -787,6 +787,12 @@ jobs:
       - name: Start relayer runtime build (cache miss only)
         if: steps.oxide-runtime-cache.outputs.cache-hit != 'true'
         run: |
+          # The vendored relayer realm pins yarn@4.5.2 through corepack, and yarn is not a
+          # dependency we install. `setup-pnpm` normally provides the shim, but it runs after this
+          # step so the build can overlap it — so enable corepack here. Safe because
+          # `actions/setup-node` has already put a writable tool-cache node at the head of PATH,
+          # which is what `corepack enable`'s symlink into node's prefix needs.
+          corepack enable
           nohup ./run.sh --build-only > /tmp/relayer-build.log 2>&1 &
           echo $! > /tmp/relayer-build.pid
         working-directory: packages/backend/oxide-relayer
