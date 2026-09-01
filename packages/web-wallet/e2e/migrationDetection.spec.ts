@@ -46,27 +46,34 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   )
 
   await page.getByRole("button", { name: "Create payment link" }).click()
-  await page.getByLabel("Amount (zkUSD)").fill("5")
-  await page.getByRole("button", { name: "Continue" }).click()
-  await expect(page.getByRole("button", { name: "Create link" })).toBeEnabled({ timeout: 180_000 })
-  await page.getByRole("button", { name: "Create link" }).click()
-  await raceErrorModal(page, "Link created")
+  await page.getByLabel("Amount", { exact: true }).fill("5")
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("button", { name: "Confirm" }).click()
+  await expect(page.getByText("Charged amount")).toBeVisible()
+  // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
+  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({ timeout: 180_000 })
+  await page.getByRole("button", { name: "Create paylink" }).click()
+  await raceErrorModal(page, "Additional information")
 
-  // Balance lands as real notes ($100 deposit − $5 escrowed). The success screen has no
-  // "Go to wallet" — close it to land back on home.
+  // Balance lands as real notes ($100 deposit − $5 escrowed). Success is the link's own detail
+  // sheet over Activity — close it and return Home for the balance read.
   await page.getByRole("button", { name: "Close" }).click()
+  await page.getByRole("button", { name: "Home" }).click()
   await expect(page.getByText("$95.00", { exact: true })).toBeVisible({ timeout: 240_000 })
 
-  // Publish a genuine same-rollup SIPA, then fund it directly on L1. Do not add anything to the
-  // browser's SIPADepositStore: the historic probe must rediscover the identity from the retired
-  // broadcaster note. Depending on relayer timing it will be either an L1 balance (in transit) or
-  // a Sweep whose deposit nullifier is still absent (unclaimed); both are residual value.
-  await page.getByRole("button", { name: "Add funds" }).click()
-  await page.getByRole("button", { name: "Generate deposit address" }).click()
-  const sipaAddress = page.getByText(/^0x[0-9a-fA-F]{40}$/).first()
-  await expect(sipaAddress).toBeVisible({ timeout: 900_000 })
-  const sipa = (await sipaAddress.textContent())!
-  await expect(page.getByText(/Single-use/)).toBeVisible({ timeout: 900_000 })
+  // Publish a genuine same-rollup SIPA, then fund it directly on L1. The wallet's own deposit
+  // record is cleared before the roll: the historic probe must rediscover the identity from the
+  // retired broadcaster note alone. Depending on relayer timing it will be either an L1 balance
+  // (in transit) or a Sweep whose deposit nullifier is still absent (unclaimed); both are residual.
+  await page.getByRole("button", { name: "Deposit" }).click()
+  // A pooled pre-broadcast address shows on its own; an empty pool leaves the Generate fallback.
+  const addrButton = page.locator(".ww-deposit__addr")
+  const generateButton = page.getByRole("button", { name: "Generate" })
+  await expect(addrButton.or(generateButton).first()).toBeVisible({ timeout: 240_000 })
+  if (await generateButton.isVisible()) await generateButton.click()
+  // The address renders only after its broadcast lands, so it is sweepable once visible.
+  await expect(addrButton).toBeVisible({ timeout: 900_000 })
+  const sipa = (await addrButton.getAttribute("title"))!
   execSync(
     // Above the deposit-fee floor so the relayer CAN sweep. The roll below is what blocks the
     // user-side L2 claim: the app reboots into the fake deployment seconds after funding, so its
@@ -74,6 +81,12 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
     `pnpm exec tsx scripts/fundSipaSandbox.ts --sipa ${sipa} --amount 300000000000 --skipBlockAdvance`,
     { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
   )
+  // Drop the wallet's own record so the rebooted app holds no storage trace of this SIPA — the
+  // probe's rediscovery must run from the broadcaster note + L1 alone.
+  await page.evaluate(() => {
+    const id = localStorage.getItem("webwallet.storageId")
+    if (id) localStorage.removeItem(`obsidion.${id}.@obsidion/sipa-deposits/records`)
+  })
 
   // Steady state: the real sandbox manifest has history: [] — no modal.
   await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
