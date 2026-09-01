@@ -5,13 +5,28 @@
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
-import { formatTimeLabel, type SIPADepositRecord } from "@obsidion/front-core"
-import type { Hex } from "viem"
+import {
+  formatTimeLabel,
+  passThroughScreener,
+  PendingRegistrationStore,
+  ScreeningProvider,
+  type AddressScreener,
+  type PendingRegistrationRecord,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
+import type { Address, Hex } from "viem"
 
 const EXPLORER = "https://sepolia.etherscan.io"
 const SWEEP_HASH = `0x${"5e".repeat(32)}` as Hex
 
-const h = vi.hoisted(() => ({ selfSweep: vi.fn() }))
+const h = vi.hoisted(() => ({
+  selfSweep: vi.fn(),
+  manualRegistrationSweep: vi.fn(),
+  reusePasskeyAccount: vi.fn(),
+  showReportableError: vi.fn(),
+  // Swapped per describe: undefined for the plain-deposit tests, truthy for the registration ones.
+  wallet: { current: undefined as unknown },
+}))
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -32,12 +47,26 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
 }))
 vi.mock("../src/features/deposit/sipaSweep", () => ({ selfSweep: h.selfSweep }))
 vi.mock("../src/features/deposit/sipaRecovery", () => ({ recoverDeposit: vi.fn() }))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useAztecContext: () => ({ obsidionWallet: h.wallet.current }),
+}))
+// The passkey helper drags the onboarding flow in; the registration tests only need its keys.
+vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
+  reusePasskeyAccount: h.reusePasskeyAccount,
+}))
+// Keep registrationRecordForSipa/canManualRegistrationSweep real — the seeded pending store is
+// what drives the routing under test; only the L1-touching sweep itself is stubbed.
+vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/registrationSweep")>()),
+  manualRegistrationSweep: h.manualRegistrationSweep,
+}))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
   lapTimer: () => () => 0,
 }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -66,6 +95,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { DepositExitModal, waitedLabel } = await import("../src/features/deposit/DepositExitModal")
+const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -104,15 +134,25 @@ describe("DepositExitModal — stuck deposit", () => {
   const button = (title: string) =>
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
 
+  // The second act flushes the screening hook's zero-delay debounce timer.
+  const render = async (screener: AddressScreener = passThroughScreener) => {
+    await act(async () => {
+      root.render(
+        <ScreeningProvider screener={screener}>
+          <DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
+        </ScreeningProvider>,
+      )
+    })
+    await act(() => new Promise((r) => setTimeout(r, 1)))
+  }
+
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     h.selfSweep.mockResolvedValue(SWEEP_HASH)
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    await act(async () => {
-      root.render(<DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />)
-    })
+    await render()
   })
 
   afterEach(async () => {
@@ -137,5 +177,100 @@ describe("DepositExitModal — stuck deposit", () => {
   it("links the sweep transaction once it lands", async () => {
     await act(async () => button("Sweep now")!.click())
     expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
+  })
+
+  it("disables both exits while the paid address is screened out", async () => {
+    await render({
+      screen: async () => ({
+        compliant: false,
+        reason: { code: "blocked", message: "Address blocked" },
+      }),
+    })
+    expect(container.textContent).toContain("Address blocked")
+    expect(button("Sweep now")!.disabled).toBe(true)
+    expect(button("Recover to an Ethereum address")!.disabled).toBe(true)
+  })
+})
+
+describe("DepositExitModal — registration-backed deposit", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  const button = (title: string) =>
+    Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
+
+  const registration = (
+    over: Partial<PendingRegistrationRecord> = {},
+  ): Omit<PendingRegistrationRecord, "account"> => ({
+    tag: "alice",
+    nameHash: `0x${"77".repeat(32)}` as Hex,
+    l2Address: stuck.recipientL2Address as Hex,
+    l1ChainId: 11155111,
+    sipaAddress: stuck.sipaAddress,
+    beneficiaryId: 1,
+    depositToken: "0x00000000000000000000000000000000000000d4" as Hex,
+    broadcast: true,
+    phase: "awaiting_deposit",
+    retries: 0,
+    startTime: Date.now(),
+    ...over,
+  })
+
+  const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
+
+  const render = async () => {
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <ScreeningProvider screener={passThroughScreener}>
+          <DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
+        </ScreeningProvider>,
+      )
+    })
+    await act(() => new Promise((r) => setTimeout(r, 1)))
+  }
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    h.wallet.current = {}
+    h.reusePasskeyAccount.mockResolvedValue({ secretKey: "0x1" })
+    h.manualRegistrationSweep.mockResolvedValue(SWEEP_HASH)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    h.wallet.current = undefined
+    vi.clearAllMocks()
+  })
+
+  it("routes the sweep through the registration path, never the plain one", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await render()
+    expect(container.textContent).toContain("registers your name")
+    await act(async () => button("Sweep now")!.click())
+    expect(h.manualRegistrationSweep).toHaveBeenCalledOnce()
+    expect(h.manualRegistrationSweep.mock.calls[0][0].sipaAddress).toBe(stuck.sipaAddress)
+    expect(h.manualRegistrationSweep.mock.calls[0][1].keys).toEqual({ secretKey: "0x1" })
+    expect(h.selfSweep).not.toHaveBeenCalled()
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
+  })
+
+  it("stops before the passkey when the registration settled while the sheet was open", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await render()
+    // The detection tick stamps the sweep after the sheet rendered its offer.
+    await getPendingStore().upsert(ACCOUNT, { sweepTxHash: SWEEP_HASH })
+    await act(async () => button("Sweep now")!.click())
+    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+    expect(h.selfSweep).not.toHaveBeenCalled()
+    expect(h.showReportableError).toHaveBeenCalledOnce()
   })
 })

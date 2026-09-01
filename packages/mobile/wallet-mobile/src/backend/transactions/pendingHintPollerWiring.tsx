@@ -31,7 +31,7 @@ import {
   type PendingReceiveHintRecord,
 } from "@obsidion/front-core"
 
-import { AppNotificationStore } from "../../platform/notifications/AppNotificationStore"
+import { AppNotificationStore } from "@obsidion/front-core"
 import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { TokenServiceVerifierAdapter } from "../xmtp/TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "../xmtp/XmtpClientManager"

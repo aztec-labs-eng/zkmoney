@@ -25,6 +25,7 @@ const KEY_AMOUNT = 6
 const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
 const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one key not derived from `secret`
 const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint for the claimer
+const KEY_ESCROW_TAG_SECRET = 10 // ECDH point behind the escrow note's `(creator -> escrow)` tag
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -37,7 +38,7 @@ const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail"]
 const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode; custom-key payloads stay below this.
 const FIELD_BYTES = 32
 const AMOUNT_BYTES = 16 // u128
-const TAGGING_PUBLIC_KEY_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
+const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
 
 /** Standard base64 -> base64url (RN Buffer polyfill lacks "base64url"). */
 function toBase64Url(b64: string): string {
@@ -103,6 +104,10 @@ export function encodePaylinkInline(params: PaylinkParams): string {
     m.set(KEY_EMAIL, params.email)
   }
   m.set(KEY_TAGGING_PUBLIC_KEY, params.taggingPublicKey.toBuffer())
+  // Absent on links whose deposit self-tagged as the escrow — those need no pre-shared point.
+  if (params.escrowTagSecret) {
+    m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
+  }
 
   const cbor = cborEncode(m)
   return toBase64Url(Buffer.from(cbor).toString("base64"))
@@ -156,11 +161,23 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
     const taggingPublicKeyBytes = m.get(KEY_TAGGING_PUBLIC_KEY)
     if (
       !(taggingPublicKeyBytes instanceof Uint8Array) ||
-      taggingPublicKeyBytes.length !== TAGGING_PUBLIC_KEY_BYTES
+      taggingPublicKeyBytes.length !== POINT_BYTES
     ) {
       throw new Error("taggingPublicKey")
     }
     const taggingPublicKey = Point.fromBuffer(Buffer.from(taggingPublicKeyBytes))
+
+    let escrowTagSecret: Point | undefined
+    const escrowTagSecretBytes = m.get(KEY_ESCROW_TAG_SECRET)
+    if (escrowTagSecretBytes !== undefined) {
+      if (
+        !(escrowTagSecretBytes instanceof Uint8Array) ||
+        escrowTagSecretBytes.length !== POINT_BYTES
+      ) {
+        throw new Error("escrowTagSecret")
+      }
+      escrowTagSecret = Point.fromBuffer(Buffer.from(escrowTagSecretBytes))
+    }
 
     return {
       secret,
@@ -171,6 +188,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       commitment,
       email,
       taggingPublicKey,
+      escrowTagSecret,
     }
   } catch {
     throw new Error("Invalid paylink link")

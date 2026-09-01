@@ -1,0 +1,75 @@
+import { useState } from "react"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { isValidTag } from "@obsidion/front-core"
+import { OnboardingModal } from "../OnboardingModal"
+
+/**
+ * Login / Confirm tag: the passkey resolved an account whose claim the chain only stores by hash,
+ * so the user names it. "Show passkeys" re-opens the native prompt for a different passkey.
+ */
+export function ConfirmTagModal({
+  initialHandle = "",
+  error,
+  onConfirm,
+  onShowPasskeys,
+  onClose,
+}: {
+  initialHandle?: string
+  error?: string
+  onConfirm: (handle: string) => void
+  onShowPasskeys: () => void
+  onClose: () => void
+}) {
+  const [typed, setTyped] = useState(initialHandle)
+  const valid = isValidTag(typed)
+  return (
+    <OnboardingModal onClose={onClose} className="ww-modal--create">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (valid) onConfirm(typed)
+        }}
+      >
+        <div className="ww-invite-modal-head">
+          <span className="ww-invite-modal-badge">
+            <Icon name="user-search" size={28} color="#fff" />
+          </span>
+          <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
+            Confirm by typing <br />
+            your @tag
+          </h2>
+        </div>
+        <label className="ww-invite-field">
+          <span className="ww-invite-field__label">Your tag</span>
+          <span className="ww-invite-field__input">
+            <span>@</span>
+            <input
+              aria-label="Your tag"
+              placeholder="tag"
+              value={typed}
+              autoFocus
+              onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+            />
+            <span>.zk.money</span>
+          </span>
+        </label>
+        {error && (
+          <p className="ww-invite-modal-error" role="alert">
+            {error}
+          </p>
+        )}
+        <PrimaryGradientButton
+          title="Login"
+          isDisabled={!valid}
+          onClick={() => valid && onConfirm(typed)}
+        />
+        <p className="ww-invite-modal-foot">
+          Can't find your account?{" "}
+          <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onShowPasskeys}>
+            Show passkeys
+          </button>
+        </p>
+      </form>
+    </OnboardingModal>
+  )
+}

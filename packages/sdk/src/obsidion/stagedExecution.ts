@@ -7,7 +7,7 @@ import type { TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
  * Staged execution: the generic wallet-side primitive that lets a payload be
  * *finalized* against the wallet's own pre-simulation before proving.
  *
- * Some flows (today: the oxide/TEE asserted-token dispatch) cannot know their
+ * Some flows (today: the oxide/TEE oxide-token dispatch) cannot know their
  * production payload upfront — the payload depends on data derived from a
  * simulation of a *preparatory* payload (e.g. side effects that an external
  * signer attests over, whose signatures then ride capsules in the production

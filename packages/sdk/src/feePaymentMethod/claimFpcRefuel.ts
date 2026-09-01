@@ -2,9 +2,9 @@
  * ClaimFPC deterministic instantiation + the `refuel` tx's fee declaration.
  *
  * The address must be computable before the oxide L1 side exists (their skim pool deposits to it),
- * so the deploy is universal (zero deployer), the salt is a fixed versioned constant, and the only
- * constructor arg is the configure-password hash. Same (artifact, salt, hash) → same address on
- * every network.
+ * so the deploy is universal (zero deployer), the salt is a pinned versioned constant per network,
+ * and the only constructor arg is the configure-password hash. Same (artifact, salt, hash) → same
+ * address on every network.
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { Gas } from "@aztec/stdlib/gas"
@@ -16,10 +16,6 @@ import {
 } from "@aztec/stdlib/contract"
 import { claimFpcRefuelGas } from "@obsidion/contracts"
 import { CLAIM_FPC_GAS_TABLE } from "./claimFpcGasTable.js"
-
-/** Versioned deploy salt ("claim_fpc_v3"). Bump the version to move the address — a config change
- * still means a new instance, it just gets there via the salt instead of the constructor args. */
-export const CLAIM_FPC_SALT = new Fr(0x636c61696d5f6670635f7633n)
 
 /** TS mirror of the circuit's `password_hash_of`: the `str<31>` packed as one big-endian field
  * (FieldCompressedString), poseidon2-hashed. ASCII-only. */
@@ -37,12 +33,13 @@ export async function claimFpcPasswordHash(password: string): Promise<Fr> {
   return await poseidon2Hash([new Fr(BigInt(`0x${hex}`))])
 }
 
-/** The counterfactual ClaimFPC instance: fixed salt, universal deploy (no deployer in the address
- * preimage), password hash as the only initializer arg. */
+/** The counterfactual ClaimFPC instance at the given salt: universal deploy (no deployer in the address
+ * preimage), password hash as the only initializer arg. The salt is oxide's — they seed it and publish it
+ * beside the address their FPCFunder deposits to. */
 export async function getClaimFpcInstance(
   artifact: ContractArtifact,
   passwordHash: Fr,
-  salt: Fr = CLAIM_FPC_SALT,
+  salt: Fr,
 ): Promise<ContractInstanceWithAddress> {
   return await getContractInstanceFromInstantiationParams(artifact, {
     salt,
@@ -53,7 +50,7 @@ export async function getClaimFpcInstance(
 /**
  * The `fee` for a `refuel` send: the contract's own `REFUEL_OVERHEAD_GAS` declared exactly as the
  * limits, mirroring `claimFpcSponsoredFee` — the circuit bounds declared gas x fee-per-gas, so the
- * declaration must be the inventory, and the wallet's priced fee-per-gas is the only variable.
+ * declaration must be the budget, and the wallet's priced fee-per-gas is the only variable.
  *
  * refuel is a fixed shape, so the artifact global is asserted equal to the measured gas table to
  * the gas (the same cross-check discipline as `deriveClaimFpcGasBudgets`): a re-measurement or a

@@ -1,5 +1,12 @@
 import { Fr } from "@aztec/aztec.js/fields"
+import { p256 } from "@noble/curves/p256"
 import { DOMAIN_SEPARATORS, deriveKeyFromSecret, type IStorageAdapter } from "@obsidion/front-core"
+import {
+  getActiveCredentialId,
+  setActiveCredentialId,
+  setActiveStorageId,
+  storageIdFromSecret,
+} from "../storage/activeStorage"
 import {
   type AlphaAuthProvider,
   type AlphaAuthService,
@@ -7,13 +14,40 @@ import {
   MSK_PRF_SALT,
   type RecoverPasskeyResult,
   type RecoveryMetadata,
+  type WebAuthnSignResult,
   WebAuthnAlphaAuthProvider,
+  computeIntentsOnlySignatureHash,
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
-import { BrowserPasskeyCeremony, type PasskeyCeremony } from "./passkeyCeremony"
+import {
+  BrowserPasskeyCeremony,
+  type PasskeyAssertResult,
+  type PasskeyCeremony,
+} from "./passkeyCeremony"
 import { candidatePubkeys, recoverPubkeyFromAssertions } from "./pubkeyRecovery"
 import { makeWebauthnSignFn } from "./webauthnSigning"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
+
+/**
+ * The message the account's first sponsored batch has the passkey sign (the setup leg's
+ * intents-only witness). It carries no account or nonce, so any PRF-reading assertion can sign it
+ * up front and the first `createAuthWit` over it costs no second prompt.
+ */
+let setupChallenge: Promise<Buffer> | undefined
+const getSetupChallenge = () =>
+  (setupChallenge ??= computeIntentsOnlySignatureHash([]).then((h) => h.toBuffer()))
+
+/** A signature taken during an unlock assertion, handed to the signer for the matching message. */
+interface Presigned {
+  challenge: Buffer
+  result: WebAuthnSignResult
+}
+
+const toSignResult = (assertion: PasskeyAssertResult): WebAuthnSignResult => ({
+  signature: p256.Signature.fromDER(assertion.signatureDer).normalizeS().toCompactRawBytes(),
+  authenticatorData: assertion.authenticatorData,
+  clientDataJSON: assertion.clientDataJSON,
+})
 
 export type WebAlphaAuthServiceOptions = {
   storage: IStorageAdapter
@@ -54,16 +88,34 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.rpName = options.rpName ?? "zk.money"
   }
 
-  private buildProvider(pubkey: Uint8Array, credentialId: string): WebAuthnAlphaAuthProvider {
+  /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
+  private readonly providerCredential = new WeakMap<AlphaAuthProvider, string>()
+
+  private buildProvider(
+    pubkey: Uint8Array,
+    credentialId: string,
+    presigned?: Presigned,
+  ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
-    return new WebAuthnAlphaAuthProvider(
+    const sign = makeWebauthnSignFn(this.ceremony, this.rpId, credentialId, {
+      prfSalt: MSK_PRF_SALT,
+      onPrf: (prfFirst) => this.absorbPrf(prfFirst),
+    })
+    let held = presigned
+    const provider = new WebAuthnAlphaAuthProvider(
       buf.subarray(0, 32),
       buf.subarray(32, 64),
-      makeWebauthnSignFn(this.ceremony, this.rpId, credentialId, {
-        prfSalt: MSK_PRF_SALT,
-        onPrf: (prfFirst) => this.absorbPrf(prfFirst),
-      }),
+      async (challenge: Buffer) => {
+        if (held && held.challenge.equals(challenge)) {
+          const { result } = held
+          held = undefined
+          return result
+        }
+        return sign(challenge)
+      },
     )
+    this.providerCredential.set(provider, credentialId)
+    return provider
   }
 
   /**
@@ -130,16 +182,20 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const rotating = this.msk !== undefined
 
     let prfOutput = created.prfFirst
+    let presigned: Presigned | undefined
     if (!rotating && !prfOutput) {
-      // Some authenticators (security keys) only return PRF on assertion.
+      // Some authenticators (security keys) only return PRF on assertion. That assertion signs
+      // the setup message, so the account's first batch costs no further prompt.
       updateStatus?.("Reading key material…")
+      const challenge = await getSetupChallenge()
       const chained = await this.ceremony.assert({
         rpId: this.rpId,
-        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        challenge: new Uint8Array(challenge),
         credentialIds: [created.credentialId],
         prfFirstSalt: MSK_PRF_SALT,
       })
       prfOutput = chained.prfFirst
+      presigned = { challenge, result: toSignResult(chained) }
     }
     if (!rotating && !prfOutput) {
       throw new Error(
@@ -149,7 +205,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
 
     const secretKey = rotating ? this.msk! : deriveMskFromPrfOutput(prfOutput!)
-    const authProvider = this.buildProvider(created.pubkey, created.credentialId)
+    const authProvider = this.buildProvider(created.pubkey, created.credentialId, presigned)
     this.authProvider = authProvider
 
     return {
@@ -163,6 +219,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
   }
 
+  /** The credential this origin derives its wallet key from, if one was recorded. */
+  async rootCredentialId(): Promise<string | undefined> {
+    return (await this.identityMap.getMskRoot())?.credentialId
+  }
+
   async recordRecoveryMetadata(meta: RecoveryMetadata): Promise<void> {
     await this.identityMap.upsert(meta)
   }
@@ -171,6 +232,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.msk = input.secretKey
     this.authProvider = input.authProvider
     this.derivedKeys.clear()
+    setActiveStorageId(await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer())))
+    const credentialId = this.providerCredential.get(input.authProvider)
+    if (credentialId) setActiveCredentialId(credentialId)
   }
 
   isUnlocked(): boolean {
@@ -197,9 +261,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   private async runUnlock(): Promise<void> {
-    const root = await this.identityMap.getMskRoot()
-    if (!root) throw new Error("no passkey on this device — enter with your passkey first")
-    const recovered = await this.recoverPasskey(root.credentialId)
+    // The session's own passkey first: `getMskRoot()` is the newest root on the device, which is
+    // another account's when several share this browser.
+    const credentialId =
+      getActiveCredentialId() ?? (await this.identityMap.getMskRoot())?.credentialId
+    if (!credentialId) throw new Error("no passkey on this device — enter with your passkey first")
+    const recovered = await this.recoverPasskey(credentialId)
     const msk = recovered.candidates.first
     if (!msk) throw new Error("the passkey returned no key material — cannot unlock")
     await this.commitSecret({ secretKey: msk, authProvider: recovered.authProvider })
@@ -217,11 +284,15 @@ export class WebAlphaAuthService implements AlphaAuthService {
       selectPubkey?: (candidates: Uint8Array[], mskCandidate: Fr) => Promise<Uint8Array | undefined>
     },
   ): Promise<RecoverPasskeyResult> {
-    const known = credentialId ? await this.identityMap.get(credentialId) : undefined
+    // A recorded root passkey is named to the authenticator, so the browser never asks the user
+    // to pick one; only a fresh device (no record) falls back to the discoverable-credential list.
+    const rootId = credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
+    const known = rootId ? await this.identityMap.get(rootId) : undefined
+    const challenge = await getSetupChallenge()
     const assertion = await this.ceremony.assert({
       rpId: this.rpId,
-      challenge: crypto.getRandomValues(new Uint8Array(32)),
-      credentialIds: credentialId ? [credentialId] : undefined,
+      challenge: new Uint8Array(challenge),
+      credentialIds: rootId ? [rootId] : undefined,
       prfFirstSalt: MSK_PRF_SALT,
     })
 
@@ -261,7 +332,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
 
     return {
-      authProvider: this.buildProvider(pubkey, assertion.credentialId),
+      authProvider: this.buildProvider(pubkey, assertion.credentialId, {
+        challenge,
+        result: toSignResult(assertion),
+      }),
       credentialId: assertion.credentialId,
       pubkey: Buffer.from(pubkey).toString("hex"),
       candidates: { first: deriveMskFromPrfOutput(assertion.prfFirst) },
@@ -270,6 +344,47 @@ export class WebAlphaAuthService implements AlphaAuthService {
       candidateSource: "webauthn",
       expectedAddress: record?.l2Address,
       authenticatorType: record?.authenticatorType,
+    }
+  }
+
+  /**
+   * A passkey another origin of this RP created (the campaign funnel), identified by the hand-off:
+   * one assertion reads the PRF and signs the setup message, and the hinted public key is checked
+   * against that signature before anything is committed. A hint the signature does not match
+   * throws, never selects a key.
+   */
+  async adoptKnownPasskey(hint: {
+    credentialId: string
+    pubkeyHex: string
+  }): Promise<RecoverPasskeyResult> {
+    const challenge = await getSetupChallenge()
+    const assertion = await this.ceremony.assert({
+      rpId: this.rpId,
+      challenge: new Uint8Array(challenge),
+      credentialIds: [hint.credentialId],
+      prfFirstSalt: MSK_PRF_SALT,
+    })
+    if (!assertion.prfFirst) {
+      throw new Error(
+        "The asserted passkey returned no PRF output; cannot re-derive the wallet key",
+      )
+    }
+    const wanted = hint.pubkeyHex.toLowerCase().replace(/^0x/, "")
+    if (!(await candidatePubkeys(assertion)).includes(wanted)) {
+      throw new Error("The hand-off's passkey key does not match the passkey that signed")
+    }
+    const pubkey = new Uint8Array(Buffer.from(wanted, "hex"))
+    return {
+      authProvider: this.buildProvider(pubkey, assertion.credentialId, {
+        challenge,
+        result: toSignResult(assertion),
+      }),
+      credentialId: assertion.credentialId,
+      pubkey: wanted,
+      candidates: { first: deriveMskFromPrfOutput(assertion.prfFirst) },
+      preferredSlot: "first",
+      hasPersistedSlot: false,
+      candidateSource: "webauthn",
     }
   }
 

@@ -44,6 +44,7 @@ export {
 } from "./components/TransactionKindChip"
 export {
   ActivityListRow,
+  statusBadgeStyle,
   type ActivityListRowProps,
   type TransactionRowAction,
 } from "./components/ActivityListRow"
@@ -102,10 +103,12 @@ export {
   Shimmer,
   DoubleCheckIcon,
   Spinner,
+  GradientSpinner,
   GlassRowCard,
   TitledGlassRowCard,
   CopyableLinkRow,
   type CopyableLinkRowProps,
+  type GradientSpinnerProps,
 } from "./components/Effects"
 export { Toast, type ToastProps, type ToastKind } from "./components/Toast"
 export { PromoBanner, type PromoBannerProps } from "./components/PromoBanner"

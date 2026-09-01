@@ -12,11 +12,11 @@
 #
 #   publish-manifest.sh preflight <target> <layer>...        env-only, no mutation
 #   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
-#       $NODE_URL/$L1_RPC_URL (SSM fallback); $PAYLINK_DOMAIN
+#       $NODE_URL (SSM fallback); targets/<tier>.json's public l1RpcUrl; $PAYLINK_DOMAIN
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
 #       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL/$OXIDE_STACK,
-#       asserted against the envelope's own provenance so the recorded stack and the emitted
-#       accountFactory can only come from the read the deploy bound itself to
+#       asserted against the envelope's own provenance so the recorded stack can only come from
+#       the read the deploy bound itself to
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
 
 set -euo pipefail
@@ -130,6 +130,13 @@ if [ "${ACTION}" = finalize ]; then
   doc="$(echo "${doc}" | jq --arg now "${NOW}" '.publishedAt = $now')"
   echo "${doc}" | jq . > "${OUT_FILE}"
 
+  # The store accepts only what the profile validator accepts — the same rulebook CI runs over
+  # committed profiles (schema plus current-resolution), so finalize can never publish a document
+  # no client could load.
+  abs_out="$(cd "$(dirname "${OUT_FILE}")" && pwd)/$(basename "${OUT_FILE}")"
+  pnpm --dir packages/backend/config-service --silent validate "${abs_out}" ||
+    { echo "finalize: composed profile fails validation — refusing to publish" >&2; exit 1; }
+
   if [ "${CS_BUCKET}" = NONE ]; then
     echo "::warning::config-service infra disabled for ${TARGET} — profile composed at ${OUT_FILE} but NOT persisted"
     exit 0
@@ -185,7 +192,11 @@ fi
 case "${ACTION}" in
   infra)
     NODE_URL_VAL="$(env_or_ssm NODE_URL common/AZTEC_NODE_URL)"
-    L1_RPC_URL_VAL="$(env_or_ssm L1_RPC_URL common/L1_RPC_URL)"
+    # The profile is served from a public CDN path, so the L1 endpoint it advertises is the tier's
+    # PUBLIC one from targets/<tier>.json — common/L1_RPC_URL is paid and carries its key in the URL.
+    L1_RPC_URL_VAL="$(jq -r '.l1RpcUrl // empty' "${TARGET_FILE}")"
+    [ -n "${L1_RPC_URL_VAL}" ] ||
+      { echo "no l1RpcUrl in ${TARGET_FILE} — the published endpoint must be a public one" >&2; exit 1; }
     PAYLINK_VAL="${PAYLINK_DOMAIN:?PAYLINK_DOMAIN unset — cannot publish}"
     { read -r ACCOUNT_URL; read -r ZKMONEY_URL; } < <(
       "${READ_SSM_FACTS}" "${TARGET}" \
@@ -220,8 +231,14 @@ case "${ACTION}" in
         and (.oxide.manifestUrl | type == "string" and length > 0)
         and (.oxide.stack | type == "string" and length > 0)
         and (.oxide.timestamp | type == "string" and length > 0)
+        and ((.oxide.gitSha // null) == null
+             or (.oxide.gitSha | type == "string" and test("^[0-9a-f]{40}\\z")))
         and (.contracts | type == "object" and length > 0)
-        and (.vkeys.zkJwtVkeyHash | type == "string" and test("^0x[0-9a-fA-F]{64}$")))
+        and (.contracts.claimFpc.address | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
+        and (.contracts.claimFpc.classId | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
+        and (.contracts.claimFpc.meta.configHash | type == "string" and length > 0)
+        and (.contracts.claimFpc.meta | has("policyManifest"))
+        and (.vkeys.zkJwtVkeyHash | type == "string" and test("^0x[0-9a-fA-F]{64}\\z")))
     ' "${SLICE_FILE}" >/dev/null 2>&1 ||
       { echo "malformed contracts envelope at ${SLICE_FILE}" >&2; exit 1; }
 
@@ -241,8 +258,10 @@ case "${ACTION}" in
     doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}" \
       --arg omanifest "${OXIDE_MANIFEST}" --arg ostack "${OXIDE_STACK_VAL}" '
       .versions[$ver] += ({
-        oxide: {manifestUrl: $omanifest, stack: $ostack,
-                expectedEntryTimestamp: $envelope[0].oxide.timestamp}}
+        oxide: ({manifestUrl: $omanifest, stack: $ostack,
+                 expectedEntryTimestamp: $envelope[0].oxide.timestamp}
+                + (if $envelope[0].oxide.gitSha then {expectedGitSha: $envelope[0].oxide.gitSha}
+                   else {} end))}
         + {contracts: $envelope[0].contracts, vkeys: $envelope[0].vkeys})')"
     ;;
 esac

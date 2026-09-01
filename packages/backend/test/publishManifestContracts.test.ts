@@ -37,7 +37,11 @@ const envelope = (overrides: Record<string, unknown> = {}) => ({
   oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP },
   contracts: {
     accountFactory: { address: "0x" + "f1".repeat(20) },
-    claimFpc: { address: "0x" + "0c".repeat(32), classId: "0x" + "1c".repeat(32) },
+    claimFpc: {
+      address: "0x" + "0c".repeat(32),
+      classId: "0x" + "1c".repeat(32),
+      meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1, entries: [] } },
+    },
     paylinkDirect: { classId: "0x" + "2c".repeat(32) },
   },
   vkeys: { zkJwtVkeyHash: "0x" + "2e".repeat(32) },
@@ -125,6 +129,47 @@ describe("contracts publish: the envelope must have contracts in it", () => {
     ["vkeys a string", envelope({ vkeys: "0x" + "2e".repeat(32) })],
     ["a vkey hash that is not 32 bytes", envelope({ vkeys: { zkJwtVkeyHash: "0xdeadbeef" } })],
     ["oxide.timestamp absent", envelope({ oxide: { manifestUrl: MANIFEST_URL, stack: STACK } })],
+    [
+      "oxide.gitSha not a full sha",
+      envelope({
+        oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP, gitSha: "local" },
+      }),
+    ],
+    [
+      "claimFpc without its config meta",
+      envelope({
+        contracts: {
+          accountFactory: { address: "0x" + "f1".repeat(20) },
+          claimFpc: { address: "0x" + "0c".repeat(32), classId: "0x" + "1c".repeat(32) },
+        },
+      }),
+    ],
+    [
+      "claimFpc meta without policyManifest",
+      envelope({
+        contracts: {
+          accountFactory: { address: "0x" + "f1".repeat(20) },
+          claimFpc: {
+            address: "0x" + "0c".repeat(32),
+            classId: "0x" + "1c".repeat(32),
+            meta: { configHash: "0x" + "3c".repeat(32) },
+          },
+        },
+      }),
+    ],
+    [
+      "a claimFpc address with a trailing newline",
+      envelope({
+        contracts: {
+          accountFactory: { address: "0x" + "f1".repeat(20) },
+          claimFpc: {
+            address: "0x" + "0c".repeat(32) + "\n",
+            classId: "0x" + "1c".repeat(32),
+            meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1 } },
+          },
+        },
+      }),
+    ],
     // Two documents in one file: the merge reads the first, so the second must not be what
     // decides whether the file is acceptable.
     [
@@ -191,6 +236,32 @@ describe("contracts publish: composition", () => {
     })
   })
 
+  it("pins the entry's commit too when the envelope names one", () => {
+    const oxideSha = "b".repeat(40)
+    write(
+      envelope({
+        oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP, gitSha: oxideSha },
+      }),
+    )
+    const { status, stderr } = runPublish()
+    expect(status, stderr).toBe(0)
+    expect(composed().versions["0.1.0"].oxide).toEqual({
+      manifestUrl: MANIFEST_URL,
+      stack: STACK,
+      expectedGitSha: oxideSha,
+      expectedEntryTimestamp: TIMESTAMP,
+    })
+  })
+
+  it("publishes an envelope without an accountFactory entry — the factory is oxide's", () => {
+    const doc = envelope()
+    delete (doc.contracts as Record<string, unknown>).accountFactory
+    write(doc)
+    const { status, stderr } = runPublish()
+    expect(status, stderr).toBe(0)
+    expect(composed().versions["0.1.0"].contracts).not.toHaveProperty("accountFactory")
+  })
+
   it("merges no envelope key beyond contracts and vkeys", () => {
     write(envelope())
     expect(runPublish().status).toBe(0)
@@ -209,6 +280,37 @@ describe("contracts publish: composition", () => {
   })
 })
 
+describe("finalize: the store accepts only what the validator accepts", () => {
+  const runFinalize = () => {
+    const merged: Record<string, string | undefined> = {
+      ...process.env,
+      MANIFEST_AZTEC_VERSION: "v5",
+      MANIFEST_DIR: outDir,
+      READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
+      PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+    }
+    const env: Record<string, string> = {}
+    for (const [key, value] of Object.entries(merged)) {
+      if (value !== undefined) env[key] = value
+    }
+    return spawnSync("bash", [SCRIPT, "finalize", TARGET, SHA], {
+      cwd: REPO_ROOT,
+      env,
+      encoding: "utf8",
+    })
+  }
+
+  it("refuses to publish an unpromoted skeleton whose current resolves nowhere", () => {
+    write(envelope())
+    expect(runPublish().status).toBe(0)
+
+    const { status, stderr } = runFinalize()
+
+    expect(status).not.toBe(0)
+    expect(stderr).toContain("refusing to publish")
+  })
+})
+
 describe("the handoff the deploy and the publish share", () => {
   const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8")
 
@@ -224,9 +326,12 @@ describe("the handoff the deploy and the publish share", () => {
     for (const source of [deployctl, contractsDeploy, deployCli]) {
       expect(source).toContain("DEPLOY_SOURCE_COMMIT")
     }
-    // The deploy's own tuple read has to resolve the stack the profile records, or the envelope's
-    // accountFactory and the composed oxide block come from different reads.
-    expect(contractsDeploy).toMatch(/export OXIDE_VERSION=.*OXIDE_STACK/)
+    // The deploy's own tuple read has to resolve the stack the profile records, or the envelope
+    // and the composed oxide block come from different reads. The pin must be UNCONDITIONAL
+    // (a pre-set OXIDE_VERSION surviving would validate one tuple and publish against another),
+    // with divergence rejected rather than resolved by precedence.
+    expect(contractsDeploy).toMatch(/export OXIDE_VERSION="\$\{OXIDE_STACK\}"/)
+    expect(contractsDeploy).toMatch(/OXIDE_VERSION.*OXIDE_STACK.*disagree/)
   })
 
   it("allocates the run directory before anything writes into it", () => {

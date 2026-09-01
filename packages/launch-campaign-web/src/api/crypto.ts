@@ -1,4 +1,6 @@
-// Injected encryption for secrets at rest (currently the X OAuth tokens on the account table).
+// Injected encryption for secrets at rest — the account table's accessToken/refreshToken hooks in
+// src/api/auth.ts still run it, though the siwe sign-in path (registration-fee.md) never populates
+// those columns, so it currently has nothing to encrypt.
 // Implementations: this file's AES-256-GCM for local dev/tests, aws/kms.ts for deployed Lambdas.
 // Ciphertexts are prefixed with the scheme that produced them, so a decrypt with the wrong
 // adapter fails loudly instead of returning garbage.

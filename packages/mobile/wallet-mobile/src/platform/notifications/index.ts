@@ -1,54 +1,50 @@
+// Store + producers live in @obsidion/front-core; this module adds the SwiftUI tx-detail resolvers.
 export {
   APP_NOTIFICATION_LIMIT,
   APP_NOTIFICATION_STORAGE_KEY,
   AppNotificationStore,
+  BridgeNotificationProducer,
+  NotificationProducerRegistry,
+  PaylinkClaimedNotificationProducer,
+  ReorgNotificationProducer,
+  SnapshotNotificationProducer,
+  TransferReceiveNotificationProducer,
+  reorgNotificationInput,
   toNativeNotificationDTO,
-} from "./AppNotificationStore"
+} from "@obsidion/front-core"
 export type {
   AppNotificationEntry,
   AppNotificationSeverity,
   AppNotificationTarget,
+  BridgeNotificationFeed,
   BridgeNotificationTarget,
   CreateAppNotificationInput,
   CreateAppNotificationResult,
   NativeNotificationProjection,
-  TransferNotificationTarget,
+  NotificationFeed,
+  NotificationProducer,
+  PaylinkClaimedNotificationProducerOptions,
   PaylinkClaimedNotificationTarget,
+  ReorgNotificationProducerOptions,
   ReorgNotificationTarget,
-} from "./AppNotificationStore"
-export { BridgeNotificationProducer } from "./BridgeNotificationProducer"
-export type { BridgeNotificationFeed } from "./BridgeNotificationProducer"
+  TransferNotificationTarget,
+  TransferReceiveNotificationProducerOptions,
+} from "@obsidion/front-core"
 export {
-  TransferReceiveNotificationProducer,
   buildReceiveTxDetailDTO,
   registerTransferNotificationTargets,
   resolveTransferNotificationTarget,
-} from "./TransferReceiveNotificationProducer"
-export type {
-  TransferReceiveNotificationProducerOptions,
-} from "./TransferReceiveNotificationProducer"
+} from "./transferNotificationTarget"
 export {
-  PaylinkClaimedNotificationProducer,
   buildPaylinkClaimTxDetailDTO,
   registerPaylinkClaimedNotificationTargets,
   resolvePaylinkClaimedTarget,
-} from "./PaylinkClaimedNotificationProducer"
-export type {
-  PaylinkClaimedNotificationProducerOptions,
-} from "./PaylinkClaimedNotificationProducer"
+} from "./paylinkClaimedNotificationTarget"
 export {
-  ReorgNotificationProducer,
   buildReorgTxDetailDTO,
   registerReorgNotificationTargets,
-  reorgNotificationInput,
   resolveReorgNotificationTarget,
-} from "./ReorgNotificationProducer"
-export type { ReorgNotificationProducerOptions } from "./ReorgNotificationProducer"
-export {
-  NotificationProducerRegistry,
-  SnapshotNotificationProducer,
-} from "./NotificationProducer"
-export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
+} from "./reorgNotificationTarget"
 export {
   NotificationTargetRegistry,
   notificationTargetRegistry,

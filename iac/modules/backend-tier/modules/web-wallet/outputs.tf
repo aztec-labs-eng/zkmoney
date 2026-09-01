@@ -13,6 +13,16 @@ output "distribution_domain" {
   value       = aws_cloudfront_distribution.this.domain_name
 }
 
+output "preview_distribution_id" {
+  description = "Shared PR-preview CloudFront distribution id (invalidations); null when previews are disabled."
+  value       = one(aws_cloudfront_distribution.previews[*].id)
+}
+
+output "preview_distribution_domain" {
+  description = "Shared PR-preview CloudFront domain (wildcard Route53 alias target); null when previews are disabled."
+  value       = one(aws_cloudfront_distribution.previews[*].domain_name)
+}
+
 output "proxy_function_name" {
   description = "svc-proxy Lambda name — the publish script's update-function-code target."
   value       = module.svc_proxy.function_name

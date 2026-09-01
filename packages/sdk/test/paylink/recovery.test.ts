@@ -26,7 +26,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { PaylinkService, type RecoveredPaylink } from "../../src/services/PaylinkService"
 import { epochDay } from "../../src/utils/helper.js"
 import { SENDER_ACCOUNT_INDEX, getChainTimestamp, waitForPaylinkDepositMined } from "../utils"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
@@ -52,7 +52,7 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: SENDER_ACCOUNT_INDEX,
       holderAccountIndex: SENDER_ACCOUNT_INDEX,
       initialFundHuman: "1000",

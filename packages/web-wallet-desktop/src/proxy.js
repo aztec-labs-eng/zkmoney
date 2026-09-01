@@ -34,19 +34,13 @@ function filterHeaders(headers) {
   return filtered
 }
 
-// `fallback(request, response)`, when provided, takes over on upstream failure
-// (network error, timeout, or a 5xx) — the registry proxy uses it to serve the
-// bundled snapshot. Only invoked while nothing has been written to the client.
-function proxyRequest(request, response, { prefix, target, fallback }) {
+// A network error or timeout answers 502; an upstream 5xx is relayed as-is.
+function proxyRequest(request, response, { prefix, target }) {
   const targetUrl = new URL(target)
   const headers = filterHeaders(request.headers)
   headers.host = targetUrl.host
 
   const failOver = () => {
-    if (fallback && !response.headersSent) {
-      fallback(request, response)
-      return
-    }
     if (!response.headersSent) {
       response.writeHead(502, {
         "Content-Type": "text/plain; charset=utf-8",
@@ -66,11 +60,6 @@ function proxyRequest(request, response, { prefix, target, fallback }) {
       headers,
     },
     (upstreamResponse) => {
-      if (fallback && (upstreamResponse.statusCode || 0) >= 500) {
-        upstreamResponse.resume()
-        failOver()
-        return
-      }
       const outHeaders = filterHeaders(upstreamResponse.headers)
       outHeaders["cache-control"] = "no-store"
       response.writeHead(upstreamResponse.statusCode || 502, outHeaders)

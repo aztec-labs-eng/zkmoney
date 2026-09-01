@@ -265,20 +265,30 @@ function textMsg(id: string, sentNs: number): FakeMessage {
   return { id, sentNs, contentTypeId: TEXT_TYPE, contentValue: "hello" }
 }
 
-function connectBackMsg(id: string, sentNs: number, uuid = "uuid-1"): FakeMessage {
-  return { id, sentNs, contentTypeId: CONNECT_BACK_TYPE, contentValue: { version: 1, uuid } }
+function connectBackMsg(id: string, sentNs: number, uuid = "uuid-1", tag?: string): FakeMessage {
+  return {
+    id,
+    sentNs,
+    contentTypeId: CONNECT_BACK_TYPE,
+    contentValue: tag ? { version: 1, uuid, tag } : { version: 1, uuid },
+  }
 }
 
 /** Records `process` calls and returns a per-test stubbed status. */
 class FakeConnectBackReceiver implements ConnectBackReceiverLike {
-  calls: Array<{ uuid: string; senderXmtpAddress: string | null; ownXmtpAddress?: string | null }> =
-    []
+  calls: Array<{
+    uuid: string
+    senderXmtpAddress: string | null
+    ownXmtpAddress?: string | null
+    claimedTag?: string | null
+  }> = []
   impl?: (input: { uuid: string; senderXmtpAddress: string | null }) => Promise<ConnectBackStatus>
 
   async process(input: {
     uuid: string
     senderXmtpAddress: string | null
     ownXmtpAddress?: string | null
+    claimedTag?: string | null
   }): Promise<ConnectBackStatus> {
     this.calls.push(input)
     if (this.impl) return this.impl(input)
@@ -594,6 +604,36 @@ describe("XmtpInboxReceiverDriver", () => {
       expect(stored.cursors.convA).toBe(200)
     })
 
+    it("forwards a claimed tag from the connect-back payload", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          {
+            id: "convA",
+            messages: [connectBackMsg("cb1", 100, "uuid-1", "bob")],
+            peerAddress: "0xsender",
+          },
+        ],
+      })
+      const connectBackReceiver = new FakeConnectBackReceiver()
+      const driver = buildDriver({
+        xmtp,
+        receiver: {
+          processMessage: async () => ({
+            status: "accepted" as const,
+            txHash: "x",
+            transaction: {} as any,
+          }),
+        },
+        connectBackReceiver,
+        storage: new InMemoryStorage(),
+      })
+
+      await driver.pollOnce()
+
+      expect(connectBackReceiver.calls).toHaveLength(1)
+      expect(connectBackReceiver.calls[0].claimedTag).toBe("bob")
+    })
+
     it("holds the cursor on a deferred connect-back and re-feeds it next cycle", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
@@ -614,7 +654,7 @@ describe("XmtpInboxReceiverDriver", () => {
       let attempts = 0
       connectBackReceiver.impl = async () => {
         attempts += 1
-        if (attempts === 1) return { status: "deferred", reason: "reverse-resolver-unavailable" }
+        if (attempts === 1) return { status: "deferred", reason: "claimed-tag-verifier-unavailable" }
         return { status: "accepted", added: true }
       }
       const storage = new InMemoryStorage()

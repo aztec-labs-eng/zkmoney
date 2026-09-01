@@ -32,12 +32,15 @@ test("home boots the PXE against the local stack with no console errors", async 
       localStorage.setItem(key, JSON.stringify(value))
     }
   }, SEEDED_STORAGE)
+  // Pin the passkey prompt open — headless Chromium has no authenticator, and an instant
+  // rejection would bounce /enter back to /claim before the boot could be observed.
+  await page.addInitScript(() => {
+    navigator.credentials.get = () => new Promise(() => {})
+  })
   await page.goto("/")
   // A seeded identity with no recoverable account lands on /enter, which only
   // renders once the PXE is up (AccountGate) — the boot is what's asserted.
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible({
-    timeout: 360_000,
-  })
+  await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 360_000 })
   await expect(page).toHaveURL(/\/enter$/)
   expect(errors).toEqual([])
 })
@@ -45,7 +48,7 @@ test("home boots the PXE against the local stack with no console errors", async 
 test("visiting the wallet without an identity redirects to the claim page", async ({ page }) => {
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
-  await expect(page.getByRole("button", { name: /Sign up with/ })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("button", { name: /Unlock access/ })).toBeVisible({ timeout: 15_000 })
 })
 
 test("a passkey without a completed claim also redirects to the claim page", async ({ page }) => {
@@ -58,6 +61,8 @@ test("a passkey without a completed claim also redirects to the claim page", asy
 
 test("claim landing renders without waiting for the PXE", async ({ page }) => {
   await page.goto("/claim/smoketest")
-  await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByRole("button", { name: /Sign up with/ })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  // The claim-link handle prefills the input, so the valid check and the CTA are live.
+  await expect(page.getByTestId("handle-valid-check")).toBeVisible()
+  await expect(page.getByRole("button", { name: /Unlock access/ })).toBeEnabled()
 })

@@ -12,6 +12,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   registerSponsorFpc,
   hasClaimFpcSubscription,
 }))
+// The wallet boots from a config profile, so getConfig() throws until one resolves. This suite is
+// about registration ordering and never reads a config field, so it stubs the accessor rather than
+// standing up a profile fetch.
+vi.mock("../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/env")>()),
+  getConfig: () => ({ network: "sandbox" }),
+}))
 
 import { claimSponsorContext } from "../src/features/onboarding/accountSetup"
 

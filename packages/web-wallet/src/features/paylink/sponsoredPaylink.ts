@@ -26,6 +26,7 @@ import {
 } from "@obsidion/sdk"
 import {
   DEFAULT_CONTRACTS,
+  SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
@@ -41,10 +42,11 @@ import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "..
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { runUserFlow } from "../provingGate"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
-/** How long a fresh link stays claimable. */
-const CLAIM_WINDOW_SECONDS = 30n * 86400n
+/** How long a fresh link stays claimable when the creator picks no expiry. */
+export const DEFAULT_CLAIM_WINDOW_DAYS = 30
 /** E2e-only: shortens EMAIL links' claim window so the post-expiry reclaim is testable
  * without waiting out the real window. Production builds leave it unset. */
 const EMAIL_CLAIM_WINDOW_OVERRIDE = import.meta.env.VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS as
@@ -110,7 +112,7 @@ export function hasPendingDeposits(): boolean {
 }
 
 /**
- * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-asserted`
+ * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-oxide`
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
@@ -304,12 +306,22 @@ function emitPaylinkStage(
  * Create a ClaimFPC-sponsored paylink (direct, or email-locked when `email` is
  * set); returns the self-contained share link.
  */
-export async function createSponsoredLink(
+export function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
-  email?: string,
+  opts: { email?: string; expiryDays?: number } = {},
 ): Promise<PaymentLink> {
+  return runUserFlow(() => createSponsoredLinkFlow(deps, amountDisplay, onStage, opts))
+}
+
+async function createSponsoredLinkFlow(
+  deps: SponsoredPaylinkDeps,
+  amountDisplay: string,
+  onStage?: (stage: CreateStage) => void,
+  opts: { email?: string; expiryDays?: number } = {},
+): Promise<PaymentLink> {
+  const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS } = opts
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps)
@@ -340,7 +352,7 @@ export async function createSponsoredLink(
   const windowSeconds =
     email && EMAIL_CLAIM_WINDOW_OVERRIDE
       ? BigInt(EMAIL_CLAIM_WINDOW_OVERRIDE)
-      : CLAIM_WINDOW_SECONDS
+      : BigInt(expiryDays) * SECONDS_IN_A_DAY
   const until = block.header.globalVariables.timestamp + windowSeconds
 
   // Web holds no MSK at rest — a locked session would derive random secrets, and the signing
@@ -352,12 +364,13 @@ export async function createSponsoredLink(
     flavor,
     to: email,
   })
-  // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
-  // proving marker around it (the fine-grained sheet is the passkey prompt itself).
-  onStage?.("proving")
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink
   try {
+    // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
+    // proving marker around it (the fine-grained sheet is the passkey prompt itself).
+    // Inside the try so a cancel thrown from the stage callback fails the pending row.
+    onStage?.("proving")
     params = await svc.createSponsoredPaylink(
       {
         amount,
@@ -376,7 +389,7 @@ export async function createSponsoredLink(
     maybeRefuelFpc(deps)
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
-    link = linkShape(fragment, amount, decimals, flavor, email)
+    link = linkShape(fragment, amount, decimals, flavor, email, params.txHash)
     await finishPaylinkRow(queueId, params.txHash, {
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
@@ -399,7 +412,16 @@ export async function createSponsoredLink(
  * `zkProof` (a claimer-bound zkJWT proof — see `emailClaim.ts`); the claim enqueues a public
  * `assert_valid` view on the OidcKeyRegistry, so that contract is registered in the PXE first.
  */
-export async function claimSponsoredLink(
+export function claimSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage?: (stage: CreateStage) => void,
+  zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
+): Promise<void> {
+  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof))
+}
+
+async function claimSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
@@ -453,7 +475,15 @@ export async function claimSponsoredLink(
  * with from_claimable = 0, so the only refund window is post-expiry (`refund_post_claim`);
  * the escrow consumes the creator's authwit and pays the note's bound sender.
  */
-export async function refundSponsoredLink(
+export function refundSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage?: (stage: CreateStage) => void,
+): Promise<void> {
+  return runUserFlow(() => refundSponsoredLinkFlow(deps, fragment, onStage))
+}
+
+async function refundSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
@@ -501,7 +531,15 @@ export async function refundSponsoredLink(
  * takes an explicit recipient, so the creator claims their own escrow back to their own account.
  * Recorded as a refund (CLAIM_BACK row + the create row flipped) since the funds come back.
  */
-export async function cancelSponsoredLink(
+export function cancelSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage?: (stage: CreateStage) => void,
+): Promise<void> {
+  return runUserFlow(() => cancelSponsoredLinkFlow(deps, fragment, onStage))
+}
+
+async function cancelSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
@@ -549,6 +587,7 @@ function linkShape(
   decimals: number,
   flavor: LinkFlavor,
   email?: string,
+  txHash?: string,
 ): PaymentLink {
   return {
     url: `${location.origin}/link#${fragment}`,
@@ -557,6 +596,7 @@ function linkShape(
     status: "unclaimed",
     flavor,
     email,
+    txHash,
   }
 }
 
@@ -574,7 +614,34 @@ export function decodeLink(fragment: string): PaymentLink {
     tokenDecimalsForNetwork(getConfig().network),
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
     params.email,
+    params.txHash,
   )
+}
+
+/**
+ * Funnel top for the claim side, fired once per shown link — the /link page, or Home's claim
+ * prompt for a handed-off signed-in visitor. Everything needed rides the fragment (tagging key,
+ * flavor, amount), so this needs no PXE and no account — only the active network's rollup
+ * address. Consent-gated inside firePaylinkEvent; never throws.
+ */
+export function emitLinkOpened(rollupAddress: string, fragment: string): void {
+  try {
+    const params = decodePaylinkInline(fragment)
+    const flavor: LinkFlavor =
+      params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+    void paylinkPh({ rollupAddress, taggingPublicKey: params.taggingPublicKey })
+      .then((ph) =>
+        firePaylinkEvent({
+          stage: "link_opened",
+          flavor,
+          amount_bucket: amountBucket(params.amount, tokenDecimalsForNetwork(getConfig().network)),
+          paylink_ph: ph,
+        }),
+      )
+      .catch(() => {})
+  } catch {
+    // Malformed fragment: the screen shows its own error card; nothing to report.
+  }
 }
 
 /**

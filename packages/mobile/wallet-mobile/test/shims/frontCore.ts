@@ -259,18 +259,22 @@ export {
 
 export {
   createOxideL1Reader,
-  fetchSignupResolver,
+  createRegistrationDepositReader,
+  fetchSignupResolverOperator,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
   resolveStoredR1Key,
 } from "../../../../front-core/src/oxide/oxideRegistrationDeps"
+export type { RegistrationDepositReader } from "../../../../front-core/src/oxide/oxideRegistrationDeps"
 
 export {
   adoptSponsorship,
   packedToJson,
+  waitForUserOpReceipt,
+} from "../../../../front-core/src/oxide/accountServiceClient"
+export {
   resumeOxideRegistration,
   startOxideRegistrationSession,
-  waitForUserOpReceipt,
 } from "../../../../front-core/src/oxide/oxideRegistration"
 export type {
   OxideAccountServiceRoutes,
@@ -479,3 +483,16 @@ export function usePaylinkEmail(): never {
 export function useOidcKeyRegistryContext(): never {
   return unsupportedFrontCoreExport("useOidcKeyRegistryContext")
 }
+
+export {
+  displayReceiveFrom,
+  isReceiveTransaction,
+} from "../../../../front-core/src/core/services/notifications/TransferReceiveNotificationProducer"
+export { isPaylinkTransaction } from "../../../../front-core/src/core/services/notifications/PaylinkClaimedNotificationProducer"
+export type {
+  AppNotificationEntry,
+  BridgeNotificationTarget,
+  PaylinkClaimedNotificationTarget,
+  ReorgNotificationTarget,
+  TransferNotificationTarget,
+} from "../../../../front-core/src/core/services/notifications/AppNotificationStore"

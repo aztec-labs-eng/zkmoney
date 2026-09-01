@@ -63,7 +63,7 @@ output "secret_path_prefixes" {
 # ─── Address registry ────────────────────────────────────────────────────────
 
 output "address_registry_bucket" {
-  description = "Address-registry S3 bucket — the contract-deploy workflow uploads addresses/*.json here."
+  description = "Address-registry S3 bucket — frozen addresses/*.json for released pre-profile builds and the v4 exit, plus the deploy's bridge-claim resume state under deploy-state/."
   value       = module.address_registry.bucket_id
 }
 
@@ -86,13 +86,10 @@ output "address_registry_distribution_id" {
 
 output "service_cloudfront_distribution_ids" {
   description = "Map of public service → CloudFront distribution ID. Use for invalidations (`aws cloudfront create-invalidation --distribution-id ...`)."
-  value = merge(
-    {
-      "addresses"       = module.address_registry.distribution_id
-      "account-service" = module.account_service_cloudfront.distribution_id
-    },
-    var.enable_paylink ? { "paylink" = module.paylink[0].distribution_id } : {},
-  )
+  value = {
+    "addresses"       = module.address_registry.distribution_id
+    "account-service" = module.account_service_cloudfront.distribution_id
+  }
 }
 
 output "account_service_cloudfront_domain" {
@@ -112,20 +109,6 @@ output "domain_owner_alias" {
 output "oidc_jwk_cron_log_group" {
   description = "CloudWatch log group for the JWK cron worker."
   value       = one(module.oidc_jwk_cron[*].log_group_name)
-}
-
-output "paylink_table_name" {
-  value = one(module.paylink[*].table_name)
-}
-
-output "paylink_api_endpoint" {
-  description = "Direct API Gateway endpoint (CloudFront-fronted in production traffic)."
-  value       = one(module.paylink[*].api_endpoint)
-}
-
-output "paylink_cloudfront_domain" {
-  description = "Public CDN domain for paylink. The `paylink.<service_domain_suffix>` Route53 ALIAS points here automatically."
-  value       = one(module.paylink[*].distribution_domain)
 }
 
 output "config_service_bucket" {
@@ -151,6 +134,11 @@ output "web_wallet_bucket" {
 output "web_wallet_distribution_id" {
   description = "Web-wallet CloudFront distribution ID — the publish script invalidates here."
   value       = one(module.web_wallet[*].distribution_id)
+}
+
+output "web_wallet_preview_distribution_id" {
+  description = "Shared PR-preview CloudFront distribution ID — null when previews are disabled."
+  value       = one(module.web_wallet[*].preview_distribution_id)
 }
 
 output "web_wallet_proxy_function" {

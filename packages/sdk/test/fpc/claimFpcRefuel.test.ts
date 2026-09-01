@@ -28,10 +28,8 @@ import { mnemonicToAccount } from "viem/accounts"
 import { ClaimFPCContract, claimFpcRefuelGas } from "@obsidion/contracts"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import type { TxHash } from "@aztec/stdlib/tx"
-import { KIND_BY_ADDRESS, claimFpcRefuelFee } from "../../src/feePaymentMethod/index.js"
-import type { ClaimFpcMeasuredTx } from "../../src/feePaymentMethod/claimFpcGasTable.js"
+import { claimFpcRefuelFee, type ClaimFpcMeasuredTx } from "../../src/feePaymentMethod/index.js"
 import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { FpcRefuelService } from "../../src/services/FpcRefuelService.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
@@ -42,10 +40,10 @@ import {
   TEST_CLAIM_FPC_PASSWORD,
   type ClaimFPCFixture,
   makeTestClaimFpcConfig,
+  byAnyEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
-
-const MAX_FEE = 10n ** 21n
+import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 
 describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
   let wallet: ObsidionWalletTest
@@ -62,15 +60,9 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     admin = setup.accounts[0]!
     sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
 
-    // refuel never touches the policy, so one synthetic entry satisfies config validation.
-    const deploymentConfig = await makeTestClaimFpcConfig([
-      {
-        kind: KIND_BY_ADDRESS,
-        target: new Fr(0x1234n),
-        selector: new Fr(0xabcdn),
-        max_fee: MAX_FEE,
-      },
-    ])
+    // refuel never touches the policy, so the production-shaped `ByAny` entry just satisfies
+    // config validation.
+    const deploymentConfig = await makeTestClaimFpcConfig([byAnyEntry()])
     config = deploymentConfig.config
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, deploymentConfig)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)

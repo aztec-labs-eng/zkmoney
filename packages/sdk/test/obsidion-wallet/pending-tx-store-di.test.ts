@@ -90,8 +90,7 @@ function makeStubWallet(opts?: {
   }
 
   const stubPxe: any = {
-    // Manual-sync discipline: wallet sync points call `pxe.sync()` (patched
-    // @aztec/pxe). Stubs provide a no-op so wallet methods can run.
+    // Manual-sync discipline: wallet sync points call `pxe.sync()`. Stubs provide a no-op so wallet methods can run.
     sync: vi.fn(async () => {}),
     proveTx: vi.fn(async () => {
       if (opts?.proveTxThrows) throw opts.proveTxThrows

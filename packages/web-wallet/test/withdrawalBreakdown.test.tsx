@@ -30,6 +30,7 @@ vi.mock("@obsidion/web-ds", () => ({
       <span data-testid="value">{value}</span>
     </div>
   ),
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: () => null,
   Spinner: () => null,
@@ -66,9 +67,9 @@ describe("WithdrawalDetailModal amount breakdown", () => {
   let root: Root
 
   const rows = () =>
-    Array.from(container.querySelectorAll("[data-testid='row']")).map((row) => [
-      row.querySelector("[data-testid='label']")?.textContent,
-      row.querySelector("[data-testid='value']")?.textContent,
+    Array.from(container.querySelectorAll(".ww-sheet__fact")).map((row) => [
+      row.querySelector("span")?.textContent,
+      row.querySelector("b, a")?.textContent?.replace(/\s+/g, " ").trim(),
     ])
   const labels = () => rows().map(([label]) => label)
 
@@ -90,17 +91,18 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     container.remove()
   })
 
-  it("accounts for where the burn amount goes in two rows, ahead of the recipient", async () => {
+  it("accounts for where the burn amount goes: fee off the sent figure, net at the foot", async () => {
     await show(record())
 
     expect(rows()).toEqual(
       expect.arrayContaining([
-        ["Withdrawal fee", "0.1 DAI"],
-        ["Recipient receives", "119.9 DAI"],
+        ["Sent", "$120"],
+        ["Fee", "-$0.10"],
+        ["Recipient receives", "$119.90"],
       ]),
     )
-    expect(labels().indexOf("Withdrawal fee")).toBeLessThan(labels().indexOf("Recipient receives"))
-    expect(labels().indexOf("Recipient receives")).toBeLessThan(labels().indexOf("Recipient"))
+    expect(labels().indexOf("Fee")).toBeLessThan(labels().indexOf("Recipient receives"))
+    expect(labels().indexOf("Recipient receives")).toBe(labels().length - 1)
   })
 
   it("states the burn amount once, in the hero the feed row shows", async () => {
@@ -113,9 +115,9 @@ describe("WithdrawalDetailModal amount breakdown", () => {
   it("shows no breakdown for a record written without the tip", async () => {
     await show(record({ processorTip: undefined }))
 
-    expect(labels()).not.toContain("Withdrawal fee")
+    expect(labels()).not.toContain("Fee")
     expect(labels()).not.toContain("Recipient receives")
-    expect(labels()).toContain("Recipient")
+    expect(labels()).toContain("To")
   })
 
   it("shows no breakdown for a failed withdrawal, which released nothing", async () => {

@@ -35,6 +35,10 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   cancelSponsoredLink: vi.fn(),
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: h.usePaylinkDeps }))
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => vi.fn(),
+  useLocation: () => ({ pathname: "/" }),
+}))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the badge's wording.
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -45,7 +49,11 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   CopyableLinkRow: () => null,
+  GradientInitialAvatar: () => null,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  avatarColors: () => ["#000", "#fff"],
   Icon: () => null,
+  IconCircle: () => null,
   PrimaryGradientButton: ({ title }: { title: string }) => <button>{title}</button>,
   Spinner: () => null,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="hero-badge">{label}</span>,
@@ -53,9 +61,8 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { TxDetailModal } = await import("../src/ui/screens/TxDetailModal")
-const { WithdrawalDetailModal, WITHDRAWAL_PHASE_LABEL } = await import(
-  "../src/ui/screens/WithdrawalDetailModal"
-)
+const { WithdrawalDetailModal } = await import("../src/ui/screens/WithdrawalDetailModal")
+const { WITHDRAWAL_PHASE_LABEL } = await import("../src/ui/screens/useActivityEntries")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -69,7 +76,7 @@ const creatorRow = (
   status: TransactionStatus = "success",
 ): ActivityRowView => ({
   id: "row_1",
-  counterparty: "Sent via link",
+  counterparty: "Sent via paylink",
   timestamp: "1 May, 12:00",
   timestampMs: CREATED_MS,
   amount: "-$30.00",
@@ -192,7 +199,8 @@ describe("detail sheet hero badge", () => {
       const row = plainRow(status)
       await showTx(row)
 
-      expect(hero()).toBe(row.statusLabel ?? "Completed")
+      // A plain pending send says what it is doing; settled rows keep the feed row's word.
+      expect(hero()).toBe(status === "pending" ? "Sending" : row.statusLabel ?? "Completed")
     },
   )
 
@@ -203,14 +211,45 @@ describe("detail sheet hero badge", () => {
     "finalizing_l1",
     "failed",
     "done",
-  ] as const)("heroes a %s withdrawal from the map its feed row reads", async (phase) => {
+  ] as const)("names the leg a %s withdrawal is on in its Status row", async (phase) => {
     await act(async () => {
       root.render(
         <WithdrawalDetailModal record={withdrawal(phase)} amount="-120 DAI" onClose={vi.fn()} />,
       )
     })
 
-    // `done` is the one phase the row leaves blank, and the only word the sheet supplies itself.
-    expect(hero()).toBe(WITHDRAWAL_PHASE_LABEL[phase] ?? "Complete")
+    const status = Array.from(container.querySelectorAll(".ww-sheet__fact"))
+      .find((row) => row.querySelector("span")?.textContent === "Status")
+      ?.querySelector("b")
+      ?.textContent?.trim()
+    // The sheet is finer-grained than the feed row: a released withdrawal reads Paid, a failed one
+    // Failed, and every in-flight leg names what it waits on.
+    expect(status).toBe(
+      {
+        submitting: "Waiting for Aztec confirmation",
+        l2_mined: "Waiting to be proven",
+        awaiting_proven: "Waiting to be proven",
+        finalizing_l1: "Releasing on Ethereum",
+        done: "Paid",
+        failed: WITHDRAWAL_PHASE_LABEL.failed,
+      }[phase],
+    )
+  })
+
+  it("names the user's own finalization once its tx is in flight", async () => {
+    await act(async () => {
+      root.render(
+        <WithdrawalDetailModal
+          record={{ ...withdrawal("finalizing_l1"), finalizeTxHash: `0x${"0b".repeat(32)}` }}
+          amount="-120 DAI"
+          onClose={vi.fn()}
+        />,
+      )
+    })
+    const status = Array.from(container.querySelectorAll(".ww-sheet__fact"))
+      .find((row) => row.querySelector("span")?.textContent === "Status")
+      ?.querySelector("b")
+      ?.textContent?.trim()
+    expect(status).toBe("Waiting for your finalization")
   })
 })

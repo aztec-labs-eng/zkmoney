@@ -1,5 +1,5 @@
 /**
- * Flip a user's oxide Registry record to the v5 generation on the local sandbox (plan U2).
+ * Flip a user's oxide Registry record to the v5 generation on the local sandbox.
  *
  * After a v4→v5 migration, the shared L1 Registry still names the user's v4 L2 address + rollup
  * version, so a v5-band SIPA deposit resolves to the stale generation and the sweep fails closed.
@@ -33,9 +33,7 @@ import { foundry } from "viem/chains"
 
 const DEFAULT_VERSION = "v5"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
-// The v5 (offset) band serves the canonical record the migrated account should name.
-const DEFAULT_MANIFEST_URL = "http://localhost:8182/oxide/sandbox.json"
-const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
+const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 const ZERO_BYTES32 = `0x${"0".repeat(64)}` as Hex
 
@@ -58,27 +56,22 @@ Options:
   --account <address>       The user's L1 oxideAccount (its Registry record is flipped; required)
   --l2Address <bytes32>     The new (v5) L2 address to record (required)
   --rollupVersion <n>       Override the recorded rollup version (default: the manifest's)
-  --manifestUrl <url>       Canonical band manifest (default: ${DEFAULT_MANIFEST_URL})
-  --manifestPath <path>     Fallback manifest path (default: ${DEFAULT_MANIFEST_PATH})
+  --manifestPath <path>     Canonical band manifest file (default: ${DEFAULT_MANIFEST_PATH},
+                            this tree's own — each band's tree carries its own manifest)
   --version <version>       Manifest version key (default: ${DEFAULT_VERSION})
   --l1RpcUrl <url>          Local L1 RPC URL (default: ${DEFAULT_L1_RPC_URL})
   -h, --help                Show this help
 `)
 }
 
-async function loadManifest(manifestUrl: string, manifestPath: string): Promise<unknown> {
-  try {
-    const res = await fetch(manifestUrl)
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    return await res.json()
-  } catch (error) {
-    const path = resolve(manifestPath)
-    if (!existsSync(path)) {
-      const message = error instanceof Error ? error.message : String(error)
-      throw new Error(`failed to fetch ${manifestUrl} (${message}) and no fallback manifest at ${path}`)
-    }
-    return JSON.parse(readFileSync(path, "utf8"))
+function loadManifest(manifestPath: string): unknown {
+  const path = resolve(manifestPath)
+  if (!existsSync(path)) {
+    throw new Error(
+      `sandbox manifest not found at ${path} — run the sandbox oxide deploy first, or pass --manifestPath`,
+    )
   }
+  return JSON.parse(readFileSync(path, "utf8"))
 }
 
 async function main(): Promise<void> {
@@ -90,7 +83,6 @@ async function main(): Promise<void> {
       account: { type: "string" },
       l2Address: { type: "string" },
       rollupVersion: { type: "string" },
-      manifestUrl: { type: "string" },
       manifestPath: { type: "string" },
       version: { type: "string" },
       l1RpcUrl: { type: "string" },
@@ -110,11 +102,10 @@ async function main(): Promise<void> {
   }
 
   const version = values.version ?? env("OXIDE_VERSION", DEFAULT_VERSION)
-  const manifestUrl = values.manifestUrl ?? env("OXIDE_SANDBOX_MANIFEST_URL", DEFAULT_MANIFEST_URL)
   const manifestPath = values.manifestPath ?? env("OXIDE_SANDBOX_MANIFEST_PATH", DEFAULT_MANIFEST_PATH)
   const l1RpcUrl = values.l1RpcUrl ?? env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
 
-  const manifest = await loadManifest(manifestUrl, manifestPath)
+  const manifest = loadManifest(manifestPath)
   const { tuple } = extractOxideEnvTuple(manifest, version)
   if (!tuple.registry) throw new Error("manifest is missing shared.accountRegistry")
   const registry = tuple.registry as Address

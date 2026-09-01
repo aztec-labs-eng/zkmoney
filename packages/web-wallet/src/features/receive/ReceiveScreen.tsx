@@ -1,0 +1,112 @@
+import { useState } from "react"
+import { useNavigate } from "react-router-dom"
+import {
+  useContactsDirectory,
+  type ContactRow as ContactRowData,
+  type MintedRequestLink,
+} from "@obsidion/front-core"
+import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
+import { SharePaylinkModal } from "../requests/SharePaylinkModal"
+import { loadWalletIdentity } from "../identity/walletIdentity"
+import { RequestContactModal } from "./RequestContactModal"
+import { RequestPaylinkModal } from "./RequestPaylinkModal"
+import { recentContacts } from "./receiveView"
+
+/**
+ * Receive entry page (ULT-671), routed at /receive: request via paylink, or pick a contact to
+ * request from. The flow's steps open as modals over this page.
+ */
+export function ReceiveScreen() {
+  const navigate = useNavigate()
+  const identity = loadWalletIdentity()
+  const { contacts } = useContactsDirectory()
+  const recent = recentContacts(contacts)
+  const [paylinkOpen, setPaylinkOpen] = useState(false)
+  const [minted, setMinted] = useState<MintedRequestLink>()
+  const [requesting, setRequesting] = useState<ContactRowData>()
+
+  return (
+    <div className="ww-receive-page">
+      <section className="ww-receive-card">
+        <div className="ww-receive-card__title">
+          <GradientText size={24} weight={700}>
+            Receive
+          </GradientText>
+        </div>
+
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-receive-paylink"
+          onClick={() => setPaylinkOpen(true)}
+        >
+          <span className="ww-receive-paylink__icon">
+            <Icon name="link" size={24} color="#fff" />
+          </span>
+          <span className="ww-receive-paylink__text">
+            <span className="ww-receive-paylink__title">Request via paylink</span>
+            <span className="ww-receive-paylink__body">
+              Generate a shareable paylink. You can receive from anyone, no account needed.
+            </span>
+          </span>
+          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+        </button>
+
+        <div className="ww-labeled-divider">or select a contact</div>
+
+        <div className="ww-contacts__section">
+          <span className="ww-contacts__label">Recent contacts</span>
+          {recent.length > 0 ? (
+            <div className="ww-contacts__group">
+              {recent.map((c) => (
+                <ContactRow
+                  key={c.id}
+                  tag={c.tag}
+                  name={c.name}
+                  colors={avatarColors(c.tag)}
+                  onClick={() => setRequesting(c)}
+                />
+              ))}
+            </div>
+          ) : (
+            <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+              No contacts yet — find friends by their @tag from the Contacts page.
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="zkm-btn-reset ww-receive-viewall"
+          onClick={() => navigate("/contacts")}
+        >
+          View all contacts
+        </button>
+      </section>
+
+      {paylinkOpen && (
+        <RequestPaylinkModal
+          onClose={() => setPaylinkOpen(false)}
+          onCreated={(m) => {
+            setPaylinkOpen(false)
+            setMinted(m)
+          }}
+        />
+      )}
+      {/* The share URL embeds the requester tag, so sharing waits for a registered name. */}
+      {minted && identity?.handle && (
+        <SharePaylinkModal
+          request={minted.row}
+          requesterTag={identity.handle}
+          onClose={() => setMinted(undefined)}
+        />
+      )}
+      {requesting && (
+        <RequestContactModal
+          tag={requesting.tag}
+          onClose={() => setRequesting(undefined)}
+          onRequested={() => navigate(`/contacts/${encodeURIComponent(requesting.id)}`)}
+        />
+      )}
+    </div>
+  )
+}

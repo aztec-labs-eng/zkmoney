@@ -10,7 +10,6 @@
   "contentSecurityPolicy": null,
   "proxies": {
     "/svc/account": "http://localhost:5060",
-    "/svc/enclave": "http://localhost:5071",
-    "/svc/registry": "http://localhost:8082"
+    "/svc/enclave": "http://localhost:5071"
   }
 }

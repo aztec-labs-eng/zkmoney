@@ -19,7 +19,8 @@ import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCa
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import {
   DEFAULT_CONTRACTS,
-  AssertedTokenContract,
+  OxideTokenContract,
+  OxideTupleUnresolvedError,
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
 import {
@@ -83,21 +84,21 @@ const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
 }
 
 /**
- * TokenService — user-facing wrapper around the vendored AssertedTokenContract
+ * TokenService — user-facing wrapper around the vendored OxideTokenContract
  * for private balance + transfer operations. The contract owns balances + acts
  * as the L1 bridge endpoint.
  */
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
-  private bridgeContract?: AssertedTokenContract
+  private bridgeContract?: OxideTokenContract
   private relayerUrl?: string
   private relayerHeaders?: Record<string, string>
   private relayerSenderAddress?: AztecAddress
 
   private constructor(wallet: ObsidionWallet, public account: Account, teeSigner?: TeeSigner) {
     // Single-asset by construction: the contract binding is always the
-    // consolidated assertedToken — callers don't (and can't) pick a token.
-    super(DEFAULT_CONTRACTS.assertedToken, wallet, undefined, undefined, undefined, teeSigner)
+    // consolidated oxideToken — callers don't (and can't) pick a token.
+    super(DEFAULT_CONTRACTS.oxideToken, wallet, undefined, undefined, undefined, teeSigner)
   }
 
   public static async create(
@@ -126,7 +127,10 @@ export class TokenService extends ServiceContractBase {
       try {
         const address = await service.getContractAddress()
         service.contractAddress = address
-      } catch {
+      } catch (error) {
+        // A manifest outage or configuration fault, not "token not deployed" — an addressless
+        // service would fail every flow generically until restart, so surface it to the caller.
+        if (error instanceof OxideTupleUnresolvedError) throw error
         // Token not deployed yet — that's OK for deploy scenarios
       }
     }
@@ -215,11 +219,11 @@ export class TokenService extends ServiceContractBase {
     return this.contractAddress
   }
 
-  private async requireBridgeContract(): Promise<AssertedTokenContract> {
+  private async requireBridgeContract(): Promise<OxideTokenContract> {
     if (!this.bridgeContract) {
       const address = this.requireTokenAddress()
       const contract = await this.getContract(address)
-      this.bridgeContract = contract as AssertedTokenContract
+      this.bridgeContract = contract as OxideTokenContract
     }
     return this.bridgeContract
   }
@@ -267,7 +271,7 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * Per-operation call builder for the asserted-token contract. Mirrors oxide's
+   * Per-operation call builder for the oxide-token contract. Mirrors oxide's
    * internal `buildOperationCall` switch at
    * `oxide/yarn-project/oxide-client/src/l2_operations.ts:86-97`. Passed (after
    * binding `tokenContract`) as the `buildOperationCall` closure to
@@ -539,7 +543,7 @@ export class TokenService extends ServiceContractBase {
 
     try {
       const events = await this.wallet.getPrivateEvents<TransferEvent>(
-        AssertedTokenContract.events.Transfer,
+        OxideTokenContract.events.Transfer,
         {
           contractAddress: this.requireTokenAddress(),
           txHash: claims.txHash,
@@ -744,7 +748,7 @@ export class TokenService extends ServiceContractBase {
    * {@link sendToken} for fronts with no fee service (web). Batch shape
    * `[authorize_intents, transfer, publish_da]`: the FPC dispatches `transfer(from=user, ...)`
    * itself, so msg_sender is the FPC and the spend rides a delegated intent the user signs once.
-   * Requires `transfer` on the FPC's deploy-time whitelist.
+   * The call matches the FPC's policy (the shipped `ByAny` entry matches any non-FPC private call).
    *
    * Resolves once the transfer is mined — there is no intermediate `sentTx`/`txPromise` handle as on
    * the self-paid path, because the sponsored send owns the whole simulate-attest-prove pipeline.
@@ -831,7 +835,7 @@ export class TokenService extends ServiceContractBase {
           this.buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
-        // `transfer` targets the token ByAddress — whitelist-matched without a witness.
+        // `transfer` matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
         accountCall,
         intentHashes: [intentHash],
@@ -872,7 +876,8 @@ export class TokenService extends ServiceContractBase {
    * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
    * an `authorize_intents` account call rides the batch:
    * `[authorize_intents, withdraw, publish_da]` — inside the FPC's
-   * 4-call budget. Requires `withdraw` on the FPC's deploy-time whitelist.
+   * 4-call budget. The call matches the FPC's policy (the shipped `ByAny` entry matches any
+   * non-FPC private call).
    *
    * The published withdrawal log and downstream finalization (oxide relayer, the client's
    * `WithdrawalTrackingService` watcher) are identical to the self-paid path.
@@ -968,7 +973,7 @@ export class TokenService extends ServiceContractBase {
           this.buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
-        // The withdraw call targets the token ByAddress — whitelist-matched without a witness.
+        // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
         accountCall,
         intentHashes: [intentHash],
@@ -1007,7 +1012,7 @@ export class TokenService extends ServiceContractBase {
   // ============================================================
 
   /**
-   * Deploy a fresh bridge instance under the assertedToken
+   * Deploy a fresh bridge instance under the oxideToken
    * `ContractName`. Token + bridge are consolidated; the resulting contract
    * IS the token from the SDK's point of view. `name`/`symbol`/`decimals` are
    * passed to the constructor and stored on-chain (`OxideToken` holds them as
@@ -1021,7 +1026,7 @@ export class TokenService extends ServiceContractBase {
     options?: MethodOptions<{
       deployerAccount?: Account
     }>,
-  ): Promise<AssertedTokenContract> {
+  ): Promise<OxideTokenContract> {
     await this.ensureContractsRegistered()
 
     const deployerAccount = options?.deployerAccount ?? this.account
@@ -1029,7 +1034,7 @@ export class TokenService extends ServiceContractBase {
     const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
 
     if (options?.profile) {
-      const deployMethod = AssertedTokenContract.deploy(
+      const deployMethod = OxideTokenContract.deploy(
         this.wallet,
         bridgeArtifact,
         portal,
@@ -1040,7 +1045,7 @@ export class TokenService extends ServiceContractBase {
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const deploy = await AssertedTokenContract.deploy(
+    const deploy = await OxideTokenContract.deploy(
       this.wallet,
       bridgeArtifact,
       portal,
@@ -1050,7 +1055,7 @@ export class TokenService extends ServiceContractBase {
       { salt: Fr.random(), universalDeploy: true },
     ).send(sendOptions)
 
-    this.bridgeContract = deploy.contract as AssertedTokenContract
+    this.bridgeContract = deploy.contract as OxideTokenContract
     this.contractAddress = this.bridgeContract.address
 
     await this.contractService.setContractAddress(this.contractName, this.bridgeContract.address)
@@ -1065,7 +1070,7 @@ export class TokenService extends ServiceContractBase {
    *
    * Registry-key concern: the inherited `ServiceBase.deployContract` writes
    * the deployed address under `this.contractName`, which is always the
-   * consolidated `assertedToken` — token and bridge are the same contract,
+   * consolidated `oxideToken` — token and bridge are the same contract,
    * so the historical token-cache-corruption hazard no longer exists.
    */
   public async deployBridge(
@@ -1076,7 +1081,7 @@ export class TokenService extends ServiceContractBase {
     options?: MethodOptions<{
       deployerAccount?: Account
     }>,
-  ): Promise<AssertedTokenContract> {
+  ): Promise<OxideTokenContract> {
     await this.ensureContractsRegistered()
 
     const deployerAccount = options?.deployerAccount ?? this.account
@@ -1084,9 +1089,9 @@ export class TokenService extends ServiceContractBase {
 
     if (options?.profile) {
       const bridgeArtifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.assertedToken,
+        DEFAULT_CONTRACTS.oxideToken,
       )
-      const deployMethod = AssertedTokenContract.deploy(
+      const deployMethod = OxideTokenContract.deploy(
         this.wallet,
         bridgeArtifact,
         portal,
@@ -1102,7 +1107,7 @@ export class TokenService extends ServiceContractBase {
       universalDeploy: true,
     })
 
-    return bridge as AssertedTokenContract
+    return bridge as OxideTokenContract
   }
 
   // ============================================================
