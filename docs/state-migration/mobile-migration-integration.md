@@ -11,8 +11,7 @@ funds out and re-establishes them on the new rollup — as one guided action, wi
 generated on the user's own device.
 
 This doc is the mobile view: the user experience, how each phase runs on-device, and the one piece
-still open. The related paylink-escrow variant is in
-[the mobile architecture section of the system design](../../DESIGN.md#34-mobile).
+still open.
 
 The flow is proven end-to-end — `run-migration-tests.sh` migrates a seeded v4 balance to a v5
 private balance (seed → cutover → freeze + real escape-door proof → L1 withdrawal → reclaim) on the
@@ -108,8 +107,8 @@ On-device, the runner is **v4-pinned native JSI modules**
 alongside the v5 ones — native proving speed. Each generation's toolchain is packaged as its own
 versioned dynamic framework (`BBRNv4.framework`, `BBRNv5.framework`, …) so both can export the same C
 ABI without symbol collision; dyld's two-level namespace binds each client to its own image, and the
-frozen framework pages in lazily only when a migration runs. See the
-[on-device PXE bootstrap section](../../DESIGN.md#341-on-device-pxe-bootstrap) for details on the
+frozen framework pages in lazily only when a migration runs. See
+[`mobile/generations.md`](../mobile/generations.md) for details on the
 dual-runtime packaging. (Static symbol-namespacing was the first candidate and is a no-go with the
 current toolchain; dynamic frameworks are the shipped approach.)
 

@@ -287,8 +287,8 @@ export class MigrationService {
   }
 
   /**
-   * Exit a swept-but-never-claimed deposit off the frozen portal to L1 (see DESIGN.md §3.4 for
-   * the full flavor description). No PXE note exists for it, so it's invisible to
+   * Exit a swept-but-never-claimed deposit off the frozen portal to L1. No PXE note exists for
+   * it, so it's invisible to
    * {@link getExitableNotes}; per-deposit inputs are injected — enumeration lives in front-core.
    * Returns the escrowed amount, released in full to the recipient.
    */
@@ -466,7 +466,7 @@ export class MigrationService {
   }
 
   /**
-   * Exit a deposit whose message was never absorbed into PROVEN history (see DESIGN.md §3.4).
+   * Exit a deposit whose message was never absorbed into PROVEN history.
    * The circuit proves the leaf slot lies beyond the frozen tree's absorption boundary, so unlike
    * {@link exitFrozenDeposit} there is no `messageKey` inclusion witness — but the L1 submit needs
    * `inboxSiblingPath` (an L1 inbox membership proof), which is INJECTED like every other input.

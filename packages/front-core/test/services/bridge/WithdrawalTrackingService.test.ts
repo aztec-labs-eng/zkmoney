@@ -185,6 +185,58 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(done.endTime).toBeGreaterThan(0)
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, RECIPIENT, 1000000n)
     })
+
+    it("keys the release-tx lookup on the swap escrow when the burn paid one", async () => {
+      const escrow = `0x${"e5".repeat(20)}` as const
+      const store = await seedStore()
+      await store.create({ ...submittingRecord("w1"), swapOutput: "USDC", swapEscrow: escrow })
+      await store.markMined("w1", L2TX_1, 100, "1000000")
+
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+      })
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+
+      expect(store.get("w1")?.phase).toBe("done")
+      // The portal released to the escrow, not the record's display recipient.
+      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, escrow, 1000000n)
+    })
+
+    it("looks the release tx up by the NET amount the portal emits, not the gross burn", async () => {
+      // `WithdrawFromAztec` carries `amount - tips`, and the reader matches it exactly, so passing
+      // the gross burn could never match on a tipped withdrawal.
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.markMined("w1", L2TX_1, 100, "1000000", "100000")
+
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+      })
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+
+      expect(store.get("w1")?.l1TxHash).toBe(L1TX)
+      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, RECIPIENT, 900000n)
+    })
   })
 
   describe("per-deployment bindings", () => {

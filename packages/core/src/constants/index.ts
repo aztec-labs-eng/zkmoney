@@ -326,6 +326,27 @@ export const REGISTRATION_FEE = 5n * 10n ** 18n
  */
 export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
 
+/**
+ * What a swap-on-withdraw escrow offers whoever deploys it and runs the swap, in the 18-dec token
+ * above.
+ *
+ * This IS that relayer's whole payout: `SwapEscrowFactory.deploy` pays the tip to `msg.sender` and
+ * `OperationExecutor` sweeps its own post-call balance, so a zero tip is unprofitable under every
+ * policy and the swap never runs. It is an immutable clone arg in the escrow's CREATE2 address, so
+ * it is fixed per withdrawal at plan time and each record persists the value its escrow committed
+ * to — changing this constant cannot orphan escrows already in flight.
+ *
+ * A wallet constant, like WITHDRAW_PROCESSOR_TIP: both are flat amounts agreed with oxide out of
+ * band, and neither belongs in the deployment manifest. Under-pricing degrades rather than strands
+ * — `deploy` is permissionless and pays its caller, so the user can always self-execute and keep
+ * the tip.
+ *
+ * Sized for the sandbox, whose anvil break-even is a few DAI. Mainnet needs a value priced off L1
+ * gas for a deploy-and-swap; that calibration is due when oxide first publishes `swapEscrowFactory`
+ * in a mainnet manifest, which is the only thing that can offer the route there.
+ */
+export const SWAP_ON_WITHDRAW_RELAYER_TIP = 5_000_000_000_000_000_000n
+
 // ── Local config ─────────────────────────────────────────────────────
 
 // Declared here (not in ./types) so the defaults object and the shape stay one
@@ -355,7 +376,7 @@ export const L1_CHAIN_ID = {
   MAINNET: 1,
 }
 
-/** Network → L1 chain id. The only per-network PXE/L1 axis (DESIGN.md §5.7). */
+/** Network → L1 chain id. The only per-network PXE/L1 axis. */
 export const L1_CHAIN_ID_BY_NETWORK: Record<Network, number> = {
   [Network.SANDBOX]: L1_CHAIN_ID.LOCAL,
   [Network.TESTNET]: L1_CHAIN_ID.SEPOLIA,

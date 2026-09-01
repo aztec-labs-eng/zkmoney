@@ -24,6 +24,7 @@ import {
 } from "@obsidion/sdk"
 import {
   resolveWithdrawalWiring,
+  withdrawalRecipients,
   type WithdrawalRecord,
   type WithdrawalStorage,
 } from "@obsidion/front-core"
@@ -163,13 +164,17 @@ export interface SelfFinalizeOptions {
 }
 
 /**
- * Where the finalization is signed. No destination is ever asked for: the recipient is fixed by the
+ * Where the finalization is signed. No destination is ever asked for: the payee is fixed by the
  * burn, and whoever submits is only paying gas — so the desktop launcher's helper page is handed
- * the record's own recipient purely to show it.
+ * the burn's own payee purely to show it. On a swap that is the escrow, not the recipient, and the
+ * helper says so rather than naming an address this transaction does not pay.
  */
 export async function finalizeChannel(params: {
   config: WebWalletConfig
-  record: Pick<WithdrawalRecord, "recipient" | "amount" | "tokenSymbol">
+  record: Pick<
+    WithdrawalRecord,
+    "recipient" | "amount" | "tokenSymbol" | "swapOutput" | "swapEscrow"
+  >
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
   opts: SelfFinalizeOptions
@@ -178,15 +183,16 @@ export async function finalizeChannel(params: {
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
   }
+  const { release, final, viaEscrow } = withdrawalRecipients(record)
   return desktopBridgeChannel({
-    destination: record.recipient,
+    destination: release,
     chainId: config.l1ChainId,
     publicClient: params.publicClient,
     display: {
       title: "Finalize your zk.money withdrawal",
       lines: [
         ["Amount", `${record.amount} ${record.tokenSymbol}`],
-        ["Recipient", record.recipient],
+        viaEscrow ? ["Released to", `Swap escrow for ${final}`] : ["Recipient", final],
       ],
     },
     onHelperOpened: opts.onHelperOpened,

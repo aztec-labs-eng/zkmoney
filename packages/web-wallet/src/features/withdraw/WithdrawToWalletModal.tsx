@@ -22,11 +22,8 @@ import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
-import { useWithdrawalQuote, WithdrawalEstimate } from "./withdrawQuote"
-import {
-  withdrawalReceiveAsset,
-  type WithdrawalReceiveAsset,
-} from "./withdrawAssets"
+import { useSwapMinimumAtomic, useWithdrawalQuote, WithdrawalEstimate } from "./withdrawQuote"
+import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
 export const WITHDRAW_TIP_DISPLAY = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
@@ -53,7 +50,8 @@ export function WithdrawToWalletModal({
   recipient: Address
   /** User label for the destination; saved with the contact on success. */
   walletName?: string
-  /** UI-only output choice; submission remains the direct withdrawal path in this draft. */
+  /** Output choice: DAI burns straight to the recipient; anything else routes through oxide's
+   *  swap escrow (see `submitSponsoredWithdrawal`). */
   receiveAsset: WithdrawalReceiveAsset
   onClose: () => void
   onDone: (record: WithdrawalRecord) => void
@@ -97,11 +95,17 @@ export function WithdrawToWalletModal({
 
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = Number.parseFloat(amount)
-  const minimum = 1
+  // A swap route must also leave the escrow something to swap once the tips and the portal's FPC cut
+  // come out, or the plan throws at submit. That floor is per-deployment, so it comes off the
+  // manifest; the flat $1 stays the direct route's own minimum.
+  const swapMinimumAtomic = useSwapMinimumAtomic(receiveAsset)
+  const minimum = Math.max(1, Number(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS)))
   // The typed amount is what lands; the burn is that plus the tip the portal pays the finalizer.
-  // `charged` is the decimal-safe parse, so it is undefined for anything the burn would reject.
+  // `charged` is the decimal-safe parse, so it is undefined for anything the burn would reject —
+  // and it gates the exact-units comparison below, which would otherwise throw on bad input.
   const charged = chargedAmount(amount, WITHDRAW_TIP_DISPLAY, DEFAULT_DECIMALS)
-  const valid = charged !== undefined && parsed >= minimum
+  const valid =
+    charged !== undefined && parsed >= 1 && parseUnits(amount, DEFAULT_DECIMALS) > swapMinimumAtomic
   const quote = useWithdrawalQuote({
     receiveAsset,
     // The burn is `charged`, and the quote nets the processor tip off its own input — so quoting
@@ -153,6 +157,7 @@ export function WithdrawToWalletModal({
           setStage(s)
         },
         walletName,
+        receiveAsset,
       )
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
@@ -209,10 +214,12 @@ export function WithdrawToWalletModal({
         </b>
       </div>
       <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
-      <div className="ww-deposit__fact">
-        <span>You receive</span>
-        <b>{valid ? usd(parsed) : "$--"}</b>
-      </div>
+      {receiveOption.direct && (
+        <div className="ww-deposit__fact">
+          <span>You receive</span>
+          <b>{valid ? usd(parsed) : "$--"}</b>
+        </div>
+      )}
       <div className="ww-deposit__fact">
         <span>Fee</span>
         <b>+{usdFigure(WITHDRAW_TIP_DISPLAY)}</b>

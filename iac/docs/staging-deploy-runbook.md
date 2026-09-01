@@ -124,7 +124,7 @@ workstation.
 
 - `slot`: leave empty to deploy the checkout's compiled-in `CONTRACT_SERVICE_VERSION`
   (**`0.0.3`** on v5), the slot clients read; any other value deploys fine and is then invisible
-  to them (DESIGN.md §3.1). Not a release number. Re-run the same slot to add or replace a
+  to them. Not a release number. Re-run the same slot to add or replace a
   contract. There is no per-contract scoping: the run always walks the full contract graph, and
   the on-chain inventory decides what actually deploys.
 
@@ -172,7 +172,7 @@ The tag-resolution ENS resolver (`deploy-ens-staging` + the `ens-gateway`
 CCIP-Read service) has been **decommissioned** — the wallet no longer resolves
 tags through an L1 ENS resolver, and both the workflow and the service are gone
 from this tier. **Skip this step.** Tag resolution now reads the oxide `Registry`
-on-chain directly (see DESIGN.md).
+on-chain directly.
 
 ---
 
@@ -451,10 +451,10 @@ step 3c). Steps mirror AS-1 → AS-8:
    all deploys — always seed the version with it.
 
    Do NOT rotate casually: a rotation orphans every in-flight created↔claimed
-   join for a full 30-day claim window (DESIGN.md §2.3). When you do rotate,
+   join for a full 30-day claim window. When you do rotate,
    bump `ANALYTICS_PEPPER_VERSION` alongside it so history stays partitioned.
 3c. **(Optional) arm PostHog** — the seeder generates `POSTHOG_PAYLINK_PEPPER`
-   unconditionally, so the PostHog dual-write (DESIGN.md §2.3) arms on a single
+   unconditionally, so the PostHog dual-write arms on a single
    value: answer the `zkmoney-api/POSTHOG_API_KEY` prompt with the project API
    key, or leave it empty — forwarding stays off, Postgres is unaffected, and
    the key can be seeded later (`seed-secrets.sh` skips live values, so a
