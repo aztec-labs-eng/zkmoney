@@ -272,6 +272,7 @@ export function NewLinkScreen() {
                   {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
                   {overspent && <span className="ww-pay__error">Balance not enough</span>}
                   <PrimaryGradientButton
+                    testId="paylink-create"
                     title={ready ? "Create paylink" : "Connecting…"}
                     isDisabled={!ready || overspent}
                     onClick={create}

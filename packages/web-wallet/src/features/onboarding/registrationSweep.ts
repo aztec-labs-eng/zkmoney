@@ -6,8 +6,9 @@
  *
  * Nothing extra is persisted for this path: one passkey assertion recovers the master secret, the
  * derivation is recomputed and checked against the record's address before anything is signed
- * (fail closed), and the NameClaim comes from the broadcast-time cache. The submission rides the
- * same injected-wallet / desktop-bridge channel as the plain deposit's self-sweep.
+ * (fail closed), and the NameClaim comes from the device cache or a claim-server re-request (see
+ * `requireNameClaim`). The submission rides the same injected-wallet / desktop-bridge channel as
+ * the plain deposit's self-sweep.
  */
 
 import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
@@ -15,7 +16,6 @@ import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
   buildRegistrationSelfSweepCall,
   createRegistrationSipaDeriver,
-  NameClaimStore,
   SIPADepositStore,
   signRegistrationConsent,
   type AddressScreener,
@@ -33,7 +33,9 @@ import {
 } from "../deposit/sipaRecovery"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getPendingStore } from "./webRegistration"
+import { requireNameClaim } from "./nameClaim"
 import type { OnboardingKeys } from "./oxideOnboarding"
+import { reportRegistrationDepositSwept } from "./registrationFunnel"
 
 /** A registration deposit the user can push through by hand: pending, and not already swept. */
 export function canManualRegistrationSweep(
@@ -119,17 +121,7 @@ export async function manualRegistrationSweep(
     )
   }
 
-  const claim = await NameClaimStore.get().get(record.l2Address)
-  if (!claim || claim.nameHash?.toLowerCase() !== record.nameHash.toLowerCase()) {
-    throw new Error(
-      "This device doesn't hold the reservation for this name. Open the registration screen and register again.",
-    )
-  }
-  if (Number(claim.deadline) * 1000 < Date.now()) {
-    throw new Error(
-      "The reservation behind this deposit has expired. Open the registration screen and register again to get a fresh one.",
-    )
-  }
+  const claim = await requireNameClaim(record, opts.keys)
 
   const balance = await publicClient.readContract({
     address: record.depositToken as Address,
@@ -151,7 +143,7 @@ export async function manualRegistrationSweep(
 
   const consentSig = await signRegistrationConsent(
     opts.keys.secretKey,
-    derivation.registrationData,
+    derivation.recordData,
     env.l1ChainId,
     env.registry,
   )
@@ -187,7 +179,7 @@ export async function manualRegistrationSweep(
       deployed,
       relayer: channel.target,
       manifest: {
-        registry: env.registry,
+        sipaFactory: manifest.sipaFactory,
         token: record.depositToken as Address,
         subsidyManager: manifest.subsidyManager,
       },
@@ -215,6 +207,7 @@ export async function manualRegistrationSweep(
   } catch (err) {
     console.warn("[registrationSweep] sweep landed but the local stamp failed", err)
   }
+  reportRegistrationDepositSwept(record.account, Date.now() - (record.fundedAt ?? record.startTime))
   return hash
 }
 

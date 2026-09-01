@@ -25,7 +25,7 @@ import {
   type SpendMetadataResolver,
   type DepositSpendMetadataResolver,
   buildTokenOperation,
-  collectTokenEffects,
+  collectAccountingEffects,
   type L2SubmitContext,
   type Operation,
 } from "../oxide/index.js"
@@ -386,7 +386,7 @@ export async function buildTeeOperation(
     const anchorBlockHash = await anchorBlockHeader.hash()
 
     // 2a. Effects collection (filters offchain effects by contract address).
-    const collected = await collectTokenEffects(tokenContract.address, simResult.offchainEffects)
+    const collected = collectAccountingEffects(tokenContract.address, simResult.offchainEffects)
 
     // Bridge assertions: spent deposits need an inbox membership witness fetched from the node.
     // Withdrawals flow through the offchain `WithdrawalEffect` the collector already parsed

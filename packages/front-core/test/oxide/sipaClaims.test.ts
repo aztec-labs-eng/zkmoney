@@ -59,6 +59,7 @@ const TX_HASH = `0x${"ab".repeat(32)}`
 
 const TUPLE = {
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
+  sipaFactory: "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2",
   pool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
   depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
   portal: "0x7992CD55908B19b60bc46926dEb9B1f1DFb6E0A9",
@@ -115,7 +116,7 @@ function makeStore() {
 function makeDeps(store = makeStore()) {
   const tokenService = { claimSweptDeposit: vi.fn(async () => undefined) }
   const deps = {
-    // Only Registry.depositSIPAImplementation() is read directly off the client (computeSIPAAddress
+    // Only SIPAFactory.depositSIPAImplementation() is read directly off the client (computeSIPAAddress
     // is mocked), so a single readContract stub satisfies the derivation input.
     publicClient: {
       readContract: vi.fn(async () => "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4"),

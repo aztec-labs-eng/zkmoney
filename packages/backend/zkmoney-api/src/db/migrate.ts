@@ -1,15 +1,30 @@
 /**
  * Apply SQL migrations from src/db/migrations/ in lexical order. Every statement is guarded with
  * `IF NOT EXISTS`, so re-running is a no-op. Mirrors account-service/src/db/migrate.ts.
+ *
+ * Runs as a one-off ECS task on the image about to be deployed (.github/scripts/db-migrate.sh), so
+ * it resolves DATABASE_URL from SSM exactly as app.ts does rather than expecting it in the task
+ * definition.
  */
 import { readFileSync, readdirSync } from "fs"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../../../src/secrets/index.js"
 import { createPool } from "./pool.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
+/** No-op locally and in tests, where OBSIDION_TIER is unset and DATABASE_URL comes from .env. */
+async function loadTierSecrets(): Promise<void> {
+  if (!process.env.OBSIDION_TIER) return
+  await loadSecretsIntoEnv({
+    environment: process.env.OBSIDION_TIER as SecretsEnvironment,
+    service: "zkmoney-api",
+  })
+}
+
 async function migrate() {
+  await loadTierSecrets()
   const pool = createPool()
   const migrationsDir = resolve(__dirname, "migrations")
   const files = readdirSync(migrationsDir)

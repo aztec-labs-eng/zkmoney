@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { expect, test, type Page } from "@playwright/test"
-import { addVirtualAuthenticator } from "./helpers"
+import { addVirtualAuthenticator, FLOW_TIMEOUT } from "./helpers"
 
 /**
  * Intent-flow walks (docs/proposals/sipa-intents.md): every intent shares one shape — derive an
@@ -11,7 +11,6 @@ import { addVirtualAuthenticator } from "./helpers"
  *   INTENT_E2E=1 pnpm exec playwright test intents
  */
 const LIVE = Boolean(process.env.INTENT_E2E)
-const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 900_000)
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
 // The sandbox fee token's mint owner (the oxide deployer): anvil #0. `mint` is owner-gated.
@@ -53,19 +52,28 @@ async function registrationTotal(): Promise<bigint> {
 function mint(token: string, to: string, amount: bigint): void {
   execFileSync(
     "cast",
-    ["send", token, "mint(address,uint256)", to, amount.toString(), "--private-key", MINT_KEY, "--rpc-url", L1_RPC],
+    [
+      "send",
+      token,
+      "mint(address,uint256)",
+      to,
+      amount.toString(),
+      "--private-key",
+      MINT_KEY,
+      "--rpc-url",
+      L1_RPC,
+    ],
     { encoding: "utf8" },
   )
 }
 
-const bodyText = async (page: Page) =>
-  (await page.locator("body").innerText()).replace(/\s+/g, " ")
+const bodyText = async (page: Page) => (await page.locator("body").innerText()).replace(/\s+/g, " ")
 
 /** Walk the claim wizard to the revealed deposit address; returns it. */
 async function claimToAddress(page: Page, tag: string): Promise<string> {
   await page.goto(`/claim/${tag}`, { waitUntil: "domcontentloaded" })
   await page.getByRole("button", { name: "No thanks" }).click({ timeout: 60_000 })
-  await page.getByRole("button", { name: /Unlock access/ }).click({ timeout: 30_000 })
+  await page.getByTestId("unlock-access").click({ timeout: 30_000 })
   await page.getByRole("button", { name: /^Deposit/ }).click({ timeout: 30_000 })
   await expect
     .poll(async () => (await bodyText(page)).match(/0x[0-9a-fA-F]{40}/)?.[0] ?? "", {
@@ -89,9 +97,10 @@ test.describe("registration intent — fund, sweep, rediscover, claim", () => {
 
     mint(await manifestToken(), address, await registrationTotal())
 
-    // Instant access on the covered quote, then the sweep credits through note discovery. The
-    // relayer's deposit poll runs every ~4 min, so the wait must outlast one full cycle.
-    await page.getByRole("button", { name: /^Next/ }).first().click({ timeout: 600_000 })
+    // Instant access on the covered quote, then the sweep credits through note discovery. The wait
+    // covers one relayer deposit-poll cycle — OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS, pinned by
+    // start-servers-sandbox.sh rather than left on the upstream default.
+    await page.getByRole("button", { name: /^Next/ }).first().click({ timeout: 180_000 })
     await page.getByRole("button", { name: /^Next/ }).first().click({ timeout: 30_000 })
     await page.getByRole("button", { name: /Let's go!/ }).click({ timeout: 30_000 })
     await page.getByText("Balance", { exact: true }).waitFor({ timeout: 180_000 })
@@ -108,7 +117,7 @@ test.describe("registration intent — fund, sweep, rediscover, claim", () => {
             const first = Object.values(JSON.parse(raw))[0] as { phase?: string } | undefined
             return first?.phase ?? "absent"
           }),
-        { timeout: FLOW_TIMEOUT - 300_000, intervals: [10_000] },
+        { timeout: 180_000, intervals: [10_000] },
       )
       .toBe("claimed")
     expect(await bodyText(page)).toContain(`@${tag}`)

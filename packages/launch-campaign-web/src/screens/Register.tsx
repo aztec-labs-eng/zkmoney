@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react"
 import { GlassPill, GradientButton } from "../components/Chrome"
 import { Modal, Spinner } from "../components/Modal"
-import {
-  checkNameAvailability,
-  type NameAvailability,
-} from "../registration/accountServiceClient"
+import { ReportErrorLink } from "../components/ReportError"
+import { ping, pingOncePerVisit, type ReserveFailureCode } from "../lib/metrics"
+import { checkNameAvailability, type NameAvailability } from "../registration/accountServiceClient"
 import {
   reserveName,
   type IdentityEntry,
@@ -30,7 +29,7 @@ type Step =
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
   | { id: "retry"; handle: string }
-  | { id: "error"; message?: string }
+  | { id: "error"; message?: string; cause?: unknown }
 
 function normalizeHandle(raw: string): string {
   return raw.trim().toLowerCase().replace(/^@/, "")
@@ -60,6 +59,11 @@ function useLiveAvailability(handle: string, valid: boolean) {
     const timer = setTimeout(async () => {
       const status = await checkNameAvailability(normalized)
       if (cancelled) return
+      // First settled verdict of the visit; "unknown" (check unshipped/unreachable) is no verdict.
+      if (status === "available") pingOncePerVisit("campaign_name_checked", { status: "available" })
+      else if (status === "reserved") pingOncePerVisit("campaign_name_checked", { status: "taken" })
+      else if (status === "blocked")
+        pingOncePerVisit("campaign_name_checked", { status: "blocked" })
       setResult({ handle: normalized, status })
       setChecking(false)
     }, AVAILABILITY_DEBOUNCE_MS)
@@ -157,6 +161,8 @@ export function Register({ onClose }: { onClose: () => void }) {
       id: "busy",
       label: entry === "create" ? "Creating account with passkey…" : "Entering with your passkey…",
     })
+    ping("campaign_reserve_started")
+    const failed = (code: ReserveFailureCode) => ping("campaign_reserve_failed", { code })
     try {
       const outcome: ReserveOutcome = await reserveName(normalized, ENS_DOMAIN, entry)
       if (outcome.kind === "reserved") {
@@ -170,23 +176,34 @@ export function Register({ onClose }: { onClose: () => void }) {
         // The operator's signed terms decide the amounts; the window only stands in until a claim
         // exists. Keep the struct itself so the wallet is handed the signature, not a guess.
         const terms = outcome.claim.terms
+        const free = terms ? terms.fee === "0" : Boolean(outcome.claim.waiver)
         rememberReservation({
           handle: normalized,
-          free: terms ? terms.fee === "0" : Boolean(outcome.claim.waiver),
+          free,
           deadline: outcome.claim.deadline,
           reservedAt: Date.now(),
           terms,
         })
+        ping("campaign_reserved", { fee_waived: free })
         setStep({ id: "reserved", handle: normalized, deadline: outcome.claim.deadline })
       } else if (outcome.kind === "taken") {
+        failed("taken")
         setStep({ id: "taken", handle: normalized })
       } else if (outcome.kind === "blocked") {
+        failed("blocked")
         setStep({ id: "blocked", handle: normalized })
       } else {
+        failed("retry")
         setStep({ id: "retry", handle: normalized })
       }
     } catch (err) {
-      setStep({ id: "error", message: err instanceof Error ? err.message : undefined })
+      // A dismissed WebAuthn prompt surfaces as NotAllowedError; everything else is retryable.
+      failed(
+        (err as { name?: string } | null)?.name === "NotAllowedError"
+          ? "passkey_cancelled"
+          : "retry",
+      )
+      setStep({ id: "error", message: err instanceof Error ? err.message : undefined, cause: err })
     }
   }
 
@@ -231,7 +248,10 @@ export function Register({ onClose }: { onClose: () => void }) {
           </ul>
           <div className="lcw-verify__sign">
             <GradientButton onClick={() => void submit("create")}>Create account</GradientButton>
-            <button className="lcw-textlink lcw-verify__enter" onClick={() => void submit("passkey")}>
+            <button
+              className="lcw-textlink lcw-verify__enter"
+              onClick={() => void submit("passkey")}
+            >
               Enter with your passkey
             </button>
           </div>
@@ -306,6 +326,11 @@ export function Register({ onClose }: { onClose: () => void }) {
           <h2>Something went wrong</h2>
           <p>{step.message ?? "Couldn't reserve that name. Try again."}</p>
           <GlassPill onClick={() => setStep({ id: "pick" })}>Try again</GlassPill>
+          <ReportErrorLink
+            context="campaign:reserve"
+            title="Reserve failed"
+            error={step.cause ?? step.message ?? "reserve failed"}
+          />
         </div>
       </Modal>
     )

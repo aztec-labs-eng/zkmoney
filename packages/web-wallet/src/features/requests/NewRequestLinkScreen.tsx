@@ -19,7 +19,7 @@ import {
   ScreenNavBar,
   TextField,
 } from "@obsidion/web-ds"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { renderSVG } from "uqr"
 import { showReportableError } from "../../errors/errorModal"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
@@ -76,6 +76,20 @@ export function NewRequestLinkScreen() {
       ? { handle: identity.handle, rollupAddress, tokenService, obsidionWallet, contractService }
       : null
   const ready = !!deps
+
+  // The deps connect async with no failure signal, so "Connecting…" alone is a dead end on a
+  // flaky network. Past the timeout the CTA turns into a retry (reload — the contexts expose no
+  // reconnect). A registering tag is legitimate waiting, not a stall.
+  const [connectTimedOut, setConnectTimedOut] = useState(false)
+  useEffect(() => {
+    if (ready || claiming) {
+      setConnectTimedOut(false)
+      return
+    }
+    const timer = setTimeout(() => setConnectTimedOut(true), 15_000)
+    return () => clearTimeout(timer)
+  }, [ready, claiming])
+  const showRetry = !ready && !claiming && connectTimedOut
 
   const create = async () => {
     // Enter in the amount field can fire this while a mint is already deriving a SIPA.
@@ -136,7 +150,9 @@ export function NewRequestLinkScreen() {
       ? (STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link")
       : ready
         ? "Create request link"
-        : "Connecting…"
+        : showRetry
+          ? "Retry connection"
+          : "Connecting…"
 
   return (
     <div className="ww-flow">
@@ -208,6 +224,11 @@ export function NewRequestLinkScreen() {
               ))}
             </div>
             {error && <div style={{ color: "var(--accent-pink)", fontSize: 13 }}>{error}</div>}
+            {showRetry && (
+              <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                Still connecting — check your connection, then retry.
+              </div>
+            )}
             {claiming && (
               <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
                 Request links become available once your @tag finishes registering.
@@ -219,8 +240,8 @@ export function NewRequestLinkScreen() {
             <PrimaryGradientButton
               title={createTitle}
               isLoading={busy}
-              isDisabled={!ready || !validAmount || !validDays}
-              onClick={() => void create()}
+              isDisabled={showRetry ? false : !ready || !validAmount || !validDays}
+              onClick={() => (showRetry ? location.reload() : void create())}
             />
           </div>
         </>

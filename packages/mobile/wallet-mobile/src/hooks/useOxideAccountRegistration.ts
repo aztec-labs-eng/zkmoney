@@ -18,7 +18,7 @@ import { type Address, type PublicClient, createPublicClient, http } from "viem"
 import {
   createOxideL1Reader,
   createRegistrationDepositReader,
-  fetchSignupResolver,
+  fetchSignupResolverOperator,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
   resumeOxideRegistration,
@@ -65,14 +65,14 @@ async function loadRegistrationEnv(): Promise<{
     transport: http(L1_RPC_URL),
   }) as PublicClient
 
-  // The resolver recorded into `User.resolver` is read from the live Registry
-  // (manifest-matched record), never pinned — resolver owners change on oxide
-  // deployment rolls, and a stale owner in the user record makes every resolve
+  // The operator recorded into `User.resolverOperator` is read from the live Registry
+  // (manifest-matched record), never pinned — operators change on oxide
+  // deployment rolls, and a stale operator in the user record makes every resolve
   // of the tag revert with `Registry__ResolverNotFound`.
-  const resolver = await fetchSignupResolver(publicClient, tuple, NETWORK)
+  const resolverOperator = await fetchSignupResolverOperator(publicClient, tuple, NETWORK)
   const accountFactory = resolveOxideAccountFactory({ tuple })
   const env = oxideEnvFromTuple(tuple, {
-    resolver,
+    resolverOperator,
     l1ChainId: TARGET_CHAIN.id,
     accountFactory,
   })

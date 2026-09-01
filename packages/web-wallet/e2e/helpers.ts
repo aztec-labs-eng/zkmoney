@@ -1,20 +1,22 @@
 import { execFileSync } from "node:child_process"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
 import { expect, type BrowserContext, type Page } from "@playwright/test"
 import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
+import { mineBlocks } from "./chain"
 
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
+/**
+ * Per-test budget. Nothing is expected to use this — it is the ceiling that turns a hang into a
+ * report while the run is still worth reading. CI's worst spec is ~2 min with the prover off; a
+ * local run with in-browser proving on is several times that, hence the headroom.
+ */
+export const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 600_000)
 
-/** Mines L2 blocks so L1→L2 messages ripen under a --no-ticker sandbox (the CI default). */
-export function driveBlocks(count = 2): void {
-  execFileSync("pnpm", ["sandbox:drive-blocks"], {
-    cwd: BACKEND_DIR,
-    stdio: "pipe",
-    timeout: 300_000,
-    env: { ...process.env, DRIVE_BLOCKS_COUNT: String(count) },
-  })
-}
+/**
+ * Waiting on a chain-driven phase change — the relayer's deposit poll, its sweep, and the L1→L2
+ * credit ripening in a mined block. The interval is wide on purpose: each mined block costs a slot
+ * of chain time (CHAIN_SECONDS_PER_BLOCK in ./chain), so a tight poll would warp the chain by
+ * hours over a suite run and walk the App Attest FPC into the next UTC day.
+ */
+export const CHAIN_POLL = { timeout: 180_000, intervals: [10_000] }
 
 /**
  * PRF-capable virtual authenticator over CDP (roadmap U8: Chromium's
@@ -177,7 +179,7 @@ export function pendingRegistrationRecord(page: Page): Promise<StoredRegistratio
  * The pending step's revealed registration deposit address. The reveal waits on the passkey
  * ceremony + the NameClaim (and on PXE boot when it is still coming up), so the poll is generous.
  */
-export async function revealedDepositAddress(page: Page, timeoutMs = 600_000): Promise<string> {
+export async function revealedDepositAddress(page: Page, timeoutMs = 300_000): Promise<string> {
   await expect
     .poll(async () => (await bodyText(page)).match(/0x[0-9a-fA-F]{40}/)?.[0] ?? "", {
       timeout: timeoutMs,
@@ -196,15 +198,17 @@ export async function revealedDepositAddress(page: Page, timeoutMs = 600_000): P
  *
  * Returns the account's L2 address from the persisted identity.
  */
-export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
+export async function onboard(
+  page: Page,
+  handle: string,
+  flowTimeout: number,
+  opts?: { consent?: "grant" | "decline" },
+): Promise<string> {
   await page.goto(`/claim/${handle}`)
-  // Analytics consent is a <dialog showModal()> — until dismissed the invitation page is inert
-  // and Unlock access never becomes clickable.
-  await page.getByRole("button", { name: "No thanks" }).click()
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   // The claim-link handle prefills the input; Unlock access adopts it directly and the claim
   // status is a real Registry read. It opens the register dialog with the deposit terms.
-  await page.getByRole("button", { name: /Unlock access/ }).click()
+  await page.getByTestId("unlock-access").click()
   await expect(page.getByRole("heading", { name: `Register @${handle}` })).toBeVisible({
     timeout: 30_000,
   })
@@ -215,46 +219,59 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
   await expect
-    .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 600_000 })
+    .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
     .toBe(true)
   await fundRegistrationDeposit(depositAddress)
   // The deposit covers the quote, so entry is instant — before the relayer's sweep.
-  await expect(page.getByTestId("all-set")).toBeVisible({ timeout: 600_000 })
-  // Onboarding carousel: two Next slides, then "Let's go!" lands home while the sweep confirms.
+  await expect(page.getByTestId("all-set")).toBeVisible({ timeout: 180_000 })
+  // Onboarding carousel: two Next slides, then "Let's go!" opens the analytics consent
+  // prompt — the last gate before Home. Decline by default so other specs send nothing.
   await page.getByRole("button", { name: /^Next/ }).click()
   await page.getByRole("button", { name: /^Next/ }).click()
   await page.getByRole("button", { name: /Let's go!/ }).click()
+  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible()
+  await page
+    .getByRole("button", {
+      name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
+    })
+    .click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: flowTimeout })
   const address = await page.evaluate(
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
   )
   expect(address).toMatch(/^0x/)
-  // Settlement rides the relayer sweep plus the L1→L2 credit, whose message only ripens with
-  // mined L2 blocks — under --no-ticker (CI) nothing mines them, so drive between checks.
-  let settled = false
-  for (let i = 0; i < 6 && !settled; i++) {
-    settled = await hasSettledIdentity(page, 45_000)
-    if (!settled) driveBlocks(2)
-  }
-  expect(settled || (await hasSettledIdentity(page, 45_000))).toBe(true)
+  // Settlement rides the relayer's sweep plus the L1→L2 credit, whose message ripens only in a
+  // mined L2 block — nothing mines on its own under --no-ticker, so mine one between reads. The
+  // only genuine wait here is the relayer's poll cycle.
+  await expect
+    .poll(async () => {
+      await mineBlocks(1)
+      return isIdentitySettled(page)
+    }, CHAIN_POLL)
+    .toBe(true)
   expect(await hasCachedNameClaim(page, address, 120_000)).toBe(true)
   return address
 }
 
 /**
- * Whether the stored identity has lost its `pending` flag within `timeoutMs`. Onboarding saves the
+ * One read of whether the stored identity has lost its `pending` flag. Onboarding saves the
  * identity when the deposit is seen (instant access); a detection tick drops the flag once the
  * Registry resolves the name to the account, so this is where the e2e proves the sweep landed. A
  * retracted identity (the name race was lost) reads as unsettled.
  */
+export function isIdentitySettled(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const raw = localStorage.getItem("webwallet.identity")
+    return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
+  })
+}
+
+/** {@link isIdentitySettled}, polled — for callers that mine their own blocks. */
 export async function hasSettledIdentity(page: Page, timeoutMs = 60_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
-    const settled = await page.evaluate(() => {
-      const raw = localStorage.getItem("webwallet.identity")
-      return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
-    })
-    if (settled || Date.now() >= deadline) return settled
+    if (await isIdentitySettled(page)) return true
+    if (Date.now() >= deadline) return false
     await page.waitForTimeout(1_000)
   }
 }

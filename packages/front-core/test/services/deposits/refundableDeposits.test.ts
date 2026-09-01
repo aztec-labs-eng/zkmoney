@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   enumerateRefundableDeposits,
+  scanRefundableDeposits,
+  type RefundableSipaSource,
   type RefundDepositL1Reads,
 } from "../../../src/core/services/deposits/refundableDeposits"
 import type { SIPADepositRecord } from "../../../src/core/services/deposits/SIPADepositStore"
@@ -38,6 +40,53 @@ function makeL1Reads(
 }
 
 describe("enumerateRefundableDeposits", () => {
+  it("uses broadcaster-note sources without any wallet record", async () => {
+    const sipa = "0x1111111111111111111111111111111111111111"
+    const sources: RefundableSipaSource[] = [
+      {
+        sipaAddress: sipa,
+        recipientL2Address: RECIPIENT,
+        messageSecret: "0x0abc",
+        origin: "broadcaster-note",
+      },
+    ]
+    const l1 = makeL1Reads({
+      [sipa]: [{ index: 7n, amount: 690n, txHash: "0xswept" }],
+    })
+
+    const out = await enumerateRefundableDeposits({ sources, l1Reads: l1 })
+
+    expect(out).toHaveLength(1)
+    expect(out[0]?.messageLeafIndex).toBe(7n)
+  })
+
+  it("chain-only scan reports in-transit balances and excludes consumed sweeps", async () => {
+    const swept = "0x1111111111111111111111111111111111111111"
+    const funded = "0x2222222222222222222222222222222222222222"
+    const sources: RefundableSipaSource[] = [swept, funded].map((sipaAddress, index) => ({
+      sipaAddress,
+      recipientL2Address: RECIPIENT,
+      messageSecret: `0x0${index + 1}`,
+      origin: "broadcaster-note",
+    }))
+    const l1 = makeL1Reads({
+      [swept]: [
+        { index: 7n, amount: 690n, txHash: "0xunclaimed" },
+        { index: 8n, amount: 10n, txHash: "0xclaimed" },
+      ],
+    })
+
+    const result = await scanRefundableDeposits({
+      sources,
+      l1Reads: l1,
+      readSipaBalance: async (address) => (address === funded ? 500n : 0n),
+      isClaimed: async (deposit) => deposit.messageLeafIndex === 8n,
+    })
+
+    expect(result.refundable.map((deposit) => deposit.messageLeafIndex)).toEqual([7n])
+    expect(result.inTransit).toEqual([{ source: sources[1], balance: 500n }])
+  })
+
   it("yields only swept-but-unclaimed records from a mixed-phase store", async () => {
     const sipa = "0x1111111111111111111111111111111111111111"
     const claimedSipa = "0x7777777777777777777777777777777777777777"

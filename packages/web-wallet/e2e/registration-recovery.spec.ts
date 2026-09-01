@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test"
+import { mineBlocks } from "./chain"
 import {
   addVirtualAuthenticator,
-  driveBlocks,
+  CHAIN_POLL,
+  FLOW_TIMEOUT,
   forwardBrowserProblems,
   fundRegistrationDeposit,
   hasSettledIdentity,
@@ -10,7 +12,7 @@ import {
 } from "./helpers"
 
 /**
- * Checkpoint walk for the deposit-driven registration machine (DESIGN.md §3.4.3): one registration
+ * Checkpoint walk for the deposit-driven registration machine: one registration
  * is driven through a fault at each phase boundary and must converge to `confirmed` on-chain.
  *
  *   checkpoint 1: claim blocked  → a durable `awaiting_deposit` record exists (stamped BEFORE the
@@ -36,13 +38,11 @@ import {
  * found when getting class id preimage") and never stamps `broadcast` — the machine spins. Walk it
  * here once that registration gap is fixed.
  */
-const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
-
 test("registration checkpoints: a fault at every phase boundary still converges", async ({
   context,
   page,
 }) => {
-  test.setTimeout(FLOW_TIMEOUT + 420_000)
+  test.setTimeout(FLOW_TIMEOUT)
   const handle = `cp${Date.now().toString(36)}`
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
@@ -53,9 +53,8 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await page.route("**/domain/sign", (route) => route.abort("connectionrefused"))
 
   await page.goto(`/claim/${handle}`)
-  await page.getByRole("button", { name: "No thanks" }).click()
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
-  await page.getByRole("button", { name: /Unlock access/ }).click()
+  await page.getByTestId("unlock-access").click()
   await expect(page.getByRole("heading", { name: `Register @${handle}` })).toBeVisible({
     timeout: 30_000,
   })
@@ -63,7 +62,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   // record (and the SIPA address inside it) is checkpointed first.
   await page.getByRole("button", { name: /^Deposit/ }).click()
   await expect
-    .poll(async () => (await pendingRecord(page))?.phase, { timeout: FLOW_TIMEOUT })
+    .poll(async () => (await pendingRecord(page))?.phase, { timeout: 180_000 })
     .toBe("awaiting_deposit")
   const cp1 = (await pendingRecord(page))!
   expect(cp1.tag).toBe(handle)
@@ -85,7 +84,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
       await page.waitForTimeout(10_000)
     }
     expect((await pendingRecord(page))?.broadcast).toBe(true)
-  }).toPass({ timeout: 600_000, intervals: [5_000] })
+  }).toPass({ timeout: 180_000, intervals: [5_000] })
   const revealed = await revealedDepositAddress(page, 60_000)
   expect(revealed.toLowerCase()).toBe(cp1.sipaAddress.toLowerCase())
 
@@ -102,27 +101,21 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   //    reloaded tab holds no keys, so custody, entry, and the close are detection-driven.
   await fundRegistrationDeposit(cp1.sipaAddress)
   await expect
-    .poll(
-      async () => {
-        const rec = await pendingRecord(page)
-        if (rec?.phase !== "confirmed") driveBlocks(1)
-        return rec?.phase === "funded" || rec?.fundedAt !== undefined || rec?.sweptAt !== undefined
-          ? "custody"
-          : rec?.phase
-      },
-      { timeout: 600_000, intervals: [15_000] },
-    )
+    .poll(async () => {
+      const rec = await pendingRecord(page)
+      if (rec?.phase !== "confirmed") await mineBlocks(1)
+      return rec?.phase === "funded" || rec?.fundedAt !== undefined || rec?.sweptAt !== undefined
+        ? "custody"
+        : rec?.phase
+    }, CHAIN_POLL)
     .toMatch(/custody|confirmed/)
   await expect
-    .poll(
-      async () => {
-        const phase = (await pendingRecord(page))?.phase
-        // The close rides the sweep's L1→L2 credit; --no-ticker CI mines nothing on its own.
-        if (phase !== "confirmed") driveBlocks(1)
-        return phase
-      },
-      { timeout: 600_000, intervals: [15_000] },
-    )
+    .poll(async () => {
+      const phase = (await pendingRecord(page))?.phase
+      // The close rides the sweep's L1→L2 credit; nothing mines on its own under --no-ticker.
+      if (phase !== "confirmed") await mineBlocks(1)
+      return phase
+    }, CHAIN_POLL)
     .toBe("confirmed")
 
   // Exit depends on who observed custody: with no keys in the tab, the record-identity entry
@@ -132,14 +125,14 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   const home = page.getByText("Balance", { exact: true })
   const accountFound = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByRole("button", { name: "Unlock with passkey" })
-  await expect(home.or(accountFound).or(unlock).first()).toBeVisible({ timeout: 600_000 })
+  await expect(home.or(accountFound).or(unlock).first()).toBeVisible({ timeout: 180_000 })
   if (await unlock.isVisible()) {
     await unlock.click()
   } else if (await accountFound.isVisible()) {
     await accountFound.fill(handle)
     await page.getByRole("button", { name: "Login" }).click()
   }
-  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 600_000 })
+  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 180_000 })
   expect(await hasSettledIdentity(page, 300_000)).toBe(true)
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 })

@@ -161,10 +161,19 @@ export function displayInviteUrl(url: string): string {
  * Re-setting the cookie first-party covers deployments where the landing page's own cookie can't
  * span the invite and app hosts.
  */
+let inviteArrivalSeen = false
+
+/** Whether this page load arrived through an invite landing redirect (?invite=<code>), read by
+ * the landing-view ping after captureInviteParam has stripped the param. */
+export function arrivedViaInvite(): boolean {
+  return inviteArrivalSeen
+}
+
 export function captureInviteParam(): void {
   const url = new URL(window.location.href)
   const code = url.searchParams.get("invite")
   if (!code) return
+  inviteArrivalSeen = true
   if (INVITE_CODE_RE.test(code)) {
     document.cookie = `${INVITE_COOKIE_NAME}=${code}; path=/; max-age=${INVITE_COOKIE_MAX_AGE_SECONDS}; samesite=lax`
   }

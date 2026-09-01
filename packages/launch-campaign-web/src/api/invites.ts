@@ -13,6 +13,7 @@ import {
   type InviteLinkSourceType,
 } from "../../lib/invite/constants"
 import { dbGet, dbAll, dbRun, dbTransaction, type Db } from "./db"
+import { recordSignupSource, sourceFromCookieHeader } from "./trafficSource"
 import { debugLog } from "./log"
 import type { OgImageService } from "./og-image"
 import { awardReward } from "./rewards"
@@ -229,7 +230,9 @@ export async function handleSignUp(
   user: SignedUpUser,
   requestHeaders: Headers | null,
 ): Promise<void> {
-  await attributeSignUp(db, user, inviteCodeFromCookieHeader(requestHeaders?.get("cookie") ?? null))
+  const cookieHeader = requestHeaders?.get("cookie") ?? null
+  await attributeSignUp(db, user, inviteCodeFromCookieHeader(cookieHeader))
+  await recordSignupSource(db, user.id, sourceFromCookieHeader(cookieHeader))
   await ensureInviteLinks(db, user.id)
 
   const generation = ensureOgImageNow(db, og, user)
