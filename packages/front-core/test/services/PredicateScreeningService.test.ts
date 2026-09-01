@@ -13,12 +13,9 @@ const CONFIG: PredicateScreeningConfig = {
 
 const ADDRESS = "0xAaBbCcDdEeFf00112233445566778899aAbBcCdD"
 
-const nowSec = () => Math.floor(Date.now() / 1000)
-
 function attestationResponse(
   body: {
     is_compliant: boolean
-    attestation?: { expiration: number }
     reason?: { code: string; message: string }
   },
   init: { ok?: boolean; status?: number } = {},
@@ -30,8 +27,13 @@ function attestationResponse(
   } as unknown as Response
 }
 
-const compliant = (expirationSec = nowSec() + 3600) =>
-  attestationResponse({ is_compliant: true, attestation: { expiration: expirationSec } })
+const compliant = () => attestationResponse({ is_compliant: true })
+
+const blocked = () =>
+  attestationResponse({
+    is_compliant: false,
+    reason: { code: "sanctioned", message: "Address is sanctioned" },
+  })
 
 describe("PredicateScreeningService", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>
@@ -51,12 +53,7 @@ describe("PredicateScreeningService", () => {
   })
 
   it("returns blocked with the policy's reason for a non-compliant address", async () => {
-    fetchSpy.mockResolvedValue(
-      attestationResponse({
-        is_compliant: false,
-        reason: { code: "sanctioned", message: "Address is sanctioned" },
-      }),
-    )
+    fetchSpy.mockResolvedValue(blocked())
     const verdict = await new PredicateScreeningService(CONFIG).screen(ADDRESS)
     expect(verdict).toEqual({
       compliant: false,
@@ -97,7 +94,7 @@ describe("PredicateScreeningService", () => {
     expect(fetchSpy.mock.calls[0][0]).toBe("https://staging.api.predicate.io/v2/attestation")
   })
 
-  it("caches a verdict until the attestation expires, keyed case-insensitively", async () => {
+  it("checks a compliant wallet once, keyed case-insensitively", async () => {
     fetchSpy.mockResolvedValue(compliant())
     const service = new PredicateScreeningService(CONFIG)
 
@@ -106,13 +103,29 @@ describe("PredicateScreeningService", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 
-  it("re-queries once the cached attestation has expired", async () => {
-    fetchSpy.mockResolvedValue(compliant(nowSec() - 1))
+  it("shares one request across concurrent screens of the same wallet", async () => {
+    fetchSpy.mockResolvedValue(compliant())
+    const service = new PredicateScreeningService(CONFIG)
+
+    const [a, b] = await Promise.all([service.screen(ADDRESS), service.screen(ADDRESS)])
+    expect(a).toEqual({ compliant: true })
+    expect(b).toEqual({ compliant: true })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it("re-queries a blocked wallet once its TTL passes", async () => {
+    vi.useFakeTimers()
+    fetchSpy.mockResolvedValue(blocked())
     const service = new PredicateScreeningService(CONFIG)
 
     await service.screen(ADDRESS)
     await service.screen(ADDRESS)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(61_000)
+    await service.screen(ADDRESS)
     expect(fetchSpy).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
   })
 
   it("throws and does not cache on a non-ok response", async () => {

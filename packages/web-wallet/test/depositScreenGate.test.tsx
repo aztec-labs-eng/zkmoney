@@ -1,7 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, afterEach, describe, expect, it, vi, beforeAll } from "vitest"
 import {
   PendingRegistrationStore,
   ScreeningProvider,
@@ -19,9 +19,20 @@ const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
 const aztec = { obsidionWallet: {} }
 const contracts = { contractService: {} }
 
+const navigate = vi.hoisted(() => vi.fn())
+const readL1TokenBalance = vi.hoisted(() => vi.fn(async () => 0n))
+const fireEvent = vi.hoisted(() => vi.fn())
+vi.mock("../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/analytics")>()),
+  fireEvent,
+}))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
+}))
+vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
+  readL1TokenBalance,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -29,7 +40,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
-const gateway = { depositAddress }
+// Auto-show only fires on a pool hit; null keeps these tests on the click path.
+const pooledDepositAddress = vi.fn<() => Promise<{ address: string; name: string } | null>>(
+  async () => null,
+)
+const gateway = { depositAddress, pooledDepositAddress }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
@@ -71,6 +86,7 @@ const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import
   "../src/features/onboarding/webRegistration"
 )
 const { getConfig } = await import("../src/config/env")
+import { seedBootConfig } from "./seedBootConfig"
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
@@ -78,6 +94,8 @@ const { getConfig } = await import("../src/config/env")
  * every derivation costs a proof and a sponsored-broadcast slot.
  */
 describe("DepositScreen — claiming gate", () => {
+  beforeAll(seedBootConfig)
+
   let container: HTMLDivElement
   let root: Root
 
@@ -93,7 +111,11 @@ describe("DepositScreen — claiming gate", () => {
         nameHash: `0x${"77".repeat(32)}` as Hex,
         l2Address: L2_ADDRESS,
         l1ChainId: 11155111,
-        phase: "submitted",
+        sipaAddress: `0x${"5a".repeat(20)}`,
+        beneficiaryId: 0,
+        depositToken: `0x${"bb".repeat(20)}` as Hex,
+        broadcast: true,
+        phase: "awaiting_deposit",
         retries: 0,
         startTime: Date.now(),
       },
@@ -113,8 +135,19 @@ describe("DepositScreen — claiming gate", () => {
       )
     })
 
+  /** First visit opens the privacy disclaimer in front of generate / copy / QR. */
+  const dismissDisclaimer = () =>
+    act(async () => {
+      const gotIt = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Got it!",
+      )
+      gotIt?.click()
+    })
+
   beforeEach(() => {
     vi.clearAllMocks()
+    // clearAllMocks keeps implementations; pin the default so a per-test pool hit cannot leak.
+    pooledDepositAddress.mockImplementation(async () => null)
     l1.account = null
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -151,6 +184,31 @@ describe("DepositScreen — claiming gate", () => {
     await act(async () => generate!.click())
     expect(depositAddress).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("0xdeadbeef")
+    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: false })
+  })
+
+  it("auto-shows a pooled address on open — no click — but never while the tag is unconfirmed", async () => {
+    const store = await seedPendingClaim()
+    pooledDepositAddress.mockImplementation(async () => ({
+      address: "0xp001ed",
+      name: "alice.oxide.eth",
+    }))
+    await render()
+
+    // The claiming gate holds for the free path too: an unconfirmed name gets no address at all.
+    expect(container.textContent).toContain("still being claimed")
+    expect(pooledDepositAddress).not.toHaveBeenCalled()
+
+    await act(async () => {
+      applyIdentityOutcome("confirmed")
+      await store.close(ACCOUNT, "confirmed")
+    })
+
+    // A pool hit costs nothing, so the address appears without the Generate click — and the
+    // expensive path was never touched.
+    expect(container.textContent).toContain("0xp001ed")
+    expect(depositAddress).not.toHaveBeenCalled()
+    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: true })
   })
 
   it("stays shut after a boot that found no record to settle the pending identity", async () => {
@@ -170,6 +228,7 @@ describe("DepositScreen — claiming gate", () => {
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await render()
+    await dismissDisclaimer()
 
     const generate = [...container.querySelectorAll("button")].find(
       (b) => b.textContent === "Generate",
@@ -187,6 +246,64 @@ describe("DepositScreen — claiming gate", () => {
     expect(qr?.innerHTML).toContain(
       `ethereum:${MANIFEST_TOKEN}@${getConfig().l1ChainId}/transfer?address=0xdeadbeef`,
     )
+  })
+
+  it("leaves the deposit screen once the address it handed out is funded", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    vi.useFakeTimers()
+    try {
+      await render()
+      const generate = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Generate",
+      )
+      await act(async () => generate!.click())
+
+      // An unfunded address is the steady state — the screen stays put.
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(readL1TokenBalance).toHaveBeenCalledWith(MANIFEST_TOKEN, "0xdeadbeef")
+      expect(navigate).not.toHaveBeenCalled()
+
+      readL1TokenBalance.mockResolvedValue(5n)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(navigate).toHaveBeenCalledWith("/")
+      // The external transfer is the funnel's funded step — bucketed, never the exact amount.
+      expect(fireEvent).toHaveBeenCalledWith("deposit_funded", {
+        funding: "external",
+        amount_bucket: "<5",
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("emits deposit_funded once even when two slow polls settle together", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    vi.useFakeTimers()
+    try {
+      await render()
+      const generate = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Generate",
+      )
+      await act(async () => generate!.click())
+
+      // Two ticks elapse while both reads hang, then both settle funded at once.
+      const settlers: Array<(b: bigint) => void> = []
+      const hang = () => new Promise<bigint>((resolve) => settlers.push(resolve))
+      readL1TokenBalance.mockImplementationOnce(hang).mockImplementationOnce(hang)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(settlers).toHaveLength(2)
+      await act(async () => settlers.forEach((s) => s(5n)))
+
+      expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_funded")).toHaveLength(1)
+      expect(navigate).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("offers disconnect only while a wallet is connected", async () => {

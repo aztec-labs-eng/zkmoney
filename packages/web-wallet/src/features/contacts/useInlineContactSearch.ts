@@ -48,7 +48,7 @@ export function useInlineContactSearch(
   // The ref dedups re-fires caused by contacts-array refreshes so a registry lookup runs once per tag.
   const lastResolveRequested = useRef<string | null>(null)
   useEffect(() => {
-    if (!shouldResolveInline(contacts, query)) {
+    if (!shouldResolveInline(contacts, query, ownTag)) {
       lastResolveRequested.current = null
       inline.resolveTag("")
       return
@@ -76,7 +76,7 @@ export function useInlineContactSearch(
   }
 
   return {
-    panel: inlinePanelState(contacts, query, inline.lastResolved),
+    panel: inlinePanelState(contacts, query, inline.lastResolved, ownTag),
     isSaving: inline.isSaving,
     saveError: inline.saveError,
     save,

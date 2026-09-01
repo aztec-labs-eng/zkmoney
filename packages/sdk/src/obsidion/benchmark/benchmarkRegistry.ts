@@ -24,7 +24,7 @@ export interface TeeLegContribution {
 
 /**
  * Prove-leg contribution (every phase except `enclave`), from `sendTx`
- * post-submit. `sync` is the wall-clock of the explicit entry `syncPXE` plus
+ * post-submit. `sync` is the wall-clock of the explicit entry `pxe.sync()` plus
  * the residual prove-stats sync (~0 under manual sync); `simulation` is the
  * single kernelless pre-simulation.
  */

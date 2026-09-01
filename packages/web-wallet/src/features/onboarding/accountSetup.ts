@@ -67,11 +67,14 @@ export interface ClaimSponsorDeps {
  * (deploys fail closed without it), so the address is asserted.
  */
 export async function claimSponsorContext(deps: ClaimSponsorDeps): Promise<ClaimSponsorContext> {
-  const [{ policy, fpcAddress }, artifact] = await Promise.all([
-    loadClaimFpcPolicy(deps.contractService),
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-  ])
+  // Sequential, not parallel: the artifact fetch is anchored to the resolved address, so it cannot
+  // start until the policy read has produced one.
+  const { policy, fpcAddress } = await loadClaimFpcPolicy(deps.contractService)
   const address = fpcAddress!
+  const artifact = await deps.contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.claimFpc,
+    address,
+  )
   // Registration leads the subscription read below. `has_subscription` is a utility call on the FPC,
   // and a PXE that holds neither the instance nor the class throws instead of answering — which the
   // read takes for "unsubscribed", replaying the one-per-account claim nullifier. Registration is
@@ -161,13 +164,7 @@ async function recoverNameClaim(
   config: WebWalletConfig,
 ): Promise<NameClaimRecord | null> {
   const tuple = await getOxideTuple(config)
-  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
-  // published registry (prod.json's is zero); on testnet it stays the manifest's.
-  const accountFactory = await resolveOxideAccountFactory({
-    network: config.network,
-    tuple,
-    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
-  })
+  const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
   const publicClient = l1PublicClient(config)
 

@@ -41,7 +41,7 @@ import {
   type PendingHintNodeLike,
   type PendingHintTxReceiptLike,
   type TransactionStoreWrites,
-  type XmtpReverseResolver,
+  createClaimedTagVerifier,
 } from "@obsidion/front-core"
 import { ContractService, Network } from "@obsidion/sdk"
 import { NETWORK } from "../../config"
@@ -53,7 +53,6 @@ import { createXmtpSenderAdapter } from "./XmtpSenderAdapter"
 import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
-import { EnsGatewayXmtpClient } from "./EnsGatewayXmtpClient"
 import { TagForwardResolverAdapter } from "./TagForwardResolverAdapter"
 import { TokenServiceVerifierAdapter } from "./TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "./XmtpClientManager"
@@ -252,39 +251,19 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
 
       // ── Connect-back (QR / link handshake) receiver ───────────────────────
       // Sharer side: a scanner's connect-back echoes the redeemed UUID back.
-      // We look it up in the local issued-connect ledger, reverse-resolve the
-      // sender for display, add them as a `qr-scan` contact, then remove the
-      // local uuid (single-use). Serverless — there is no blob to revoke. All
-      // collaborators injected so front-core stays free of the mobile gateway client.
+      // We look it up in the local issued-connect ledger, verify a claimed tag
+      // against the registry XMTP binding, add them as a `qr-scan` contact,
+      // then remove the local uuid (single-use). Serverless — there is no blob
+      // to revoke.
       const issuedConnectStorage = IssuedConnectStorage.get(asyncStorage)
-      const ensXmtpClient = new EnsGatewayXmtpClient()
       const ownXmtpAddress = manager.getState().xmtpAddress ?? null
-
-      // Reverse-resolver adapter: maps `resolveByXmtpAddress(addr, rollupAddress)`
-      // onto the front-core `XmtpReverseResolver` port. Use the live Aztec
-      // context value, not the optional EXPO_PUBLIC_ROLLUP_ID env var, because
-      // sandbox builds often leave that env var empty while the node context has
-      // already fetched the real rollup contract address.
-      const reverseResolver: XmtpReverseResolver = {
-        resolveByXmtp: async (addr: string) => {
-          const record = await ensXmtpClient.resolveByXmtpAddress(addr, rollupAddress)
-          if (!record) return null
-          return { tag: record.tag, l2: record.l2Address }
-        },
-      }
-
-      // Contacts adapter for the connect-back add path — the no-op-on-dup
-      // `addOrMergeContact`. (No `allowConsent` hook: the driver only processes
-      // already-consented conversations, so the sender's DM is consented by the
-      // time the connect-back is dispatched.)
-      const connectBackContacts = {
-        addOrMergeContact: (entry: Contact) => contactStorage.addOrMergeContact(entry),
-      }
 
       const connectBackReceiver = new ConnectBackReceiver(
         issuedConnectStorage,
-        reverseResolver,
-        connectBackContacts,
+        {
+          addOrMergeContact: (entry: Contact) => contactStorage.addOrMergeContact(entry),
+        },
+        createClaimedTagVerifier(resolveTagViaRegistry),
         receiverLogger,
       )
 
@@ -325,7 +304,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         },
         getToken: async () => {
           try {
-            const addr = await ContractService.getInstance().getContractAddress("assertedToken")
+            const addr = await ContractService.getInstance().getContractAddress("oxideToken")
             if (!addr) return null
             const walletAsset = resolveAssetConstants(NETWORK as Network).DAI
             return {

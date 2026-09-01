@@ -25,10 +25,10 @@ import type { PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   Network,
-  fetchSipaResolverRecords,
+  fetchSipaResolverOperators,
   resolverSelectionPolicy,
-  selectManifestSipaResolver,
-  type SipaResolverRecord,
+  selectManifestResolverOperator,
+  type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { getGenerationSipaBroadcasterArtifact } from "./generationSipaBroadcasterArtifact"
 import { canonicalGenerationStack } from "src/core"
@@ -57,8 +57,8 @@ export interface SipaDiscoveryNode {
 }
 
 export interface SipaDiscoverySetup {
-  /** The selected resolver record (l2Address = the registered sender). */
-  resolver: SipaResolverRecord
+  /** The selected resolver-operator record (l2Address = the registered sender). */
+  resolver: SipaResolverOperatorRecord
   /** The registered Publisher address (= the manifest `l2SipaBroadcaster`). */
   broadcaster: AztecAddress
 }
@@ -86,15 +86,15 @@ export async function setupSipaDiscovery(deps: {
 
   // sdk's reads are typed against @aztec/viem; a plain-viem client is
   // runtime-identical but nominally distinct to tsc — bridge at the call boundary.
-  const records = await fetchSipaResolverRecords(
-    publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
-    registry as Parameters<typeof fetchSipaResolverRecords>[1],
+  const records = await fetchSipaResolverOperators(
+    publicClient as unknown as Parameters<typeof fetchSipaResolverOperators>[0],
+    registry as Parameters<typeof fetchSipaResolverOperators>[1],
   )
-  // resolverSignup is permissionless, so match the gateway URL too and apply the
+  // updateResolverOperator is permissionless, so match the gateway URL too and apply the
   // shared per-network anti-squatter policy — a squatter can copy every record
   // field except the owner key (testnet prefers the known operator; mainnet
   // fails closed on ambiguity).
-  const resolver = selectManifestSipaResolver(records, {
+  const resolver = selectManifestResolverOperator(records, {
     pool,
     depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,

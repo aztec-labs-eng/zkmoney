@@ -1,0 +1,103 @@
+/**
+ * probeHistoricResiduals — attribution + per-probe isolation, with the sdk/front-core seams
+ * stubbed. The real probes are covered by the funded Playwright spec; this pins the composition:
+ * paylink rows attribute by tokenAddress (timestamp fallback), and one failing probe never hides
+ * the others.
+ */
+import { describe, expect, it, vi } from "vitest"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+
+// TokenService.create is the only sdk touch; stub it per-test.
+const createMock = vi.hoisted(() => vi.fn())
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  TokenService: { create: createMock },
+}))
+
+import { probeHistoricResiduals } from "../src/features/migration/historicResiduals"
+
+const HISTORIC_L2_TOKEN = "0x" + "01".repeat(32)
+const CURRENT_TS = "2026-08-14T10:00:00.000Z"
+
+const tuple = (over: Partial<OxideEnvTuple> = {}): OxideEnvTuple =>
+  ({
+    version: "v5",
+    gitSha: "",
+    timestamp: "2026-08-14T09:00:00.000Z",
+    portal: "0x" + "aa".repeat(20),
+    token: "0x" + "cc".repeat(20),
+    l2Token: HISTORIC_L2_TOKEN,
+    enclaveUrl: "http://tee.example.test/rpc",
+    pcr0: "",
+    rollupVersion: "7",
+    ...over,
+  } as OxideEnvTuple)
+
+const account = {
+  getAddress: () => ({ toString: () => "0x" + "ee".repeat(32) }),
+} as never
+
+const payRow = (over: Record<string, unknown>) => ({
+  emailPaymentAction: "Pay To Email",
+  status: "success",
+  paylink: "https://link",
+  taggingSecret: "0x1",
+  fromClaimable: 0,
+  untilClaimable: 1, // window long past → refund-eligible
+  timestamp: Date.parse("2026-08-01T00:00:00Z"),
+  ...over,
+})
+
+function deps(over: Record<string, unknown> = {}) {
+  return {
+    wallet: {} as never,
+    account,
+    publicClient: {} as never,
+    current: tuple({ timestamp: CURRENT_TS, l2Token: "0x" + "02".repeat(32) }),
+    historic: [tuple()],
+    records: [],
+    rows: [],
+    nowSec: Math.floor(Date.parse("2026-08-15T00:00:00Z") / 1000),
+    ...over,
+  } as never
+}
+
+describe("probeHistoricResiduals", () => {
+  it("reports a balance residual from the pinned historic token service", async () => {
+    createMock.mockResolvedValueOnce({ getBalance: async () => 5n })
+    const [summary] = await probeHistoricResiduals(deps())
+    expect(summary!.balance).toBe(5n)
+    expect(summary!.hasResiduals).toBe(true)
+    // Pinned by explicit address — third arg is the historic l2Token.
+    expect(createMock.mock.calls[0]![2].toString()).toBe(HISTORIC_L2_TOKEN)
+  })
+
+  it("attributes paylink rows by tokenAddress, with timestamp fallback for legacy rows", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const rows = [
+      payRow({ tokenAddress: HISTORIC_L2_TOKEN.toUpperCase() }), // matches (case-insensitive)
+      payRow({ tokenAddress: "0x" + "02".repeat(32) }), // current-deployment row — excluded
+      payRow({}), // legacy, pre-roll timestamp — included via fallback
+      payRow({ timestamp: Date.parse("2026-08-15T00:00:00Z") }), // legacy, post-roll — excluded
+      payRow({ tokenAddress: HISTORIC_L2_TOKEN, isClaimed: true }), // ineligible — excluded
+    ]
+    const [summary] = await probeHistoricResiduals(deps({ rows }))
+    expect(summary!.paylinkEscrows).toBe(2)
+    expect(summary!.hasResiduals).toBe(true)
+  })
+
+  it("a failing balance probe never hides the paylink residuals", async () => {
+    createMock.mockRejectedValue(new Error("pxe down"))
+    const rows = [payRow({ tokenAddress: HISTORIC_L2_TOKEN })]
+    const [summary] = await probeHistoricResiduals(deps({ rows }))
+    expect(summary!.balance).toBe(0n)
+    expect(summary!.paylinkEscrows).toBe(1)
+    expect(summary!.hasResiduals).toBe(true)
+  })
+
+  it("reports nothing when every probe is clean", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const [summary] = await probeHistoricResiduals(deps())
+    expect(summary!.hasResiduals).toBe(false)
+  })
+})

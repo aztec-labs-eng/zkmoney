@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   analyticsEnabled,
+  baseMetricsId,
   bindAnalyticsConsent,
   failureCode,
   fireEvent,
@@ -10,6 +11,21 @@ import {
   sessionId,
   viewportBucket,
 } from "../src/lib/analytics"
+import { resetDemoFlagForTests } from "../src/dev/demoFlag"
+import { sendErrorReport } from "../src/errors/shareErrorReport"
+
+/** Latches ?demo=<scenario> for the callback, then restores a clean flag. */
+async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
+  window.history.replaceState({}, "", "/?demo=activity")
+  resetDemoFlagForTests()
+  try {
+    await run()
+  } finally {
+    window.history.replaceState({}, "", "/")
+    sessionStorage.removeItem("webwallet.demo")
+    resetDemoFlagForTests()
+  }
+}
 
 describe("fireEvent", () => {
   it("is a no-op without VITE_ZKMONEY_API_URL", () => {
@@ -18,20 +34,104 @@ describe("fireEvent", () => {
 })
 
 describe("sessionId", () => {
-  it("persists a stable id in localStorage under the unchanged zkm_sid key", () => {
-    localStorage.removeItem("zkm_sid")
+  it("derives a stable UUID-shaped id from the persisted base id, storing only the base", () => {
+    localStorage.removeItem("zkm_bid")
     const id = sessionId()
-    expect(localStorage.getItem("zkm_sid")).toBe(id)
+    expect(localStorage.getItem("zkm_bid")).not.toBeNull()
+    expect(localStorage.getItem("zkm_bid")).not.toBe(id)
     expect(sessionId()).toBe(id)
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(localStorage.getItem("zkm_sid")).toBeNull()
   })
 })
 
 describe("reportId", () => {
   it("is stable but never the analytics id — a report must not join the event stream", () => {
-    localStorage.removeItem("zkm_rid")
     const id = reportId()
     expect(reportId()).toBe(id)
     expect(id).not.toBe(sessionId())
+  })
+})
+
+// The base id (zkm_bid) is the only persisted analytics key; both wire ids derive from it one-way.
+// The derivation is a public contract — ULT-741 support tooling recomputes it from a voluntarily
+// revealed base id — so the pinned vectors below must never drift.
+describe("base metrics identifier", () => {
+  const KNOWN_BASE = "00000000-0000-0000-0000-000000000000"
+  const KNOWN_SID = "9baf9664-2942-43ed-9000-190ff73c517f"
+  const KNOWN_RID = "662de243-a6e5-4208-93ab-573d69965563"
+
+  /** Runs with a fixed base id in localStorage, then restores whatever was there. */
+  function withBase(base: string, run: () => void): void {
+    const prior = localStorage.getItem("zkm_bid")
+    localStorage.setItem("zkm_bid", base)
+    try {
+      run()
+    } finally {
+      if (prior === null) localStorage.removeItem("zkm_bid")
+      else localStorage.setItem("zkm_bid", prior)
+    }
+  }
+
+  it("derives both wire ids from the base id (pinned vectors)", () => {
+    withBase(KNOWN_BASE, () => {
+      expect(sessionId()).toBe(KNOWN_SID)
+      expect(reportId()).toBe(KNOWN_RID)
+    })
+  })
+
+  it("baseMetricsId returns the persisted base itself, minting one when absent", () => {
+    withBase(KNOWN_BASE, () => expect(baseMetricsId()).toBe(KNOWN_BASE))
+    localStorage.removeItem("zkm_bid")
+    try {
+      const minted = baseMetricsId()
+      expect(minted).toBe(localStorage.getItem("zkm_bid"))
+      expect(minted).not.toBe(sessionId())
+      expect(minted).not.toBe(reportId())
+    } finally {
+      localStorage.removeItem("zkm_bid")
+    }
+  })
+
+  it("minting the base deletes the pre-base zkm_sid/zkm_rid keys and rotates the wire ids", () => {
+    localStorage.removeItem("zkm_bid")
+    localStorage.setItem("zkm_sid", "legacy-sid")
+    localStorage.setItem("zkm_rid", "legacy-rid")
+    const sid = sessionId()
+    expect(localStorage.getItem("zkm_sid")).toBeNull()
+    expect(localStorage.getItem("zkm_rid")).toBeNull()
+    expect(localStorage.getItem("zkm_bid")).not.toBeNull()
+    expect(sid).not.toBe("legacy-sid")
+  })
+
+  it("never sends the base id — events and reports carry only their own derived id", async () => {
+    vi.resetModules()
+    vi.stubEnv("VITE_ZKMONEY_API_URL", "http://api.test")
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
+    localStorage.setItem("zkm_bid", KNOWN_BASE)
+    try {
+      const analytics = await import("../src/lib/analytics")
+      analytics.bindAnalyticsConsent(() => true)
+      analytics.fireEvent("send_submitted", { flow: "send" })
+      const { sendErrorReport: freshSendErrorReport } = await import(
+        "../src/errors/shareErrorReport"
+      )
+      await expect(freshSendErrorReport({ title: "t", message: "m" })).resolves.toBe(true)
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+      const bodies = fetchSpy.mock.calls.map(
+        ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
+      )
+      for (const body of bodies) expect(body).not.toContain(KNOWN_BASE)
+      expect(bodies[0]).toContain(KNOWN_SID)
+      expect(bodies[0]).not.toContain(KNOWN_RID)
+      expect(bodies[1]).toContain(KNOWN_RID)
+      expect(bodies[1]).not.toContain(KNOWN_SID)
+    } finally {
+      fetchSpy.mockRestore()
+      vi.unstubAllEnvs()
+      vi.resetModules()
+      localStorage.removeItem("zkm_bid")
+    }
   })
 })
 
@@ -59,7 +159,7 @@ describe("storage-hostile environments", () => {
   })
 
   it("read-only storage (writes throw) still yields a stable id", () => {
-    localStorage.removeItem("zkm_sid")
+    localStorage.removeItem("zkm_bid")
     const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError")
     })
@@ -113,6 +213,47 @@ describe("consent gate", () => {
   })
 })
 
+// Demo mode drives UI reviews and recordings off fixture data; none of it may reach PostHog or
+// Postgres, even on an origin whose user granted consent.
+describe("demo mode", () => {
+  it("disables analytics regardless of consent", async () => {
+    bindAnalyticsConsent(() => true)
+    try {
+      await inDemoMode(() => expect(analyticsEnabled()).toBe(false))
+    } finally {
+      bindAnalyticsConsent(() => false)
+    }
+  })
+
+  it("fireEvent never fetches", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    bindAnalyticsConsent(() => true)
+    try {
+      await inDemoMode(() => {
+        fireEvent("send_submitted", { flow: "send" })
+        expect(fetchSpy).not.toHaveBeenCalled()
+      })
+    } finally {
+      bindAnalyticsConsent(() => false)
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it("sendErrorReport stubs a success without posting", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    try {
+      await inDemoMode(async () => {
+        await expect(sendErrorReport({ title: "Demo", message: "fixture error" })).resolves.toBe(
+          true,
+        )
+        expect(fetchSpy).not.toHaveBeenCalled()
+      })
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+})
+
 describe("failureCode", () => {
   it("labels a taken tag without echoing the tag", () => {
     expect(failureCode(new Error("@honktheg00se is already taken"))).toBe("tag_taken")
@@ -139,7 +280,7 @@ describe("failureCode", () => {
   })
 
   it("accepts non-Error throws", () => {
-    expect(failureCode("X sign-in was cancelled")).toBe("signin_cancelled")
+    expect(failureCode("Google sign-in was cancelled")).toBe("signin_cancelled")
   })
 })
 

@@ -1,10 +1,12 @@
 import { Network } from "@obsidion/sdk"
+import { resolveWalletProfile, type WalletProfileBoot } from "@obsidion/config-client"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
-  OXIDE_ENV_PROFILES,
+  OXIDE_VERSION_ALLOWLIST,
+  ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
-import type { OxideEnvProfile } from "@obsidion/core/types"
+import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import type { PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
@@ -18,8 +20,6 @@ export type WebWalletConfig = {
    * Empty means the node is open, which is what sandbox is.
    */
   nodeApiKey?: string
-  /** The pointer URL ContractService resolves to the versioned address document. */
-  addressRegistryUrl: string
   /**
    * The oxide env-registry profile EVERY consumer must use — ContractService's
    * address overlay, tag resolution, a1 onboarding and the SIPA rail alike.
@@ -37,15 +37,20 @@ export type WebWalletConfig = {
   fpcRefuelThreshold: bigint
   accountServiceUrl: string
   /**
+   * Launch-campaign API base for the admission check at wallet entry
+   * (/api/admission/verify, bootstrap-key signed). Empty disables the gate —
+   * every passkey enters, for sandbox and self-hosted setups with no campaign.
+   */
+  campaignUrl: string
+  /**
    * Skip the account-service attestation gate. Only valid against an
    * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
-   * without it cannot satisfy a live gate. Defaults ON only for sandbox —
-   * every other network runs the real X-session credential unless the flag
-   * is explicitly set, and mainnet refuses it outright.
+   * without it cannot satisfy a live gate. Defaults ON only for sandbox; any
+   * other network must set it explicitly, and mainnet refuses it outright.
    */
   accountServiceTestMode: boolean
   /**
-   * TEE enclave base URL (co-signer for asserted-token operations); `/rpc` is
+   * TEE enclave base URL (co-signer for oxide-token operations); `/rpc` is
    * appended. Empty means "use the manifest's own enclaveUrl verbatim".
    */
   enclaveUrl: string
@@ -104,40 +109,6 @@ export function l1ChainFor(chainId: number): Chain {
 }
 
 /**
- * Sandbox has no baked profile — its manifest is whatever the local
- * address-registry serves. Every other network takes the shipped
- * `OXIDE_ENV_PROFILES` entry, and `VITE_OXIDE_*` overrides any of it (a
- * locally-served manifest copy, or a different oxide stream, without a rebuild).
- */
-function resolveOxideProfile(
-  env: Record<string, string | undefined>,
-  network: Network,
-  registryUrl: string,
-): OxideEnvProfile {
-  const baked =
-    network === Network.SANDBOX
-      ? // "v4" is the key `deploySandboxOxide.ts` writes into the local manifest's
-        // `versions` map — an oxide stream label, unrelated to the aztec version.
-        { manifestUrl: `${registryUrl}/oxide/sandbox.json`, version: "v4" }
-      : OXIDE_ENV_PROFILES[network]
-  const manifestUrl = env.VITE_OXIDE_MANIFEST_URL || baked?.manifestUrl
-  const version = env.VITE_OXIDE_VERSION || baked?.version
-  if (!manifestUrl || !version) {
-    throw new Error(
-      `No oxide manifest profile for network "${network}" — set VITE_OXIDE_MANIFEST_URL ` +
-        `and VITE_OXIDE_VERSION. Tag resolution, onboarding and the token address all read it.`,
-    )
-  }
-  const expectedGitSha = env.VITE_OXIDE_EXPECTED_GIT_SHA || baked?.expectedGitSha
-  // The mainnet manifest gate is fatal-on-sha (core `extractOxideEnvTuple`); without a sha to
-  // compare it silently degrades to schema-only, so the build must carry one.
-  if (network === Network.MAINNET && !expectedGitSha) {
-    throw new Error("Mainnet requires VITE_OXIDE_EXPECTED_GIT_SHA — the manifest gitSha gate is fatal there")
-  }
-  return { manifestUrl, version, expectedGitSha }
-}
-
-/**
  * Fail closed: the bypass defaults on only where the account-service itself is
  * a test-mode instance (sandbox). A testnet/mainnet build that never sets the
  * flag gets the real gate; mainnet refuses an explicit bypass.
@@ -193,6 +164,14 @@ function resolvePredicateConfig(
   env: Record<string, string | undefined>,
   network: Network,
 ): PredicateScreeningConfig | undefined {
+  // Kill switch for tiers whose vars keep the policy configured (staging). Mainnet never
+  // runs unscreened, so an explicit disable there is a misconfiguration, not a choice.
+  if (env.VITE_PREDICATE_DISABLED === "true") {
+    if (network === Network.MAINNET) {
+      throw new Error("VITE_PREDICATE_DISABLED=true turns off L1 address screening — not valid on mainnet")
+    }
+    return undefined
+  }
   const apiKey = env.VITE_PREDICATE_API_KEY
   const verificationHash = env.VITE_PREDICATE_VERIFICATION_HASH
   const chain = env.VITE_PREDICATE_CHAIN
@@ -232,11 +211,9 @@ function resolvePredicateConfig(
  * Only the keys named here are honored — an injected object cannot touch the RP ID
  * or any other config.
  */
-export type RuntimeEndpoints = Partial<
-  Pick<WebWalletConfig, "nodeUrl" | "l1RpcUrl" | "addressRegistryUrl" | "enclaveUrl">
->
+export type RuntimeEndpoints = Partial<Pick<WebWalletConfig, "nodeUrl" | "l1RpcUrl" | "enclaveUrl">>
 
-const RUNTIME_ENDPOINT_KEYS = ["nodeUrl", "l1RpcUrl", "addressRegistryUrl", "enclaveUrl"] as const
+const RUNTIME_ENDPOINT_KEYS = ["nodeUrl", "l1RpcUrl", "enclaveUrl"] as const
 
 function runtimeEndpoints(): RuntimeEndpoints {
   const raw = (globalThis as { __ZKMONEY_ENDPOINTS__?: unknown }).__ZKMONEY_ENDPOINTS__
@@ -251,39 +228,34 @@ function runtimeEndpoints(): RuntimeEndpoints {
 }
 
 /** Fail fast on unknown values — a typo'd network must never fall through to a default. */
-export function loadConfig(
-  env: Record<string, string | undefined> = import.meta.env,
-  runtime: RuntimeEndpoints = runtimeEndpoints(),
-): WebWalletConfig {
+export function resolveNetwork(env: Record<string, string | undefined>): Network {
   const rawNetwork = env.VITE_NETWORK ?? "sandbox"
   const network = NETWORKS[rawNetwork]
   if (network === undefined) {
     throw new Error(`Unknown VITE_NETWORK "${rawNetwork}" (expected sandbox|testnet|mainnet)`)
   }
-  // Mainnet has no localhost fallbacks: a missing pointer must fail the build/boot, never
-  // silently resolve to a dev default (mirrors mobile's Release non-empty assertion).
-  if (network === Network.MAINNET) {
-    const missing = [
-      !(runtime.nodeUrl ?? env.VITE_NODE_URL) && "VITE_NODE_URL",
-      !(runtime.l1RpcUrl ?? env.VITE_L1_RPC_URL) && "VITE_L1_RPC_URL",
-      !env.VITE_REGISTRY_URL && "VITE_REGISTRY_URL",
-      !env.VITE_PASSKEY_RP_ID && "VITE_PASSKEY_RP_ID",
-    ].filter((name): name is string => typeof name === "string")
-    if (missing.length > 0) {
-      throw new Error(`Mainnet build is missing ${missing.join(", ")}`)
-    }
+  return network
+}
+
+/** Env-resolved half; the oxide pointer only ever comes from the profile version, so `mergeProfileConfig` completes it. */
+export type BaseWebWalletConfig = Omit<WebWalletConfig, "oxideProfile">
+
+export function loadConfig(
+  env: Record<string, string | undefined> = import.meta.env,
+  runtime: RuntimeEndpoints = runtimeEndpoints(),
+): BaseWebWalletConfig {
+  const network = resolveNetwork(env)
+  // The endpoints below fall back to localhost, and the profile overwrites every one of them —
+  // except the passkey relying party, which no document carries. A mainnet build that omits it
+  // would bind credentials to "localhost", so it fails here rather than at a user's first passkey.
+  if (network === Network.MAINNET && !env.VITE_PASSKEY_RP_ID) {
+    throw new Error("Mainnet build is missing VITE_PASSKEY_RP_ID")
   }
-  const registryUrl = env.VITE_REGISTRY_URL ?? "http://localhost:8082"
   const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
     nodeUrl: runtime.nodeUrl ?? env.VITE_NODE_URL ?? "http://localhost:8080",
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
-    addressRegistryUrl:
-      runtime.addressRegistryUrl ??
-      env.VITE_ADDRESS_REGISTRY_URL ??
-      `${registryUrl}/addresses/latest.json`,
-    oxideProfile: resolveOxideProfile(env, network, registryUrl),
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
     // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
@@ -297,6 +269,7 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
+    campaignUrl: env.VITE_CAMPAIGN_URL ?? "",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: resolveEnclaveUrl(env, network, runtime),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
@@ -309,12 +282,168 @@ export function loadConfig(
 let cached: WebWalletConfig | undefined
 
 /**
- * The process-wide config, resolved once. Every runtime consumer goes through
- * here — `loadConfig` stays pure for tests, and a future config service swaps
- * in behind this accessor without touching call sites.
+ * The process-wide config, seeded by `resolveBootConfig` once the profile has supplied the oxide
+ * pointer. Reading it earlier is a boot-order bug and throws — no complete config exists yet.
  */
 export function getConfig(): WebWalletConfig {
-  return (cached ??= loadConfig())
+  if (!cached) {
+    throw new Error(
+      "getConfig() before resolveBootConfig() — the wallet boots from a config profile, and no " +
+        "config exists until it has resolved.",
+    )
+  }
+  return cached
+}
+
+/** Test injections; every default reads the build's own `import.meta.env`. */
+export interface ResolveBootConfigInput {
+  env?: Record<string, string | undefined>
+  fetchImpl?: typeof fetch
+  now?: () => Date
+  /** Host-injected endpoint overrides; defaults to reading the desktop launcher's global. */
+  runtime?: RuntimeEndpoints
+}
+
+export interface WebBootConfig {
+  config: WebWalletConfig
+  /** Handed to ObsidionCoreProvider verbatim. */
+  contractServiceOptions: ContractServiceOptions
+  /** The version's zkJWT vkey hash differs from the bundled one. Reported at boot, never gating. */
+  zkJwtVkeySkew: boolean
+}
+
+/**
+ * Profile values fill the fields whose `VITE_*` override is unset; localhost defaults sit below
+ * both. The analytics endpoint is deliberately absent — read at module scope, a profile value
+ * could never reach what the bundle actually posts to.
+ */
+function mergeProfileConfig(
+  env: Record<string, string | undefined>,
+  base: BaseWebWalletConfig,
+  boot: WalletProfileBoot,
+  runtime: RuntimeEndpoints,
+): WebWalletConfig {
+  // No pointer means no token, portal or tag resolution — refuse rather than boot without one.
+  const oxide = boot.snapshot.oxide
+  if (!oxide) {
+    const { profileId } = boot.profile
+    throw new Error(`profile "${profileId}" version "${boot.versionId}" has no oxide pointer`)
+  }
+  // The version's pointer, alone: nothing outside the document supplies or overrides it.
+  const oxideProfile = { ...oxide }
+  assertPointerUsable(oxideProfile, boot, base.network)
+  return {
+    ...base,
+    // A host-injected endpoint outranks both: the desktop launcher writes the user's saved
+    // override into the page, and a profile value replacing it would make that setting inert.
+    // `||`, not `??`: the deploy script writes every allow-listed key into .env.production even
+    // when the operator left it unset, so an omitted var arrives as "" rather than undefined.
+    nodeUrl: runtime.nodeUrl || env.VITE_NODE_URL || boot.nodeUrl,
+    l1RpcUrl: runtime.l1RpcUrl || env.VITE_L1_RPC_URL || boot.version.l1RpcUrl,
+    // A loopback origin keeps `loadConfig`'s value — sandbox's browser-restricted port needs the
+    // same-origin proxy, which a document (absolute URLs only) cannot express.
+    accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL || accountServiceFrom(boot, base),
+    xmtpEnv: env.VITE_XMTP_ENV ? base.xmtpEnv : boot.profile.shared.xmtpEnv,
+    oxideProfile,
+  }
+}
+
+const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/
+
+function accountServiceFrom(boot: WalletProfileBoot, base: BaseWebWalletConfig): string {
+  const served = boot.version.accountServiceUrl
+  // `|| "/svc/account"` because a deployed bundle's unset var arrives as "" and `loadConfig`
+  // coalesces only on undefined — the proxy path is the default this is falling back to.
+  return LOOPBACK.test(served) ? base.accountServiceUrl || "/svc/account" : served
+}
+
+/**
+ * The version's pointer is held to the release-guard invariants mobile also applies: a
+ * parity-verified stream, no dev/sandbox manifest on a durable network, a pinned mainnet cut.
+ */
+function assertPointerUsable(
+  oxide: OxideEnvProfile,
+  boot: WalletProfileBoot,
+  network: Network,
+): void {
+  if (network === Network.MAINNET && !oxide.expectedGitSha) {
+    throw new Error(
+      `profile "${boot.profile.profileId}" resolves a mainnet oxide pointer with no expectedGitSha` +
+        " — the manifest gate would degrade to schema-only and accept a different deploy cut.",
+    )
+  }
+  if (!OXIDE_VERSION_ALLOWLIST.includes(oxide.version)) {
+    throw new Error(
+      `profile "${boot.profile.profileId}" version "${boot.versionId}" pins oxide stream ` +
+        `"${oxide.version}", which is not parity-verified (${OXIDE_VERSION_ALLOWLIST.join(", ")}) — ` +
+        "its deployed bytecode would not match this build's class ids.",
+    )
+  }
+  const ephemeralManifest =
+    oxide.manifestUrl.includes("dev.json") || oxide.manifestUrl.includes("sandbox.json")
+  if (network !== Network.SANDBOX && ephemeralManifest) {
+    throw new Error(
+      `profile "${boot.profile.profileId}" resolves the oxide manifest to ${oxide.manifestUrl} — ` +
+        "a dev or local manifest must not serve a durable network.",
+    )
+  }
+}
+
+/**
+ * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the profile; a build without it does
+ * not boot. Seeds `getConfig()` before returning — consumers read it synchronously.
+ */
+export async function resolveBootConfig(
+  input: ResolveBootConfigInput = {},
+): Promise<WebBootConfig> {
+  const env = input.env ?? import.meta.env
+
+  const profileUrl = env.VITE_CONFIG_PROFILE_URL
+  if (!profileUrl) {
+    throw new Error(
+      "VITE_CONFIG_PROFILE_URL is not set — the wallet boots from a config profile and has no " +
+        "other address source.",
+    )
+  }
+
+  // resolveWalletProfile needs the network before any config is built.
+  const network = resolveNetwork(env)
+
+  const boot: WalletProfileBoot = await resolveWalletProfile({
+    profileUrl,
+    expectedProfileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID,
+    network,
+    expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
+    fetchImpl: input.fetchImpl,
+    now: input.now,
+  })
+
+  if (boot.zkJwtVkeySkew) {
+    console.error(
+      `[bootConfig] zkJWT vkey skew: profile "${boot.profile.profileId}" serves ` +
+        `${boot.version.vkeys?.zkJwtVkeyHash}, this build bundles ${ZKJWT_VKEY_HASH}`,
+    )
+  }
+
+  const runtime = input.runtime ?? runtimeEndpoints()
+  const base = loadConfig(env, runtime)
+  const merged = mergeProfileConfig(env, base, boot, runtime)
+  return seed({
+    config: merged,
+    contractServiceOptions: {
+      source: "profile",
+      config: boot.snapshot,
+      // The same pointer `getConfig()` now serves, so ContractService and every other oxide
+      // consumer read one value.
+      oxideEnvProfile: merged.oxideProfile,
+    },
+    zkJwtVkeySkew: boot.zkJwtVkeySkew,
+  })
+}
+
+function seed(boot: WebBootConfig): WebBootConfig {
+  cached = boot.config
+  return boot
 }
 
 /**

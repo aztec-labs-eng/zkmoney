@@ -1,33 +1,39 @@
 import type { Address } from "viem"
-import { mintQRHandshakeShare } from "@obsidion/front-core"
+import type { Network } from "@obsidion/core/constants"
+import { mintQRHandshakeShare, mintableOrigin } from "@obsidion/front-core"
 import { deriveXmtpSigner } from "@obsidion/sdk"
 
 /** Web deps for one my-code mint. The XMTP handle derives from the in-memory MSK exactly as
  *  mobile's XmtpSigner does (`deriveXmtpSigner(secret.toBigInt())`), so both platforms mint the
  *  same connect-back target for the same account. */
 export interface MintMyCodeDeps {
-  /** Own tag from wallet identity; absent mints the name-less link. */
+  /** Own tag from wallet identity; absent mints the tag-less (non-discoverable) link. */
   ownTag: string | undefined
   /** In-memory master secret (aztec Fr, structural). */
   masterSecret: { toBigInt(): bigint }
-  /** Chain segment of the packet version (config.network). */
-  chain: string
+  /** Packet-version chain segment, and the network the fallback wallet origin is picked for. */
+  chain: Network
   /** Own L2 address for direct display / payment. */
   l2Address?: string
   /** Persist the per-share uuid (IssuedConnectStorage.recordHandshake). */
   record: (uuid: string) => Promise<void>
   uuid?: () => string
   now?: () => number
+  /** This deploy's origin; defaults to the browser's. */
+  origin?: string
 }
 
-/** Mint one fresh `{tag}.zk.money/connect#<packet>` link. The core encodes before recording, so a
- *  failed encode leaves no local record. */
+/** Mint one fresh `<this deploy>/connect#<packet>` link. The web wallet is the only surface that
+ *  handles `/connect`, and a staging or PR-preview build has to hand out links back to itself, so
+ *  the mint rides this deploy's own origin. The core encodes before recording, so a failed encode
+ *  leaves no local record. */
 export function mintMyConnectLink(deps: MintMyCodeDeps): Promise<string> {
   const ownXmtpHandle: Address = deriveXmtpSigner(deps.masterSecret.toBigInt()).address
   return mintQRHandshakeShare({
-    name: deps.ownTag || undefined,
+    tag: deps.ownTag || undefined,
     ownXmtpHandle,
     chain: deps.chain,
+    baseUrl: mintableOrigin(deps.origin ?? window.location.origin, deps.chain),
     l2Address: deps.l2Address,
     uuid: deps.uuid ?? (() => crypto.randomUUID()),
     now: deps.now ?? Date.now,

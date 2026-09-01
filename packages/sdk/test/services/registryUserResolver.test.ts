@@ -22,7 +22,7 @@ const USER = {
   nameHash: NAME_HASH,
   l2Address: `0x${"11".repeat(32)}` as Hex,
   rollupVersion: 4n,
-  stealthPublicKey: { x: 0x1234n, y: 0x5678n },
+  publicKey: { x: 0x1234n, y: 0x5678n },
   resolver: "0x00000000000000000000000000000000000000cc" as Address,
 }
 

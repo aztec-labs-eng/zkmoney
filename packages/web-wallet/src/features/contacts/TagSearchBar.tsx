@@ -88,6 +88,7 @@ export function TagSearchBar() {
             <button
               type="button"
               className="zkm-btn-reset ww-search__row"
+              disabled={inline.isSaving}
               onClick={() => void saveInline(panel.tag)}
             >
               <ListRow

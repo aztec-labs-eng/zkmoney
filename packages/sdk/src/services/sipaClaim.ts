@@ -18,13 +18,17 @@ import {
   DepositFeeStoreAbi,
   SIPAAbi,
   OxidePortalEventsAbi,
-  encodeDeploySIPAContract,
+  encodeDeploySIPA,
+  encodeRegistrationProofs,
   encodeSweep,
+  type DomainAuthArg,
+  type SignedTermsArg,
   type SipaDeployArgs,
   type SweepArgs,
 } from "@oxide/l1-contracts"
 import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import { joinIntentHash } from "./sipaIntents.js"
 
 /** Matches aztec.nr `view_notes`' per-call cap (mirrors oxide-client). */
 const MAX_NOTES_PER_PAGE = 10
@@ -32,15 +36,28 @@ const MAX_NOTES_PER_PAGE = 10
 /** The canonical cross-chain Multicall3 deployment. */
 export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
 
-/** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */
+/** A recipient's decoded `SIPANote`: the discovery inputs the recipient re-derives the SIPA from. */
 export interface SipaNote {
   sharedSecretSalt: Fr
   resweepable: boolean
+  /** `keccak256(intentData)`, recombined from the note's two big-endian u128 limbs. */
+  intentHash: Hex
+}
+
+/** Coerce a decoded note field (`Fr`/`U128` wrapper | bigint | number | hex) to a bigint. */
+function toBigInt(value: unknown): bigint {
+  if (typeof value === "bigint") return value
+  if (value && typeof (value as { toBigInt?: unknown }).toBigInt === "function") {
+    return (value as { toBigInt(): bigint }).toBigInt()
+  }
+  return BigInt(value as number | string)
 }
 
 /**
  * Page `recipient`'s SIPA notes off the registered Publisher. Requires U2's
- * discovery setup (sender + contract registered) to have run in this PXE.
+ * discovery setup (sender + contract registered) to have run in this PXE. The generic
+ * `SIPANote` carries the intentHash as two big-endian u128 limbs (`intent_hash_hi/lo`),
+ * recombined here into the committed `bytes32`.
  */
 export async function fetchSipaNotes(
   broadcaster: SIPABroadcasterContract,
@@ -59,6 +76,7 @@ export async function fetchSipaNotes(
       notes.push({
         sharedSecretSalt: secret instanceof Fr ? secret : new Fr(BigInt(secret)),
         resweepable: resweepable instanceof Fr ? !resweepable.isZero() : Boolean(resweepable),
+        intentHash: joinIntentHash(toBigInt(note.intent_hash_hi), toBigInt(note.intent_hash_lo)),
       })
     }
     if (len < MAX_NOTES_PER_PAGE) {
@@ -309,7 +327,7 @@ export function encodeRecoverErc20Call(params: {
  * fallback for when no relayer picks a discovered deposit up). Mirrors the
  * relayer's own construction: an undeployed SIPA is deployed and swept
  * atomically through Multicall3 `aggregate3` (both sub-calls all-or-nothing);
- * a deployed SIPA is swept directly — a second `deploySIPAContract` would
+ * a deployed SIPA is swept directly — a second `deploySIPA` would
  * revert on the CREATE2 collision. Pass the recipient's own L1 address as
  * `sweepArgs.relayer` so the pool tip returns to them. Submission is the
  * caller's channel (external wallet pays gas).
@@ -317,7 +335,8 @@ export function encodeRecoverErc20Call(params: {
 export function buildSipaSweepCall(params: {
   /** Whether the SIPA already has code (`getCode` non-empty). */
   deployed: boolean
-  registry: Address
+  /** The CREATE2 deployer the deploy leg targets. */
+  sipaFactory: Address
   sipa: Address
   deployArgs: SipaDeployArgs
   sweepArgs: SweepArgs
@@ -329,9 +348,9 @@ export function buildSipaSweepCall(params: {
   }
   const calls = [
     {
-      target: params.registry,
+      target: params.sipaFactory,
       allowFailure: false,
-      callData: encodeDeploySIPAContract(params.deployArgs),
+      callData: encodeDeploySIPA(params.deployArgs),
     },
     { target: params.sipa, allowFailure: false, callData: sweepData },
   ]
@@ -342,6 +361,54 @@ export function buildSipaSweepCall(params: {
 }
 
 /**
+ * The registration self-sweep call: the SAME deploy-and-sweep a relayer runs for a RegistrationSIPA
+ * (the register-deploy-and-sweep inside `RegistrationSIPA._execute`), submitted by the user as their
+ * own relayer. Mirrors {@link buildSipaSweepCall} for a plain deposit, but reveals the registration
+ * record as `intentData` and packs the consent/domain/terms as `proofs`. Naming the user's own L1
+ * address as `relayer` returns the pool tip to them; the on-chain registration fee still comes out
+ * of the deposit — bypassing the relayer changes who submits, not what is charged.
+ */
+export function buildRegistrationSweepCall(params: {
+  /** Whether the SIPA already has code (`getCode` non-empty). */
+  deployed: boolean
+  /** The CREATE2 deployer the deploy leg targets. */
+  sipaFactory: Address
+  sipa: Address
+  /** The registration SIPA's create2 deploy args; its `intentHash` is `keccak256(registrationData)`. */
+  deployArgs: SipaDeployArgs
+  /** ABI-encoded registration intent — the sweep's revealed `intentData`. */
+  registrationData: Hex
+  consentSig: Hex
+  domainAuth: DomainAuthArg
+  /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
+  signedTerms: SignedTermsArg
+  token: Address
+  /** Credited the pool tip — the user's own L1 address for a self-sweep. */
+  relayer: Address
+  subsidyManager: Address
+  multicall3?: Address
+}): SipaSweepCall {
+  return buildSipaSweepCall({
+    deployed: params.deployed,
+    sipaFactory: params.sipaFactory,
+    sipa: params.sipa,
+    deployArgs: params.deployArgs,
+    sweepArgs: {
+      token: params.token,
+      relayer: params.relayer,
+      subsidyManager: params.subsidyManager,
+      intentData: params.registrationData,
+      proofs: encodeRegistrationProofs({
+        consentSig: params.consentSig,
+        domainAuth: params.domainAuth,
+        signedTerms: params.signedTerms,
+      }),
+    },
+    multicall3: params.multicall3,
+  })
+}
+
+/**
  * The sweep encoder and the two argument shapes `buildSipaSweepCall` takes,
  * re-exported so callers outside this workspace (the web wallet) name the
  * vendored types directly instead of re-deriving them from the builder's
@@ -349,6 +416,12 @@ export function buildSipaSweepCall(params: {
  */
 export { encodeSweep } from "@oxide/l1-contracts"
 export type { SipaDeployArgs, SweepArgs } from "@oxide/l1-contracts"
+
+/** The registration sweep's domain-auth struct (oxide `DomainAuthArg`). */
+export type SweepSigStruct = DomainAuthArg
+/** The operator-signed terms struct and its "no terms" marker (the immutable schedule applies). */
+export { EMPTY_SIGNED_TERMS } from "@oxide/l1-contracts"
+export type { SignedTermsArg } from "@oxide/l1-contracts"
 
 /** The per-transaction deposit ceiling `sweepable` measures against, for callers that name it in UI. */
 export { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"

@@ -9,7 +9,12 @@
 import { parseArgs } from "node:util"
 import { closeDb, createDb } from "../src/api/db"
 import { loadDbEnv, loadPushEnv } from "../src/api/env"
-import { createNotifications, listSubscriptionsForUsers, resolveUsers } from "../src/api/push"
+import {
+  createNotifications,
+  listSubscriptionsForUsers,
+  normalizeHandle,
+  resolveUsers,
+} from "../src/api/push"
 import { dispatchNotifications } from "../src/api/push-dispatch"
 
 for (const file of [".env", ".env.local"]) {
@@ -58,8 +63,7 @@ try {
     if (!matchedIds.has(id)) console.warn(`no user with id ${id}`)
   }
   for (const handle of handles) {
-    const normalized = handle.replace(/^@/, "").replace(/\.zk\.money$/i, "").toLowerCase()
-    if (!matchedHandles.has(normalized)) console.warn(`no user with handle ${handle}`)
+    if (!matchedHandles.has(normalizeHandle(handle))) console.warn(`no user with handle ${handle}`)
   }
 
   const subscriptions = await listSubscriptionsForUsers(

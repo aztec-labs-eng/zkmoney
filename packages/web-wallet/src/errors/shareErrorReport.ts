@@ -1,4 +1,6 @@
+import { writeClipboard } from "../ui/hooks"
 import { getConfig } from "../config/env"
+import { isDemoMode } from "../dev/demoFlag"
 import { analyticsUrl, appVersion, reportId } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 
@@ -19,15 +21,18 @@ function errorReportText(payload: ErrorModalPayload): string {
 
 /** Writes the report to the clipboard. */
 export async function copyErrorReport(payload: ErrorModalPayload): Promise<void> {
-  await navigator.clipboard.writeText(errorReportText(payload))
+  await writeClipboard(errorReportText(payload))
 }
 
 /**
  * POSTs the report to zkmoney-api /error-reports. Consent is the user's Report click, NOT the
  * analytics consent gate — during user testing we want the stack even from users who declined
- * analytics. Returns whether the API accepted it.
+ * analytics. Returns whether the API accepted it. Demo mode stubs a success without posting:
+ * fixture errors are not real reports, and the Report button should still read "Sent" on a demo
+ * walkthrough.
  */
 export async function sendErrorReport(payload: ErrorModalPayload): Promise<boolean> {
+  if (isDemoMode()) return true
   if (!analyticsUrl) return false
   try {
     const res = await fetch(`${analyticsUrl}/error-reports`, {

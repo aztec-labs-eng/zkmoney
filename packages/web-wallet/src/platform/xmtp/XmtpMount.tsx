@@ -11,6 +11,7 @@
 
 import { useEffect, useRef } from "react"
 import {
+  AppNotificationStore,
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
@@ -20,6 +21,8 @@ import {
   TransactionStorage,
   TransferReceiver,
   XmtpInboxReceiverDriver,
+  contactAddedNotificationInput,
+  createClaimedTagVerifier,
   createTagForwardResolver,
   flushPendingConnectBacks,
   getActiveNetworkId,
@@ -107,12 +110,22 @@ async function mountReceivePipeline(
   const warnLog = { log: (message: string, ...args: unknown[]) => console.warn(message, ...args) }
 
   const contactStorage = ContactStorage.get()
+  const notifications = AppNotificationStore.get(storage)
   const connectBackReceiver = new ConnectBackReceiver(
     IssuedConnectStorage.get(storage),
-    // resolveByXmtp answers null: connect-back senders are added handle-only as
-    // pending-handshake rows.
-    { resolveByXmtp: async () => null },
-    { addOrMergeContact: (entry) => contactStorage.addOrMergeContact(entry) },
+    {
+      addOrMergeContact: async (entry) => {
+        const contact = await contactStorage.addOrMergeContact(entry)
+        // The add is silent otherwise — nothing else tells the sharer their link was redeemed.
+        // A mint failure must never surface as an add throw: the receiver reads that as a
+        // terminal no-add.
+        await notifications
+          .createIfAbsent(contactAddedNotificationInput(contact, Date.now()))
+          .catch((err) => console.warn("[XmtpMount] contact-added notification failed", err))
+        return contact
+      },
+    },
+    createClaimedTagVerifier(resolveTagForCommit),
     receiverLogger,
   )
 
@@ -152,7 +165,8 @@ async function mountReceivePipeline(
     ownXmtpAddress: client.xmtpAddress,
     currentAccount: async () => {
       const identity = loadWalletIdentity()
-      if (!identity) return null
+      // Nameless accounts have no messaging identity yet: XMTP rows key on the tag.
+      if (!identity?.handle) return null
       // rollupId is the rollup address published at boot; the driver stamps received rows with it.
       return { tag: identity.handle, l2Address: identity.address, rollupId: getActiveNetworkId()! }
     },

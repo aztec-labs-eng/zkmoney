@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import { parseArgs } from "util"
+import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createPublicClient,
   createWalletClient,
@@ -12,17 +14,17 @@ import {
   parseUnits,
   type Address,
   type Hex,
+  type PublicClient,
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { sendEmptyTxs } from "@obsidion/sdk"
+import { resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 
 const DEFAULT_VERSION = "v4"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
-const DEFAULT_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
-const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
+const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const DEFAULT_MINTER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const HEX_PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/
 // The sandbox L2 has no continuous sequencer — an L1->L2 message only becomes consumable once
@@ -48,15 +50,20 @@ function env(name: string, fallback = ""): string {
 
 function printHelp(): void {
   console.log(`Usage:
+  pnpm oxide:sandbox:fund-sipa --tag alice --amount 1000
   pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
   pnpm oxide:sandbox:fund-sipa 0xSipaAddress 1000
 
 Options:
-  --sipa <address>          SIPA deposit address to fund (required; may be first positional)
+  --tag <label>             Wallet tag to fund, e.g. "alice" for alice.<ensDomain>. Resolved
+                            through the registry's CCIP gateway, so the resolver already watches
+                            the address and the wallet need not have published one.
+  --sipa <address>          SIPA deposit address to fund (may be first positional).
+                            Exactly one of --tag / --sipa is required.
   --amount <amount>         Human token amount, using token decimals (default: 1000)
-  --manifestUrl <url>       Sandbox manifest URL (default: ${DEFAULT_MANIFEST_URL})
-  --manifestPath <path>     Fallback manifest path (default: ${DEFAULT_MANIFEST_PATH})
-  --version <version>       Manifest versions.* key (default: v4; use v5 for the :8182 canonical band)
+  --manifestPath <path>     Sandbox manifest file (default: ${DEFAULT_MANIFEST_PATH})
+  --version <version>       Manifest versions.* key (default: v4; pass v5 with the dual-band
+                            launcher's own --manifestPath for the canonical band)
   --l1RpcUrl <url>          Local L1 RPC URL (default: ${DEFAULT_L1_RPC_URL})
   --aztecNodeUrl <url>      Local Aztec node URL, used to advance L2 blocks after the sweep
                             (default: ${DEFAULT_AZTEC_NODE_URL})
@@ -74,22 +81,42 @@ function requirePrivateKey(value: string): Hex {
   return value as Hex
 }
 
-async function loadManifest(params: { manifestUrl: string; manifestPath: string }): Promise<unknown> {
+function loadManifest(manifestPath: string): unknown {
+  const path = resolve(manifestPath)
+  if (!existsSync(path)) {
+    throw new Error(
+      `sandbox manifest not found at ${path} — run the sandbox oxide deploy first, or pass --manifestPath`,
+    )
+  }
+  return JSON.parse(readFileSync(path, "utf8"))
+}
+
+/**
+ * Sender-side CCIP resolve of `<tag>.<ensDomain>` to a deposit address. The resolver derives the
+ * address itself, so — unlike one the wallet derives locally — it is already watched and needs no
+ * `broadcast_sipa` from the recipient before the relayer will sweep it.
+ */
+async function resolveTag(
+  publicClient: PublicClient,
+  tuple: OxideEnvTuple,
+  tag: string,
+): Promise<Address> {
+  if (!tuple.registry) {
+    throw new Error("sandbox manifest is missing shared.accountRegistry")
+  }
+  if (!tuple.ensDomain) {
+    throw new Error("sandbox manifest is missing shared.ensDomain")
+  }
+  const name = `${tag}.${tuple.ensDomain}`
   try {
-    const response = await fetch(params.manifestUrl)
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`)
-    }
-    return await response.json()
+    // The sdk builds against the @aztec/viem fork; same duck type, incompatible nominal types.
+    return await resolveSipaAddress(publicClient as never, tuple.registry as Address, name)
   } catch (error) {
-    const path = resolve(params.manifestPath)
-    if (!existsSync(path)) {
-      const message = error instanceof Error ? error.message : String(error)
-      throw new Error(
-        `failed to fetch ${params.manifestUrl} (${message}) and fallback manifest does not exist at ${path}`,
-      )
+    const message = error instanceof Error ? error.message : String(error)
+    if (message.includes("AccountRegistry__UserNotFound")) {
+      throw new Error(`no wallet is registered as "${name}" — onboard it first, or pass --sipa`)
     }
-    return JSON.parse(readFileSync(path, "utf8"))
+    throw error
   }
 }
 
@@ -99,9 +126,9 @@ async function main(): Promise<void> {
     args: rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs,
     allowPositionals: true,
     options: {
+      tag: { type: "string" },
       sipa: { type: "string" },
       amount: { type: "string" },
-      manifestUrl: { type: "string" },
       manifestPath: { type: "string" },
       version: { type: "string" },
       l1RpcUrl: { type: "string" },
@@ -118,19 +145,23 @@ async function main(): Promise<void> {
     return
   }
 
-  const sipa = values.sipa ?? positionals[0]
-  if (!sipa || !isAddress(sipa)) {
-    throw new Error("SIPA deposit address is required and must be a valid L1 address")
+  // With --tag there is no address positional, so the leading positional is the amount.
+  const tag = values.tag?.trim()
+  const sipa = values.sipa ?? (tag ? undefined : positionals[0])
+  if (tag && values.sipa) {
+    throw new Error("pass either --tag or --sipa, not both")
+  }
+  if (!tag && (!sipa || !isAddress(sipa))) {
+    throw new Error("--tag, or a --sipa deposit address that is a valid L1 address, is required")
   }
 
-  const amountText = values.amount ?? positionals[1] ?? "1000"
+  const amountText = values.amount ?? (tag ? positionals[0] : positionals[1]) ?? "1000"
   const version = values.version ?? env("OXIDE_VERSION", DEFAULT_VERSION)
-  const manifestUrl = values.manifestUrl ?? env("OXIDE_SANDBOX_MANIFEST_URL", DEFAULT_MANIFEST_URL)
   const manifestPath = values.manifestPath ?? env("OXIDE_SANDBOX_MANIFEST_PATH", DEFAULT_MANIFEST_PATH)
   const l1RpcUrl = values.l1RpcUrl ?? env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
   const privateKey = requirePrivateKey(values.privateKey ?? env("L1_PRIVATE_KEY", DEFAULT_MINTER_KEY))
 
-  const manifest = await loadManifest({ manifestUrl, manifestPath })
+  const manifest = loadManifest(manifestPath)
   const { tuple } = extractOxideEnvTuple(manifest, version)
   if (!tuple.depositFeeStore) {
     throw new Error("sandbox manifest is missing shared.depositFeeStore")
@@ -145,11 +176,9 @@ async function main(): Promise<void> {
   }
 
   const token = tuple.token as Address
-  const sipaAddress = sipa as Address
+  const sipaAddress = tag ? await resolveTag(publicClient, tuple, tag) : (sipa as Address)
   const depositFeeStore = tuple.depositFeeStore as Address
-  // The wallet treats the asserted token as 6-decimal USDC (TOKEN_METADATA); the sandbox
-  // TestERC20 mock reports 18. Amounts must use the wallet's scale, not the mock's.
-  const decimals = 6
+  const decimals = tokenDecimalsForNetwork(Network.SANDBOX)
   const [symbol, fee, beforeBalance] = await Promise.all([
     publicClient.readContract({ address: token, abi: tokenAbi, functionName: "symbol" }),
     publicClient.readContract({
@@ -175,6 +204,7 @@ async function main(): Promise<void> {
 
   console.log("Funding SIPA from local sandbox token")
   console.log(`  token:      ${token}`)
+  if (tag) console.log(`  tag:        ${tag}.${tuple.ensDomain}`)
   console.log(`  sipa:       ${sipaAddress}`)
   console.log(`  minter:     ${account.address}`)
   console.log(`  amount:     ${formatUnits(amount, decimals)} ${symbol}`)

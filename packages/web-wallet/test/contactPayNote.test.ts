@@ -1,7 +1,8 @@
 /**
  * The note typed on the pay form must reach the wire and the persisted row — for a request via
- * the XMTP announce + RequestStorage, for a send via the atomic TransactionStorage write (a second
- * post-settlement write could fail after funds moved).
+ * the XMTP announce + RequestStorage, for a send via the TransactionStorage row the rail writes
+ * before proving and advances in place (a second post-settlement write could fail after funds
+ * moved).
  */
 import { describe, expect, it, vi } from "vitest"
 
@@ -9,6 +10,7 @@ const h = vi.hoisted(() => ({
   announce: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m1" })),
   requestAdd: vi.fn(async (_row: object) => {}),
   addTokenTransaction: vi.fn(async (..._args: unknown[]) => {}),
+  updateTransaction: vi.fn(async (..._args: unknown[]) => true),
   broadcast: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m2" })),
   markRequestPaidById: vi.fn(async (_id: string, _txHash: string) => true),
 }))
@@ -21,12 +23,24 @@ vi.mock("@obsidion/front-core", () => ({
     broadcast = h.broadcast
   },
   RequestStorage: { get: () => ({ add: h.requestAdd }) },
-  TransactionStorage: { get: () => ({ addTokenTransaction: h.addTokenTransaction }) },
+  TransactionStorage: {
+    get: () => ({
+      addTokenTransaction: h.addTokenTransaction,
+      updateTransaction: h.updateTransaction,
+    }),
+  },
   ContactStorage: { get: () => ({}) },
   getActiveNetworkId: () => "0xrollup",
   resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
 }))
 vi.mock("@obsidion/sdk", () => ({ nextOperationId: () => "op" }))
+vi.mock("@obsidion/core/constants", () => ({
+  QueueStatus: { MINING: "mining", SUCCESS: "success", FAILED: "failed" },
+}))
+vi.mock("@obsidion/proving-progress", () => ({
+  ProvingStage: { Mining: "mining" },
+  provingProgress: { on: () => {}, off: () => {} },
+}))
 vi.mock("@aztec/stdlib/aztec-address", () => ({
   AztecAddress: { fromStringUnsafe: (s: string) => s },
 }))
@@ -101,6 +115,8 @@ describe("contact pay note", () => {
     )
     const args = h.addTokenTransaction.mock.calls[0]
     expect(args[args.length - 1]).toBe("dinner")
+    // Written pending, before the proof — the chat needs a bubble to advance while it runs.
+    expect(args[2]).toBe("pending")
     expect(h.broadcast.mock.calls[0][0]).toMatchObject({ memo: "dinner" })
   })
 

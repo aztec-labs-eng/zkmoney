@@ -45,8 +45,14 @@ export interface ServerEnv {
    * ok, e.g. https://launch-campaign-*-team.vercel.app for Vercel previews). */
   trustedOrigins: string[]
   authSecret: string
-  xClientId: string
-  xClientSecret: string
+  /** The claim server this app proxies `/api/registration/reserve` to (registration-fee.md;
+   * src/api/registration.ts). account-service listens on 8060 — off the SIP ports 5060/5061 that
+   * browsers and undici fetch refuse as unsafe. */
+  accountServiceUrl: string
+  /** Wire domain the availability proxy hashes handles against (`/domain/available`). Read from the
+   * SAME `VITE_ENS_DOMAIN` the client hashes with, so the checked name can never drift from the
+   * reserved one. */
+  ensDomain: string
   db: DbEnv
   /** Base invite links are shared under: a dedicated domain (https://invite.zk.money) in
    * deployed envs, the /invite path on the app origin locally. */
@@ -90,8 +96,15 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   if (authSecret && authSecret.length < 32) {
     problems.push("BETTER_AUTH_SECRET must be at least 32 characters")
   }
-  const xClientId = required("X_CLIENT_ID")
-  const xClientSecret = required("X_CLIENT_SECRET")
+  // No default in deployed environments: account-service isn't browser-reachable, so a missing
+  // URL must fail loudly rather than silently proxy to localhost.
+  const accountServiceUrl =
+    env.ACCOUNT_SERVICE_URL?.trim() || (deployed ? "" : "http://localhost:8060")
+  if (!accountServiceUrl) problems.push("ACCOUNT_SERVICE_URL is required in deployed environments")
+
+  // The client's own `VITE_ENS_DOMAIN` (visible to the server via process.env), so one value feeds
+  // both the reserve hash and the availability hash; same default as Register.tsx.
+  const ensDomain = env.VITE_ENS_DOMAIN?.trim() || "oxidestaging.eth"
 
   // Local default is the vite dev server origin.
   const baseURL = env.BETTER_AUTH_URL?.trim() || (deployed ? "" : "http://localhost:3000")
@@ -141,10 +154,13 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   return {
     deployed,
     baseURL,
-    trustedOrigins: env.TRUSTED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? [],
+    trustedOrigins:
+      env.TRUSTED_ORIGINS?.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean) ?? [],
     authSecret,
-    xClientId,
-    xClientSecret,
+    accountServiceUrl,
+    ensDomain,
     db,
     inviteBaseUrl,
     inviteCookieDomain: env.INVITE_COOKIE_DOMAIN?.trim() || undefined,

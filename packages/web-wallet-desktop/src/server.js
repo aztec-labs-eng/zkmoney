@@ -9,7 +9,6 @@ const { matchProxy, proxyRequest } = require("./proxy")
 
 const SETTINGS_PATH = "/desktop-settings"
 const L1_SUBMIT_PATH = "/desktop/l1-submit"
-const REGISTRY_PROXY_PREFIX = "/svc/registry"
 const SETTINGS_BODY_LIMIT = 10_240
 const L1_SUBMIT_BODY_LIMIT = 256_000
 
@@ -163,35 +162,6 @@ function tokenMatches(expected, provided) {
     expectedBuffer.length === providedBuffer.length &&
     crypto.timingSafeEqual(expectedBuffer, providedBuffer)
   )
-}
-
-// The registry-of-last-resort: serves the bundled snapshot of the address-registry
-// document when the live registry is unreachable. GET /svc/registry/addresses/<name>
-// only; <name> is whitelisted, never path-resolved.
-function serveRegistrySnapshot(snapshotDir, pathname, request, response) {
-  const match = /^\/svc\/registry\/addresses\/([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(pathname)
-  const filePath = match ? path.join(snapshotDir, match[1]) : null
-  if (
-    request.method !== "GET" ||
-    !filePath ||
-    !fs.existsSync(filePath) ||
-    !fs.statSync(filePath).isFile()
-  ) {
-    response.writeHead(502, {
-      "Content-Type": "text/plain; charset=utf-8",
-      "Cache-Control": "no-store",
-    })
-    response.end("Registry unreachable and no bundled snapshot for this path")
-    return
-  }
-  const body = fs.readFileSync(filePath)
-  response.writeHead(200, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-    "Content-Length": body.length,
-    "X-Zkmoney-Registry-Fallback": "snapshot",
-  })
-  response.end(body)
 }
 
 // Wallet-origin side of the L1 submit bridge: the wallet page creates a prepared
@@ -351,8 +321,6 @@ function createLocalHttpsServer({
   injectEndpoints = null,
   // () => object | null — the desktop-bridge marker injected alongside the endpoints.
   injectBridge = null,
-  // Directory holding the bundled registry snapshot (null = no fallback).
-  registrySnapshotDir = null,
   // { token, renderPage, save, relaunch } — enables the /desktop-settings routes.
   settings = null,
   // { create, get, openSubmitPage } — enables the /desktop/l1-submit routes.
@@ -405,15 +373,7 @@ function createLocalHttpsServer({
     // (same ordering as the vercel.json rewrites).
     const proxyMatch = matchProxy(requestUrl.pathname, proxies)
     if (proxyMatch) {
-      const withFallback =
-        registrySnapshotDir && proxyMatch.prefix === REGISTRY_PROXY_PREFIX
-          ? {
-              ...proxyMatch,
-              fallback: (req, res) =>
-                serveRegistrySnapshot(registrySnapshotDir, requestUrl.pathname, req, res),
-            }
-          : proxyMatch
-      proxyRequest(request, response, withFallback)
+      proxyRequest(request, response, proxyMatch)
       return
     }
 

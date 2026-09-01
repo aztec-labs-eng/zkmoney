@@ -3,32 +3,18 @@
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
 version: `v5.2.0` (mirrors the vendored oxide pin exactly).
 
-The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial
-change — it covers the account model, ObsidionFPC App Attest and ClaimFPC fee-payment flows, the two
-paylink flavors, SIPA deposits, Atlatl withdrawals, tag resolution, the trust model, the six-layer
-code architecture, CI, and release management.
+System documentation lives under [docs/](./docs/README.md) — start with the index there.
 
-## Workflow rule: keep DESIGN.md in lockstep with code
+## Workflow rule: don't copy oxide/aztec logic to work around a boundary
 
-Any change to:
+Do not copy, port, inline, or locally patch implementation logic from `@oxide/*` or `@aztec/*` to work around an API, artifact, runtime, or build boundary. Treat the need as an upstream design defect: add a structural or platform-neutral seam upstream, land it, repin the dependency, and consume it through its public subpath.
 
-- `packages/core/**`, `packages/contracts/**`, `packages/sdk/**`, `packages/front-core/**`,
-  `packages/proving-progress/**` (the cross-package types and contract callers documented in
-  DESIGN.md §3.1–§3.3)
-- `packages/backend/**` (backend services and sandbox runners — DESIGN.md §3.5, §5)
-- `packages/mobile/{wallet-mobile,aztec,noir,obsidion}/**` (the mobile workspace, JSI forks, and
-  wrappers — DESIGN.md §3.4)
-- `.github/workflows/**` (CI gates documented in DESIGN.md §4.3)
-- `scripts/**` (build/codegen/version scripts documented in DESIGN.md §5)
+Existing exceptions (the mobile JSI forks under `packages/mobile/{aztec,noir}/**`) are not precedent for new ones. A new exception is allowed only when an upstream fix is genuinely impractical — e.g. a React Native platform fork with no upstream equivalent to land into — and requires all of:
 
-MUST be reflected in DESIGN.md in the same change. If the code change is genuinely doc-irrelevant
-(typo fix, comment-only, test-only with no protocol impact, per-package README), explicitly note
-that and skip the DESIGN.md update — but make it a deliberate decision, not an omission.
-
-The project-level `Stop` hook (`.claude/settings.json` → `.claude/hooks/check_design.sh`) checks
-`git status` against the regex above and reminds you if any tracked source file changed but
-DESIGN.md didn't. Treat that reminder as blocking until you've either updated DESIGN.md or recorded
-why no update is needed.
+- an explicit rationale recorded in `docs/`;
+- an upstream issue or PR, where one applies;
+- a parity or drift test that fails when the copy and upstream diverge;
+- a named ownership/removal condition — who owns closing the gap, and what closes it.
 
 ## Workflow rule: always open PRs as drafts
 
@@ -38,8 +24,8 @@ marking the PR ready for review is what triggers the CI run.
 
 ## Style
 
-Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single
-long lines and the editor handles soft-wrap. Preserve that style on edits.
+Markdown in this repo is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the
+editor handles soft-wrap. Preserve that style on edits.
 
 ## Tech Stack
 
@@ -112,7 +98,7 @@ cd packages/backend && pnpm test:fpc           # FPC deploy-helper integration t
 Always use `pnpm` (not `npm`) for all package operations in this project.
 
 ```shell
-cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
+cd packages/backend/config-service && pnpm start    # Config profiles + sandbox oxide manifest (localhost:8083)
 cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the manifest's distinct deposit/withdrawal SubsidyManagers feed --deposit-subsidy-manager and, in withdrawals mode, --withdrawal-subsidy-manager — both unfunded). Reads OXIDE_ENV_REGISTRY_URL from .env.sandbox (no default; fails loudly without it); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
 ```
 
@@ -141,14 +127,14 @@ A JSON response with `l1ContractAddresses` confirms it's up.
 ```
 packages/
   core/              — Leaf shared types + constants (./types and ./constants subpaths, no root export). Zero workspace deps; @aztec/* via peerDependencies. Imported by every other package; the lever that decouples backend typecheck from contract artifact builds.
+  config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Backend services and sandbox runners
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
-    address-registry/ — Contract deployment registry
-    config-service/   — Public, versioned wallet configuration profiles
+    config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
     mock-oxide-tee/   — Sandbox-only mock Oxide TEE and proxy
     oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
     oxide-relayer/    — Sandbox-only SIPA deposit sweeper + L2->L1 withdrawal finalizer (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
@@ -218,11 +204,26 @@ runtime adapters (AsyncStorage, App Attest, secure keys, native fee providers); 
 is React/TS app surface that composes front-core services with platform adapters and the SwiftUI
 views in `modules/native-ui/`. Top of the stack — nothing imports from here.
 
+### Where the config-client leaf sits
+
+`@obsidion/config-client` is **beside** the chain above, not a rung in it: it sits directly on
+`core` (plus zod) and nothing in the chain imports it. Contracts, sdk, and front-core must stay
+ignorant of the profile vocabulary — `ContractService` takes a plain `ContractServiceConfig`
+snapshot that `@obsidion/core/types` declares, and the leaf's `toContractServiceConfig` is the one
+place profile keys are translated into it. Consumers are composition roots and backend services:
+the thing that owns `main()` acquires config and hands it down.
+
+This is **not** precedent for putting HTTP clients outside `front-core`. The leaf is where it is for
+one reason: `contracts` must not depend on it, and `front-core` sits above `contracts`, so a client
+the contracts layer's own composition root needs cannot live there. Every other HTTP client in the
+wallet still belongs in `front-core` (gotcha #3).
+
 ### Decision tree
 
 ```
 new code is a pure type alias, enum, or constant with no runtime logic
   beyond @aztec/* type imports                              → core
+new code parses, fetches, or maps a config profile          → config-client
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk
