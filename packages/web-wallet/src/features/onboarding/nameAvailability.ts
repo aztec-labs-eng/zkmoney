@@ -7,46 +7,47 @@
  * decides the claim and re-checks both gates itself.
  */
 import { useEffect, useState } from "react"
-import { composeWireNameHash, isValidTag, normalizeTag } from "@obsidion/front-core"
+import {
+  AccountServiceClient,
+  composeWireNameHash,
+  isValidTag,
+  normalizeTag,
+} from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "unknown"
 
 const DEBOUNCE_MS = 350
-const TIMEOUT_MS = 5000
+// Short: the client retries a rejected read twice more, and a type-ahead spinner must not outlast
+// the user's patience on a dead network.
+const TIMEOUT_MS = 2000
 
 function isStatus(value: unknown): value is Exclude<NameAvailability, "unknown"> {
   return value === "available" || value === "reserved" || value === "blocked"
 }
 
+/** Credential-free: the probe is an open route, and typing a name must not need keys. */
+const accountServiceReader = (config: ReturnType<typeof getConfig>) =>
+  new AccountServiceClient(config.accountServiceUrl, { readOnly: true, timeoutMs: TIMEOUT_MS })
+
 /**
- * One probe of a bare tag. Never throws: a non-200, an unrecognised body, the timeout and an
- * offline browser all read as "unknown". The tag is folded here rather than trusted from the
- * caller: `composeWireNameHash` hashes what it is given, so an unfolded tag probes a node no
- * resolver would ever look up.
- *
- * The request is spelled out here because front-core's `AccountServiceClient` carries no
- * availability method. Move it onto that client once it has one.
+ * One probe of a bare tag. Never throws: a refusal, a timeout and an offline browser all read as
+ * "unknown". The tag is folded before it is hashed so the probe asks about the node the tag would
+ * actually register under.
  */
 export async function probeNameAvailability(handle: string): Promise<NameAvailability> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   try {
     const config = getConfig()
     const tuple = await getOxideTuple(config)
-    const nameHash = composeWireNameHash(normalizeTag(handle), requireTupleField(tuple, "ensDomain"))
-    const res = await fetch(
-      `${config.accountServiceUrl.replace(/\/$/, "")}/domain/available?nameHash=${nameHash}`,
-      { headers: { accept: "application/json" }, signal: controller.signal },
+    const nameHash = composeWireNameHash(
+      normalizeTag(handle),
+      requireTupleField(tuple, "ensDomain"),
     )
-    if (!res.ok) return "unknown"
-    const body = (await res.json().catch(() => ({}))) as { status?: unknown }
-    return isStatus(body.status) ? body.status : "unknown"
+    const status = await accountServiceReader(config).availableName(nameHash)
+    return isStatus(status) ? status : "unknown"
   } catch {
     return "unknown"
-  } finally {
-    clearTimeout(timer)
   }
 }
 
