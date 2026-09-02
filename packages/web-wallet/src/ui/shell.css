@@ -1277,39 +1277,27 @@
   gap: 14px;
   align-self: stretch;
 }
-.ww-deposit-address-block__row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.ww-deposit-address-block__row .ww-deposit-panel__address {
-  flex: 1;
-  min-width: 0;
-  width: auto;
-}
-.ww-deposit-address-block__status {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-.ww-deposit-address-block__check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-/* Same press-scale escape as the copy rows (see the .ww-copy-value block). */
-.ww-deposit-address-block__check:active {
-  transform: none;
-}
 .ww-deposit-address-block__note {
   margin-top: -10px;
   text-align: right;
   font-size: 11px;
   line-height: 1.4;
   color: var(--text-secondary);
+}
+.ww-deposit-address-block__check {
+  font: inherit;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ww-deposit-address-block__check:hover,
+.ww-deposit-address-block__check:focus-visible {
+  color: var(--accent-green);
+  outline: none;
+}
+.ww-deposit-address-block__check:disabled {
+  color: var(--text-secondary);
+  text-decoration: none;
 }
 .ww-deposit-panel__address {
   display: flex;
