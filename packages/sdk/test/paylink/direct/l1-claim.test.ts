@@ -151,7 +151,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
     params: PaylinkParams,
     l1Recipient: EthAddress,
     tips: L1ClaimTips = ZERO_TIPS,
-  ): Promise<TxHash> {
+  ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
     const {
       escrow,
       instance,
@@ -161,7 +161,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
       DEFAULT_CONTRACTS.paylinkDirect,
       params,
     )
-    return submitEscrowOuterCall({
+    const txHash = await submitEscrowOuterCall({
       sandbox,
       claimerWallet: receiverWallet,
       claimerTokenService: receiverTokenService,
@@ -170,6 +170,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
       interaction: escrow.methods.claim_to_l1!(l1Recipient, tips.processorTip, tips.proverTip),
       resolveSpendMetadata: resolveEscrowSpend,
     })
+    return { txHash, instance }
   }
 
   async function isClaimed(params: PaylinkParams) {
@@ -198,7 +199,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
     const params = await createDirectPaylink(await openWindow())
     expect(await isClaimed(params)).toBe(false)
 
-    const txHash = await claimToL1(params, L1_RECIPIENT)
+    const { txHash, instance } = await claimToL1(params, L1_RECIPIENT)
 
     expect(await isClaimed(params)).toBe(true)
     const published = await readPublishedL1Claim(node, txHash, token, sandbox.teeSigner)
@@ -210,11 +211,6 @@ describe("PaylinkDirect: claim_to_l1", () => {
     expect(w.proverTip).toBe(0n)
     expect(w.signedByEnclave).toBe(true)
 
-    const { instance } = await reconstructEscrowForClaim(
-      receiverPaylinkService,
-      DEFAULT_CONTRACTS.paylinkDirect,
-      params,
-    )
     expect(
       await escrowBalance(receiverTokenService, instance.address, recipientAccount.getAddress()),
     ).toBe(0n)
@@ -222,7 +218,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
 
   it("carries caller-chosen tips out of the L1 payout", async () => {
     const params = await createDirectPaylink(await openWindow())
-    const txHash = await claimToL1(params, L1_RECIPIENT, { processorTip: 1n, proverTip: 0n })
+    const { txHash } = await claimToL1(params, L1_RECIPIENT, { processorTip: 1n, proverTip: 0n })
     const [w] = await readPublishedL1Claim(node, txHash, token, sandbox.teeSigner)
     expect(w!.amount).toBe(AMOUNT)
     expect(w!.processorTip).toBe(1n)
@@ -273,7 +269,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
     await expect(claimToL1(params, EthAddress.ZERO)).rejects.toThrow(/l1 recipient required/)
     expect(await isClaimed(params)).toBe(false)
 
-    const txHash = await claimToL1(params, L1_RECIPIENT)
+    const { txHash } = await claimToL1(params, L1_RECIPIENT)
     const [w] = await readPublishedL1Claim(node, txHash, token, sandbox.teeSigner)
     expect(w!.signedByEnclave).toBe(true)
   }, 400_000)

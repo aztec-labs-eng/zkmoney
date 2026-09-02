@@ -218,7 +218,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
     proof: ZkJwtFixture,
     l1Recipient: EthAddress,
     tips: L1ClaimTips = ZERO_TIPS,
-  ): Promise<TxHash> {
+  ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
     const {
       escrow,
       instance,
@@ -231,7 +231,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
     const [, emailHash, preEmailHash, audHash, iat, jwkId, hIss] = proof.public_inputs.map((hex) =>
       Fr.fromHexString(hex),
     )
-    return submitEscrowOuterCall({
+    const txHash = await submitEscrowOuterCall({
       sandbox,
       claimerWallet: receiverWallet,
       claimerTokenService: receiverTokenService,
@@ -252,6 +252,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
       ),
       resolveSpendMetadata: resolveEscrowSpend,
     })
+    return { txHash, instance }
   }
 
   async function isClaimed(params: PaylinkParams) {
@@ -270,7 +271,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
     const params = await createEmailPaylink()
     expect(await isClaimed(params)).toBe(false)
 
-    const txHash = await claimToL1(params, fixture, L1_RECIPIENT)
+    const { txHash, instance } = await claimToL1(params, fixture, L1_RECIPIENT)
 
     expect(await isClaimed(params)).toBe(true)
     const published = await readPublishedL1Claim(node, txHash, token, sandbox.teeSigner)
@@ -280,11 +281,6 @@ describe("PaylinkEmail: claim_to_l1", () => {
     expect(w.amount).toBe(AMOUNT)
     expect(w.signedByEnclave).toBe(true)
 
-    const { instance } = await reconstructEscrowForClaim(
-      receiverPaylinkService,
-      DEFAULT_CONTRACTS.paylinkEmail,
-      params,
-    )
     expect(
       await escrowBalance(receiverTokenService, instance.address, recipientAccount.getAddress()),
     ).toBe(0n)

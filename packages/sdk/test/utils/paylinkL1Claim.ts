@@ -85,11 +85,7 @@ export async function submitEscrowOuterCall(args: {
     },
     args.resolveSpendMetadata,
   )
-  const result = await batchCall.send({
-    ...sendOptions,
-    additionalScopes: [...(sendOptions.additionalScopes ?? []), args.instance.address],
-    wait: NO_WAIT,
-  } as any)
+  const result = await batchCall.send({ ...sendOptions, wait: NO_WAIT } as any)
   const txHash: TxHash = (result as any).txHash
   if (!txHash) throw new Error("send returned no txHash")
   await waitForTx(args.claimerWallet.node, txHash)

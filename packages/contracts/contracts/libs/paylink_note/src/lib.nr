@@ -125,7 +125,17 @@ pub fn transfer(
 // CLAIM (shared across paylink flavors)
 // =============================================
 
-/// Shared claim logic. Reads note, enforces claim window, checks commitment hash, transfers tokens.
+/// Claim window: from_claimable <= now <= until_claimable.
+pub fn enforce_claim_window(
+    from_claimable_val: u64,
+    until_claimable_val: u64,
+    context: &mut PrivateContext,
+) {
+    privately_check_timestamp(Comparator.GTE, from_claimable_val, context);
+    privately_check_timestamp(Comparator.LTE, until_claimable_val, context);
+}
+
+/// Shared L2 claim: enforces the claim window, then transfers the escrow's note to `sender`.
 pub fn execute_claim(
     sender: AztecAddress,
     contract_address: AztecAddress,
@@ -135,9 +145,7 @@ pub fn execute_claim(
     amount_val: u128,
     context: &mut PrivateContext,
 ) {
-    // Enforce claim window: from_claimable <= now <= until_claimable
-    privately_check_timestamp(Comparator.GTE, from_claimable_val, context);
-    privately_check_timestamp(Comparator.LTE, until_claimable_val, context);
+    enforce_claim_window(from_claimable_val, until_claimable_val, context);
 
     transfer(contract_address, sender, amount_val, token_address, context);
 }
@@ -156,8 +164,7 @@ pub fn execute_claim_to_l1(
     amount_val: u128,
     context: &mut PrivateContext,
 ) {
-    privately_check_timestamp(Comparator.GTE, from_claimable_val, context);
-    privately_check_timestamp(Comparator.LTE, until_claimable_val, context);
+    enforce_claim_window(from_claimable_val, until_claimable_val, context);
 
     OxideToken::at(token_address)
         .withdraw(contract_address, l1_recipient, amount_val, processor_tip, prover_tip, 0)
