@@ -4,6 +4,7 @@ import type { Address, Hex } from "viem"
 import {
   deriveBootstrapKey,
   isRegistrationEscalated,
+  normalizeTag,
   useAccountContext,
   useAztecContext,
   useConfigValue,
@@ -157,7 +158,10 @@ export function OnboardingScreen({
   /** Landing-layout content above the invitation step (the /link paylink summary). */
   inviteHeader?: ReactNode
 }) {
-  const { handle: routeHandle } = useParams()
+  const { handle: routeParam } = useParams()
+  // Registration hashes a tag as typed while every resolver normalises first, so a tag that
+  // reaches a claim in any other case registers under a hash nobody can resolve or pay to.
+  const routeHandle = routeParam === undefined ? undefined : normalizeTag(routeParam)
   const { pathname } = useLocation()
   const [params] = useSearchParams()
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
@@ -202,7 +206,9 @@ export function OnboardingScreen({
   const [step, setStep] = useState<Step>(
     () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "terms" : "invite"),
   )
-  const [handle, setHandle] = useState(mock?.handle ?? routeHandle ?? openRecord?.tag ?? "")
+  const [handle, setHandle] = useState(
+    normalizeTag(mock?.handle ?? routeHandle ?? openRecord?.tag ?? ""),
+  )
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
@@ -302,7 +308,7 @@ export function OnboardingScreen({
     go(taken ? `/enter?handle=${encodeURIComponent(taken)}` : "/enter")
   }
 
-  /** "Unlock access": the claim-status read gates create vs. already-claimed. */
+  /** "Activate account": the claim-status read gates create vs. already-claimed. */
   // ponytail: dev mock — spin briefly, then advance; no backend, no analytics.
   const mockAdvance = (to: Step) => {
     setModalBusy(true)
@@ -312,7 +318,8 @@ export function OnboardingScreen({
     }, 200000)
   }
 
-  const unlockAccess = async (chosenHandle: string) => {
+  const unlockAccess = async (typedHandle: string) => {
+    const chosenHandle = normalizeTag(typedHandle)
     if (mock) {
       setHandle(chosenHandle)
       setStep("terms")
@@ -428,53 +435,6 @@ export function OnboardingScreen({
       const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
       return collectOnboardingKeys(account)
     }, "create")
-  }
-
-  /**
-   * "Enter without a name": the wallet runs nameless and Home prompts for the registration later.
-   * No claim; admission still gates, so only an off-waitlist passkey enters. A hand-off arrives
-   * with the campaign's passkey already made, so it is asserted rather than minting a second one.
-   */
-  const enterNameless = async () => {
-    if (mock) return mockAdvance("allset")
-    setHandle("")
-    setModalError(undefined)
-    const gen = ++opGen.current
-    setCreateBusyPhase("passkey")
-    setModalBusy(true)
-    setStep("create")
-    try {
-      if (!keysRef.current) {
-        const elapsed = lapTimer()
-        if (passkeyEntry && !obsidionWallet)
-          throw new Error("wallet is still starting, try again in a moment")
-        const keys = passkeyEntry
-          ? await reusePasskeyAccount(obsidionWallet!, undefined, passkeyHints)
-          : await collectOnboardingKeys(
-              await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "zk.money"),
-            )
-        if (gen !== opGen.current) return
-        keysRef.current = keys
-        addressRef.current = keys.account.getAddress().toString()
-        fireEvent("onboarding_account_created", {
-          duration_ms: elapsed(),
-          mode: passkeyEntry ? "enter" : "create",
-        })
-      }
-      await finishSignup("")
-    } catch (err) {
-      if (gen !== opGen.current) return
-      fireEvent("action_failed", {
-        action: passkeyEntry ? "enter_passkey" : "create_account",
-        code: failureCode(err),
-      })
-      setModalError(passkeyEntry ? enterErrorMessage(err) : passkeyErrorMessage(err))
-    } finally {
-      if (gen === opGen.current) {
-        setModalBusy(false)
-        setCreateBusyPhase("passkey")
-      }
-    }
   }
 
   /**
@@ -750,7 +710,7 @@ export function OnboardingScreen({
   }
   const failedNotice: InviteNotice = {
     kind: "error",
-    message: "The claim could not be completed. Unlock access to try again.",
+    message: "The claim could not be completed. Activate account to try again.",
   }
 
   /**
@@ -1212,7 +1172,7 @@ export function OnboardingScreen({
           }
           error={step === "create" ? modalError : undefined}
           onDeposit={() => leaveTerms(true)}
-          onEnterLater={() => (freeHint || mock?.free ? leaveTerms(false) : void enterNameless())}
+          onEnterLater={() => leaveTerms(false)}
           onCancel={cancelModalOp}
           onClose={() => steerToInvite()}
         />
@@ -1329,7 +1289,6 @@ export function OnboardingScreen({
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
         onCancelSignIn={cancelUnlock}
-        onSkipName={openRecord ? undefined : () => void enterNameless()}
       />
     </>
   )
