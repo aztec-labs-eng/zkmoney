@@ -6,7 +6,12 @@ import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
 import { OXIDE_SANDBOX_VERSION_KEY, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { createPublicClient, encodeFunctionData, http, parseAbiItem } from "viem"
-import { addVirtualAuthenticator, forwardBrowserProblems, raceErrorModal } from "../support/browser"
+import {
+  addVirtualAuthenticator,
+  forwardBrowserProblems,
+  raceErrorModal,
+  readAccountStorage,
+} from "../support/browser"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import { navigateTo, pollBalance, waitForDepositPool } from "../support/wallet"
@@ -44,6 +49,8 @@ const L1_RPC_URL = "http://localhost:8545"
  *  an earlier run's release into the balance checks. */
 const WITHDRAW_EOA = "0x" + randomBytes(20).toString("hex")
 const WITHDRAW_AMOUNT = "10"
+// WithdrawalStore key, under the account-scoped namespace.
+const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 
 // Actions default to no timeout; a missing control must fail, not hang the 1h flow.
 test.use({ actionTimeout: 120_000 })
@@ -110,9 +117,13 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await navigateTo(page, "Home")
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
-    await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
+    await navigateTo(page, "Withdraw")
+    await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
     await page.getByPlaceholder("Enter or paste address").fill(WITHDRAW_EOA)
-    await page.getByRole("button", { name: "Continue" }).click()
+    // Continue stays disabled until the recipient both parses and clears screening.
+    const proceed = page.getByRole("button", { name: "Continue" })
+    await expect(proceed).toBeEnabled({ timeout: 60_000 })
+    await proceed.click()
     await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
     await page.getByRole("button", { name: "Withdraw money" }).click()
     // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
@@ -120,12 +131,20 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
       timeout: 180_000,
     })
     await page.getByRole("button", { name: "Confirm Withdrawal" }).click()
-    // Success is the withdrawal detail sheet; "Tx Hash" is its always-present fact.
-    await raceErrorModal(page, "Tx Hash", 600_000)
-    await page
-      .getByRole("dialog", { name: "Withdrawal details" })
-      .getByRole("button", { name: "Close" })
-      .click()
+    // The burn hands off at the passkey ceremony — no sheet follows — so the stored record's
+    // phase is the signal that it mined. Both no record and a record stuck pre-mine read as not-yet.
+    await expect
+      .poll(
+        async () => {
+          const records = await readAccountStorage<Record<string, { phase: string }>>(
+            page,
+            WITHDRAWALS_KEY,
+          )
+          return records ? (Object.values(records)[0]?.phase ?? "none") : "none"
+        },
+        { timeout: 300_000, intervals: [5_000] },
+      )
+      .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
     const manifestA = await manifest(page)
     const token = manifestA.shared.token
     const portalA = manifestA.versions[OXIDE_SANDBOX_VERSION_KEY].current.portal as string
