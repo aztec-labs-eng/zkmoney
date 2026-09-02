@@ -360,9 +360,9 @@ contract (`verify_webauthn_p256`, called from `validate_normal`/`validate_setup`
 [`webauthn.nr`](../../packages/contracts/contracts/alpha/alpha_account/src/webauthn.nr),
 `main.nr:201-243`). There is no external, separately-upgradeable module whose `validate()` an
 attacker could subvert: authorizing a normal/setup app-payload transaction requires a valid P-256
-signature over the payload. (Recovery and cancel are authenticated separately by **master-key
-knowledge**, not by a passkey or any upgradeable module — see [`README.md`](./README.md#recovery) —
-so they introduce no module-upgrade surface either.) This is a concrete instance of the broader
+signature over the payload. (Cancel is authenticated separately by **master-key knowledge**, not by
+a passkey or any upgradeable module — see [`README.md`](./README.md#cancel-and-retry) — so it
+introduces no module-upgrade surface either.) This is a concrete instance of the broader
 "fewer contracts and less control-plane state = smaller soundness-attack surface" rationale behind
 the non-modular alpha design (see [`README.md`](./README.md#the-alpha-account)).
 
@@ -433,13 +433,13 @@ by modifying the PXE:
 1. **Cache nullifier status locally**: Don't repeatedly query the node for the same nullifiers
 2. **User-triggered sync**: Instead of every transaction simulation, only fetch nullifier status
    when the user explicitly:
-   - Enrolls a new key (`enable_key` / recovery)
+   - Enrolls a new key (`enable_key`)
    - Switches devices
    - Requests a refresh
 
 This works because:
 
-- The user controls when their `enabled_keys` state changes (only `enable_key` and the recovery
+- The user controls when their `enabled_keys` state changes (only `enable_key` and the setup
   paths mutate it; the alpha account has no `disable_key`, so an enabled key's note is never
   nullified)
 - Enrollment is monotonic (keys are only added), so cached "enabled" status doesn't go stale
@@ -564,7 +564,7 @@ The "stale read" attack requires:
 But:
 
 - Most valuable operations (transfers, state changes) require nsk
-- If attacker has nsk, they've fully compromised the account anyway
+- If the attacker also has nsk, on top of the assumed ivsk and signing key, they have full control
 - A hypothetical "disable key" feature would target the "signing key leaked, nsk safe" scenario
 - In that scenario, the attacker can't produce proofs anyway (no ivsk/nsk) — which is why disable
   buys little and the alpha account omits it
@@ -573,7 +573,7 @@ But:
 
 - App-siloed ivsks (for tokens, DeFi, etc.) might be shared with auditors/services
 - Account contract ivsk is unlikely to be shared separately
-- If master secret is compromised, attacker has everything anyway
+- If the master secret is compromised, every viewing key goes with it; spending still needs a passkey
 
 ---
 
@@ -624,7 +624,7 @@ attacker with sufficient key access, giving users false confidence.
 ```
 Obsidion accounts support:
 ✅ Multiple signing keys (passkeys) per account
-✅ Adding new keys at any time (enable_key / recovery)
+✅ Adding new keys at any time (enable_key, signed by an already-enabled key)
 ❌ Disabling/revoking keys (not supported)
 ```
 
@@ -635,6 +635,15 @@ Obsidion accounts support:
 | Signing key only         | Sign messages, but can't construct proofs (no note access) | 🟢 Low      |
 | Signing key + ivsk       | Sign + find notes, construct proofs, but can't nullify     | 🟡 Medium   |
 | Signing key + ivsk + nsk | Full control over account                                  | 🔴 Critical |
+| MSK (ivsk + nsk + ovsk + tsk), no signing key | Once the account is initialized: decrypt every note and the history; cancel in-flight txs via `entrypoint_cancel`, whose single fee call runs as the account against another contract and must nominate the fee payer (the account never pays a cancel itself, and the private kernel refuses a tx with none, so a call that merely spends cannot be proven); cannot enrol a key or run an app payload — no entrypoint executes a payload without a passkey signature, `enable_key` is self-call only, and cancel's fee call may not target the account. Residual: one call as the account into a contract that nominates itself as fee payer exposes assets held there on `msg_sender` authority and any standing passkey-authorized authwit it consumes; MSK cannot create an authwit | 🟠 High (privacy; financial where the residual applies) |
+
+The MSK row is what makes the passkey a second factor on web, where the MSK sits in page memory for
+the session: a leak there is a privacy loss and a griefing vector, not account takeover, apart from
+the residual in the row. Two limits.
+Before its first transaction an account is controlled by its MSK alone: `entrypoint_setup` enrols
+whatever key signs it, bound to the owner only through the nsk-keyed init nullifier. And the row
+describes accounts deployed under the current class; an account deployed under an earlier class still
+carries the recovery entrypoints, so an MSK leak on it is full takeover until it is recreated.
 
 **Key insight**: Without `nsk`, an attacker cannot spend funds or perform any action requiring
 nullification. The damage is limited to:
