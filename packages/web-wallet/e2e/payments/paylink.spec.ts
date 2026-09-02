@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { warpChainBy } from "../support/chain"
+import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
   FLOW_TIMEOUT,
@@ -25,8 +25,11 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 // Mirror VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS / VITE_E2E_PAYLINK_GRACE_SECONDS in
 // playwright.config.ts — the windows the e2e build bakes in so the creator's grace cancel and
 // post-expiry reclaim are both reachable inside a test.
-const EMAIL_CLAIM_WINDOW_SECONDS = 600
-const GRACE_SECONDS = 300
+const EMAIL_CLAIM_WINDOW_SECONDS = 1200
+const GRACE_SECONDS = 600
+// The browser PXE reads a note only once the chain tip is this many blocks past the block that
+// carries it; under --no-ticker nothing else mines, so the spec drives the tip itself.
+const PXE_NOTE_LAG_BLOCKS = 2
 const FUND_AMOUNT = 100n * 10n ** 18n
 
 test("paylink: sponsored create → sponsored claim", async ({ context, page }) => {
@@ -64,8 +67,10 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   expect(await hasCachedNameClaim(page, address)).toBe(true)
 
   // ── Grace: the creator's own detail sheet offers Cancel while `from_claimable` is ahead of
-  // chain time. Cancel it — a ClaimFPC-sponsored, sender-authorized refund_pre_claim.
-  await page.getByRole("button", { name: "Cancel paylink" }).click()
+  // chain time. The sheet's status refresh reads the escrow note, so let the PXE catch up first.
+  // Then cancel — a ClaimFPC-sponsored, sender-authorized refund_pre_claim.
+  await mineBlocks(PXE_NOTE_LAG_BLOCKS)
+  await page.getByRole("button", { name: "Cancel paylink" }).click({ timeout: 120_000 })
   await page.getByRole("button", { name: "Cancel link" }).click()
   await raceErrorModal(page, "Link cancelled")
   await page.getByRole("button", { name: "Done" }).click()
@@ -83,10 +88,11 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
 
   // View: the link is self-contained in the fragment. Amounts render at the
   // token's real decimals (formatUnits), so 5 tokens display as "$5".
+  await mineBlocks(PXE_NOTE_LAG_BLOCKS)
   await openCopiedLink(page)
   await expect(page.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByText("Claim available in")).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText("Claim available in")).toBeVisible({ timeout: 120_000 })
   await expect(page.getByTestId("link-claim")).toHaveCount(0)
 
   // Warp the chain past the grace window; the 1s chain-time poll flips the CTA without a reload.

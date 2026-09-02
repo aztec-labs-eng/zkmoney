@@ -53,13 +53,14 @@ export default defineConfig({
     // exercise the creator's post-expiry reclaim (direct links keep the real
     // window — their claim leg must not race it). The grace is longer than
     // production's 100s on purpose: each mined block moves the local chain
-    // clock a 72s slot, and the create block alone would end a 100s grace
-    // before Cancel could land. It stays strictly below the email window
+    // clock a 72s slot, the PXE reads a note only once the tip is two blocks
+    // past it, and the cancel needs one more block to land — a 100s grace is
+    // gone before Cancel can be offered. It stays strictly below the email window
     // (creation rejects otherwise). paylink.spec.ts mirrors both numbers.
     env: {
       VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
-      VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "600",
-      VITE_E2E_PAYLINK_GRACE_SECONDS: "300",
+      VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "1200",
+      VITE_E2E_PAYLINK_GRACE_SECONDS: "600",
       ...bootModeEnv,
       // The sandbox launcher pins account-service to 5060; the proxy default is 8060.
       ACCOUNT_SERVICE_TARGET: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
