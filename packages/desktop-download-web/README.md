@@ -97,7 +97,8 @@ One-time setup:
 the download page at `/`, a bundled doc at its own path, or not-found. `vercel.json` hands every
 path the filesystem does not answer — except `/assets/`, which keeps its own 404 so a missing hashed
 file cannot be cached as HTML for a year — to `index.html`, so the CDN decides nothing about routes
-and the table cannot drift out of step with the deployment.
+and the table cannot drift out of step with the deployment. The one rule Vercel applies before the
+rewrite is the basic auth gate on `/docs/guides` (below).
 
 The sidebar comes from the same table. Every entry carries a required `nav` field with its group and
 its label, and `docNav()` derives the sidebar from those fields. A page therefore cannot exist
@@ -119,6 +120,32 @@ Anything bundled here must stay repository-committed for that to hold.
 `.github/scripts/detect-domains.mjs` names these paths in `BUNDLED_DOC_PATHS` so a content-only
 change still runs this package's checks; every other markdown path is stripped before CI computes
 its flags.
+
+## Basic auth on /docs/guides
+
+`middleware.ts` is a Vercel Routing Middleware (Node.js runtime). It runs before the CDN answers and
+gates `/docs/guides` and its trailing-slash forms only. It answers `401` with a
+`WWW-Authenticate: Basic` challenge unless the request carries the pair set in the Vercel
+environment variables `BASIC_AUTH_USER` and `BASIC_AUTH_PASS`. Every other path is untouched. The
+gate fails closed: if either variable is unset or empty, `/docs/guides` answers `401` to everyone.
+Set both variables on the production, `staging`, and preview environments of the Vercel project. The
+username must not contain a colon; the password may. `pnpm dev` runs without the middleware, so
+nothing gates locally.
+
+Limits:
+
+- It hides the URL, not the content. `content/guides.md` is bundled with `?raw` into the JavaScript
+  chunk that every page loads, including `/`. A visitor can read the guide out of `/assets/*.js`
+  with no credentials. To withhold the text, the guide must leave the bundle and be served from an
+  authenticated endpoint.
+- Basic auth sends the username and password on every request. TLS is its only protection in
+  transit. Treat it as an obscurity gate, not as an access-control boundary. Never put anything
+  genuinely sensitive behind it.
+- The deploy workflow builds pull-request previews from the base commit, so the pull request that
+  adds or edits `middleware.ts` does not carry that change in its own preview. Validate it with a
+  `workflow_dispatch` run on the branch (`production=false`), or on the `staging` environment after
+  the merge to `next`. Preview and staging URLs sit behind Vercel deployment protection, so `curl`
+  needs a Protection Bypass for Automation secret or a relaxed setting.
 
 ## Bundled desktop docs (/guide, /how-it-works)
 
