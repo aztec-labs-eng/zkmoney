@@ -237,6 +237,8 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const forwarded = sweeps[0]!.args.amount!
     const depositFee = await readDepositFee(page, manifestC.shared.depositFeeStore, token)
     expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
+    // The reload restored the Withdraw route the pre-roll burn left the app on.
+    await navigateTo(page, "Home")
     await expect(page.getByText(usd(forwarded), { exact: true })).toBeVisible({ timeout: 240_000 })
 
     // The pre-roll withdrawal was never touched: portal A's relayer released it to the EOA.
