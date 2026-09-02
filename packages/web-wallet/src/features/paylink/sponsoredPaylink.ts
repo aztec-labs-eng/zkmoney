@@ -452,13 +452,13 @@ async function claimSponsoredLinkFlow(
     Number(formatUnits(params.amount, decimals)),
     { flavor },
   )
-  patchClaimRowMemo(svc, params.paylinkType as never, params, queueId)
   onStage?.("proving")
   try {
     const txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
     })
+    patchClaimRowMemo(svc, params.paylinkType as never, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")

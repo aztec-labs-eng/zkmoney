@@ -576,8 +576,6 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
-        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkDirect, paylinkParams, queueId)
-
         // Claim only RECEIVES notes; no sender-side nullification happens
         // here, so `paylinkService.claimPaylink` does not require (or accept)
         // a `resolveSpendMetadata` resolver. Required-resolver flows
@@ -595,6 +593,7 @@ export const usePaylink = () => {
         )
 
         const txHash = (await result.txHash).toString()
+        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkDirect, paylinkParams, queueId)
         // Replaces the historical `recordTransaction(...)` post-submit write:
         // `_addTransaction` does not dedup by queueId, so a second insert
         // would create a duplicate row alongside the pre-submit synth row.

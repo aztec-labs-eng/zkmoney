@@ -19,8 +19,9 @@ export async function readPaylinkMemo(
 }
 
 /**
- * Lands the memo on an already-written claim row once the note read settles. Never awaited: the
- * read must not sit between the row and the cancel gate, and a miss leaves the row memo-less.
+ * Lands the memo on an already-written claim row once the event read settles. Call it after the
+ * claim has dispatched: the read registers the escrow in PXE, and running it beside the claim's own
+ * registration collides in the PXE store. Never awaited; a miss leaves the row memo-less.
  */
 export function patchClaimRowMemo(
   service: PaylinkService,
