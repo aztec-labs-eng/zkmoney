@@ -775,6 +775,7 @@ describe("TransactionStorage", () => {
         paylink: "https://paylink.example",
         fromClaimable: 1000,
         untilClaimable: 2000,
+        memo: "for the tickets",
       })
 
       const txs = await transactions.getTransactions()
@@ -783,6 +784,7 @@ describe("TransactionStorage", () => {
         paylink: "https://paylink.example",
         fromClaimable: 1000,
         untilClaimable: 2000,
+        memo: "for the tickets",
       })
     })
 

@@ -23,7 +23,7 @@ import {
   getPaylinkServiceFactory,
 } from "src/core"
 import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
-import { readPaylinkMemo } from "./readPaylinkMemo"
+import { patchClaimRowMemo } from "./readPaylinkMemo"
 import {
   useAccountContext,
   useAssetContext,
@@ -526,11 +526,6 @@ export const usePaylinkEmail = () => {
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: walletAsset?.address,
-          memo: await readPaylinkMemo(
-            paylinkService,
-            DEFAULT_CONTRACTS.paylinkEmail,
-            paylinkParams,
-          ),
         })
 
         if (opts.isCancelled?.()) {
@@ -553,6 +548,8 @@ export const usePaylinkEmail = () => {
         // Claim only RECEIVES notes; no spend-metadata resolver needed
         // (the SDK's claim path doesn't go through buildTeeOperation
         // with nullified notes).
+        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkEmail, paylinkParams, queueId)
+
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams,
@@ -690,11 +687,6 @@ export const usePaylinkEmail = () => {
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: walletAsset?.address,
-          memo: await readPaylinkMemo(
-            paylinkService,
-            DEFAULT_CONTRACTS.paylinkEmail,
-            paylinkParams,
-          ),
         })
 
         if (opts.isCancelled?.()) {
@@ -707,6 +699,8 @@ export const usePaylinkEmail = () => {
           opts.onPreDispatchAbortTerminalized?.()
           return { success: false, error: "AbortError", queueId }
         }
+
+        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkEmail, paylinkParams, queueId)
 
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,

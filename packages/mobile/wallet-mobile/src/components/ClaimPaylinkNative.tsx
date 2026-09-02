@@ -13,6 +13,7 @@ import {
   useAztecContext,
   useOidcKeyRegistryContext,
   selectWalletAsset,
+  readPaylinkMemo,
 } from "@obsidion/front-core"
 import {
   assertJwtEmailMatchesCommitment,
@@ -480,16 +481,14 @@ export function ClaimPaylinkNative({
         setParsedType(PAYLINK_TYPE_LABELS[params.paylinkType] ?? params.paylinkType)
         setParsedEmail(params.email ?? "")
         // The memo lives in the escrow note, not the link; fail-open so a slow or failed note read
-        // never blocks the confirm sheet.
-        void paylinkService
-          ?.sync_note(
-            params.paylinkType as ContractName,
-            params.secret,
-            params.initHash,
-            params.taggingPublicKey,
+        // never blocks the confirm sheet. Only the parse still on screen may land its result.
+        if (paylinkService) {
+          void readPaylinkMemo(paylinkService, params.paylinkType as ContractName, params).then(
+            (memo) => {
+              if (parsedParamsRef.current === params) setParsedMemo(memo ?? "")
+            },
           )
-          .then((note) => setParsedMemo(note.memo ?? ""))
-          .catch(() => {})
+        }
 
         if (obsidionAccount) {
           const callerAddress = obsidionAccount.getAddress().toString()

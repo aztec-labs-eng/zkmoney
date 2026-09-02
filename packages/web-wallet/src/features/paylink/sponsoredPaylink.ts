@@ -35,6 +35,7 @@ import {
   TransactionStorage,
   TxLifecycleService,
   type PaylinkTransaction,
+  patchClaimRowMemo,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -443,20 +444,15 @@ async function claimSponsoredLinkFlow(
   }
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  // The claim row is written before the scanner sees the claim `Transfer`, so its memo comes from
-  // the escrow note. Fail-open: a note read must never block the claim.
-  const memo = await svc
-    .sync_note(params.paylinkType as never, params.secret, params.initHash, params.taggingPublicKey)
-    .then((note) => note.memo)
-    .catch(() => undefined)
   const queueId = await startPaylinkRow(
     deps,
     svc,
     "paylink-claim",
     PaylinkActionEnum.CLAIM,
     Number(formatUnits(params.amount, decimals)),
-    { flavor, memo },
+    { flavor },
   )
+  patchClaimRowMemo(svc, params.paylinkType as never, params, queueId)
   onStage?.("proving")
   try {
     const txHash = await svc.claimSponsoredPaylink(params, sponsor, {

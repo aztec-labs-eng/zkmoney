@@ -9,6 +9,7 @@
  *   create: [authorize_intents(pull), deposit, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
+import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -166,7 +167,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         secretKey: Fr.random(),
         taggingSecret: Fr.random(),
       })
-      const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr]
+      const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr, buildPaylinkMemo(undefined)]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,
@@ -356,6 +357,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         untilClaimable,
         tokenContract.address,
         userAddr,
+        buildPaylinkMemo(undefined),
       ]
       const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
         salt: new Fr(0n),

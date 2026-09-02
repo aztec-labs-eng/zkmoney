@@ -52,6 +52,8 @@ import {
 
 const profile = shouldProfile()
 
+const REFUND_MEMO = "rent, refunded"
+
 describe("PaylinkDirect: deposit flows", () => {
   const benchmarkResults: BenchmarkEntry[] = []
   let wallet: ObsidionWalletTest
@@ -260,6 +262,7 @@ describe("PaylinkDirect: deposit flows", () => {
         from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
         masterSecret: Fr.random(),
+        memo: REFUND_MEMO,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
       { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
@@ -300,6 +303,15 @@ describe("PaylinkDirect: deposit flows", () => {
 
     const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
+
+    // The refund `Transfer` returns the creator's memo in its meta.
+    const refundTxHash = (await refundResult.txPromise).txHash.toString()
+    const refundEvents = await createTransferEventSource({
+      wallet,
+      tokenAddress: token.toString(),
+      accountAddress: senderAccount.getAddress().toString(),
+    }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
+    expect(refundEvents.find((e) => e.txHash === refundTxHash)?.memo).toBe(REFUND_MEMO)
   })
 
   // =============================================
@@ -318,6 +330,7 @@ describe("PaylinkDirect: deposit flows", () => {
         from_claimable: 0n,
         until_claimable: 1n,
         masterSecret: Fr.random(),
+        memo: REFUND_MEMO,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
       { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
@@ -358,5 +371,14 @@ describe("PaylinkDirect: deposit flows", () => {
 
     const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
+
+    // The refund `Transfer` returns the creator's memo in its meta.
+    const refundTxHash = (await refundResult.txPromise).txHash.toString()
+    const refundEvents = await createTransferEventSource({
+      wallet,
+      tokenAddress: token.toString(),
+      accountAddress: senderAccount.getAddress().toString(),
+    }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
+    expect(refundEvents.find((e) => e.txHash === refundTxHash)?.memo).toBe(REFUND_MEMO)
   })
 })

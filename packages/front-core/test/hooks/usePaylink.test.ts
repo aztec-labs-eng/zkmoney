@@ -360,7 +360,7 @@ describe("usePaylink.claimDirectPaylink", () => {
     unmount()
   })
 
-  it("writes the escrowed memo on the claim row, and none when the note read fails", async () => {
+  it("patches the escrowed memo onto the claim row after the row; a failed note read patches nothing", async () => {
     paylinkServiceClaim.mockResolvedValue(buildClaimResult("0xtx1"))
     const { result, unmount } = renderUsePaylink()
     await waitForServiceReady(result)
@@ -376,7 +376,10 @@ describe("usePaylink.claimDirectPaylink", () => {
     expect(recordPreSubmitPaylinkRow).toHaveBeenLastCalledWith(
       "q-1",
       "op-1",
-      expect.objectContaining({ kind: "paylink-claim", memo: "for the tickets" }),
+      expect.not.objectContaining({ memo: expect.anything() }),
+    )
+    await vi.waitFor(() =>
+      expect(patchPaylinkSynthRow).toHaveBeenCalledWith("q-1", { memo: "for the tickets" }),
     )
 
     paylinkServiceSyncNote.mockRejectedValueOnce(new Error("note not synced"))
@@ -387,11 +390,10 @@ describe("usePaylink.claimDirectPaylink", () => {
         { isCancelled: () => false },
       )
     })
-    expect(recordPreSubmitPaylinkRow).toHaveBeenLastCalledWith(
-      "q-2",
-      "op-2",
-      expect.objectContaining({ kind: "paylink-claim", memo: undefined }),
-    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(patchPaylinkSynthRow).not.toHaveBeenCalledWith("q-2", expect.anything())
     unmount()
   })
 

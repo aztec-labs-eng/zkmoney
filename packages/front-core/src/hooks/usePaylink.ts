@@ -14,7 +14,7 @@ import {
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
 import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
-import { readPaylinkMemo } from "./readPaylinkMemo"
+import { patchClaimRowMemo } from "./readPaylinkMemo"
 import { selectWalletAsset } from "../utils/tokenIdentity"
 import {
   TxLifecycleService,
@@ -559,11 +559,6 @@ export const usePaylink = () => {
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: walletAsset?.address,
-          memo: await readPaylinkMemo(
-            paylinkService,
-            DEFAULT_CONTRACTS.paylinkDirect,
-            paylinkParams,
-          ),
         })
 
         // Pre-dispatch isCancelled gate (closes the pre-`reconstructPaylinkContract` race).
@@ -577,6 +572,8 @@ export const usePaylink = () => {
           opts.onPreDispatchAbortTerminalized?.()
           return { success: false, error: "AbortError", queueId }
         }
+
+        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkDirect, paylinkParams, queueId)
 
         // Claim only RECEIVES notes; no sender-side nullification happens
         // here, so `paylinkService.claimPaylink` does not require (or accept)

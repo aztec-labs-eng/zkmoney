@@ -1,4 +1,5 @@
 import type { ContractName, PaylinkParams, PaylinkService } from "@obsidion/sdk"
+import { TxLifecycleService } from "src/core"
 
 /**
  * The memo escrowed in a paylink's note, for the claim row. The claimer's own row is written before
@@ -21,4 +22,19 @@ export async function readPaylinkMemo(
   } catch {
     return undefined
   }
+}
+
+/**
+ * Lands the memo on an already-written claim row once the note read settles. Never awaited: the
+ * read must not sit between the row and the cancel gate, and a miss leaves the row memo-less.
+ */
+export function patchClaimRowMemo(
+  service: PaylinkService,
+  paylinkType: ContractName,
+  params: PaylinkParams,
+  queueId: string,
+): void {
+  void readPaylinkMemo(service, paylinkType, params).then((memo) => {
+    if (memo) void TxLifecycleService.getInstance().patchPaylinkSynthRow(queueId, { memo })
+  })
 }
