@@ -54,6 +54,10 @@ export interface ServerEnv {
   /** Shared with account-service, letting this app name the viewer a proxied call is made for so
    * its limiter budgets per visitor rather than per Lambda; "" leaves that keying to the peer. */
   trustedProxyToken: string
+  /** Key signing CampaignStatus attestations; undefined attests nothing. */
+  statusSigningKey: string | undefined
+  /** Chain id the attestation is scoped to; must match account-service's. */
+  statusChainId: number
   /** Wire domain the availability proxy hashes handles against (`/domain/available`). Read from the
    * SAME `VITE_ENS_DOMAIN` the client hashes with, so the checked name can never drift from the
    * reserved one. */
@@ -120,6 +124,15 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   // address. Must match ACCOUNT_TRUSTED_PROXY_TOKEN there.
   const trustedProxyToken = env.ACCOUNT_TRUSTED_PROXY_TOKEN?.trim() ?? ""
 
+  // Signs the campaign's word that a user earned their tag. Unset attests nothing, so
+  // account-service quotes every name the standard schedule.
+  const statusSigningKey = env.CAMPAIGN_STATUS_SIGNING_KEY?.trim() || undefined
+  if (statusSigningKey && !/^0x[0-9a-fA-F]{64}$/.test(statusSigningKey)) {
+    problems.push("CAMPAIGN_STATUS_SIGNING_KEY must be a 0x 32-byte hex private key")
+  }
+  // Must match account-service's own chainId, or every attestation fails verification there.
+  const statusChainId = Number(env.CAMPAIGN_STATUS_CHAIN_ID?.trim() || "1")
+
   // The client's own `VITE_ENS_DOMAIN` (visible to the server via process.env), so one value feeds
   // both the reserve hash and the availability hash; same default as Register.tsx.
   const ensDomain = env.VITE_ENS_DOMAIN?.trim() || "oxidestaging.eth"
@@ -180,6 +193,8 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     accountServiceUrl,
     originSecret,
     trustedProxyToken,
+    statusSigningKey,
+    statusChainId,
     ensDomain,
     db,
     inviteBaseUrl,

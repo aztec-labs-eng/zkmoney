@@ -37,6 +37,18 @@ const SignSchema = z.object({
     .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject"),
   nameHash: z.string().regex(NAME_HASH_HEX, "nameHash must be a 0x 32-byte hex string"),
   userAddress: z.string().regex(ADDRESS, "userAddress must be a 0x 20-byte address"),
+  /** The campaign's signed word that this subject earned the reduced schedule. Optional: without
+   * it the name is quoted the standard schedule. */
+  campaignStatus: z
+    .object({
+      camp: z.number().int(),
+      subject: z.string().regex(ADDRESS),
+      nameHash: z.string().regex(HEX32),
+      issuedAt: z.string().regex(/^\d+$/),
+      expiry: z.string().regex(/^\d+$/),
+      signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+    })
+    .optional(),
 })
 
 const AvailableSchema = z.object({
@@ -109,6 +121,10 @@ export function createDomainRouter(
           keyId: `${ctx.credentialKind ?? "test"}:${req.body.keyId}`,
           nameHash: req.body.nameHash,
           userAddress: req.body.userAddress,
+          // Test mode runs the gate as a pass-through and stamps no subject; the caller's keyId
+          // stands in there, where nothing is a security property anyway.
+          credentialSubject: (ctx.credentialSubject ?? req.body.keyId) as `0x${string}`,
+          campaignStatus: req.body.campaignStatus,
         })
         res.json(out)
       } catch (err) {

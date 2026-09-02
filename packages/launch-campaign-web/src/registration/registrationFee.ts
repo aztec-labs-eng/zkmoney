@@ -57,3 +57,10 @@ export function depositAmountLabel(tagEarned = false): string | null {
   if (total <= 0n) return null
   return `Deposit ${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
 }
+
+/** Just the amount ("25 DAI"), for copy that supplies its own verb; null while nothing is quoted. */
+export function depositAmountOnly(tagEarned = false): string | null {
+  const total = tagEarned ? REGISTRATION_MIN : REGISTRATION_DEPOSIT_TOTAL
+  if (total <= 0n) return null
+  return `${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+}
