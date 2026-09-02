@@ -145,8 +145,14 @@ export class TransactionStorage {
    * new-key write rejected.
    */
   private async runLegacyMigration(): Promise<Transaction[]> {
+    // No AccountStorage singleton (e.g. the node CLI) → no legacy account blob to migrate.
+    let accountStorage: AccountStorage
     try {
-      const accountStorage = AccountStorage.get()
+      accountStorage = AccountStorage.get()
+    } catch {
+      return []
+    }
+    try {
       const legacy = await accountStorage.consumeLegacyTransactions()
       if (!legacy || legacy.length === 0) return []
       await this.storage.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
@@ -588,11 +594,31 @@ export class TransactionStorage {
   }
 
   /**
+   * Whether any stored row already carries this `txHash`, whatever its action.
+   *
+   * Broader than {@link findByTxHash} on purpose: the paylink escrow pays its claimant with the
+   * same token `transfer`, so a claim or refund reaches the chain-native scanner as an ordinary
+   * incoming `Transfer`. Matching only send/receive rows would let the scanner file that a second
+   * time as a stranger receive, double-counting it in the feed and firing a notification for it.
+   */
+  public async hasTxHash(txHash: string): Promise<boolean> {
+    const target = normalizeTxHash(txHash)
+    return this.withSerializedTransactions(
+      (transactions) =>
+        transactions.some(
+          (tx) =>
+            normalizeTxHash(tx.txHash ?? "") === target ||
+            normalizeTxHash((tx as { refundTxHash?: string }).refundTxHash ?? "") === target,
+        ),
+      () => false,
+    )
+  }
+
+  /**
    * Look up a token-action transaction (`send` or `receive`) by `txHash`. The
-   * XMTP receive pipeline calls this for a pre-lock dedup check before
-   * invoking the verifier; the in-lock check inside
-   * `addIncomingTokenTransaction` catches any cross-writer race that slips
-   * past this read.
+   * chain-native transfer scanner calls this for a pre-lock dedup check; the
+   * in-lock check inside `addIncomingTokenTransaction` catches any cross-writer
+   * race that slips past this read.
    *
    * Returns `null` when nothing matches. Runs through the writer mutex chain
    * so the snapshot is consistent with any in-flight write in the same
@@ -615,11 +641,55 @@ export class TransactionStorage {
   }
 
   /**
+   * Look up a `receive` row by the payment-request id its `Transfer.meta` carried. Used by the
+   * request-fulfilment reconciler's reverse join when the request row lands after the receive.
+   */
+  public async findReceivesByRequestId(requestId: string): Promise<TokenTransaction[]> {
+    const target = requestId.toLowerCase()
+    return this.withSerializedTransactions(
+      (transactions) => {
+        return transactions.filter(
+          (tx) =>
+            tx.action === TokenActionEnum.RECEIVE && (tx.requestId ?? "").toLowerCase() === target,
+        ) as TokenTransaction[]
+      },
+      () => false,
+    )
+  }
+
+  /**
+   * Batched {@link findReceivesByRequestId}: one pass over the history for many ids, keyed by
+   * lowercased request id. The reverse-join sweep runs on every request-store change and would
+   * otherwise re-read and re-parse the whole transaction blob once per pending row.
+   */
+  public async findReceivesByRequestIds(
+    requestIds: readonly string[],
+  ): Promise<Map<string, TokenTransaction[]>> {
+    const wanted = new Set(requestIds.map((id) => id.toLowerCase()))
+    if (wanted.size === 0) return new Map()
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const out = new Map<string, TokenTransaction[]>()
+        for (const tx of transactions) {
+          if (tx.action !== TokenActionEnum.RECEIVE) continue
+          const id = (tx.requestId ?? "").toLowerCase()
+          if (!id || !wanted.has(id)) continue
+          const bucket = out.get(id)
+          if (bucket) bucket.push(tx as TokenTransaction)
+          else out.set(id, [tx as TokenTransaction])
+        }
+        return out
+      },
+      () => false,
+    )
+  }
+
+  /**
    * Persist a new incoming `TokenTransaction` (`action: "receive"`) from the
-   * XMTP transfer receiver. `from` is the sender's tag or raw L2 address
+   * chain-native transfer scanner. `from` is the sender's tag or raw L2 address
    * (display value); `senderL2Address` is the proven on-chain sender; `to`
    * is the current account. The row carries `status: "success"` because the
-   * verifier confirmed on-chain inclusion before this is called.
+   * scan read the event from an already-included block before this is called.
    *
    * Idempotent by `txHash`. A concurrent or repeat call for the same hash
    * short-circuits to the existing row and returns `{ tx, inserted: false }`.
@@ -637,8 +707,12 @@ export class TransactionStorage {
     token: TokenInTxService
     timestamp: number
     memo?: string
-    xmtpMessageId?: string
     blockNumber?: number
+    requestId?: string
+    /** Network the receive was scanned on; defaults to the active network at write time. */
+    networkId?: string
+    /** Verifier-attested raw amount in base units. */
+    amountAtomic?: string
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
     // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
     const txHash = normalizeTxHash(input.txHash)
@@ -648,7 +722,8 @@ export class TransactionStorage {
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) => tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
+          (tx) =>
+            tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
@@ -664,9 +739,10 @@ export class TransactionStorage {
           to: input.to,
           senderL2Address: input.senderL2Address,
           memo: input.memo,
-          xmtpMessageId: input.xmtpMessageId,
-          networkId: getActiveNetworkId(),
+          networkId: input.networkId ?? getActiveNetworkId(),
           blockNumber: input.blockNumber,
+          requestId: input.requestId,
+          amountAtomic: input.amountAtomic,
         }
         transactions.push(transaction)
         return { tx: transaction, inserted: true }

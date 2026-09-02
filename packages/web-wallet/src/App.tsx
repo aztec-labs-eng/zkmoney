@@ -51,6 +51,7 @@ import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
+import { TransferScannerMount } from "./platform/transactions/TransferScannerMount"
 import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
@@ -235,13 +236,16 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
-      {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value. */}
-      <MigrationDetectionMount />
       <NotificationsMount />
       {!isDemoMode() && <PaylinkClaimMount />}
+      {/* Chain-native incoming-transfer ingest — independent of XMTP and the leader lock. */}
+      {!isDemoMode() && <TransferScannerMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <Outlet />
+      {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value.
+          Last so it stacks above any route-level sheet (same z-index, later in DOM). */}
+      <MigrationDetectionMount />
     </UnlockGate>
   )
 }

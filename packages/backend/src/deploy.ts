@@ -87,11 +87,13 @@ import type { DeployOptions } from "./deploy.types.js"
 import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
+  carryRetiredClaimFpc,
   manifestArtifacts,
   manifestClassIds,
   manifestOxideProvenance,
   resolveManifestHandoff,
   writeManifestEnvelope,
+  type ManifestEnvelope,
 } from "./manifestSlice.js"
 import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
@@ -666,6 +668,17 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         addresses[DEFAULT_CONTRACTS.passwordFPC] = passwordFpc.result.instance.address.toString()
       }
       const classIds = await manifestClassIds(manifestArtifacts(artifactByContract))
+      // Displace the still-live previous-generation ClaimFPC before overwriting the envelope.
+      let previousEnvelope: ManifestEnvelope | undefined
+      try {
+        previousEnvelope = JSON.parse(readFileSync(manifestHandoff.slicePath, "utf8"))
+      } catch {
+        previousEnvelope = undefined
+      }
+      const retired = carryRetiredClaimFpc(
+        previousEnvelope,
+        ctx.contract(DEFAULT_CONTRACTS.claimFpc).toString(),
+      )
       writeManifestEnvelope(manifestHandoff.slicePath, {
         network,
         slot: version,
@@ -681,6 +694,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           claimFpcMeta: {
             configHash: claimFpcConfigHash,
             policyManifest: claimFpcPolicyManifest,
+            retired,
           },
           zkJwtVkeyHash: ZKJWT_VKEY_HASH,
         }),

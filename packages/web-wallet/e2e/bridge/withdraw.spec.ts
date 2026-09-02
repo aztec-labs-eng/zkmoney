@@ -1,0 +1,92 @@
+import { expect, test, type Page } from "@playwright/test"
+import { CHAIN_POLL, mineBlocks } from "../support/chain"
+import {
+  addVirtualAuthenticator,
+  FLOW_TIMEOUT,
+  forwardBrowserProblems,
+  readAccountStorage,
+} from "../support/browser"
+import { erc20Balance, L1_RECIPIENT } from "../support/l1"
+import { onboard } from "../support/onboarding"
+import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
+
+/**
+ * L2→L1 the whole way: a deposited balance is burned to an L1 address over the sponsored rail, and
+ * the sandbox relayer finalizes it through the Atlatl Pool. The L1 token balance of a recipient
+ * nothing else in the suite touches is the only assertion that cannot be faked by local state.
+ *
+ * The burn hands off at the passkey ceremony — the modal closes and the record's own row carries
+ * the rest — so everything after `Confirm Withdrawal` is asserted on the durable record, not the UI.
+ */
+const DEPOSIT_TOKENS = 40n
+const WITHDRAW_AMOUNT = "10"
+
+// WithdrawalStore key, under the account-scoped namespace.
+const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
+
+interface StoredWithdrawal {
+  localId: string
+  phase: string
+  amount: string
+  recipient: string
+}
+
+test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ context, page }) => {
+  test.setTimeout(FLOW_TIMEOUT)
+  await addVirtualAuthenticator(context, page)
+  forwardBrowserProblems(page)
+
+  await onboard(page, `wd${Date.now().toString(36)}`, FLOW_TIMEOUT)
+  await depositIntoWallet(page, DEPOSIT_TOKENS)
+  const funded = await walletBalance(page)
+  const l1Before = await erc20Balance(L1_RECIPIENT)
+
+  await navigateTo(page, "Withdraw")
+  await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
+  await page.getByPlaceholder("Enter or paste address").fill(L1_RECIPIENT)
+  // Continue stays disabled until the recipient both parses and clears screening.
+  const proceed = page.getByRole("button", { name: "Continue" })
+  await expect(proceed).toBeEnabled({ timeout: 60_000 })
+  await proceed.click()
+
+  // Amount sheet: the typed figure is what lands, and the processor tip is charged on top.
+  await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
+  await page.getByRole("button", { name: "Withdraw money" }).click()
+  await expect(page.getByText("To", { exact: true })).toBeVisible()
+  const confirm = page.getByRole("button", { name: "Confirm Withdrawal" })
+  await expect(confirm).toBeEnabled({ timeout: 120_000 })
+  await confirm.click()
+
+  // The record is seeded at Confirm as `submitting` and advances once the burn mines. Both the
+  // absence of a record and a record stuck pre-mine have to read as not-yet, or the poll passes on
+  // a withdrawal that never happened.
+  await expect
+    .poll(async () => (await withdrawals(page))[0]?.phase ?? "none", {
+      timeout: 300_000,
+      intervals: [5_000],
+    })
+    .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
+  expect((await withdrawals(page))[0]!.recipient.toLowerCase()).toBe(L1_RECIPIENT.toLowerCase())
+
+  // Finalization is oxide's relayer over the Atlatl Pool. It needs the burn proven, which needs
+  // blocks — nothing mines on its own under --no-ticker.
+  await expect
+    .poll(
+      async () => {
+        await mineBlocks(1)
+        return (await erc20Balance(L1_RECIPIENT)) > l1Before
+      },
+      { ...CHAIN_POLL, timeout: 600_000 },
+    )
+    .toBe(true)
+  await expect.poll(async () => (await withdrawals(page))[0]?.phase, CHAIN_POLL).toBe("done")
+
+  // The burn came out of the wallet, not out of thin air.
+  await navigateTo(page, "Home")
+  await pollBalance(page).toBeLessThan(funded)
+})
+
+async function withdrawals(page: Page): Promise<StoredWithdrawal[]> {
+  const records = await readAccountStorage<Record<string, StoredWithdrawal>>(page, WITHDRAWALS_KEY)
+  return records ? Object.values(records) : []
+}

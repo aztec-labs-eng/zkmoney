@@ -13,8 +13,7 @@ import { verifyTag } from "./registryResolution"
 import {
   announceOutgoingRequest,
   declineIncomingRequest,
-  fulfillLinkRequest,
-  fulfillRequest,
+  markRequestPaidLocally,
 } from "./requestFlow"
 
 export async function resolveXmtpAddress(tag: string): Promise<string | null> {
@@ -44,28 +43,9 @@ export async function cancelRequestById(id: string): Promise<boolean> {
   return applied
 }
 
-/** Payer side after a fulfilling send lands: flip the local row and signal the requester. */
-export async function fulfillRequestById(id: string, txHash: string): Promise<boolean> {
-  return fulfillRequest(id, txHash, {
-    store: RequestStorage.get(),
-    broadcaster: getRequestBroadcaster(),
-    resolveXmtpAddress,
-    networkId: getActiveNetworkId()!,
-  })
-}
-
-/** Payer side of a LINK request: no local row required; requester tag comes from the packet. */
-export async function fulfillLinkRequestById(
-  id: string,
-  txHash: string,
-  requesterTag: string,
-): Promise<void> {
-  return fulfillLinkRequest(id, txHash, requesterTag, {
-    store: RequestStorage.get(),
-    broadcaster: getRequestBroadcaster(),
-    resolveXmtpAddress,
-    networkId: getActiveNetworkId()!,
-  })
+/** Payer side after a fulfilling send lands: flip the local row (no-op for a link with no row). */
+export async function markRequestPaidById(id: string, txHash: string): Promise<boolean> {
+  return markRequestPaidLocally(id, txHash, RequestStorage.get())
 }
 
 /** Re-announce a stored outgoing request over XMTP. `tokenAddress` comes from the asset context. */

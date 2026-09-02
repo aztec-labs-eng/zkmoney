@@ -1,4 +1,4 @@
-import { AztecPaymentRequestCodec, AztecSendTransferCodec, ConnectBackCodec } from "@obsidion/sdk"
+import { AztecPaymentRequestCodec, ConnectBackCodec } from "@obsidion/sdk"
 
 /**
  * browser-sdk v7's codec interface is the registry-free content-type-primitives shape
@@ -7,8 +7,7 @@ import { AztecPaymentRequestCodec, AztecSendTransferCodec, ConnectBackCodec } fr
  * across the primitives-v2 vs wasm-bindings nominal types (structurally identical).
  */
 export const webConnectBackCodec = new ConnectBackCodec()
-export const webSendTransferCodec = new AztecSendTransferCodec()
 export const webPaymentRequestCodec = new AztecPaymentRequestCodec()
 
-/** Every codec the web client registers: transfers, connect-backs, payment requests. */
-export const webXmtpCodecs = [webSendTransferCodec, webConnectBackCodec, webPaymentRequestCodec]
+/** Every codec the web client registers: connect-backs and payment requests. */
+export const webXmtpCodecs = [webConnectBackCodec, webPaymentRequestCodec]

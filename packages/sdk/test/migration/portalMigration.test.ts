@@ -12,11 +12,15 @@
  * talk to its original portal. The portal side is symmetric — `initialize(_l2Portal)` is one-shot.
  *
  * The migration itself is `IntraRollupMigrationService.migrate` — burn on token A naming a
- * predicted deployment-B SIPA as the L1 recipient, TEE-signed `withdrawPublished` finalization on
- * portal A, CREATE2 SIPA deploy, `SIPA.sweep` → `Pool.relayedDeposit` → `portalB.deposit`, private
- * claim on token B. This spec stands up the two portal stacks, drives the service once, and pins
- * value continuity end to end. The step-by-step orchestration this file used to inline lives in
- * the service now.
+ * predicted deployment-B SIPA as the L1 recipient, TEE-signed finalization through
+ * `Pool.processWithdrawals` on portal A, CREATE2 SIPA deploy, `SIPA.sweep` →
+ * `Pool.relayedDeposit` → `portalB.deposit`, private claim on token B. Before deployment B exists,
+ * the fixture also broadcasts, funds and sweeps a separate SIPA into portal A without claiming it.
+ * After the deployment changes, the test pins the old deposit's broadcaster note, bounded L1 logs
+ * and absent live nullifier — the real chain inputs consumed by front-core's recovery scanner and
+ * its web E2E. This verifies the scanner can rely on chain/PXE state rather than wallet deposit
+ * storage without importing front-core back into sdk. The spec also drives the migration service
+ * once and pins value continuity end to end.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import type { BaseAccount } from "@aztec/aztec.js/account"
@@ -29,20 +33,23 @@ import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import { TxHash } from "@aztec/stdlib/tx"
-import { withdrawPublished } from "@oxide/oxide-client/l1_operations.js"
+import { resolveBurnCheckpointArchive } from "@oxide/oxide-client/archive_ref.js"
+import { buildProcessWithdrawalRequest } from "@oxide/oxide-client/atlatl/process_withdrawal_request.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
+  PoolContract,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
+  deployWithdrawalSubsidyManager,
   encodeDeploySIPA,
   encodeSweep,
 } from "@oxide/l1-contracts"
 import { parseUnits } from "viem"
 import type { Address, Hex } from "viem"
-import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
+import { L1_CHAIN_ID, L1_RPC_URL, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 
 import { Fr } from "@aztec/aztec.js/fields"
 import { secp256k1 } from "@noble/curves/secp256k1"
@@ -51,7 +58,13 @@ import {
   type OxideTokenContract,
   type ContractService,
   DEFAULT_CONTRACTS,
+  fetchSipaNotes,
+  getSipaBroadcasterArtifact,
   IntraRollupMigrationService,
+  isSipaDepositClaimed,
+  readDepositMessageKey,
+  readSweepEvents,
+  SIPABroadcasterContract,
   type SelfResolvedSipa,
   type SipaK1Point,
   SipaSelfResolver,
@@ -59,13 +72,14 @@ import {
 } from "../../src/index.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { sendEmptyTxs, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
+import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import {
   OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
   initializePortalAndRegisterTeeForOxideToken,
   setupOxideTokenSandbox,
   type SandboxTeePortalStack,
 } from "../utils/oxideTokenSandbox.js"
+import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import { deployHarnessTeePortalStack, erc20BalanceOf } from "./oxideStackHarness.js"
 
 /** Portal deploy + TEE registration + two proving runs; the sandbox is the slow part. */
@@ -74,6 +88,8 @@ const STEP_TIMEOUT = 3_600_000
 /** Mirrors `DEPOSIT_FEE` in oxide's DepositFeeStore.sol (0.25 in an 18-decimal token) — a
  *  test-side cross-check of the service's on-chain fee read. */
 const DEPOSIT_FEE = 25n * 10n ** 16n
+/** Independent portal-A deposit left in the inbox across the deployment change. */
+const REFUNDABLE_DEPOSIT_AMOUNT = 10n * 10n ** 18n
 
 /** `L2_PORTAL()` — the portal's one-shot binding to its L2 counterpart. */
 const l2PortalAbi = [
@@ -103,6 +119,12 @@ describe("same-rollup portal migration: portal A → portal B", () => {
   let tokenA: OxideTokenContract
   /** Stack A's registered TEE signer — signs the real withdrawal finalization on portal A. */
   let teeSignerA: LocalTeeSigner
+  /** SIPA wiring and chain facts for the independent, pre-migration portal-A deposit. */
+  let feeStoreA: Address
+  let subsidyManagerA: Address
+  let withdrawalSubsidyManagerA: Address
+  let refundableSipa: SelfResolvedSipa
+  let refundableScanRange: { fromBlock: bigint; toBlock: bigint }
 
   let stackB: SandboxTeePortalStack
   let tokenServiceB: TokenService
@@ -111,8 +133,10 @@ describe("same-rollup portal migration: portal A → portal B", () => {
   /** SIPA wiring for deployment B: fee store + a subsidy manager bound to portal B. */
   let feeStoreB: Address
   let subsidyManagerB: Address
+  /** Real Publisher used as the chain/PXE source of truth for the refundable portal-A SIPA. */
+  let broadcaster: SIPABroadcasterContract
 
-  /** Funded on token A in `beforeAll`; must land on token B minus the one sweep fee. */
+  /** Funded on token A in `beforeAll`; must land on token B minus the processor tip and sweep fee. */
   let migratedAmount: bigint
 
   beforeAll(async () => {
@@ -133,9 +157,120 @@ describe("same-rollup portal migration: portal A → portal B", () => {
     // `fundPrivateBalance` credits the relayer account (index 0), so that is the migrating holder.
     holder = sandbox.accounts[0]!
     migratedAmount = parseUnits("500", tokenDecimals)
+    rollupVersion = BigInt((await node.getNodeInfo()).rollupVersion)
+
+    extendedClient = createExtendedL1Client(
+      [L1_RPC_URL.LOCAL],
+      OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
+      createEthereumChain([L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
+    )
+
+    const broadcasterArtifact = await getSipaBroadcasterArtifact()
+    const deployedBroadcaster = await SIPABroadcasterContract.deploy(
+      wallet,
+      broadcasterArtifact,
+    ).send({
+      from: holder.getAddress(),
+      fee: { paymentMethod: sponsoredFeePaymentMethod },
+    })
+    broadcaster = deployedBroadcaster.contract
+    const broadcasterInstance = await node.getContract(broadcaster.address)
+    await wallet.registerContract(broadcasterInstance!, broadcasterArtifact)
+
+    // ---- Independent refundable deposit: broadcast + sweep into A, but never claim it. ----
+    // This happens before B is deployed, so it is genuinely old-portal inbox state rather than
+    // the migration exit SIPA created by IntraRollupMigrationService below.
+    feeStoreA = (await deployDepositFeeStore(extendedClient)).toString() as Address
+    const priceFeedA = (
+      await deployL1Contract(extendedClient, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+        8,
+        3000_00000000n,
+      ])
+    ).address
+    subsidyManagerA = (
+      await deployDepositSubsidyManager(
+        extendedClient,
+        TeeEthAddress.fromString(stackA.relayerWallet.account!.address),
+        TeeEthAddress.fromString(stackA.l1Deployment.tokenPortal),
+        priceFeedA,
+      )
+    ).toString() as Address
+    withdrawalSubsidyManagerA = (
+      await deployWithdrawalSubsidyManager(
+        extendedClient,
+        TeeEthAddress.fromString(stackA.relayerWallet.account!.address),
+        TeeEthAddress.fromString(stackA.l1Deployment.tokenPortal),
+        priceFeedA,
+      )
+    ).toString() as Address
+
+    const refundableResolverPoint = secp256k1.ProjectivePoint.BASE.multiply(
+      Fr.random().toBigInt(),
+    ).toAffine()
+    const refundableSipaResolver = new SipaSelfResolver(Fr.random().toBigInt(), {
+      x: refundableResolverPoint.x,
+      y: refundableResolverPoint.y,
+    })
+    const preMigrationBlock = await node.getBlock("latest" as never)
+    if (!preMigrationBlock) throw new Error("portal migration test: no L2 block")
+    refundableSipa = await refundableSipaResolver.resolveAddress({
+      user: holder.getAddress(),
+      day: Number(preMigrationBlock.header.globalVariables.timestamp / 86_400n),
+      nonce: 1,
+      publicClient: stackA.publicClient,
+      accountRegistry: stackA.l1Deployment.accountRegistry as Address,
+      depositPool: stackA.l1Deployment.pool as Address,
+      depositFeeStore: feeStoreA,
+      rollupVersion,
+    })
+    await broadcaster.methods
+      .broadcast_sipa(
+        holder.getAddress(),
+        refundableSipa.resolution.messageSecret,
+        EthAddress.fromString(refundableSipa.sipaArgs.recoveryAddress),
+        EthAddress.fromString(refundableSipa.sipaArgs.depositPool),
+        EthAddress.fromString(refundableSipa.sipaArgs.depositFeeStore),
+        refundableSipa.sipaArgs.resweepable,
+      )
+      .send({
+        from: holder.getAddress(),
+        fee: { paymentMethod: sponsoredFeePaymentMethod },
+      })
+
+    const refundableFromBlock = await stackA.publicClient.getBlockNumber({ cacheTime: 0 })
+    await mintTestTokens(
+      stackA.relayerWallet,
+      stackA.publicClient,
+      stackA.l1Deployment.testToken,
+      refundableSipa.sipaAddress,
+      REFUNDABLE_DEPOSIT_AMOUNT,
+    )
+    const refundableDeployHash = await extendedClient.sendTransaction({
+      to: stackA.l1Deployment.accountRegistry as Address,
+      data: encodeDeploySIPA(refundableSipa.sipaArgs),
+    })
+    const refundableDeployReceipt = await extendedClient.waitForTransactionReceipt({
+      hash: refundableDeployHash,
+    })
+    expect(refundableDeployReceipt.status).toBe("success")
+    const refundableSweepHash = await extendedClient.sendTransaction({
+      to: refundableSipa.sipaAddress,
+      data: encodeSweep({
+        token: stackA.l1Deployment.testToken,
+        relayer: extendedClient.account!.address,
+        subsidyManager: subsidyManagerA,
+      }),
+    })
+    const refundableSweepReceipt = await extendedClient.waitForTransactionReceipt({
+      hash: refundableSweepHash,
+    })
+    expect(refundableSweepReceipt.status).toBe("success")
+    refundableScanRange = {
+      fromBlock: refundableFromBlock,
+      toBlock: refundableSweepReceipt.blockNumber,
+    }
 
     // ---- Deployment B: same rollup, same underlying ERC20, fresh portal + L2 token. ----
-    rollupVersion = BigInt((await node.getNodeInfo()).rollupVersion)
     teeSignerB = await LocalTeeSigner.random({
       l1Portal: TeeEthAddress.ZERO,
       l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
@@ -154,11 +289,6 @@ describe("same-rollup portal migration: portal A → portal B", () => {
     // The SIPA sweep wiring the resolver would normally hand out for deployment B:
     // `Pool.relayedDeposit` rejects zero for either, and the subsidy manager is bound to portal B
     // at construction. Unfunded manager → subsidy 0, which is fine; the fee leg still runs.
-    extendedClient = createExtendedL1Client(
-      [L1_RPC_URL.LOCAL],
-      OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
-      createEthereumChain([L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
-    )
     feeStoreB = (await deployDepositFeeStore(extendedClient)).toString() as Address
     const priceFeed = (
       await deployL1Contract(extendedClient, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
@@ -274,30 +404,29 @@ describe("same-rollup portal migration: portal A → portal B", () => {
         publicClient: stackA.publicClient,
       })
 
-      // Finalization stand-in: production leaves this to oxide's relayer; the sandbox has none,
-      // so the test submits `withdrawPublished` itself, retrying until the burn's checkpoint
-      // proves. This is the only L1 signing in the flow — the service itself never signs.
+      // Finalization stand-in: production leaves this to oxide's relayer; the sandbox has none.
+      // This withdrawal carries the standard processor tip, so it must use Pool.processWithdrawals
+      // rather than the portal's zero-tip-only direct withdraw entrypoint. Local-network
+      // checkpoints are proven synchronously; there is no burn-checkpoint polling loop here.
       const finalizeStandIn = async ({ burnTxHash }: { burnTxHash: string }): Promise<void> => {
+        const txHash = TxHash.fromString(burnTxHash)
         const finalizeCtx = {
           portal: stackA.l1Deployment.portal,
-          node,
+          chain: node,
           signer: teeSignerA,
           l2Token: tokenA.address,
         }
-        const standInDeadline = Date.now() + STEP_TIMEOUT
-        for (;;) {
-          try {
-            await withdrawPublished(
-              finalizeCtx,
-              { txHash: TxHash.fromString(burnTxHash), withdrawalIndex: 0 },
-              { waitForReceipt: true },
-            )
-            return
-          } catch (err) {
-            if (Date.now() >= standInDeadline) throw err
-            await sendEmptyTxs(wallet, holder, 1, sponsoredFeePaymentMethod)
-          }
-        }
+        const request = await buildProcessWithdrawalRequest(finalizeCtx, {
+          txHash,
+          archiveRoot: await resolveBurnCheckpointArchive(node, txHash),
+          withdrawalIndex: 0,
+        })
+        await new PoolContract(extendedClient, stackA.l1Deployment.pool).processWithdrawals(
+          TeeEthAddress.fromString(stackA.l1Deployment.tokenPortal),
+          TeeEthAddress.fromString(withdrawalSubsidyManagerA),
+          [request],
+          { waitForReceipt: true, gas: 8_000_000n },
+        )
       }
 
       // Relayer stand-in: production broadcasts via proof + ClaimFPC and oxide's relayer sweeps;
@@ -346,18 +475,61 @@ describe("same-rollup portal migration: portal A → portal B", () => {
       })
       await relayerRun
 
+      // The old deployment has now been replaced and no SIPADepositStore record was ever written.
+      // Pin the three chain facts consumed by front-core's deriveRefundableSipaSources +
+      // scanRefundableDeposits abstractions. The web migration E2E invokes those abstractions; this
+      // SDK-layer test owns the real portal fixture and must not import front-core back into sdk.
+      const notes = await fetchSipaNotes(broadcaster, holder.getAddress())
+      const refundableNote = notes.find(
+        (note) =>
+          note.sharedSecretSalt.toString() === refundableSipa.resolution.messageSecret.toString(),
+      )
+      expect(refundableNote).toBeDefined()
+
+      const refundableSweeps = await readSweepEvents(
+        stackA.publicClient,
+        refundableSipa.sipaAddress,
+        refundableScanRange.fromBlock,
+        refundableScanRange.toBlock,
+      )
+      expect(refundableSweeps).toHaveLength(1)
+      const refundableSweep = refundableSweeps[0]!
+      expect(refundableSweep.amount).toBe(REFUNDABLE_DEPOSIT_AMOUNT - DEPOSIT_FEE)
+      expect(
+        await readDepositMessageKey(
+          stackA.publicClient,
+          stackA.l1Deployment.tokenPortal,
+          refundableSweep.txHash,
+          refundableSweep.index,
+        ),
+      ).not.toBeNull()
+      const depositMetadata = await resolveDepositSpendMetadata(holder.getAddress())
+      expect(
+        await isSipaDepositClaimed(node, {
+          l1Portal: stackA.l1Deployment.tokenPortal as Address,
+          l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+          l2Token: tokenA.address,
+          rollupVersion,
+          recipient: holder.getAddress(),
+          messageSecret: refundableNote!.sharedSecretSalt,
+          amount: refundableSweep.amount,
+          inboxIndex: refundableSweep.index,
+          masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey,
+        }),
+      ).toBe(false)
+
       // Value continuity, end to end.
       expect(result.grossAmount).toBe(migratedAmount)
-      expect(result.forwardedAmount).toBe(migratedAmount - DEPOSIT_FEE)
+      expect(result.forwardedAmount).toBe(migratedAmount - WITHDRAW_PROCESSOR_TIP - DEPOSIT_FEE)
       expect(await tokenServiceB.getBalance(holder)).toBe(result.forwardedAmount)
       expect(await tokenServiceA.getBalance(holder)).toBe(0n)
-      // Escrow physically moved: A released the burn amount, the fee went to the relayer (not
-      // escrow), and the SIPA is drained.
+      // Escrow physically moved: A released the burn amount, the processor tip and deposit fee
+      // went to the relayer (not escrow), and the SIPA is drained.
       expect(await erc20BalanceOf(stackA.publicClient, underlying, portalA)).toBe(
         escrowABefore - migratedAmount,
       )
       expect(await erc20BalanceOf(stackB.publicClient, underlying, relayerAddr)).toBe(
-        relayerBefore + DEPOSIT_FEE,
+        relayerBefore + WITHDRAW_PROCESSOR_TIP + DEPOSIT_FEE,
       )
       expect(await erc20BalanceOf(stackB.publicClient, underlying, result.sipaAddress)).toBe(0n)
     },

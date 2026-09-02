@@ -20,6 +20,7 @@ import {
 } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import {
   OxidePortalEventsAbi,
   encodeDeploySIPA,
@@ -34,6 +35,7 @@ import {
   EMPTY_SIGNED_TERMS,
   encodeRecoverErc20Call,
   fetchSipaNotes,
+  isSipaDepositClaimed,
   MULTICALL3_ADDRESS,
   readDepositFee,
   readDepositMessageKey,
@@ -47,6 +49,35 @@ import type { SIPABroadcasterContract } from "../../src/index.js"
 const SIPA = "0x1234567890abcdef1234567890abcdef12345678" as Address
 const PORTAL = "0x7992CD55908B19b60bc46926dEb9B1f1DFb6E0A9" as Address
 const TX_HASH = `0x${"ab".repeat(32)}` as Hex
+
+describe("isSipaDepositClaimed", () => {
+  it("uses the live nullifier tree as the claimed source of truth", async () => {
+    const getNullifierMembershipWitness = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ leafIndex: 7n })
+    const params = {
+      l1Portal: PORTAL,
+      l1ChainId: 31337n,
+      l2Token: AztecAddress.fromBigIntUnsafe(0x1234n),
+      rollupVersion: 7n,
+      recipient: AztecAddress.fromBigIntUnsafe(0xbee0n),
+      messageSecret: new Fr(11n),
+      amount: 100n,
+      inboxIndex: 9n,
+      masterNullifierHidingKey: GrumpkinScalar.random(),
+    }
+
+    expect(await isSipaDepositClaimed({ getNullifierMembershipWitness } as never, params)).toBe(
+      false,
+    )
+    expect(await isSipaDepositClaimed({ getNullifierMembershipWitness } as never, params)).toBe(
+      true,
+    )
+    expect(getNullifierMembershipWitness.mock.calls[0]![0]).toBe("latest")
+    expect(String(getNullifierMembershipWitness.mock.calls[0]![1])).toMatch(/^0x[0-9a-f]+$/)
+  })
+})
 
 function depositLog(portal: Address, key: Hex, index: bigint) {
   const topics = encodeEventTopics({

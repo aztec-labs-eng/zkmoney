@@ -59,6 +59,7 @@ import {
   type ClassWitnessInput,
   type ObsidionAccount,
   type ObsidionWallet,
+  type SelfResolvedSipa,
   type SipaResolverOperatorRecord,
   type TokenService,
 } from "@obsidion/sdk"
@@ -280,6 +281,15 @@ export interface SipaDepositGateway {
   /** The current local deposit records (feed). */
   records(): SIPADepositRecord[]
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void
+  /**
+   * Publish a SIPA the caller already self-resolved (intra-rollup migrate). Same ClaimFPC-sponsored
+   * `broadcast_sipa` as Receive; re-derives from `(day, nonce)` and refuses if the address moved.
+   */
+  broadcastResolvedSipa(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    sipa: SelfResolvedSipa,
+  ): Promise<void>
 }
 
 let singleton: RealSipaDepositGateway | undefined
@@ -737,7 +747,24 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress)
-    maybeRefuelFpc({ wallet, contractService })
+    maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
+  }
+
+  async broadcastResolvedSipa(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    sipa: SelfResolvedSipa,
+  ): Promise<void> {
+    this.bind(wallet)
+    const tuple = await getOxideTuple(this.config)
+    const keys = await this.unlockedKeys(wallet)
+    if (!keys) throw new Error("no account for this session — enter with your passkey first")
+    await this.broadcastSipa(wallet, contractService, tuple, keys, {
+      address: sipa.sipaAddress,
+      day: sipa.resolution.day,
+      nonce: sipa.resolution.nonce,
+      published: false,
+    })
   }
 
   /**

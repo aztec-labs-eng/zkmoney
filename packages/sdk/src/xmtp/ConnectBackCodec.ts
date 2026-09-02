@@ -10,7 +10,7 @@
  * recovered from the XMTP conversation; the tag is accepted only after a
  * registry forward-resolve whose XMTP binding matches that sender.
  *
- * Payload encoding: UTF-8 JSON (mirrors `AztecSendTransferCodec`).
+ * Payload encoding: UTF-8 JSON.
  */
 
 import { ContentTypeId } from "@xmtp/content-type-primitives"

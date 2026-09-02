@@ -13,7 +13,13 @@
 import type { Address, Hex, PublicClient } from "viem"
 import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecAddress } from "@aztec/aztec.js/addresses"
+import { EthAddress, type AztecAddress } from "@aztec/aztec.js/addresses"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import type { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import {
+  computeDepositMessageHash,
+  computeSiloedDepositMessageNullifier,
+} from "@oxide/oxide-lib/deposit_message_hashing.js"
 import {
   DepositFeeStoreAbi,
   SIPAAbi,
@@ -51,6 +57,49 @@ function toBigInt(value: unknown): bigint {
     return (value as { toBigInt(): bigint }).toBigInt()
   }
   return BigInt(value as number | string)
+}
+
+/**
+ * Chain-authoritative consumed check for one same-rollup SIPA sweep. The nullifier is derived from
+ * the deposit message and the recipient's NHK, then looked up at the live rollup tip; no wallet
+ * deposit record or local claimed-index list participates.
+ */
+export async function isSipaDepositClaimed(
+  node: Pick<AztecNode, "getNullifierMembershipWitness">,
+  params: {
+    l1Portal: Address
+    l1ChainId: bigint
+    l2Token: AztecAddress
+    rollupVersion: bigint
+    recipient: AztecAddress
+    messageSecret: Fr
+    amount: bigint
+    inboxIndex: bigint
+    masterNullifierHidingKey: GrumpkinScalar
+  },
+): Promise<boolean> {
+  // oxide-lib currently resolves its Aztec value classes through a second workspace pin. The
+  // values are wire-identical; keep the nominal-version bridge at this package boundary.
+  const messageHash = await computeDepositMessageHash(
+    {
+      l1Portal: EthAddress.fromString(params.l1Portal),
+      l1ChainId: params.l1ChainId,
+      l2Portal: params.l2Token,
+      rollupVersion: params.rollupVersion,
+    } as never,
+    {
+      sharedSecretSalt: params.messageSecret,
+      recipient: params.recipient,
+      amount: params.amount,
+      messageLeafIndex: new Fr(params.inboxIndex),
+    } as never,
+  )
+  const nullifier = await computeSiloedDepositMessageNullifier(
+    params.l2Token as never,
+    messageHash,
+    params.masterNullifierHidingKey as never,
+  )
+  return (await node.getNullifierMembershipWitness("latest", nullifier as never)) !== undefined
 }
 
 /**
