@@ -251,15 +251,26 @@ ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
 
 # account-service tenant DB (domain_claims / app_attest_keys) —
 # its postgres came up with packages/backend/docker-compose.yml above. Apply migrations
-# (idempotent); retry until postgres is accepting connections. Without this the
-# domain-signer /sign 503s on the missing claims table (onboarding never lands the claim).
+# (idempotent); retry while postgres is not yet accepting connections, then give up. Without the
+# tables the domain signer's /sign 503s "name policy store unavailable" and onboarding never
+# lands a claim, so the wallet never reveals a deposit address.
 echo "Migrating account-service DB..."
-for _ in $(seq 1 15); do
+ACCOUNT_DB_MIGRATED=0
+for _ in $(seq 1 30); do
   (cd "$BACKEND_DIR/account-service" && \
     DATABASE_URL="postgresql://postgres:postgres@localhost:5432/account_service" \
-    pnpm db:migrate) && break
+    pnpm db:migrate) && { ACCOUNT_DB_MIGRATED=1; break; }
   sleep 2
 done
+# account-service's /health does not read postgres, so the endpoint summary calls the stack up
+# either way and the break only shows as an e2e timeout twenty minutes downstream. Stop here.
+# `docker exec ens-gateway-db` reaching postgres while :5432 refuses means the container is
+# running without its host port published.
+if [ "$ACCOUNT_DB_MIGRATED" != 1 ]; then
+  echo "account-service migrations failed — postgres never accepted a connection on :5432." >&2
+  echo "  docker compose -f $BACKEND_DIR/docker-compose.yml ps" >&2
+  exit 1
+fi
 
 echo ""
 echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."
