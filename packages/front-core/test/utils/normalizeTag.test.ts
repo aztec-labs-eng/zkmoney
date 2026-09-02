@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { isValidTag, normalizeTag, validateTag } from "../../src/utils/normalizeTag"
+import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { isTagShape, isValidTag, normalizeTag, validateTag } from "../../src/utils/normalizeTag"
 
 describe("normalizeTag", () => {
   it("strips @, the .zk.money suffix and case", () => {
@@ -9,10 +10,9 @@ describe("normalizeTag", () => {
 })
 
 describe("validateTag", () => {
-  it("accepts every X handle shape", () => {
-    // X: 1-15 chars of [A-Za-z0-9_], underscores anywhere including the edges.
-    for (const handle of ["x", "a1", "honk_the_g00se", "_alice", "bob_", "___", "ABC"]) {
-      expect(validateTag(handle), handle).toEqual({ valid: true })
+  it("accepts short alphanumerics and a leading underscore run", () => {
+    for (const tag of ["x", "a1", "_alice", "___", "ABC"]) {
+      expect(validateTag(tag), tag).toEqual({ valid: true })
     }
   })
 
@@ -24,7 +24,7 @@ describe("validateTag", () => {
   it("rejects empty, over-long, and hyphen-edged tags", () => {
     expect(isValidTag("")).toBe(false)
     expect(isValidTag("@.zk.money")).toBe(false)
-    expect(isValidTag("a".repeat(33))).toBe(false)
+    expect(isValidTag("a".repeat(MAX_TAG_LENGTH + 1))).toBe(false)
     expect(isValidTag("-alice")).toBe(false)
     expect(isValidTag("alice-")).toBe(false)
   })
@@ -33,5 +33,38 @@ describe("validateTag", () => {
     for (const tag of ["al ice", "al.ice", "al+ice", "alice!", "aliçe", "al/ice"]) {
       expect(isValidTag(tag), tag).toBe(false)
     }
+  })
+
+  it("rejects an underscore past the leading run, naming it", () => {
+    for (const tag of ["honk_the_g00se", "bob_", "a_b"]) {
+      expect(validateTag(tag), tag).toEqual({
+        valid: false,
+        error: "Underscores only at the start",
+      })
+    }
+  })
+})
+
+/**
+ * The charset can spell labels ENSIP-15 rejects, and a claim on one lands under a node no ENS
+ * client resolves. These are the shapes that reach the normalizer rather than the charset.
+ */
+describe("isTagShape", () => {
+  it("rejects a label extension", () => {
+    for (const tag of ["xn--foo", "ab--cd", "he--llo", "0x--ab"]) {
+      expect(isTagShape(tag), tag).toBe(false)
+    }
+    // Only the 3rd and 4th position are fenced.
+    expect(isTagShape("a--bc")).toBe(true)
+    expect(isTagShape("abc--de")).toBe(true)
+  })
+
+  it("rejects an underscore past the leading run", () => {
+    expect(isTagShape("bob_smith")).toBe(false)
+    expect(isTagShape("_alice")).toBe(true)
+  })
+
+  it("rejects a tag the normalizer would rewrite rather than folding it", () => {
+    expect(isTagShape("Alice")).toBe(false)
   })
 })

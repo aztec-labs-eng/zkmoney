@@ -4,6 +4,8 @@ import type { Address, Hex } from "viem"
 import {
   deriveBootstrapKey,
   isRegistrationEscalated,
+  isValidTag,
+  normalizeTag,
   useAccountContext,
   useAztecContext,
   useConfigValue,
@@ -157,7 +159,14 @@ export function OnboardingScreen({
   /** Landing-layout content above the invitation step (the /link paylink summary). */
   inviteHeader?: ReactNode
 }) {
-  const { handle: routeHandle } = useParams()
+  // `/claim/:handle` is the only tag source that skips the invitation step's own check, and with
+  // `entry=passkey` it opens straight on terms. An unusable tag is dropped rather than carried into
+  // the claim, so the wizard falls back to asking for one.
+  const { handle: routeParam } = useParams()
+  const routeHandle = (() => {
+    const bare = routeParam === undefined ? undefined : normalizeTag(routeParam)
+    return bare && isValidTag(bare) ? bare : undefined
+  })()
   const { pathname } = useLocation()
   const [params] = useSearchParams()
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
