@@ -132,9 +132,8 @@ export type PaylinkSponsorContext = ClaimSponsorContext
 
 /**
  * Where a `claim_to_l1` burns to and what it pays. `l1Recipient` is opaque to the escrow, so a
- * swap-on-withdraw passes the counterfactual `SwapEscrow` from `planSwapOnWithdraw` here and its
- * factory `deploy` broadcast in `teeUnsignedInteractions` — the same two halves a direct
- * withdrawal uses.
+ * swap-on-withdraw passes the counterfactual `SwapEscrow` from `planSwapOnWithdraw` here; see
+ * {@link PaylinkService.claimSponsoredPaylinkToL1} for the broadcast half.
  */
 export type ClaimToL1Args = {
   l1Recipient: EthAddress
@@ -147,8 +146,6 @@ export type ClaimToL1Args = {
     proof: (FieldLike | string)[]
     public_inputs: string[]
   }
-  /** Non-token calls riding the burn tx that the TEE does not sign (the swap escrow broadcast). */
-  teeUnsignedInteractions?: ContractFunctionInteraction[]
 }
 
 /** A master-secret-recovered escrow: everything `refundPaylink` needs, plus its claim status. */
@@ -444,7 +441,6 @@ export class PaylinkService extends ServiceBase {
       batchSender: this.sender.getAddress(),
       submitContext,
       options,
-      teeUnsignedInteractions: args.teeUnsignedInteractions,
     })
     return this.sendAndWait(initFn, buildResult, {
       sendOptions,
@@ -1436,7 +1432,11 @@ export class PaylinkService extends ServiceBase {
   public async claimSponsoredPaylinkToL1(
     claimParams: PaylinkParams,
     sponsor: PaylinkSponsorContext,
-    args: ClaimToL1Args,
+    args: ClaimToL1Args & {
+      /** Non-token calls riding the burn tx unsigned by the TEE — the swap escrow's deploy
+       *  broadcast (`swapBroadcastCall`), the same seam `exitToL1PrivateSponsored` exposes. */
+      teeUnsignedInteractions?: ContractFunctionInteraction[]
+    },
     options?: { operationId?: string },
   ): Promise<string> {
     const user = this.asObsidionAccount().getAddress()

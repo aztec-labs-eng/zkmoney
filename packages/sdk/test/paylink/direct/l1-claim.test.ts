@@ -1,6 +1,6 @@
 /**
  * PaylinkDirect.claim_to_l1 through `PaylinkService.claimPaylinkToL1`: bearer claim straight to an
- * Ethereum address, or to a planned swap escrow with the deploy broadcast riding the same tx.
+ * Ethereum address.
  *
  * Proves the burn publishes one enclave-signed withdrawal for the escrow amount, consumes the
  * escrow nullifier, and that a rejected claim leaves the creator's refund path open.
@@ -15,16 +15,10 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import {
-  ContractInstanceWithAddress,
-  type ContractFunctionInteraction,
-} from "@aztec/aztec.js/contracts"
+import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { TxHash } from "@aztec/stdlib/tx"
 import { readFileSync } from "fs"
 import { resolve } from "path"
-import type { Address } from "viem"
-import { deploySwapEscrowFactory, predictSwapEscrowAddress } from "@oxide/l1-contracts"
-import { SIPABroadcasterContract } from "@obsidion/contracts"
 
 import {
   RECEIVER_ACCOUNT_INDEX,
@@ -42,15 +36,7 @@ import {
   ZERO_TIPS,
   type L1ClaimTips,
 } from "../../utils/paylinkL1Claim"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  TokenService,
-  getSipaBroadcasterArtifact,
-  planSwapOnWithdraw,
-  readFpcFundingCut,
-  swapBroadcastCall,
-} from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { PaylinkService, type PaylinkParams } from "../../../src/services/PaylinkService"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -58,10 +44,6 @@ import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x1111111111111111111111111111111111111111")
 const AMOUNT = 1_000_000n
-/** Large enough to clear the swap's processor + relayer tips with input to spare. */
-const SWAP_AMOUNT = 10n ** 18n
-const SWAP_TIPS: L1ClaimTips = { processorTip: 10n ** 17n, proverTip: 0n }
-const SWAP_RELAYER_TIP = 10n ** 16n
 
 describe("PaylinkDirect: claim_to_l1", () => {
   let sandbox: OxideTokenSandbox
@@ -141,12 +123,12 @@ describe("PaylinkDirect: claim_to_l1", () => {
     )
   }, 600_000)
 
-  async function createDirectPaylink(window: { from: bigint; until: bigint }, amount = AMOUNT) {
+  async function createDirectPaylink(window: { from: bigint; until: bigint }) {
     const balanceBefore = await tokenService.getBalance(senderAccount)
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
     const params = await paylinkService.createPaylinkContract(
       {
-        amount,
+        amount: AMOUNT,
         hash: commitment,
         token,
         from_claimable: window.from,
@@ -157,7 +139,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
       { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
     await waitForPaylinkDepositMined(node, params)
-    await waitForBalance(tokenService, senderAccount, balanceBefore - amount)
+    await waitForBalance(tokenService, senderAccount, balanceBefore - AMOUNT)
     return params
   }
 
@@ -169,7 +151,6 @@ describe("PaylinkDirect: claim_to_l1", () => {
     params: PaylinkParams,
     l1Recipient: EthAddress,
     tips: L1ClaimTips = ZERO_TIPS,
-    teeUnsignedInteractions?: ContractFunctionInteraction[],
   ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
     const instance = await escrowInstance(
       receiverPaylinkService,
@@ -179,7 +160,6 @@ describe("PaylinkDirect: claim_to_l1", () => {
     const result = await receiverPaylinkService.claimPaylinkToL1(params, {
       l1Recipient,
       ...tips,
-      teeUnsignedInteractions,
     })
     const { txHash } = await result.txPromise
     return { txHash: TxHash.fromString(txHash), instance }
@@ -296,75 +276,4 @@ describe("PaylinkDirect: claim_to_l1", () => {
     await claimToL1(params, L1_RECIPIENT)
     expect(await isClaimed(params)).toBe(true)
   }, 400_000)
-
-  it("burns to a planned swap escrow with the deploy broadcast riding the same tx", async () => {
-    const { publicClient, relayerWallet, l1Deployment } = sandbox.oxideStack
-    const dai = l1Deployment.testToken as Address
-    // Only the factory's CREATE2 commitment is under test, so the swap legs are marker addresses.
-    const marker = (byte: string) => `0x${byte.repeat(20)}` as Address
-    const swapEscrowFactory = await deploySwapEscrowFactory(
-      relayerWallet as never,
-      publicClient as never,
-      { dai, usdc: marker("aa"), usdt: marker("bb"), weth: marker("ee"), router: marker("cc") },
-    )
-    const broadcasterArtifact = await getSipaBroadcasterArtifact()
-    const deployed = await SIPABroadcasterContract.deploy(wallet, broadcasterArtifact).send({
-      from: senderAccount.getAddress(),
-      fee: { paymentMethod: sandbox.sponsoredFeePaymentMethod },
-    })
-    const broadcasterAddress = deployed.contract.address
-    await receiverWallet.registerContract(
-      (await node.getContract(broadcasterAddress))!,
-      broadcasterArtifact,
-    )
-    const broadcaster = SIPABroadcasterContract.at(
-      broadcasterAddress,
-      broadcasterArtifact,
-      receiverWallet as never,
-    )
-
-    const params = await createDirectPaylink(await openWindow(), SWAP_AMOUNT)
-    const plan = planSwapOnWithdraw({
-      swapEscrowFactory,
-      output: "ETH",
-      l1Recipient: L1_RECIPIENT.toString() as Address,
-      amount: SWAP_AMOUNT,
-      ...SWAP_TIPS,
-      fpcFundingCut: await readFpcFundingCut(publicClient, l1Deployment.tokenPortal),
-      relayerTip: SWAP_RELAYER_TIP,
-    })
-    const broadcast = swapBroadcastCall(broadcaster, plan, { swapEscrowFactory, dai })
-
-    const { txHash, instance } = await claimToL1(
-      params,
-      EthAddress.fromString(plan.escrow),
-      SWAP_TIPS,
-      [broadcast],
-    )
-
-    // The burn pays the escrow, not the final recipient, and the enclave signed exactly that.
-    const published = await readPublishedL1Claim(node, txHash, token, sandbox.teeSigner)
-    expect(published).toHaveLength(1)
-    const w = published[0]!
-    expect(w.l1Recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
-    expect(w.amount).toBe(SWAP_AMOUNT)
-    expect(w.processorTip).toBe(SWAP_TIPS.processorTip)
-    expect(w.signedByEnclave).toBe(true)
-    // The deployed factory agrees the burn recipient is the escrow these args deploy to.
-    expect(
-      (
-        await predictSwapEscrowAddress(publicClient as never, swapEscrowFactory, plan.escrowArgs)
-      ).toLowerCase(),
-    ).toBe(plan.escrow.toLowerCase())
-    // The broadcaster's discovery event landed in the burn tx.
-    const effect = await node.getTxEffect(txHash)
-    expect(
-      effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcasterAddress)),
-    ).toBe(true)
-
-    expect(await isClaimed(params)).toBe(true)
-    expect(
-      await escrowBalance(receiverTokenService, instance.address, recipientAccount.getAddress()),
-    ).toBe(0n)
-  }, 600_000)
 })
