@@ -1,8 +1,8 @@
 /**
- * The tag→nameHash match surfaces: the entry-path pair (`tagMatches`/`confirmTag`) must
- * propagate the FORM that hashed — the caller-supplied handle arrives with query-string
- * casing — and the production detection resolver must delegate to the shared matcher
- * rather than a local comparison.
+ * The tag→nameHash match surfaces: the entry-path pair (`tagMatches`/`confirmTag`) and the
+ * production detection resolver, which must delegate to the shared matcher rather than a local
+ * comparison. A tag hashes folded, so every one of them answers in the folded form whatever
+ * casing the caller arrived with.
  */
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -36,8 +36,13 @@ describe("tagMatches / confirmTag", () => {
     expect(tagMatches(claim("alice"), "Alice")).toBe("alice")
   })
 
-  it("returns the case-preserved form for a mixed-case registration", () => {
-    expect(tagMatches(claim("Alice"), "@Alice")).toBe("Alice")
+  it("answers folded however the claim and the handle were cased", () => {
+    // A registration cannot be mixed-case: composeWireNameHash folds, so claim("Alice") is
+    // the same node as claim("alice") and both reach it as "alice".
+    expect(claim("Alice").nameHash).toBe(claim("alice").nameHash)
+    for (const handle of ["Alice", "@Alice", "ALICE", "alice"]) {
+      expect(tagMatches(claim("Alice"), handle)).toBe("alice")
+    }
   })
 
   it("returns null for a handle that is not the claimed tag", () => {
@@ -61,15 +66,15 @@ describe("tagMatches / confirmTag", () => {
 describe("resolveLocalTag (production detection resolver)", () => {
   beforeEach(() => localStorage.clear())
 
-  it("delegates to the shared matcher: a raw-cased stored handle matches its registration", async () => {
+  it("delegates to the shared matcher: a stored handle resolves folded, whatever its case", async () => {
     saveWalletIdentity({ handle: "Alice", address: "0x" + "11".repeat(32), claimedAt: 1 })
     const nameHash = composeWireNameHash("Alice", DOMAIN)
-    await expect(resolveLocalTag(nameHash, {} as never)).resolves.toBe("Alice")
+    await expect(resolveLocalTag(nameHash, {} as never)).resolves.toBe("alice")
   })
 
   it("returns null when the stored handle cannot reach the registered node", async () => {
     saveWalletIdentity({ handle: "alice", address: "0x" + "11".repeat(32), claimedAt: 1 })
-    const mixedHash = composeWireNameHash("Alice", DOMAIN)
-    await expect(resolveLocalTag(mixedHash, {} as never)).resolves.toBeNull()
+    const otherHash = composeWireNameHash("bob", DOMAIN)
+    await expect(resolveLocalTag(otherHash, {} as never)).resolves.toBeNull()
   })
 })

@@ -1,5 +1,5 @@
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { OnboardingModal, OnboardingSpinnerBody } from "../OnboardingModal"
+import { OnboardingCard, OnboardingSpinnerBody } from "../OnboardingCard"
 
 /**
  * Claim retry modal: shown when the auto-started claim fails so it can be
@@ -23,16 +23,16 @@ export function ClaimTagModal({
 }) {
   if (busy) {
     return (
-      <OnboardingModal
+      <OnboardingCard
         className="ww-modal--create"
         banner={`People pay to '${handle}.zk.money', instead of a complex 0x hex address.`}
       >
         <OnboardingSpinnerBody label="Claiming your tag..." onCancel={onCancel} />
-      </OnboardingModal>
+      </OnboardingCard>
     )
   }
   return (
-    <OnboardingModal onClose={onClose}>
+    <OnboardingCard onClose={onClose}>
       <div className="ww-invite-modal-head">
         <Icon name="check-seal" size={56} color="#A000FF" />
         <h2 className="ww-invite-modal-title">You're almost in</h2>
@@ -46,20 +46,20 @@ export function ClaimTagModal({
         </p>
       )}
       <PrimaryGradientButton title="Claim @tag" onClick={onClaim} />
-    </OnboardingModal>
+    </OnboardingCard>
   )
 }
 
 /** The brief "All set!" success card between the claim and the carousel. */
 export function AllSetModal() {
   return (
-    <OnboardingModal narrow>
+    <OnboardingCard narrow>
       <div className="ww-invite-spinner" data-testid="all-set">
         <Icon name="check-circle" size={32} color="var(--accent-green)" />
         <span className="zkm-type-body" style={{ color: "var(--text-primary)" }}>
           All set!
         </span>
       </div>
-    </OnboardingModal>
+    </OnboardingCard>
   )
 }

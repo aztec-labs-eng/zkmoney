@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { Icon } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
@@ -48,14 +48,32 @@ export function WithdrawalAssetPicker({
   const labelId = useId()
   const listboxId = useId()
   const selected = withdrawalReceiveAsset(value)
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (event: MouseEvent) => {
+      if (!anchorRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      setOpen(false)
+      triggerRef.current?.focus()
+    }
+    document.addEventListener("mousedown", onDown)
+    document.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onDown)
+      document.removeEventListener("keydown", onKey)
+    }
+  }, [open])
 
   return (
-    <div
-      className="ww-deposit__fact"
-      onKeyDown={(event) => event.key === "Escape" && setOpen(false)}
-    >
+    <div className="ww-deposit__fact" ref={anchorRef}>
       <span id={labelId}>Receive as</span>
       <button
+        ref={triggerRef}
         type="button"
         className="zkm-btn-reset ww-deposit__pill"
         aria-labelledby={labelId}
@@ -80,6 +98,7 @@ export function WithdrawalAssetPicker({
               onClick={() => {
                 onChange(option.id)
                 setOpen(false)
+                triggerRef.current?.focus()
               }}
             >
               <img src={option.icon} alt="" width={30} height={30} />
