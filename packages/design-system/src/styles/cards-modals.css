@@ -265,6 +265,29 @@
   text-align: right;
   overflow-wrap: anywhere;
 }
+.zkm-confirm-detail-row__hint-btn {
+  display: inline-flex;
+  vertical-align: -2px;
+  padding: 5px;
+  margin: -5px 0 -5px -1px;
+  border-radius: 50%;
+  color: var(--text-secondary);
+}
+.zkm-confirm-detail-row__hint-btn:hover,
+.zkm-confirm-detail-row__hint-btn[aria-expanded="true"] {
+  color: #fff;
+}
+.zkm-confirm-detail-row__hint-btn:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 1px;
+}
+.zkm-confirm-detail-row__hint {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
 
 .zkm-cancel-sheet {
   display: flex;

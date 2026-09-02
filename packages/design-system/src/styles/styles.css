@@ -203,6 +203,15 @@
   text-align: inherit;
 }
 
+.zkm-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 /* Press feedback: slight shrink + dim. Subtle so a press on a wide row cannot pull edge
    content out from under the pointer before release. */
 .zkm-pressable {

@@ -28,3 +28,11 @@ export const NetworkRow: Story = {
 export const LongValue: Story = {
   args: { label: "Recipient", value: "0x84f3c1b29a77e04d5fbb61a2c83fd09c21aa40be" },
 }
+
+export const WithHint: Story = {
+  args: {
+    label: "Registration fee",
+    value: "5 DAI",
+    hint: "Funds the pool that pays your network fees.",
+  },
+}
