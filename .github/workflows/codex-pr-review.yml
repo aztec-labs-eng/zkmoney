@@ -8,11 +8,18 @@ on:
       - reopened
       - ready_for_review
       - edited
+      - labeled
       - unlabeled
 
-# When several commits are pushed quickly, only review the newest version.
+# Runs for one PR share a group so a newer trigger cancels a review in flight: a fresh push, or the
+# codex-review-pause label going on. Events the review job ignores (title edits, other labels) get a
+# group of their own so they cancel nothing.
 concurrency:
-  group: codex-review-${{ github.event.pull_request.number }}
+  group: >-
+    codex-review-${{ github.event.pull_request.number }}-${{
+    ((github.event.action == 'edited' && github.event.changes.base == null) ||
+    ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+    github.event.label.name != 'codex-review-pause')) && github.run_id || 'pr' }}
   cancel-in-progress: true
 
 jobs:
@@ -21,12 +28,15 @@ jobs:
     # - skip fork PRs because GitHub does not expose repository secrets
     # - skip Dependabot because it also cannot access Actions secrets
     # - on edited events, only react to a base branch change
+    # - labeled events never review; codex-review-pause going on is only a trigger so the
+    #   concurrency group cancels a review in flight
     # - on unlabeled events, only react to codex-review-pause coming off, which resumes the review
     if: >-
       !contains(github.event.pull_request.labels.*.name, 'codex-review-pause') &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.action != 'labeled' &&
       (github.event.action != 'edited' || github.event.changes.base != null) &&
       (github.event.action != 'unlabeled' || github.event.label.name == 'codex-review-pause')
 
