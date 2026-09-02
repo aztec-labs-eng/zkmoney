@@ -1,5 +1,4 @@
 import { BasePaylinkProcessor, DepositArg, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
-import { buildTransferMetaForSend } from "../../transferMeta.js"
 import {
   PROOF_FIELD_COUNT,
   ZKJWT_PUBLIC_INPUT_COUNT,
@@ -77,7 +76,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
       args.until_claimable,
       args.token,
       args.sender,
-      buildTransferMetaForSend({ memo: args.memo, senderTag: args.senderTag }),
+      args.meta,
     ]
   }
 

@@ -262,7 +262,19 @@ export class PaylinkService extends ServiceBase {
     const processor = PaylinkProcessorFactory.create(paylinkType)
     // Both flavors assert sender is present (refund rights bind to it); pass it through
     // only when a live account is set so pure arg-shaping fails loudly, not with a crash.
-    return processor.getConstructorArgs({ ...args, sender: this.sender?.getAddress() })
+    return processor.getConstructorArgs({
+      ...args,
+      sender: this.sender?.getAddress(),
+      meta: this.depositMeta(args),
+    })
+  }
+
+  /**
+   * The funding transfer's `Transfer.meta`. The deposit calldata and the sender's pull authwit
+   * must hash the same fields, so both derive it from here.
+   */
+  private depositMeta(args: Pick<PaylinkInitParams, "memo" | "senderTag">): Fr[] {
+    return buildTransferMetaForSend({ memo: args.memo, senderTag: args.senderTag })
   }
 
   /**
@@ -538,6 +550,7 @@ export class PaylinkService extends ServiceBase {
       args.amount,
       this.sender.getAddress(),
       instance.address,
+      this.depositMeta(args),
     )
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
@@ -1139,12 +1152,13 @@ export class PaylinkService extends ServiceBase {
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
-    // One passkey signature covers the funding-pull intent AND unlocks the session.
+    // One passkey signature covers the funding-pull intent AND unlocks the session. The intent
+    // hashes the deposit's own meta: the escrow forwards it into `transfer` unchanged.
     const pull = token.methods.transfer!(
       user,
       instance.address,
       args.amount,
-      emptyTransferMeta(),
+      this.depositMeta(args),
       0,
     )
     const intentHash = await computeAuthWitMessageHash(

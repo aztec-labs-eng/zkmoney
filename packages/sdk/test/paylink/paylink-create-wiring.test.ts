@@ -119,7 +119,7 @@ function makeService() {
     }),
   })
 
-  return { service, sendAndWaitSpy }
+  return { service, sendAndWaitSpy, tokenService }
 }
 
 const emailInitParams = {
@@ -198,8 +198,8 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
     )
   })
 
-  it("passes the memo as the trailing deposit meta", async () => {
-    const { service } = makeService()
+  it("passes the memo as the trailing deposit meta and hashes the pull authwit over it", async () => {
+    const { service, tokenService } = makeService()
 
     await service.createPaylinkContract(
       { ...emailInitParams, memo: "coffee" },
@@ -207,6 +207,15 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       { resolveSpendMetadata: async () => ({} as any) },
     )
 
-    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(buildTransferMetaForSend({ memo: "coffee" }))
+    const meta = buildTransferMetaForSend({ memo: "coffee" })
+    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(meta)
+    // The escrow forwards the deposit meta into `transfer`; an authwit over any other meta is
+    // rejected by the sender's account.
+    expect(tokenService.constructTransferCallAuthwit).toHaveBeenCalledWith(
+      emailInitParams.amount,
+      SENDER_ADDR,
+      INSTANCE_ADDR,
+      meta,
+    )
   })
 })

@@ -9,7 +9,6 @@
  *   create: [authorize_intents(pull), deposit, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
-import { emptyTransferMeta } from "@obsidion/core/constants"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM } from "@aztec/aztec.js/account"
