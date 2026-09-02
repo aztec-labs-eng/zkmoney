@@ -141,7 +141,7 @@ vi.mock("@obsidion/web-ds", () => ({
       {value}
     </div>
   ),
-  Spinner: () => null,
+  Spinner: () => <span aria-label="Loading" />,
   IconCircle: () => null,
   AuroraBackground: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   TopNavIconButton: ({ onClick, ariaLabel }: { onClick?: () => void; ariaLabel?: string }) => (
@@ -326,9 +326,8 @@ const render = (path = "/claim") =>
   })
 
 const buttons = () => Array.from(container.querySelectorAll("button"))
-/** The clickable spinner beside the address — the step's manual check. */
-const checkControl = () =>
-  container.querySelector('button[aria-label="Check again"]') as HTMLButtonElement | null
+/** The "Check again" text button under the address — the step's manual check. */
+const checkControl = () => buttons().find((b) => b.textContent === "Check again") ?? null
 const clickCheck = () =>
   act(async () => {
     const target = checkControl()
@@ -722,6 +721,18 @@ describe("pending step — the status check runs itself", () => {
       await vi.advanceTimersByTimeAsync(24_000)
     })
     expect(h.runDetectionTick.mock.calls.length).toBe(calls + 2)
+  })
+
+  it("the note under the address carries the manual check as text, with no spinner", async () => {
+    await walkToPendingWithKeys({ broadcast: false })
+    let release!: (outcome: "pending") => void
+    h.runDetectionTick.mockImplementation(() => new Promise((resolve) => (release = resolve)))
+    await clickCheck()
+    expect(button("Checking…")!.disabled).toBe(true)
+    await act(async () => release("pending"))
+    expect(container.textContent).toContain("Checked just now · Check again")
+    expect(checkControl()!.disabled).toBe(false)
+    expect(container.querySelector('.ww-deposit-address-block [aria-label="Loading"]')).toBeNull()
   })
 })
 
