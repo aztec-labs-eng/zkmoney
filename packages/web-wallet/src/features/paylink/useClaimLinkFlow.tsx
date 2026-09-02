@@ -5,6 +5,7 @@ import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { ClaimLinkModal, ClaimProvingModal, type ClaimStage } from "./ClaimLinkModal"
+import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
 import {
@@ -101,6 +102,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const [expanded, setExpanded] = useState(true)
   const [failed, setFailed] = useState(false)
   const [startedTs, setStartedTs] = useState(0)
+  const [l1Open, setL1Open] = useState(false)
   const autoCollapsed = useRef(false)
   // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
   const shown = useRef<string | null>(null)
@@ -158,6 +160,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     setStage(undefined)
     setExpanded(true)
     setFailed(false)
+    setL1Open(false)
     autoCollapsed.current = false
     if (!fragment) {
       setLink(null)
@@ -247,8 +250,22 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const modal =
     !fragment || !link ? null : phase === "claiming" && expanded ? (
       <ClaimProvingModal stage={stage} onCancel={() => setExpanded(false)} />
+    ) : phase === "view" && expanded && l1Open ? (
+      <ClaimToL1Modal
+        link={link}
+        fragment={fragment}
+        deps={claimDeps}
+        onClose={() => setL1Open(false)}
+        onDone={dismiss}
+      />
     ) : phase === "view" && expanded ? (
-      <ClaimLinkModal link={link} onClose={dismiss} onClaim={claim} onClaimApple={claimWithApple} />
+      <ClaimLinkModal
+        link={link}
+        onClose={dismiss}
+        onClaim={claim}
+        onClaimApple={claimWithApple}
+        onClaimToL1={link.flavor === "direct" ? () => setL1Open(true) : undefined}
+      />
     ) : null
 
   const toast =

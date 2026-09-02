@@ -8,9 +8,10 @@
  * funding-deposit redemption, and the amount/link formatting. Screens build
  * `PaylinkService` from the shared front-core contexts and call these helpers.
  */
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { formatUnits } from "viem"
+import { formatUnits, type Address } from "viem"
 import {
   PaylinkService,
   ContractService,
@@ -29,12 +30,17 @@ import {
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
+  WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
 import {
   parseEscrowAmount,
   TransactionStorage,
   TxLifecycleService,
   type PaylinkTransaction,
+  newWithdrawalLocalId,
+  upsertSavedL1WalletContact,
+  type AddressScreener,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -43,6 +49,11 @@ import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { runUserFlow } from "../provingGate"
+import {
+  ensureWithdrawalTracker,
+  getWithdrawalStore,
+  type WithdrawStage,
+} from "../withdraw/withdrawGateway"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
@@ -468,6 +479,102 @@ async function claimSponsoredLinkFlow(
     throw e
   }
   emitPaylinkStage("claimed", flavor, deps, params.taggingPublicKey, params.amount, decimals)
+}
+
+/**
+ * Sponsored `claim_to_l1` on a direct link: the escrow burns to `recipient` through the portal and
+ * the result is tracked as a withdrawal — the record is seeded pre-sign, marked mined, and armed on
+ * the chain watcher exactly like a balance withdrawal. No paylink queue row is written; the
+ * withdrawal record is the activity row. A create row this device made is still marked claimed.
+ */
+export function claimLinkToL1(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  recipient: Address,
+  screener: AddressScreener,
+  onStage: (stage: WithdrawStage) => void,
+  recipientAlias?: string,
+): Promise<WithdrawalRecord> {
+  return runUserFlow(() =>
+    claimLinkToL1Flow(deps, fragment, recipient, screener, onStage, recipientAlias),
+  )
+}
+
+async function claimLinkToL1Flow(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  recipient: Address,
+  screener: AddressScreener,
+  onStage: (stage: WithdrawStage) => void,
+  recipientAlias?: string,
+): Promise<WithdrawalRecord> {
+  onStage("building")
+  const params = decodePaylinkInline(fragment)
+  if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkDirect) {
+    throw new Error("Only direct links can be withdrawn to Ethereum")
+  }
+  // Same commit-point screen as a balance withdrawal: oxide's relayer enforces the policy at
+  // batching time, where a blocked recipient means a burned-but-never-finalized withdrawal.
+  const verdict = await screener.screen(recipient)
+  if (!verdict.compliant) {
+    throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
+  }
+  const svc = service(deps)
+  const sponsor = await claimSponsorContext(deps)
+  const store = getWithdrawalStore()
+  await store.load()
+  const token = await deps.tokenService.fetchTokenInformation()
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const operationId = nextOperationId("paylink-claim")
+  const localId = newWithdrawalLocalId()
+  await store.create({
+    localId,
+    operationId,
+    recipient,
+    recipientProvenance: "saved-recipient",
+    recipientAlias: recipientAlias?.trim() || undefined,
+    amount: formatUnits(params.amount, decimals),
+    tokenSymbol: token.symbol,
+    phase: "submitting",
+    startTime: Date.now(),
+  })
+  try {
+    onStage("proving")
+    const { txHash, blockNumber } = await svc.claimSponsoredPaylinkToL1(
+      params,
+      EthAddress.fromString(recipient),
+      { processorTip: WITHDRAW_PROCESSOR_TIP, proverTip: 0n },
+      sponsor,
+      { operationId },
+    )
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+    onStage("submitting")
+    const mined = await store.markMined(
+      localId,
+      txHash,
+      blockNumber,
+      params.amount.toString(),
+      WITHDRAW_PROCESSOR_TIP.toString(),
+    )
+    const tracker = await ensureWithdrawalTracker(deps.wallet)
+    await tracker?.watch(mined)
+    await markCreateRowClaimed(
+      params.secret.toString(),
+      "direct",
+      deps.account.getAddress().toString(),
+    )
+    void upsertSavedL1WalletContact({ address: recipient, name: recipientAlias })
+    emitPaylinkStage("claimed", "direct", deps, params.taggingPublicKey, params.amount, decimals)
+    return mined
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Withdrawal failed"
+    // A cancel thrown from the "proving" stage callback lands before the burn: drop the seed
+    // rather than leaving a failed row behind. A throw after the burn submitted keeps the record.
+    if (message === "Cancelled") await store.remove(localId).catch(() => {})
+    else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+    throw err
+  }
 }
 
 /**

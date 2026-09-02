@@ -35,11 +35,14 @@ export function ClaimLinkModal({
   onClose,
   onClaim,
   onClaimApple,
+  onClaimToL1,
 }: {
   link: PaymentLink
   onClose: () => void
   onClaim: () => void
   onClaimApple: () => void
+  /** Direct links only: open the withdraw-to-Ethereum prompt instead of claiming. */
+  onClaimToL1?: () => void
 }) {
   const config = getConfig()
   const claimed = link.status === "claimed"
@@ -112,10 +115,21 @@ export function ClaimLinkModal({
             </button>
           </div>
         ) : (
-          <div className="ww-claim-modal__actions">
-            <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onClose} />
-            <PrimaryGradientButton title="Accept" onClick={onClaim} />
-          </div>
+          <>
+            <div className="ww-claim-modal__actions">
+              <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onClose} />
+              <PrimaryGradientButton title="Accept" onClick={onClaim} />
+            </div>
+            {onClaimToL1 && (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-claim-modal__alt"
+                onClick={onClaimToL1}
+              >
+                Withdraw to Ethereum instead
+              </button>
+            )}
+          </>
         )}
       </div>
     </Modal>
