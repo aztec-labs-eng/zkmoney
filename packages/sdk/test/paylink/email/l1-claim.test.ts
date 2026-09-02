@@ -299,6 +299,14 @@ describe("PaylinkEmail: claim_to_l1", () => {
     expect(await isClaimed(params)).toBe(false)
   }, 300_000)
 
+  it("rejects a zero L1 recipient without consuming the note", async () => {
+    const params = await createEmailPaylink()
+    await expect(claimToL1(params, fixture, EthAddress.ZERO)).rejects.toThrow(
+      /l1 recipient required/,
+    )
+    expect(await isClaimed(params)).toBe(false)
+  }, 300_000)
+
   it("rejects a stale login token", async () => {
     const params = await createEmailPaylink()
     await expect(claimToL1(params, staleFixture, L1_RECIPIENT)).rejects.toThrow()

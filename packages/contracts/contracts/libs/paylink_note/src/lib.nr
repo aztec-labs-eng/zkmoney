@@ -165,6 +165,9 @@ pub fn execute_claim_to_l1(
     context: &mut PrivateContext,
 ) {
     enforce_claim_window(from_claimable_val, until_claimable_val, context);
+    // Neither the token nor the enclave bounds the recipient field; an over-wide value would burn
+    // to an address L1 can never reconstruct.
+    l1_recipient.validate();
 
     OxideToken::at(token_address)
         .withdraw(contract_address, l1_recipient, amount_val, processor_tip, prover_tip, 0)
