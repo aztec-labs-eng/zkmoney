@@ -312,6 +312,13 @@ export async function buildTeeOperation(
      *  simulation. Required for paylink flavour where `batchSender =
      *  claimer.account` but the spent notes are owned by `paylink.address`. */
     additionalScopes?: AztecAddress[]
+    /**
+     * Non-token calls riding the batch that the TEE does not sign (e.g. the swap-on-withdraw
+     * L1-operation broadcast). Same seam as `buildSponsoredTeeOperation`: they sit between the ops
+     * and `publish_da` in both the sim and finalized shapes, and `collectAccountingEffects` filters
+     * by token address so they never reach the attestation.
+     */
+    teeUnsignedInteractions?: ContractFunctionInteraction[]
   },
 ): Promise<BuildTeeOperationResult> {
   const {
@@ -322,20 +329,21 @@ export async function buildTeeOperation(
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
     additionalScopes: argsAdditionalScopes,
+    teeUnsignedInteractions = [],
   } = args
   if (operations.length === 0) {
     throw new Error("buildTeeOperation called with no operations")
   }
 
-  // The finalized batch is [reset_randomness_index, ...ops, publish_da], and the wallet merges one
-  // more fee call (sponsor-ZK FPC) into the same AppPayload. Overflowing ACCOUNT_MAX_CALLS fails
+  // The finalized batch is [...ops, ...teeUnsignedInteractions, publish_da], and the wallet merges
+  // one more fee call (sponsor-ZK FPC) into the same AppPayload. Overflowing ACCOUNT_MAX_CALLS fails
   // deep in payload encoding with an unhelpful error, so guard here before any proving work.
-  const batchCallCount = operations.length + 2
+  const batchCallCount = operations.length + teeUnsignedInteractions.length + 1
   if (batchCallCount + 1 > ACCOUNT_MAX_CALLS) {
     throw new Error(
-      `TEE batch of ${operations.length} operation(s) needs ${batchCallCount} entrypoint calls ` +
-        `(reset_randomness_index + ops + publish_da) plus the fee call, exceeding ACCOUNT_MAX_CALLS = ` +
-        `${ACCOUNT_MAX_CALLS}. Split the operations across transactions.`,
+      `TEE batch of ${operations.length} operation(s) and ${teeUnsignedInteractions.length} unsigned call(s) ` +
+        `needs ${batchCallCount} entrypoint calls (ops + unsigned + publish_da) plus the fee call, exceeding ` +
+        `ACCOUNT_MAX_CALLS = ${ACCOUNT_MAX_CALLS}. Split the operations across transactions.`,
     )
   }
 
@@ -374,6 +382,7 @@ export async function buildTeeOperation(
   for (const op of operations) {
     simBatchCalls.push(buildOperationCall(op, [seedCapsule]))
   }
+  simBatchCalls.push(...teeUnsignedInteractions)
 
   // 2. Finalizer: consumes the wallet's simulation result and produces the
   // production payload. Everything TEE-related (effects collection, spend
@@ -540,6 +549,7 @@ export async function buildTeeOperation(
     for (const op of operations) {
       realBatchCalls.push(buildOperationCall(op, realCallCapsules))
     }
+    realBatchCalls.push(...teeUnsignedInteractions)
     realBatchCalls.push(
       tokenContract.methods.publish_da!().with({
         capsules: [
@@ -582,7 +592,11 @@ export async function buildTeeOperation(
     // confidence log to be lazy).
     teeOpLogger.info("assembled exec payload", {
       tokenContract: tokenContract.address.toString(),
-      callLayout: [...operations.map((op) => `op:${op.kind}`), "publish_da"],
+      callLayout: [
+        ...operations.map((op) => `op:${op.kind}`),
+        ...teeUnsignedInteractions.map(() => "unsigned"),
+        "publish_da",
+      ],
       totalCalls: realBatchCalls.length,
       perCallCapsulesOnOps: realCallCapsules.length,
       publishDaCapsules: 4, // teeNotes, requiredNullifiers, teeMetadata, withdrawalMessageHashes

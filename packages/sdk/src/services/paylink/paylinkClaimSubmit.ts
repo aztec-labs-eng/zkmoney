@@ -99,6 +99,8 @@ export async function preparePaylinkClaimSubmit(args: {
   batchSender: AztecAddress
   submitContext: ClaimSubmitContext
   options?: MethodOptions
+  /** Non-token calls riding the batch unsigned by the TEE — see `buildTeeOperation`. */
+  teeUnsignedInteractions?: ContractFunctionInteraction[]
 }): Promise<PreparedPaylinkClaimSubmit> {
   const { wallet, node, interaction, batchSender, submitContext, options } = args
 
@@ -158,6 +160,7 @@ export async function preparePaylinkClaimSubmit(args: {
         ],
         buildOperationCall,
         resolveSpendMetadata,
+        teeUnsignedInteractions: args.teeUnsignedInteractions,
       },
     )
     return { interaction: batchCall, sendOpts }

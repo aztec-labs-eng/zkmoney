@@ -1,15 +1,11 @@
 /**
- * Test-side submit path for `claim_to_l1` on a paylink escrow, plus the assertion that the
- * resulting burn published a withdrawal the enclave actually signed. The SDK grows no public
- * method for this in step 1, so the suite builds the `outerCall` TEE operation itself, mirroring
- * `buildOxideTokenTeeCall` in `test/alpha_account/helpers.ts`.
+ * Assertions around a `claim_to_l1` burn: that it published a withdrawal the enclave actually
+ * signed, plus balance helpers for the escrow and the creator.
  */
-import { NO_WAIT, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import type { EthAddress } from "@aztec/aztec.js/addresses"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
-import { type AztecNode, waitForTx } from "@aztec/aztec.js/node"
-import { TxHash } from "@aztec/stdlib/tx"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import type { TxHash } from "@aztec/stdlib/tx"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import type { ContractName } from "@obsidion/contracts"
 import {
@@ -23,73 +19,27 @@ import { k1NoteSignatureToRS, type LocalTeeSigner } from "@oxide/tee-enclave/sig
 import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
 import type { K1NoteSignature } from "@oxide/oxide-lib/types.js"
 
-import type { OxideTokenContract } from "../../src/index.js"
 import type { PaylinkService, PaylinkParams } from "../../src/services/PaylinkService.js"
 import type { TokenService } from "../../src/services/TokenService.js"
 import { reconstructPaylinkPublicKeys } from "../../src/services/paylink/paylinkKeys.js"
-import { makePaylinkSpendMetadataResolver } from "../../src/services/paylink/paylinkSpendMetadata.js"
-import { buildOxideTokenTeeCall, type OxideTokenTeeTestContext } from "../alpha_account/helpers.js"
-import type { OxideTokenSandbox } from "./oxideTokenSandbox.js"
 
 export type L1ClaimTips = { processorTip: bigint; proverTip: bigint }
 export const ZERO_TIPS: L1ClaimTips = { processorTip: 0n, proverTip: 0n }
 
-/** Rebuild the escrow in the claimer's PXE and hand back what the claim needs. */
-export async function reconstructEscrowForClaim(
+/** The escrow's instance as rebuilt in the claimer's PXE. */
+export async function escrowInstance(
   paylinkService: PaylinkService,
   paylinkType: ContractName,
   params: PaylinkParams,
-) {
+): Promise<ContractInstanceWithAddress> {
   const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
-  const { contract, instance } = await paylinkService.reconstructPaylinkContract(
+  const { instance } = await paylinkService.reconstructPaylinkContract(
     paylinkType,
     params.secret,
     params.initHash,
     publicKeys,
   )
-  const resolveSpendMetadata = makePaylinkSpendMetadataResolver(
-    instance,
-    new TxHash(Fr.fromString(params.txHash)),
-    { secretKey: params.secret, publicKeys },
-  )
-  return { escrow: contract, instance, resolveSpendMetadata }
-}
-
-/**
- * Submit an already-built `claim_to_l1` interaction from `claimer` through the TEE operation
- * pipeline and wait for it to mine. Returns the burn tx hash.
- */
-export async function submitEscrowOuterCall(args: {
-  sandbox: OxideTokenSandbox
-  claimerWallet: OxideTokenTeeTestContext["wallet"]
-  claimerTokenService: TokenService
-  claimer: AztecAddress
-  instance: ContractInstanceWithAddress
-  interaction: ContractFunctionInteraction
-  resolveSpendMetadata: ReturnType<typeof makePaylinkSpendMetadataResolver>
-}): Promise<TxHash> {
-  const ctx: OxideTokenTeeTestContext = {
-    wallet: args.claimerWallet,
-    tokenContract:
-      (await args.claimerTokenService.getTokenContract()) as unknown as OxideTokenContract,
-    teeSigner: args.sandbox.teeSigner,
-    paymentMethod: args.sandbox.sponsoredFeePaymentMethod,
-  }
-  const { batchCall, sendOptions } = await buildOxideTokenTeeCall(
-    ctx,
-    args.claimer,
-    {
-      kind: "outerCall",
-      interaction: args.interaction,
-      additionalScopes: [args.instance.address],
-    },
-    args.resolveSpendMetadata,
-  )
-  const result = await batchCall.send({ ...sendOptions, wait: NO_WAIT } as any)
-  const txHash: TxHash = (result as any).txHash
-  if (!txHash) throw new Error("send returned no txHash")
-  await waitForTx(args.claimerWallet.node, txHash)
-  return txHash
+  return instance
 }
 
 export type PublishedL1Claim = {
