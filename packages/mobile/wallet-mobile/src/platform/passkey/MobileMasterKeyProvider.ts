@@ -5,10 +5,9 @@ import { DomainSeparator } from "@aztec/constants"
 import type { AlphaAuthService, MasterKeyProvider } from "@obsidion/sdk"
 
 /**
- * Mobile concrete `MasterKeyProvider` (C2 — cancel-tx review).
+ * Mobile concrete `MasterKeyProvider`.
  *
- * Wraps `AlphaAuthService.getSecretKey()` and derives ovsk + tsk the
- * same way `recover_account` does:
+ * Wraps `AlphaAuthService.getSecretKey()` and derives ovsk + tsk:
  *
  *   - ovsk = deriveMasterOutgoingViewingSecretKey(msk)        // GrumpkinScalar
  *   - tsk  = sha512ToGrumpkinScalar([msk, DomainSeparator.TSK_M])

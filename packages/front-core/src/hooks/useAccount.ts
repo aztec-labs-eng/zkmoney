@@ -12,24 +12,13 @@ import {
   AUTH_TYPE,
   AlphaAuthService,
   AlphaAuthProvider,
-  // Used only by the temporarily-disabled recoverSigningKey (see below):
-  // buildRecoveryTxRequest,
-  // ContractService,
-  // DEFAULT_CONTRACTS,
-  // DEFAULT_WAIT_OPTS,
-  // proveTxWithProgress,
 } from "@obsidion/sdk"
-// Used only by the temporarily-disabled recoverSigningKey (see below):
-// import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { useAztecContext } from "src/contexts"
 import { completeAddressWireFormat, isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { logger } from "src/utils/logger"
-import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
-import { waitForTx } from "@aztec/aztec.js/node"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
@@ -344,149 +333,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     return authService?.getSecretKey()
   }
 
-  /**
-   * Recover the signing key by generating a new passkey and submitting
-   * a self-service recovery transaction to the account contract.
-   *
-   * Assumes the master secret key is available (stored in Keychain).
-   * The recovery entrypoint proves MSK knowledge and enables the new key on-chain.
-   */
-  const recoverSigningKey = async (updateStatus?: (status: string) => void): Promise<boolean> => {
-    // Temporarily disabled for the mainnet launch: recovery pays its fee through
-    // the SponsorFPC (fee_entrypoint_private), which is not deployed on mainnet.
-    // Re-enable by uncommenting the body below once SponsorFPC is available, or
-    // repoint the fee call to ObsidionFPC.
-    updateStatus?.("Recovery is temporarily unavailable.")
-    return false
-
-    /* Temporarily disabled — see note above.
-    assert(obsidionWallet, "wallet not found")
-    assert(authService, "authService not found")
-    assert(obsidionAccount, "account not found")
-
-    try {
-      // 1. Load master secret key. Beyond the availability check, this warms
-      // the auth service's MSK cache — the rotation contract of
-      // `createPasskey` (keep the existing MSK, ignore the new credential's
-      // PRF) is keyed off that warm cache.
-      updateStatus?.("Loading master secret key...")
-      const secretKey = await authService.getSecretKey()
-      if (!secretKey) throw new Error("Master secret key not available")
-
-      // 2. Create a new passkey (generates fresh WebAuthn credential)
-      updateStatus?.("Creating new passkey...")
-      const currentAccount = await AccountStorage.get().getAccount()
-      const accountName = currentAccount?.name ?? "Recovered Account"
-      const { authProvider, credentialId, pubkey } = await authService.createPasskey(
-        accountName,
-        updateStatus,
-      )
-
-      // 3. Get the new public key for the recovery tx
-      const [newPubKeyX, newPubKeyY] = await authProvider.getPubkeys()
-
-      // 4. Build the self-service recovery TxExecutionRequest
-      updateStatus?.("Building recovery transaction...")
-      const nodeInfo = await obsidionWallet.node.getNodeInfo()
-      const minFees = await obsidionWallet.node.getCurrentMinFees()
-      const gasSettings = GasSettings.fallback({
-        maxFeesPerGas: minFees,
-        gasLimits: Gas.from(nodeInfo.txsLimits.gas),
-      })
-
-      // Build fee call to our custom SponsorFPC (fee_entrypoint_private)
-      const fpcAddress = await ContractService.getInstance().getContractAddress(
-        DEFAULT_CONTRACTS.sponsorFPC,
-      )
-      if (!fpcAddress) throw new Error("SponsorFPC address not found")
-      const feeLimit = gasSettings.getFeeLimit()
-      const feeSetupCall = FunctionCall.from({
-        name: "fee_entrypoint_private",
-        to: fpcAddress,
-        selector: await FunctionSelector.fromSignature("fee_entrypoint_private(u128,Field)"),
-        type: FunctionType.PRIVATE,
-        hideMsgSender: false,
-        isStatic: false,
-        args: [feeLimit, Fr.random()],
-        returnTypes: [],
-      })
-
-      // Check if account is initialized — use setup variant if not
-      const isInitialized = await obsidionAccount.getIsInitialized()
-
-      const txRequest = await buildRecoveryTxRequest(
-        obsidionAccount.getAddress(),
-        secretKey,
-        newPubKeyX,
-        newPubKeyY,
-        gasSettings,
-        nodeInfo.l1ChainId,
-        nodeInfo.rollupVersion,
-        0, // EXTERNAL — SponsorFPC pays
-        feeSetupCall,
-        !isInitialized, // use recover_account_setup if not initialized
-      )
-
-      // 5. Submit directly to PXE (no signing key needed)
-      updateStatus?.("Proving recovery transaction...")
-      const provenTx = await proveTxWithProgress(
-        obsidionWallet.pxe,
-        txRequest,
-        {
-          scopes: [txRequest.origin],
-        },
-        // Recovery proves outside `wallet.sendTx`, so the prove owns its
-        // sync: the recovery circuit reads the account's settled init
-        // nullifier, which needs a fresh anchor block.
-        { sync: true },
-      )
-      const tx = await provenTx.toTx()
-      const txHash = tx.getTxHash()
-
-      updateStatus?.("Submitting recovery transaction...")
-      provingProgress.emitStageStart(ProvingStage.Mining)
-      await obsidionWallet.node.sendTx(tx)
-      await waitForTx(obsidionWallet.node, txHash, DEFAULT_WAIT_OPTS)
-      provingProgress.emitStageComplete(ProvingStage.Mining)
-
-      // 6. Switch to the new auth provider, and refresh the service's cached
-      // signer + MSK. The MSK is unchanged (rotation keeps it); createPasskey no
-      // longer commits, so commitSecret re-seeds it and swaps cachedProvider to
-      // the new signing key.
-      updateStatus?.("Updating account...")
-      obsidionAccount.setAuthProvider(authProvider)
-      await authService.commitSecret({ secretKey, authProvider })
-
-      // 7. Record the rotated credential as a NON-root signer (its PRF does not
-      // reproduce the account MSK, so recovery must refuse it). Best-effort: the
-      // on-chain recovery already succeeded, and R10's address check fails closed
-      // on this credential even without the record. Then update stored creds.
-      try {
-        await authService.recordRecoveryMetadata({
-          credentialId,
-          pubkey,
-          l2Address: obsidionAccount.getAddress().toString(),
-          isMskRoot: false,
-        })
-      } catch (err) {
-        logger.warn("[recoverSigningKey] failed to record rotated credential metadata:", err)
-      }
-      if (currentAccount) {
-        currentAccount.signKeyConfig.webauthnData = { credentialId, pubkey }
-        await AccountStorage.get().updateAccount(currentAccount)
-      }
-
-      updateStatus?.("Recovery complete!")
-      return true
-    } catch (error) {
-      provingProgress.emitReset()
-      logger.error("recoverSigningKey failed:", error)
-      updateStatus?.(`Recovery failed: ${error instanceof Error ? error.message : "Unknown error"}`)
-      return false
-    }
-    */
-  }
-
   return {
     showUnlockModal,
     accountExists,
@@ -494,7 +340,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     setObsidionAccount,
     createAccount,
     getSecretKey,
-    recoverSigningKey,
     unlockError,
     retryUnlock,
   }

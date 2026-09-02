@@ -49,15 +49,13 @@ class SecurityPrivacyViewModel: ObservableObject {
     @Published var level: SecurityLevelValue = .unknown
     @Published var authenticationItems: [SecurityItemData] = []
     @Published var backupItems: [SecurityItemData] = []
-    @Published var isRecovering: Bool = false
-    @Published var recoveryStatus: String = ""
 }
 
 struct SecurityPrivacyContentView: View {
     @ObservedObject var viewModel: SecurityPrivacyViewModel
 
     var onBack: (() -> Void)?
-    /// Key values: "passkey" | "email" | "biometrics" | "secret-key" | "signing-key"
+    /// Key values: "passkey" | "email" | "biometrics" | "secret-key"
     var onItemTap: ((String) -> Void)?
     var onBiometricsToggle: ((Bool) -> Void)?
     var onBackupAccountTap: (() -> Void)?
@@ -78,7 +76,6 @@ struct SecurityPrivacyContentView: View {
                     SecurityMeterView(level: viewModel.level, onTap: { onBackupAccountTap?() })
                     groupedCard(title: "Authentication methods", items: viewModel.authenticationItems)
                     groupedCard(title: "Backup methods", items: viewModel.backupItems)
-                    recoveryStatusFooter
                     Color.clear.frame(height: 100)
                 }
                 .padding(.horizontal, 24)
@@ -92,7 +89,6 @@ struct SecurityPrivacyContentView: View {
                 SettingsRow(
                     customIcon: AnyView(IconCircleChrome { iconShape(for: item.key) }),
                     label: item.displayLabel,
-                    disabled: item.key == "signing-key" && viewModel.isRecovering,
                     onTap: { onItemTap?(item.key) }
                 ) {
                     HStack(spacing: 12) {
@@ -124,30 +120,10 @@ struct SecurityPrivacyContentView: View {
             FingerprintFillIconShape().fill(Color.white).frame(width: 22, height: 22)
         case "secret-key":
             UploadCloudFillIconShape().fill(Color.white).frame(width: 22, height: 22)
-        case "signing-key":
-            Key2FillIconShape().fill(Color.white).frame(width: 22, height: 22)
         default:
             Image(systemName: "questionmark.circle.fill")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundColor(.white)
-        }
-    }
-
-    @ViewBuilder
-    private var recoveryStatusFooter: some View {
-        if !viewModel.recoveryStatus.isEmpty {
-            let isFailed = viewModel.recoveryStatus.lowercased().contains("failed")
-            let isComplete = viewModel.recoveryStatus.lowercased().contains("complete")
-            Text(viewModel.recoveryStatus)
-                .font(.appBodySmall)
-                .foregroundColor(
-                    isFailed ? Color(hex: "#FF6B6B")
-                    : isComplete ? Color(hex: "#3DDC84")
-                    : .white.opacity(0.7)
-                )
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8)
-                .accessibilityLabel(viewModel.recoveryStatus)
         }
     }
 
@@ -165,10 +141,8 @@ struct SecurityPrivacyContentView: View {
         SecurityItemData(key: "biometrics", needsAttention: false, toggleable: true, toggleValue: true)
     ]
     vm.backupItems = [
-        SecurityItemData(key: "secret-key", needsAttention: false, toggleable: false, toggleValue: false),
-        SecurityItemData(key: "signing-key", needsAttention: true, toggleable: false, toggleValue: false)
+        SecurityItemData(key: "secret-key", needsAttention: true, toggleable: false, toggleValue: false)
     ]
-    vm.recoveryStatus = "Recovery in progress..."
     return SecurityPrivacyContentView(
         viewModel: vm,
         onBack: { print("back") },
