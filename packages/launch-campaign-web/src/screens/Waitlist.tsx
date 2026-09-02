@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import badgeSuccess from "../assets/badge-success.png"
+import badgeReserved from "../assets/badge-reserved.png"
 import iconRowInvite from "../assets/icon-row-invite.svg"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
 import { ActionRow, shareBoxIcon, walletIcon } from "../components/ActionRow"
@@ -64,7 +64,9 @@ export function Waitlist() {
             : `WAITLIST POSITION #${queuePosition.toLocaleString("en-US")}`}
         </p>
         <div className="lcw-waitlist__text">
-          <img className="lcw-waitlist__badge" src={badgeSuccess} alt="" width={141} height={141} />
+          <div className="lcw-waitlist__badge">
+            <img src={badgeReserved} alt="" />
+          </div>
           <h1 className="lcw-waitlist__headline">You reserved</h1>
           <p className="lcw-waitlist__tag">
             <span className="lcw-waitlist__tag-handle">@{user.handle}</span>

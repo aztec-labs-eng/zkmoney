@@ -573,12 +573,15 @@ button {
 
 /* ---- Waitlist (the joined resting screen) ----------------------------------------------- */
 
+/* The screen is exactly 100vh and never scrolls, so the blocks must not shrink to fit: without
+   flex:none below they compress and the text squashes together. Padding is sized so the whole
+   column clears the 832px design height. */
 .lcw-waitlist__content {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
   height: 100%;
-  padding: 120px 140px 60px;
+  padding: 88px 140px 56px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -587,7 +590,13 @@ button {
   z-index: 2;
 }
 
+.lcw-waitlist__content > * {
+  flex: none;
+}
+
 .lcw-waitlist__text {
+  width: 374px;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -610,9 +619,23 @@ button {
   color: transparent;
 }
 
+/* The source art carries a wide transparent margin; the design crops it away by scaling past the
+   frame and offsetting, so the badge itself fills the 141px box. Percentages are the Figma ones. */
 .lcw-waitlist__badge {
+  position: relative;
+  flex: none;
   width: 141px;
   height: 141px;
+  overflow: hidden;
+}
+
+.lcw-waitlist__badge img {
+  position: absolute;
+  left: -19.17%;
+  top: -17.56%;
+  width: 135.13%;
+  height: 135.13%;
+  max-width: none;
 }
 
 .lcw-waitlist__headline {
