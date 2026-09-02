@@ -1193,8 +1193,8 @@ export function OnboardingScreen({
     />
   ) : null
 
-  const modals = (
-    <>
+  const modals = step !== "invite" && (
+    <div className="ww-modal-overlay">
       {/* One frame from the terms through the ceremony + claim: the spinner sits under the terms. */}
       {(step === "terms" || step === "create") && (
         <DepositTermsModal
@@ -1318,7 +1318,7 @@ export function OnboardingScreen({
           </div>
         </OnboardingModal>
       )}
-    </>
+    </div>
   )
 
   // The invitation page stays as the backdrop behind every modal step.

@@ -2,8 +2,9 @@ import type { ReactNode } from "react"
 import { GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 
 /**
- * Signup step modal over the invitation page. The optional banner (the
- * educational line shown while a spinner runs) is the modal's full-bleed header.
+ * The card of one signup step. The screen that owns the step sequence renders the
+ * `.ww-modal-overlay` around it, so the dim stays put while the steps change. The optional
+ * banner (the educational line shown while a spinner runs) is the card's full-bleed header.
  */
 export function OnboardingModal({
   onClose,
@@ -21,25 +22,23 @@ export function OnboardingModal({
   children: ReactNode
 }) {
   return (
-    <div className="ww-modal-overlay">
-      <div
-        role="dialog"
-        aria-modal="true"
-        className={["ww-modal", narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")}
-      >
-        {banner && (
-          <div className="ww-invite-banner" role="status">
-            <Icon name="shield-check" size={24} color="var(--accent-green)" />
-            <span>{banner}</span>
-          </div>
-        )}
-        {onClose && (
-          <div className="ww-modal__close">
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-          </div>
-        )}
-        {children}
-      </div>
+    <div
+      role="dialog"
+      aria-modal="true"
+      className={["ww-modal", narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")}
+    >
+      {banner && (
+        <div className="ww-invite-banner" role="status">
+          <Icon name="shield-check" size={24} color="var(--accent-green)" />
+          <span>{banner}</span>
+        </div>
+      )}
+      {onClose && (
+        <div className="ww-modal__close">
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        </div>
+      )}
+      {children}
     </div>
   )
 }
