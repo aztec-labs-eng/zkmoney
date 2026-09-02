@@ -25,6 +25,8 @@ export function subscribeToRequestChanges(listener: () => void): () => void {
 export const RequestStorage = {
   list: (): Promise<PaymentRequest[]> => store.list(),
 
+  subscribe: (listener: () => void): (() => void) => store.subscribe(listener),
+
   listForContact: (contactTag: string): Promise<PaymentRequest[]> =>
     store.listForContact(contactTag),
 
@@ -42,10 +44,6 @@ export const RequestStorage = {
     status: RequestStatus,
     txHash?: string,
   ): Promise<{ applied: boolean }> => store.applyStatus(id, status, txHash),
-
-  /** Remember an unverified fulfilment claim (status untouched). */
-  recordFulfillmentClaim: (id: string, txHash: string): Promise<void> =>
-    store.recordFulfillmentClaim(id, txHash),
 
   async setStatus(id: string, status: RequestStatus): Promise<void> {
     await store.applyStatus(id, status)

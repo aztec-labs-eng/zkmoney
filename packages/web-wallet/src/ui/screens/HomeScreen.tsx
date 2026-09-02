@@ -155,7 +155,7 @@ export function HomeScreen() {
             {!hideBal && !balanceKnown ? (
               <BalanceSkeleton />
             ) : (
-              <span className="ww-home__balance-value">
+              <span className="ww-home__balance-value" data-testid="wallet-balance">
                 {hideBal ? "$••••••" : usdBalance(walletBalance)}
               </span>
             )}

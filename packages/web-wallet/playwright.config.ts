@@ -20,6 +20,8 @@ const SLOW_MO = Number(process.env.E2E_SLOW_MO ?? 0)
 
 export default defineConfig({
   testDir: "e2e",
+  // Pulls the sandbox chain clock up to wall time before anything runs — see the file.
+  globalSetup: "./e2e/support/global-setup.ts",
   workers: 1,
   timeout: 600_000,
   expect: { timeout: 30_000 },

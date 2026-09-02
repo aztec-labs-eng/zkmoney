@@ -1,5 +1,5 @@
 /**
- * Adapter from `@obsidion/sdk`'s `AztecSendTransferCodec` (implemented against
+ * Adapters from `@obsidion/sdk`'s XMTP codecs (implemented against
  * `@xmtp/content-type-primitives`) to `@xmtp/react-native-sdk`'s
  * `JSContentCodec<T>` shape.
  *
@@ -10,47 +10,23 @@
  *   - nominal types (`ContentTypeId` as class vs proto type) that resolve to
  *     the same wire format
  *
- * This adapter is a thin pass-through with the RN SDK-shaped signatures.
+ * Each adapter is a thin pass-through with the RN SDK-shaped signatures.
  */
 
 import type { JSContentCodec } from "@xmtp/react-native-sdk"
 
 import {
-  AztecSendTransferCodec as PrimitivesCodec,
-  type AztecSendTransferContent,
   ConnectBackCodec as ConnectBackPrimitivesCodec,
   type ConnectBackContent,
   AztecPaymentRequestCodec as PaymentRequestPrimitivesCodec,
   type AztecPaymentRequestContent,
 } from "@obsidion/sdk"
 
-const primitivesCodec = new PrimitivesCodec()
-
-export const aztecSendTransferCodec: JSContentCodec<AztecSendTransferContent> = {
-  contentType: primitivesCodec.contentType as unknown as JSContentCodec<AztecSendTransferContent>["contentType"],
-  encode(content) {
-    return primitivesCodec.encode(content) as unknown as ReturnType<
-      JSContentCodec<AztecSendTransferContent>["encode"]
-    >
-  },
-  decode(encoded) {
-    return primitivesCodec.decode(
-      encoded as unknown as Parameters<PrimitivesCodec["decode"]>[0],
-    )
-  },
-  fallback(content) {
-    return primitivesCodec.fallback(content)
-  },
-  shouldPush(content) {
-    return primitivesCodec.shouldPush(content)
-  },
-}
-
 const connectBackPrimitivesCodec = new ConnectBackPrimitivesCodec()
 
 /**
  * Adapter for the connect-back content type (`obsidion.xyz/connect-back:1.0`),
- * mirroring `aztecSendTransferCodec`. Same primitives → RN-SDK shape pass-through.
+ * a primitives → RN-SDK shape pass-through.
  */
 export const connectBackCodec: JSContentCodec<ConnectBackContent> = {
   contentType: connectBackPrimitivesCodec.contentType as unknown as JSContentCodec<ConnectBackContent>["contentType"],
@@ -107,8 +83,4 @@ export const paymentRequestCodec: JSContentCodec<AztecPaymentRequestContent> = {
  * `ClientOptions.codecs` is typed as a mutable array — passing a readonly tuple
  * widens to a type that doesn't satisfy `ContentCodec<any>[]`.
  */
-export const xmtpCodecs: JSContentCodec<any>[] = [
-  aztecSendTransferCodec,
-  connectBackCodec,
-  paymentRequestCodec,
-]
+export const xmtpCodecs: JSContentCodec<any>[] = [connectBackCodec, paymentRequestCodec]

@@ -1,9 +1,10 @@
-name: CI — Oxide Pin On v5
+name: CI — Oxide Pin On main
 
 # Gates the FINAL merge only: `vendor/oxide` must point at a commit that is on
-# oxide's `v5`. Pinning ahead of merge is how swap-on-withdraw and the SIPA
-# intent work were developed, so this deliberately does not run on every branch
-# — it runs when a PR asks to enter next/main, and on those branches directly.
+# oxide's `main`, the branch prod deploys from. Pinning ahead of merge is how
+# swap-on-withdraw and the SIPA intent work were developed, so this deliberately
+# does not run on every branch — it runs when a PR asks to enter next/main, and
+# on those branches directly.
 #
 # What it prevents: `next` sat pinned to an unmerged oxide branch. Everything
 # built, so nothing flagged it, and the cost landed on a downstream stack as a
@@ -25,8 +26,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pin-on-v5:
-    name: vendor/oxide pin is on v5
+  pin-on-main:
+    name: vendor/oxide pin is on main
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Drafts are exempt for the same reason feature branches are: the pin is
@@ -39,7 +40,7 @@ jobs:
       # check reads ancestry from the API, so oxide is never cloned.
       - uses: actions/checkout@v4
 
-      - name: Assert the pin is on oxide v5
+      - name: Assert the pin is on oxide main
         env:
           # Same org, but the default GITHUB_TOKEN is still scoped to this
           # repository alone and 404s on oxide. OXIDE_SUBMODULE_PAT already carries
@@ -48,4 +49,4 @@ jobs:
           # narrower, read-only credential. The step says so explicitly when the
           # read fails.
           GH_TOKEN: ${{ secrets.OXIDE_READ_TOKEN || secrets.OXIDE_SUBMODULE_PAT || secrets.GITHUB_TOKEN }}
-        run: .github/scripts/assert-oxide-pin-on-v5.sh
+        run: .github/scripts/assert-oxide-pin-on-main.sh

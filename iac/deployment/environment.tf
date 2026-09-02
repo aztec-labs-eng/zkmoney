@@ -81,8 +81,9 @@ module "backend_tier" {
   # Preview hosts serve unreviewed PR bundles — never on prod.
   enable_web_wallet_previews = var.environment != "prod"
 
-  # Turning this on is what moves the three hand-seeded OXIDE_ACCOUNT_* addresses onto the document.
-  enable_account_service_profile = var.environment == "prod" ? false : true
+  # Both tiers feed account-service from the profile document: the image boots from
+  # CONFIG_PROFILE_URL and has no other address source.
+  enable_account_service_profile = true
 
   oidc_jwk_cron_image_tag            = var.oidc_jwk_cron_image_tag
   oidc_jwk_cron_track_deployed_image = var.oidc_jwk_cron_track_deployed_image
@@ -115,7 +116,9 @@ module "backend_tier" {
   # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
   # able to catch a tier pointed at the wrong profile. The id names the tier and its rollup
   # generation, so a rollup migration bumps it here — which is the deliberate redeploy.
-  config_expected_profile_id = var.environment == "prod" ? "mainnet-v5" : "staging-v5"
+  # The deploy publishes <target>-<MANIFEST_AZTEC_VERSION>.json, so both ids follow the target name.
+  config_profile_id          = var.environment == "prod" ? "prod-v5" : "staging-v5"
+  config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
 }
 
 # One-shot forgetting of the retired REPLACE shells (staging; prod never created any). The

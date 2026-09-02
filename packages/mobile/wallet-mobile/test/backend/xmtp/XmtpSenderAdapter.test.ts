@@ -11,13 +11,13 @@ import { createXmtpSenderAdapter } from "../../../src/backend/xmtp/XmtpSenderAda
 
 type FakeManager = {
   canMessage: ReturnType<typeof vi.fn>
-  sendTransfer: ReturnType<typeof vi.fn>
+  sendRequest: ReturnType<typeof vi.fn>
 }
 
 function makeFakeManager(): FakeManager {
   return {
     canMessage: vi.fn(),
-    sendTransfer: vi.fn(),
+    sendRequest: vi.fn(),
   }
 }
 
@@ -34,16 +34,16 @@ describe("createXmtpSenderAdapter", () => {
     expect(manager.canMessage).toHaveBeenCalledWith(["0xabc", "0xdef"])
   })
 
-  it("forwards sendTransfer args and returns the manager's message id", async () => {
+  it("forwards sendRequest args and returns the manager's message id", async () => {
     const manager = makeFakeManager()
-    manager.sendTransfer.mockResolvedValue("msg-123")
+    manager.sendRequest.mockResolvedValue("msg-123")
 
     const adapter = createXmtpSenderAdapter(manager as never)
     const content = { type: "fake-content" } as never
-    const result = await adapter.sendTransfer("0xabc", content)
+    const result = await adapter.sendRequest("0xabc", content)
 
     expect(result).toBe("msg-123")
-    expect(manager.sendTransfer).toHaveBeenCalledWith("0xabc", content)
+    expect(manager.sendRequest).toHaveBeenCalledWith("0xabc", content)
   })
 
   it("re-throws canMessage errors so the broadcaster can map them to failed", async () => {
@@ -56,13 +56,13 @@ describe("createXmtpSenderAdapter", () => {
     await expect(adapter.canMessage(["0xabc"])).rejects.toBe(boom)
   })
 
-  it("re-throws sendTransfer errors so the broadcaster can map them to failed", async () => {
+  it("re-throws sendRequest errors so the broadcaster can map them to failed", async () => {
     const manager = makeFakeManager()
     const boom = new Error("peer has no inbox")
-    manager.sendTransfer.mockRejectedValue(boom)
+    manager.sendRequest.mockRejectedValue(boom)
 
     const adapter = createXmtpSenderAdapter(manager as never)
 
-    await expect(adapter.sendTransfer("0xabc", {} as never)).rejects.toBe(boom)
+    await expect(adapter.sendRequest("0xabc", {} as never)).rejects.toBe(boom)
   })
 })

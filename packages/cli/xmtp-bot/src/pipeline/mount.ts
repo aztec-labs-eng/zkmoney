@@ -1,25 +1,22 @@
 /**
- * Mounts front-core's inbox pipeline (driver + transfer/connect-back/request
- * receivers) over node adapters — the bot-side mirror of web's XmtpMount.
- * Deep dist imports throughout: front-core's root barrel pulls React via
- * `./hooks`, which a Node CLI must not load.
+ * Mounts front-core's inbox pipeline (driver + connect-back/request receivers) and the
+ * chain-native transfer scanner over node adapters — the bot-side mirror of web's mounts.
+ * Deep dist imports throughout: front-core's root barrel pulls React via `./hooks`, which a
+ * Node CLI must not load.
  */
 
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { TxHash } from "@aztec/stdlib/tx"
 import { createPublicClient, http, type PublicClient } from "viem"
 import { XmtpInboxReceiverDriver } from "@obsidion/front-core/dist/xmtp/inboxDriver.js"
-import { TransferReceiver } from "@obsidion/front-core/dist/xmtp/TransferReceiver.js"
 import { ConnectBackReceiver } from "@obsidion/front-core/dist/xmtp/ConnectBackReceiver.js"
 import { RequestReceiver } from "@obsidion/front-core/dist/xmtp/RequestReceiver.js"
+import { startRequestFulfillmentReconciler } from "@obsidion/front-core/dist/xmtp/requestFulfillmentReconciler.js"
 import type {
   ITagForwardResolver,
-  ITokenTransferVerifier,
   NewIncomingTokenTx,
-  TransferEventClaimsEnvelope,
 } from "@obsidion/front-core/dist/xmtp/receiverTypes.js"
-import type { TxReceiptLike } from "@obsidion/front-core/dist/core/services/transactions/nodeLike.js"
+import { TransferEventScanner } from "@obsidion/front-core/dist/core/services/transactions/TransferEventScanner.js"
+import { createTransferEventSource } from "@obsidion/sdk"
 import type {
   IncomingRequestInput,
   RequestStoreWrites,
@@ -53,6 +50,7 @@ export interface PipelineHooks {
 
 export interface InboxPipeline {
   driver: XmtpInboxReceiverDriver
+  scanner: TransferEventScanner
   contacts: ContactStorage
   transactions: TransactionStorage
   requests: RequestStorage
@@ -99,58 +97,6 @@ function tagForwardResolver(
   }
 }
 
-/** Register-sender-then-verify over the bot's TokenService + PXE (mirrors web's adapter). */
-function transferVerifier(wallet: AztecWallet): ITokenTransferVerifier {
-  return {
-    async verify(claims: TransferEventClaimsEnvelope) {
-      try {
-        const sender = AztecAddress.fromStringUnsafe(claims.sender)
-        try {
-          const pxe = wallet.backend.pxe as unknown as {
-            registerTaggingSecretSource?: (args: unknown) => Promise<unknown>
-            registerSender?: (sender: unknown) => Promise<unknown>
-          }
-          if (typeof pxe.registerTaggingSecretSource === "function") {
-            await pxe.registerTaggingSecretSource({ kind: "address-derived", sender })
-          } else {
-            await pxe.registerSender?.(sender)
-          }
-        } catch (err) {
-          receiverLogger.warn("sender registration failed; verify may not surface the event", {
-            message: err instanceof Error ? err.message : String(err),
-          })
-        }
-        const result = await wallet.tokenService.verifyTransferClaims({
-          sender,
-          recipient: AztecAddress.fromStringUnsafe(claims.recipient),
-          amount: BigInt(claims.amount),
-          blockNumber: claims.blockNumber,
-          txHash: TxHash.fromString(claims.txHash),
-          recipientAccount: wallet.account,
-          useRawAmount: true,
-        })
-        if (!result.ok) {
-          if (result.reason === "mismatch")
-            return { ok: false as const, reason: "rejected" as const }
-          return { ok: false as const, reason: "threw" as const, cause: result.cause }
-        }
-        return {
-          ok: true as const,
-          event: {
-            from: result.event.from.toString(),
-            to: result.event.to.toString(),
-            amount: result.event.amount.toString(),
-            txHash: claims.txHash,
-            blockNumber: result.event.blockNumber,
-          },
-        }
-      } catch (cause) {
-        return { ok: false as const, reason: "threw" as const, cause }
-      }
-    },
-  }
-}
-
 export interface BuildPipelineOptions {
   wallet: AztecWallet
   xmtp: NodeXmtpClient
@@ -177,10 +123,25 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     receiverLogger,
   )
 
-  const receiver = new TransferReceiver(
-    transferVerifier(wallet),
-    tagForwardResolver(resolveTag),
-    {
+  // Chain-native transfer ingest: scan the bot's own private Transfer events; the sender's
+  // tag rides the event meta and is verified against the on-chain `from` via the registry.
+  const scanner = new TransferEventScanner({
+    source: createTransferEventSource({
+      wallet: wallet.backend,
+      tokenAddress: wallet.defaultTokenAddress,
+      accountAddress: wallet.l2Address,
+    }),
+    storage,
+    transactionStore: {
+      hasTxHash: (txHash) => transactions.hasTxHash(txHash),
+      addIncomingTokenTransaction: async (input) => {
+        const row = await transactions.addIncomingTokenTransaction(input)
+        hooks?.onTransferStored?.(input)
+        return row
+      },
+    },
+    tags: tagForwardResolver(resolveTag),
+    contacts: {
       async findByL2Address(addr: string) {
         try {
           const needle = addr.toLowerCase()
@@ -196,25 +157,12 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
         }
       },
     },
-    {
-      findByTxHash: (txHash) => transactions.findByTxHash(txHash),
-      addIncomingTokenTransaction: async (input) => {
-        const row = await transactions.addIncomingTokenTransaction(input)
-        hooks?.onTransferStored?.(input)
-        return row
-      },
+    token: {
+      address: wallet.defaultTokenAddress,
+      symbol: wallet.tokenSymbol,
+      decimals: wallet.tokenDecimals,
     },
-    {
-      async getTxReceipt(txHash: string): Promise<TxReceiptLike> {
-        const receipt = await wallet.backend.node.getTxReceipt(TxHash.fromString(txHash))
-        return {
-          status: String(receipt.status) as TxReceiptLike["status"],
-          blockNumber: receipt.blockNumber === undefined ? undefined : Number(receipt.blockNumber),
-        }
-      },
-    },
-    receiverLogger,
-  )
+  })
 
   const requestStoreWrites: RequestStoreWrites = {
     async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
@@ -245,9 +193,19 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     },
   }
 
+  // Flips the bot's outgoing `send-request` rows when a verified receive carries the id in meta.
+  // The reverse join heals receives that landed while the process was down or before the row.
+  startRequestFulfillmentReconciler(
+    {
+      list: () => requests.list(),
+      applyStatus: (id, status, txHash) =>
+        requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
+    },
+    transactions,
+  )
+
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp,
-    receiver,
     connectBackReceiver,
     requestReceiver: new RequestReceiver(requestStoreWrites, receiverLogger),
     ownXmtpAddress: xmtp.xmtpAddress,
@@ -259,5 +217,5 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     asyncStorage: storage,
   })
 
-  return { driver, contacts, transactions, requests, issuedConnects, resolveTag }
+  return { driver, scanner, contacts, transactions, requests, issuedConnects, resolveTag }
 }

@@ -33,7 +33,8 @@ import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { bytesToHex, getAddress, hexToBytes } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { MAX_TAG_LENGTH, TAG_REGEX } from "../../utils/normalizeTag"
+import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { TAG_REGEX } from "../../utils/normalizeTag"
 
 /* -------------------------------------------------------------------------- */
 /*  Packet type                                                               */

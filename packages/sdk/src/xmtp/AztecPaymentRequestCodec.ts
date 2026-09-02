@@ -9,7 +9,7 @@
  * conversation on the receiving side; the payload carries no identity beyond
  * the requester's public tag.
  *
- * Payload encoding: UTF-8 JSON (mirrors `ConnectBackCodec` / `AztecSendTransferCodec`).
+ * Payload encoding: UTF-8 JSON (mirrors `ConnectBackCodec`).
  */
 
 import { ContentTypeId } from "@xmtp/content-type-primitives"
@@ -90,8 +90,6 @@ export class AztecPaymentRequestCodec implements ContentCodec<AztecPaymentReques
    */
   fallback(content: AztecPaymentRequestContent): string {
     switch (content.kind) {
-      case "request-fulfilled":
-        return "Request paid"
       case "request-declined":
         return "Request declined"
       default:

@@ -40,8 +40,6 @@ import {
 import type { Fr } from "@aztec/aztec.js/fields"
 
 import {
-  AztecSendTransferContentTypeId,
-  type AztecSendTransferContent,
   ConnectBackContentTypeId,
   buildConnectBack,
   AztecPaymentRequestContentTypeId,
@@ -260,26 +258,10 @@ export class XmtpClientManager {
   }
 
   /**
-   * Send an `AztecSendTransferContent` payload to `peerAddress` as a DM.
-   * Returns the XMTP message id. Throws if the client isn't ready or if the
-   * peer has no XMTP inbox (use `canMessage` first to short-circuit with a
-   * user-facing fallback).
-   */
-  async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
-    const dm = await this.findOrCreateDm(peerAddress)
-    logger.log("[XmtpClientManager] sendTransfer", {
-      peerAddress,
-      dmId: (dm as any).id,
-      clientInboxId: this.state.inboxId,
-    })
-    return dm.send(content, { contentType: AztecSendTransferContentTypeId })
-  }
-
-  /**
    * Send an `AztecPaymentRequestContent` payload (announce / fulfilled /
    * declined) to `peerAddress` as a DM. Returns the XMTP message id. Throws if
    * the client isn't ready or the peer has no XMTP inbox (use `canMessage`
-   * first). Sibling of `sendTransfer`.
+   * first).
    */
   async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
     const dm = await this.findOrCreateDm(peerAddress)
@@ -296,7 +278,7 @@ export class XmtpClientManager {
    * Send a handshake connect-back to `peerXmtp` as a DM, carrying the redeemed
    * UUID back to the sharer.
    *
-   * Unlike `sendTransfer`, this checks `canMessage` first and returns a
+   * Unlike `sendRequest`, this checks `canMessage` first and returns a
    * discriminated result rather than throwing when the peer is unreachable —
    * the scanner-side flow (Unit 8) treats an unreachable sharer as a benign,
    * fire-and-forget miss, not an error to surface. A successful send returns
@@ -524,7 +506,7 @@ export class XmtpClientManager {
  * Look up reachability for an address in a `canMessage` result map. The XMTP
  * RN SDK keys the map by lowercased address; we also check the exact key the
  * caller passed so a non-lowercased handle still resolves. Mirrors
- * `TransferBroadcaster.isReachable` in front-core.
+ * `RequestBroadcaster`'s reachability check in front-core.
  */
 function isReachable(map: Record<string, boolean>, address: string): boolean {
   return map[address.toLowerCase()] === true || map[address] === true

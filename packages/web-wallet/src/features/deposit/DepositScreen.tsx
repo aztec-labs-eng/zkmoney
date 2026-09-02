@@ -331,6 +331,7 @@ export function DepositScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__addr"
+                    data-testid="deposit-address"
                     onClick={copyAddress}
                     title={deposit.address}
                   >
