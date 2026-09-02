@@ -1,9 +1,11 @@
+import { useEffect } from "react"
 import badgeSuccess from "../assets/badge-success.png"
 import iconRowInvite from "../assets/icon-row-invite.svg"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
 import { ActionRow, shareBoxIcon, walletIcon } from "../components/ActionRow"
 import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
+import { pingOncePerVisit } from "../lib/metrics"
 import { freeTagWindowEndsAt, walletHandoffUrl } from "../registration/handoff"
 import { depositAmountOnly } from "../registration/registrationFee"
 import { useApp } from "../state/app"
@@ -27,12 +29,15 @@ function TagExpiryBadge({ endsAt }: { endsAt: number }) {
 }
 
 /**
- * Screen 2: the one-time landing after joining. The tag is reserved, not owned — this screen is
- * where that is said, and where the two ways to keep it sit side by side: earn it with the
- * actions, or pay the deposit now and skip the queue entirely.
+ * The waitlist screen: where a joined user lands and returns. The tag is reserved, not owned, so
+ * this is where that is said and where the two ways to keep it sit side by side — earn it with the
+ * actions, or pay the deposit now and skip the queue.
  */
-export function Verified() {
-  const { user, queuePosition, verifiedRoles, openFlow } = useApp()
+export function Waitlist() {
+  const { user, queuePosition, verifiedRoles, openFlow, justJoined } = useApp()
+  useEffect(() => {
+    pingOncePerVisit("campaign_queue_viewed")
+  }, [])
   if (!user) return null
 
   const reservedUntil = freeTagWindowEndsAt(user.handle)
@@ -44,35 +49,35 @@ export function Verified() {
   const dueNow = depositAmountOnly(tagEarned)
 
   return (
-    <div className="lcw-screen lcw-verified">
+    <div className="lcw-screen lcw-waitlist">
       <Backdrop dim />
-      <ConfettiBurst />
+      {justJoined && <ConfettiBurst />}
       <UserHeader
         user={user}
         status={reservedUntil ? <TagExpiryBadge endsAt={reservedUntil} /> : undefined}
       />
-      <main className="lcw-verified__content">
+      <main className="lcw-waitlist__content">
         {/* Real position only; a non-breaking space holds the line while it loads. */}
-        <p className="lcw-verified__position">
+        <p className="lcw-waitlist__position">
           {queuePosition === null
             ? "\u00a0"
             : `WAITLIST POSITION #${queuePosition.toLocaleString("en-US")}`}
         </p>
-        <div className="lcw-verified__text">
-          <img className="lcw-verified__badge" src={badgeSuccess} alt="" width={141} height={141} />
-          <h1 className="lcw-verified__headline">You reserved</h1>
-          <p className="lcw-verified__tag">
-            <span className="lcw-verified__tag-handle">@{user.handle}</span>
-            <span className="lcw-verified__tag-domain">.zk.money</span>
+        <div className="lcw-waitlist__text">
+          <img className="lcw-waitlist__badge" src={badgeSuccess} alt="" width={141} height={141} />
+          <h1 className="lcw-waitlist__headline">You reserved</h1>
+          <p className="lcw-waitlist__tag">
+            <span className="lcw-waitlist__tag-handle">@{user.handle}</span>
+            <span className="lcw-waitlist__tag-domain">.zk.money</span>
           </p>
-          <p className="lcw-verified__subhead">
+          <p className="lcw-waitlist__subhead">
             {reservedUntil ? `The tag is reserved until ${dayMonth.format(reservedUntil)}. ` : ""}
             {price ? `Earn it free, or get instant access for ${price}.` : "Earn it free."}
           </p>
         </div>
-        <div className="lcw-verified__earn">
-          <h2 className="lcw-verified__earn-title">Earn it free</h2>
-          <div className="lcw-queue__actions lcw-verified__earn-actions">
+        <div className="lcw-waitlist__earn">
+          <h2 className="lcw-waitlist__earn-title">Earn it free</h2>
+          <div className="lcw-waitlist__earn-actions">
             <ActionRow
               icon={<span className="lcw-row__zk">zk</span>}
               title="Past zk.money user"
@@ -88,7 +93,7 @@ export function Verified() {
                     }
               }
             />
-            <hr className="lcw-queue__divider" />
+            <hr className="lcw-waitlist__divider" />
             <ActionRow
               icon={<img src={iconRowInvite} width="27" height="27" alt="" />}
               title="Invite friends"
@@ -101,11 +106,11 @@ export function Verified() {
               }}
             />
           </div>
-          <div className="lcw-verified__or">
+          <div className="lcw-waitlist__or">
             <span>or</span>
           </div>
           <GradientButton
-            className="lcw-verified__instant"
+            className="lcw-waitlist__instant"
             onClick={() =>
               window.open(walletHandoffUrl(user.handle, tagEarned), "_blank", "noopener")
             }
