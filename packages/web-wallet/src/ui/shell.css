@@ -996,6 +996,19 @@
   color: var(--accent-pink);
   font-size: 13px;
 }
+.ww-invite__ok {
+  margin: 12px 0 0;
+  color: var(--accent-green);
+  font-size: 13px;
+}
+.ww-invite__checking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
 
 .ww-invite__footer {
   margin: 28px 0 0;
