@@ -73,8 +73,8 @@ type Step = "invite" | "terms" | "create" | "claim" | "allset" | "carousel" | "p
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
 // is never "stuck": the user has to send it.
 const PENDING_URGENCY_MS = 5 * 60_000
-/** The pending step re-checks the claim on its own at this cadence; the address-side spinner
- *  wakes with each check and pauses in between (tap it to check now). */
+/** The pending step re-checks the claim on its own at this cadence (tap the address-side spinner
+ *  to check now). */
 const AUTO_CHECK_MS = 24_000
 const URGENCY_TICK_MS = 30_000
 // A background confirm writes the identity moments after the record close — wait it out before
@@ -1134,9 +1134,7 @@ export function OnboardingScreen({
     record === null ? undefined : (
       <button
         type="button"
-        className={`zkm-btn-reset zkm-pressable ww-deposit-address-block__check${
-          busy || broadcastInFlight ? "" : " ww-deposit-address-block__check--idle"
-        }`}
+        className="zkm-btn-reset zkm-pressable ww-deposit-address-block__check"
         aria-label="Check again"
         onClick={checkPendingStatus}
         disabled={busy}

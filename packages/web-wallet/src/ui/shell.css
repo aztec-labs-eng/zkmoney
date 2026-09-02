@@ -1304,10 +1304,6 @@
 .ww-deposit-address-block__check:active {
   transform: none;
 }
-/* The arc runs only while a check is in flight; idle it holds still until the next auto-check. */
-.ww-deposit-address-block__check--idle .zkm-spinner-icon {
-  animation-play-state: paused;
-}
 .ww-deposit-address-block__note {
   margin-top: -10px;
   text-align: right;

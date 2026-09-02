@@ -141,7 +141,7 @@ vi.mock("@obsidion/web-ds", () => ({
       {value}
     </div>
   ),
-  Spinner: () => null,
+  Spinner: () => <span aria-label="Loading" />,
   IconCircle: () => null,
   AuroraBackground: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   TopNavIconButton: ({ onClick, ariaLabel }: { onClick?: () => void; ariaLabel?: string }) => (
@@ -748,6 +748,15 @@ describe("pending step — the status check runs itself", () => {
       await vi.advanceTimersByTimeAsync(24_000)
     })
     expect(h.runDetectionTick.mock.calls.length).toBe(calls + 2)
+  })
+
+  it("the spinner beside the address keeps running between checks", async () => {
+    await walkToPendingWithKeys({ broadcast: false })
+    await clickCheck()
+    expect(container.textContent).toContain("Checked just now")
+    const control = checkControl()!
+    expect(control.querySelector('[aria-label="Loading"]')).not.toBeNull()
+    expect(control.className).toBe("zkm-btn-reset zkm-pressable ww-deposit-address-block__check")
   })
 })
 
