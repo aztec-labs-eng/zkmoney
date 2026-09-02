@@ -259,6 +259,7 @@ const ONBOARDING_FAILURE_ACTIONS = [
   "enter_passkey",
   "create_account",
   "check_pending",
+  "pending_enter",
   "pending_retry",
   "reregister_check",
   "identity:unlock",

@@ -67,10 +67,12 @@ function storedReservation(handle: string): ReservationHint | null {
 }
 
 /**
- * `/claim/<handle>?entry=passkey&src=campaign[&fee=waived&until=…&cred=…&pk=…&terms=…]` on the
- * wallet's origin. `entry` says the passkey exists; `src` is a constant cohort label for the
+ * `/claim/<handle>?entry=passkey&src=campaign[&access=granted&fee=waived&until=…&cred=…&pk=…&terms=…]`
+ * on the wallet's origin. `entry` says the passkey exists; `src` is a constant cohort label for the
  * wallet's analytics entry breakdown (never a per-user id); the rest are the hints above, each
  * omitted when unknown.
+ * `access=granted` is sent from the Granted screen only; the wallet offers entry before a deposit
+ * under it, and still verifies admission itself.
  * `terms` is the operator-signed SignedTerms struct, base64url JSON: the amounts the controller
  * verifies, so the wallet can quote this name without re-deriving them.
  */
@@ -79,8 +81,10 @@ export function buildWalletHandoffUrl(
   handle: string,
   reservation: ReservationHint | null,
   passkey: PasskeyHint | null,
+  admitted = false,
 ): string {
   const params = new URLSearchParams({ entry: "passkey", src: "campaign" })
+  if (admitted) params.set("access", "granted")
   if (reservation?.free) params.set("fee", "waived")
   if (reservation?.terms) params.set("terms", encodeTerms(reservation.terms))
   if (reservation?.deadline) params.set("until", reservation.deadline)
@@ -118,11 +122,12 @@ function encodeTerms(terms: SignedTermsResponse): string {
   return btoa(JSON.stringify(terms)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
-export function walletHandoffUrl(handle: string): string {
+export function walletHandoffUrl(handle: string, admitted = false): string {
   return buildWalletHandoffUrl(
     walletBaseUrl(),
     handle,
     storedReservation(handle),
     passkeyHandoffHint(),
+    admitted,
   )
 }

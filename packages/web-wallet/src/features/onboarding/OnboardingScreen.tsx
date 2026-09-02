@@ -18,7 +18,7 @@ import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
-import { checkAdmission, registrationAdmits } from "../identity/admission"
+import { admissionGateEnabled, checkAdmission, registrationAdmits } from "../identity/admission"
 import {
   clearWalletIdentity,
   loadWalletIdentity,
@@ -170,6 +170,7 @@ export function OnboardingScreen({
   // `until=<unix s>` (the reservation deadline), and `cred`/`pk` (the credential id and its raw
   // public key) so the assertion is one prompt instead of the two-assertion key recovery.
   const freeHint = params.get("fee") === "waived"
+  const grantHint = params.get("access") === "granted"
   // src=campaign is a constant cohort label the campaign hand-off appends — never a per-user id.
   const entryCohort =
     params.get("src") === "campaign" ? "campaign" : routeHandle ? "link" : "direct"
@@ -212,6 +213,8 @@ export function OnboardingScreen({
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   const [queuedNote, setQueuedNote] = useState<string>()
+  const [entryRefused, setEntryRefused] = useState(false)
+  const enterFirstOffered = !admissionGateEnabled() || (grantHint && !entryRefused)
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
   const [broadcastInFlight, setBroadcastInFlight] = useState(false)
   const autoRebroadcastRef = useRef(false)
@@ -263,8 +266,8 @@ export function OnboardingScreen({
   // Survives a reload from the durable record, so the pending step still knows which account it
   // is watching — including after a terminal close makes the record invisible to current().
   const oxideAccountRef = useRef<string | undefined>(openRecord?.account)
-  // Keys recovered via the pending step's passkey reuse end at the identity write, never the
-  // all-set/carousel funnel — that funnel belongs to live signup sessions.
+  // Keys recovered via the pending step's passkey reuse: a settled or funded record then enters on
+  // the record's identity, not through completeSignup, which belongs to live signup sessions.
   const recoveredRef = useRef(false)
   const retryInFlight = useRef(false)
 
@@ -573,6 +576,7 @@ export function OnboardingScreen({
         "onboarding",
       )
       if (check.status === "granted") return completeSignup(effectiveHandle)
+      setEntryRefused(true)
       if (check.status === "queued") position = check.queuePosition
     }
     if (rec) {
@@ -859,32 +863,7 @@ export function OnboardingScreen({
       async () => {
         try {
           setInlineNotice(undefined)
-          if (!keysRef.current) {
-            if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
-            setBusyStage("passkey")
-            let keys: OnboardingKeys
-            try {
-              keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address, passkeyHints)
-            } catch (err) {
-              if (err instanceof PasskeyMismatchError) {
-                setInlineNotice(
-                  "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
-                )
-                return
-              }
-              if (err instanceof Error && err.name === "NotAllowedError") {
-                setInlineNotice(
-                  "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
-                )
-                return
-              }
-              throw err
-            }
-            setObsidionAccount(keys.account)
-            keysRef.current = keys
-            addressRef.current = keys.account.getAddress().toString()
-            recoveredRef.current = true
-          }
+          if (!keysRef.current && !(await recoverKeys(rec))) return
           await forcedTick(rec)
         } finally {
           retryInFlight.current = false
@@ -894,6 +873,34 @@ export function OnboardingScreen({
       "pending_retry",
       "registration:deposit",
     )
+  }
+
+  const recoverKeys = async (rec: PendingRegistrationRecord): Promise<boolean> => {
+    if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
+    setBusyStage("passkey")
+    let keys: OnboardingKeys
+    try {
+      keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address, passkeyHints)
+    } catch (err) {
+      if (err instanceof PasskeyMismatchError) {
+        setInlineNotice(
+          "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
+        )
+        return false
+      }
+      if (err instanceof Error && err.name === "NotAllowedError") {
+        setInlineNotice(
+          "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
+        )
+        return false
+      }
+      throw err
+    }
+    setObsidionAccount(keys.account)
+    keysRef.current = keys
+    addressRef.current = keys.account.getAddress().toString()
+    recoveredRef.current = true
+    return true
   }
 
   /**
@@ -1122,9 +1129,12 @@ export function OnboardingScreen({
       return `The reservation for @${pendingTag} ended before a deposit arrived. If it is still free you can reserve it again; if someone else took it, you start over with a new tag.`
     }
     if (awaitingDeposit) {
-      return feeWaived
+      if (!feeWaived) {
+        return `@${pendingTag} is reserved for you. Send the deposit below and it is yours as soon as it lands.`
+      }
+      return enterFirstOffered
         ? `@${pendingTag} is reserved for you and the fee is waived. Send the minimum deposit, or enter now and deposit before the reservation ends.`
-        : `@${pendingTag} is reserved for you. Send the deposit below and it is yours as soon as it lands.`
+        : `@${pendingTag} is reserved for you and the fee is waived. Send the minimum deposit below and it is yours as soon as it lands.`
     }
     return "Your claim is being confirmed. This can take a moment. Nothing is lost, and you can check again any time."
   })()
@@ -1153,12 +1163,25 @@ export function OnboardingScreen({
     return `Checked ${minutes < 1 ? "just now" : `${minutes}m ago`}`
   })()
   const enterDepositLater = () => {
-    if (!record) return
-    if (keysRef.current) return void finishSignup(handle)
-    // Record-only session (reloaded tab): no key to sign an admission check with, so entry
-    // rides the cached grant or the paid skip; otherwise the line note explains the wait.
-    if (registrationAdmits(record.phase, record.l2Address)) return enterWithRecordIdentity(record)
-    setQueuedNote(waitlistNote())
+    if (!record || retryInFlight.current) return
+    if (!keysRef.current && registrationAdmits(record.phase, record.l2Address)) {
+      return enterWithRecordIdentity(record)
+    }
+    retryInFlight.current = true
+    return run(
+      async () => {
+        try {
+          setInlineNotice(undefined)
+          if (!keysRef.current && !(await recoverKeys(record))) return
+          await finishSignup(record.tag)
+        } finally {
+          retryInFlight.current = false
+          setBusyStage(undefined)
+        }
+      },
+      "pending_enter",
+      "registration:deposit",
+    )
   }
   /**
    * The way out of the deposit screen that abandons nothing: keys and identity leave this session
@@ -1216,7 +1239,11 @@ export function OnboardingScreen({
           }
           error={step === "create" ? modalError : undefined}
           onDeposit={() => leaveTerms(true)}
-          onEnterLater={() => (freeHint || mock?.free ? leaveTerms(false) : void enterNameless())}
+          onEnterLater={
+            enterFirstOffered
+              ? () => (freeHint || mock?.free ? leaveTerms(false) : void enterNameless())
+              : undefined
+          }
           onCancel={cancelModalOp}
           onClose={() => steerToInvite()}
         />
@@ -1273,7 +1300,7 @@ export function OnboardingScreen({
                     onClick={reregisterAfterExpiry}
                   />
                 )}
-                {!reservationExpired && awaitingDeposit && feeWaived && (
+                {!reservationExpired && awaitingDeposit && feeWaived && enterFirstOffered && (
                   <PrimaryGradientButton
                     title="Enter now, deposit later"
                     isDisabled={busy}
@@ -1333,7 +1360,7 @@ export function OnboardingScreen({
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
         onCancelSignIn={cancelUnlock}
-        onSkipName={openRecord ? undefined : () => void enterNameless()}
+        onSkipName={openRecord || !enterFirstOffered ? undefined : () => void enterNameless()}
       />
     </>
   )

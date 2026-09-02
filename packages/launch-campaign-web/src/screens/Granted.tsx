@@ -40,13 +40,14 @@ export function Granted() {
             </p>
           )}
         </div>
-        {/* Same handoff as the deposit row: name + passkey hints; the wallet re-checks admission
-         * itself with a bootstrap-key signature (/api/admission/verify). */}
+        {/* The deposit row's handoff plus the grant hint (access=granted): the wallet may offer
+         * entry before a deposit, and still re-checks admission itself with a bootstrap-key
+         * signature (/api/admission/verify). */}
         <GradientButton
           className="lcw-granted__launch"
           onClick={() => {
             ping("campaign_launch_app_clicked")
-            window.open(walletHandoffUrl(user.handle), "_blank", "noopener")
+            window.open(walletHandoffUrl(user.handle, true), "_blank", "noopener")
           }}
         >
           Launch app

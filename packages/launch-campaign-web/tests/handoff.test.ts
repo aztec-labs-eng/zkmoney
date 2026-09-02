@@ -36,6 +36,13 @@ describe("buildWalletHandoffUrl", () => {
     })
   })
 
+  it("marks a granted visitor, and only a granted one", () => {
+    const granted = new URL(buildWalletHandoffUrl(BASE, "alice", null, null, true))
+    expect(granted.searchParams.get("access")).toBe("granted")
+    const queued = new URL(buildWalletHandoffUrl(BASE, "alice", null, null, false))
+    expect(queued.searchParams.has("access")).toBe(false)
+  })
+
   it("omits what it does not know: no waiver, no deadline, no public key", () => {
     const url = new URL(
       buildWalletHandoffUrl(BASE, "alice", { handle: "alice", free: false }, { credentialId: "x" }),
@@ -74,6 +81,14 @@ describe("walletHandoffUrl", () => {
     expect(url.pathname).toBe("/claim/alice")
     expect(url.searchParams.get("fee")).toBe("waived")
     expect(url.searchParams.get("until")).toBe("1790000000")
+  })
+
+  it("carries the grant hint only when the caller passes admitted", () => {
+    rememberReservation({ handle: "alice", free: true })
+    const granted = new URL(walletHandoffUrl("alice", true))
+    expect(granted.searchParams.get("access")).toBe("granted")
+    expect(granted.searchParams.get("fee")).toBe("waived")
+    expect(new URL(walletHandoffUrl("alice")).searchParams.has("access")).toBe(false)
   })
 
   it("says nothing about the fee when the claim carried no waiver", () => {

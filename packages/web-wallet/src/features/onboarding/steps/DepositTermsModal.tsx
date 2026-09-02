@@ -38,8 +38,8 @@ export function DepositTermsModal({
   error?: string
   /** Go get the deposit address (the passkey first, then the claim). */
   onDeposit: () => void
-  /** Open the wallet now and deposit before the reservation ends. Admission still gates entry. */
-  onEnterLater: () => void
+  /** Open the wallet now and deposit before the reservation ends. Absent when entry is not on offer. */
+  onEnterLater?: () => void
   /** Stops watching the in-flight ceremony/claim. */
   onCancel: () => void
   onClose: () => void
@@ -71,7 +71,9 @@ export function DepositTermsModal({
         <li>
           <Icon name="install" size={20} />
           {terms.free
-            ? `Deposit the minimum to register @${handle}, or enter first and deposit later.`
+            ? `Deposit the minimum to register @${handle}${
+                onEnterLater ? ", or enter first and deposit later" : ""
+              }.`
             : sendLine}
         </li>
       </ul>
@@ -99,15 +101,22 @@ export function DepositTermsModal({
             isDisabled={!supported}
             onClick={onDeposit}
           />
-          <button
-            type="button"
-            className="zkm-btn-reset ww-invite__link"
-            style={{ display: "block", width: "fit-content", margin: "16px auto 0", fontSize: 14 }}
-            onClick={onEnterLater}
-            disabled={!supported}
-          >
-            I&apos;ll do this later
-          </button>
+          {onEnterLater && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-invite__link"
+              style={{
+                display: "block",
+                width: "fit-content",
+                margin: "16px auto 0",
+                fontSize: 14,
+              }}
+              onClick={onEnterLater}
+              disabled={!supported}
+            >
+              I&apos;ll do this later
+            </button>
+          )}
         </>
       )}
     </OnboardingModal>

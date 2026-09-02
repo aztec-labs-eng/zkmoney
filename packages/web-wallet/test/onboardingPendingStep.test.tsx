@@ -302,6 +302,7 @@ const { loadWalletIdentity, saveWalletIdentity } = await import(
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
+const { hasCachedAdmission, hasWalletEntry } = await import("../src/features/identity/admission")
 
 const fakeAccount = {
   getAddress: () => ({ toString: () => L2_ADDRESS }),
@@ -1443,5 +1444,148 @@ describe("deposit terms step — before any passkey prompt", () => {
       "onboarding_completed",
       expect.objectContaining({ named: false }),
     )
+  })
+})
+
+describe("admission gate on — the enter-first offer follows the campaign's grant (ULT-805)", () => {
+  const HANDOFF = "/claim/taga?entry=passkey&src=campaign&access=granted&fee=waived&cred=c1&pk=ab"
+  const TERMS = {
+    fee: "0",
+    minDeposit: "10000000000000000000",
+    nonce: "1",
+    deadline: "9999999999",
+    signature: "0x00",
+  }
+  let gateOffConfig: typeof h.config
+
+  const answerAdmission = (body: unknown) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })),
+    )
+  const claimWaived = () =>
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: { ...CLAIM, terms: TERMS }, oxideAccount: ACCOUNT }
+    })
+  const seedWaivedRecord = async () => {
+    await seedRecord()
+    saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 4102444800, feeWaived: true })
+  }
+
+  beforeEach(() => {
+    gateOffConfig = h.config
+    h.config = { ...h.config, campaignUrl: "https://launch.test.invalid" } as typeof h.config
+    claimWaived()
+  })
+  afterEach(() => {
+    h.config = gateOffConfig
+    vi.unstubAllGlobals()
+  })
+
+  it("a hand-off without the grant hint offers the deposit only", async () => {
+    await render("/claim/taga?entry=passkey&fee=waived&src=campaign")
+    expect(container.textContent).toContain("Register @taga")
+    expect(container.textContent).toContain("fee is waived")
+    expect(container.textContent).not.toContain("enter first")
+    expect(button("I'll do this later")).toBeUndefined()
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
+  })
+
+  it("a granted hand-off that declines the deposit enters, with the grant cached for the identity", async () => {
+    answerAdmission({ status: "granted" })
+    await render(HANDOFF)
+    expect(container.textContent).toContain("enter first")
+    await click("I'll do this later")
+    expect(container.textContent).toContain("all-set")
+    expect(loadWalletIdentity()).toMatchObject({
+      handle: "taga",
+      address: L2_ADDRESS,
+      pending: true,
+    })
+    expect(hasWalletEntry()).toBe(true)
+  })
+
+  it("a queued verdict spends the offer: no identity, the line note, no re-offer", async () => {
+    answerAdmission({ status: "queued", queuePosition: 12 })
+    await render(HANDOFF)
+    await click("I'll do this later")
+    expect(loadWalletIdentity()).toBeNull()
+    expect(hasCachedAdmission()).toBe(false)
+    expect(container.textContent).toContain("#12 in line")
+    expect(container.textContent).toContain("fee is waived")
+    expect(container.textContent).not.toContain("enter now and deposit")
+    expect(button("Enter now, deposit later")).toBeUndefined()
+  })
+
+  it("an unreachable campaign spends the offer the same way", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline")
+      }),
+    )
+    await render(HANDOFF)
+    await click("I'll do this later")
+    expect(loadWalletIdentity()).toBeNull()
+    expect(button("Enter now, deposit later")).toBeUndefined()
+  })
+
+  it("a reloaded waived record without the hint keeps the deposit and drops the offer", async () => {
+    await seedWaivedRecord()
+    await render()
+    expect(container.textContent).toContain("fee is waived")
+    expect(container.textContent).not.toContain("enter now and deposit")
+    expect(button("Enter now, deposit later")).toBeUndefined()
+    expect(checkControl()).toBeTruthy()
+  })
+
+  it("a reloaded waived record under the hint verifies with the passkey before it enters", async () => {
+    await seedWaivedRecord()
+    answerAdmission({ status: "granted" })
+    await render("/claim/taga?access=granted&cred=c1&pk=ab")
+    await click("Enter now, deposit later")
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS, {
+      credentialId: "c1",
+      pubkeyHex: "ab",
+    })
+    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+    expect(hasWalletEntry()).toBe(true)
+    expect(container.textContent).toContain("all-set")
+  })
+
+  it("a reloaded record under the hint that is still queued keeps the deposit and drops the offer", async () => {
+    await seedWaivedRecord()
+    answerAdmission({ status: "queued", queuePosition: 3 })
+    await render("/claim/taga?access=granted&cred=c1&pk=ab")
+    await click("Enter now, deposit later")
+    expect(loadWalletIdentity()).toBeNull()
+    expect(container.textContent).toContain("#3 in line")
+    expect(button("Enter now, deposit later")).toBeUndefined()
+  })
+
+  it("a hinted reload over a record for another tag enters on the record's tag, not the URL's", async () => {
+    await seedWaivedRecord()
+    answerAdmission({ status: "granted" })
+    await render("/claim/other?access=granted&cred=c1&pk=ab")
+    await click("Enter now, deposit later")
+    expect(loadWalletIdentity()).toMatchObject({
+      handle: "taga",
+      address: L2_ADDRESS,
+      pending: true,
+    })
+  })
+
+  it("the invitation page hides nameless entry when the gate is on", async () => {
+    h.useRealLandingStep = true
+    await render("/claim")
+    expect(button("Enter without one")).toBeUndefined()
+  })
+
+  it("the invitation page offers nameless entry when the gate is off", async () => {
+    h.useRealLandingStep = true
+    h.config = { ...gateOffConfig, campaignUrl: undefined } as typeof h.config
+    await render("/claim")
+    expect(button("Enter without one")).toBeTruthy()
   })
 })

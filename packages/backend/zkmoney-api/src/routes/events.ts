@@ -132,6 +132,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "paylink:create",
     "paylink:reclaim",
     "paylink:signin",
+    "pending_enter",
     "pending_retry",
     // ULT-777: the feed-side manual registration sweep.
     "registration_deposit",
