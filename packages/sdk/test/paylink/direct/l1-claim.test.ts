@@ -32,6 +32,7 @@ import {
   readPublishedL1Claim,
   reconstructEscrowForClaim,
   submitEscrowOuterCall,
+  waitForBalance,
   ZERO_TIPS,
   type L1ClaimTips,
 } from "../../utils/paylinkL1Claim"
@@ -123,6 +124,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
   }, 600_000)
 
   async function createDirectPaylink(window: { from: bigint; until: bigint }) {
+    const balanceBefore = await tokenService.getBalance(senderAccount)
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
     const params = await paylinkService.createPaylinkContract(
       {
@@ -137,6 +139,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
       { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
     await waitForPaylinkDepositMined(node, params)
+    await waitForBalance(tokenService, senderAccount, balanceBefore - AMOUNT)
     return params
   }
 

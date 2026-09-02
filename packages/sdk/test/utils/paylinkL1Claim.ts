@@ -157,6 +157,24 @@ export async function readPublishedL1Claim(
   )
 }
 
+/**
+ * Poll until `account`'s private balance equals `expected`. The sender's PXE discovers its change
+ * note and marks the spent note lazily on the next simulation, so a deposit issued straight after
+ * the previous one can otherwise see a stale note set ("Balance too low" / "Existing nullifier").
+ */
+export async function waitForBalance(
+  tokenService: TokenService,
+  account: Parameters<TokenService["getBalance"]>[0],
+  expected: bigint,
+  attempts = 30,
+): Promise<void> {
+  for (let i = 0; i < attempts; i++) {
+    if ((await tokenService.getBalance(account)) === expected) return
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  throw new Error(`balance did not reach ${expected} after ${attempts} attempts`)
+}
+
 /** Private balance of the escrow as seen from the claimer's PXE (escrow keys are in scope there). */
 export async function escrowBalance(
   tokenService: TokenService,
