@@ -27,7 +27,6 @@ function buildReceiveTx(overrides: Partial<TokenTransaction> = {}): TokenTransac
     to: "self",
     senderL2Address: "0x1234567890abcdef1234567890abcdef12345678",
     memo: "thanks",
-    xmtpMessageId: "xmtp-1",
     ...overrides,
   } as TokenTransaction
 }

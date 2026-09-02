@@ -1,11 +1,12 @@
 /**
  * Send + request rails to a saved contact. Send is a ClaimFPC-sponsored
  * `TokenService.sendTokenSponsored` — the same gasless rail as withdraw and paylink, so a first-ever
- * send folds the subscription (and account setup) into its own batch — followed by a best-effort
- * XMTP transfer broadcast; the recipient's PXE scan is the fallback if XMTP misses. Request is an
- * XMTP announce, persisted to RequestStorage only on confirmed delivery.
+ * send folds the subscription (and account setup) into its own batch; the recipient discovers the
+ * transfer from the chain (`Transfer.meta` carries tag / memo / request id). Request is an XMTP
+ * announce, persisted to RequestStorage only on confirmed delivery.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
 import {
   ContractService,
   nextOperationId,
@@ -19,7 +20,6 @@ import {
   getActiveNetworkId,
   RequestBroadcaster,
   TransactionStorage,
-  TransferBroadcaster,
   resolveAssetConstants,
   type Transaction,
 } from "@obsidion/front-core"
@@ -41,7 +41,7 @@ import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { runUserFlow } from "../provingGate"
 import { resolveTagForCommit } from "./registryResolution"
-import { fulfillLinkRequestById, fulfillRequestById } from "./requestActions"
+import { markRequestPaidById } from "./requestActions"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -73,8 +73,9 @@ async function resolveContact(tag: string) {
 }
 
 /**
- * Send `amountDisplay` to the contact's registry-resolved L2 address, wait for the mine, and
- * broadcast over XMTP.
+ * Send `amountDisplay` to the contact's registry-resolved L2 address and wait for the mine. The
+ * recipient discovers it from the chain — the send carries the sender tag / memo / request id in
+ * `Transfer.meta`.
  *
  * The transaction row is written before the proof rather than after the mine, and advanced in
  * place, because the flow hands off to the notification bar mid-flight and the contact chat is
@@ -90,6 +91,8 @@ export function sendToContact(
     amountDisplay: string
     expectedL2Address?: string
     note?: string
+    /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
+    requestId?: string
   },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
@@ -104,6 +107,8 @@ async function sendToContactFlow(
     amountDisplay: string
     expectedL2Address?: string
     note?: string
+    /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
+    requestId?: string
   },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
@@ -170,7 +175,14 @@ async function sendToContactFlow(
       AztecAddress.fromStringUnsafe(resolved.l2Address),
       args.amountDisplay,
       sponsor,
-      { resolveSpendMetadata, userAccount: deps.account, operationId },
+      {
+        resolveSpendMetadata,
+        userAccount: deps.account,
+        operationId,
+        requestId: args.requestId,
+        senderTag: args.senderTag,
+        memo: args.note,
+      },
     )
   } catch (err) {
     await patchRow((tx) => {
@@ -186,25 +198,6 @@ async function sendToContactFlow(
   maybeRefuelFpc(deps)
   const txHash = result.txHash
   onStage("submitting")
-
-  // Best-effort broadcast. Requires this tab to be the XMTP leader; the on-chain TransferEvent
-  // remains the recipient's source of truth either way.
-  const xmtp = getXmtpSender()
-  if (xmtp) {
-    void new TransferBroadcaster(xmtp)
-      .broadcast({
-        recipientXmtpAddress: resolved.xmtpAddress,
-        senderTag: args.senderTag,
-        token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-        amountAtomic: result.amount.toString(),
-        networkId: networkId(),
-        memo: args.note,
-        txHash,
-      })
-      .then((status) => {
-        if (status.status !== "sent") console.warn("[contactPay] transfer broadcast", status)
-      })
-  }
 
   await patchRow((tx) => {
     tx.status = "success"
@@ -225,7 +218,8 @@ export async function requestFromContact(
   }
   const resolved = await resolveContact(args.tag)
   const token = await deps.tokenService.fetchTokenInformation()
-  const requestId = crypto.randomUUID()
+  // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
+  const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
 
   const status = await new RequestBroadcaster(xmtp).announce({
@@ -302,19 +296,14 @@ export async function runContactPay(
         amountDisplay: args.amountDisplay,
         expectedL2Address: args.request?.requesterAddress,
         note: args.note,
+        requestId: args.request?.id,
       },
       onStage,
     )
     if (args.request) {
-      // Fire-and-forget, mirroring mobile: flip the local row + signal the requester, and
-      // save an unsaved requester as a contact. The on-chain transfer is the fallback truth.
-      // Link requests have no local row on the payer's device, so the link variant signals
-      // with the packet's tag instead of requiring a stored row.
-      if (args.request.source === "link") {
-        void fulfillLinkRequestById(args.request.id, txHash, args.tag).catch(console.warn)
-      } else {
-        void fulfillRequestById(args.request.id, txHash).catch(console.warn)
-      }
+      // Fire-and-forget, mirroring mobile: flip the local row (a link request has none), and
+      // save an unsaved requester as a contact. The requester's row flips from the on-chain meta.
+      void markRequestPaidById(args.request.id, txHash).catch(console.warn)
       if (args.saveUnsavedRequester) {
         void resolveTagForCommit(args.tag)
           .then(async (r) => {

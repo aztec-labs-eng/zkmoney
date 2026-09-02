@@ -3,8 +3,7 @@ import { RequestStorage, type IStorageAdapter, type PaymentRequest } from "@obsi
 import {
   announceOutgoingRequest,
   declineIncomingRequest,
-  fulfillLinkRequest,
-  fulfillRequest,
+  markRequestPaidLocally,
   newOutgoingRequest,
 } from "../src/features/contacts/requestFlow"
 
@@ -55,7 +54,7 @@ describe("newOutgoingRequest", () => {
       amountAtomic: "25500000000",
       tokenDecimals: 9,
     })
-    expect(row!.id).toMatch(/^req-/)
+    expect(row!.id).toMatch(/^0x[0-9a-f]{64}$/)
   })
 
   it("rejects non-positive and unparseable amounts", () => {
@@ -186,128 +185,28 @@ describe("declineIncomingRequest", () => {
   })
 })
 
-describe("fulfillRequest", () => {
+describe("markRequestPaidLocally", () => {
   const TX = "0x" + "ab".repeat(32)
 
-  it("flips a pending row to fulfilled with the tx hash and signals the requester", async () => {
+  it("flips a pending row to fulfilled with the tx hash", async () => {
     const store = new RequestStorage(memStorage())
     await store.add(incomingRow())
-    const signalFulfilled = vi.fn().mockResolvedValue({ status: "sent", messageId: "m1" })
-    const applied = await fulfillRequest("req-1", TX, {
-      store,
-      broadcaster: { signalFulfilled },
-      resolveXmtpAddress: async () => "0xabc",
-      networkId: "fallback-net",
-    })
-    expect(applied).toBe(true)
+    expect(await markRequestPaidLocally("req-1", TX, store)).toBe(true)
     const row = (await store.findById("req-1"))!
     expect(row.status).toBe("fulfilled")
     expect(row.fulfillmentTxHash).toBe(TX)
-    expect(signalFulfilled).toHaveBeenCalledWith({
-      recipientXmtpAddress: "0xabc",
-      requestId: "req-1",
-      fulfillmentTxHash: TX,
-      networkId: "testnet",
-    })
   })
 
   it("fulfilled overrides a declined row — a real on-chain payment is authoritative", async () => {
     const store = new RequestStorage(memStorage())
     await store.add(incomingRow({ status: "declined" }))
-    const signalFulfilled = vi.fn()
-    const applied = await fulfillRequest("req-1", TX, {
-      store,
-      broadcaster: { signalFulfilled },
-      resolveXmtpAddress: async () => "0xabc",
-      networkId: "testnet",
-    })
-    expect(applied).toBe(true)
+    expect(await markRequestPaidLocally("req-1", TX, store)).toBe(true)
     expect((await store.findById("req-1"))!.status).toBe("fulfilled")
   })
 
-  it("still fulfills locally when the XMTP sender is absent or the signal throws", async () => {
+  it("is a no-op without a local row (a link request has none on the payer's device)", async () => {
     const store = new RequestStorage(memStorage())
-    await store.add(incomingRow())
-    const applied = await fulfillRequest("req-1", TX, {
-      store,
-      broadcaster: null,
-      resolveXmtpAddress: async () => "0xabc",
-      networkId: "testnet",
-    })
-    expect(applied).toBe(true)
-    expect((await store.findById("req-1"))!.status).toBe("fulfilled")
-
-    const store2 = new RequestStorage(memStorage())
-    await store2.add(incomingRow())
-    const applied2 = await fulfillRequest("req-1", TX, {
-      store: store2,
-      broadcaster: {
-        signalFulfilled: vi.fn().mockRejectedValue(new Error("xmtp down")),
-      },
-      resolveXmtpAddress: async () => "0xabc",
-      networkId: "testnet",
-    })
-    expect(applied2).toBe(true)
-    expect((await store2.findById("req-1"))!.status).toBe("fulfilled")
-  })
-})
-
-describe("fulfillLinkRequest", () => {
-  const TX = "0x" + "ab".repeat(32)
-  const ID = "0x" + "0a".repeat(32)
-
-  it("signals the requester even with NO stored row (the payer never has one for a link)", async () => {
-    const store = new RequestStorage(memStorage())
-    const signalFulfilled = vi.fn().mockResolvedValue({ status: "sent", messageId: "m1" })
-    await fulfillLinkRequest(ID, TX, "alice", {
-      store,
-      broadcaster: { signalFulfilled },
-      resolveXmtpAddress: async () => "0xabc",
-      networkId: "testnet",
-    })
-    expect(signalFulfilled).toHaveBeenCalledWith({
-      recipientXmtpAddress: "0xabc",
-      requestId: ID,
-      fulfillmentTxHash: TX,
-      networkId: "testnet",
-    })
-  })
-
-  it("flips a local row too when one happens to exist", async () => {
-    const store = new RequestStorage(memStorage())
-    await store.add(incomingRow({ id: ID }))
-    await fulfillLinkRequest(ID, TX, "alice", {
-      store,
-      broadcaster: null,
-      resolveXmtpAddress: async () => "0xabc",
-      networkId: "testnet",
-    })
-    const row = (await store.findById(ID))!
-    expect(row.status).toBe("fulfilled")
-    expect(row.fulfillmentTxHash).toBe(TX)
-  })
-
-  it("is silent on a null broadcaster, a tag with no binding, and a throwing signal", async () => {
-    const store = new RequestStorage(memStorage())
-    await fulfillLinkRequest(ID, TX, "alice", {
-      store,
-      broadcaster: null,
-      resolveXmtpAddress: async () => "0xabc",
-      networkId: "testnet",
-    })
-    const signalFulfilled = vi.fn()
-    await fulfillLinkRequest(ID, TX, "alice", {
-      store,
-      broadcaster: { signalFulfilled },
-      resolveXmtpAddress: async () => null,
-      networkId: "testnet",
-    })
-    expect(signalFulfilled).not.toHaveBeenCalled()
-    await fulfillLinkRequest(ID, TX, "alice", {
-      store,
-      broadcaster: { signalFulfilled: vi.fn().mockRejectedValue(new Error("xmtp down")) },
-      resolveXmtpAddress: async () => "0xabc",
-      networkId: "testnet",
-    })
+    expect(await markRequestPaidLocally("0x" + "0a".repeat(32), TX, store)).toBe(false)
+    expect(await store.list()).toEqual([])
   })
 })

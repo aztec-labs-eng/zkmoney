@@ -101,7 +101,7 @@ import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
-import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { TransferScannerMount } from "../src/backend/transactions/TransferScannerMount"
 import { RegistrationResumeMount } from "../src/backend/oxide/RegistrationResumeMount"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { RequestResultProvider } from "../src/requests/RequestResultProvider"
@@ -536,7 +536,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <PaylinkClaimReconcilerMount />
       <RegistrationResumeMount />
-      <PendingHintPollerMount asyncStorage={asyncStorageAdapter} />
+      <TransferScannerMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>
           <TxLifecycleBoot />
@@ -685,8 +685,7 @@ function TxLifecycleBoot() {
         // takes a `TxHash`. Convert the string to a `TxHash` before the call —
         // the node client rejects a raw string, and a plain cast lets the
         // throw slip past the poll loop's swallowed catch, stranding every
-        // poll-tracked row at PENDING. Mirrors the same probe in
-        // pendingHintPollerWiring + XmtpInboxReceiverDriverMount.
+        // poll-tracked row at PENDING.
         //
         // Note: TxLifecycleService is a singleton; on a wallet identity
         // change the second `.get(...)` call returns the existing instance
