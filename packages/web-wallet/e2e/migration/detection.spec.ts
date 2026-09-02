@@ -64,6 +64,12 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
   )
   const handle = `md${Date.now().toString(36)}`
   forwardBrowserProblems(page)
+  // The residual probe reports its per-deployment counts at info level; keep them in the run log.
+  page.on("console", (msg) => {
+    if (msg.type() === "info" && msg.text().startsWith("[migration]")) {
+      console.log(`[browser:info] ${msg.text().slice(0, 500)}`)
+    }
+  })
   await addVirtualAuthenticator(context, page)
   const relayers: ChildProcess[] = []
 
@@ -106,14 +112,6 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const addrButton = page.getByTestId("deposit-address")
     await expect(addrButton).toBeVisible({ timeout: 60_000 })
     const sipa = (await addrButton.getAttribute("title"))!
-    // Above the deposit-fee floor so the relayer CAN sweep it into A.
-    await fundSipaAddress(sipa, 300_000_000_000n)
-    // Drop the wallet's own record so the probe's rediscovery runs from the broadcaster note + L1
-    // alone. In-app navigation only: a full reload locks the wallet behind the passkey prompt.
-    await page.evaluate(() => {
-      const id = localStorage.getItem("webwallet.storageId")
-      if (id) localStorage.removeItem(`obsidion.${id}.@obsidion/sipa-deposits/records`)
-    })
     await navigateTo(page, "Home")
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
@@ -164,6 +162,17 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     } catch {
       // nothing to kill
     }
+    // Fund the A SIPA only now: with no relayer alive to sweep it before the roll, the live wallet
+    // cannot claim it on A, and the historic relayer defers it (pool A is out of the shared
+    // resolver's scope once it points at the rolled pool). It stays an in-transit residual.
+    // Above the deposit-fee floor, in token units, as a real deposit would be.
+    await fundSipaAddress(sipa, 300_000_000_000n * 10n ** 18n)
+    // Drop the wallet's own record so the probe's rediscovery runs from the broadcaster note + L1
+    // alone. In-app navigation only: a full reload locks the wallet behind the passkey prompt.
+    await page.evaluate(() => {
+      const id = localStorage.getItem("webwallet.storageId")
+      if (id) localStorage.removeItem(`obsidion.${id}.@obsidion/sipa-deposits/records`)
+    })
     const manifestB = await rollPortal(page, "a-to-b")
     const portalB = manifestB.versions[OXIDE_SANDBOX_VERSION_KEY].current.portal as string
     relayers.push(startRelayer("historic-a", `${REGISTRY_URL}/oxide/sandbox.historic.json`))

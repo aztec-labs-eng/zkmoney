@@ -118,8 +118,9 @@ export async function probeHistoricResiduals(
           })
           sweptDeposits = scan.refundable.length
           inTransitDeposits = scan.inTransit.length
-        } catch {
+        } catch (error) {
           // Under-report; next boot retries.
+          console.warn(`[migration] SIPA scan failed for historic portal ${tuple.portal}:`, error)
         }
       }
 
