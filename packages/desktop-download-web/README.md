@@ -123,13 +123,14 @@ its flags.
 
 ## Basic auth on /docs/guides
 
-`middleware.ts` is a Vercel Routing Middleware (Node.js runtime). It runs before the CDN answers, on
-`/docs/guides` and its trailing-slash forms only. It answers `401` with a `WWW-Authenticate: Basic`
-challenge unless the request carries the pair set in the Vercel environment variables
-`BASIC_AUTH_USER` and `BASIC_AUTH_PASS`. Every other path is untouched. The gate fails closed: if
-either variable is unset or empty, `/docs/guides` answers `401` to everyone. Set both variables on
-the production, `staging`, and preview environments of the Vercel project. The username must not
-contain a colon; the password may. `pnpm dev` runs without the middleware, so nothing gates locally.
+`middleware.ts` is a Vercel Routing Middleware (Node.js runtime). It runs before the CDN answers and
+gates `/docs/guides` and its trailing-slash forms only. It answers `401` with a
+`WWW-Authenticate: Basic` challenge unless the request carries the pair set in the Vercel
+environment variables `BASIC_AUTH_USER` and `BASIC_AUTH_PASS`. Every other path is untouched. The
+gate fails closed: if either variable is unset or empty, `/docs/guides` answers `401` to everyone.
+Set both variables on the production, `staging`, and preview environments of the Vercel project. The
+username must not contain a colon; the password may. `pnpm dev` runs without the middleware, so
+nothing gates locally.
 
 Limits:
 
