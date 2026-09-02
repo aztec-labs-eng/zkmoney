@@ -432,30 +432,34 @@ button {
 .lcw-landing__badge {
   display: flex;
   align-items: center;
-  gap: 12px;
   width: fit-content;
-  padding: 3px 12px 3px 3px;
+  height: 30px;
+  margin: 0 0 32px;
+  padding: 3px 12px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
-  margin-bottom: 32px;
-}
-
-.lcw-landing__badge-early {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.lcw-landing__badge-count {
   font-family: var(--lcw-mono);
   font-size: 12px;
   color: var(--accent-green);
+}
+
+.lcw-landing__terms {
+  display: flex;
+  gap: 26px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.lcw-landing__terms a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.lcw-landing__terms a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .lcw-landing__headline {
@@ -1150,9 +1154,69 @@ button {
 }
 
 /* Passkey explainer bullets (name-pick -> Create account) — mirrors the wallet's ww-invite-facts. */
+.lcw-sheet-form {
+  width: 372px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  padding: 16px 0;
+}
+
+.lcw-sheet-form__badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 999px;
+  background: var(--lcw-gradient-cta);
+  box-shadow: 0 0 17.167px 4.725px rgba(0, 0, 0, 0.1);
+}
+
+.lcw-sheet-form__title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.3px;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+/* Wraps to two lines, as drawn. */
+.lcw-sheet-form__title--narrow {
+  width: 250px;
+}
+
+.lcw-sheet-form__actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lcw-sheet-form__actions .lcw-btn-gradient {
+  width: 100%;
+}
+
+.lcw-sheet-form__alt {
+  margin: 0;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.lcw-sheet-form__alt .lcw-textlink {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
 .lcw-facts {
   list-style: none;
-  margin: 20px 0 24px;
+  margin: 0;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -1174,7 +1238,8 @@ button {
   text-align: left;
 }
 
-.lcw-facts li svg {
+.lcw-facts li svg,
+.lcw-facts li img {
   flex: none;
   margin-top: 1px;
 }
@@ -1384,16 +1449,42 @@ button {
 /* Inline availability mark at the field's trailing edge (tick or cross). */
 .lcw-field__status {
   flex: none;
-  width: 18px;
-  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.lcw-field__status svg {
+  width: 14px;
+  height: 14px;
 }
 
 .lcw-field__status--ok {
+  background: rgba(86, 231, 157, 0.1);
   color: var(--accent-green);
 }
 
 .lcw-field__status--taken {
+  background: rgba(254, 112, 139, 0.1);
   color: var(--accent-pink);
+}
+
+/* The wire domain is fixed, so it reads as part of the field rather than something typed. */
+.lcw-field__suffix {
+  flex: none;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.lcw-field__ok {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--accent-green);
 }
 
 .lcw-field__input .lcw-spinner {
