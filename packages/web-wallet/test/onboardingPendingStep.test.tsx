@@ -314,6 +314,15 @@ function baseRecord(
 const seedRecord = (over: Partial<PendingRegistrationRecord> = {}) =>
   getPendingStore().upsert(ACCOUNT, {}, baseRecord(over))
 
+/** A live reservation whose fee the campaign waived — the only state that may log out. */
+const waivedTerms = () =>
+  saveRegistrationTerms({
+    account: ACCOUNT,
+    tag: "taga",
+    deadline: Math.floor(Date.now() / 1000) + 7200,
+    feeWaived: true,
+  })
+
 const render = (path = "/claim") =>
   act(async () => {
     root.render(
@@ -382,6 +391,8 @@ beforeEach(async () => {
   h.useRealLandingStep = false
   h.asked = true
   h.getClaimStatus.mockResolvedValue("reserved")
+  h.balance = 0n
+  h.amounts = { minimum: 0n, fee: 0n }
   h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
   h.createAccount.mockResolvedValue(fakeAccount)
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
@@ -403,108 +414,20 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-describe("pending step — retry with keys in memory", () => {
-  it("runs a forced tick pinned to the record, with lazily-built sign-deps", async () => {
-    await walkToPendingWithKeys({ broadcast: false })
-    await click("Register @taga")
-
-    expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
-    const [deps, opts] = h.runDetectionTick.mock.calls[0]
-    expect(opts).toEqual({
-      force: true,
-      expectedRecord: { account: ACCOUNT, nameHash: NAME_HASH },
-    })
-    // The sign half builds only when invoked, from the in-memory keys — so a claim that reverted
-    // (e.g. an expired NameClaim deadline) can still re-sign and retry.
-    expect(h.buildRetrySignDeps).not.toHaveBeenCalled()
-    expect(await deps.getSignDeps()).toMatchObject({ sign: true })
-    // (tag, keys, config, wallet) — the broadcaster the retry wires needs the wallet + the record's tag.
-    const retryCall = h.buildRetrySignDeps.mock.calls[0]
-    expect(retryCall[1]).toBe(fakeKeys)
-    expect(retryCall[2]).toBe(h.config)
-    // Feedback, not a dead CTA: the check state sits beside the address.
-    expect(container.textContent).toContain("Checked just now")
-    expect(h.createAccount).toHaveBeenCalledTimes(1) // the walk only — never the pending step
-  })
-
-  it("a freshly seen deposit renders as deposit-confirming, not a no-op", async () => {
-    await walkToPendingWithKeys({ broadcast: false })
-    h.runDetectionTick.mockImplementation(async () => {
-      await getPendingStore().upsert(ACCOUNT, { fundedAt: Date.now() })
-      return "pending"
-    })
-    await click("Register @taga")
-    expect(container.textContent).toContain("Deposit received for @taga")
-  })
-
-  it("the sweep-confirming window renders its own copy", async () => {
-    await walkToPendingWithKeys({ broadcast: false })
-    h.runDetectionTick.mockImplementation(async () => {
-      await getPendingStore().upsert(ACCOUNT, {
-        fundedAt: Date.now(),
-        sweptAt: Date.now(),
-      })
-      return "pending"
-    })
-    await click("Register @taga")
-    expect(container.textContent).toContain("being confirmed on-chain")
-  })
-
-  it("a double-click while in flight runs one tick and keeps controls disabled until release", async () => {
-    await walkToPendingWithKeys({ broadcast: false })
-    let release!: (outcome: "pending") => void
-    h.runDetectionTick.mockImplementation(() => new Promise((resolve) => (release = resolve)))
-    await act(async () => {
-      button("Register @taga")!.click()
-      button("Register @taga")!.click()
-    })
-    expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
-    // The second click must not have toggled the shared busy state off mid-flight.
-    expect(button("Checking your claim…")!.disabled).toBe(true)
-    await act(async () => release("pending"))
-    expect(button("Register @taga")!.disabled).toBe(false)
-  })
-
-  it("tick outcome failed steers to the landing with honest terminal copy", async () => {
-    await walkToPendingWithKeys({ broadcast: false })
-    h.runDetectionTick.mockImplementation(async () => {
-      await getPendingStore().close(ACCOUNT, "failed_terminal")
-      return "failed"
-    })
-    await click("Register @taga")
-
-    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
-    expect(container.textContent).toContain("landing-signin")
-    expect(container.textContent).toContain("try this one again later")
-    expect(container.textContent).not.toContain("different tag")
-  })
-
-  it("tick outcome needs_recovery steers to enter", async () => {
-    await walkToPendingWithKeys({ broadcast: false })
-    h.runDetectionTick.mockResolvedValue("needs_recovery")
-    await click("Register @taga")
-    expect(h.navigate).toHaveBeenCalledWith("/enter", { replace: true })
-  })
-
-  it("a generic tick rejection reports and keeps the pending step mounted", async () => {
-    await walkToPendingWithKeys({ broadcast: false })
-    h.runDetectionTick.mockRejectedValue(new Error("boom"))
-    await click("Register @taga")
-    expect(h.showReportableError).toHaveBeenCalled()
-    expect(container.textContent).toContain("@taga")
-  })
-})
-
 describe("pending step — the whole surface pins the record's tag", () => {
-  it("route handle for another tag feeds nothing: heading, urgency, prefill, and the retry target", async () => {
-    await seedRecord({ fundedAt: Date.now(), startTime: Date.now() - 6 * 60_000 })
+  it("route handle for another tag feeds nothing: heading, urgency, prefill, and the re-publish target", async () => {
+    await seedRecord({
+      broadcast: false,
+      fundedAt: Date.now(),
+      startTime: Date.now() - 6 * 60_000,
+    })
     await render("/claim/tagb")
 
     expect(container.textContent).toContain("@taga")
-    expect(container.textContent).toContain("@taga has been waiting longer than expected")
+    expect(container.textContent).toContain("@taga is taking longer than usual")
     expect(container.textContent).not.toContain("tagb")
 
-    await click("Register @taga")
+    await click("Retry")
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS, {
       credentialId: undefined,
       pubkeyHex: undefined,
@@ -512,17 +435,18 @@ describe("pending step — the whole surface pins the record's tag", () => {
   })
 })
 
-describe("pending step — no-keys retry reuses the passkey directly", () => {
+describe("pending step — an unbroadcast claim re-publishes beside the check", () => {
   it("one click reuses the pinned passkey and ticks", async () => {
     await seedRecord({ broadcast: false })
     await render()
-    expect(button("Register @taga")).toBeTruthy()
+    expect(checkControl()).toBeTruthy()
+    expect(button("Retry")).toBeTruthy()
 
     h.runDetectionTick.mockImplementation(async () => {
       await getPendingStore().close(ACCOUNT, "confirmed")
       return "confirmed"
     })
-    await click("Register @taga")
+    await click("Retry")
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS, {
       credentialId: undefined,
       pubkeyHex: undefined,
@@ -545,7 +469,7 @@ describe("pending step — no-keys retry reuses the passkey directly", () => {
     err.name = "NotAllowedError"
     h.reusePasskeyAccount.mockRejectedValue(err)
 
-    await click("Register @taga")
+    await click("Retry")
     expect(container.textContent).toContain("Couldn't find your passkey")
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(h.runDetectionTick).not.toHaveBeenCalled()
@@ -556,7 +480,7 @@ describe("pending step — no-keys retry reuses the passkey directly", () => {
     await render()
     h.reusePasskeyAccount.mockRejectedValue(new PasskeyMismatchError())
 
-    await click("Register @taga")
+    await click("Retry")
     expect(container.textContent).toContain("isn't the passkey this claim was started with")
     expect(h.setObsidionAccount).not.toHaveBeenCalled()
     expect(h.runDetectionTick).not.toHaveBeenCalled()
@@ -565,8 +489,16 @@ describe("pending step — no-keys retry reuses the passkey directly", () => {
 })
 
 describe("pending step — escape, custody, and background closes", () => {
-  it("the only exit is log out: the record is never abandoned from this screen", async () => {
+  it("a paid tag has no exit at all: mid-purchase, leaving strands it", async () => {
     await seedRecord()
+    await render()
+    expect(button("Start over")).toBeUndefined()
+    expect(button("Log out")).toBeUndefined()
+  })
+
+  it("a waived tag can log out: there is nothing to strand", async () => {
+    await seedRecord()
+    waivedTerms()
     await render()
     expect(button("Start over")).toBeUndefined()
     expect(button("Log out")).toBeTruthy()
@@ -617,7 +549,7 @@ describe("pending step — escape, custody, and background closes", () => {
     await render()
     let release!: (outcome: "pending") => void
     h.runDetectionTick.mockImplementation(() => new Promise((resolve) => (release = resolve)))
-    await click("Register @taga")
+    await click("Retry")
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
 
     // A background tick settles needs_recovery while ours is held: identity retracted, record
@@ -676,9 +608,9 @@ describe("pending step — deferred broadcast behind the revealed address", () =
     let release!: (ok: boolean) => void
     await walkDeferred(new Promise<boolean>((r) => (release = r)))
     // Address on screen, broadcast still in flight: publishing note, no retry pill.
-    expect(container.textContent).toContain("0x00000000000000000000000000000000000000c3")
+    expect(container.textContent).toContain("0x000000...0000c3")
     expect(container.textContent).toContain("Publishing your deposit address…")
-    expect(button("Register @taga")).toBeUndefined()
+    expect(button("Retry")).toBeUndefined()
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, { broadcast: true })
       release(true)
@@ -736,54 +668,26 @@ describe("pending step — the status check runs itself", () => {
   })
 })
 
-describe("pending step — retry prominence is keyed on record state", () => {
-  it("a healthy custody-held record leads with the status check, not a dead retry", async () => {
+describe("pending step — the check control is the only affordance", () => {
+  const states: [string, Partial<PendingRegistrationRecord>][] = [
+    ["custody held", { fundedAt: Date.now() }],
+    ["awaiting its deposit", {}],
+    ["never broadcast", { broadcast: false }],
+    ["escalated", { fundedAt: Date.now(), retries: 3 }],
+  ]
+  for (const [name, over] of states) {
+    it(`a record ${name} offers the check and no register button`, async () => {
+      await seedRecord(over)
+      await render()
+      expect(checkControl()).toBeTruthy()
+      expect(buttons().some((b) => b.textContent?.startsWith("Register @"))).toBe(false)
+    })
+  }
+
+  it("a custody-held record says the deposit is in", async () => {
     await seedRecord({ fundedAt: Date.now() })
     await render()
-    expect(button("Register @taga")).toBeUndefined()
-    expect(checkControl()).toBeTruthy()
     expect(container.textContent).toContain("Your deposit is in")
-  })
-
-  it("a healthy record awaiting its deposit leads with the status check, not a retry", async () => {
-    await seedRecord()
-    await render()
-    expect(button("Register @taga")).toBeUndefined()
-    expect(checkControl()).toBeTruthy()
-  })
-
-  it("an unbroadcast record offers the retry beside the status check, never as the lead", async () => {
-    await seedRecord({ broadcast: false })
-    await render()
-    expect(button("Register @taga")).toBeTruthy()
-    expect(checkControl()).toBeTruthy()
-  })
-
-  it("escalation offers the retry", async () => {
-    await seedRecord({ fundedAt: Date.now(), retries: 3 })
-    await render()
-    expect(button("Register @taga")).toBeTruthy()
-  })
-
-  it("expiry-scale age promotes the retry via the clock, without a remount", async () => {
-    vi.useFakeTimers()
-    await seedRecord({ fundedAt: Date.now(), startTime: Date.now() - 4.5 * 60_000 })
-    await render()
-    expect(button("Register @taga")).toBeUndefined()
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000)
-    })
-    expect(button("Register @taga")).toBeTruthy()
-  })
-
-  it("a live escalation write promotes the retry without a remount", async () => {
-    await seedRecord({ fundedAt: Date.now() })
-    await render()
-    expect(button("Register @taga")).toBeUndefined()
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, { retries: 3 })
-    })
-    expect(button("Register @taga")).toBeTruthy()
   })
 })
 
@@ -793,19 +697,19 @@ describe("pending step — urgency and wrong-chain states", () => {
     await render()
     expect(container.textContent).toContain("@taga is reserved for you")
     expect(container.textContent).toContain("@taga is reserved for you")
-    expect(container.textContent).not.toContain("waiting longer than expected")
+    expect(container.textContent).not.toContain("taking longer than usual")
   })
 
   it("the urgency copy flips in place once a funded record ages past the threshold", async () => {
     vi.useFakeTimers()
     await seedRecord({ fundedAt: Date.now(), startTime: Date.now() - 4.5 * 60_000 })
     await render()
-    expect(container.textContent).not.toContain("waiting longer than expected")
+    expect(container.textContent).not.toContain("taking longer than usual")
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000)
     })
-    expect(container.textContent).toContain("@taga has been waiting longer than expected")
+    expect(container.textContent).toContain("@taga is taking longer than usual")
   })
 
   it("a wrong-chain record explains itself instead of offering the retry", async () => {
@@ -861,7 +765,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await render("/claim/taga")
     await click("landing-signin")
-    expect(container.textContent).toContain("Register @taga")
+    expect(container.textContent).toContain("@taga.zk.money")
     // Deposit runs the passkey ceremony itself: no explainer click in between.
     await clickDeposit()
     expect(h.createAccount).toHaveBeenCalledTimes(1)
@@ -1164,7 +1068,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await clickDeposit()
 
     expect(container.textContent).toContain("@taga is reserved for you")
-    expect(container.textContent).toContain("Registration feeWaived")
+    expect(container.textContent).toContain("Tag priceWaived")
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
   })
@@ -1199,9 +1103,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("@taga is reserved for you")
-      expect(text).toContain("Send at least 15 DAI on Sepolia to")
-      expect(text).toContain("Minimum deposit5 DAI")
-      expect(text).toContain("Registration fee10 DAI")
+      expect(text).toContain("Send 15 DAI or more")
+      expect(text).toContain("NetworkSepolia")
+      expect(text).toContain("Opening balance5 DAI")
+      expect(text).toContain("Tag price10 DAI")
       expect(text).toContain("Total to send15 DAI")
       expect(text).toContain("Reserved until")
       expect(checkControl()).toBeTruthy()
@@ -1217,8 +1122,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await seedRecord()
     saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 4102444800, feeWaived: true })
     await render()
-    expect(container.textContent).toContain("Registration feeWaived")
-    expect(container.textContent).toContain("enter now and deposit before the reservation ends")
+    expect(container.textContent).toContain("Tag priceWaived")
+    expect(container.textContent).toContain("The tag is free.")
+    expect(button("Enter now, deposit later")).toBeTruthy()
 
     await click("Enter now, deposit later")
     expect(loadWalletIdentity()).toMatchObject({
@@ -1262,8 +1168,9 @@ describe("pending step — deposit feedback", () => {
     expect(container.textContent).toContain("6 DAI")
     expect(container.textContent).not.toContain("Deposit received")
     expect(container.textContent).not.toContain("Confirming your name")
+    await click("Show QR")
     expect(
-      container.querySelector('[aria-label="Pay DAI to the registration deposit address"]'),
+      container.querySelector('[aria-label="Pay the registration deposit address"]'),
     ).toBeTruthy()
 
     h.balance = 11n * 10n ** 18n
@@ -1273,6 +1180,30 @@ describe("pending step — deposit feedback", () => {
     expect(container.textContent).toContain("Deposit received: 11 DAI")
     h.balance = 0n
     h.amounts = { minimum: 0n, fee: 0n }
+  })
+})
+
+describe("pending step — a reload with no signed quote left", () => {
+  it("a campaign hand-off keeps its waiver when the stored terms are gone", async () => {
+    // The record outlives the quote: freshClaim is memory-only and the stored copy can be absent.
+    // Reading that as "you pay" reprices a free tag at the full total.
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    await seedRecord()
+    await render("/claim/taga?src=campaign&fee=waived")
+    await settleReads()
+    expect(loadRegistrationTerms(ACCOUNT, "taga")).toBeNull()
+    expect(container.textContent).toContain("Tag priceWaived")
+    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(container.textContent).not.toContain("Total to send15 DAI")
+  })
+
+  it("without the hint it stays priced, rather than inventing a waiver", async () => {
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    await seedRecord()
+    await render("/claim/taga")
+    await settleReads()
+    expect(container.textContent).toContain("Total to send15 DAI")
+    expect(container.textContent).toContain("Tag price10 DAI")
   })
 })
 
@@ -1299,7 +1230,7 @@ describe("pending step — an expired reservation", () => {
     await render()
     expect(container.textContent).toContain("Reservation expired")
     expect(container.textContent).toContain("ended before a deposit arrived")
-    expect(container.textContent).not.toContain("Send at least")
+    expect(container.textContent).not.toContain("Send 15 DAI or more")
     expect(button("Register @taga again")).toBeTruthy()
     expect(button("Register @taga")).toBeUndefined()
   })
@@ -1327,7 +1258,7 @@ describe("pending step — an expired reservation", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(true)
     expect(container.textContent).not.toContain("Reservation expired")
-    expect(container.textContent).toContain("Send at least")
+    expect(container.textContent).toContain("Send 15 DAI or more")
   })
 
   it("a name the registry now shows as someone else's ends the attempt: record closed, fresh start", async () => {
@@ -1350,6 +1281,7 @@ describe("pending step — an expired reservation", () => {
 describe("pending step — log out", () => {
   it("leaves the deposit screen for the landing without touching the record, even with custody", async () => {
     await seedRecord({ fundedAt: Date.now() })
+    waivedTerms()
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     await render("/claim/taga")
 
@@ -1376,7 +1308,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     await seedRecord({ tag: "oldtag" })
     await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
-    expect(container.textContent).toContain("Register @newtag")
+    expect(container.textContent).toContain("@newtag.zk.money")
     expect(container.textContent).not.toContain("oldtag")
     expect(getPendingStore().current()).toBeNull()
   })
@@ -1385,7 +1317,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     await seedRecord({ tag: "oldtag", fundedAt: Date.now() })
     await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
-    expect(container.textContent).toContain("Register @newtag")
+    expect(container.textContent).toContain("@newtag.zk.money")
     expect(getPendingStore().current()?.tag).toBe("oldtag")
   })
 
@@ -1396,7 +1328,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(auth.clear).toHaveBeenCalledTimes(1)
     expect(loadWalletIdentity()).toBeNull()
-    expect(container.textContent).toContain("Register @newtag")
+    expect(container.textContent).toContain("@newtag.zk.money")
   })
 
   it("the same passkey and tag leave the local session alone", async () => {
@@ -1417,11 +1349,12 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click("landing-signin")
       await settleReads()
       const text = container.textContent!
-      expect(text).toContain("Register @taga")
-      expect(text).toContain("Free registration from the campaign")
-      expect(text).toContain("Minimum deposit5 DAI")
-      expect(text).toContain("Registration feeWaived")
-      expect(text).not.toContain("Total to send")
+      expect(text).toContain("Activate account")
+      expect(text).toContain("@taga.zk.money")
+      expect(text).toContain("The tag is free.")
+      expect(text).toContain("Opening balance5 DAI")
+      expect(text).toContain("Tag priceWaived")
+      expect(text).toContain("Total to send5 DAI")
       expect(text).toContain("Reserved until")
       expect(text).not.toContain("create-modal")
       expect(h.createAccount).not.toHaveBeenCalled()
@@ -1440,9 +1373,9 @@ describe("deposit terms step — before any passkey prompt", () => {
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
     await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
-    expect(container.textContent).toContain("Register @taga")
-    // The hand-off must not trap a user who does not want to deposit yet.
-    expect(button("I'll do this later")).toBeTruthy()
+    expect(container.textContent).toContain("@taga.zk.money")
+    // A paid tag cannot defer its deposit: the deposit is what buys it.
+    expect(button("I'll do this later")).toBeUndefined()
 
     await clickDeposit()
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, undefined, {
@@ -1459,8 +1392,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
-    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
-    expect(container.textContent).toContain("Register @taga")
+    await render("/claim/taga?entry=passkey&fee=waived&cred=cred-1&pk=ab12")
+    expect(container.textContent).toContain("@taga.zk.money")
 
     await click("I'll do this later")
 

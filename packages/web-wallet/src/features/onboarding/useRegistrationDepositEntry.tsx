@@ -4,13 +4,12 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { RegistrationSheet } from "./RegistrationSheet"
+import { useFundingTransfer } from "./registrationFunding"
+import { depositChainLabel } from "./registrationTerms"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import {
-  RegistrationDepositDetailModal,
-  useFundingTransfer,
-} from "./RegistrationDepositDetailModal"
 import {
   registrationDepositGross,
   useDepositSkim,
@@ -99,7 +98,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       )
     }
   }, [record])
-  const terms = useRegistrationTerms(record?.account)
+  const terms = useRegistrationTerms(record?.account, record?.tag)
   const amounts = useRegistrationAmounts(config, record !== null)
   // Before the sweep the address still holds the deposit; after it, the stamped terms or the
   // funding transfer do.
@@ -134,9 +133,6 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const deductions = feeOwed + skim
   const amount = covered && gross > deductions ? gross - deductions : gross
   const amountLabel = amount > 0n ? formatTokenAmount(amount, decimals, WALLET_TOKEN_SYMBOL) : ""
-  const feeLabel = terms?.feeWaived
-    ? "Waived"
-    : formatTokenAmount(amounts.fee, decimals, WALLET_TOKEN_SYMBOL)
   const ts = record.fundedAt ?? record.startTime
   // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
   // the modal's facts take over.
@@ -165,17 +161,39 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       />
     ),
     modal: open ? (
-      <RegistrationDepositDetailModal
-        record={record}
-        terms={terms}
-        funding={funding}
-        amount={amountLabel ? `+${amountLabel}` : "Deposit"}
-        deposited={gross > 0n ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL) : undefined}
-        feeLabel={feeLabel}
-        skimLabel={
-          covered && skim > 0n ? formatTokenAmount(skim, decimals, WALLET_TOKEN_SYMBOL) : undefined
+      <RegistrationSheet
+        tag={record.tag}
+        title={terms?.feeWaived ? "Activate account" : "Get instant access"}
+        deadline={terms?.deadline}
+        note={
+          pay
+            ? undefined
+            : `${amountLabel || "Your deposit"} is on its way into your wallet.${
+                covered && skim > 0n
+                  ? ` A ${formatTokenAmount(
+                      skim,
+                      decimals,
+                      WALLET_TOKEN_SYMBOL,
+                    )} bridge fee comes out of it.`
+                  : ""
+              }`
         }
-        pay={pay}
+        payment={
+          pay
+            ? {
+                address: record.sipaAddress as Address,
+                token: pay.token,
+                chainId: pay.chainId,
+                chainLabel: depositChainLabel(config),
+                minimum: amounts.minimum,
+                fee: amounts.fee,
+                free: terms?.feeWaived === true,
+                tokenSymbol: WALLET_TOKEN_SYMBOL,
+                tokenDecimals: decimals,
+                received: gross > 0n ? gross : undefined,
+              }
+            : undefined
+        }
         onClose={() => setOpen(false)}
       />
     ) : null,

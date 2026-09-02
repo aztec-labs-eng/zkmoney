@@ -472,6 +472,256 @@
 .ww-shell .ww-banner--row {
   padding: 24px 16px;
 }
+/* The one registration sheet (Figma 10788:26927 / 10788:27111). The sheet sizes to its content up
+   to the viewport, then clips while the card inside it scrolls, which keeps the close button in
+   its corner. The mock's 611px is a max over content that carries no actions block; honouring it
+   as a hard cap buried the CTA below the fold. */
+.ww-modal.ww-reg-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  overflow: hidden;
+}
+.ww-reg-sheet__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  min-height: 0;
+  padding: var(--modal-pad-y) var(--modal-pad-x);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Centering the column would otherwise shrink-wrap the actions, and the CTA inside them. */
+.ww-reg-sheet__card > * {
+  align-self: stretch;
+}
+.ww-reg-sheet__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.ww-reg-sheet__note {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-reg-sheet__summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-reg-sheet__summary svg {
+  flex: none;
+  margin-top: 1px;
+}
+.ww-reg-sheet__details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.ww-reg-sheet__amounts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+}
+/* The total is what a sender acts on; the split below it is the explanation. */
+.ww-reg-sheet__amounts .ww-deposit-terms > :first-child {
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.ww-reg-sheet__amounts .ww-deposit-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-reg-sheet__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-reg-sheet__warn svg {
+  flex: none;
+  margin-top: 1px;
+}
+/* Where to send: the one row a mistake is unrecoverable in, so the design rings it. */
+.ww-send-to {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 2px solid #9c04ff;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-send-to__copy {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 24px;
+}
+.ww-send-to__label {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-send-to__value {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: right;
+  color: var(--text-primary);
+}
+.ww-send-to__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.ww-send-to__status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.ww-send-to__note {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: -4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+/* The check and the retry sit together under the address: same job, one pushed harder. */
+.ww-send-to__link {
+  font: inherit;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ww-send-to__link:hover,
+.ww-send-to__link:focus-visible {
+  color: var(--accent-green);
+  outline: none;
+}
+.ww-send-to__link:disabled {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.ww-deposit-qr {
+  padding: 1px;
+  border-radius: 13px;
+  background: var(--gradient-brand);
+}
+.ww-deposit-qr__code {
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(253, 253, 253, 0.2);
+}
+.ww-deposit-qr__code svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* Show/Hide QR: the design keeps the code behind a pill rather than always on screen. */
+.ww-qr-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  align-self: center;
+  padding: 8px 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+/* Deposit sheet header: brand badge, @tag pill, reservation in mono green. */
+.ww-shell .ww-invite-modal-badge--brand {
+  width: 64px;
+  height: 64px;
+  background: var(--gradient-brand);
+  box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
+}
+.ww-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 24px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset -1px 0 21px 0 rgba(255, 255, 255, 0.25);
+  font-size: 16px;
+}
+.ww-tag-pill strong {
+  font-weight: 600;
+  color: #fff;
+}
+.ww-tag-pill span {
+  color: var(--text-secondary);
+}
+.ww-reserved-until {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  color: var(--accent-green);
+}
+/* Activation hero: the brand gradient at full content width, art bled off the right edge. */
+.ww-shell .ww-banner--activate {
+  background: linear-gradient(180deg, #9a05ff, #0496ff);
+  min-height: 92px;
+  padding-right: 268px;
+}
+.ww-shell .ww-banner--activate .ww-banner__title {
+  font-size: 20px;
+}
+.ww-shell .ww-banner--activate .ww-banner__body {
+  font-size: 14px;
+}
+.ww-shell .ww-banner--activate img {
+  position: absolute;
+  right: 44px;
+  top: -46px;
+  width: 250px;
+  transform: rotate(-9deg);
+  pointer-events: none;
+}
+/* The art is decoration: below 640 the copy needs the whole width. */
+@media (max-width: 640px) {
+  .ww-shell .ww-banner--activate {
+    padding-right: 16px;
+  }
+  .ww-shell .ww-banner--activate img {
+    display: none;
+  }
+}
 .ww-shell .ww-banner--row img {
   width: 64px;
   height: 64px;
@@ -1274,67 +1524,21 @@
   font-size: 16px;
   font-weight: 700;
 }
-.ww-deposit-terms__benefit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 0 0 12px;
-  color: var(--accent-green);
-  font-size: 13px;
-  font-weight: 600;
-}
-.ww-deposit-address-block {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  align-self: stretch;
-}
-.ww-deposit-address-block__note {
-  margin-top: -10px;
-  text-align: right;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-.ww-deposit-address-block__check {
-  font: inherit;
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.ww-deposit-address-block__check:hover,
-.ww-deposit-address-block__check:focus-visible {
-  color: var(--accent-green);
-  outline: none;
-}
-.ww-deposit-address-block__check:disabled {
-  color: var(--text-secondary);
-  text-decoration: none;
-}
-.ww-deposit-panel__address {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  color: var(--text-primary);
-}
-.ww-deposit-panel__address-text {
-  flex: 1;
-  min-width: 0;
-  word-break: break-all;
-  line-height: 1.45;
-  text-align: left;
-  font-family: monospace;
-  font-size: 13px;
-}
-.ww-deposit-panel__copy {
+.ww-send-to__check {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
+  gap: 6px;
+  white-space: nowrap;
   font-size: 12px;
-  color: var(--accent-green);
+  color: var(--text-secondary);
+}
+/* Same press-scale escape as the wide copy rows below. */
+.ww-send-to__check:active {
+  transform: none;
+}
+/* The arc runs only while a check is in flight; idle it holds still until the next auto-check. */
+.ww-send-to__check--idle .zkm-spinner-icon {
+  animation-play-state: paused;
 }
 .ww-copy-value {
   display: inline-flex;
@@ -1346,7 +1550,7 @@
    over an edge icon lands outside the button and the click dies; wide copy rows keep the opacity
    feedback but not the scale. */
 .zkm-pressable.ww-copy-value:active,
-.zkm-pressable.ww-deposit-panel__address:active {
+.zkm-pressable.ww-send-to__copy:active {
   transform: none;
 }
 .ww-deposit-terms {
