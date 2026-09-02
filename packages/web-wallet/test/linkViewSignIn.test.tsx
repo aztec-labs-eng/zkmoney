@@ -57,6 +57,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAssetContext: () => asset,
   useContractServiceContext: () => contracts,
   isPaylinkAlreadySpentRevert: () => false,
+  isPaylinkWindowRevert: () => false,
   PAYLINK_ALREADY_SPENT_MESSAGE: "already spent",
   NETWORK_STORAGE_KEY: "obsidion_network",
 }))
@@ -64,6 +65,7 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => 
 vi.mock("../src/features/paylink/chainTime", () => ({
   CHAIN_POLL_MS: 1000,
   latestChainSeconds: async () => chainNowRef.now,
+  usePolledChainSeconds: () => chainNowRef.now,
 }))
 vi.mock("../src/features/paylink/creatorLinkActions", () => ({
   creatorLinkAction: () => creatorActionRef.action,

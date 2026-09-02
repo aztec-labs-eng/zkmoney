@@ -35,7 +35,7 @@ import {
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
-import { latestChainSeconds } from "../../features/paylink/chainTime"
+import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { viewLink } from "../../features/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { HashRow } from "../detailRows"
@@ -85,7 +85,9 @@ export function TxDetailModal({
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
   const [linkStatus, setLinkStatus] = useState(row.paylinkStatus)
   const [checking, setChecking] = useState(false)
-  const [chainNow, setChainNow] = useState<number>()
+  // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
+  // them while the sheet is open, and stays withheld until the tip has been read.
+  const chainNow = usePolledChainSeconds(deps?.wallet.node)
   // Captured at the tap, so the sheet survives the status refreshing under it.
   const [recovering, setRecovering] = useState<CreatorLinkAction | null>(null)
 
@@ -94,13 +96,6 @@ export function TxDetailModal({
     if (!deps || !fragment || !rowStatus) return
     let cancelled = false
     setChecking(true)
-    // Paylink windows are chain timestamps. Do not fall back to Date.now() — sandbox chain time
-    // routinely lags or leads the wall clock, which hides Cancel for a still-open grace window.
-    if (deps.wallet.node) {
-      void latestChainSeconds(deps.wallet.node)
-        .then((ts) => !cancelled && setChainNow(ts))
-        .catch(() => {})
-    }
     viewLink(deps, fragment)
       .then((l) => !cancelled && setLinkStatus(mergePaylinkLiveStatus(rowStatus, l.status)))
       // Transport failure — the row-derived status stands.

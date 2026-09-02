@@ -8,7 +8,11 @@
  * the one mapped to friendly copy, everything else stays reportable.
  */
 import { useState } from "react"
-import { isPaylinkAlreadySpentRevert, PAYLINK_ALREADY_SPENT_MESSAGE } from "@obsidion/front-core"
+import {
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
+  PAYLINK_ALREADY_SPENT_MESSAGE,
+} from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -19,6 +23,7 @@ import {
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { whenLabel } from "../../ui/detailRows"
+import { PAYLINK_WINDOW_MESSAGE } from "./claimWindow"
 import type { CreatorLinkAction } from "./creatorLinkActions"
 import {
   cancelSponsoredLink,
@@ -109,6 +114,12 @@ export function LinkRecoverModal({
         showErrorModal({
           title: ALREADY_SPENT_TITLE,
           message: PAYLINK_ALREADY_SPENT_MESSAGE,
+          context: ACTION_TAG[action],
+        })
+      } else if (isPaylinkWindowRevert(e)) {
+        showErrorModal({
+          title: "Window closed",
+          message: PAYLINK_WINDOW_MESSAGE,
           context: ACTION_TAG[action],
         })
       } else {

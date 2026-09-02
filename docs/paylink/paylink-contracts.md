@@ -215,8 +215,7 @@ recipient has an uncontested window to claim.
 `PaylinkEmail.refund_pre_claim(sender, authwit_nonce)` and `refund_post_claim(sender,
 authwit_nonce)` are both protected by `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
 uses nonce `0`; a ClaimFPC-sponsored refund uses a fresh nonce and the sender's authwit. The shared
-`sender_hash` check verifies the refund recipient. Direct refunds are self-called and
-derive the sender from `msg_sender`.
+`sender_hash` check verifies the refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard, so both flavors ride the sponsored rail.
 
 ## 7. Replay protection & claim status
 

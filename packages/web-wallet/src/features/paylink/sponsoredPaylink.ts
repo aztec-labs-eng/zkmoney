@@ -33,6 +33,7 @@ import {
 } from "@obsidion/core/constants"
 import {
   parseEscrowAmount,
+  PaylinkWindowClosedError,
   TransactionStorage,
   TxLifecycleService,
   type PaylinkTransaction,
@@ -44,6 +45,7 @@ import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { latestChainSeconds } from "./chainTime"
+import { canCancelAt } from "./claimWindow"
 import { runUserFlow } from "../provingGate"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
@@ -530,6 +532,17 @@ async function recoverSponsoredLink(
   const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+  // The offer was made from a polled tip that may be seconds old; the contract checks the window at
+  // inclusion. Re-read once before anything is proven or recorded.
+  if (gracePeriod) {
+    const [row, now] = await Promise.all([
+      creatorRowFor(fragment),
+      latestChainSeconds(deps.wallet.node),
+    ])
+    if (row?.fromClaimable != null && !canCancelAt(row.fromClaimable, now)) {
+      throw new PaylinkWindowClosedError()
+    }
+  }
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const queueId = await startPaylinkRow(
     deps,

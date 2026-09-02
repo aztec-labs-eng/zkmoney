@@ -21,3 +21,25 @@ export function isPaylinkAlreadySpentRevert(error: unknown): boolean {
   const msg = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase()
   return ALREADY_SPENT_PATTERNS.some((p) => msg.includes(p))
 }
+
+/**
+ * Thrown by a wallet-side pre-flight when chain time has left the window an action needs
+ * (a cancel whose grace period closed under it). Same treatment as the on-chain window revert.
+ */
+export class PaylinkWindowClosedError extends Error {
+  constructor() {
+    super("paylink window closed")
+    this.name = "PaylinkWindowClosedError"
+  }
+}
+
+/**
+ * True when the escrow's claim-window check rejected the tx (`PublicChecks.check_timestamp`
+ * asserts "Timestamp mismatch.") or the wallet pre-flight caught it first. Time moved on between
+ * offer and inclusion; nothing was spent.
+ */
+export function isPaylinkWindowRevert(error: unknown): boolean {
+  if (error instanceof PaylinkWindowClosedError) return true
+  const msg = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase()
+  return msg.includes("timestamp mismatch")
+}

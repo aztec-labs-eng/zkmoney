@@ -176,6 +176,13 @@ export const SECONDS_IN_A_DAY = 86400n
 export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
 
 /**
+ * Seconds before `from_claimable` at which the wallet stops offering Cancel. `refund_pre_claim`'s
+ * window check runs at inclusion, so a cancel proven late in the grace period lands after it and
+ * reverts (sponsor pays). Roughly one web proof plus one slot; tune against measured prove time.
+ */
+export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
+
+/**
  * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
  * half of a deposit's cost — the relayer's L1 fee — is oxide's on-chain `DepositFeeStore` and is
  * read from there; this half has no on-chain counterpart, so it is set here.

@@ -109,8 +109,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
     emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
 
     // Production-shaped open policy. Allowance: subscribe + direct create/claim + email
-    // create/claim + short-window create/refund + transfer + withdraw = 9 sponsored batches.
-    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 10 })
+    // create/claim + short-window create/refund + direct grace create/cancel + direct
+    // short-window create/reclaim + transfer + withdraw = 13 sponsored batches.
+    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 14 })
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -570,6 +571,76 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
     // generateZkJwtFixtureForCaller installs the Google/Apple JWKS fetch interceptor.
     restoreFetch()
   })
+
+  it(
+    "sponsored cancel (refund_pre_claim) and reclaim (refund_post_claim) of a DIRECT paylink, TEE-attested",
+    async () => {
+      const { wallet, node, tokenContract, teeSigner, contractService } = sandbox
+      const userAddr = user.getAddress()
+      const userTokenService = await TokenService.create(
+        wallet,
+        user,
+        tokenContract.address,
+        teeSigner,
+      )
+      const paylinkService = new PaylinkService(
+        wallet,
+        user,
+        userTokenService,
+        contractService,
+        undefined,
+        teeSigner,
+      )
+      const sponsor = { fpcAddress: fpc.fpcAddress, fpcArtifact: fpc.fpcArtifact, policy: fpc.policy }
+      const creatorBalance = async () =>
+        BigInt(
+          (await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })).result,
+        )
+
+      // ── Grace window: the web Cancel path. The link opens far in the future, so only the
+      // sender-authorized refund_pre_claim can spend the escrow, on the sponsored rail.
+      const balBefore = await creatorBalance()
+      const now = BigInt(await getChainTimestamp(node))
+      const graceParams = await paylinkService.createSponsoredPaylink(
+        {
+          amount: PAYLINK_AMOUNT,
+          token: tokenContract.address,
+          from_claimable: now + 3600n,
+          until_claimable: now + 7200n,
+          masterSecret: Fr.random(),
+        },
+        sponsor,
+      )
+      await waitForPaylinkDepositMined(node, graceParams)
+      expect(await creatorBalance()).toBe(balBefore - PAYLINK_AMOUNT)
+      const cancelTx = await paylinkService.refundSponsoredPaylink(graceParams, true, sponsor)
+      expect(cancelTx).toBeTruthy()
+      expect(await creatorBalance()).toBe(balBefore)
+
+      // ── Post-expiry: the web Reclaim path for a direct link. Same 30s window + mine-past
+      // drive as the email case above.
+      const shortUntil = BigInt((await getChainTimestamp(node)) + 30)
+      const shortParams = await paylinkService.createSponsoredPaylink(
+        {
+          amount: PAYLINK_AMOUNT,
+          token: tokenContract.address,
+          until_claimable: shortUntil,
+          masterSecret: Fr.random(),
+        },
+        sponsor,
+      )
+      await waitForPaylinkDepositMined(node, shortParams)
+      expect(await creatorBalance()).toBe(balBefore - PAYLINK_AMOUNT)
+      for (let i = 0; i < 12 && BigInt(await getChainTimestamp(node)) <= shortUntil; i++) {
+        await sendEmptyTxs(wallet, sandbox.accounts[0]!, 1, sandbox.sponsoredFeePaymentMethod)
+      }
+      expect(BigInt(await getChainTimestamp(node))).toBeGreaterThan(shortUntil)
+      const reclaimTx = await paylinkService.refundSponsoredPaylink(shortParams, false, sponsor)
+      expect(reclaimTx).toBeTruthy()
+      expect(await creatorBalance()).toBe(balBefore)
+    },
+    TIMEOUT * 2,
+  )
 
   it(
     "sponsored direct transfer and sponsored withdraw on the real token, TEE-attested",

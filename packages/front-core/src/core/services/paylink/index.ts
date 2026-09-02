@@ -8,7 +8,12 @@ export type { PaylinkRefundEligibility, PaylinkRefundIneligibleReason } from "./
 export { paylinkStatusFor, PAYLINK_STATUS_LABEL } from "./paylinkStatus"
 export type { PaylinkStatusKind } from "./paylinkStatus"
 export { isRefundInFlight, markRefundInFlight, clearRefundInFlight } from "./refundInFlight"
-export { isPaylinkAlreadySpentRevert, PAYLINK_ALREADY_SPENT_MESSAGE } from "./refundRevert"
+export {
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
+  PAYLINK_ALREADY_SPENT_MESSAGE,
+  PaylinkWindowClosedError,
+} from "./refundRevert"
 export {
   PaylinkClaimReconciler,
   checkSpentViaPaylinkService,

@@ -51,14 +51,15 @@ export default defineConfig({
     // that never grant consent send nothing, and a stray send fails silently.
     // Short EMAIL claim window so paylink.spec.ts can wait out expiry and
     // exercise the creator's post-expiry reclaim (direct links keep the real
-    // window — their claim leg must not race it). Grace is pinned to 0 so
-    // links stay immediately claimable: the production 100s grace would
-    // exceed the 90s email window (creation rejects) and stall every claim
-    // leg. Raise it strictly below the email window to exercise the grace UI.
+    // window — their claim leg must not race it). The grace is longer than
+    // production's 100s on purpose: each mined block moves the local chain
+    // clock a 72s slot, and the create block alone would end a 100s grace
+    // before Cancel could land. It stays strictly below the email window
+    // (creation rejects otherwise). paylink.spec.ts mirrors both numbers.
     env: {
       VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
-      VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "90",
-      VITE_E2E_PAYLINK_GRACE_SECONDS: "0",
+      VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "600",
+      VITE_E2E_PAYLINK_GRACE_SECONDS: "300",
       ...bootModeEnv,
       // The sandbox launcher pins account-service to 5060; the proxy default is 8060.
       ACCOUNT_SERVICE_TARGET: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
