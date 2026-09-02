@@ -19,8 +19,20 @@ import { Contract } from "@aztec/aztec.js/contracts"
 import { type ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { TxHash, type Capsule } from "@aztec/stdlib/tx"
-import { keccak256, toBytes, type Hex } from "viem"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import { keccak256, toBytes, type Address, type Hex } from "viem"
+import { deploySwapEscrowFactory, predictSwapEscrowAddress } from "@oxide/l1-contracts"
+import {
+  DEFAULT_CONTRACTS,
+  SIPABroadcasterContract,
+  getHardcodedArtifact,
+} from "@obsidion/contracts"
+import {
+  getSipaBroadcasterArtifact,
+  planSwapOnWithdraw,
+  readFpcFundingCut,
+  swapBroadcastCall,
+} from "../../src/index.js"
+import { readPublishedL1Claim } from "../utils/paylinkL1Claim.js"
 import {
   type ClassWitnessInput,
   buildClaimSubscribePayload,
@@ -109,8 +121,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
     emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
 
     // Production-shaped open policy. Allowance: subscribe + direct create/claim + email
-    // create/claim + short-window create/refund + transfer + withdraw = 9 sponsored batches.
-    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 10 })
+    // create/claim + short-window create/refund + transfer + withdraw + swap-claim
+    // create/claim_to_l1 = 11 sponsored batches.
+    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 12 })
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -325,8 +338,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         networkID,
         contractService,
       )
-      const registryContract =
-        await registryServer.deployOidcKeyRegistryAndInitialize(GOOGLE_CLIENT_ID)
+      const registryContract = await registryServer.deployOidcKeyRegistryAndInitialize(
+        GOOGLE_CLIENT_ID,
+      )
       const fixture = await generateZkJwtFixtureForCaller(userAddr.toString(), { persist: false })
       await registerFixtureRegistryEntries({
         registryServer,
@@ -678,6 +692,111 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         "sponsor[authorize_intents,oxide_token.withdraw,oxide_token.publish_da]",
       )
       expect(afterTransfer - (await balance())).toBe(AMOUNT)
+    },
+    TIMEOUT,
+  )
+
+  // The web swap-on-claim path: a sponsored create, then `claimSponsoredPaylinkToL1` burning to
+  // the planned SwapEscrow with the factory deploy broadcast riding the same FPC batch —
+  // [claim_to_l1, broadcast, publish_da], no account intent.
+  it(
+    "sponsored claim_to_l1 to a planned swap escrow, deploy broadcast riding the batch",
+    async () => {
+      const { wallet, node, tokenContract, teeSigner, contractService } = sandbox
+      const { publicClient, relayerWallet, l1Deployment } = sandbox.oxideStack
+      const sponsor = {
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
+      }
+
+      const userTokenService = await TokenService.create(
+        wallet,
+        user,
+        tokenContract.address,
+        teeSigner,
+      )
+      const paylinkService = new PaylinkService(
+        wallet,
+        user,
+        userTokenService,
+        contractService,
+        undefined,
+        teeSigner,
+      )
+      const params = await paylinkService.createSponsoredPaylink(
+        {
+          amount: PAYLINK_AMOUNT,
+          token: tokenContract.address,
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+          masterSecret: Fr.random(),
+        },
+        sponsor,
+      )
+      await waitForPaylinkDepositMined(node, params)
+
+      // Only the factory's CREATE2 commitment is under test, so the swap legs are marker addresses.
+      const dai = l1Deployment.testToken as Address
+      const marker = (byte: string) => `0x${byte.repeat(20)}` as Address
+      const swapEscrowFactory = await deploySwapEscrowFactory(
+        relayerWallet as never,
+        publicClient as never,
+        { dai, usdc: marker("aa"), usdt: marker("bb"), weth: marker("ee"), router: marker("cc") },
+      )
+      const broadcasterArtifact = await getSipaBroadcasterArtifact()
+      const deployed = await SIPABroadcasterContract.deploy(wallet, broadcasterArtifact).send({
+        from: sandbox.accounts[0]!.getAddress(),
+        fee: { paymentMethod: sandbox.sponsoredFeePaymentMethod },
+      })
+      const broadcaster = deployed.contract
+      await wallet.registerContract(
+        (await node.getContract(broadcaster.address))!,
+        broadcasterArtifact,
+      )
+
+      const tips = { processorTip: 10n ** 16n, proverTip: 0n }
+      const plan = planSwapOnWithdraw({
+        swapEscrowFactory,
+        output: "ETH",
+        l1Recipient: `0x${"ab".repeat(20)}` as Address,
+        amount: PAYLINK_AMOUNT,
+        ...tips,
+        fpcFundingCut: await readFpcFundingCut(publicClient, l1Deployment.tokenPortal),
+        relayerTip: 10n ** 16n,
+      })
+      const broadcast = swapBroadcastCall(broadcaster, plan, { swapEscrowFactory, dai })
+
+      const txHash = TxHash.fromString(
+        await paylinkService.claimSponsoredPaylinkToL1(params, sponsor, {
+          l1Recipient: EthAddress.fromString(plan.escrow),
+          ...tips,
+          teeUnsignedInteractions: [broadcast],
+        }),
+      )
+
+      const published = await readPublishedL1Claim(node, txHash, tokenContract.address, teeSigner)
+      expect(published).toHaveLength(1)
+      expect(published[0]!.l1Recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
+      expect(published[0]!.amount).toBe(PAYLINK_AMOUNT)
+      expect(published[0]!.processorTip).toBe(tips.processorTip)
+      expect(published[0]!.signedByEnclave).toBe(true)
+      expect(
+        (
+          await predictSwapEscrowAddress(publicClient as never, swapEscrowFactory, plan.escrowArgs)
+        ).toLowerCase(),
+      ).toBe(plan.escrow.toLowerCase())
+      const effect = await node.getTxEffect(txHash)
+      expect(
+        effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcaster.address)),
+      ).toBe(true)
+      expect(
+        await paylinkService.isPaylinkClaimed(
+          DEFAULT_CONTRACTS.paylinkDirect,
+          params.initHash,
+          params.secret,
+          params.taggingPublicKey,
+        ),
+      ).toBe(true)
     },
     TIMEOUT,
   )
