@@ -1,7 +1,7 @@
 # @obsidion/desktop-download-web
 
-The download page for the desktop wallet, served at **download.zk.money** behind HTTP basic auth
-(below). React + Vite, static, styled from `@obsidion/web-ds` tokens (dark, Sen).
+The download page for the desktop wallet, served at **download.zk.money**. React + Vite, static,
+styled from `@obsidion/web-ds` tokens (dark, Sen).
 
 ```shell
 pnpm dev        # Vite dev server
@@ -97,8 +97,7 @@ One-time setup:
 the download page at `/`, a bundled doc at its own path, or not-found. `vercel.json` hands every
 path the filesystem does not answer — except `/assets/`, which keeps its own 404 so a missing hashed
 file cannot be cached as HTML for a year — to `index.html`, so the CDN decides nothing about routes
-and the table cannot drift out of step with the deployment. The one rule Vercel applies before the
-rewrite is the basic auth gate, which covers every path (below).
+and the table cannot drift out of step with the deployment.
 
 The sidebar comes from the same table. Every entry carries a required `nav` field with its group and
 its label, and `docNav()` derives the sidebar from those fields. A page therefore cannot exist
@@ -120,37 +119,6 @@ Anything bundled here must stay repository-committed for that to hold.
 `.github/scripts/detect-domains.mjs` names these paths in `BUNDLED_DOC_PATHS` so a content-only
 change still runs this package's checks; every other markdown path is stripped before CI computes
 its flags.
-
-## Basic auth
-
-`middleware.ts` is a Vercel Routing Middleware (Node.js runtime). It carries no `matcher`, so it
-runs on every request before the CDN answers: the download page at `/`, every doc page, the hashed
-files under `/assets/`, and `favicon.svg`. It answers `401` with a `WWW-Authenticate: Basic`
-challenge unless the request carries the pair set in the Vercel environment variables
-`BASIC_AUTH_USER` and `BASIC_AUTH_PASS`. The gate fails closed: if either variable is unset or
-empty, the whole site answers `401` to everyone. Set both variables on the production, `staging`,
-and preview environments of the Vercel project. The username must not contain a colon; the password
-may. `pnpm dev` runs without the middleware, so nothing gates locally.
-
-Gating `/assets/` is what makes the gate mean something. `src/docs.ts` imports every document with
-`?raw`, so the whole documentation text sits in the one JavaScript chunk the site loads. While `/`
-was open, that chunk was readable by anyone and the gate on a doc path hid a URL rather than its
-content.
-
-Limits:
-
-- The installers themselves are GitHub release assets and this gate does not cover them. Anyone who
-  can reach the repository's releases page can still download a build. Repository visibility, not
-  this middleware, is what withholds the binaries.
-- Basic auth sends the username and password on every request. TLS is its only protection in
-  transit. Treat it as an obscurity gate, not as an access-control boundary. Never put anything
-  genuinely sensitive behind it.
-- Every request now invokes a function instead of being answered from the CDN alone.
-- The deploy workflow builds pull-request previews from the base commit, so the pull request that
-  adds or edits `middleware.ts` does not carry that change in its own preview. Validate it with a
-  `workflow_dispatch` run on the branch (`production=false`), or on the `staging` environment after
-  the merge to `next`. Preview and staging URLs sit behind Vercel deployment protection, so `curl`
-  needs a Protection Bypass for Automation secret or a relaxed setting.
 
 ## Bundled desktop docs (/guide, /how-it-works)
 
