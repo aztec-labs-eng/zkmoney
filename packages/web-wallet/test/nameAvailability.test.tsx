@@ -66,12 +66,12 @@ describe("InvitationStep availability", () => {
   let root: Root
   const onUnlock = vi.fn()
 
-  const render = async () => {
+  const render = async (header: boolean = true) => {
     await act(async () => {
       root.render(
         <InvitationStep
           busy={false}
-          header={<span />}
+          header={header ? <span /> : undefined}
           checkAvailability
           onUnlock={onUnlock}
           onCancelSignIn={vi.fn()}
@@ -151,6 +151,31 @@ describe("InvitationStep availability", () => {
 
     expect(container.textContent).not.toContain("available")
     expect(cta().disabled).toBe(false)
+  })
+
+  it("spins while the answer is outstanding, then resolves to it", async () => {
+    vi.stubGlobal("fetch", answering({ status: "available" }))
+    await render()
+    await type("satoshi")
+
+    expect(container.textContent).toContain("Checking availability")
+    expect(container.textContent).not.toContain("is available.")
+
+    await settle()
+    expect(container.textContent).not.toContain("Checking availability")
+    expect(container.textContent).toContain("@satoshi is available.")
+  })
+
+  it("holds back the valid-tag tick until the answer lands", async () => {
+    vi.stubGlobal("fetch", answering({ status: "available" }))
+    await render(false)
+    await type("satoshi")
+
+    expect(container.querySelector("[data-testid=handle-valid-check]")).toBeNull()
+    expect(container.querySelector(".ww-invite__check")).not.toBeNull()
+
+    await settle()
+    expect(container.querySelector("[data-testid=handle-valid-check]")).not.toBeNull()
   })
 
   it("never probes a malformed tag", async () => {

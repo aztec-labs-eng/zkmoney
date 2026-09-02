@@ -43,7 +43,7 @@ export function InvitationStep({
 }) {
   const [typed, setTyped] = useState(initialHandle ?? "")
   const valid = isValidTag(typed)
-  const availability = useNameAvailability(typed, checkAvailability)
+  const { status: availability, checking } = useNameAvailability(typed, checkAvailability)
   const taken = availability === "reserved" || availability === "blocked"
   const submittable = valid && !taken
   const submit = (e: React.FormEvent) => {
@@ -109,6 +109,12 @@ export function InvitationStep({
             <span>.zk.money</span>
           </span>
         </label>
+        {checking && (
+          <p className="ww-invite__checking">
+            <Spinner size={14} />
+            Checking availability…
+          </p>
+        )}
         {errors}
         <PrimaryGradientButton
           title="Create account"
@@ -153,10 +159,16 @@ export function InvitationStep({
           onChange={(e) => setTyped(e.target.value.replace(/^@/, ""))}
           disabled={busy}
         />
-        {submittable && (
-          <span className="ww-invite__check" data-testid="handle-valid-check">
-            <Icon name="check-circle" size={18} color="var(--accent-green)" />
+        {checking ? (
+          <span className="ww-invite__check">
+            <Spinner size={18} />
           </span>
+        ) : (
+          submittable && (
+            <span className="ww-invite__check" data-testid="handle-valid-check">
+              <Icon name="check-circle" size={18} color="var(--accent-green)" />
+            </span>
+          )
         )}
         <button
           type="submit"

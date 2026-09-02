@@ -48,20 +48,27 @@ export async function probeNameAvailability(handle: string): Promise<NameAvailab
   }
 }
 
+/** A tag's answer, plus whether one is still being worked out. */
+export type NameCheck = { status: NameAvailability; checking: boolean }
+
 /**
- * Debounced probe of the tag being typed. Stays "unknown" until a well-formed tag has settled and
- * its answer has landed, so nothing renders mid-word; the cleanup drops both the pending debounce
- * and a reply that arrives after the tag moved on.
+ * Debounced probe of the tag being typed. `checking` covers the debounce and the request together,
+ * so the caller shows one uninterrupted spinner rather than blinking between the two; `status`
+ * stays "unknown" until an answer lands. The cleanup drops both the pending debounce and a reply
+ * that arrives after the tag moved on.
  */
-export function useNameAvailability(handle: string, enabled: boolean): NameAvailability {
-  const [status, setStatus] = useState<NameAvailability>("unknown")
+export function useNameAvailability(handle: string, enabled: boolean): NameCheck {
+  const [check, setCheck] = useState<NameCheck>({ status: "unknown", checking: false })
   useEffect(() => {
-    setStatus("unknown")
-    if (!enabled || !isValidTag(handle)) return
+    if (!enabled || !isValidTag(handle)) {
+      setCheck({ status: "unknown", checking: false })
+      return
+    }
+    setCheck({ status: "unknown", checking: true })
     let live = true
     const timer = setTimeout(() => {
-      void probeNameAvailability(handle).then((next) => {
-        if (live) setStatus(next)
+      void probeNameAvailability(handle).then((status) => {
+        if (live) setCheck({ status, checking: false })
       })
     }, DEBOUNCE_MS)
     return () => {
@@ -69,5 +76,5 @@ export function useNameAvailability(handle: string, enabled: boolean): NameAvail
       clearTimeout(timer)
     }
   }, [handle, enabled])
-  return status
+  return check
 }
