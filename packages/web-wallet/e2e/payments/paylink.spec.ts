@@ -76,8 +76,9 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await page.getByRole("button", { name: "Done" }).click()
   await goHome(page)
 
-  // ── A second direct link, this time claimed: the recipient view withholds Claim behind a
-  // countdown during grace, and offers it once the chain clock crosses `from_claimable`.
+  // ── A second direct link, this time claimed. This browser is the creator, so during grace the
+  // link view offers it Cancel (never Claim); once the chain clock crosses `from_claimable` the
+  // creator can no longer cancel and, like any holder of the link, may claim it.
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
@@ -88,11 +89,11 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
 
   // View: the link is self-contained in the fragment. Amounts render at the
   // token's real decimals (formatUnits), so 5 tokens display as "$5".
-  await mineBlocks(PXE_NOTE_LAG_BLOCKS)
   await openCopiedLink(page)
   await expect(page.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByText("Claim available in")).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByText("not claimable yet")).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole("button", { name: "Cancel link" })).toBeVisible()
   await expect(page.getByTestId("link-claim")).toHaveCount(0)
 
   // Warp the chain past the grace window; the 1s chain-time poll flips the CTA without a reload.
