@@ -679,8 +679,11 @@ button {
   color: var(--text-secondary);
 }
 
+/* Wider than the text block above it: the design's modal body is 374px, but the actions panel and
+   the button below span the full 472px content column. At 374 the rows compress and the titles
+   collide with their CTAs. */
 .lcw-waitlist__earn {
-  width: 374px;
+  width: 472px;
   max-width: 100%;
   display: flex;
   flex-direction: column;
