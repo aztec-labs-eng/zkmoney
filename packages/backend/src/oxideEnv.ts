@@ -10,7 +10,7 @@
  * resolved, and `versions.<stack>.current` moves under it.
  */
 import { readFileSync } from "fs"
-import { Network } from "@obsidion/core/constants"
+import { OXIDE_SANDBOX_VERSION_KEY, Network } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -29,7 +29,7 @@ export async function loadOxideTupleForDeploy(
   const override = process.env.OXIDE_MANIFEST_URL
   if (network === Network.SANDBOX && !override) {
     const manifest = JSON.parse(readFileSync(sandboxManifestPath, "utf8"))
-    const stack = process.env.OXIDE_SANDBOX_VERSION || "v4"
+    const stack = process.env.OXIDE_SANDBOX_VERSION || OXIDE_SANDBOX_VERSION_KEY
     return {
       tuple: extractOxideEnvTuple(manifest, stack).tuple,
       manifestUrl: sandboxManifestPath,

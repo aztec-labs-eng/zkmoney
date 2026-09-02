@@ -17,13 +17,14 @@ import type { ContractName } from "@obsidion/core/types"
 import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
+  carryRetiredClaimFpc,
   manifestArtifacts,
   manifestClassIds,
   manifestOxideProvenance,
   resolveManifestHandoff,
   writeManifestEnvelope,
 } from "../src/manifestSlice.js"
-import type { ManifestSliceInput } from "../src/manifestSlice.js"
+import type { ManifestEnvelope, ManifestSliceInput } from "../src/manifestSlice.js"
 
 /** A stand-in that carries only the contract it came from, so the mapping is what gets asserted. */
 const tagged = (contract: ContractName) => ({ tag: contract } as unknown as ContractArtifact)
@@ -272,5 +273,52 @@ describe("oxide provenance", () => {
     for (const placeholder of ["local", "", "A".repeat(40), "abc123"]) {
       expect(manifestOxideProvenance(read(placeholder))).not.toHaveProperty("gitSha")
     }
+  })
+})
+
+describe("carryRetiredClaimFpc", () => {
+  const MANIFEST_A = { root: "0x0a" }
+  const MANIFEST_B = { root: "0x0b" }
+  const envelope = (claimFpc: Record<string, unknown>): ManifestEnvelope =>
+    ({ contracts: { claimFpc } } as unknown as ManifestEnvelope)
+
+  it("moves the displaced live record into retired, deduped by address", () => {
+    const prev = envelope({ address: "0x0AA", meta: { policyManifest: MANIFEST_A } })
+    const once = carryRetiredClaimFpc(prev, "0x0bb")
+    expect(once).toEqual([{ address: "0x0AA", policyManifest: MANIFEST_A }])
+    const again = carryRetiredClaimFpc(
+      envelope({ address: "0x0aa", meta: { policyManifest: MANIFEST_A, retired: once } }),
+      "0x0bb",
+    )
+    expect(again).toEqual([{ address: "0x0aa", policyManifest: MANIFEST_A }])
+  })
+
+  it("replaces a same-address entry whose manifest differs (fresh chain reuses the canonical address)", () => {
+    const prev = envelope({
+      address: "0x0aa",
+      meta: {
+        policyManifest: MANIFEST_B,
+        retired: [{ address: "0x0AA", policyManifest: MANIFEST_A }],
+      },
+    })
+    expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([
+      { address: "0x0aa", policyManifest: MANIFEST_B },
+    ])
+  })
+
+  it("drops a retired entry equal to the new live address (crash-after-retire leftovers)", () => {
+    const prev = envelope({
+      address: "0x0bb",
+      meta: {
+        policyManifest: MANIFEST_B,
+        retired: [{ address: "0x0BB", policyManifest: MANIFEST_A }],
+      },
+    })
+    expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([])
+  })
+
+  it("is empty without a previous envelope or without an address/manifest pair", () => {
+    expect(carryRetiredClaimFpc(undefined, "0x0bb")).toEqual([])
+    expect(carryRetiredClaimFpc(envelope({ address: "0x0aa", meta: {} }), "0x0bb")).toEqual([])
   })
 })

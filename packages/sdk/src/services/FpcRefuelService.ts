@@ -75,13 +75,17 @@ export class FpcRefuelService {
     this.cooldownMs = options.cooldownMs ?? 60_000
   }
 
-  /** Never throws; a refuel is opportunistic and must not surface into the user's flow. */
-  async maybeRefuel(): Promise<void> {
+  /**
+   * Never throws; a refuel is opportunistic and must not surface into the user's flow.
+   * `target` overrides the constructor resolver — each portal generation's L1 funder deposits to
+   * its own FPC, so a flow sponsored by a retired-generation FPC refuels THAT instance.
+   */
+  async maybeRefuel(target?: FpcRefuelTarget): Promise<void> {
     if (this.inflight || Date.now() - this.lastAttemptMs < this.cooldownMs) return
     this.inflight = true
     this.lastAttemptMs = Date.now()
     try {
-      await this.checkAndRefuel()
+      await this.checkAndRefuel(target)
     } catch (error) {
       log.warn(`refuel attempt failed: ${error}`)
     } finally {
@@ -89,8 +93,8 @@ export class FpcRefuelService {
     }
   }
 
-  private async checkAndRefuel(): Promise<void> {
-    const fpc = await this.resolveFpc()
+  private async checkAndRefuel(target?: FpcRefuelTarget): Promise<void> {
+    const fpc = target ?? (await this.resolveFpc())
     if (!fpc) return
 
     const balance = await this.feeJuiceBalance(fpc.address)

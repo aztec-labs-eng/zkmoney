@@ -195,7 +195,7 @@ async function sendToContactFlow(
     provingProgress.off("stage-start", onMining)
   }
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-  maybeRefuelFpc(deps)
+  maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   const txHash = result.txHash
   onStage("submitting")
 

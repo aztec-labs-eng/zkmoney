@@ -18,7 +18,10 @@ vi.mock("@obsidion/sdk", () => ({
   resolverSelectionPolicy: (network: string) =>
     network === "mainnet"
       ? { failOnAmbiguousMatch: true }
-      : { preferredOwner: "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30", failOnAmbiguousMatch: false },
+      : {
+          preferredOwner: "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30",
+          failOnAmbiguousMatch: false,
+        },
   Network: { TESTNET: "testnet", SANDBOX: "sandbox", MAINNET: "mainnet" },
 }))
 vi.mock("@aztec/aztec.js/addresses", () => ({
@@ -119,12 +122,57 @@ describe("setupSipaDiscovery", () => {
     expect(result.broadcaster.toString()).toBe(TUPLE.l2SipaBroadcaster)
   })
 
+  it("falls back to the live tuple's resolver when none matches a retired tuple", async () => {
+    const live = { ...TUPLE, pool: "0x" + "bb".repeat(20) } as unknown as OxideEnvTuple
+    selectResolverMock
+      .mockImplementationOnce(() => {
+        throw new Error("no resolver record matches the manifest pool")
+      })
+      .mockReturnValueOnce(RESOLVER_RECORD)
+
+    const result = await setupSipaDiscovery({
+      pxe: makePxe(),
+      node: makeNode(),
+      publicClient: CLIENT,
+      tuple: TUPLE,
+      network: SANDBOX,
+      resolverFallbackTuple: live,
+    })
+
+    expect(selectResolverMock).toHaveBeenCalledTimes(2)
+    expect(selectResolverMock.mock.calls[1]![1]).toMatchObject({ pool: live.pool })
+    expect(result.resolver).toBe(RESOLVER_RECORD)
+    // Discovery still targets the RETIRED deployment's Publisher.
+    expect(result.broadcaster.toString()).toBe(TUPLE.l2SipaBroadcaster)
+  })
+
+  it("without a fallback, a non-matching tuple still throws", async () => {
+    selectResolverMock.mockImplementation(() => {
+      throw new Error("no resolver record matches the manifest pool")
+    })
+    await expect(
+      setupSipaDiscovery({
+        pxe: makePxe(),
+        node: makeNode(),
+        publicClient: CLIENT,
+        tuple: TUPLE,
+        network: SANDBOX,
+      }),
+    ).rejects.toThrow(/no resolver record/)
+  })
+
   it("throws on a staging-shaped tuple (no SIPA surface) before any PXE call", async () => {
     for (const missing of ["registry", "pool", "depositFeeStore", "l2SipaBroadcaster"]) {
       const pxe = makePxe()
       const tuple = { ...TUPLE, [missing]: undefined } as unknown as OxideEnvTuple
       await expect(
-        setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple, network: SANDBOX }),
+        setupSipaDiscovery({
+          pxe,
+          node: makeNode(),
+          publicClient: CLIENT,
+          tuple,
+          network: SANDBOX,
+        }),
       ).rejects.toThrow(/SIPA surface/)
       expect(pxe.registerSender).not.toHaveBeenCalled()
       expect(pxe.registerContract).not.toHaveBeenCalled()

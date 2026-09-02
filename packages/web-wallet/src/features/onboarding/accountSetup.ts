@@ -28,6 +28,7 @@ import {
   ContractService,
   hasClaimFpcSubscription,
   loadClaimFpcPolicy,
+  loadClaimFpcPolicyForTargets,
   registerSponsorFpc,
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
@@ -66,10 +67,22 @@ export interface ClaimSponsorDeps {
  * rail (send, paylink, withdraw, SIPA broadcast). Every shipped network carries a ClaimFPC
  * (deploys fail closed without it), so the address is asserted.
  */
-export async function claimSponsorContext(deps: ClaimSponsorDeps): Promise<ClaimSponsorContext> {
+export async function claimSponsorContext(
+  deps: ClaimSponsorDeps,
+  opts: {
+    /**
+     * BY_ADDRESS call targets the sponsoring policy must cover — selects a retired-generation
+     * FPC when the current one's policy pins a different oxide deployment (intra-rollup
+     * migration's historic-token exit). Omit for the current FPC.
+     */
+    targets?: AztecAddress[]
+  } = {},
+): Promise<ClaimSponsorContext> {
   // Sequential, not parallel: the artifact fetch is anchored to the resolved address, so it cannot
   // start until the policy read has produced one.
-  const { policy, fpcAddress } = await loadClaimFpcPolicy(deps.contractService)
+  const { policy, fpcAddress } = opts.targets?.length
+    ? await loadClaimFpcPolicyForTargets(deps.contractService, opts.targets)
+    : await loadClaimFpcPolicy(deps.contractService)
   const address = fpcAddress!
   const artifact = await deps.contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.claimFpc,

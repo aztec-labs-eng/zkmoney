@@ -61,7 +61,8 @@ test("request link: minted from Receive, read by a browser with no account", asy
 
   // The ask decodes from the fragment alone, before any network work.
   await expect(visitor.getByText("Someone requested")).toBeVisible({ timeout: 60_000 })
-  await expect(visitor.getByText(`$${REQUEST_AMOUNT}`)).toBeVisible()
+  // Exact: the external-wallet button also quotes the amount (with fee) once the payee resolves.
+  await expect(visitor.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true })).toBeVisible()
   await expect(visitor.getByText(REQUEST_NOTE)).toBeVisible()
 
   // Both ways to pay are offered, and the external one only arms once the payee address resolves —

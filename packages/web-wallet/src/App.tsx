@@ -236,8 +236,6 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
-      {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value. */}
-      <MigrationDetectionMount />
       <NotificationsMount />
       {!isDemoMode() && <PaylinkClaimMount />}
       {/* Chain-native incoming-transfer ingest — independent of XMTP and the leader lock. */}
@@ -245,6 +243,9 @@ function WalletGate() {
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <Outlet />
+      {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value.
+          Last so it stacks above any route-level sheet (same z-index, later in DOM). */}
+      <MigrationDetectionMount />
     </UnlockGate>
   )
 }

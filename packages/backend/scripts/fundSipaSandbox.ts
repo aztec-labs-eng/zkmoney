@@ -19,9 +19,8 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
-import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
+import { createAztecDeploymentWallet, DEFAULT_VERSION } from "./deploySandboxOxide.js"
 
-const DEFAULT_VERSION = "v4"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"

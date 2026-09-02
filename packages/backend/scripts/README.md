@@ -8,6 +8,9 @@ This directory contains scripts for deploying Obsidion contracts to Aztec networ
 # Deploy/configure local oxide sandbox contracts and manifest
 pnpm oxide:sandbox:deploy
 
+# Same-rollup roll: deploy portal B on the running sandbox, push A into history
+pnpm oxide:sandbox:roll-portal
+
 # Mint local L1 sandbox tokens and transfer them to a SIPA deposit address
 pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 
@@ -53,6 +56,14 @@ local `TestERC20` to the sandbox token-owner EOA, transfers it to the provided S
 verifies the amount is above the manifest's `depositFeeStore.depositFee(token)` floor. It uses the
 generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMask custom network
 setup is required.
+
+### Same-rollup portal roll (`pnpm oxide:sandbox:roll-portal`)
+
+Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / registry), pushes the
+live `current` into `versions.<v>.history[]`, and writes `sandbox.historic.json` for a second
+relayer that still finalizes withdrawals on portal A. Fund private notes on A **before** rolling —
+`fund-sipa` / `fund-asserted` read the live current tuple and would hit B afterwards. Do not
+re-run `oxide:sandbox:deploy` or restart `mock-oxide-tee`.
 
 The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec/aztec/deploy`) declares
 the whole step graph and always walks all of it — there is no per-contract scoping and no force

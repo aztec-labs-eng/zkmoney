@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { isValidTag, TAG_FORMAT_HINT } from "@obsidion/front-core"
+import { useNameAvailability } from "../nameAvailability"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 
@@ -18,6 +19,7 @@ export function InvitationStep({
   busy,
   notice,
   header,
+  checkAvailability = false,
   onUnlock,
   onLogIn,
   onCancelSignIn,
@@ -29,6 +31,8 @@ export function InvitationStep({
   notice?: InviteNotice
   /** Landing-layout content above the field — the paylink summary on /link. */
   header?: ReactNode
+  /** Probe account-service for the typed tag. Off where the step renders as inert chrome. */
+  checkAvailability?: boolean
   onUnlock: (handle: string) => void
   /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
   onLogIn?: () => void
@@ -39,9 +43,12 @@ export function InvitationStep({
 }) {
   const [typed, setTyped] = useState(initialHandle ?? "")
   const valid = isValidTag(typed)
+  const { status: availability, checking } = useNameAvailability(typed, checkAvailability)
+  const taken = availability === "reserved" || availability === "blocked"
+  const submittable = valid && !taken
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (valid && !busy) onUnlock(typed)
+    if (submittable && !busy) onUnlock(typed)
   }
   const errors = (
     <>
@@ -49,6 +56,16 @@ export function InvitationStep({
         <p className="ww-invite__error" role="alert">
           That handle can't be used — {TAG_FORMAT_HINT.toLowerCase()}.
         </p>
+      )}
+      {!notice && taken && (
+        <p className="ww-invite__error" role="alert">
+          {availability === "reserved"
+            ? `@${typed} is being claimed by someone else.`
+            : `@${typed} isn't available.`}
+        </p>
+      )}
+      {!notice && availability === "available" && (
+        <p className="ww-invite__ok">@{typed} is available.</p>
       )}
       {notice?.kind === "error" && (
         <p className="ww-invite__error" role="alert">
@@ -92,12 +109,18 @@ export function InvitationStep({
             <span>.zk.money</span>
           </span>
         </label>
+        {checking && (
+          <p className="ww-invite__checking">
+            <Spinner size={14} />
+            Checking availability…
+          </p>
+        )}
         {errors}
         <PrimaryGradientButton
           title="Create account"
-          isDisabled={!valid}
+          isDisabled={!submittable}
           isLoading={busy}
-          onClick={() => valid && !busy && onUnlock(typed)}
+          onClick={() => submittable && !busy && onUnlock(typed)}
         />
         {busy && (
           <button
@@ -136,16 +159,22 @@ export function InvitationStep({
           onChange={(e) => setTyped(e.target.value.replace(/^@/, ""))}
           disabled={busy}
         />
-        {valid && (
-          <span className="ww-invite__check" data-testid="handle-valid-check">
-            <Icon name="check-circle" size={18} color="var(--accent-green)" />
+        {checking ? (
+          <span className="ww-invite__check">
+            <Spinner size={18} />
           </span>
+        ) : (
+          submittable && (
+            <span className="ww-invite__check" data-testid="handle-valid-check">
+              <Icon name="check-circle" size={18} color="var(--accent-green)" />
+            </span>
+          )
         )}
         <button
           type="submit"
           data-testid="unlock-access"
           className="ww-invite__unlock"
-          disabled={!valid || busy}
+          disabled={!submittable || busy}
         >
           {busy ? <Spinner size={14} color="#fff" /> : <>Unlock access &rarr;</>}
         </button>

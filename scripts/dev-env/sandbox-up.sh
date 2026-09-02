@@ -156,6 +156,11 @@ fi
 
 # ── 3. Vendored oxide packages + generated noir-contracts.js ────────────────
 say "building vendored @oxide/* (idempotent)"
+# The deploy scripts read their version pins from @obsidion/core's BUILT output; a stale dist
+# silently deploys under the previous keys.
+mkdir -p "$LOG_DIR"
+(cd "$REPO_ROOT/packages/core" && pnpm build) > "$LOG_DIR/core-build.log" 2>&1 || {
+  echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
 # Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/SIPABroadcaster THROUGH this
@@ -167,7 +172,8 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "
   say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
   (cd "$REPO_ROOT/vendor/oxide/noir-projects" && \
     PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract sipa_broadcaster_contract) \
-    > "$LOG_DIR/noir-contracts-compile.log" 2>&1
+    > "$LOG_DIR/noir-contracts-compile.log" 2>&1 || {
+    echo "oxide L2 compile failed (see $LOG_DIR/noir-contracts-compile.log)"; exit 1; }
   # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.
   # It's nobody's direct dependency (pnpm pulls it in under @aztec/pxe), so there's no hoisted copy
   # to resolve — reach into the store.
@@ -183,9 +189,14 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "
     [ -d "$candidate" ] && { builder_dir="$candidate"; break; }
   done
   [ -n "$builder_dir" ] || { echo "@aztec/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
+  # `ln -sfn TARGET DIR` when DIR already exists as a directory (oxide's own yarn-installed
+  # @aztec/builder) creates DIR/builder instead of replacing DIR. generate-types.sh then keeps
+  # running the vendor dest against current nargo artifacts and dies in getStorageLayout.
+  rm -rf "$VENDOR_YP/node_modules/@aztec/builder"
   ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec/builder"
   (cd "$VENDOR_YP/noir-contracts.js" && ./scripts/generate-types.sh && ./node_modules/.bin/tsc -p tsconfig.json) \
-    > "$LOG_DIR/noir-contracts-codegen.log" 2>&1
+    > "$LOG_DIR/noir-contracts-codegen.log" 2>&1 || {
+    echo "noir-contracts.js codegen failed (see $LOG_DIR/noir-contracts-codegen.log)"; exit 1; }
   echo "$VENDOR_SHA" > "$NC_STAMP"
 fi
 say "@oxide/noir-contracts.js OK"
