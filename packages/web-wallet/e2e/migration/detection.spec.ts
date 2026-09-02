@@ -1,4 +1,4 @@
-import { execSync, spawn, type ChildProcess } from "node:child_process"
+import { execFileSync, execSync, spawn, type ChildProcess } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { mkdirSync, openSync } from "node:fs"
 import { dirname, resolve } from "node:path"
@@ -158,7 +158,12 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // historic relayer for A is spawned between the rolls. The launcher's relayer (started
     // against A) is replaced by: historic A (finalizes the withdrawal and the migration's burn),
     // historic B (idle), current C (sweeps the migration SIPA into portal C).
-    execSync("pkill -f oxide-relayer.js || true", { stdio: "ignore" })
+    // No shell: `sh -c "pkill -f …"` would match its own command line and be killed first.
+    try {
+      execFileSync("pkill", ["-f", "oxide-relayer/dest/bin/oxide-relayer.js"], { stdio: "ignore" })
+    } catch {
+      // nothing to kill
+    }
     const manifestB = await rollPortal(page, "a-to-b")
     const portalB = manifestB.versions[OXIDE_SANDBOX_VERSION_KEY].current.portal as string
     relayers.push(startRelayer("historic-a", `${REGISTRY_URL}/oxide/sandbox.historic.json`))
