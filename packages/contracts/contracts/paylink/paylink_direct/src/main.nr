@@ -5,7 +5,7 @@ pub contract PaylinkDirect {
     use aztec::{
         macros::{functions::{authorize_once, external}, storage::storage},
         messages::delivery::MessageDelivery,
-        protocol::{address::AztecAddress, traits::ToField},
+        protocol::{address::{AztecAddress, EthAddress}, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
     };
 
@@ -15,8 +15,8 @@ pub contract PaylinkDirect {
     };
 
     use paylink_note::{
-        assert_windows, execute_claim, execute_refund, get_note_and_unpack_data, pack_data,
-        PaylinkNote, transfer,
+        assert_windows, execute_claim, execute_claim_to_l1, execute_refund,
+        get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -96,6 +96,33 @@ pub contract PaylinkDirect {
 
         execute_claim(
             recipient,
+            self.address,
+            from_claimable_val,
+            until_claimable_val,
+            note.token_address,
+            amount,
+            self.context,
+        );
+    }
+
+    /// Bearer claim straight to an Ethereum address: the link is the credential and the payout
+    /// target is not an L2 identity, so there is nothing to authorize. Consumes the same nullifier
+    /// as `claim` and the refund. Publishes the recipient and amount in the withdrawal log, so an
+    /// L1 claim is visible to anyone holding the link.
+    #[external("private")]
+    fn claim_to_l1(l1_recipient: EthAddress, processor_tip: u128, prover_tip: u128) {
+        assert_is_initialized_private(self.context);
+        assert(!l1_recipient.is_zero(), "l1 recipient required");
+        let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
+            self.context,
+            DIRECT_HASH,
+            self.storage.paylink_direct_note.get_storage_slot(),
+        );
+
+        execute_claim_to_l1(
+            l1_recipient,
+            processor_tip,
+            prover_tip,
             self.address,
             from_claimable_val,
             until_claimable_val,

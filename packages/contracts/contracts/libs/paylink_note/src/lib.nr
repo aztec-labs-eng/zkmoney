@@ -5,7 +5,7 @@ use aztec::{
     note::{lifecycle::destroy_note, note_getter::get_note},
     oracle::logging::debug_log_format,
     protocol::{
-        address::AztecAddress,
+        address::{AztecAddress, EthAddress},
         traits::{Deserialize, FromField, Packable, Serialize, ToField},
     },
 };
@@ -163,6 +163,30 @@ pub fn execute_claim(
     enforce_window(from_claimable_val, until_claimable_val, context);
 
     transfer(contract_address, sender, amount_val, token_address, context);
+}
+
+/// Shared L1 claim: enforces the claim window, then burns the escrow's note to `l1_recipient`
+/// through the token's `withdraw`. The escrow is `from`, so no authwit is needed. Tips come out
+/// of the L1 payout at the portal; the token rejects `tips > amount`.
+pub fn execute_claim_to_l1(
+    l1_recipient: EthAddress,
+    processor_tip: u128,
+    prover_tip: u128,
+    contract_address: AztecAddress,
+    from_claimable_val: u64,
+    until_claimable_val: u64,
+    token_address: AztecAddress,
+    amount_val: u128,
+    context: &mut PrivateContext,
+) {
+    enforce_window(from_claimable_val, until_claimable_val, context);
+    // Neither the token nor the enclave bounds the recipient field; an over-wide value would burn
+    // to an address L1 can never reconstruct.
+    l1_recipient.validate();
+
+    OxideToken::at(token_address)
+        .withdraw(contract_address, l1_recipient, amount_val, processor_tip, prover_tip, 0)
+        .call(context);
 }
 
 pub fn get_note_and_unpack_data(
