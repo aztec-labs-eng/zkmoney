@@ -571,9 +571,9 @@ button {
   background: rgba(255, 255, 255, 0.08);
 }
 
-/* ---- Verified (screen 2) ----------------------------------------------- */
+/* ---- Waitlist (the joined resting screen) ----------------------------------------------- */
 
-.lcw-verified__content {
+.lcw-waitlist__content {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
@@ -587,7 +587,7 @@ button {
   z-index: 2;
 }
 
-.lcw-verified__text {
+.lcw-waitlist__text {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -597,7 +597,7 @@ button {
 
 /* The CTA gradient lightened by a flat white wash, so the label reads as a quiet echo of the
    button rather than competing with it. */
-.lcw-verified__position {
+.lcw-waitlist__position {
   margin: 0;
   font-family: var(--lcw-mono);
   font-size: 12px;
@@ -610,12 +610,12 @@ button {
   color: transparent;
 }
 
-.lcw-verified__badge {
+.lcw-waitlist__badge {
   width: 141px;
   height: 141px;
 }
 
-.lcw-verified__headline {
+.lcw-waitlist__headline {
   margin: 0;
   font-size: 24px;
   font-weight: 700;
@@ -625,7 +625,7 @@ button {
 }
 
 /* Reserved-name chip: the inset highlight is what lifts it off the panel behind. */
-.lcw-verified__tag {
+.lcw-waitlist__tag {
   margin: 0;
   display: flex;
   align-items: center;
@@ -637,18 +637,18 @@ button {
   font-size: 16px;
 }
 
-.lcw-verified__tag-handle {
+.lcw-waitlist__tag-handle {
   font-weight: 600;
   line-height: 1.2;
   color: #fff;
 }
 
-.lcw-verified__tag-domain {
+.lcw-waitlist__tag-domain {
   line-height: 1.35;
   color: var(--text-secondary);
 }
 
-.lcw-verified__subhead {
+.lcw-waitlist__subhead {
   margin: 0;
   max-width: 336px;
   font-size: 16px;
@@ -656,7 +656,7 @@ button {
   color: var(--text-secondary);
 }
 
-.lcw-verified__earn {
+.lcw-waitlist__earn {
   width: 374px;
   max-width: 100%;
   display: flex;
@@ -665,7 +665,7 @@ button {
   gap: 12px;
 }
 
-.lcw-verified__earn-title {
+.lcw-waitlist__earn-title {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
@@ -673,15 +673,20 @@ button {
   color: var(--text-primary);
 }
 
-/* Overrides the queue panel's fixed width: here it fills the narrower column, and the rows sit
-   at the ends of a fixed-height card rather than stacking at their natural gap. */
-.lcw-verified__earn-actions {
+/* Fixed height with the rows pinned to its ends, so the panel keeps its shape whether a row shows
+   a CTA or a done state. */
+.lcw-waitlist__earn-actions {
   width: 100%;
   height: 192px;
+  display: flex;
+  flex-direction: column;
   justify-content: space-between;
+  padding: 24px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
 }
 
-.lcw-verified__or {
+.lcw-waitlist__or {
   width: 100%;
   display: flex;
   align-items: center;
@@ -691,14 +696,14 @@ button {
   color: var(--text-secondary);
 }
 
-.lcw-verified__or::before,
-.lcw-verified__or::after {
+.lcw-waitlist__or::before,
+.lcw-waitlist__or::after {
   content: "";
   flex: 1;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.lcw-verified__instant {
+.lcw-waitlist__instant {
   width: 100%;
 }
 
@@ -893,35 +898,7 @@ button {
   color: var(--text-primary);
 }
 
-.lcw-queue__actions-wrapper {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-
-.lcw-queue__heading {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-
-/* Fixed width + max-width for the same content-sized-parent reason as .lcw-sharecard. */
-.lcw-queue__actions {
-  width: 518px;
-  max-width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 24px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.lcw-queue__divider {
+.lcw-waitlist__divider {
   width: 100%;
   margin: 0;
   border: none;
@@ -1012,35 +989,6 @@ button {
   background-clip: text;
   color: transparent;
   white-space: nowrap;
-}
-
-/* Padding is cancelled by the negative margin so the pill reveal never shifts layout; it also
-   widens the hit target. */
-.lcw-queue__notify {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: -10px -16px;
-  padding: 10px 16px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-  transition: background-color 0.15s ease;
-}
-
-.lcw-queue__notify:hover {
-  background-color: rgba(255, 255, 255, 0.1);
-}
-
-.lcw-queue__notify svg {
-  transform-origin: 50% 15%;
-}
-
-.lcw-queue__notify:hover svg {
-  animation: lcw-bell-ring 0.6s ease;
 }
 
 @keyframes lcw-bell-ring {
@@ -2251,7 +2199,7 @@ button {
     display: none;
   }
 
-  .lcw-verified__content {
+  .lcw-waitlist__content {
     padding: 120px 16px 40px;
     gap: 32px;
   }
@@ -2261,12 +2209,10 @@ button {
     gap: 32px;
   }
 
-  .lcw-queue__actions {
+  .lcw-waitlist__earn-actions {
+    height: auto;
+    gap: 16px;
     padding: 16px;
-  }
-
-  .lcw-queue__heading {
-    text-align: center;
   }
 
   .lcw-row__title {
