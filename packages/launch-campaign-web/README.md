@@ -153,10 +153,11 @@ whose PRF output derives a master secret and, from that, a secp256k1 "bootstrap"
 (`src/registration/campaignKeys.ts`), mirroring `@obsidion/sdk`'s `deriveMskFromPrfOutput` and
 `@obsidion/front-core`'s `deriveBootstrapKey` byte-for-byte in plain `viem` rather than importing
 those packages (this app has none of the wallet's Aztec/PXE dependency tree, and pulling it in for
-one derivation isn't worth the weight). This is **not** the wallet's bootstrap key: it is this app's
-own credential, rooted in its own PRF salt (`CAMPAIGN_MSK_PRF_SALT`, distinct from the wallet's), so
-it never collides with or substitutes for the identity the wallet later derives from its own passkey
-ceremony. The bootstrap key signs the reservation request and, separately, a Sign-In-with-Ethereum
+one derivation isn't worth the weight). This IS the wallet's bootstrap key: the same passkey, the
+shared `MSK_PRF_SALT`, and the same `oxide:l1-bootstrap` label derive the same EOA, so the
+account-service keyId the campaign reserves under is the one the wallet presents at `/claim` — the
+shared credential is the whole hand-off link. The bootstrap key signs the reservation request and,
+separately, a Sign-In-with-Ethereum
 message that logs the browser into this app's own session (Better Auth's `siwe` plugin, replacing
 Sign in with X) — two different signature shapes over the same key, never confused because the siwe
 message and the account-service preimage look nothing alike.
@@ -165,20 +166,23 @@ message and the account-service preimage look nothing alike.
 `/domain/sign` (`packages/backend/account-service`) through this app's own
 `POST /api/registration/reserve` proxy (`src/api/registration.ts` — the browser can't reach
 account-service's port 5060 directly; every browser blocks it outright). The `userAddress` bound to
-the claim is the campaign's own bootstrap EOA, not a predicted OxideAccount: this app never deploys
-or owns the L1 account a real registration would name, and register() doesn't require them to
-match anyway (only the claim's `nameHash` is checked against the registration record on-chain,
-registration-fee.md §Registry) — reserving only needs some valid, honestly-labeled address bound to
-the claim. A successful reservation still returns a real signed `NameClaim` (plus a waiver when the
+the claim is the OxideAccount the wallet will register with: the claim server predicts it from the
+identity's bootstrap EOA (`GET /domain/account`, proxied as `/api/registration/account`) against the
+same factory the wallet claims with. The claim ledger keys on (keyId, name) and refuses a repeat
+under a different address while the claim is live (`claim_conflict`, for the whole validity
+window), so binding the wallet's own subject is what lets the wallet's later `/domain/sign` replay
+this claim instead of being refused. A successful reservation returns a real signed `NameClaim`
+(plus a waiver when the
 "first 500 free" cap has room); the response's blocked/reserved-by-another/rate-limited cases map to
 Register's taken/blocked/retry steps via `isNameBlocked`/`isNameReserved`/`isTransientConflict`/
 `isRateLimited`.
 
 **Hand-off** (`src/registration/handoff.ts`) is a plain deep link, `<wallet origin>/claim/<handle>`
-— the wallet's existing signup wizard (`OnboardingScreen`, `/claim/:handle`), unmodified. The wallet
-mints its own passkey and its own claim there; the campaign's reservation only needs to hold the
-name for the short window (`ACCOUNT_RESERVATION_LEASE_SECONDS`, account-service) it takes the user
-to get there — there is no shared key material to carry across the link, by design.
+— the wallet's existing signup wizard (`OnboardingScreen`, `/claim/:handle`). The wallet asserts the
+same passkey there (`entry=passkey`), re-derives the same bootstrap key and OxideAccount, and its
+own `/domain/sign` replays the campaign's claim while it is in window
+(`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, account-service) — no token crosses the link; the
+shared credential is the link.
 
 ## Eligibility
 
