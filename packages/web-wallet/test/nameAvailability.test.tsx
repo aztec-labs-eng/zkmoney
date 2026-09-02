@@ -66,12 +66,13 @@ describe("InvitationStep availability", () => {
   let root: Root
   const onUnlock = vi.fn()
 
-  const render = async (header: boolean = true) => {
+  const render = async (header: boolean = true, initialHandle?: string) => {
     await act(async () => {
       root.render(
         <InvitationStep
           busy={false}
           header={header ? <span /> : undefined}
+          initialHandle={initialHandle}
           checkAvailability
           onUnlock={onUnlock}
           onCancelSignIn={vi.fn()}
@@ -176,6 +177,37 @@ describe("InvitationStep availability", () => {
 
     await settle()
     expect(container.querySelector("[data-testid=handle-valid-check]")).not.toBeNull()
+  })
+
+  it("folds a typed tag to the case it will register under", async () => {
+    const fetchMock = answering({ status: "available" })
+    vi.stubGlobal("fetch", fetchMock)
+    await render(false)
+    await type("ABC-DEF")
+    await settle()
+
+    expect(container.querySelector("input")!.value).toBe("abc-def")
+    expect(container.textContent).toContain("@abc-def is available.")
+    // Registration hashes the tag as typed while every resolver normalises first, so an
+    // uppercase tag would register under a hash nobody can pay to.
+    const probed = new URL(fetchMock.mock.calls[0][0]).searchParams.get("nameHash")
+    const lower = await probeNameAvailability("abc-def")
+    expect(lower).toBe("available")
+    expect(probed).toBe(
+      new URL(fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0]).searchParams.get(
+        "nameHash",
+      ),
+    )
+  })
+
+  it("folds a seeded tag that never passes through the field", async () => {
+    vi.stubGlobal("fetch", answering({ status: "available" }))
+    // A claim link (/claim/:handle) seeds the input directly, bypassing onChange entirely.
+    await render(false, "@ABC-DEF.zk.money")
+    expect(container.querySelector("input")!.value).toBe("abc-def")
+
+    await settle()
+    expect(container.textContent).toContain("@abc-def is available.")
   })
 
   it("never probes a malformed tag", async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { isValidTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
+import { isValidTag, normalizeTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
@@ -29,7 +29,7 @@ export function EnterAppScreen() {
   const { obsidionWallet } = useAztecContext()
   const { setObsidionAccount } = useAccountContext()
   const next = useNextRoute()
-  const handle = params.get("handle") ?? ""
+  const handle = normalizeTag(params.get("handle") ?? "")
   // Dev-only `/enter?mock=confirm`: opens the confirm-tag modal with no passkey prompt.
   const mock = import.meta.env.DEV && params.get("mock") === "confirm"
   const [confirming, setConfirming] = useState(mock)
@@ -94,7 +94,11 @@ export function EnterAppScreen() {
       } else {
         // No Registry record: a nameless account re-enters when admission allows (same decision
         // as at signup); anyone still in line goes to /claim, whose steps handle the wait.
-        const check = await checkAdmission(result.bootstrap, result.account.getAddress().toString(), "enter")
+        const check = await checkAdmission(
+          result.bootstrap,
+          result.account.getAddress().toString(),
+          "enter",
+        )
         if (check.status === "granted") {
           finish(result.account, { address: result.account.getAddress().toString() })
         } else {
