@@ -26,7 +26,8 @@ pub contract PaylinkEmail {
     use aztec::public_checks::privately_check_timestamp;
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
-        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
+        execute_claim, execute_refund, get_note_and_unpack_data, MEMO_LEN, pack_data, PaylinkNote,
+        transfer, TRANSFER_META_LEN,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -55,6 +56,7 @@ pub contract PaylinkEmail {
         until_claimable: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
+        memo: [Field; MEMO_LEN],
     ) {
         assert(!sender.is_zero(), "sender required");
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
@@ -67,6 +69,7 @@ pub contract PaylinkEmail {
             oidc_key_registry,
             vkey_hash,
             token_address,
+            memo,
         };
 
         // Constrained on-chain delivery tagged by the paylink contract itself, so anyone
@@ -75,7 +78,7 @@ pub contract PaylinkEmail {
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
-        transfer(sender, self.address, amount, token_address, self.context);
+        transfer(sender, self.address, amount, token_address, [0; TRANSFER_META_LEN], self.context);
 
         mark_as_initialized_from_private_initializer(self.context, false);
     }
@@ -137,6 +140,7 @@ pub contract PaylinkEmail {
             until_claimable_val,
             note.token_address,
             amount,
+            note.memo,
             self.context,
         );
 

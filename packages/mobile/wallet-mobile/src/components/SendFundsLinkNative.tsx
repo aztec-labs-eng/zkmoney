@@ -730,6 +730,7 @@ export function SendFundsLinkNative({
       paylinkIdsRef.current = { queueId, operationId }
 
       const lazyOpts = {
+        memo: note.trim() || undefined,
         confirmGate: gate.promise,
         isCancelled: () => confirmInFlightAttemptRef.current !== attemptId,
         // Pre-prove-scope cancel seam (where `onAbortDrained` never fires):

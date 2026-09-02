@@ -45,8 +45,16 @@ pub struct PaylinkNote {
     pub oidc_key_registry: AztecAddress,   // zero for direct
     pub vkey_hash: Field,                  // zero for direct
     pub token_address: AztecAddress,       // per-link token
+    pub memo: [Field; MEMO_LEN],           // creator's note, pre-encoded Transfer.meta prefix
 }
 ```
+
+`memo` is the creator's free-text note, stored already encoded as the leading `MEMO_LEN = 2` fields
+of a `Transfer.meta` stream (the wallet's TLV format, sdk `transferMeta.ts`); the contract never
+parses it. Two is what fits beside the other six fields in one private log
+(`MAX_NOTE_PACKED_LEN = 8`), which caps the memo at 59 UTF-8 bytes. Claim and refund expand it with
+`memo_to_meta` (zero fill) and pass it straight into the token transfer, so the recipient's
+`Transfer` event carries the memo exactly like a plain send does. A link with no memo stores zeros.
 
 The email-only bindings are zeroed for a direct paylink. Each deposit supplies `token_address`, and
 the note stores it. Claim and refund therefore transfer the token selected for that link; there is
@@ -69,11 +77,11 @@ Both contracts use these functions from `paylink_note`:
 
 | Function                   | What it does                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------ |
-| `transfer`                 | Calls the per-link `OxideToken::transfer(from, to, amount, 0)`.                                   |
+| `transfer`                 | Calls the per-link `OxideToken::transfer(from, to, amount, meta, 0)`.                             |
 | `_get_note`                | Reads the note **and pushes a nullifier** `Poseidon2([this_address, storage_slot], 2)`.            |
 | `get_note_and_unpack_data` | Reads/nullifies the note, checks the commitment, and unpacks amount plus claim-window timestamps. |
-| `execute_claim`            | Enforces the claim window and transfers the note's token to the authorized recipient.            |
-| `execute_refund`           | Checks `sender_hash`, transfers the note's token back, and returns the claim-window timestamps.   |
+| `execute_claim`            | Enforces the claim window and pays the recipient, with the note's memo as the transfer meta.      |
+| `execute_refund`           | Checks `sender_hash`, pays the sender back (memo as meta), and returns the claim-window timestamps. |
 
 Two consequences:
 
@@ -102,6 +110,7 @@ fn deposit(
     until_claimable: u64,
     token_address: AztecAddress,
     sender: AztecAddress,
+    memo: [Field; MEMO_LEN],
 )
 
 // PaylinkEmail
@@ -114,12 +123,14 @@ fn deposit(
     until_claimable: u64,
     token_address: AztecAddress,
     sender: AztecAddress,
+    memo: [Field; MEMO_LEN],
 )
 ```
 
-Both construct and deliver the six-field note with
+Both construct and deliver the seven-field note with
 `MessageDelivery::onchain_constrained().with_sender(self.address)`, call
-`transfer(sender, self.address, amount, token_address, self.context)`, and finally call
+`transfer(sender, self.address, amount, token_address, [0; TRANSFER_META_LEN], self.context)` (the
+escrow's own `Transfer` event is never read, so the deposit leg carries no meta), and finally call
 `mark_as_initialized_from_private_initializer(self.context, false)`.
 
 Because the contract has no `#[initializer]` macro, claim/refund call

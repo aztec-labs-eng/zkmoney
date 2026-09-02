@@ -23,6 +23,7 @@ import {
   getPaylinkServiceFactory,
 } from "src/core"
 import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
+import { readPaylinkMemo } from "./readPaylinkMemo"
 import {
   useAccountContext,
   useAssetContext,
@@ -216,6 +217,8 @@ export const usePaylinkEmail = () => {
          * the run parks on `confirmGate`).
          */
         onRowPersisted?: () => void
+        /** Free-text memo escrowed in the link; shown to the claimer and on both activity rows. */
+        memo?: string
       },
       /**
        * Explicit claim-window length in seconds. Mirrors
@@ -282,6 +285,7 @@ export const usePaylinkEmail = () => {
           // Binds the paylink's secrets to the creator, so every escrow is recoverable from the
           // passkey alone. Undefined falls back to random secrets that live only on the local row.
           masterSecret: await getSecretKey(),
+          memo: opts?.memo,
         }
 
         const usedToken = {
@@ -302,6 +306,7 @@ export const usePaylinkEmail = () => {
           to: email,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: selectedAsset.address,
+          memo: opts?.memo,
         })
         // Lazy-start: the synth row now exists — let a speculative caller
         // anchor its cancel-ownership on this boundary (fires before the run
@@ -521,6 +526,11 @@ export const usePaylinkEmail = () => {
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: walletAsset?.address,
+          memo: await readPaylinkMemo(
+            paylinkService,
+            DEFAULT_CONTRACTS.paylinkEmail,
+            paylinkParams,
+          ),
         })
 
         if (opts.isCancelled?.()) {
@@ -680,6 +690,11 @@ export const usePaylinkEmail = () => {
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: walletAsset?.address,
+          memo: await readPaylinkMemo(
+            paylinkService,
+            DEFAULT_CONTRACTS.paylinkEmail,
+            paylinkParams,
+          ),
         })
 
         if (opts.isCancelled?.()) {

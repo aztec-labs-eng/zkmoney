@@ -16,4 +16,6 @@ export interface PaymentLink {
   email?: string
   /** L2 tx that funded the escrow — set on create, carried in the fragment. */
   txHash?: string
+  /** Creator's memo, read from the escrow note (signed-in view) or set on create. */
+  memo?: string
 }

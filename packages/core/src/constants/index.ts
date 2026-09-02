@@ -200,6 +200,13 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
 export const TRANSFER_META_LEN = 7
 
 /**
+ * `Transfer.meta` fields a paylink escrows in its note (`paylink_note::MEMO_LEN`). The memo is stored
+ * already TLV-encoded as the stream's leading fields and passed through on claim/refund. Bounded by the
+ * private log: `MAX_NOTE_PACKED_LEN` (8) minus the note's six other fields.
+ */
+export const PAYLINK_MEMO_LEN = 2
+
+/**
  * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
  * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
  * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would

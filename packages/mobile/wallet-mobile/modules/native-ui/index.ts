@@ -943,6 +943,8 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
   parsedType: string
   /** Plaintext claim email from email-flavor links; empty for other flavors. */
   parsedEmail: string
+  /** Creator's memo from the escrow note; empty hides the row. */
+  parsedMemo: string
   provingStage: string
   provingElapsed: number
   /**

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
+import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import { readFileSync } from "fs"
@@ -216,7 +217,16 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.until_claimable,
         mockEmailInput.token,
         senderAddress,
+        buildPaylinkMemo(undefined),
       ])
+    })
+
+    it("escrows the memo as the trailing deposit arg", async () => {
+      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
+        ...mockEmailInput,
+        memo: "hi",
+      })
+      expect(args.at(-1)).toEqual(buildPaylinkMemo("hi"))
     })
 
     it("should reject a missing sender for email paylink", () => {

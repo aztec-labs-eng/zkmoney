@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { TRANSFER_META_LEN, emptyTransferMeta } from "@obsidion/core/constants"
+import { PAYLINK_MEMO_LEN, TRANSFER_META_LEN, emptyTransferMeta } from "@obsidion/core/constants"
 import {
+  buildPaylinkMemo,
   buildTransferMeta,
   buildTransferMetaForSend,
+  decodePaylinkMemo,
   decodeTransferMeta,
   truncateUtf8,
+  PAYLINK_MEMO_MAX_BYTES,
   TRANSFER_MEMO_MAX_BYTES,
 } from "../src/services/transferMeta.js"
 
@@ -192,5 +195,42 @@ describe("transferMeta", () => {
       if (out.requestId !== undefined) expect(out.requestId).toMatch(/^0x[0-9a-f]{64}$/)
       if (out.memo !== undefined) expect(out.memo.length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe("paylink memo (note-escrowed meta prefix)", () => {
+  it("pins the paylink memo budget to what two fields hold beside the TLV header", () => {
+    expect(PAYLINK_MEMO_MAX_BYTES).toBe(PAYLINK_MEMO_LEN * 31 - 3)
+  })
+
+  it("round-trips a memo through the note prefix", () => {
+    const fields = buildPaylinkMemo("thanks for lunch ✓")
+    expect(fields).toHaveLength(PAYLINK_MEMO_LEN)
+    expect(decodePaylinkMemo(fields)).toBe("thanks for lunch ✓")
+    expect(decodePaylinkMemo(fields.map((f) => f.toBigInt()))).toBe("thanks for lunch ✓")
+  })
+
+  it("empty or absent memo is all-zero fields and decodes to undefined", () => {
+    for (const memo of [undefined, ""]) {
+      const fields = buildPaylinkMemo(memo)
+      expect(fields.every((f) => f.isZero())).toBe(true)
+      expect(decodePaylinkMemo(fields)).toBeUndefined()
+    }
+    expect(decodePaylinkMemo(undefined)).toBeUndefined()
+    expect(decodePaylinkMemo([Fr.ZERO])).toBeUndefined()
+  })
+
+  it("truncates an oversize memo at a codepoint boundary instead of throwing", () => {
+    const memo = "é".repeat(PAYLINK_MEMO_MAX_BYTES) // 2 bytes each
+    const decoded = decodePaylinkMemo(buildPaylinkMemo(memo))
+    expect(decoded).toBe("é".repeat(Math.floor(PAYLINK_MEMO_MAX_BYTES / 2)))
+    const exact = "x".repeat(PAYLINK_MEMO_MAX_BYTES)
+    expect(decodePaylinkMemo(buildPaylinkMemo(exact))).toBe(exact)
+  })
+
+  it("the note prefix zero-padded to a full stream decodes like the claim Transfer.meta", () => {
+    const prefix = buildPaylinkMemo("rent")
+    const meta = [...prefix, ...Array(TRANSFER_META_LEN - PAYLINK_MEMO_LEN).fill(Fr.ZERO)]
+    expect(decodeTransferMeta(meta)).toEqual({ memo: "rent" })
   })
 })

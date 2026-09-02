@@ -43,6 +43,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { inspectTransaction } from "../../utils/txInspector.js"
+import { createTransferEventSource } from "../../../src/services/transferEventSource.js"
 import {
   writeBenchmarkReport,
   BenchmarkEntry,
@@ -154,6 +155,7 @@ describe("PaylinkDirect: deposit flows", () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
     expect(commitment).toBe(0n)
 
+    const memo = "for the tickets ✓"
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
@@ -162,6 +164,7 @@ describe("PaylinkDirect: deposit flows", () => {
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         masterSecret: Fr.random(),
+        memo,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
       { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
@@ -184,6 +187,16 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.taggingPublicKey,
     )
     expect(isClaimed).toBe(false)
+
+    // The memo is escrowed in the note the claimer syncs.
+    const synced = await receiverPaylinkService.sync_note(
+      DEFAULT_CONTRACTS.paylinkDirect,
+      paylinkParams.secret,
+      paylinkParams.initHash,
+      paylinkParams.taggingPublicKey,
+      recipientAccount,
+    )
+    expect(synced.memo).toBe(memo)
 
     // Claim — no proof needed
     const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
@@ -209,6 +222,17 @@ describe("PaylinkDirect: deposit flows", () => {
 
     const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
+
+    // The claim `Transfer` carries the memo in its meta, so a wallet rebuilt from chain events
+    // alone (the scanner's restore path) still sees it.
+    const claimTxHash = (await claimResult.txPromise).txHash.toString()
+    const events = await createTransferEventSource({
+      wallet: receiverWallet,
+      tokenAddress: token.toString(),
+      accountAddress: recipientAccount.getAddress().toString(),
+    }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
+    const claimEvent = events.find((e) => e.txHash === claimTxHash)
+    expect(claimEvent?.memo).toBe(memo)
 
     // Verify claimed
     const isClaimedAfter = await receiverPaylinkService.isPaylinkClaimed(

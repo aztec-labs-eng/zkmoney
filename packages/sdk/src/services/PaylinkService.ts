@@ -41,6 +41,7 @@ import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@azt
 import { epochDay } from "../utils/helper.js"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
+import type { DepositArg } from "./paylink/processors/BasePaylinkProcessor.js"
 import {
   CommitmentInput,
   ClaimInput,
@@ -103,6 +104,9 @@ export type PaylinkInitParams = {
   // caller sets this; tests use it to exercise claimer-side reconstruction with pre-known keys.
   paylinkKeys?: PaylinkKeyMaterial
   masterSecret?: Fr
+  // Free-text memo (≤ PAYLINK_MEMO_MAX_BYTES UTF-8, truncated). Escrowed in the note and shown to the
+  // claimer; rides the claim/refund `Transfer.meta`.
+  memo?: string
 }
 
 // These should match the contract name type
@@ -224,7 +228,7 @@ export class PaylinkService extends ServiceBase {
    * @param args - The paylink deposit parameters
    * @returns Array of deposit arguments in the correct order
    */
-  public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): FieldLike[] {
+  public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): DepositArg[] {
     // TODO: we can probs do the same here for the other paylink types to make it cleaner.
     // with the paylink type as a key
     // Validate input parameters
@@ -1007,6 +1011,8 @@ export class PaylinkService extends ServiceBase {
       /** Lock the claim to this email (zkJWT-gated at claim). Absent = direct flavor. */
       email?: { address: string; registryAddress: AztecAddress; vkeyHash: FieldLike }
       masterSecret: Fr
+      /** Free-text memo; see `PaylinkInitParams.memo`. */
+      memo?: string
     },
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string },
@@ -1034,6 +1040,7 @@ export class PaylinkService extends ServiceBase {
       token: args.token,
       from_claimable: args.from_claimable ?? 0n,
       until_claimable: args.until_claimable,
+      memo: args.memo,
       ...(args.email
         ? { registry_address: args.email.registryAddress, vkey_hash: args.email.vkeyHash }
         : {}),

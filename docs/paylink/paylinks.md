@@ -59,8 +59,14 @@ struct PaylinkNote {
     oidc_key_registry: AztecAddress,   // email registry binding; zero for direct
     vkey_hash: Field,                  // email zkJWT vkey binding; zero for direct
     token_address: AztecAddress,       // token selected for this link
+    memo: [Field; MEMO_LEN],           // creator's note, pre-encoded Transfer.meta prefix (2 fields)
 }
 ```
+
+The memo is optional free text (≤ 59 UTF-8 bytes, truncated client-side) that the claimer sees on
+the claim screen and that rides the claim/refund `Transfer.meta`, so a rebuilt wallet recovers it
+from chain events. It is not in the link, so the accountless landing page cannot show it. See
+[Paylink Contracts §2](paylink-contracts.md#2-the-escrow-note).
 
 ## 4. Creation
 

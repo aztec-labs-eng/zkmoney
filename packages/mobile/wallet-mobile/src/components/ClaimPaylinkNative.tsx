@@ -21,7 +21,7 @@ import {
   PaylinkService,
   QueueStatus,
 } from "@obsidion/sdk"
-import type { PaylinkParams } from "@obsidion/sdk"
+import type { ContractName, PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
 import { TOKEN_DECIMALS } from "@/wallet/config"
@@ -61,6 +61,7 @@ export function ClaimPaylinkNative({
   const [parsedAmount, setParsedAmount] = useState("")
   const [parsedType, setParsedType] = useState("")
   const [parsedEmail, setParsedEmail] = useState("")
+  const [parsedMemo, setParsedMemo] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
@@ -139,6 +140,7 @@ export function ClaimPaylinkNative({
     setParsedAmount("")
     setParsedType("")
     setParsedEmail("")
+    setParsedMemo("")
     setErrorMessage("")
     setProvingStage("")
     setProvingElapsed(0)
@@ -162,6 +164,7 @@ export function ClaimPaylinkNative({
       setParsedAmount("")
       setParsedType("")
       setParsedEmail("")
+      setParsedMemo("")
       setErrorMessage("")
       setProvingStage("")
       setProvingElapsed(0)
@@ -191,6 +194,7 @@ export function ClaimPaylinkNative({
     setParsedAmount("")
     setParsedType("")
     setParsedEmail("")
+    setParsedMemo("")
     setErrorMessage("")
     setProvingStage("")
     setProvingElapsed(0)
@@ -465,6 +469,7 @@ export function ClaimPaylinkNative({
       setParsedAmount("")
       setParsedType("")
       setParsedEmail("")
+      setParsedMemo("")
       setCachedEmail("")
       cachedZkProofRef.current = null
 
@@ -474,6 +479,17 @@ export function ClaimPaylinkNative({
         setParsedAmount(formatAmount(params.amount))
         setParsedType(PAYLINK_TYPE_LABELS[params.paylinkType] ?? params.paylinkType)
         setParsedEmail(params.email ?? "")
+        // The memo lives in the escrow note, not the link; fail-open so a slow or failed note read
+        // never blocks the confirm sheet.
+        void paylinkService
+          ?.sync_note(
+            params.paylinkType as ContractName,
+            params.secret,
+            params.initHash,
+            params.taggingPublicKey,
+          )
+          .then((note) => setParsedMemo(note.memo ?? ""))
+          .catch(() => {})
 
         if (obsidionAccount) {
           const callerAddress = obsidionAccount.getAddress().toString()
@@ -500,7 +516,7 @@ export function ClaimPaylinkNative({
         if (deeplink) setStep("confirm")
       }
     },
-    [formatAmount, obsidionAccount, zkJwtService],
+    [formatAmount, obsidionAccount, zkJwtService, paylinkService],
   )
 
   // Manual paste from the input step's URL field.
@@ -1147,6 +1163,7 @@ export function ClaimPaylinkNative({
       parsedAmount={parsedAmount}
       parsedType={parsedType}
       parsedEmail={parsedEmail}
+      parsedMemo={parsedMemo}
       provingStage={provingStage}
       provingElapsed={provingElapsed}
       signing={signing}

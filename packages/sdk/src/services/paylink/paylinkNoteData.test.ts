@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { buildPaylinkNoteView, unpackPaylinkData } from "./paylinkNoteData.js"
+import { buildPaylinkMemo } from "../transferMeta.js"
 import type { RawPaylinkNote } from "./paylinkNoteData.js"
 
 /** Test-only mirror of `paylink_note::pack_data` for round-trip checks. */
@@ -22,7 +23,7 @@ function packPaylinkData(amount: bigint, from_claimable: bigint, until_claimable
   return new Fr(result)
 }
 
-function rawNote(data: Fr): RawPaylinkNote {
+function rawNote(data: Fr, memo?: string): RawPaylinkNote {
   return {
     hash: Fr.ZERO,
     sender_hash: Fr.ZERO,
@@ -30,6 +31,7 @@ function rawNote(data: Fr): RawPaylinkNote {
     oidc_key_registry: AztecAddress.ZERO,
     vkey_hash: Fr.ZERO,
     token_address: AztecAddress.fromBigIntUnsafe(42n),
+    memo: buildPaylinkMemo(memo),
   }
 }
 
@@ -69,6 +71,13 @@ describe("buildPaylinkNoteView", () => {
     expect(view.claimableUntil).toBe(2_000)
     expect(view.expiresAt).toBe(2_000)
     expect(view.validUntil).toBe(new Date(2_000_000).toISOString())
+  })
+
+  it("decodes the escrowed memo; absent when the note has none", () => {
+    expect(buildPaylinkNoteView(note, 1_500).memo).toBeUndefined()
+    expect(buildPaylinkNoteView(rawNote(packed, "for the tickets"), 1_500).memo).toBe(
+      "for the tickets",
+    )
   })
 
   it("gracePeriod before claimableFrom", () => {

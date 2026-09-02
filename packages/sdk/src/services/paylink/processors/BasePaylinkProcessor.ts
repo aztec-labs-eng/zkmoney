@@ -18,7 +18,12 @@ export interface PaylinkConstructorArgs {
   // Funding account (direct flavor): refund rights bind to it; the token authwit-gates the pull
   // when the creation is sponsored (msg_sender != sender). Injected by PaylinkService.
   sender?: AztecAddress
+  // Free-text memo escrowed in the note and forwarded on the claim/refund `Transfer.meta`.
+  memo?: string
 }
+
+/** One `deposit` calldata arg: a field, or the memo's field array. */
+export type DepositArg = FieldLike | FieldLike[]
 
 /**
  * Abstract base class for paylink type processors
@@ -46,7 +51,7 @@ export abstract class BasePaylinkProcessor {
    * @param args - The paylink constructor parameters
    * @returns Array of arguments in the order expected by the contract constructor
    */
-  abstract getConstructorArgs(args: PaylinkConstructorArgs): FieldLike[]
+  abstract getConstructorArgs(args: PaylinkConstructorArgs): DepositArg[]
 
   /**
    * Prepare claim inputs for the contract claim method
