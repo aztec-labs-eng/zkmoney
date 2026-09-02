@@ -20,8 +20,14 @@ import {
   type RefundableSipaSource,
   type PaylinkTransaction,
   type Transaction,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
+
+/** In-flight withdrawals. Informational: their burns are already done, migration leaves them alone. */
+export function countPendingWithdrawals(records: readonly WithdrawalRecord[]): number {
+  return records.filter((r) => r.phase !== "done" && r.phase !== "failed").length
+}
 
 export interface HistoricResidualSummary {
   tuple: OxideEnvTuple
@@ -112,8 +118,9 @@ export async function probeHistoricResiduals(
           })
           sweptDeposits = scan.refundable.length
           inTransitDeposits = scan.inTransit.length
-        } catch {
+        } catch (error) {
           // Under-report; next boot retries.
+          console.warn(`[migration] SIPA scan failed for historic portal ${tuple.portal}:`, error)
         }
       }
 
