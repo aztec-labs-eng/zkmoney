@@ -25,7 +25,7 @@ reused on-device, see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
   delivery sender to the escrow lets a link holder discover it without knowing or registering the
   creator as a PXE sender.
 - Funds are escrowed at deposit and released to the claimer (or refunded to the sender) by a single
-  private token transfer.
+  private token transfer, or burned to an Ethereum address through the token's `withdraw` (§5b).
 
 | Flavour  | Contract        | Commitment in `note.hash`           | Claim proof            |
 | -------- | --------------- | ----------------------------------- | ---------------------- |
@@ -198,6 +198,42 @@ fn claim(
   `iat`, so the contract rejects the proof after `iat + 14 days`. The mobile cache checks the
   allowlists before reuse — see
   [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
+
+## 5b. Claim to L1
+
+Both flavours also expose `claim_to_l1`, which releases the escrow straight to an Ethereum address
+instead of an L2 account. It reads and nullifies the note exactly as `claim` does and enforces the
+same claim window, then burns the full amount through the per-link token's `withdraw` with the
+escrow as `from` (no authwit is needed because the escrow calls the token on itself). The burn
+emits the L2→L1 portal message and the public withdrawal log that the ordinary
+[withdrawal flow](../bridge/withdrawals.md) finalizes.
+
+```noir
+// PaylinkDirect
+fn claim_to_l1(l1_recipient: EthAddress, processor_tip: u128, prover_tip: u128)
+
+// PaylinkEmail — same zkJWT inputs as claim, then
+fn claim_to_l1(..., l1_recipient: EthAddress, processor_tip: u128, prover_tip: u128)
+```
+
+- **No authwit gate on either flavour.** The direct link is a bearer credential and the payout
+  target is not an L2 identity, so there is nothing to authorize. For the email flavour the proof's
+  `caller` public input is verified as `l1_recipient.to_field()`, so possession of a valid proof is
+  the authorization and a proof cannot be redirected to another address. The circuit is unchanged;
+  the login nonce simply commits to the Ethereum address, which means the claimer picks the
+  destination before the OAuth round-trip and one login authorizes one destination.
+- **Same nullifier.** An L1 claim consumes the escrow nullifier from §3, so any later `claim`,
+  `claim_to_l1`, or refund fails, and `isPaylinkClaimed` reports it the same way.
+- **Tips are caller parameters.** The token asserts `processor_tip + prover_tip <= amount` and the
+  portal pays `amount - tips` to the recipient. The escrow enforces no floor or ceiling: the party
+  producing the call (the bearer, or the proof holder) is the party entitled to the payout. A
+  zero-tip burn may sit unfinalized on production and cannot be refunded, so wallet callers pass
+  `WITHDRAW_PROCESSOR_TIP`.
+- **An L1 claim is public.** The withdrawal log is unencrypted (recipient, amount, tips) and lands in
+  the same transaction as the deterministic escrow nullifier, so the creator or any other link
+  holder can learn the claimer's Ethereum address and the amount. Claiming on L2 stays private.
+- The escrow note can never exceed the token's per-transaction cap, because `deposit` funds it
+  through `transfer`, which enforces the same cap. `claim_to_l1` therefore needs no amount guard.
 
 ## 6. Refund
 
