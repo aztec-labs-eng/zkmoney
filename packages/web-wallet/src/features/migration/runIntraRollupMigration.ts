@@ -25,15 +25,25 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { claimSponsorContext } from "../onboarding/accountSetup"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
+import { runUserFlow } from "../provingGate"
 
-export async function runIntraRollupMigration(params: {
+interface MigrationParams {
   wallet: ObsidionWallet
   account: ObsidionAccount
   contractService: ContractService
   toTokenService: TokenService
   historic: OxideEnvTuple
   current: OxideEnvTuple
-}): Promise<IntraRollupMigrationResult> {
+}
+
+/** A user tx flow: the SIPA pool refill must not prove alongside the migration's broadcast. */
+export function runIntraRollupMigration(
+  params: MigrationParams,
+): Promise<IntraRollupMigrationResult> {
+  return runUserFlow(() => migrateFlow(params))
+}
+
+async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigrationResult> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
   const msk = await getAuthService().getSecretKey()
