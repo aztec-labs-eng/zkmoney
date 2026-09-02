@@ -12,6 +12,7 @@ import {
   raceErrorModal,
   readAccountStorage,
 } from "../support/browser"
+import { CHAIN_POLL, mineBlocks } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import { navigateTo, pollBalance, waitForDepositPool } from "../support/wallet"
@@ -138,7 +139,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
             page,
             WITHDRAWALS_KEY,
           )
-          return records ? (Object.values(records)[0]?.phase ?? "none") : "none"
+          return records ? Object.values(records)[0]?.phase ?? "none" : "none"
         },
         { timeout: 300_000, intervals: [5_000] },
       )
@@ -204,19 +205,24 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const migrateFromBlock = await l1.getBlockNumber()
     await modal.getByRole("button", { name: "Migrate" }).click()
     await expect(modal.getByRole("button", { name: "Migrating…" })).toBeVisible()
-    await Promise.race([
-      // Success: the balance residual is gone, so the action disappears while the modal stays
-      // for the still-unclaimed SIPA on A.
-      expect(modal.getByRole("button", { name: /Migrat/ })).toHaveCount(0, {
-        timeout: MIGRATE_TIMEOUT,
-      }),
-      modal
-        .getByText(/^failed/)
-        .waitFor({ timeout: MIGRATE_TIMEOUT })
-        .then(async () => {
-          throw new Error(`migration failed: ${await modal.innerText()}`)
-        }),
-    ])
+    // Finalization needs the burn proven and the claim needs the sweep's L1→L2 credit ripened;
+    // both need blocks, and nothing mines on its own under --no-ticker. Success: the balance
+    // residual is gone, so the action disappears while the modal stays for the still-unclaimed
+    // SIPA on A.
+    await expect
+      .poll(
+        async () => {
+          await mineBlocks(1)
+          if (await modal.getByText(/^failed/).isVisible()) {
+            return `migration failed: ${await modal.innerText()}`
+          }
+          return (await modal.getByRole("button", { name: /Migrat/ }).count()) === 0
+            ? "done"
+            : "migrating"
+        },
+        { ...CHAIN_POLL, timeout: MIGRATE_TIMEOUT },
+      )
+      .toBe("done")
     await expect(modal.getByText(/· balance/)).toHaveCount(0)
     await modal.getByRole("button", { name: "Close" }).click()
 

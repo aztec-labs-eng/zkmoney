@@ -117,6 +117,6 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
       ),
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
-    // Default readiness wait: the chain advances on its own (the sandbox runs a block ticker).
+    // Default readiness wait: the chain advances on its own (the e2e mines its own blocks).
   })
 }
