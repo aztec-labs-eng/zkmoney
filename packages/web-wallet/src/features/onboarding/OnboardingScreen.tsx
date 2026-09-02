@@ -47,7 +47,7 @@ import {
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
-import { OnboardingModal } from "./OnboardingModal"
+import { OnboardingCard } from "./OnboardingCard"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
@@ -1193,8 +1193,8 @@ export function OnboardingScreen({
     />
   ) : null
 
-  const modals = (
-    <>
+  const modals = step !== "invite" && (
+    <div className="ww-modal-overlay">
       {/* One frame from the terms through the ceremony + claim: the spinner sits under the terms. */}
       {(step === "terms" || step === "create") && (
         <DepositTermsModal
@@ -1233,7 +1233,7 @@ export function OnboardingScreen({
       )}
       {step === "allset" && <AllSetModal />}
       {step === "pending" && (
-        <OnboardingModal className="ww-modal--create">
+        <OnboardingCard className="ww-modal--create">
           <div className="ww-invite-modal-head">
             <span className="ww-invite-modal-badge">
               <Icon name="at" size={28} color="#fff" />
@@ -1316,9 +1316,9 @@ export function OnboardingScreen({
               </div>
             )}
           </div>
-        </OnboardingModal>
+        </OnboardingCard>
       )}
-    </>
+    </div>
   )
 
   // The invitation page stays as the backdrop behind every modal step.

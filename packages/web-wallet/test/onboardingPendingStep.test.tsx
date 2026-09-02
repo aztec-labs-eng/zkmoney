@@ -184,32 +184,6 @@ vi.mock("../src/features/onboarding/steps/InvitationStep", async (importOriginal
       ),
   }
 })
-vi.mock("../src/features/onboarding/steps/CreateAccountModal", () => ({
-  CreateAccountModal: ({
-    onCreate,
-    onCancel,
-    error,
-    busy,
-    busyPhase,
-  }: {
-    onCreate: () => void
-    onCancel: () => void
-    error?: string
-    busy?: boolean
-    busyPhase?: "passkey" | "claim"
-  }) => (
-    <div>
-      {busy
-        ? busyPhase === "claim"
-          ? "create-modal-claiming"
-          : "create-modal-busy"
-        : "create-modal"}
-      {error && <span>{error}</span>}
-      <button onClick={onCreate}>passkey-create</button>
-      <button onClick={onCancel}>cancel-op</button>
-    </div>
-  ),
-}))
 vi.mock("../src/features/onboarding/steps/ClaimTagModal", () => ({
   ClaimTagModal: ({
     busy,
@@ -893,6 +867,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1_600))
     })
+    expect(container.querySelectorAll(".ww-modal-overlay")).toHaveLength(0)
     await click("Let's go!")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
@@ -981,6 +956,54 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     )
     expect(container.textContent).toContain("all-set")
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
+  })
+})
+
+describe("modal overlay — one node for the whole step sequence (ULT-803)", () => {
+  const overlay = () => container.querySelector(".ww-modal-overlay")
+  const overlayCount = () => container.querySelectorAll(".ww-modal-overlay").length
+
+  it("the invitation page has no overlay until a step opens", async () => {
+    await render("/claim/taga")
+    expect(overlay()).toBeNull()
+    await click("landing-signin")
+    expect(overlayCount()).toBe(1)
+  })
+
+  it("create → pending keeps the same overlay node", async () => {
+    let release!: (outcome: unknown) => void
+    h.claimTag.mockImplementation(() => new Promise((resolve) => (release = resolve)))
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(container.textContent).toContain("Preparing deposit address")
+    const node = overlay()
+    expect(node).not.toBeNull()
+
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord())
+      release({ kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT })
+    })
+    expect(container.textContent).toContain("reserved for you")
+    expect(overlayCount()).toBe(1)
+    expect(overlay()).toBe(node)
+  })
+
+  it("create → allset keeps the same overlay node", async () => {
+    let release!: (outcome: unknown) => void
+    h.claimTag.mockImplementation(() => new Promise((resolve) => (release = resolve)))
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    const node = overlay()
+    expect(node).not.toBeNull()
+
+    await act(async () =>
+      release({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT, claim: CLAIM }),
+    )
+    expect(container.textContent).toContain("all-set")
+    expect(overlayCount()).toBe(1)
+    expect(overlay()).toBe(node)
   })
 })
 
