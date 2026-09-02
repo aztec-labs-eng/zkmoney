@@ -2,7 +2,7 @@ export const config = { matcher: ["/docs/guides(.*)"], runtime: "nodejs" }
 
 const GATED_PATH = "/docs/guides"
 const CHALLENGE = 'Basic realm="zk.money docs", charset="UTF-8"'
-const TOKEN = /^Basic +([A-Za-z0-9+/]+=*)$/i
+const BASIC_HEADER = /^Basic +([A-Za-z0-9+/]+=*)$/i
 
 type Env = Record<string, string | undefined>
 type Credentials = { user: string; pass: string }
@@ -25,7 +25,7 @@ export default function middleware(request: Request): Promise<Response | undefin
 }
 
 function credentials(header: string | null): Credentials | undefined {
-  const token = header?.match(TOKEN)?.[1]
+  const token = header?.match(BASIC_HEADER)?.[1]
   if (!token) return undefined
   let decoded: string
   try {
@@ -53,6 +53,6 @@ async function digest(value: string): Promise<Uint8Array> {
 function unauthorized(): Response {
   return new Response("Authentication required", {
     status: 401,
-    headers: { "WWW-Authenticate": CHALLENGE },
+    headers: { "WWW-Authenticate": CHALLENGE, "Cache-Control": "no-store" },
   })
 }

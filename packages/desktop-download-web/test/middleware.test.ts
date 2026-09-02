@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { gate } from "../middleware"
+import { config, gate } from "../middleware"
 
 const ENV = { BASIC_AUTH_USER: "reader", BASIC_AUTH_PASS: "open:sesame" }
 
@@ -17,7 +17,14 @@ async function expectChallenge(result: Promise<Response | undefined>): Promise<v
   const response = await result
   expect(response?.status).toBe(401)
   expect(response?.headers.get("www-authenticate")).toMatch(/^Basic realm="[^"]+"/)
+  expect(response?.headers.get("cache-control")).toBe("no-store")
 }
+
+describe("the deployment config", () => {
+  it("runs exactly on the guides path, on the Node.js runtime", () => {
+    expect(config).toEqual({ matcher: ["/docs/guides(.*)"], runtime: "nodejs" })
+  })
+})
 
 describe("which paths are gated", () => {
   const GATED = ["/docs/guides", "/docs/guides/", "/docs/guides///"]
