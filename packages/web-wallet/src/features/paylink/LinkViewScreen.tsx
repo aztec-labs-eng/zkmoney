@@ -26,12 +26,11 @@ import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import { emailClaimAvailable, obtainEmailClaimProof, type EmailClaimStage } from "./emailClaim"
 import {
-  cancelSponsoredLink,
   claimSponsoredLink,
   creatorRowFor,
   decodeLink,
   emitLinkOpened,
-  refundSponsoredLink,
+  recoverSponsoredLink,
   viewLink,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
@@ -270,8 +269,7 @@ export function LinkViewScreen() {
     if (reclaimFailedOnce) fireEvent("retry_clicked", { flow: "paylink-reclaim" })
     setPhase("reclaiming")
     try {
-      const run = action === "reclaim" ? refundSponsoredLink : cancelSponsoredLink
-      await run(claimDeps, fragment, setStage)
+      await recoverSponsoredLink(claimDeps, fragment, setStage)
       setPhase("reclaimed")
     } catch (e) {
       // A claim that beat the recovery spends the same nullifier; that revert has its own copy.

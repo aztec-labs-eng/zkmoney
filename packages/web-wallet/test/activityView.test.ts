@@ -284,7 +284,6 @@ describe("buildActivityRows — the recovery a creator link row offers", () => {
       taggingSecret: `0x${"55".repeat(32)}`,
       fromClaimable: 0,
       untilClaimable: NOW_SEC + 86_400,
-      refundableFrom: 0,
       refundableUntil: NOW_SEC + 60,
     })
     expect(buildActivityRows([row], directory([]), NOW_SEC)[0].creatorAction).toBe("cancel")

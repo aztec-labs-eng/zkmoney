@@ -44,10 +44,10 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`)
 3. **Claim** — the recipient decodes the link, recreates the contract address, and submits the
    flavour-specific proof. The contract checks the proof against the committed identity and
    transfers the funds.
-4. **Refund** — the original sender can reclaim the funds inside the link's refund window
-   (`refundable_from ≤ now ≤ refundable_until`, which may overlap the claim window) or after the
-   claim window closes (`now > until_claimable`). Inside the overlap the first of claim/refund to
-   land wins; the other reverts on the shared nullifier.
+4. **Refund** — the original sender can reclaim the funds while the refund window is open
+   (`now ≤ refundable_until`; the window opens at creation and may overlap the claim window) or
+   after the claim window closes (`now > until_claimable`). Inside the overlap the first of
+   claim/refund to land wins; the other fails on the shared nullifier.
 
 ## 3. Escrow note
 
@@ -58,7 +58,7 @@ struct PaylinkNote {
     hash: Field,                       // recipient commitment; 0 for direct
     sender_hash: Field,                // Poseidon2::hash([sender], 1) — refund binding
     data: Field,                       // packed amount and claim-window timestamps
-    refund_window: Field,              // packed creator refund-window timestamps
+    refundable_until: Field,           // end of the creator refund window (opens at creation)
     oidc_key_registry: AztecAddress,   // email registry binding; zero for direct
     vkey_hash: Field,                  // email zkJWT vkey binding; zero for direct
     token_address: AztecAddress,       // token selected for this link

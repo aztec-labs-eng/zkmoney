@@ -8,16 +8,14 @@ use aztec::{
         address::AztecAddress,
         traits::{Deserialize, FromField, Packable, Serialize, ToField},
     },
-    utils::comparison::Comparator,
 };
 use poseidon::poseidon2::Poseidon2;
-use aztec::public_checks::privately_check_timestamp;
 
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
 /// - data: packed amount and claim window
-/// - refund_window: packed creator refund window
+/// - refundable_until: end of the creator refund window, which opens at creation
 /// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email
 ///   paylinks set these to zero.
 #[derive(Eq, Packable, Serialize, Deserialize)]
@@ -26,7 +24,7 @@ pub struct PaylinkNote {
     pub hash: Field,
     pub sender_hash: Field,
     pub data: Field,
-    pub refund_window: Field,
+    pub refundable_until: Field,
     pub oidc_key_registry: AztecAddress,
     pub vkey_hash: Field,
     pub token_address: AztecAddress,
@@ -95,34 +93,29 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
     (amount, from_claimable, until_claimable)
 }
 
-/// Packs the creator refund window `[refundable_from, refundable_until]` (two u64s) into a Field:
-/// bytes 16-23 refundable_from, bytes 24-31 refundable_until.
-pub fn pack_refund_window(refundable_from: u64, refundable_until: u64) -> Field {
-    (refundable_from as Field) * 0x10000000000000000 + (refundable_until as Field)
-}
-
-pub fn unpack_refund_window(refund_window: Field) -> (u64, u64) {
-    let bytes: [u8; 32] = refund_window.to_be_bytes();
-    let mut refundable_from: u64 = 0;
-    let mut refundable_until: u64 = 0;
-    for i in 0..8 {
-        refundable_from = refundable_from * 256 + (bytes[16 + i] as u64);
-        refundable_until = refundable_until * 256 + (bytes[24 + i] as u64);
-    }
-    (refundable_from, refundable_until)
-}
-
-/// Deposit-time window invariants shared by every flavor. The refund window may overlap the claim
-/// window but never outlive it; past `until_claimable` the expired refund branch takes over.
-pub fn assert_windows(
-    from_claimable: u64,
-    until_claimable: u64,
-    refundable_from: u64,
-    refundable_until: u64,
-) {
+/// Deposit-time window invariants shared by every flavor. The refund window opens at creation and
+/// may overlap the claim window but never outlive it; past `until_claimable` the expired refund
+/// branch takes over.
+pub fn assert_windows(from_claimable: u64, until_claimable: u64, refundable_until: u64) {
     assert(from_claimable < until_claimable, "until_claimable must exceed from_claimable");
-    assert(refundable_from <= refundable_until, "refundable_from must not exceed refundable_until");
     assert(refundable_until <= until_claimable, "refundable_until must not exceed until_claimable");
+}
+
+// =============================================
+// TIME GATES (no public calls)
+// =============================================
+
+/// Enforces `from <= now <= until` from the tx's own anchor block: the anchor already lies at or
+/// past `from` and inclusion comes later still; the tx expires at `until`, so an over-late tx is
+/// never included. A too-early call fails here in simulation, a too-late one is refused at send.
+pub fn enforce_window(from: u64, until: u64, context: &mut PrivateContext) {
+    assert(context.get_anchor_block_header().timestamp() >= from, "window not open");
+    context.set_expiration_timestamp(until);
+}
+
+/// True once the anchor block already lies past `until`; inclusion is later still.
+pub fn is_past(until: u64, context: &PrivateContext) -> bool {
+    context.get_anchor_block_header().timestamp() > until
 }
 
 // =============================================
@@ -167,9 +160,7 @@ pub fn execute_claim(
     amount_val: u128,
     context: &mut PrivateContext,
 ) {
-    // Enforce claim window: from_claimable <= now <= until_claimable
-    privately_check_timestamp(Comparator.GTE, from_claimable_val, context);
-    privately_check_timestamp(Comparator.LTE, until_claimable_val, context);
+    enforce_window(from_claimable_val, until_claimable_val, context);
 
     transfer(contract_address, sender, amount_val, token_address, context);
 }
@@ -188,21 +179,18 @@ pub fn get_note_and_unpack_data(
 // REFUND (shared across paylink flavors)
 // =============================================
 
-/// Shared refund logic. Reads note, checks the sender binding, transfers tokens, then enforces the
-/// branch the caller picked: `in_window` = refundable_from <= now <= refundable_until, otherwise
-/// now > until_claimable. A private circuit cannot read `now`, so the caller chooses the branch and
-/// the enqueued public checks decide.
+/// Shared refund logic. Reads note, checks the sender binding, transfers tokens, then gates on
+/// time from the anchor block: past `until_claimable` nothing more is needed; otherwise the tx
+/// must land by `refundable_until` (the refund window opens at creation).
 pub fn execute_refund(
     sender: AztecAddress,
     contract_address: AztecAddress,
     storage_slot: Field,
-    in_window: bool,
     context: &mut PrivateContext,
 ) {
     let sender_hash = Poseidon2::hash([sender.to_field()], 1);
     let note = _get_note(context, storage_slot);
     let (amount_val, _, until_claimable_val) = unpack_data(note.data);
-    let (refundable_from_val, refundable_until_val) = unpack_refund_window(note.refund_window);
 
     assert(sender_hash == note.sender_hash, "not the sender of the note");
 
@@ -214,11 +202,8 @@ pub fn execute_refund(
         context,
     );
 
-    if in_window {
-        privately_check_timestamp(Comparator.GTE, refundable_from_val, context);
-        privately_check_timestamp(Comparator.LTE, refundable_until_val, context);
-    } else {
-        privately_check_timestamp(Comparator.GT, until_claimable_val, context);
+    if !is_past(until_claimable_val, context) {
+        context.set_expiration_timestamp(note.refundable_until as u64);
     }
 }
 
@@ -255,38 +240,17 @@ fn test_pack_unpack_timestamp_like_values() {
     assert_eq(unpacked_until, until_claimable);
 }
 
-#[test]
-fn test_pack_unpack_refund_window() {
-    let refundable_from: u64 = 1704067200;
-    let refundable_until: u64 = 1735689600;
-    let (from, until) = unpack_refund_window(pack_refund_window(refundable_from, refundable_until));
-    assert_eq(from, refundable_from);
-    assert_eq(until, refundable_until);
-}
-
-#[test]
-fn test_pack_unpack_refund_window_zero() {
-    let (from, until) = unpack_refund_window(pack_refund_window(0, 0));
-    assert_eq(from, 0);
-    assert_eq(until, 0);
-}
-
 #[test(should_fail_with = "until_claimable must exceed from_claimable")]
 fn test_assert_windows_rejects_empty_claim_window() {
-    assert_windows(100, 100, 0, 100);
-}
-
-#[test(should_fail_with = "refundable_from must not exceed refundable_until")]
-fn test_assert_windows_rejects_inverted_refund_window() {
-    assert_windows(0, 100, 50, 40);
+    assert_windows(100, 100, 100);
 }
 
 #[test(should_fail_with = "refundable_until must not exceed until_claimable")]
 fn test_assert_windows_rejects_refund_window_past_expiry() {
-    assert_windows(0, 100, 0, 101);
+    assert_windows(0, 100, 101);
 }
 
 #[test]
 fn test_assert_windows_accepts_overlapping_windows() {
-    assert_windows(10, 100, 0, 100);
+    assert_windows(10, 100, 100);
 }

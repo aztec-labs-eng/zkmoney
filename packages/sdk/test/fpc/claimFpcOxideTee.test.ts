@@ -170,7 +170,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         PAYLINK_AMOUNT,
         0n,
         untilClaimable,
-        0n,
         untilClaimable,
         tokenContract.address,
         userAddr,
@@ -363,7 +362,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         preEmailHash,
         0n,
         untilClaimable,
-        0n,
         untilClaimable,
         tokenContract.address,
         userAddr,
@@ -545,9 +543,11 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         {
           amount: PAYLINK_AMOUNT,
           token: tokenContract.address,
-          until_claimable: shortUntil,
-          refundable_from: 0n,
-          refundable_until: 0n,
+          window: {
+            fromClaimable: 0n,
+            untilClaimable: shortUntil,
+            refundableUntil: 0n,
+          },
           email: {
             address: "johnny@obsidion.xyz",
             registryAddress: registryContract.address,

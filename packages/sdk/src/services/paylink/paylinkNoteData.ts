@@ -9,12 +9,6 @@ export type PaylinkNoteData = {
   until_claimable: bigint
 }
 
-/** Unpacked `PaylinkNote.refund_window` — creator refund window timestamps. */
-export type PaylinkRefundWindow = {
-  refundable_from: bigint
-  refundable_until: bigint
-}
-
 /** Claim-window phase derived from on-chain timestamps vs wall clock. */
 export type PaylinkClaimWindowStatus = "gracePeriod" | "claimable" | "expired"
 
@@ -23,7 +17,7 @@ export type RawPaylinkNote = {
   hash: Fr
   sender_hash: Fr
   data: Fr
-  refund_window: Fr
+  refundable_until: Fr
   oidc_key_registry: AztecAddress
   vkey_hash: Fr
   token_address: AztecAddress
@@ -41,20 +35,26 @@ export type PaylinkNoteView = RawPaylinkNote & {
   validUntil: string
   /** Same as `claimableUntil`. */
   expiresAt: number
-  /** Unix seconds — creator refund window (may overlap the claim window). */
-  refundableFrom: number
+  /** Unix seconds — end of the creator refund window, which opens at creation. */
   refundableUntil: number
   isInGracePeriod: boolean
   isClaimable: boolean
   isExpired: boolean
-  /** Creator can refund now: inside the refund window, or past `claimableUntil`. */
+  /** Creator can refund now: not yet past `refundableUntil`, or past `claimableUntil`. */
   isRefundable: boolean
   status: PaylinkClaimWindowStatus
 }
 
 function fieldToBytes(data: FieldLike): Buffer {
-  const fr = data instanceof Fr ? data : Fr.fromString(String(data))
-  return fr.toBuffer()
+  return toFr(data).toBuffer()
+}
+
+function toFr(data: FieldLike): Fr {
+  return data instanceof Fr ? data : Fr.fromString(String(data))
+}
+
+function fieldToBigInt(data: FieldLike): bigint {
+  return toFr(data).toBigInt()
 }
 
 /**
@@ -85,42 +85,25 @@ export function unpackPaylinkData(data: FieldLike): PaylinkNoteData {
   return { amount, from_claimable, until_claimable }
 }
 
-/** Mirrors `paylink_note::unpack_refund_window` — two u64s in bytes 16-23 / 24-31. */
-export function unpackRefundWindow(refundWindow: FieldLike): PaylinkRefundWindow {
-  const bytes = fieldToBytes(refundWindow)
-  if (bytes.length !== 32) {
-    throw new Error(`unpackRefundWindow: expected 32-byte field, got ${bytes.length}`)
-  }
-  let refundable_from = 0n
-  let refundable_until = 0n
-  for (let i = 0; i < 8; i++) {
-    refundable_from = refundable_from * 256n + BigInt(bytes[16 + i]!)
-    refundable_until = refundable_until * 256n + BigInt(bytes[24 + i]!)
-  }
-  return { refundable_from, refundable_until }
-}
-
 /** Shape a raw synced note into display-ready fields (amount, valid until, expiry status). */
 export function buildPaylinkNoteView(
   raw: RawPaylinkNote,
   nowSec: number = Math.floor(Date.now() / 1000),
 ): PaylinkNoteView {
   const { amount, from_claimable, until_claimable } = unpackPaylinkData(raw.data)
-  const { refundable_from, refundable_until } = unpackRefundWindow(raw.refund_window)
   const claimableFrom = Number(from_claimable)
   const claimableUntil = Number(until_claimable)
-  const refundableFrom = Number(refundable_from)
-  const refundableUntil = Number(refundable_until)
+  const refundableUntil = Number(fieldToBigInt(raw.refundable_until))
   const isInGracePeriod = nowSec < claimableFrom
   const isExpired = nowSec > claimableUntil
   const isClaimable = !isInGracePeriod && !isExpired
-  const isRefundable = (refundableFrom <= nowSec && nowSec <= refundableUntil) || isExpired
+  const isRefundable = nowSec <= refundableUntil || isExpired
 
   const status: PaylinkClaimWindowStatus = isInGracePeriod
     ? "gracePeriod"
     : isExpired
-      ? "expired"
-      : "claimable"
+    ? "expired"
+    : "claimable"
 
   return {
     ...raw,
@@ -130,7 +113,6 @@ export function buildPaylinkNoteView(
     claimableUntil,
     validUntil: new Date(claimableUntil * 1000).toISOString(),
     expiresAt: claimableUntil,
-    refundableFrom,
     refundableUntil,
     isInGracePeriod,
     isClaimable,

@@ -283,7 +283,7 @@ export const usePaylink = () => {
           amount: amountBigInt,
           hash,
           token: AztecAddress.fromStringUnsafe(selectedAsset.address),
-          ...windows,
+          window: windows,
           // Binds the paylink's secrets to the creator, so every escrow is recoverable from the
           // passkey alone. Undefined falls back to random secrets that live only on the local row.
           masterSecret: await getSecretKey(),
@@ -357,10 +357,9 @@ export const usePaylink = () => {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
           taggingSecret: paylinkParams.taggingSecret?.toString(),
-          fromClaimable: Number(windows.from_claimable),
-          untilClaimable: Number(windows.until_claimable),
-          refundableFrom: Number(windows.refundable_from),
-          refundableUntil: Number(windows.refundable_until),
+          fromClaimable: Number(windows.fromClaimable),
+          untilClaimable: Number(windows.untilClaimable),
+          refundableUntil: Number(windows.refundableUntil),
         })
 
         const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
@@ -700,7 +699,6 @@ export const usePaylink = () => {
     async (
       ids: { queueId: string; operationId: string },
       paylinkParams: PaylinkParams,
-      inWindow: boolean,
       opts: {
         isCancelled: () => boolean
         onPreDispatchAbortTerminalized?: () => void
@@ -792,7 +790,6 @@ export const usePaylink = () => {
           paylinkParams.initHash,
           paylinkParams.taggingSecret,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
-          inWindow,
           {
             operationId,
             kind: "paylink-refund",

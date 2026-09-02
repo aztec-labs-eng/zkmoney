@@ -1,7 +1,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { ContractName } from "@obsidion/contracts"
-import { CommitmentInput, ClaimInput } from "../types.js"
+import { CommitmentInput, ClaimInput, PaylinkWindow } from "../types.js"
 
 /**
  * Constructor arguments that might be needed by paylink contracts
@@ -10,11 +10,7 @@ export interface PaylinkConstructorArgs {
   amount: bigint
   hash: FieldLike
   token: AztecAddress
-  from_claimable: bigint
-  until_claimable: bigint
-  // Creator refund window; may overlap the claim window, never outlives it.
-  refundable_from: bigint
-  refundable_until: bigint
+  window: PaylinkWindow
   // OidcKeyRegistry address + zkJWT vkey hash this paylink binds to (email flavor).
   registry_address?: AztecAddress
   vkey_hash?: FieldLike

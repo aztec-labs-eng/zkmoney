@@ -416,7 +416,6 @@ describe("transformTransactions — migrated paylink row", () => {
           taggingSecret: "0xtag",
           fromClaimable: 1000,
           untilClaimable: NOW / 1000 + 86_400,
-          refundableFrom: 1000,
           refundableUntil: NOW / 1000 + 86_400,
         }),
       ],

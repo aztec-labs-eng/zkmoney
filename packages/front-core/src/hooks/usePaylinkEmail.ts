@@ -280,7 +280,7 @@ export const usePaylinkEmail = () => {
           // PaylinkNote; the SDK's EmailPaylinkProcessor asserts it is present
           // (PaylinkEmail.deposit takes vkey_hash as a deposit arg).
           vkey_hash: Fr.fromString(ZKJWT_VKEY_HASH),
-          ...windows,
+          window: windows,
           registry_address: oidcKeyRegistryAddress,
           // Binds the paylink's secrets to the creator, so every escrow is recoverable from the
           // passkey alone. Undefined falls back to random secrets that live only on the local row.
@@ -353,10 +353,9 @@ export const usePaylinkEmail = () => {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
           taggingSecret: paylinkParams.taggingSecret?.toString(),
-          fromClaimable: Number(windows.from_claimable),
-          untilClaimable: Number(windows.until_claimable),
-          refundableFrom: Number(windows.refundable_from),
-          refundableUntil: Number(windows.refundable_until),
+          fromClaimable: Number(windows.fromClaimable),
+          untilClaimable: Number(windows.untilClaimable),
+          refundableUntil: Number(windows.refundableUntil),
         })
 
         const paymentLink = await paylinkService.generatePaymentLink({ ...paylinkParams, email })
@@ -798,7 +797,6 @@ export const usePaylinkEmail = () => {
     async (
       ids: { queueId: string; operationId: string },
       paylinkParams: PaylinkParams,
-      inWindow: boolean,
       opts: {
         isCancelled: () => boolean
         onPreDispatchAbortTerminalized?: () => void
@@ -883,7 +881,6 @@ export const usePaylinkEmail = () => {
           paylinkParams.initHash,
           paylinkParams.taggingSecret,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
-          inWindow,
           {
             operationId,
             kind: "paylink-refund",

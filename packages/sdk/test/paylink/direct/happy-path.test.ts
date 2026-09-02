@@ -1,8 +1,9 @@
 /**
  * PaylinkDirect deposit flows:
  *   - deposit -> claim (no proof needed)
- *   - deposit -> refund inside the refund window, then claim reverts
- *   - refund reverts with the refund window closed and the claim window open
+ *   - deposit -> refund inside the refund window, then claim fails
+ *   - deposit -> claim inside the overlap, then refund fails
+ *   - refund fails with the refund window closed and the claim window open
  *   - deposit -> refund after expiry
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
@@ -44,6 +45,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { inspectTransaction } from "../../utils/txInspector.js"
+import { expectRejects } from "../../utils/expectRejects.js"
 import {
   writeBenchmarkReport,
   BenchmarkEntry,
@@ -160,10 +162,11 @@ describe("PaylinkDirect: deposit flows", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        from_claimable: 0n,
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-        refundable_from: 0n,
-        refundable_until: 0n,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
@@ -237,10 +240,11 @@ describe("PaylinkDirect: deposit flows", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        from_claimable: 0n,
-        until_claimable: until,
-        refundable_from: 0n,
-        refundable_until: until,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: until,
+          refundableUntil: until,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
@@ -264,7 +268,6 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.initHash,
       paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
-      true,
       { profile },
     )
     await refundResult.txHash
@@ -283,32 +286,31 @@ describe("PaylinkDirect: deposit flows", () => {
     const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
-    // The refund spent the escrow's single nullifier; a claim now reverts.
-    const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      paylinkParams,
-      {} as any,
-      { profile },
+    // The refund spent the escrow's single nullifier; a claim now fails.
+    await expectRejects(() =>
+      receiverPaylinkService.claimPaylink(
+        DEFAULT_CONTRACTS.paylinkDirect,
+        paylinkParams,
+        {} as any,
+        { profile },
+      ),
     )
-    await expect(claimResult.txPromise).rejects.toThrow()
   })
 
   // =============================================
-  // deposit -> refund window closed, claim window still open: no refund branch is valid
+  // deposit -> claim inside the overlap, then the creator's refund fails
   // =============================================
 
-  it("refund reverts once the refund window has closed but the link is still claimable", async () => {
+  it("deposit -> claim while refundable, then refund fails", async () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
 
+    const until = BigInt((await getChainTimestamp(node)) + 86400)
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        from_claimable: 0n,
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-        refundable_from: 0n,
-        refundable_until: 1n,
+        window: { fromClaimable: 0n, untilClaimable: until, refundableUntil: until },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
@@ -317,18 +319,63 @@ describe("PaylinkDirect: deposit flows", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    for (const inWindow of [true, false]) {
-      const refundResult = await paylinkService.refundPaylink(
+    const claimResult = await receiverPaylinkService.claimPaylink(
+      DEFAULT_CONTRACTS.paylinkDirect,
+      paylinkParams,
+      {} as any,
+      { profile },
+    )
+    await claimResult.txHash
+    await claimResult.txPromise
+
+    // The claim spent the escrow's single nullifier; the still-open refund window cannot reopen it.
+    await expectRejects(() =>
+      paylinkService.refundPaylink(
         DEFAULT_CONTRACTS.paylinkDirect,
         paylinkParams.secret,
         paylinkParams.initHash,
         paylinkParams.taggingSecret!,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
-        inWindow,
         { profile },
-      )
-      await expect(refundResult.txPromise).rejects.toThrow()
-    }
+      ),
+    )
+  })
+
+  // =============================================
+  // deposit -> refund window closed, claim window still open: no refund branch is valid
+  // =============================================
+
+  it("refund fails once the refund window has closed but the link is still claimable", async () => {
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
+
+    const paylinkParams = await paylinkService.createPaylinkContract(
+      {
+        amount: 1000000n,
+        hash: commitment,
+        token: token,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 1n,
+        },
+        masterSecret: Fr.random(),
+      },
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
+    )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
+    await expectRejects(() =>
+      paylinkService.refundPaylink(
+        DEFAULT_CONTRACTS.paylinkDirect,
+        paylinkParams.secret,
+        paylinkParams.initHash,
+        paylinkParams.taggingSecret!,
+        new TxHash(Fr.fromString(paylinkParams.txHash)),
+        { profile },
+      ),
+    )
   })
 
   // =============================================
@@ -344,10 +391,11 @@ describe("PaylinkDirect: deposit flows", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        from_claimable: 0n,
-        until_claimable: 1n,
-        refundable_from: 0n,
-        refundable_until: 0n,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: 1n,
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
@@ -371,7 +419,6 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.initHash,
       paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
-      false,
       { profile },
     )
     await refundResult.txHash

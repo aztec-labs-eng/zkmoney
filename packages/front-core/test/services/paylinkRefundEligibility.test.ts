@@ -4,7 +4,7 @@ import type { PaylinkTransaction } from "../../src/types"
 
 // A complete, refundable PAY row: PAY action, unclaimed/unrefunded, with the
 // link-borne `paylink`, the creator-only `taggingSecret`, and the window
-// timestamps. Claim window is [1000, 2000]; refund window is [1000, 1500].
+// timestamps. Claim window is [1000, 2000]; refund window is [creation, 1500].
 const baseRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
   ({
     action: "Pay To Email",
@@ -17,7 +17,6 @@ const baseRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransactio
     taggingSecret: "0xtag",
     fromClaimable: 1000,
     untilClaimable: 2000,
-    refundableFrom: 1000,
     refundableUntil: 1500,
     ...overrides,
   }) as PaylinkTransaction
@@ -27,17 +26,10 @@ describe("paylinkRefundEligibility", () => {
     expect(paylinkRefundEligibility(baseRow(), 3000)).toEqual({ eligible: true })
   })
 
-  it("eligible inside the refund window, boundaries inclusive", () => {
-    expect(paylinkRefundEligibility(baseRow(), 1000)).toEqual({ eligible: true })
+  it("eligible from creation until refundableUntil, boundary inclusive", () => {
+    expect(paylinkRefundEligibility(baseRow(), 500)).toEqual({ eligible: true })
     expect(paylinkRefundEligibility(baseRow(), 1200)).toEqual({ eligible: true })
     expect(paylinkRefundEligibility(baseRow(), 1500)).toEqual({ eligible: true })
-  })
-
-  it("not eligible before the refund window opens", () => {
-    expect(paylinkRefundEligibility(baseRow(), 500)).toEqual({
-      eligible: false,
-      reason: "within-window",
-    })
   })
 
   it("not eligible between the refund window closing and the claim window expiring", () => {
@@ -52,7 +44,7 @@ describe("paylinkRefundEligibility", () => {
   })
 
   it("a row without a refund window is eligible only after expiry", () => {
-    const row = baseRow({ refundableFrom: undefined, refundableUntil: undefined })
+    const row = baseRow({ refundableUntil: undefined })
     expect(paylinkRefundEligibility(row, 1200)).toEqual({
       eligible: false,
       reason: "within-window",
@@ -130,12 +122,7 @@ describe("paylinkRefundEligibility", () => {
   it("not eligible for a legacy row missing the expiry", () => {
     expect(
       paylinkRefundEligibility(
-        baseRow({
-          fromClaimable: undefined,
-          untilClaimable: undefined,
-          refundableFrom: undefined,
-          refundableUntil: undefined,
-        }),
+        baseRow({ fromClaimable: undefined, untilClaimable: undefined, refundableUntil: undefined }),
         3000,
       ),
     ).toEqual({ eligible: false, reason: "unavailable" })

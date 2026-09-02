@@ -20,11 +20,7 @@ import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { whenLabel } from "../../ui/detailRows"
 import type { CreatorLinkAction } from "./creatorLinkActions"
-import {
-  cancelSponsoredLink,
-  refundSponsoredLink,
-  type SponsoredPaylinkDeps,
-} from "./sponsoredPaylink"
+import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { CreateStage } from "./types"
 
 const STAGE_LABEL: Record<CreateStage, string> = {
@@ -99,8 +95,7 @@ export function LinkRecoverModal({
     setPhase("working")
     setStage(undefined)
     try {
-      const run = action === "reclaim" ? refundSponsoredLink : cancelSponsoredLink
-      await run(deps, fragment, setStage)
+      await recoverSponsoredLink(deps, fragment, setStage)
       setPhase("done")
     } catch (e) {
       setPhase("form")

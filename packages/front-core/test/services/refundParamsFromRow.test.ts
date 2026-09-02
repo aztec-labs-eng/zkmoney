@@ -163,14 +163,10 @@ describe("eligibleEscrowRows", () => {
 })
 
 describe("isPaylinkInRefundWindow", () => {
-  const row = baseRow({ refundableFrom: 1000, refundableUntil: 1500 })
+  const row = baseRow({ refundableUntil: 1500 })
 
-  it("false before the refund window opens", () => {
-    expect(isPaylinkInRefundWindow(row, 999)).toBe(false)
-  })
-
-  it("true inside the window, boundaries inclusive", () => {
-    expect(isPaylinkInRefundWindow(row, 1000)).toBe(true)
+  it("true from creation until refundableUntil, boundary inclusive", () => {
+    expect(isPaylinkInRefundWindow(row, 0)).toBe(true)
     expect(isPaylinkInRefundWindow(row, 1200)).toBe(true)
     expect(isPaylinkInRefundWindow(row, 1500)).toBe(true)
   })
@@ -180,17 +176,16 @@ describe("isPaylinkInRefundWindow", () => {
   })
 
   it("false for a row without a persisted refund window", () => {
-    expect(isPaylinkInRefundWindow(baseRow({ refundableFrom: undefined }), 1200)).toBe(false)
+    expect(isPaylinkInRefundWindow(baseRow({ refundableUntil: undefined }), 1200)).toBe(false)
   })
 })
 
 describe("paylinkWindows", () => {
   it("claims open after the grace, refund spans creation to expiry", () => {
     expect(paylinkWindows(1000n, 500n, 100n)).toEqual({
-      from_claimable: 1100n,
-      until_claimable: 1500n,
-      refundable_from: 1000n,
-      refundable_until: 1500n,
+      fromClaimable: 1100n,
+      untilClaimable: 1500n,
+      refundableUntil: 1500n,
     })
   })
 })

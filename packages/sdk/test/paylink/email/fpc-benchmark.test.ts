@@ -284,10 +284,11 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           token: token,
           registry_address: oidcKeyRegistryAddress,
           vkey_hash: fixtureVkeyHash(fixture),
-          from_claimable: 0n,
-          until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-          refundable_from: 0n,
-          refundable_until: 0n,
+          window: {
+            fromClaimable: 0n,
+            untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+            refundableUntil: 0n,
+          },
         masterSecret: Fr.random(),
       },
         DEFAULT_CONTRACTS.paylinkEmail,
@@ -395,10 +396,11 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           token: token,
           registry_address: oidcKeyRegistryAddress,
           vkey_hash: fixtureVkeyHash(fixture),
-          from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-          until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
-          refundable_from: 0n,
-          refundable_until: BigInt((await getChainTimestamp(node)) + 86400),
+          window: {
+            fromClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+            untilClaimable: BigInt((await getChainTimestamp(node)) + 86500),
+            refundableUntil: BigInt((await getChainTimestamp(node)) + 86400),
+          },
         masterSecret: Fr.random(),
       },
         DEFAULT_CONTRACTS.paylinkEmail,
@@ -432,7 +434,6 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         paylinkParams.initHash,
         paylinkParams.taggingSecret!,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
-        true, // in window
         {
           sendOptions: {
             from: senderAccount.getAddress(),

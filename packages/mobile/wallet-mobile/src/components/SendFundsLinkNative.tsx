@@ -11,7 +11,6 @@ import {
   TxLifecycleService,
   TransactionStorage,
   refundParamsFromRow,
-  isPaylinkInRefundWindow,
   usePaylinkEmail,
   usePaylink,
   useAssetContext,
@@ -950,11 +949,6 @@ export function SendFundsLinkNative({
       return
     }
 
-    // In-window vs expired from the persisted refund window; default `true` (just-created,
-    // same-session, so inside the window) when the row isn't available.
-    const nowSec = Math.floor(Date.now() / 1000)
-    const inWindow = backingRow ? isPaylinkInRefundWindow(backingRow, nowSec) : true
-
     // mint per-attempt Symbol synchronously at function entry; reset
     // ALL four refund-flow refs so a prior hung-attempt's lingering refs
     // don't poison this fresh attempt. Flip to `"refunding"` BEFORE any
@@ -1035,15 +1029,13 @@ export function SendFundsLinkNative({
     refundIdsRef.current = ids
 
     try {
-      // `inWindow` is derived from the row's persisted refund window, so the
-      // hook picks the contract's in-window vs expired branch correctly after
-      // a restart. The hook owns
+      // The contract decides in-window vs expired from chain time. The hook owns
       // `kind: "paylink-refund"` internally; we forward the cancel predicate +
       // the pre-dispatch terminalize callback so an in-flow Cancel during the
       // SDK pre-leaf (`reconstructPaylinkContract`) window is observed at all
       // three layers.
       if (paylinkParams.paylinkType === "paylinkDirect") {
-        const result = await refundDirectPaylink(ids, paylinkParams, inWindow, {
+        const result = await refundDirectPaylink(ids, paylinkParams, {
           isCancelled: refundIsCancelled,
           onPreDispatchAbortTerminalized: onRefundPreDispatchAbortTerminalized,
         })
@@ -1084,7 +1076,7 @@ export function SendFundsLinkNative({
         Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
         return
       }
-      const result = await refundPayment(ids, paylinkParams, inWindow, {
+      const result = await refundPayment(ids, paylinkParams, {
         isCancelled: refundIsCancelled,
         onPreDispatchAbortTerminalized: onRefundPreDispatchAbortTerminalized,
       })

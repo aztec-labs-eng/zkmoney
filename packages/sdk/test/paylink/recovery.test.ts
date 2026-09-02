@@ -91,10 +91,9 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
     // Claim window opens in the future; the refund window is open now, so the in-window refund
     // is the valid exit.
     const window = {
-      from_claimable: BigInt(now + 86400),
-      until_claimable: BigInt(now + 86500),
-      refundable_from: 0n,
-      refundable_until: BigInt(now + 86500),
+      fromClaimable: BigInt(now + 86400),
+      untilClaimable: BigInt(now + 86500),
+      refundableUntil: BigInt(now + 86500),
     }
 
     const direct = await paylinkService.createPaylinkContract(
@@ -102,7 +101,7 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
         amount: AMOUNT,
         hash: await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect),
         token,
-        ...window,
+        window,
         masterSecret,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
@@ -121,7 +120,7 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
         // exercises the recovery path.
         registry_address: AztecAddress.fromBigIntUnsafe(55n),
         vkey_hash: Fr.random(),
-        ...window,
+        window,
         masterSecret,
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -176,7 +175,6 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
         hit.initHash,
         hit.taggingSecret,
         hit.txHash,
-        true,
         undefined,
       )
       await refund.txHash

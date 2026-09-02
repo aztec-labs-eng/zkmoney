@@ -1,4 +1,4 @@
-import { PaylinkService, type PaylinkParams } from "@obsidion/sdk"
+import { PaylinkService, type PaylinkParams, type PaylinkWindow } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { PaylinkTransaction, Transaction } from "src/types"
 import { isRefundInFlight } from "./refundInFlight"
@@ -35,28 +35,22 @@ export async function refundParamsFromRow(row: PaylinkTransaction): Promise<Payl
 }
 
 /**
- * The four deposit timestamps every create site passes, from one clock reading. Claims open after
+ * The deposit window every create site passes, from one clock reading. Claims open after
  * `graceSec`; the creator can refund from creation until expiry, so an unclaimed link is always
- * recoverable. Past `until_claimable` the contract's expired refund branch takes over.
+ * recoverable. Past `untilClaimable` the contract's expired refund branch takes over.
  */
-export function paylinkWindows(nowSec: bigint, expirySec: bigint, graceSec: bigint) {
-  const until_claimable = nowSec + expirySec
-  return {
-    from_claimable: nowSec + graceSec,
-    until_claimable,
-    refundable_from: nowSec,
-    refundable_until: until_claimable,
-  }
+export function paylinkWindows(nowSec: bigint, expirySec: bigint, graceSec: bigint): PaylinkWindow {
+  const untilClaimable = nowSec + expirySec
+  return { fromClaimable: nowSec + graceSec, untilClaimable, refundableUntil: untilClaimable }
 }
 
 /**
- * True when `nowSec` sits inside the row's creator refund window — the contract's `in_window`
- * refund branch. Rows without a persisted window are never in it; they can only take the expired
- * branch. Pure and time-injected for deterministic use.
+ * True while the row's creator refund window (which opens at creation) is still open. Display
+ * only: the contract decides the branch itself from chain time. Rows without a persisted window
+ * are never in it. Pure and time-injected for deterministic use.
  */
 export function isPaylinkInRefundWindow(row: PaylinkTransaction, nowSec: number): boolean {
-  if (row.refundableFrom == null || row.refundableUntil == null) return false
-  return row.refundableFrom <= nowSec && nowSec <= row.refundableUntil
+  return row.refundableUntil != null && nowSec <= row.refundableUntil
 }
 
 export type PaylinkRefundIneligibleReason =

@@ -32,7 +32,6 @@ function payRow(over: Partial<PaylinkTransaction> = {}): PaylinkTransaction {
     obsidionAccountAddress: CREATOR,
     fromClaimable: 0,
     untilClaimable: NOW + 86_400,
-    refundableFrom: 0,
     refundableUntil: NOW - 1,
     ...over,
   } as PaylinkTransaction
@@ -66,7 +65,7 @@ describe("creatorLinkAction", () => {
   })
 
   it("offers nothing to a row without a persisted refund window until it expires", () => {
-    const row = payRow({ refundableFrom: undefined, refundableUntil: undefined })
+    const row = payRow({ refundableUntil: undefined })
     expect(gate(row)).toBeNull()
     expect(gate(payRow({ ...row, untilClaimable: NOW - 1 }), "expired")).toBe("reclaim")
   })

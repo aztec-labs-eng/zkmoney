@@ -4,10 +4,10 @@ import { render, act } from "@testing-library/react"
 
 // ---------------------------------------------------------------------------
 // useRefundPaylink composes usePaylink (direct) + usePaylinkEmail (email/zk)
-// and orchestrates row resolution → param decode → window → id mint → dispatch.
+// and orchestrates row resolution → param decode → id mint → dispatch.
 // We mock the two refund hooks at the module boundary so we can observe which
 // path the orchestrator routes to and what ids it forwards, and mock the
-// front-core surfaces (storage, lifecycle, refundParamsFromRow, window) so the
+// front-core surfaces (storage, lifecycle, refundParamsFromRow) so the
 // test stays focused on orchestration, not the inner hooks' SDK plumbing.
 // ---------------------------------------------------------------------------
 
@@ -17,7 +17,6 @@ const {
   refundPaylinkMock,
   refundPaymentMock,
   refundParamsFromRowMock,
-  isPaylinkInRefundWindowMock,
   nextOperationIdMock,
   paylinkServiceStub,
 } = vi.hoisted(() => ({
@@ -26,7 +25,6 @@ const {
   refundPaylinkMock: vi.fn(),
   refundPaymentMock: vi.fn(),
   refundParamsFromRowMock: vi.fn(),
-  isPaylinkInRefundWindowMock: vi.fn().mockReturnValue(false),
   nextOperationIdMock: vi.fn().mockReturnValue("op-refund"),
   paylinkServiceStub: { _id: "paylinkService" },
 }))
@@ -38,7 +36,6 @@ vi.mock("../../src/core", async () => {
     TxLifecycleService: { getInstance: vi.fn(() => ({ startTrackingTx })) },
     TransactionStorage: { get: vi.fn(() => ({ getTransactions })) },
     refundParamsFromRow: refundParamsFromRowMock,
-    isPaylinkInRefundWindow: isPaylinkInRefundWindowMock,
   }
 })
 
@@ -93,7 +90,6 @@ beforeEach(() => {
   getTransactions.mockResolvedValue([payRow()])
   startTrackingTx.mockResolvedValue("q-refund")
   nextOperationIdMock.mockReturnValue("op-refund")
-  isPaylinkInRefundWindowMock.mockReturnValue(false)
   refundParamsFromRowMock.mockResolvedValue(directParams())
   refundPaylinkMock.mockResolvedValue(okResult())
   refundPaymentMock.mockResolvedValue(okResult())
@@ -120,7 +116,6 @@ describe("useRefundPaylink.startRefund", () => {
     expect(refundPaylinkMock).toHaveBeenCalledWith(
       { queueId: "q-refund", operationId: "op-refund" },
       expect.objectContaining({ paylinkType: "paylinkDirect" }),
-      false,
       expect.objectContaining({ isCancelled }),
     )
     expect(refundPaymentMock).not.toHaveBeenCalled()
@@ -140,30 +135,6 @@ describe("useRefundPaylink.startRefund", () => {
     expect(refundPaymentMock).toHaveBeenCalledTimes(1)
     expect(refundPaylinkMock).not.toHaveBeenCalled()
     expect(res).toMatchObject({ success: true })
-    unmount()
-  })
-
-  it("forwards inWindow=true to the dispatch when inside the refund window", async () => {
-    isPaylinkInRefundWindowMock.mockReturnValue(true)
-    const { result, unmount } = renderHook()
-
-    await act(async () => {
-      await result.current.startRefund(CLAIM_URL, { isCancelled: () => false })
-    })
-
-    expect(refundPaylinkMock.mock.calls[0]?.[2]).toBe(true)
-    unmount()
-  })
-
-  it("forwards inWindow=false when expired (outside the refund window)", async () => {
-    isPaylinkInRefundWindowMock.mockReturnValue(false)
-    const { result, unmount } = renderHook()
-
-    await act(async () => {
-      await result.current.startRefund(CLAIM_URL, { isCancelled: () => false })
-    })
-
-    expect(refundPaylinkMock.mock.calls[0]?.[2]).toBe(false)
     unmount()
   })
 

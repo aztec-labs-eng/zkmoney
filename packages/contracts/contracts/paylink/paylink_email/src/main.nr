@@ -25,7 +25,7 @@ pub contract PaylinkEmail {
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
         assert_windows, execute_claim, execute_refund, get_note_and_unpack_data, pack_data,
-        pack_refund_window, PaylinkNote, transfer,
+        PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -52,22 +52,20 @@ pub contract PaylinkEmail {
         emailhash: Field,
         from_claimable: u64,
         until_claimable: u64,
-        refundable_from: u64,
         refundable_until: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
     ) {
         assert(!sender.is_zero(), "sender required");
-        assert_windows(from_claimable, until_claimable, refundable_from, refundable_until);
+        assert_windows(from_claimable, until_claimable, refundable_until);
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
-        let refund_window = pack_refund_window(refundable_from, refundable_until);
 
         let paylink_email_note = PaylinkNote {
             hash: emailhash,
             sender_hash,
             data,
-            refund_window,
+            refundable_until: refundable_until as Field,
             oidc_key_registry,
             vkey_hash,
             token_address,
@@ -159,19 +157,17 @@ pub contract PaylinkEmail {
     /// `sender` must be the original funder (`execute_refund` checks it against the note's
     /// sender_hash) and authorizes the refund via `#[authorize_once]`: a self-refund
     /// (msg_sender == sender) passes authwit_nonce = 0; a sponsoring FPC's callstack consumes
-    /// the sender's authwit. `in_window` picks the refund-window branch
-    /// (refundable_from <= now <= refundable_until); false picks the expired branch
-    /// (now > until_claimable).
+    /// the sender's authwit. Valid until `refundable_until`, and again once the claim window has
+    /// expired; the branch is decided from the anchor block, not by the caller.
     #[authorize_once("sender", "authwit_nonce")]
     #[external("private")]
-    fn refund(sender: AztecAddress, authwit_nonce: Field, in_window: bool) {
+    fn refund(sender: AztecAddress, authwit_nonce: Field) {
         assert_is_initialized_private(self.context);
         assert(!sender.is_zero(), "sender required");
         execute_refund(
             sender,
             self.address,
             self.storage.paylink_email_note.get_storage_slot(),
-            in_window,
             self.context,
         );
     }

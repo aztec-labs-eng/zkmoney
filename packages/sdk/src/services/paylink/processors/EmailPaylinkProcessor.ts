@@ -58,9 +58,9 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
    */
   getConstructorArgs(args: PaylinkConstructorArgs): FieldLike[] {
     // Matches PaylinkEmail.deposit(amount, oidc_key_registry, vkey_hash, emailhash, from_claimable,
-    // until_claimable, refundable_from, refundable_until, token_address, sender). registry + vkey are
-    // per-paylink init args; token is per-paylink and read from the note at claim; sender is the
-    // funding account (explicit so the deposit is sponsorable — msg_sender is the FPC on that rail).
+    // until_claimable, refundable_until, token_address, sender). registry + vkey are per-paylink
+    // init args; token is per-paylink and read from the note at claim; sender is the funding
+    // account (explicit so the deposit is sponsorable — msg_sender is the FPC on that rail).
     assert(
       args.registry_address !== undefined,
       "email paylink requires an oidc_key_registry address",
@@ -72,10 +72,9 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
       args.registry_address,
       args.vkey_hash,
       args.hash,
-      args.from_claimable,
-      args.until_claimable,
-      args.refundable_from,
-      args.refundable_until,
+      args.window.fromClaimable,
+      args.window.untilClaimable,
+      args.window.refundableUntil,
       args.token,
       args.sender,
     ]

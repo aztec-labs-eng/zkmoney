@@ -126,8 +126,7 @@ export type PaylinkTransaction = BaseTransaction & {
    */
   fromClaimable?: number
   untilClaimable?: number
-  /** Creator refund window (unix seconds); may overlap the claim window. */
-  refundableFrom?: number
+  /** End of the creator refund window (unix seconds), which opens at creation. */
   refundableUntil?: number
   tokenAddress?: string
   paylink?: string

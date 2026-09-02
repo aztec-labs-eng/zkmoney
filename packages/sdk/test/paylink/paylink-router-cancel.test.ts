@@ -235,7 +235,6 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
       Fr.fromString("0x2"),
       Fr.fromString("0x4"), // taggingSecret
       new TxHash(Fr.fromString("0x3")),
-      true, // inWindow
     ] as const
 
   it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER reconstruct", async () => {

@@ -880,7 +880,6 @@ export class TransactionStorage {
       taggingSecret?: string
       fromClaimable?: number
       untilClaimable?: number
-      refundableFrom?: number
       refundableUntil?: number
     },
   ): Promise<boolean> {
@@ -895,7 +894,6 @@ export class TransactionStorage {
         if (fields.taggingSecret !== undefined) ptx.taggingSecret = fields.taggingSecret
         if (fields.fromClaimable !== undefined) ptx.fromClaimable = fields.fromClaimable
         if (fields.untilClaimable !== undefined) ptx.untilClaimable = fields.untilClaimable
-        if (fields.refundableFrom !== undefined) ptx.refundableFrom = fields.refundableFrom
         if (fields.refundableUntil !== undefined) ptx.refundableUntil = fields.refundableUntil
       },
     )
@@ -1071,7 +1069,6 @@ export class TransactionStorage {
       taggingSecret?: string
       fromClaimable?: number
       untilClaimable?: number
-      refundableFrom?: number
       refundableUntil?: number
     },
   ): Promise<void> {
@@ -1103,7 +1100,6 @@ export class TransactionStorage {
       taggingSecret: refundFields?.taggingSecret,
       fromClaimable: refundFields?.fromClaimable,
       untilClaimable: refundFields?.untilClaimable,
-      refundableFrom: refundFields?.refundableFrom,
       refundableUntil: refundFields?.refundableUntil,
     } as Partial<PaylinkTransaction>)
   }

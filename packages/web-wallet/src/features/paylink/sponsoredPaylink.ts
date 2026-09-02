@@ -390,7 +390,7 @@ async function createSponsoredLinkFlow(
       {
         amount,
         token: deps.tokenService.tokenAddress,
-        ...windows,
+        window: windows,
         email: emailInit,
         // Binds the paylink's secrets to the creator, so a refund needs only the link and the
         // passkey.
@@ -409,10 +409,9 @@ async function createSponsoredLinkFlow(
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
       taggingSecret: params.taggingSecret?.toString(),
-      fromClaimable: Number(windows.from_claimable),
-      untilClaimable: Number(windows.until_claimable),
-      refundableFrom: Number(windows.refundable_from),
-      refundableUntil: Number(windows.refundable_until),
+      fromClaimable: Number(windows.fromClaimable),
+      untilClaimable: Number(windows.untilClaimable),
+      refundableUntil: Number(windows.refundableUntil),
       paylink: link.url,
     })
   } catch (e) {
@@ -487,42 +486,22 @@ async function claimSponsoredLinkFlow(
 }
 
 /**
- * Sponsored reclaim of an expired, unclaimed link (the expired refund branch). Both flavors share the
- * sender-authorized refund; the escrow consumes the creator's authwit and pays the note's bound
- * sender.
- */
-export function refundSponsoredLink(
-  deps: SponsoredPaylinkDeps,
-  fragment: string,
-  onStage?: (stage: CreateStage) => void,
-): Promise<void> {
-  return runUserFlow(() => refundSponsoredLinkFlow(deps, fragment, onStage))
-}
-
-async function refundSponsoredLinkFlow(
-  deps: SponsoredPaylinkDeps,
-  fragment: string,
-  onStage?: (stage: CreateStage) => void,
-): Promise<void> {
-  return recoverSponsoredLink(deps, fragment, false, onStage)
-}
-
-/**
- * Sponsored cancel of an unclaimed link inside its refund window (the in-window refund branch).
+ * Sponsored recovery of an unclaimed link by its creator: cancel inside the refund window, or
+ * reclaim after expiry. Both flavors share the sender-authorized refund; the escrow consumes the
+ * creator's authwit, pays the note's bound sender, and decides the branch from chain time.
  * Recorded as a refund since the funds come back.
  */
-export function cancelSponsoredLink(
+export function recoverSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
 ): Promise<void> {
-  return runUserFlow(() => recoverSponsoredLink(deps, fragment, true, onStage))
+  return runUserFlow(() => recoverSponsoredLinkFlow(deps, fragment, onStage))
 }
 
-async function recoverSponsoredLink(
+async function recoverSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   fragment: string,
-  inWindow: boolean,
   onStage?: (stage: CreateStage) => void,
 ): Promise<void> {
   onStage?.("building")
@@ -542,7 +521,7 @@ async function recoverSponsoredLink(
   )
   onStage?.("proving")
   try {
-    const txHash = await svc.refundSponsoredPaylink(params, inWindow, sponsor, {
+    const txHash = await svc.refundSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-refund"),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)

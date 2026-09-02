@@ -16,6 +16,7 @@
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
+import { expectRejects } from "../../utils/expectRejects.js"
 import {
   DEFAULT_ACCOUNT_INDEX,
   RECEIVER_ACCOUNT_INDEX,
@@ -199,10 +200,11 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
-        from_claimable: BigInt(await getChainTimestamp(node)),
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-        refundable_from: 0n,
-        refundable_until: 0n,
+        window: {
+          fromClaimable: BigInt(await getChainTimestamp(node)),
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -211,18 +213,65 @@ describe("PaylinkEmail: failure cases", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams,
-      toZkProofClaimInput(fixture),
-      { profile },
+    await expectRejects(() =>
+      receiverPaylinkService.claimPaylink(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        paylinkParams,
+        toZkProofClaimInput(fixture),
+        { profile },
+      ),
     )
-    await expect(claimResult.txPromise).rejects.toThrow()
   })
 
   // =============================================
   // Claim too early (before from_claimable)
   // =============================================
+
+  it("creator refunds inside the overlap while the link is still claimable", async () => {
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
+
+    const until = BigInt((await getChainTimestamp(node)) + 86400)
+    const paylinkParams = await paylinkService.createPaylinkContract(
+      {
+        amount: 1000000n,
+        hash: commitment,
+        token: token,
+        registry_address: oidcKeyRegistryAddress,
+        vkey_hash: fixtureVkeyHash(fixture),
+        window: { fromClaimable: 0n, untilClaimable: until, refundableUntil: until },
+        masterSecret: Fr.random(),
+      },
+      DEFAULT_CONTRACTS.paylinkEmail,
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
+    )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
+    const balanceBefore = await tokenService.getBalance(senderAccount)
+    const refundResult = await paylinkService.refundPaylink(
+      DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams.secret,
+      paylinkParams.initHash,
+      paylinkParams.taggingSecret!,
+      new TxHash(Fr.fromString(paylinkParams.txHash)),
+      { profile },
+    )
+    await refundResult.txHash
+    await refundResult.txPromise
+    expect(await tokenService.getBalance(senderAccount)).toBeGreaterThan(balanceBefore)
+
+    // The refund spent the nullifier; the recipient's claim now fails.
+    await expectRejects(() =>
+      receiverPaylinkService.claimPaylink(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        paylinkParams,
+        toZkProofClaimInput(fixture),
+        { profile },
+      ),
+    )
+  })
 
   it("claim fails when claim window hasn't opened (too early)", async () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
@@ -236,10 +285,11 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
-        from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-        until_claimable: BigInt((await getChainTimestamp(node)) + 172800),
-        refundable_from: 0n,
-        refundable_until: 0n,
+        window: {
+          fromClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 172800),
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -248,13 +298,14 @@ describe("PaylinkEmail: failure cases", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams,
-      toZkProofClaimInput(fixture),
-      { profile },
+    await expectRejects(() =>
+      receiverPaylinkService.claimPaylink(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        paylinkParams,
+        toZkProofClaimInput(fixture),
+        { profile },
+      ),
     )
-    await expect(claimResult.txPromise).rejects.toThrow()
   })
 
   // =============================================
@@ -273,10 +324,11 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
-        from_claimable: 0n,
-        until_claimable: 1n,
-        refundable_from: 0n,
-        refundable_until: 0n,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: 1n,
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -285,13 +337,14 @@ describe("PaylinkEmail: failure cases", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams,
-      toZkProofClaimInput(fixture),
-      { profile },
+    await expectRejects(() =>
+      receiverPaylinkService.claimPaylink(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        paylinkParams,
+        toZkProofClaimInput(fixture),
+        { profile },
+      ),
     )
-    await expect(claimResult.txPromise).rejects.toThrow()
   })
 
   // =============================================
@@ -324,10 +377,11 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(staleFixture),
-        from_claimable: 0n,
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-        refundable_from: 0n,
-        refundable_until: 0n,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -336,13 +390,14 @@ describe("PaylinkEmail: failure cases", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams,
-      toZkProofClaimInput(staleFixture),
-      { profile },
+    await expectRejects(() =>
+      receiverPaylinkService.claimPaylink(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        paylinkParams,
+        toZkProofClaimInput(staleFixture),
+        { profile },
+      ),
     )
-    await expect(claimResult.txPromise).rejects.toThrow()
   }, 600_000)
 
   // =============================================
@@ -361,10 +416,11 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
-        from_claimable: 0n,
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-        refundable_from: 0n,
-        refundable_until: 0n,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -421,10 +477,11 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
-        from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
-        refundable_from: 0n,
-        refundable_until: 0n,
+        window: {
+          fromClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86500),
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -433,16 +490,16 @@ describe("PaylinkEmail: failure cases", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const refundResult = await receiverPaylinkService.refundPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams.secret,
-      paylinkParams.initHash,
-      paylinkParams.taggingSecret!,
-      new TxHash(Fr.fromString(paylinkParams.txHash)),
-      true, // in window
-      { profile },
+    await expectRejects(() =>
+      receiverPaylinkService.refundPaylink(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        paylinkParams.secret,
+        paylinkParams.initHash,
+        paylinkParams.taggingSecret!,
+        new TxHash(Fr.fromString(paylinkParams.txHash)),
+        { profile },
+      ),
     )
-    await expect(refundResult.txPromise).rejects.toThrow()
   })
 
   // =============================================
@@ -461,10 +518,11 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
-        from_claimable: 0n,
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-        refundable_from: 0n,
-        refundable_until: 1n,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 1n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -473,16 +531,16 @@ describe("PaylinkEmail: failure cases", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const refundResult = await paylinkService.refundPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams.secret,
-      paylinkParams.initHash,
-      paylinkParams.taggingSecret!,
-      new TxHash(Fr.fromString(paylinkParams.txHash)),
-      true, // in window
-      { profile },
+    await expectRejects(() =>
+      paylinkService.refundPaylink(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        paylinkParams.secret,
+        paylinkParams.initHash,
+        paylinkParams.taggingSecret!,
+        new TxHash(Fr.fromString(paylinkParams.txHash)),
+        { profile },
+      ),
     )
-    await expect(refundResult.txPromise).rejects.toThrow()
   })
 
   it("expired refund fails while the claim window is still open (now <= until_claimable)", async () => {
@@ -497,10 +555,11 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
-        from_claimable: BigInt(await getChainTimestamp(node)),
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-        refundable_from: 0n,
-        refundable_until: 0n,
+        window: {
+          fromClaimable: BigInt(await getChainTimestamp(node)),
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -509,15 +568,15 @@ describe("PaylinkEmail: failure cases", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const refundResult = await paylinkService.refundPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams.secret,
-      paylinkParams.initHash,
-      paylinkParams.taggingSecret!,
-      new TxHash(Fr.fromString(paylinkParams.txHash)),
-      false, // expired branch
-      { profile },
+    await expectRejects(() =>
+      paylinkService.refundPaylink(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        paylinkParams.secret,
+        paylinkParams.initHash,
+        paylinkParams.taggingSecret!,
+        new TxHash(Fr.fromString(paylinkParams.txHash)),
+        { profile },
+      ),
     )
-    await expect(refundResult.txPromise).rejects.toThrow()
   })
 })
