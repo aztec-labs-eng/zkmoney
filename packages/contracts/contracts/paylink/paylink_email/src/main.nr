@@ -5,7 +5,7 @@ pub contract PaylinkEmail {
     use aztec::{
         macros::{functions::{authorize_once, external}, storage::storage},
         messages::delivery::MessageDelivery,
-        protocol::{address::AztecAddress, traits::ToField},
+        protocol::{address::{AztecAddress, EthAddress}, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
@@ -26,8 +26,8 @@ pub contract PaylinkEmail {
     use aztec::public_checks::privately_check_timestamp;
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
-        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
-        TRANSFER_META_LEN,
+        execute_claim, execute_claim_to_l1, execute_refund, get_note_and_unpack_data, pack_data,
+        PaylinkNote, transfer, TRANSFER_META_LEN,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -155,6 +155,59 @@ pub contract PaylinkEmail {
         // Verify (issuer, aud, jwk) against the bound OidcKeyRegistry at its current generation, and
         // reject a stale login token. iat is bound by the proof verified above; the freshness gate
         // rides on this already-enqueued view so claim() adds no extra public call.
+        OidcKeyRegistry::at(note.oidc_key_registry)
+            .assert_valid(h_iss, aud_hash, jwk_id, iat as u64)
+            .enqueue_view_incognito(self.context);
+    }
+
+    /// Email-locked claim straight to an Ethereum address. The proof's `caller` public input is
+    /// verified as `l1_recipient`, so the login nonce commits to the destination and a proof cannot
+    /// be replayed to a different address. Possession of a valid proof is the authorization; there
+    /// is no L2 identity to gate. Consumes the same nullifier as `claim` and the refunds, and
+    /// publishes the recipient and amount in the withdrawal log.
+    #[external("private")]
+    fn claim_to_l1(
+        zkjwt_vkey: [Field; VKEY_SIZE],
+        zkjwt_proof: [Field; PROOF_SIZE],
+        email_hash: Field,
+        pre_email_hash: Field,
+        aud_hash: Field,
+        iat: Field,
+        jwk_id: Field,
+        h_iss: Field,
+        l1_recipient: EthAddress,
+        processor_tip: u128,
+        prover_tip: u128,
+    ) {
+        assert_is_initialized_private(self.context);
+        assert(!l1_recipient.is_zero(), "l1 recipient required");
+
+        let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
+            self.context,
+            pre_email_hash,
+            self.storage.paylink_email_note.get_storage_slot(),
+        );
+
+        verify_proof_with_type(
+            zkjwt_vkey,
+            zkjwt_proof,
+            [l1_recipient.to_field(), email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
+            note.vkey_hash,
+            HONK_IDENTIFIER,
+        );
+
+        execute_claim_to_l1(
+            l1_recipient,
+            processor_tip,
+            prover_tip,
+            self.address,
+            from_claimable_val,
+            until_claimable_val,
+            note.token_address,
+            amount,
+            self.context,
+        );
+
         OidcKeyRegistry::at(note.oidc_key_registry)
             .assert_valid(h_iss, aud_hash, jwk_id, iat as u64)
             .enqueue_view_incognito(self.context);
