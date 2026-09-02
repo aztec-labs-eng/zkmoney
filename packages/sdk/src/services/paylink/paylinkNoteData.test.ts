@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { buildPaylinkNoteView, unpackPaylinkData } from "./paylinkNoteData.js"
+import { buildPaylinkNoteView, unpackPaylinkData, unpackRefundWindow } from "./paylinkNoteData.js"
 import type { RawPaylinkNote } from "./paylinkNoteData.js"
 
 /** Test-only mirror of `paylink_note::pack_data` for round-trip checks. */
@@ -22,11 +22,17 @@ function packPaylinkData(amount: bigint, from_claimable: bigint, until_claimable
   return new Fr(result)
 }
 
-function rawNote(data: Fr): RawPaylinkNote {
+/** Test-only mirror of `paylink_note::pack_refund_window`. */
+function packRefundWindow(refundable_from: bigint, refundable_until: bigint): Fr {
+  return new Fr(refundable_from * 2n ** 64n + refundable_until)
+}
+
+function rawNote(data: Fr, refund_window: Fr = Fr.ZERO): RawPaylinkNote {
   return {
     hash: Fr.ZERO,
     sender_hash: Fr.ZERO,
     data,
+    refund_window,
     oidc_key_registry: AztecAddress.ZERO,
     vkey_hash: Fr.ZERO,
     token_address: AztecAddress.fromBigIntUnsafe(42n),
@@ -51,6 +57,53 @@ describe("unpackPaylinkData", () => {
 
     expect(unpackPaylinkData(packed)).toEqual({ amount, from_claimable, until_claimable })
     expect(unpackPaylinkData(packed.toString())).toEqual({ amount, from_claimable, until_claimable })
+  })
+})
+
+describe("unpackRefundWindow", () => {
+  it("matches paylink_note::test_pack_unpack_refund_window", () => {
+    const { refundable_from, refundable_until } = unpackRefundWindow(
+      packRefundWindow(1704067200n, 1735689600n),
+    )
+    expect(refundable_from).toBe(1704067200n)
+    expect(refundable_until).toBe(1735689600n)
+  })
+
+  it("zero window decodes to zeros", () => {
+    expect(unpackRefundWindow(Fr.ZERO)).toEqual({ refundable_from: 0n, refundable_until: 0n })
+  })
+})
+
+describe("buildPaylinkNoteView refund window", () => {
+  const packed = packPaylinkData(500n, 1_000n, 2_000n)
+  const note = rawNote(packed, packRefundWindow(1_200n, 1_500n))
+
+  it("exposes the refund window", () => {
+    const view = buildPaylinkNoteView(note, 1_100)
+    expect(view.refundableFrom).toBe(1_200)
+    expect(view.refundableUntil).toBe(1_500)
+  })
+
+  it("not refundable before the window opens", () => {
+    expect(buildPaylinkNoteView(note, 1_199).isRefundable).toBe(false)
+  })
+
+  it("refundable inside the window while still claimable", () => {
+    const view = buildPaylinkNoteView(note, 1_300)
+    expect(view.isClaimable).toBe(true)
+    expect(view.isRefundable).toBe(true)
+  })
+
+  it("not refundable between refundableUntil and claimableUntil", () => {
+    expect(buildPaylinkNoteView(note, 1_800).isRefundable).toBe(false)
+  })
+
+  it("refundable again after expiry", () => {
+    expect(buildPaylinkNoteView(note, 2_001).isRefundable).toBe(true)
+  })
+
+  it("zero window is never refundable before expiry", () => {
+    expect(buildPaylinkNoteView(rawNote(packed), 1_300).isRefundable).toBe(false)
   })
 })
 

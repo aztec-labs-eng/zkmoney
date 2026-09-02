@@ -400,8 +400,8 @@ describe("transformTransactions — migrated paylink row", () => {
     expect(dto).toBeDefined()
     expect(dto!.paylink?.paylinkStatus).toBe("migrated")
     expect(dto!.phaseLabel).toBe("Migrated")
-    // The string-matched row actions key off "Expired"/"Awaiting claim" — a migrated
-    // row deliberately gets neither Cancel nor Share.
+    // Cancel keys off `refundEligible` and Share off "Expired"/"Awaiting claim" — a migrated
+    // row deliberately gets neither.
     expect(dto!.actions ?? []).toEqual([])
   })
 })

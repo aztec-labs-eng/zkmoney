@@ -109,9 +109,9 @@ describe("LinkRecoverModal", () => {
     expect(button("Reclaim funds")).toBeTruthy()
   })
 
-  it("tells a canceller the link is not claimable yet", async () => {
+  it("tells a canceller nobody has claimed the link yet", async () => {
     await render("cancel")
-    expect(container.textContent).toContain("not claimable yet")
+    expect(container.textContent).toContain("Nobody has claimed this link yet")
     expect(container.textContent).toContain("come back to your balance")
     expect(button("Cancel link")).toBeTruthy()
   })

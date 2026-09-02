@@ -4,10 +4,10 @@ import { render, act } from "@testing-library/react"
 
 // ---------------------------------------------------------------------------
 // useRefundPaylink composes usePaylink (direct) + usePaylinkEmail (email/zk)
-// and orchestrates row resolution → param decode → grace → id mint → dispatch.
+// and orchestrates row resolution → param decode → window → id mint → dispatch.
 // We mock the two refund hooks at the module boundary so we can observe which
 // path the orchestrator routes to and what ids it forwards, and mock the
-// front-core surfaces (storage, lifecycle, refundParamsFromRow, grace) so the
+// front-core surfaces (storage, lifecycle, refundParamsFromRow, window) so the
 // test stays focused on orchestration, not the inner hooks' SDK plumbing.
 // ---------------------------------------------------------------------------
 
@@ -17,7 +17,7 @@ const {
   refundPaylinkMock,
   refundPaymentMock,
   refundParamsFromRowMock,
-  isPaylinkWithinGracePeriodMock,
+  isPaylinkInRefundWindowMock,
   nextOperationIdMock,
   paylinkServiceStub,
 } = vi.hoisted(() => ({
@@ -26,7 +26,7 @@ const {
   refundPaylinkMock: vi.fn(),
   refundPaymentMock: vi.fn(),
   refundParamsFromRowMock: vi.fn(),
-  isPaylinkWithinGracePeriodMock: vi.fn().mockReturnValue(false),
+  isPaylinkInRefundWindowMock: vi.fn().mockReturnValue(false),
   nextOperationIdMock: vi.fn().mockReturnValue("op-refund"),
   paylinkServiceStub: { _id: "paylinkService" },
 }))
@@ -38,7 +38,7 @@ vi.mock("../../src/core", async () => {
     TxLifecycleService: { getInstance: vi.fn(() => ({ startTrackingTx })) },
     TransactionStorage: { get: vi.fn(() => ({ getTransactions })) },
     refundParamsFromRow: refundParamsFromRowMock,
-    isPaylinkWithinGracePeriod: isPaylinkWithinGracePeriodMock,
+    isPaylinkInRefundWindow: isPaylinkInRefundWindowMock,
   }
 })
 
@@ -93,7 +93,7 @@ beforeEach(() => {
   getTransactions.mockResolvedValue([payRow()])
   startTrackingTx.mockResolvedValue("q-refund")
   nextOperationIdMock.mockReturnValue("op-refund")
-  isPaylinkWithinGracePeriodMock.mockReturnValue(false)
+  isPaylinkInRefundWindowMock.mockReturnValue(false)
   refundParamsFromRowMock.mockResolvedValue(directParams())
   refundPaylinkMock.mockResolvedValue(okResult())
   refundPaymentMock.mockResolvedValue(okResult())
@@ -143,8 +143,8 @@ describe("useRefundPaylink.startRefund", () => {
     unmount()
   })
 
-  it("forwards gracePeriod=true to the dispatch when within the grace window", async () => {
-    isPaylinkWithinGracePeriodMock.mockReturnValue(true)
+  it("forwards inWindow=true to the dispatch when inside the refund window", async () => {
+    isPaylinkInRefundWindowMock.mockReturnValue(true)
     const { result, unmount } = renderHook()
 
     await act(async () => {
@@ -155,8 +155,8 @@ describe("useRefundPaylink.startRefund", () => {
     unmount()
   })
 
-  it("forwards gracePeriod=false when expired (outside the grace window)", async () => {
-    isPaylinkWithinGracePeriodMock.mockReturnValue(false)
+  it("forwards inWindow=false when expired (outside the refund window)", async () => {
+    isPaylinkInRefundWindowMock.mockReturnValue(false)
     const { result, unmount } = renderHook()
 
     await act(async () => {

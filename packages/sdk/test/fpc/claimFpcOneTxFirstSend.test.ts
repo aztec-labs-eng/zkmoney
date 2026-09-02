@@ -114,7 +114,15 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
         secretKey: Fr.random(),
         taggingSecret: Fr.random(),
       })
-      const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr]
+      const depositArgs = [
+        PAYLINK_AMOUNT,
+        0n,
+        untilClaimable,
+        0n,
+        untilClaimable,
+        tokenContract.address,
+        userAddr,
+      ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,

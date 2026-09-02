@@ -101,7 +101,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   // and depending on how much clock each one happens to carry.
   await warpChainBy(EMAIL_CLAIM_WINDOW_SECONDS * 2)
   // ── Reclaim: reload (the MSK is memory-lost, so the creator re-unlocks with the passkey) and
-  // reclaim the escrow — a ClaimFPC-sponsored, sender-authorized refund_post_claim.
+  // reclaim the escrow — a ClaimFPC-sponsored, sender-authorized expired-branch refund.
   await page.reload()
   await expect(page.getByText("expired unclaimed")).toBeVisible({ timeout: 60_000 })
   await page.getByRole("button", { name: "Sign in with passkey" }).click()

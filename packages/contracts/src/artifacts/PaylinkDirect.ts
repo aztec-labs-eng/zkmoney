@@ -83,8 +83,8 @@ export class PaylinkDirectContract extends ContractBase {
     /** claim(recipient: struct, authwit_nonce: field) */
     claim: ((recipient: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** deposit(amount: integer, from_claimable: integer, until_claimable: integer, token_address: struct, sender: struct) */
-    deposit: ((amount: (bigint | number), from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike, sender: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** deposit(amount: integer, from_claimable: integer, until_claimable: integer, refundable_from: integer, refundable_until: integer, token_address: struct, sender: struct) */
+    deposit: ((amount: (bigint | number), from_claimable: (bigint | number), until_claimable: (bigint | number), refundable_from: (bigint | number), refundable_until: (bigint | number), token_address: AztecAddressLike, sender: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -92,11 +92,8 @@ export class PaylinkDirectContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_post_claim(sender: struct, authwit_nonce: field) */
-    refund_post_claim: ((sender: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** refund_pre_claim(sender: struct, authwit_nonce: field) */
-    refund_pre_claim: ((sender: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund(sender: struct, authwit_nonce: field, in_window: boolean) */
+    refund: ((sender: AztecAddressLike, authwit_nonce: FieldLike, in_window: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_note() */
     sync_note: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

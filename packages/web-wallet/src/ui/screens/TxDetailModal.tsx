@@ -149,7 +149,7 @@ export function TxDetailModal({
         amount={token ? `${token.amount} ${token.symbol}` : row.amount}
         createdMs={row.timestampMs}
         untilClaimableSec={row.paylinkRow.untilClaimable}
-        fromClaimableSec={row.paylinkRow.fromClaimable}
+        refundableUntilSec={row.paylinkRow.refundableUntil}
         onClose={onClose}
       />
     )

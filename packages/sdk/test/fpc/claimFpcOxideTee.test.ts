@@ -507,7 +507,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
 
       // ── Short-window link through the production surface: expire → sponsored refund ──
       // Exactly the web reclaim path: deposit opens immediately, the claim window lapses
-      // unclaimed, and refund_post_claim pays the bound sender back under the sender's
+      // unclaimed, and the expired refund branch pays the bound sender back under the sender's
       // authwit (the timestamp check runs at inclusion time, so the refund tx's own block
       // must postdate the window).
       const userTokenService = await TokenService.create(
@@ -535,6 +535,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           amount: PAYLINK_AMOUNT,
           token: tokenContract.address,
           until_claimable: shortUntil,
+          refundable_from: 0n,
+          refundable_until: 0n,
           email: {
             address: "johnny@obsidion.xyz",
             registryAddress: registryContract.address,

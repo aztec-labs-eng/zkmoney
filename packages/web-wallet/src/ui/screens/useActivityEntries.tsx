@@ -226,7 +226,7 @@ interface LinkRecovery {
   amount: string
   createdMs: number
   untilClaimableSec?: number
-  fromClaimableSec?: number
+  refundableUntilSec?: number
 }
 
 /** The one open exit sheet. Opening one from a detail replaces that detail rather than stacking. */
@@ -550,7 +550,7 @@ export function useActivityEntries(): ActivityEntriesState {
       amount: token ? `${token.amount} ${token.symbol}` : row.amount,
       createdMs: row.timestampMs,
       untilClaimableSec: row.paylinkRow.untilClaimable,
-      fromClaimableSec: row.paylinkRow.fromClaimable,
+      refundableUntilSec: row.paylinkRow.refundableUntil,
     })
   }
 
@@ -805,7 +805,7 @@ export function useActivityEntries(): ActivityEntriesState {
             amount={linkRecovery.amount}
             createdMs={linkRecovery.createdMs}
             untilClaimableSec={linkRecovery.untilClaimableSec}
-            fromClaimableSec={linkRecovery.fromClaimableSec}
+            refundableUntilSec={linkRecovery.refundableUntilSec}
             onClose={() => setLinkRecovery(null)}
           />
         )}

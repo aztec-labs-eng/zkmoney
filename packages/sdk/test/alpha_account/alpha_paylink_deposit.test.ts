@@ -167,6 +167,8 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
           vkey_hash: fixtureVkeyHash(loadZkJwtFixture()),
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(wallet.node)) + 86400),
+          refundable_from: 0n,
+          refundable_until: 0n,
           masterSecret: Fr.random(),
         },
         DEFAULT_CONTRACTS.paylinkEmail,

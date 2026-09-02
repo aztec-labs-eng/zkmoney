@@ -170,8 +170,8 @@ export const SECONDS_IN_A_DAY = 86400n
 
 /**
  * Seconds after deposit before a paylink becomes claimable. Create sites pass
- * `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable immediately (no
- * `refund_pre_claim` window). Bump this to open a grace period for cancel-before-claim testing.
+ * `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable immediately. The
+ * creator's refund window is independent of this and opens at creation.
  */
 export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
 

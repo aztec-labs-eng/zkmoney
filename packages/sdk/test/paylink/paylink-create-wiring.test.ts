@@ -127,6 +127,8 @@ const emailInitParams = {
   token: AztecAddress.fromBigIntUnsafe(44n),
   from_claimable: 0n,
   until_claimable: 86_400n,
+  refundable_from: 0n,
+  refundable_until: 0n,
   registry_address: AztecAddress.fromBigIntUnsafe(55n),
   vkey_hash: Fr.fromString("0x66"),
   paylinkKeys: {
@@ -171,6 +173,8 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.hash,
       emailInitParams.from_claimable,
       emailInitParams.until_claimable,
+      emailInitParams.refundable_from,
+      emailInitParams.refundable_until,
       emailInitParams.token,
       SENDER_ADDR,
     )
@@ -192,6 +196,8 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.amount,
       emailInitParams.from_claimable,
       emailInitParams.until_claimable,
+      emailInitParams.refundable_from,
+      emailInitParams.refundable_until,
       emailInitParams.token,
       SENDER_ADDR,
     )

@@ -378,10 +378,10 @@ describe("LinkViewScreen sign-in", () => {
     expect(container.textContent).not.toContain("Claim available in")
   })
 
-  it("offers Cancel (not Reclaim or Claim) to the creator during grace", async () => {
+  it("offers Cancel (not Reclaim or Claim) to the creator inside the refund window", async () => {
     accountState.obsidionAccount = account
     accountState.accountExists = true
-    creatorRow = { fromClaimable: CHAIN_NOW + 100 }
+    creatorRow = { refundableFrom: 0, refundableUntil: CHAIN_NOW + 100 }
     creatorActionRef.action = "cancel"
     cancelSponsoredLink.mockResolvedValue(undefined)
     await render()

@@ -12,6 +12,9 @@ export interface PaylinkConstructorArgs {
   token: AztecAddress
   from_claimable: bigint
   until_claimable: bigint
+  // Creator refund window; may overlap the claim window, never outlives it.
+  refundable_from: bigint
+  refundable_until: bigint
   // OidcKeyRegistry address + zkJWT vkey hash this paylink binds to (email flavor).
   registry_address?: AztecAddress
   vkey_hash?: FieldLike

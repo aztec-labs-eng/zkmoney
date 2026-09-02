@@ -2,14 +2,14 @@
  * Which recovery a creator's own paylink row offers in the activity detail modal.
  *
  * Both recoveries spend the escrow's single nullifier, so at most one is ever on offer and neither
- * survives a claim: `cancel` is the grace refund (`refund_pre_claim`, `now < fromClaimable`),
- * `reclaim` is the post-expiry refund (`refund_post_claim`, `now > untilClaimable`). While the
- * claim window is open the recipient can claim and the creator cannot refund.
+ * survives a claim: `cancel` is the in-window refund (`refundableFrom <= now <= refundableUntil`,
+ * which may overlap the claim window), `reclaim` is the post-expiry refund (`now > untilClaimable`).
+ * Between the refund window closing and expiry only the recipient can move the funds.
  *
  * The window arithmetic and every material/lifecycle guard come from front-core's shared
- * `isPaylinkWithinGracePeriod` / `paylinkRefundEligibility`.
+ * `isPaylinkInRefundWindow` / `paylinkRefundEligibility`.
  */
-import { isPaylinkWithinGracePeriod, paylinkRefundEligibility } from "@obsidion/front-core"
+import { isPaylinkInRefundWindow, paylinkRefundEligibility } from "@obsidion/front-core"
 import type { PaylinkStatusKind, PaylinkTransaction } from "@obsidion/front-core"
 
 export type CreatorLinkAction = "reclaim" | "cancel"
@@ -37,8 +37,6 @@ export function creatorLinkAction(
     return null
   }
   if (row.flavor !== "email" && row.flavor !== "direct") return null
-  const { eligible } = paylinkRefundEligibility(row, opts.nowSec)
-  if (isPaylinkWithinGracePeriod(row, opts.nowSec)) return eligible ? "cancel" : null
-  if (eligible) return "reclaim"
-  return null
+  if (!paylinkRefundEligibility(row, opts.nowSec).eligible) return null
+  return isPaylinkInRefundWindow(row, opts.nowSec) ? "cancel" : "reclaim"
 }

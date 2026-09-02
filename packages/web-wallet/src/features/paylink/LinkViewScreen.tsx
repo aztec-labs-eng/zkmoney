@@ -139,8 +139,8 @@ export function LinkViewScreen() {
   // `from_claimable` is packed in the escrow note (viewLink) and on this device's create row.
   const claimableFrom = link?.claimableFrom ?? creatorRow?.fromClaimable
   const notYetClaimable = isPaylinkNotYetClaimable(claimableFrom, chainNow)
-  // Creator recoveries: Cancel during grace (`refund_pre_claim`), Reclaim after expiry
-  // (`refund_post_claim`). The window is chain time — do not fall back to Date.now().
+  // Creator recoveries: Cancel inside the refund window, Reclaim after expiry. The window is
+  // chain time — do not fall back to Date.now().
   const creatorAction =
     link?.status === "unclaimed" && creatorRow && chainNow != null
       ? creatorLinkAction(creatorRow, {

@@ -83,7 +83,7 @@ export interface PreparedPaylinkClaimSubmit {
  * Each leaf service (email / direct) builds its own
  * `interaction` with the verifier-specific args, then defers to this
  * helper for the TEE-aware preparation. Refund builds its own
- * `refund_pre_claim(sender, nonce)` / `refund_post_claim(sender, nonce)` interaction.
+ * `refund(sender, nonce, in_window)` interaction.
  *
  * Note: this helper is claim+refund-only. Paylink deposit
  * (`PaylinkService.createPaylinkContract`) calls `buildTeeOperation`

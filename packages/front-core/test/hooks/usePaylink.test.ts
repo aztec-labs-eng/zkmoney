@@ -650,13 +650,13 @@ describe("usePaylink.refundPaylink", () => {
 })
 
 // ===========================================================================
-// refund reads storage, grace/expired selection, already-spent
+// refund reads storage, in-window/expired selection, already-spent
 // backstop, double-refund guard. Storage is the source of truth; the
 // reconstruction of params happens at the caller, so these exercise the
-// gracePeriod boolean forwarding + the hook-side guards/mapping.
+// inWindow boolean forwarding + the hook-side guards/mapping.
 // ===========================================================================
 describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () => {
-  it("forwards gracePeriod=true → refund_pre_claim selected (grace window)", async () => {
+  it("forwards inWindow=true → the refund-window branch", async () => {
     paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xgrace"))
     const { result, unmount } = renderUsePaylink()
     await waitForServiceReady(result)
@@ -670,13 +670,13 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
       )
     })
 
-    // The hook passes gracePeriod straight through as the 6th positional arg
-    // to PaylinkService.refundPaylink — the SDK picks refund_pre_claim on true.
+    // The hook passes inWindow straight through as the 6th positional arg
+    // to PaylinkService.refundPaylink.
     expect(paylinkServiceRefund.mock.calls[0]?.[5]).toBe(true)
     unmount()
   })
 
-  it("forwards gracePeriod=false → refund_post_claim selected (expired)", async () => {
+  it("forwards inWindow=false → the expired branch", async () => {
     paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xexpired"))
     const { result, unmount } = renderUsePaylink()
     await waitForServiceReady(result)
@@ -1582,6 +1582,9 @@ const expectWindow = (deltaSeconds: number) => {
   const initParams = createInitParams()
   expect(initParams).toBeDefined()
   expect(initParams.until_claimable - initParams.from_claimable).toBe(BigInt(deltaSeconds))
+  // Refund window spans creation → expiry (paylinkWindows default).
+  expect(initParams.refundable_from).toBe(initParams.from_claimable)
+  expect(initParams.refundable_until).toBe(initParams.until_claimable)
 }
 
 describe("usePaylink.createDirectPaylink — expiry window (Unit 1)", () => {

@@ -36,6 +36,7 @@ import {
   TransactionStorage,
   TxLifecycleService,
   type PaylinkTransaction,
+  paylinkWindows,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -367,13 +368,12 @@ async function createSponsoredLinkFlow(
   const graceSeconds = GRACE_PERIOD_OVERRIDE
     ? BigInt(GRACE_PERIOD_OVERRIDE)
     : PAYLINK_GRACE_PERIOD_SECONDS
-  const from = chainNow + graceSeconds
-  const until = chainNow + windowSeconds
-  if (until <= from) {
+  if (windowSeconds <= graceSeconds) {
     throw new Error(
       `paylink grace period (${graceSeconds}s) must be shorter than the claim window (${windowSeconds}s)`,
     )
   }
+  const windows = paylinkWindows(chainNow, windowSeconds, graceSeconds)
 
   const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human, {
     flavor,
@@ -390,8 +390,7 @@ async function createSponsoredLinkFlow(
       {
         amount,
         token: deps.tokenService.tokenAddress,
-        from_claimable: from,
-        until_claimable: until,
+        ...windows,
         email: emailInit,
         // Binds the paylink's secrets to the creator, so a refund needs only the link and the
         // passkey.
@@ -410,8 +409,10 @@ async function createSponsoredLinkFlow(
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
       taggingSecret: params.taggingSecret?.toString(),
-      fromClaimable: Number(from),
-      untilClaimable: Number(until),
+      fromClaimable: Number(windows.from_claimable),
+      untilClaimable: Number(windows.until_claimable),
+      refundableFrom: Number(windows.refundable_from),
+      refundableUntil: Number(windows.refundable_until),
       paylink: link.url,
     })
   } catch (e) {
@@ -486,7 +487,7 @@ async function claimSponsoredLinkFlow(
 }
 
 /**
- * Sponsored reclaim of an expired, unclaimed link (`refund_post_claim`). Both flavors share the
+ * Sponsored reclaim of an expired, unclaimed link (the expired refund branch). Both flavors share the
  * sender-authorized refund; the escrow consumes the creator's authwit and pays the note's bound
  * sender.
  */
@@ -507,8 +508,8 @@ async function refundSponsoredLinkFlow(
 }
 
 /**
- * Sponsored cancel of a link still in its grace window (`refund_pre_claim`). Recorded as a refund
- * since the funds come back.
+ * Sponsored cancel of an unclaimed link inside its refund window (the in-window refund branch).
+ * Recorded as a refund since the funds come back.
  */
 export function cancelSponsoredLink(
   deps: SponsoredPaylinkDeps,
@@ -521,7 +522,7 @@ export function cancelSponsoredLink(
 async function recoverSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
-  gracePeriod: boolean,
+  inWindow: boolean,
   onStage?: (stage: CreateStage) => void,
 ): Promise<void> {
   onStage?.("building")
@@ -541,7 +542,7 @@ async function recoverSponsoredLink(
   )
   onStage?.("proving")
   try {
-    const txHash = await svc.refundSponsoredPaylink(params, gracePeriod, sponsor, {
+    const txHash = await svc.refundSponsoredPaylink(params, inWindow, sponsor, {
       operationId: nextOperationId("paylink-refund"),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)

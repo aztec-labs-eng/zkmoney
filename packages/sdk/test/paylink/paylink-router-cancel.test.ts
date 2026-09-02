@@ -80,8 +80,7 @@ function makeStubContractInstance(): any {
     address: AztecAddress.fromBigIntUnsafe(33n),
     methods: {
       claim: () => ({}),
-      refund_pre_claim: () => ({}),
-      refund_post_claim: () => ({}),
+      refund: () => ({}),
     },
   }
 }
@@ -236,7 +235,7 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
       Fr.fromString("0x2"),
       Fr.fromString("0x4"), // taggingSecret
       new TxHash(Fr.fromString("0x3")),
-      true, // gracePeriod
+      true, // inWindow
     ] as const
 
   it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER reconstruct", async () => {

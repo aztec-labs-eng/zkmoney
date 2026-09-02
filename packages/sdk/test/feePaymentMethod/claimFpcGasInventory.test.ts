@@ -134,8 +134,7 @@ describe("ClaimFPC per-call inventory", () => {
     expect(claimFpcCallGas({ name: "withdraw" })).toEqual(budgets.mWithdraw)
     expect(claimFpcCallGas({ name: "deposit" })).toEqual(budgets.mPaylinkDeposit)
     expect(claimFpcCallGas({ name: "claim" })).toEqual(budgets.mPaylinkClaim)
-    expect(claimFpcCallGas({ name: "refund_pre_claim" })).toEqual(budgets.mPaylinkClaim)
-    expect(claimFpcCallGas({ name: "refund_post_claim" })).toEqual(budgets.mPaylinkClaim)
+    expect(claimFpcCallGas({ name: "refund" })).toEqual(budgets.mPaylinkClaim)
     // The email claim shares the name; the zkJWT vkey+proof in its args is the discriminator.
     expect(claimFpcCallGas({ name: "claim", args: new Array(573) })).toEqual(
       budgets.mPaylinkEmailClaim,

@@ -189,6 +189,8 @@ describe("sponsored paylink dispatch — tag sender", () => {
         amount: linkParams.amount,
         token: TOKEN_ADDR,
         until_claimable: 86_400n,
+        refundable_from: 0n,
+        refundable_until: 0n,
         masterSecret: Fr.fromString("0x99"),
       },
       sponsor,

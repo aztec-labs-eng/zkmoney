@@ -188,6 +188,8 @@ describe("PaylinkService Encryption and URL Tests", () => {
       token: await AztecAddress.random(),
       from_claimable: BigInt(1718582400),
       until_claimable: BigInt(1718582400) + BigInt(86400),
+      refundable_from: 0n,
+      refundable_until: 0n,
       registry_address: await AztecAddress.random(),
       vkey_hash: Fr.fromHexString(ZKJWT_VKEY_HASH),
     }
@@ -214,6 +216,8 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.hash,
         mockEmailInput.from_claimable,
         mockEmailInput.until_claimable,
+        mockEmailInput.refundable_from,
+        mockEmailInput.refundable_until,
         mockEmailInput.token,
         senderAddress,
       ])
@@ -308,6 +312,8 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const invalidInput2 = {
         ...mockEmailInput,
         until_claimable: 123456 as any,
+        refundable_from: 0n,
+        refundable_until: 0n,
       }
       expect(() =>
         service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
@@ -326,6 +332,8 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const invalidInput2 = {
         ...mockEmailInput,
         until_claimable: -1n,
+        refundable_from: 0n,
+        refundable_until: 0n,
       }
       expect(() =>
         service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
@@ -337,10 +345,29 @@ describe("PaylinkService Encryption and URL Tests", () => {
         ...mockEmailInput,
         from_claimable: 1000n,
         until_claimable: 500n,
+        refundable_from: 0n,
+        refundable_until: 0n,
       }
       expect(() =>
         service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
       ).toThrow("until_claimable must be greater than from_claimable")
+    })
+
+    it("should reject an inverted or overlong refund window", () => {
+      expect(() =>
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
+          ...mockEmailInput,
+          refundable_from: 10n,
+          refundable_until: 5n,
+        }),
+      ).toThrow("refundable_from must not exceed refundable_until")
+
+      expect(() =>
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
+          ...mockEmailInput,
+          refundable_until: mockEmailInput.until_claimable + 1n,
+        }),
+      ).toThrow("refundable_until must not exceed until_claimable")
     })
   })
 })

@@ -144,6 +144,8 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
         token,
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        refundable_from: 0n,
+        refundable_until: 0n,
         paylinkKeys: creatorPaylinkKeys,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
@@ -193,15 +195,14 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     expect(isClaimedAfter).toBe(true)
   }, 600_000)
 
-  it("deposit -> refund (grace period) with tagging-public-key reconstruction", async () => {
+  it("deposit -> refund (in window) with tagging-public-key reconstruction", async () => {
     const creatorPaylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
     const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
     expect(
       creatorPaylinkKeys.taggingPublicKey.equals(defaultDerivedKeys.masterTaggingPublicKey),
     ).toBe(false)
 
-    // Window starts in the future so we sit in the pre-claim grace period and
-    // refund_pre_claim is valid.
+    // Claim window starts in the future; the refund window is open now.
     const now = await getChainTimestamp(node)
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
@@ -210,6 +211,8 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
         token,
         from_claimable: BigInt(now + 86400),
         until_claimable: BigInt(now + 86500),
+        refundable_from: 0n,
+        refundable_until: BigInt(now + 86500),
         paylinkKeys: creatorPaylinkKeys,
       },
       DEFAULT_CONTRACTS.paylinkDirect,

@@ -16,7 +16,8 @@ use aztec::public_checks::privately_check_timestamp;
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
-/// - data: packed amount and claimable timestamps
+/// - data: packed amount and claim window
+/// - refund_window: packed creator refund window
 /// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email
 ///   paylinks set these to zero.
 #[derive(Eq, Packable, Serialize, Deserialize)]
@@ -25,6 +26,7 @@ pub struct PaylinkNote {
     pub hash: Field,
     pub sender_hash: Field,
     pub data: Field,
+    pub refund_window: Field,
     pub oidc_key_registry: AztecAddress,
     pub vkey_hash: Field,
     pub token_address: AztecAddress,
@@ -93,6 +95,36 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
     (amount, from_claimable, until_claimable)
 }
 
+/// Packs the creator refund window `[refundable_from, refundable_until]` (two u64s) into a Field:
+/// bytes 16-23 refundable_from, bytes 24-31 refundable_until.
+pub fn pack_refund_window(refundable_from: u64, refundable_until: u64) -> Field {
+    (refundable_from as Field) * 0x10000000000000000 + (refundable_until as Field)
+}
+
+pub fn unpack_refund_window(refund_window: Field) -> (u64, u64) {
+    let bytes: [u8; 32] = refund_window.to_be_bytes();
+    let mut refundable_from: u64 = 0;
+    let mut refundable_until: u64 = 0;
+    for i in 0..8 {
+        refundable_from = refundable_from * 256 + (bytes[16 + i] as u64);
+        refundable_until = refundable_until * 256 + (bytes[24 + i] as u64);
+    }
+    (refundable_from, refundable_until)
+}
+
+/// Deposit-time window invariants shared by every flavor. The refund window may overlap the claim
+/// window but never outlive it; past `until_claimable` the expired refund branch takes over.
+pub fn assert_windows(
+    from_claimable: u64,
+    until_claimable: u64,
+    refundable_from: u64,
+    refundable_until: u64,
+) {
+    assert(from_claimable < until_claimable, "until_claimable must exceed from_claimable");
+    assert(refundable_from <= refundable_until, "refundable_from must not exceed refundable_until");
+    assert(refundable_until <= until_claimable, "refundable_until must not exceed until_claimable");
+}
+
 // =============================================
 // TRANSFER HELPER
 // =============================================
@@ -156,17 +188,21 @@ pub fn get_note_and_unpack_data(
 // REFUND (shared across paylink flavors)
 // =============================================
 
-/// Shared refund logic. Returns (from_claimable, until_claimable)
-/// so the caller can enforce the appropriate timestamp check.
+/// Shared refund logic. Reads note, checks the sender binding, transfers tokens, then enforces the
+/// branch the caller picked: `in_window` = refundable_from <= now <= refundable_until, otherwise
+/// now > until_claimable. A private circuit cannot read `now`, so the caller chooses the branch and
+/// the enqueued public checks decide.
 pub fn execute_refund(
     sender: AztecAddress,
     contract_address: AztecAddress,
     storage_slot: Field,
+    in_window: bool,
     context: &mut PrivateContext,
-) -> (u64, u64) {
+) {
     let sender_hash = Poseidon2::hash([sender.to_field()], 1);
     let note = _get_note(context, storage_slot);
-    let (amount_val, from_claimable_val, until_claimable_val) = unpack_data(note.data);
+    let (amount_val, _, until_claimable_val) = unpack_data(note.data);
+    let (refundable_from_val, refundable_until_val) = unpack_refund_window(note.refund_window);
 
     assert(sender_hash == note.sender_hash, "not the sender of the note");
 
@@ -178,7 +214,12 @@ pub fn execute_refund(
         context,
     );
 
-    (from_claimable_val, until_claimable_val)
+    if in_window {
+        privately_check_timestamp(Comparator.GTE, refundable_from_val, context);
+        privately_check_timestamp(Comparator.LTE, refundable_until_val, context);
+    } else {
+        privately_check_timestamp(Comparator.GT, until_claimable_val, context);
+    }
 }
 
 // =============================================
@@ -212,4 +253,20 @@ fn test_pack_unpack_timestamp_like_values() {
     assert_eq(unpacked_amount, amount);
     assert_eq(unpacked_from, from_claimable);
     assert_eq(unpacked_until, until_claimable);
+}
+
+#[test]
+fn test_pack_unpack_refund_window() {
+    let refundable_from: u64 = 1704067200;
+    let refundable_until: u64 = 1735689600;
+    let (from, until) = unpack_refund_window(pack_refund_window(refundable_from, refundable_until));
+    assert_eq(from, refundable_from);
+    assert_eq(until, refundable_until);
+}
+
+#[test]
+fn test_pack_unpack_refund_window_zero() {
+    let (from, until) = unpack_refund_window(pack_refund_window(0, 0));
+    assert_eq(from, 0);
+    assert_eq(until, 0);
 }

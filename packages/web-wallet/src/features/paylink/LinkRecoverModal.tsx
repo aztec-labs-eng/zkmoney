@@ -1,6 +1,6 @@
 /**
- * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): cancel a link
- * still in its grace window, or reclaim one whose claim window has closed. Nothing to choose — the
+ * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): cancel an
+ * unclaimed link inside its refund window, or reclaim one whose claim window has closed. Nothing to choose — the
  * row fixed the amount and the destination is the creator's own balance — so this is copy, three
  * facts, and a button.
  *
@@ -51,9 +51,9 @@ const COPY: Record<
     title: "Cancel this link",
     doneTitle: "Link cancelled",
     explainer:
-      "This link is not claimable yet. Cancel it and the funds come back to your balance.",
+      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance. If a claim lands first, this fails harmlessly and those funds stay with whoever claimed them.",
     cta: "Cancel link",
-    windowLabel: "Claimable from",
+    windowLabel: "Cancellable until",
   },
 }
 
@@ -69,7 +69,7 @@ export function LinkRecoverModal({
   amount,
   createdMs,
   untilClaimableSec,
-  fromClaimableSec,
+  refundableUntilSec,
   onClose,
 }: {
   action: CreatorLinkAction
@@ -80,11 +80,11 @@ export function LinkRecoverModal({
   amount: string
   createdMs: number
   untilClaimableSec?: number
-  fromClaimableSec?: number
+  refundableUntilSec?: number
   onClose: () => void
 }) {
   const copy = COPY[action]
-  const windowSec = action === "cancel" ? fromClaimableSec : untilClaimableSec
+  const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const [stage, setStage] = useState<CreateStage>()
 

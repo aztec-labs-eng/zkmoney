@@ -11,7 +11,7 @@ import {
   TxLifecycleService,
   TransactionStorage,
   refundParamsFromRow,
-  isPaylinkWithinGracePeriod,
+  isPaylinkInRefundWindow,
   usePaylinkEmail,
   usePaylink,
   useAssetContext,
@@ -950,10 +950,10 @@ export function SendFundsLinkNative({
       return
     }
 
-    // Grace vs expired from the persisted window; default `true` (just-created,
-    // same-session) when the row/timestamp isn't available.
+    // In-window vs expired from the persisted refund window; default `true` (just-created,
+    // same-session, so inside the window) when the row isn't available.
     const nowSec = Math.floor(Date.now() / 1000)
-    const gracePeriod = backingRow ? isPaylinkWithinGracePeriod(backingRow, nowSec) : true
+    const inWindow = backingRow ? isPaylinkInRefundWindow(backingRow, nowSec) : true
 
     // mint per-attempt Symbol synchronously at function entry; reset
     // ALL four refund-flow refs so a prior hung-attempt's lingering refs
@@ -1035,15 +1035,15 @@ export function SendFundsLinkNative({
     refundIdsRef.current = ids
 
     try {
-      // `gracePeriod` is derived from the row's persisted claim window
-      // (`now < fromClaimable`), so the hook picks `refund_pre_claim` vs
-      // `refund_post_claim` correctly after a restart. The hook owns
+      // `inWindow` is derived from the row's persisted refund window, so the
+      // hook picks the contract's in-window vs expired branch correctly after
+      // a restart. The hook owns
       // `kind: "paylink-refund"` internally; we forward the cancel predicate +
       // the pre-dispatch terminalize callback so an in-flow Cancel during the
       // SDK pre-leaf (`reconstructPaylinkContract`) window is observed at all
       // three layers.
       if (paylinkParams.paylinkType === "paylinkDirect") {
-        const result = await refundDirectPaylink(ids, paylinkParams, gracePeriod, {
+        const result = await refundDirectPaylink(ids, paylinkParams, inWindow, {
           isCancelled: refundIsCancelled,
           onPreDispatchAbortTerminalized: onRefundPreDispatchAbortTerminalized,
         })
@@ -1084,7 +1084,7 @@ export function SendFundsLinkNative({
         Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
         return
       }
-      const result = await refundPayment(ids, paylinkParams, gracePeriod, {
+      const result = await refundPayment(ids, paylinkParams, inWindow, {
         isCancelled: refundIsCancelled,
         onPreDispatchAbortTerminalized: onRefundPreDispatchAbortTerminalized,
       })

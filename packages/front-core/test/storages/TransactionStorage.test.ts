@@ -746,6 +746,8 @@ describe("TransactionStorage", () => {
           taggingSecret: "0xtag",
           fromClaimable: 1000,
           untilClaimable: 2000,
+          refundableFrom: 1000,
+          refundableUntil: 2000,
         },
       )
 
@@ -755,6 +757,8 @@ describe("TransactionStorage", () => {
         taggingSecret: "0xtag",
         fromClaimable: 1000,
         untilClaimable: 2000,
+        refundableFrom: 1000,
+        refundableUntil: 2000,
         paylink: "https://paylink.example",
         txHash: "0xtxhash",
       })
@@ -775,6 +779,8 @@ describe("TransactionStorage", () => {
         paylink: "https://paylink.example",
         fromClaimable: 1000,
         untilClaimable: 2000,
+        refundableFrom: 1000,
+        refundableUntil: 2000,
       })
 
       const txs = await transactions.getTransactions()
@@ -783,6 +789,8 @@ describe("TransactionStorage", () => {
         paylink: "https://paylink.example",
         fromClaimable: 1000,
         untilClaimable: 2000,
+        refundableFrom: 1000,
+        refundableUntil: 2000,
       })
     })
 
@@ -811,6 +819,8 @@ describe("TransactionStorage", () => {
       expect(row.partialAddress).toBe("0xinit")
       expect(row.fromClaimable).toBeUndefined()
       expect(row.untilClaimable).toBeUndefined()
+      expect(row.refundableFrom).toBeUndefined()
+      expect(row.refundableUntil).toBeUndefined()
     })
 
     it("scrubs paylink + payToEmailSecret on CANCELLED via updateTransactionCompletion", async () => {

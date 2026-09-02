@@ -7,7 +7,6 @@ pub contract PaylinkEmail {
         messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
-        utils::comparison::Comparator,
     };
 
     use aztec::macros::functions::initialization_utils::{
@@ -23,10 +22,10 @@ pub contract PaylinkEmail {
 
     use std::verify_proof_with_type;
 
-    use aztec::public_checks::privately_check_timestamp;
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
-        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
+        assert_windows, execute_claim, execute_refund, get_note_and_unpack_data, pack_data,
+        pack_refund_window, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -53,17 +52,22 @@ pub contract PaylinkEmail {
         emailhash: Field,
         from_claimable: u64,
         until_claimable: u64,
+        refundable_from: u64,
+        refundable_until: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
     ) {
         assert(!sender.is_zero(), "sender required");
+        assert_windows(from_claimable, until_claimable, refundable_from, refundable_until);
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
+        let refund_window = pack_refund_window(refundable_from, refundable_until);
 
         let paylink_email_note = PaylinkNote {
             hash: emailhash,
             sender_hash,
             data,
+            refund_window,
             oidc_key_registry,
             vkey_hash,
             token_address,
@@ -155,29 +159,21 @@ pub contract PaylinkEmail {
     /// `sender` must be the original funder (`execute_refund` checks it against the note's
     /// sender_hash) and authorizes the refund via `#[authorize_once]`: a self-refund
     /// (msg_sender == sender) passes authwit_nonce = 0; a sponsoring FPC's callstack consumes
-    /// the sender's authwit. Same treatment as PaylinkDirect.claim.
+    /// the sender's authwit. `in_window` picks the refund-window branch
+    /// (refundable_from <= now <= refundable_until); false picks the expired branch
+    /// (now > until_claimable).
     #[authorize_once("sender", "authwit_nonce")]
     #[external("private")]
-    fn refund_post_claim(sender: AztecAddress, authwit_nonce: Field) {
+    fn refund(sender: AztecAddress, authwit_nonce: Field, in_window: bool) {
         assert_is_initialized_private(self.context);
         assert(!sender.is_zero(), "sender required");
-        let storage_slot = self.storage.paylink_email_note.get_storage_slot();
-        let (_, until_claimable_val) =
-            execute_refund(sender, self.address, storage_slot, self.context);
-
-        privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
-    }
-
-    #[authorize_once("sender", "authwit_nonce")]
-    #[external("private")]
-    fn refund_pre_claim(sender: AztecAddress, authwit_nonce: Field) {
-        assert_is_initialized_private(self.context);
-        assert(!sender.is_zero(), "sender required");
-        let storage_slot = self.storage.paylink_email_note.get_storage_slot();
-        let (from_claimable_val, _) =
-            execute_refund(sender, self.address, storage_slot, self.context);
-
-        privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
+        execute_refund(
+            sender,
+            self.address,
+            self.storage.paylink_email_note.get_storage_slot(),
+            in_window,
+            self.context,
+        );
     }
 
     // utility function to get the note

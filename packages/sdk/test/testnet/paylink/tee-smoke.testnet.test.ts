@@ -188,6 +188,8 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
           token,
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(node)) + 86_400),
+          refundable_from: 0n,
+          refundable_until: 0n,
           masterSecret: Fr.random(),
         },
         DEFAULT_CONTRACTS.paylinkDirect,

@@ -14,7 +14,9 @@ export { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 export {
   buildPaylinkNoteView,
   unpackPaylinkData,
+  unpackRefundWindow,
   type PaylinkClaimWindowStatus,
+  type PaylinkRefundWindow,
   type PaylinkNoteData,
   type PaylinkNoteView,
   type RawPaylinkNote,

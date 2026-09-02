@@ -88,9 +88,14 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
   it("recovers a direct and an email escrow from one master secret, then refunds both", async () => {
     const masterSecret = Fr.random()
     const now = await getChainTimestamp(node)
-    // Claim window opens in the future, so both escrows sit in the grace period and
-    // refund_pre_claim is the valid exit.
-    const window = { from_claimable: BigInt(now + 86400), until_claimable: BigInt(now + 86500) }
+    // Claim window opens in the future; the refund window is open now, so the in-window refund
+    // is the valid exit.
+    const window = {
+      from_claimable: BigInt(now + 86400),
+      until_claimable: BigInt(now + 86500),
+      refundable_from: 0n,
+      refundable_until: BigInt(now + 86500),
+    }
 
     const direct = await paylinkService.createPaylinkContract(
       {
