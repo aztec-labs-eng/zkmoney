@@ -498,16 +498,14 @@ jobs:
                 unanchorable.map(renderFinding).join('\n\n')
               : '';
 
-            const noneMsg = prior.length
-              ? '\n\nNo new issues found beyond the ' + prior.length + ' finding(s) already reported by earlier runs.'
-              : '\n\nNo material issues found.';
+            // A clean run posts one line so it takes little room on the PR timeline.
+            const noneBody = '💡 **Codex Review:** ' +
+              (prior.length
+                ? 'no new issues found beyond the ' + prior.length + ' finding(s) already reported by earlier runs.'
+                : 'no material issues found.') +
+              ' Reviewed commit: `' + shortSha + '`.';
 
-            let body;
-            if (findings.length === 0) {
-              body = summary + noneMsg;
-            } else {
-              body = summary + extra;
-            }
+            const body = findings.length === 0 ? noneBody : summary + extra;
 
             try {
               await github.rest.pulls.createReview({ ...baseReview, body: body + record, comments });
@@ -516,8 +514,8 @@ jobs:
               const rendered = findings.map(renderFinding).join('\n\n');
               await github.rest.pulls.createReview({
                 ...baseReview,
-                body: summary + (findings.length
-                  ? '\n\n---\n\nFindings (posted in summary because inline anchoring failed):\n\n' + rendered
-                  : noneMsg) + record,
+                body: (findings.length
+                  ? summary + '\n\n---\n\nFindings (posted in summary because inline anchoring failed):\n\n' + rendered
+                  : noneBody) + record,
               });
             }
