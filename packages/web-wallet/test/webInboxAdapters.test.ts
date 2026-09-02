@@ -1,7 +1,7 @@
 /**
- * U10 — web inbox adapters + catch-up semantics (AE7). Pure-module tests: the hoisted driver and
- * receivers run against fakes for the XMTP client / verifier / node, and against the real web store
- * adapters over in-memory storage.
+ * U10 — web inbox adapters + chain-native ingest. Pure-module tests: the scanner and receivers run
+ * against fakes for the event source / registry, and against the real web store adapters over
+ * in-memory storage.
  */
 
 import { beforeEach, describe, expect, it } from "vitest"
@@ -10,40 +10,23 @@ import {
   RequestStorage,
   TagValidationError,
   TransactionStorage,
-  TransferReceiver,
+  TransferEventScanner,
   XmtpInboxReceiverDriver,
   type Contact,
   type IStorageAdapter,
-  type ITokenTransferVerifier,
   type InboxConversation,
   type InboxMessage,
-  createTagForwardResolver,
-  type PendingHintNodeLike,
-  type ReceiveInput,
+  type ScannedTransferEvent,
   type XmtpClientManagerLike,
+  createTagForwardResolver,
 } from "@obsidion/front-core"
-import {
-  createContactsByL2,
-  createRequestStoreWrites,
-  createTransferVerifier,
-} from "../src/platform/xmtp/adapters"
+import { createContactsByL2, createRequestStoreWrites } from "../src/platform/xmtp/adapters"
 
 const TX_HASH = `0x${"ab".repeat(32)}`
 const SENDER_L2 = `0x${"11".repeat(32)}`
 const ACCOUNT_L2 = `0x${"22".repeat(32)}`
 const TOKEN = `0x${"33".repeat(32)}`
-const TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
 const REQUEST_TYPE_ID = "obsidion.xyz/payment-request:1.0"
-
-const transferContent = {
-  senderTag: "alice",
-  token: TOKEN,
-  tokenSymbol: "DAI",
-  amount: "1000000",
-  decimals: 6,
-  networkId: "aztec-dev",
-  txHash: TX_HASH,
-}
 
 const currentAccount = { tag: "bob", l2Address: ACCOUNT_L2, rollupId: "aztec-dev" }
 
@@ -70,33 +53,40 @@ async function freshTxStorage(storage: IStorageAdapter): Promise<TransactionStor
   return TransactionStorage.get(storage)
 }
 
-const okVerifier: ITokenTransferVerifier = {
-  verify: async (claims) => ({
-    ok: true,
-    event: {
-      from: SENDER_L2,
-      to: ACCOUNT_L2,
-      amount: claims.amount,
-      txHash: claims.txHash,
-      blockNumber: 5,
-    },
-  }),
-}
-
-const node: PendingHintNodeLike = {
-  getTxReceipt: async () => ({ status: "proven", blockNumber: 5 }),
-}
-
 const tags = { resolveL2: async () => ({ l2Address: SENDER_L2 }) }
 
-function transferMessage(id = "m1", sentNs: bigint = 1_000n): InboxMessage {
+function scannedEvent(overrides: Partial<ScannedTransferEvent> = {}): ScannedTransferEvent {
   return {
-    id,
-    sentNs,
-    contentTypeId: TRANSFER_TYPE_ID,
-    content: () => transferContent,
-    topic: "conv-1",
+    txHash: TX_HASH,
+    from: SENDER_L2,
+    to: ACCOUNT_L2,
+    amount: "1000000",
+    blockNumber: 5,
+    senderTag: "alice",
+    ...overrides,
   }
+}
+
+function scannerOver(
+  txStorage: TransactionStorage,
+  contacts: ReturnType<typeof createContactsByL2>,
+  events: ScannedTransferEvent[],
+  storage: IStorageAdapter,
+): TransferEventScanner {
+  return new TransferEventScanner({
+    source: { headBlock: async () => 10, listIncoming: async () => events },
+    storage,
+    transactionStore: txStorage,
+    tags,
+    contacts,
+    token: { address: TOKEN, symbol: "DAI", decimals: 6 },
+  })
+}
+
+const scanContext = {
+  accountAddress: ACCOUNT_L2,
+  accountTag: currentAccount.tag,
+  networkId: currentAccount.rollupId,
 }
 
 /** Fake client port: stream never fires; messages come back only via cursor reads. */
@@ -136,45 +126,23 @@ function contactStoreFake(entries: Contact[]) {
   }
 }
 
-function receiveInput(overrides: Partial<ReceiveInput> = {}): ReceiveInput {
-  return {
-    content: transferContent,
-    peerAddress: "",
-    xmtpMessageId: "m1",
-    receivedAtMs: 123,
-    currentAccount,
-    ...overrides,
-  }
-}
-
 beforeEach(() => {
   XmtpInboxReceiverDriver.resetInstance()
 })
 
-describe("web inbox — AE7 cursor catch-up", () => {
-  it("ingests a transfer via the driver's poll cycle when the stream never fires", async () => {
+describe("web chain-native transfer ingest", () => {
+  it("ingests a scanned transfer through the real web adapters", async () => {
     const storage = memStorage()
     const txStorage = await freshTxStorage(storage)
     const contacts = contactStoreFake([])
-    const receiver = new TransferReceiver(
-      okVerifier,
-      tags,
-      createContactsByL2(contacts),
-      txStorage,
-      node,
-    )
-    const driver = XmtpInboxReceiverDriver.getOrCreate({
-      xmtp: fakeClient([transferMessage()]),
-      receiver,
-      currentAccount: async () => currentAccount,
-      asyncStorage: storage,
-    })
-    await driver.pollOnce()
+    const scanner = scannerOver(txStorage, createContactsByL2(contacts), [scannedEvent()], storage)
+    await scanner.start(scanContext)
+    scanner.stop()
 
     const row = await txStorage.findByTxHash(TX_HASH)
     expect(row).not.toBeNull()
     expect(row!.to).toBe("bob")
-    // Unknown sender attributes by the verified senderTag and auto-adds to the contact book.
+    // Unknown sender attributes by the registry-verified meta tag and auto-adds to the contact book.
     expect(row!.from).toBe("alice")
     expect(row!.senderL2Address).toBe(SENDER_L2)
     expect(contacts.writes).toEqual([
@@ -182,18 +150,18 @@ describe("web inbox — AE7 cursor catch-up", () => {
     ])
   })
 
-  it("re-presenting the same message is idempotent (one transaction write)", async () => {
+  it("re-scanning the same event is idempotent (one transaction write)", async () => {
     const storage = memStorage()
     const txStorage = await freshTxStorage(storage)
-    const receiver = new TransferReceiver(
-      okVerifier,
-      tags,
-      createContactsByL2(contactStoreFake([])),
+    const scanner = scannerOver(
       txStorage,
-      node,
+      createContactsByL2(contactStoreFake([])),
+      [scannedEvent()],
+      storage,
     )
-    expect((await receiver.processMessage(receiveInput())).status).toBe("accepted")
-    expect((await receiver.processMessage(receiveInput())).status).toBe("duplicate")
+    await scanner.start(scanContext)
+    await scanner.tickNow()
+    scanner.stop()
     const rows = JSON.parse((await storage.getItem("obsidion_transactions"))!) as unknown[]
     expect(rows).toHaveLength(1)
   })
@@ -223,17 +191,17 @@ describe("createContactsByL2", () => {
     const storage = memStorage()
     const txStorage = await freshTxStorage(storage)
     const entries: Contact[] = [
-      { name: "alice", address: SENDER_L2, tag: "alice", addressKind: "aztec-l2" },
+      { name: "ally", address: SENDER_L2, tag: "ally", addressKind: "aztec-l2" },
     ]
-    const receiver = new TransferReceiver(
-      okVerifier,
-      tags,
-      createContactsByL2(contactStoreFake(entries)),
+    const scanner = scannerOver(
       txStorage,
-      node,
+      createContactsByL2(contactStoreFake(entries)),
+      [scannedEvent()],
+      storage,
     )
-    expect((await receiver.processMessage(receiveInput())).status).toBe("accepted")
-    expect((await txStorage.findByTxHash(TX_HASH))!.from).toBe("alice")
+    await scanner.start(scanContext)
+    scanner.stop()
+    expect((await txStorage.findByTxHash(TX_HASH))!.from).toBe("ally")
   })
 })
 
@@ -273,16 +241,14 @@ describe("createRequestStoreWrites", () => {
       networkId: "aztec-dev",
     })
 
-    const fulfilled = {
-      kind: "request-fulfilled" as const,
+    const declined = {
+      kind: "request-declined" as const,
       requestId: "req-1",
-      fulfillmentTxHash: TX_HASH,
       networkId: "aztec-dev",
     }
-    expect((await receiver.process({ content: fulfilled })).status).toBe("accepted")
+    expect((await receiver.process({ content: declined })).status).toBe("accepted")
     const [row] = await requests.list()
-    expect(row.status).toBe("fulfilled")
-    expect(row.fulfillmentTxHash).toBe(TX_HASH)
+    expect(row.status).toBe("declined")
   })
 
   it("payment-request messages route through the driver into RequestStorage", async () => {
@@ -305,7 +271,6 @@ describe("createRequestStoreWrites", () => {
     }
     const driver = XmtpInboxReceiverDriver.getOrCreate({
       xmtp: fakeClient([requestMessage]),
-      receiver: { processMessage: async () => ({ status: "rejected", reason: "schema-invalid" }) },
       requestReceiver: new RequestReceiver(createRequestStoreWrites(requests)),
       currentAccount: async () => currentAccount,
       asyncStorage: storage,
@@ -340,20 +305,5 @@ describe("createTagForwardResolver", () => {
       throw new Error("registry unreachable")
     })
     await expect(down.resolveL2("alice", "aztec-dev")).rejects.toThrow("registry unreachable")
-  })
-})
-
-describe("createTransferVerifier", () => {
-  it("returns a transient throw outcome while the asset layer is not ready", async () => {
-    const verifier = createTransferVerifier(() => ({ tokenService: null, wallet: undefined }))
-    const result = await verifier.verify({
-      sender: SENDER_L2,
-      recipient: ACCOUNT_L2,
-      amount: "1",
-      blockNumber: 1,
-      txHash: TX_HASH,
-      useRawAmount: true,
-    })
-    expect(result).toMatchObject({ ok: false, reason: "threw" })
   })
 })

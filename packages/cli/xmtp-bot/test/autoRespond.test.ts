@@ -11,7 +11,7 @@ const RESOLVED = {
 }
 
 function makeOpts(overrides: Partial<AutoRespondOptions> = {}) {
-  const transferToTag = vi.fn(async () => ({
+  const transferToTag = vi.fn(async (_args: { requestId?: string }) => ({
     txHash: "0x" + "00".repeat(31) + "aa",
     amountAtomic: 100n,
   }))
@@ -54,13 +54,14 @@ function request(amountAtomic: string): IncomingRequestInput {
 }
 
 describe("handleIncomingRequest auto-pay", () => {
-  test("pays a request at the cap boundary and signals fulfilled with the txHash", async () => {
-    const { opts, transferToTag, applyStatus, sendRequest, sendTransfer } = makeOpts()
+  test("pays a request at the cap boundary with the request id riding the send meta", async () => {
+    const { opts, transferToTag, applyStatus, sendRequest } = makeOpts()
     await handleIncomingRequest(opts, request("1000"))
     expect(transferToTag).toHaveBeenCalledOnce()
+    expect(transferToTag.mock.calls[0]?.[0]).toMatchObject({ requestId: "req-1" })
     expect(applyStatus).toHaveBeenCalledWith("req-1", "fulfilled", "0x" + "00".repeat(31) + "aa")
-    expect(sendRequest).toHaveBeenCalledOnce()
-    expect(sendTransfer).toHaveBeenCalledOnce()
+    // Nothing rides XMTP on fulfilment — the on-chain meta is the join.
+    expect(sendRequest).not.toHaveBeenCalled()
   })
 
   test("holds a request over the cap", async () => {

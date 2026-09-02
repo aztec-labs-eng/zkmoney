@@ -1,0 +1,371 @@
+/**
+ * TransferEventScanner — the recipient-side source of incoming L2 transfers.
+ *
+ * Polls the wallet's own private `Transfer` events from a persisted block cursor and writes a
+ * verified `receive` row per event. Nothing arrives off-chain: the sender's tag (and memo /
+ * request id) ride the event's `meta`, and the tag is display attribution only — it is kept when
+ * the name registry resolves it to the on-chain `from`, else the row shows the raw address and no
+ * contact is auto-added. Every downstream consumer (`incomingTransfer` → notifications, balance
+ * refresh, request reconciler, reorg anchoring via `blockNumber`) hangs off the store insert.
+ *
+ * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk,
+ * so a failure retries only its own chunk, never the whole history. The cursor never persists past
+ * the source's `anchorBlock` (PXE's synced block): head is the node tip, but `listIncoming` only
+ * sees what PXE has decrypted, and PXE lags whenever a send pins the sync — advancing to head would
+ * skip every block in the gap. The anchor is sampled BEFORE each list: it is monotone, so a
+ * pre-read never exceeds the list's true coverage, while a post-read could claim blocks a mid-tick
+ * sync added that the list never saw. While the anchor trails head the tick keeps rescanning
+ * instead of idling, which re-triggers the very sync that advances the anchor. An anchor below the
+ * cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it so the
+ * re-decrypted blocks are rescanned, just like a head that regressed below the cursor. A registry
+ * outage holds the chunk's cursor so the range is retried; after `MAX_INGEST_ATTEMPTS` failures
+ * the registry lookup — the only shed-able dependency — is dropped and the row is written with the
+ * raw sender address, because PXE already validated the event itself: it must be recorded, never
+ * skipped. Each tick rescans `REORG_MARGIN` blocks behind the cursor (the store's txHash dedup
+ * makes that free).
+ *
+ * Every await that leaves the device is bounded by a timeout, so no hung RPC or registry fetch can
+ * wedge the tick latch; consecutive failed ticks back off exponentially. While head is static the
+ * tick skips the scan entirely — `headBlock` is a plain node read but `listIncoming` drags a full
+ * PXE sync behind it — with a periodic full pass so a static-head rebuild is still caught.
+ */
+
+import type { IStorageAdapter } from "../../storages/adapter"
+import type { TokenInTxService } from "../../../types/tokens"
+import type { ScannedTransferEvent, TransferEventSource } from "@obsidion/sdk"
+import type {
+  ContactsByL2,
+  ITagForwardResolver,
+  TransactionStoreWrites,
+} from "../../../xmtp/receiverTypes"
+import { logger } from "src/utils/logger"
+
+export type { ScannedTransferEvent, TransferEventSource }
+
+const LOG_PREFIX = "[TransferEventScanner]"
+export const TRANSFER_SCAN_POLL_INTERVAL_MS = 5_000
+export const TRANSFER_SCAN_REORG_MARGIN = 64
+export const TRANSFER_SCAN_MAX_BLOCKS_PER_TICK = 10_000
+export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
+const MAX_BACKOFF_MS = 60_000
+const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
+/** Failed ingests for one txHash before attribution degrades to the raw sender address. */
+const MAX_INGEST_ATTEMPTS = 3
+/** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
+const IDLE_TICKS_PER_FULL_PASS = 12
+
+export interface TransferScanContext {
+  accountAddress: string
+  /** Display identity written to the row's `to`. */
+  accountTag: string
+  networkId: string
+}
+
+export interface TransferEventScannerOptions {
+  source: TransferEventSource
+  storage: IStorageAdapter
+  transactionStore: TransactionStoreWrites
+  tags: ITagForwardResolver
+  contacts: ContactsByL2
+  token: { address: string; symbol: string; decimals: number }
+  pollIntervalMs?: number
+  sourceTimeoutMs?: number
+  scheduler?: {
+    setTimeout: (cb: () => void, ms: number) => unknown
+    clearTimeout: (handle: unknown) => void
+  }
+  now?: () => number
+}
+
+export class TransferEventScanner {
+  private readonly opts: TransferEventScannerOptions
+  private readonly pollIntervalMs: number
+  private readonly sourceTimeoutMs: number
+  private readonly scheduler: NonNullable<TransferEventScannerOptions["scheduler"]>
+  private readonly now: () => number
+  private context: TransferScanContext | undefined
+  private running = false
+  private tickInFlight = false
+  private consecutiveFailures = 0
+  private timer: unknown
+  /** Failed ingest attempts per txHash; at `MAX_INGEST_ATTEMPTS` the ingest goes degraded. */
+  private readonly ingestAttempts = new Map<string, number>()
+  private lastScannedHead: number | undefined
+  private idleTicks = 0
+
+  constructor(options: TransferEventScannerOptions) {
+    this.opts = options
+    this.pollIntervalMs = options.pollIntervalMs ?? TRANSFER_SCAN_POLL_INTERVAL_MS
+    this.sourceTimeoutMs = options.sourceTimeoutMs ?? TRANSFER_SCAN_SOURCE_TIMEOUT_MS
+    this.scheduler = options.scheduler ?? {
+      setTimeout: (cb, ms) => setTimeout(cb, ms),
+      clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+    }
+    this.now = options.now ?? Date.now
+  }
+
+  async start(context: TransferScanContext): Promise<void> {
+    if (this.running) this.stop()
+    this.context = context
+    this.running = true
+    await this.tickNow()
+  }
+
+  stop(): void {
+    this.running = false
+    this.context = undefined
+    this.clearTimer()
+  }
+
+  /**
+   * Scan once now; coalesces with an in-flight tick. Always a full pass — an explicit tick is a
+   * foreground resume or a pull-to-refresh, where skipping the reorg-margin rescan is exactly the
+   * wrong call. Only the background timer idles down.
+   */
+  async tickNow(): Promise<void> {
+    this.idleTicks = IDLE_TICKS_PER_FULL_PASS
+    return this.runTick()
+  }
+
+  private async runTick(): Promise<void> {
+    if (!this.running || !this.context || this.tickInFlight) return
+    this.tickInFlight = true
+    this.clearTimer()
+    const ctx = this.context
+    let ok = false
+    try {
+      ok = await this.scan(ctx)
+    } catch (err) {
+      logger.warn(`${LOG_PREFIX} scan failed:`, err)
+    } finally {
+      this.tickInFlight = false
+      this.consecutiveFailures = ok ? 0 : this.consecutiveFailures + 1
+      // Reschedule off CURRENT state, not the captured ctx: a restart mid-tick (new context
+      // object) must still get its next tick, else the scanner silently stops.
+      if (this.running && this.context !== undefined) {
+        this.timer = this.scheduler.setTimeout(() => void this.runTick(), this.nextDelayMs())
+      }
+    }
+  }
+
+  private nextDelayMs(): number {
+    if (this.consecutiveFailures === 0) return this.pollIntervalMs
+    return Math.min(this.pollIntervalMs * 2 ** this.consecutiveFailures, MAX_BACKOFF_MS)
+  }
+
+  /** Returns true when every chunk up to head completed (cursor at head). */
+  private async scan(ctx: TransferScanContext): Promise<boolean> {
+    const head = await this.bounded(this.opts.source.headBlock(), "headBlock")
+    let cursor = await this.loadCursor(ctx)
+
+    // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
+    // the cursor back to the surviving head, else the blocks between them are never rescanned and
+    // a transfer re-included on the new chain is lost for good.
+    if (cursor !== undefined && head < cursor) {
+      logger.warn(`${LOG_PREFIX} head ${head} regressed below cursor ${cursor}; rewinding`)
+      await this.saveCursor(ctx, head)
+      cursor = head
+    }
+
+    let anchor = await this.readAnchor(head)
+    // PXE rebuilt below the cursor: rewind so its re-decrypted blocks are rescanned.
+    if (cursor !== undefined && anchor < cursor) {
+      logger.warn(`${LOG_PREFIX} anchor ${anchor} below cursor ${cursor}; rewinding`)
+      await this.saveCursor(ctx, anchor)
+      cursor = anchor
+    }
+
+    let from = Math.max(1, Math.min(cursor ?? 1, head) - TRANSFER_SCAN_REORG_MARGIN)
+    if (head < from) return true
+
+    // `headBlock` is a plain node read; `listIncoming` drags a full PXE sync behind it. While head
+    // is static there is nothing new to decrypt, so skip the sync and let the tick idle.
+    if (head === this.lastScannedHead && this.idleTicks < IDLE_TICKS_PER_FULL_PASS) {
+      this.idleTicks++
+      return true
+    }
+    this.idleTicks = 0
+
+    while (from <= head) {
+      // A stale ctx (stop/restart mid-tick) aborts without counting as a failure.
+      if (!this.running || this.context !== ctx) return true
+      const chunkEnd = Math.min(from + TRANSFER_SCAN_MAX_BLOCKS_PER_TICK - 1, head)
+      const complete = await this.scanChunk(ctx, from, chunkEnd)
+      if (!this.running || this.context !== ctx) return true
+      if (!complete) return false
+      const scannedTo = Math.min(chunkEnd, anchor)
+      if (scannedTo >= from) await this.saveCursor(ctx, scannedTo)
+      if (anchor < chunkEnd) return true // not a failure; the next tick rescans and re-syncs
+      from = chunkEnd + 1
+      anchor = await this.readAnchor(head) // pre-list read for the next chunk
+    }
+    this.lastScannedHead = head
+    return true
+  }
+
+  private readAnchor(head: number): Promise<number> {
+    if (!this.opts.source.anchorBlock) return Promise.resolve(head)
+    return this.bounded(this.opts.source.anchorBlock(), "anchorBlock")
+  }
+
+  private async scanChunk(ctx: TransferScanContext, from: number, to: number): Promise<boolean> {
+    const events = await this.bounded(this.opts.source.listIncoming(from, to + 1), "listIncoming")
+    let complete = true
+    for (const event of events) {
+      if (!this.running || this.context !== ctx) return false
+      if (!this.isIncoming(event, ctx)) continue
+      const attempts = this.ingestAttempts.get(event.txHash) ?? 0
+      try {
+        await this.ingest(event, ctx, attempts >= MAX_INGEST_ATTEMPTS)
+        this.ingestAttempts.delete(event.txHash)
+      } catch (err) {
+        // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
+        this.ingestAttempts.set(event.txHash, attempts + 1)
+        complete = false
+        logger.warn(`${LOG_PREFIX} ingest deferred for ${event.txHash} (attempt ${attempts + 1}):`, err)
+      }
+    }
+    return complete
+  }
+
+  private bounded<T>(promise: Promise<T>, label: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`${label} timed out after ${this.sourceTimeoutMs}ms`)),
+        this.sourceTimeoutMs,
+      )
+      promise.then(
+        (v) => {
+          clearTimeout(timer)
+          resolve(v)
+        },
+        (err) => {
+          clearTimeout(timer)
+          reject(err)
+        },
+      )
+    })
+  }
+
+  private isIncoming(event: ScannedTransferEvent, ctx: TransferScanContext): boolean {
+    const me = ctx.accountAddress.toLowerCase()
+    return event.to.toLowerCase() === me && event.from.toLowerCase() !== me
+  }
+
+  private async ingest(
+    event: ScannedTransferEvent,
+    ctx: TransferScanContext,
+    degraded: boolean,
+  ): Promise<void> {
+    // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
+    // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
+    // to us. Matching only send/receive would file it a second time as a stranger receive.
+    if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
+
+    const displayFrom = await this.bounded(
+      this.attributeSender(event, ctx, degraded),
+      "attributeSender",
+    )
+    const timestamp =
+      (await this.bounded(
+        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
+        "blockTimestampMs",
+      )) ?? this.now()
+    // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
+    if (!this.running || this.context !== ctx) return
+    const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({
+      txHash: event.txHash,
+      from: displayFrom,
+      senderL2Address: event.from,
+      to: ctx.accountTag,
+      token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+      timestamp,
+      memo: event.memo,
+      blockNumber: event.blockNumber,
+      requestId: event.requestId,
+      amountAtomic: event.amount,
+      networkId: ctx.networkId,
+    })
+    if (inserted) logger.log(`${LOG_PREFIX} receive ${event.txHash} from ${displayFrom}`)
+  }
+
+  /**
+   * Display attribution: a saved contact's tag wins; else the claimed tag, only when the registry
+   * resolves it to the on-chain sender (then auto-added as a contact); else the raw address.
+   * A resolver transport failure throws so the caller defers — unless `degraded`, which skips the
+   * registry entirely and settles for the raw address after repeated deferrals.
+   */
+  private async attributeSender(
+    event: ScannedTransferEvent,
+    ctx: TransferScanContext,
+    degraded: boolean,
+  ): Promise<string> {
+    const contact = await this.opts.contacts.findByL2Address(event.from).catch(() => null)
+    if (contact?.tag) return contact.tag
+    if (!event.senderTag || degraded) return event.from
+
+    const resolved = await this.opts.tags.resolveL2(event.senderTag, ctx.networkId)
+    if (!resolved || resolved.l2Address.toLowerCase() !== event.from.toLowerCase()) {
+      logger.warn(
+        `${LOG_PREFIX} tag "${event.senderTag}" does not resolve to sender; using address`,
+      )
+      return event.from
+    }
+    await this.opts.contacts
+      .registerL2?.({ tag: event.senderTag, l2Address: event.from })
+      .catch((err) => logger.warn(`${LOG_PREFIX} contact auto-add failed:`, err))
+    return event.senderTag
+  }
+
+  private cursorKey(ctx: TransferScanContext): string {
+    return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
+  }
+
+  private async loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
+    const raw = await this.opts.storage.getItem(this.cursorKey(ctx))
+    const n = raw === null ? NaN : Number(raw)
+    return Number.isFinite(n) && n > 0 ? n : undefined
+  }
+
+  private async saveCursor(ctx: TransferScanContext, head: number): Promise<void> {
+    await this.opts.storage.setItem(this.cursorKey(ctx), String(head))
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== undefined) {
+      this.scheduler.clearTimeout(this.timer)
+      this.timer = undefined
+    }
+  }
+}
+
+/** Row token for a verified receive; the display amount follows the send path's `Number` model. */
+export function buildTokenInTxService(args: {
+  address: string
+  symbol: string | undefined
+  decimals: number
+  rawAmount: string
+}): TokenInTxService {
+  const symbol = args.symbol?.trim() || "?"
+  return {
+    address: args.address,
+    name: symbol,
+    symbol,
+    decimals: args.decimals,
+    logo: "",
+    amount: rawToDisplay(args.rawAmount, args.decimals),
+    price: 0,
+  }
+}
+
+function rawToDisplay(rawAmount: string, decimals: number): number {
+  let raw: bigint
+  try {
+    raw = BigInt(rawAmount)
+  } catch {
+    return 0
+  }
+  if (decimals <= 0) return Number(raw)
+  const divisor = 10n ** BigInt(decimals)
+  return Number(raw / divisor) + Number(raw % divisor) / Number(divisor)
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import type { AztecPaymentRequestContent, AztecSendTransferContent } from "@obsidion/sdk"
+import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import { RequestBroadcaster } from "../../src/xmtp/RequestBroadcaster"
 import type { IXmtpSender } from "../../src/xmtp/types"
@@ -25,16 +25,14 @@ class FakeXmtpSender implements IXmtpSender {
     return Object.fromEntries(addresses.map((a) => [a.toLowerCase(), true]))
   }
 
-  async sendTransfer(_peer: string, _content: AztecSendTransferContent): Promise<string> {
-    throw new Error("not used")
-  }
-
   async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
     this.sendRequestCalls.push({ peerAddress, content })
     if (this.sendRequestImpl) return this.sendRequestImpl(peerAddress, content)
     return "fake-msg-1"
   }
 }
+
+const REQ = "0x" + "0c".repeat(32)
 
 const token = {
   address: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
@@ -45,7 +43,7 @@ const token = {
 function announceInput(overrides: Record<string, unknown> = {}) {
   return {
     recipientXmtpAddress: PEER,
-    requestId: "req-1",
+    requestId: REQ,
     requesterTag: "alice",
     amountAtomic: "1000000",
     token,
@@ -64,7 +62,7 @@ describe("RequestBroadcaster.announce", () => {
     const { content } = fake.sendRequestCalls[0]
     expect(content.kind).toBe("request")
     if (content.kind === "request") {
-      expect(content.requestId).toBe("req-1")
+      expect(content.requestId).toBe(REQ)
       expect(content.requesterTag).toBe("alice")
       expect(content.amountAtomic).toBe("1000000")
       expect(content.note).toBe("lunch")
@@ -106,26 +104,12 @@ describe("RequestBroadcaster.announce", () => {
   })
 })
 
-describe("RequestBroadcaster.signalFulfilled / signalDeclined", () => {
-  it("sends a fulfilled signal with the tx hash", async () => {
-    const fake = new FakeXmtpSender()
-    const result = await new RequestBroadcaster(fake).signalFulfilled({
-      recipientXmtpAddress: PEER,
-      requestId: "req-1",
-      fulfillmentTxHash: "0x" + "ab".repeat(32),
-      networkId: "aztec-sandbox",
-    })
-    expect(result.status).toBe("sent")
-    const { content } = fake.sendRequestCalls[0]
-    expect(content.kind).toBe("request-fulfilled")
-    if (content.kind === "request-fulfilled") expect(content.requestId).toBe("req-1")
-  })
-
+describe("RequestBroadcaster.signalDeclined", () => {
   it("sends a declined signal", async () => {
     const fake = new FakeXmtpSender()
     const result = await new RequestBroadcaster(fake).signalDeclined({
       recipientXmtpAddress: PEER,
-      requestId: "req-1",
+      requestId: REQ,
       networkId: "aztec-sandbox",
     })
     expect(result.status).toBe("sent")

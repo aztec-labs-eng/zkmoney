@@ -23,6 +23,29 @@ is idempotent — it completes a partially-up stack, detects a wiped chain under
 `sandbox.json`, and never restarts a healthy anvil/aztec. Logs land in
 `/tmp/webwallet-sandbox-logs/`.
 
+### What the suite covers
+
+Specs live under `e2e/` in one folder per rail, and the folders are what CI shards on
+(`e2e/support/shards.json`). Everything shared — chain control, L1 funding, the onboarding walk,
+balance reads — lives in `e2e/support/` and holds no specs of its own.
+
+| Folder        | Rail                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------ |
+| `onboarding/` | PXE boot and route guards, the invitation page's states, the deposit-funded claim, a fault at every registration phase boundary, the analytics consent gate |
+| `payments/`   | Paylinks (direct + email-locked, create/claim/reclaim), a sponsored send to a @tag resolved from the Registry, payment-request links read by an account-less browser |
+| `bridge/`     | L1→L2 deposits over a one-time SIPA address, and L2→L1 withdrawal — direct, and swapped to another output — through to the L1 credit |
+| `migration/`  | Funds left on a retired deployment, and the modal that will not stay dismissed until they move |
+
+```shell
+pnpm test:e2e:onboarding                # one folder (also :payments, :bridge, :migration)
+pnpm test:e2e bridge/withdraw.spec      # one spec
+```
+
+Every spec runs against the live sandbox: real passkeys (a PRF-capable virtual authenticator over
+CDP), real contracts, a real relayer. Nothing is stubbed except in-browser proving on CI, which is
+upstream's to cover. Where a spec needs the chain to move it says so — `e2e/support/chain.ts` mines
+blocks and warps time over the node's debug RPC rather than sleeping.
+
 ### Watching the e2e
 
 The flows are minutes long and mostly assert on user-visible copy, so seeing one run is the
@@ -31,7 +54,7 @@ fastest way to judge what they actually cover.
 ```shell
 pnpm test:e2e:ui                        # Playwright UI: timeline + DOM snapshot per step
 pnpm test:e2e:headed                    # real browser window, full suite
-pnpm test:e2e:headed paylink            # ...one spec
+pnpm test:e2e:headed payments/paylink   # ...one spec
 E2E_SLOW_MO=250 pnpm test:e2e:headed    # pad every action so the UI is readable
 pnpm test:e2e:debug                     # Playwright Inspector, step through
 pnpm test:e2e:report                    # open the HTML report from the last run
@@ -45,6 +68,11 @@ enough evidence to diagnose it.
 
 `PW_REUSE_SERVER=1` reuses whatever already serves the port instead of rebuilding — worth it while
 iterating on a spec, wrong the moment you touch app source or a contract artifact.
+
+A sandbox that has been up a while has a chain clock behind wall time (it only advances when a
+block is mined), which makes every registration open already expired. The suite's global setup
+warps the chain up to now before the first spec, so a long-lived local stack behaves like a fresh
+CI one.
 
 ## Pointing it at another network
 

@@ -1,12 +1,10 @@
 /**
  * Receive catch-up registry.
  *
- * Incoming private transfers are ingested by two background loops that only
- * advance while the app is foregrounded (and at bootstrap): the
- * `XmtpInboxReceiverDriver` (pulls + processes XMTP transfer messages; may
- * defer a receive whose tx block isn't available yet by writing a pending
- * hint) and the `PendingReceiveHintPoller` (promotes those deferred hints once
- * the block lands). Pull-to-refresh historically only re-read the balance
+ * Incoming state is ingested by background loops that only advance while the
+ * app is foregrounded (and at bootstrap): the `XmtpInboxReceiverDriver`
+ * (payment-request + connect-back messages) and the `TransferEventScanner`
+ * (chain-native incoming transfers). Pull-to-refresh historically only re-read the balance
  * (`loadAssets` → `balance_of_private`), which can't surface a note neither
  * loop has ingested yet — so a freshly received transfer stayed invisible until
  * the next foreground/restart.
@@ -24,12 +22,10 @@
  *     and the following balance read; it does NOT pause the loops' own interval
  *     timers, which keep firing — that background-vs-foreground PXE race is a
  *     pre-existing condition this registry neither introduces nor solves.
- *   - Triggers run in ascending `order`. The driver registers at order 0 and
- *     the hint poller at order 1 so, within a single pass, the driver writes
- *     any new pending hint *before* the poller tries to promote it — otherwise
- *     a deferred-then-available receive would need two refreshes. Registration
- *     happens from independent async mounts, so source order can't be relied
- *     on; the explicit `order` makes it deterministic.
+ *   - Triggers run in ascending `order`: the driver at 0, the transfer
+ *     scanner at 1. Registration happens from independent async mounts, so
+ *     source order can't be relied on; the explicit `order` makes it
+ *     deterministic.
  *
  * A throwing trigger is caught and logged so one failing loop never blocks the
  * others or the balance read.

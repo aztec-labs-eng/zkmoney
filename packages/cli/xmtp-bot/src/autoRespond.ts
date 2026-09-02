@@ -1,12 +1,9 @@
 /**
  * Auto-respond policy for `listen`: pay incoming requests within the cap
- * (local send → request-fulfilled signal → transfer message), log everything
+ * (local send carrying the request id in `Transfer.meta` → transfer message), log everything
  * as JSON lines. Over-cap or unaffordable requests are held for the operator.
  */
 
-import { buildAztecSendTransfer } from "@obsidion/sdk"
-import { RequestBroadcaster } from "@obsidion/front-core/dist/xmtp/RequestBroadcaster.js"
-import { TransferBroadcaster } from "@obsidion/front-core/dist/xmtp/TransferBroadcaster.js"
 import type { IncomingRequestInput } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
 import type { RequestStorage } from "@obsidion/front-core/dist/core/storages/RequestStorage.js"
 import type { AztecWallet } from "./aztec.ts"
@@ -103,41 +100,9 @@ export async function handleIncomingRequest(
   const { txHash } = await opts.wallet.transferToTag({
     recipientL2Address: resolution.l2Address,
     amount: human,
+    requestId: input.requestId,
   })
   await opts.requests.applyStatus(input.requestId, "fulfilled", txHash)
-
-  const peerXmtp = resolution.xmtpAddress ?? (await requesterXmtp(opts, input.requesterTag))
-  if (!peerXmtp) {
-    log.raw({
-      kind: "request-paid",
-      requestId: input.requestId,
-      txHash,
-      warning: "no-xmtp-handle: paid on-chain but could not signal fulfillment",
-    })
-    return
-  }
-
-  const requestBroadcaster = new RequestBroadcaster(opts.xmtp)
-  await requestBroadcaster.signalFulfilled({
-    recipientXmtpAddress: peerXmtp,
-    requestId: input.requestId,
-    fulfillmentTxHash: txHash,
-    networkId: opts.networkId,
-  })
-  // Also ship the transfer message so the requester's chat shows the verified payment.
-  const transferBroadcaster = new TransferBroadcaster(opts.xmtp)
-  await transferBroadcaster.broadcast({
-    recipientXmtpAddress: peerXmtp,
-    senderTag: opts.tag,
-    token: {
-      address: opts.wallet.defaultTokenAddress,
-      symbol: opts.wallet.tokenSymbol,
-      decimals: opts.wallet.tokenDecimals,
-    },
-    amountAtomic: amount,
-    networkId: opts.networkId,
-    txHash,
-  })
 
   log.raw({
     kind: "request-paid",
@@ -148,6 +113,3 @@ export async function handleIncomingRequest(
     balanceAfter: (await opts.wallet.getBalance()).toString(),
   })
 }
-
-// buildAztecSendTransfer is re-exported for tests asserting the fulfillment wire shape.
-export { buildAztecSendTransfer }

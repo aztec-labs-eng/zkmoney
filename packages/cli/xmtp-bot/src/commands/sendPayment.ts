@@ -1,9 +1,7 @@
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
-import { buildAztecSendTransfer } from "@obsidion/sdk"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
 import { loadOrCreateIdentity } from "../identity.ts"
-import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
 import { getOrCreateWallet } from "../aztec.ts"
 import { resolveRecipient } from "../contacts.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
@@ -14,6 +12,7 @@ export interface SendPaymentOptions {
   recipient: string
   /** Human-readable amount, e.g. "10" for 10 DAI. Decimals OK. */
   amount: string
+  note?: string
   config: ResolvedConfig
 }
 
@@ -29,13 +28,6 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     storage,
     resolveTag: makeResolveTag(opts.config),
   })
-  if (!recipient.xmtpAddress) {
-    throw new Error(
-      `Recipient "${opts.recipient}" has no known XMTP handle (no Registry binding and no ` +
-        `handshake-learned one) — cannot deliver the transfer message.`,
-    )
-  }
-
   const identity = await loadOrCreateIdentity({
     tag: opts.tag,
     network: opts.config.network,
@@ -66,28 +58,13 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     amount: opts.amount,
     token: wallet.defaultTokenAddress,
   })
+  // The sender tag rides the on-chain `Transfer.meta`; the recipient's chain scan
+  // discovers the event by PXE sync and attributes it via the registry.
   const { txHash, amountAtomic } = await wallet.transferToTag({
     recipientL2Address: recipient.l2Address,
     amount: opts.amount,
+    senderTag: identity.persisted.tag,
+    memo: opts.note,
   })
   log.info("transfer confirmed", { txHash, amountAtomic: amountAtomic.toString() })
-
-  // Under codec 2.0 the wire shape carries `txHash` as a required
-  // top-level field; the recipient discovers the on-chain TransferEvent
-  // via PXE sync and verifies via `TokenService.verifyTransferClaims`.
-  const content = buildAztecSendTransfer({
-    senderTag: identity.persisted.tag,
-    token: {
-      address: wallet.defaultTokenAddress,
-      symbol: wallet.tokenSymbol,
-      decimals: wallet.tokenDecimals,
-    },
-    amountAtomic: amountAtomic.toString(),
-    networkId: `aztec-${opts.config.network}`,
-    txHash,
-  })
-
-  const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
-  const messageId = await sendPaymentMetadata(client, recipient.xmtpAddress, content)
-  log.info("payment metadata sent", { messageId, txHash })
 }

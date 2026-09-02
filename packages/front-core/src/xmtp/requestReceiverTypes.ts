@@ -14,10 +14,8 @@ export interface RequestStoreWrites {
     status: RequestTerminalStatus,
     txHash?: string,
   ): Promise<{ applied: boolean }>
-  /** Row lookup for binding / verification. Required when those ports are wired. */
+  /** Row lookup for the binding gate. Required when a binding resolver is wired. */
   findById?(requestId: string): Promise<StoredRequestView | null>
-  /** Remember an unverified fulfilment tx for the reconciler; does not change status. */
-  recordFulfillmentClaim?(requestId: string, txHash: string): Promise<void>
 }
 
 /** Row fields the receiver reads for bind / verify. */
@@ -77,10 +75,6 @@ export type RequestIgnoreReason =
   | "no-matching-request"
   /** Peer ≠ Registry XMTP binding for the claimed tag. */
   | "sender-binding-mismatch"
-  /** Fulfilled flip on a non-outgoing row. */
-  | "not-outgoing"
-  /** Verified tx token/amount does not satisfy the request. */
-  | "fulfillment-mismatch"
 
 export type RequestDeferReason =
   | "store-write-failure"

@@ -823,12 +823,12 @@ export const useAsset = (options?: UseAssetOptions) => {
     return isSameAccount
   }
 
-  // Refresh balances when an incoming XMTP-driven transfer is written into
-  // the local store. `incomingTransfer` fires from
+  // Refresh balances when an incoming transfer is written into the local
+  // store. `incomingTransfer` fires from
   // `TransactionStore.addIncomingTokenTransaction` after the lock-protected
   // write, by which point the recipient's PXE has already ingested the
-  // spendable note (via the verifier adapter's `offchain_receive` simulate
-  // + `registerSender` setup). Without this subscription, the home/asset
+  // spendable note (the scanner's `getPrivateEvents` call syncs PXE
+  // first). Without this subscription, the home/asset
   // balance stays at whatever the last `loadAssets` call cached, and the
   // user has to pull-to-refresh or restart to see the new amount.
   //

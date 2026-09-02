@@ -11,7 +11,7 @@
  * their own.
  */
 
-import type { AztecPaymentRequestContent, AztecSendTransferContent } from "@obsidion/sdk"
+import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 /**
  * Minimal interface the broadcaster needs from an XMTP transport.
@@ -28,60 +28,11 @@ import type { AztecPaymentRequestContent, AztecSendTransferContent } from "@obsi
  */
 export interface IXmtpSender {
   canMessage(addresses: string[]): Promise<Record<string, boolean>>
-  sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string>
   /**
-   * Send a payment-request lifecycle message (announce / fulfilled / declined).
-   * Same transport contract as `sendTransfer` — resolves to the XMTP message
+   * Send a payment-request lifecycle message (announce / declined). Resolves to the XMTP message
    * id, throws if the client isn't ready or the network call fails.
    */
   sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string>
-}
-
-/**
- * Inputs to `TransferBroadcaster.broadcast`. Mirrors the shape needed to
- * build an `AztecSendTransferContent` plus the recipient routing info.
- */
-export interface BroadcastInput {
-  /**
-   * Recipient's XMTP address as resolved from the ens-gateway tag
-   * lookup. `null` / `undefined` / `""` means the recipient has no
-   * XMTP binding; the broadcaster will skip with reason
-   * `"no-xmtp-address"` without calling the adapter.
-   */
-  recipientXmtpAddress: string | null | undefined
-
-  /** Normalized Aztec tag of the sender (e.g. `"alice"`). */
-  senderTag: string
-
-  /** The token's on-chain address (hex) and UI metadata. */
-  token: {
-    address: string
-    symbol?: string
-    decimals: number
-  }
-
-  /**
-   * Amount in the token's smallest units. Stringified or bigint, coerced
-   * to string on the wire to avoid JSON precision loss.
-   */
-  amountAtomic: string | bigint
-
-  /**
-   * Identifier for the Aztec network the transfer happened on — e.g.
-   * `"aztec-sandbox"`, `"aztec-testnet"`.
-   */
-  networkId: string
-
-  /** Optional short memo, ≤500 chars per the content-type schema. */
-  memo?: string
-
-  /**
-   * Hash of the on-chain tx that emitted the `TransferEvent`. Required
-   * on the 2.0 wire shape — the recipient uses this to look up the
-   * receipt and run `TokenService.verifyTransferClaims` against the
-   * on-chain event.
-   */
-  txHash: string
 }
 
 // ── Inbox client port ───────────────────────────────────────────────────────
