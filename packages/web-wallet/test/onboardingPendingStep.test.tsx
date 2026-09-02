@@ -1454,7 +1454,11 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(container.textContent).toContain("@taga is reserved for you")
   })
 
-  it("the hand-off's I'll do this later enters on the campaign passkey without claiming", async () => {
+  it("the hand-off's I'll do this later reserves the name and defers only the deposit", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
     await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     expect(container.textContent).toContain("Register @taga")
 
@@ -1466,16 +1470,12 @@ describe("deposit terms step — before any passkey prompt", () => {
       pubkeyHex: "ab12",
     })
     expect(h.createAccount).not.toHaveBeenCalled()
-    // The name is left for Home to prompt for; entering must not spend a claim on it.
-    expect(h.claimTag).not.toHaveBeenCalled()
-    // Entering nameless from a prefilled claim link must not persist the URL's tag as a claimed
-    // name — a handle here would wave the nameless wallet past NameGate.
-    const identity = loadWalletIdentity()
-    expect(identity).not.toBeNull()
-    expect(identity?.handle).toBeUndefined()
+    // The tag is claimed on both routes out of the terms; only the deposit is put off.
+    expect(h.claimTag).toHaveBeenCalledTimes(1)
     expect(h.fireEvent).toHaveBeenCalledWith(
-      "onboarding_completed",
-      expect.objectContaining({ named: false }),
+      "registration_terms_accepted",
+      expect.objectContaining({ deposit_intent: false }),
     )
+    expect(container.textContent).toContain("@taga is reserved for you")
   })
 })
