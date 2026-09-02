@@ -193,11 +193,21 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
 /**
  * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
- * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's
- * `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
+ * wallet fills it with a versioned TLV byte stream (sdk `transferMeta.ts`); other sends are all-zero. The
+ * sdk's `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
  * the event capacity and the tokens must be recompiled.
  */
 export const TRANSFER_META_LEN = 7
+
+/**
+ * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
+ * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
+ * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would
+ * be silently dropped from the wire.
+ *
+ * X caps handles at 15 chars; the headroom is for tags claimed off the X rail.
+ */
+export const MAX_TAG_LENGTH = 32
 
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)

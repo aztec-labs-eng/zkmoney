@@ -6,7 +6,7 @@ import {
   buildConnectBack,
   CONNECT_BACK_VERSION,
   CONNECT_BACK_UUID_MAX_LEN,
-  AztecSendTransferContentTypeId,
+  AztecPaymentRequestContentTypeId,
   type ConnectBackContent,
 } from "./index.js"
 
@@ -176,12 +176,12 @@ describe("ConnectBackCodec.decode error paths", () => {
   })
 
   it("throws CodecDecodeError when a foreign content-type's payload is fed in", () => {
-    // Wrong content type on the wrapper + a transfer-shaped body that does not
-    // match the connect-back schema → schema validation rejects it.
+    // Wrong content type on the wrapper + a body that does not match the
+    // connect-back schema → schema validation rejects it.
     const foreign = JSON.stringify({ senderTag: "alice", amount: "1000000" })
     expect(() =>
       CODEC.decode({
-        type: AztecSendTransferContentTypeId,
+        type: AztecPaymentRequestContentTypeId,
         parameters: {},
         content: new TextEncoder().encode(foreign),
         fallback: "x",
