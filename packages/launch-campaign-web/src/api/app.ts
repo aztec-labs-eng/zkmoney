@@ -32,7 +32,7 @@ import { ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
 import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
 import { parseAdmissionVerifyRequest, verifyAdmissionByAddress } from "./admissionVerify"
 import type { Auth, CampaignContext } from "./auth"
-import { dbGet, dbTransaction, type Db } from "./db"
+import { dbGet, dbRun, dbTransaction, type Db } from "./db"
 import {
   claimedCategories,
   claimExists,
@@ -54,14 +54,12 @@ import {
   savePushSubscription,
 } from "./push"
 import { setAccessGranted } from "./access"
-import {
-  resolveCamp,
-  type CampaignStatusAttestation,
-} from "./campaignStatus"
+import { resolveCamp, subjectAddress } from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
+  grantEntitlement,
   proxyCheckAvailability,
   proxyPredictAccount,
   proxyReserveName,
@@ -87,8 +85,6 @@ const ELIGIBILITY_CATEGORIES: number[] = Object.values(ELIGIBLE_ADDRESS_CATEGORY
 
 const MINUTE = 60_000
 
-const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
-const HEX32_RE = /^0x[0-9a-fA-F]{64}$/
 
 /** The transport peer: the dev server's Node socket or the API Gateway event, duck-typed off c.env
  * (no AWS imports). Unspoofable, but behind the Vercel rewrite it is the edge, not the viewer. */
@@ -152,7 +148,7 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   originSecret: "",
   trustedProxyToken: "",
   rateLimitPepper: "launch-campaign-dev-pepper",
-  statusSigner: null,
+  entitlementsToken: "",
 }
 
 export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignContext>): Hono {
@@ -206,32 +202,29 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   }
 
   /**
-   * The campaign's signed word that this caller earned their tag, or undefined. Signed only for
-   * the session user's OWN bootstrap address: attesting for whatever key the body names would let
-   * one account spend another's achievement. account-service cross-checks the subject against the
-   * address its gate recovers, so a mismatched key is refused there too.
+   * Tells account-service what this user earned, so it prices their name accordingly. Called
+   * wherever a camp can be reached; idempotent on the far side, so a repeat is a no-op and a
+   * failure costs a retry on the user's next action rather than the tag.
    */
-  async function earnedStatus(
-    c: Context,
-    keyId: string,
-    nameHash: string,
-  ): Promise<CampaignStatusAttestation | undefined> {
-    if (!ctx.statusSigner || !ADDRESS_RE.test(keyId) || !HEX32_RE.test(nameHash)) return undefined
-    const session = await auth.api.getSession({ headers: c.req.raw.headers })
-    if (!session) return undefined
-    const owned = await dbGet<{ one: number }>(
+  async function syncEntitlement(userId: string): Promise<void> {
+    if (!ctx.entitlementsToken) return
+    const pushed = await dbGet<{ camp: string | null }>(
       db,
-      `select 1 as "one" from "walletAddress" where "user_id" = ? and lower("address") = ?`,
-      [session.user.id, keyId.toLowerCase()],
+      `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
+      [userId],
     )
-    if (!owned) return undefined
-    const camp = await resolveCamp(db, session.user.id)
-    if (camp === null) return undefined
-    return ctx.statusSigner.sign({
-      subject: keyId as `0x${string}`,
-      nameHash: nameHash as `0x${string}`,
-      camp,
-    })
+    if (pushed?.camp) return
+    const camp = await resolveCamp(db, userId)
+    if (camp === null) return
+    const subject = await subjectAddress(db, userId)
+    if (!subject) return
+    const granted = await grantEntitlement(
+      { accountServiceUrl: ctx.accountServiceUrl },
+      { subject, camp, token: ctx.entitlementsToken },
+    )
+    if (granted) {
+      await dbRun(db, `update "user" set "entitlement_camp" = ? where "id" = ?`, [camp, userId])
+    }
   }
 
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
@@ -245,17 +238,14 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       nameHash?: unknown
       userAddress?: unknown
     } | null
-    const keyId = typeof body?.keyId === "string" ? body.keyId : ""
-    const nameHash = typeof body?.nameHash === "string" ? body.nameHash : ""
     const result = await proxyReserveName(
       { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
       {
-        keyId,
-        nameHash,
+        keyId: typeof body?.keyId === "string" ? body.keyId : "",
+        nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
         userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
         viewerAddress: clientAddress(c, ctx.originSecret),
-        campaignStatus: await earnedStatus(c, keyId, nameHash),
       },
     )
     if (result.retryAfterSec !== undefined) {
@@ -397,6 +387,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       }
       return inserted
     })
+    if (awarded) await syncEntitlement(userId)
     return c.json({ awarded })
   })
 
@@ -406,6 +397,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
     if (!session) throw apiError(401, "Unauthorized")
     const links = await ensureInviteLinks(db, session.user.id)
+    await syncEntitlement(session.user.id)
     const handle = (session.user as { handle?: string | null }).handle ?? null
     if (links.some((link) => !link.ogImageKey)) {
       // Card generation failed at sign-up (or predates configuration); retry off-request.
@@ -433,6 +425,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   /** The signed-in user's admission state (src/api/rewards.ts). */
   app.get("/api/admission", async (c) => {
     const userId = await requireUserId(c)
+    await syncEntitlement(userId)
     const state = await admissionState(db, userId)
     // Sessions cascade away with their user row; reaching here without one is a delete race.
     if (!state) throw apiError(404, "Unknown user")

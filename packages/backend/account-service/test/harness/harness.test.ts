@@ -49,7 +49,7 @@ describe("domainOnlyConfig", () => {
       IS_TEST_MODE: true,
       trustedProxyToken: "",
       freeze: false,
-      campaignAttesters: [],
+      entitlementsToken: "",
       chainId: 31337n,
       registry: `0x${"11".repeat(20)}`,
       domainOwnerPrivateKey: `0x${"77".repeat(32)}`,

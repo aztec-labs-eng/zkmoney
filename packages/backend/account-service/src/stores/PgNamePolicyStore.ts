@@ -107,13 +107,35 @@ export class PgNamePolicyStore {
   }
 
   /**
+   * Records what `subject` earned. Add-only and idempotent: the first camp stands, so a repeated
+   * grant (the campaign re-pinging after a restart, say) is a no-op rather than a rewrite.
+   * Returns true when this call created the row.
+   */
+  async grantEntitlement(subject: string, camp: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `INSERT INTO entitlements (subject, camp) VALUES ($1, $2)
+       ON CONFLICT (subject) DO NOTHING`,
+      [subject.toLowerCase(), camp],
+    )
+    return (result.rowCount ?? 0) > 0
+  }
+
+  /** The camp `subject` earned, or undefined. Read on every sign to price the name. */
+  async entitlementFor(subject: string): Promise<string | undefined> {
+    const result = await this.pool.query(`SELECT camp FROM entitlements WHERE subject = $1`, [
+      subject.toLowerCase(),
+    ])
+    return result.rows.length > 0 ? (result.rows[0] as { camp: string }).camp : undefined
+  }
+
+  /**
    * Get-or-create the signed-terms row for a name. Nonce and amounts are decided once, at first
    * issuance, and every later call returns the SAME persisted values (even against a changed
    * schedule config) — the deadline may refresh on a re-sign, the quote must not, and the contract
    * burns a terms nonce only on a successful `register()`, so reusing it across re-signs is safe.
-   * The reduced schedule needs BOTH: `earned` (the caller verified a campaign attestation) and
-   * room under `reducedMax`. Without the attestation a name is quoted the standard schedule, so a
-   * free tag can never be issued to someone who has not reached a qualifying state.
+   * The reduced schedule needs BOTH: `earned` (the subject holds an entitlement) and room under
+   * `reducedMax`. Without one a name is quoted the standard schedule, so a free tag can never be
+   * issued to someone who has not reached a qualifying state.
    *
    * A standard row upgrades to reduced once the user earns it — the amounts only ever fall, the
    * nonce is preserved, and an already-reduced row never downgrades. Reserving happens before

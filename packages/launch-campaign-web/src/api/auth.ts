@@ -14,7 +14,6 @@ import {
   type BackgroundTasks,
   type SignedUpUser,
 } from "./invites"
-import { createStatusSigner, type StatusSigner } from "./campaignStatus"
 import { migrate } from "./migrate"
 import { createOgImageService, type OgImageService } from "./og-image"
 import { awardReward } from "./rewards"
@@ -302,8 +301,8 @@ export interface CampaignContext {
   trustedProxyToken: string
   /** HMAC key for stored rate-limit keys, derived from the auth secret. */
   rateLimitPepper: string
-  /** Signs the campaign's word that a user earned their tag; null attests nothing. */
-  statusSigner: StatusSigner | null
+  /** Shared bearer token for account-service's entitlements route; "" skips the write. */
+  entitlementsToken: string
   /** True only for the in-process vite dev server, which is what gates the dev-only routes. */
   localDev: boolean
 }
@@ -361,7 +360,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     originSecret: env.originSecret,
     trustedProxyToken: env.trustedProxyToken,
     rateLimitPepper: env.authSecret,
-    statusSigner: createStatusSigner(env.statusSigningKey, env.statusChainId),
+    entitlementsToken: env.entitlementsToken,
     localDev: !env.deployed,
   }
   return { auth, db, campaign }

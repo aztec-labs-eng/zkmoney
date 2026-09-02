@@ -23,10 +23,6 @@ import type {
   ReservationOutcome,
 } from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
-import {
-  verifyCampaignStatus,
-  type CampaignStatusAttestation,
-} from "./campaignStatus.js"
 import { buildSignedTermsTypedData } from "./registrationTerms.js"
 
 // A chain-read blip clears in a block or two, so the client should come straight back.
@@ -38,12 +34,9 @@ export interface SignNameInput {
   keyId: string
   nameHash: Hex
   userAddress: Address
-  /** The address the credential gate recovered. An attestation is only honoured for this address,
-   * never for the caller's self-declared keyId. */
+  /** The address the credential gate recovered. Entitlements are read against this, never the
+   * caller's self-declared keyId. */
   credentialSubject?: Address
-  /** The campaign's signed word that this subject earned the tag. Absent means not earned, which
-   * quotes the standard schedule. */
-  campaignStatus?: CampaignStatusAttestation
 }
 
 export interface SignNameOutput {
@@ -244,7 +237,7 @@ export class DomainService {
       claim = { signature, nonce: reservation.nonce, deadline: reservation.deadline }
     }
 
-    const earned = await this.earnedReducedTerms(input)
+    const earned = await this.earnedReducedTerms(input.credentialSubject)
     const terms = await this.maybeSignTerms(
       input.nameHash,
       input.userAddress,
@@ -260,37 +253,32 @@ export class DomainService {
   }
 
   /**
-   * Whether this request carries proof that its subject earned the reduced schedule. Thrown, not
-   * degraded: a present-but-invalid attestation is a caller error, and quietly quoting the standard
-   * schedule instead would hide a forged or stale one behind a plausible price. Absent is not an
-   * error — it simply means "not earned".
+   * Records that `subject` earned the reduced schedule. Idempotent, so the campaign may re-send
+   * without minting a second grant.
    */
-  private async earnedReducedTerms(input: SignNameInput): Promise<boolean> {
-    if (!input.campaignStatus) return false
-    const subject = input.credentialSubject
-    if (!subject) {
-      throw new HttpError(400, "campaign status needs a gate-verified subject", {
-        details: { reason: "bad_campaign_status" },
-      })
-    }
-    const result = await verifyCampaignStatus({
-      attestation: input.campaignStatus,
-      attesters: this.config.campaignAttesters,
-      chainId: Number(this.config.chainId),
-      subject,
-      nameHash: input.nameHash,
-    })
-    if (!result.ok) {
-      throw new HttpError(400, `campaign status rejected: ${result.reason}`, {
-        details: { reason: "bad_campaign_status", rejected: result.reason },
-      })
-    }
-    return true
+  async grantEntitlement(subject: Address, camp: string): Promise<boolean> {
+    return this.policy.grantEntitlement(subject, camp)
   }
 
   /**
-   * Signs the terms the store quotes for this name: the reduced schedule when the subject earned
-   * it and the campaign cap has room, the standard one otherwise. Degrades to "no terms" rather than failing the whole sign —
+   * Whether this request's subject holds an entitlement. Read against the address the credential
+   * gate recovered, so a caller cannot price someone else's name by naming their key. A store
+   * outage reads as "not earned": quoting the standard schedule is the safe side of that failure,
+   * since the alternative is handing out a free tag on a failed lookup.
+   */
+  private async earnedReducedTerms(subject: Address | undefined): Promise<boolean> {
+    if (!subject) return false
+    try {
+      return (await this.policy.entitlementFor(subject)) !== undefined
+    } catch (err) {
+      console.error("[domain] entitlement lookup failed, quoting the standard schedule:", err)
+      return false
+    }
+  }
+
+  /**
+   * Signs the terms the store quotes for this name: the reduced schedule when the subject holds an
+   * entitlement and the campaign cap has room, the standard one otherwise. Degrades to "no terms" rather than failing the whole sign —
    * the NameClaim above is the essential grant, and absent terms the contract's immutable schedule
    * still lets the caller register. The signature binds the persisted nonce and amounts, so a
    * re-sign after a config change re-quotes the ORIGINAL schedule with a fresh deadline.

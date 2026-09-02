@@ -1,25 +1,8 @@
 import { DatabaseSync } from "node:sqlite"
-import { hashTypedData } from "viem"
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { describe, expect, it } from "vitest"
-import {
-  CAMP,
-  campaignStatusTypedData,
-  createStatusSigner,
-  resolveCamp,
-} from "../src/api/campaignStatus"
+import { CAMP, resolveCamp, subjectAddress } from "../src/api/campaignStatus"
 import { dbRun, type Db } from "../src/api/db"
 import { migrate } from "../src/api/migrate"
-
-/**
- * The digest account-service verifies against. Recomputed here from the literal type, so a change
- * to the field order, the type string or the domain fails on this side too rather than only
- * showing up as every attestation being rejected in production.
- */
-const PINNED_DIGEST = "0x301fa4ff75c498553729405538a53ff6c141c38a23de2b6e777b194494bd08f9"
-
-const SUBJECT = `0x${"11".repeat(20)}` as const
-const NAME_HASH = `0x${"22".repeat(32)}` as const
 
 async function userDb(): Promise<Db> {
   const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
@@ -59,21 +42,6 @@ async function addFriend(db: Db, n: number): Promise<void> {
   )
 }
 
-describe("campaignStatusTypedData", () => {
-  it("hashes to the digest account-service pins", () => {
-    const digest = hashTypedData(
-      campaignStatusTypedData(1, {
-        subject: SUBJECT,
-        nameHash: NAME_HASH,
-        camp: CAMP.ZKMONEY,
-        issuedAt: 1000n,
-        expiry: 2000n,
-      }),
-    )
-    expect(digest).toBe(PINNED_DIGEST)
-  })
-})
-
 describe("resolveCamp", () => {
   it("is null for a user who has earned nothing", async () => {
     expect(await resolveCamp(await userDb(), "u1")).toBeNull()
@@ -101,36 +69,19 @@ describe("resolveCamp", () => {
   })
 })
 
-describe("createStatusSigner", () => {
-  it("attests nothing without a configured key", () => {
-    expect(createStatusSigner(undefined, 1)).toBeNull()
+describe("subjectAddress", () => {
+  it("is null until the user has a wallet address", async () => {
+    expect(await subjectAddress(await userDb(), "u1")).toBeNull()
   })
 
-  it("signs a recoverable attestation bound to one subject and one name", async () => {
-    const key = generatePrivateKey()
-    const signer = createStatusSigner(key, 1)!
-    const attestation = await signer.sign({
-      subject: SUBJECT,
-      nameHash: NAME_HASH,
-      camp: CAMP.ZKMONEY,
-    })
-    expect(attestation.subject).toBe(SUBJECT)
-    expect(attestation.nameHash).toBe(NAME_HASH)
-    expect(Number(attestation.expiry)).toBeGreaterThan(Number(attestation.issuedAt))
-    const valid = await privateKeyToAccount(key).address
-    const { verifyTypedData } = await import("viem")
-    expect(
-      await verifyTypedData({
-        ...campaignStatusTypedData(1, {
-          subject: attestation.subject,
-          nameHash: attestation.nameHash,
-          camp: attestation.camp,
-          issuedAt: BigInt(attestation.issuedAt),
-          expiry: BigInt(attestation.expiry),
-        }),
-        address: valid,
-        signature: attestation.signature,
-      }),
-    ).toBe(true)
+  it("lowercases the primary address, which is what account-service keys on", async () => {
+    const db = await userDb()
+    await dbRun(
+      db,
+      `insert into "walletAddress" ("id", "user_id", "address", "chain_id", "is_primary", "created_at")
+       values ('w1', 'u1', ?, 1, 1, ?)`,
+      [`0x${"AB".repeat(20)}`, new Date().toISOString()],
+    )
+    expect(await subjectAddress(db, "u1")).toBe(`0x${"ab".repeat(20)}`)
   })
 })
