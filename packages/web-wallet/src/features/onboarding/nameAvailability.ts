@@ -7,7 +7,7 @@
  * decides the claim and re-checks both gates itself.
  */
 import { useEffect, useState } from "react"
-import { composeWireNameHash, isValidTag } from "@obsidion/front-core"
+import { composeWireNameHash, isValidTag, normalizeTag } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 
@@ -22,7 +22,9 @@ function isStatus(value: unknown): value is Exclude<NameAvailability, "unknown">
 
 /**
  * One probe of a bare tag. Never throws: a non-200, an unrecognised body, the timeout and an
- * offline browser all read as "unknown".
+ * offline browser all read as "unknown". The tag is folded here rather than trusted from the
+ * caller: `composeWireNameHash` hashes what it is given, so an unfolded tag probes a node no
+ * resolver would ever look up.
  *
  * The request is spelled out here because front-core's `AccountServiceClient` carries no
  * availability method. Move it onto that client once it has one.
@@ -33,7 +35,7 @@ export async function probeNameAvailability(handle: string): Promise<NameAvailab
   try {
     const config = getConfig()
     const tuple = await getOxideTuple(config)
-    const nameHash = composeWireNameHash(handle, requireTupleField(tuple, "ensDomain"))
+    const nameHash = composeWireNameHash(normalizeTag(handle), requireTupleField(tuple, "ensDomain"))
     const res = await fetch(
       `${config.accountServiceUrl.replace(/\/$/, "")}/domain/available?nameHash=${nameHash}`,
       { headers: { accept: "application/json" }, signal: controller.signal },
