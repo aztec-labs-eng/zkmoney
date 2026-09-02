@@ -46,6 +46,15 @@ describe("probeNameAvailability", () => {
     expect(url.searchParams.get("nameHash")).toMatch(/^0x[0-9a-f]{64}$/)
   })
 
+  it("folds the tag itself, so a caller that forgets cannot probe a stray node", async () => {
+    const fetchMock = answering({ status: "available" })
+    vi.stubGlobal("fetch", fetchMock)
+    await probeNameAvailability("ABC-DEF")
+    await probeNameAvailability("abc-def")
+    const [a, b] = fetchMock.mock.calls.map((c) => new URL(c[0]).searchParams.get("nameHash"))
+    expect(a).toBe(b)
+  })
+
   it("reads a refusal, an unrecognised status and a dead network as unknown", async () => {
     vi.stubGlobal("fetch", answering({ error: "down" }, 503))
     expect(await probeNameAvailability("satoshi")).toBe("unknown")
