@@ -10,18 +10,19 @@ import type { Hex } from "viem"
 import { PasskeyIdentityMapStore } from "../platform/passkey/PasskeyIdentityMapStore"
 import { UserProfileStorage } from "../profile/UserProfileStorage"
 
-/** First candidate whose wire nameHash matches, in the form that hashed; null when none does. */
+/** First candidate that hashes to the name, as the bare folded tag; null when none does. */
 export function matchLocalTag(
   nameHash: Hex,
   ensDomain: string,
   candidates: readonly (string | null | undefined)[],
 ): string | null {
-  // Dedup keys on the raw candidate: the matcher tries case-preserved and lowercase forms, so
-  // collapsing case here would drop exactly the variant the first attempt exists for.
+  // The matcher folds case itself, so variants of one tag are a single attempt.
   const seen = new Set<string>()
   for (const raw of candidates) {
-    if (raw == null || seen.has(raw)) continue
-    seen.add(raw)
+    if (raw == null) continue
+    const key = raw.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
     const tag = matchWireNameHash(raw, ensDomain, nameHash)
     if (tag) return tag
   }

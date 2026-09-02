@@ -32,12 +32,12 @@ describe("matchLocalTag", () => {
     expect(matchLocalTag(hashOf("stranger"), ENS_DOMAIN, ["alice", "bob"])).toBeNull()
   })
 
-  it("matches a mixed-case registration when a source still holds the raw-cased tag", () => {
-    expect(matchLocalTag(hashOf("Bob"), ENS_DOMAIN, ["Bob"])).toBe("Bob")
+  it("matches a raw-cased local tag, and returns the folded form the registration is under", () => {
+    expect(matchLocalTag(hashOf("Bob"), ENS_DOMAIN, ["Bob"])).toBe("bob")
   })
 
-  it("tries case variants as distinct candidates within one list", () => {
-    expect(matchLocalTag(hashOf("Alice"), ENS_DOMAIN, ["alice", "Alice"])).toBe("Alice")
+  it("treats case variants of one tag as one candidate", () => {
+    expect(matchLocalTag(hashOf("Alice"), ENS_DOMAIN, ["ALICE", "Alice"])).toBe("alice")
   })
 })
 
