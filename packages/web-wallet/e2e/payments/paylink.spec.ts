@@ -108,20 +108,21 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await expect(page.getByRole("button", { name: "Cancel link" })).toBeVisible()
   await expect(page.getByTestId("link-claim")).toHaveCount(0)
 
-  // Recipient's view: countdown during grace, no Claim yet.
+  // Recipient: /link hands a signed-in non-creator to Home's claim modal — a countdown and no
+  // Accept during grace. Its PXE reads the note when it catches up; the status check retries
+  // until then.
   await openLink(recipient, linkUrl)
   await expect(recipient.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
-  // The recipient's PXE reads the note when it catches up; the status check retries until then.
   await expect(recipient.getByText("Claim available in")).toBeVisible({ timeout: 180_000 })
-  await expect(recipient.getByTestId("link-claim")).toHaveCount(0)
+  await expect(recipient.getByRole("button", { name: "Accept" })).toHaveCount(0)
 
   // Warp the chain past the grace window; the 1s chain-time poll flips both views without a reload.
   await warpChainBy(GRACE_SECONDS + 5)
   await expect(page.getByText("Nobody has claimed this link yet")).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole("button", { name: "Cancel link" })).toBeVisible()
-  // Claim: sponsored, payout to the recipient's account.
-  await recipient.getByTestId("link-claim").click({ timeout: 60_000 })
-  await raceErrorModal(recipient, "Claimed to your account")
+  // Claim: sponsored, payout to the recipient's account; success is the rail toast.
+  await recipient.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })
+  await raceErrorModal(recipient, "All set, receiving now.")
   await recipientContext.close()
 
   // ── Email-locked create on the same sponsored rail. The escrow binds the
