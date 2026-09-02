@@ -121,8 +121,9 @@ prompt.
 **Env.** Copy `.env.example` to `.env` (the dev server entry and the CLIs load it) and fill it in.
 Deployed environments read the same variables from the Secrets Manager JSON document
 `iac/launch-campaign` provisions (see "Deploy" below), not from Vercel: the only backend-relevant
-Vercel project env var left is `CAMPAIGN_API_ORIGIN` (plus `BASIC_AUTH_*` and
-`INVITE_LINK_BASE_URL` for the middleware, which snapshot per deployment as before). All secrets
+Vercel project env var left is `CAMPAIGN_API_ORIGIN` (plus `BASIC_AUTH_*`,
+`INVITE_LINK_BASE_URL` and `CAMPAIGN_ORIGIN_SECRET` for the middleware, which snapshot per
+deployment as before). All secrets
 are server-only: nothing here is `VITE_`-prefixed, and `src/api/` is never imported from client
 code. `ACCOUNT_SERVICE_URL` needs no registration anywhere (unlike the removed X OAuth app) — it's
 a plain server-to-server HTTP call to the claim server.
@@ -373,6 +374,10 @@ One-time setup:
 - Vercel dashboard: `CAMPAIGN_API_ORIGIN` set per environment (production / staging / preview) to
   that environment's AWS API origin, e.g. `https://api.campaign.zk.money`. `vercel.ts` (build) and
   `middleware.ts` (invite domain) both read it.
+- Vercel dashboard and the API secret: `CAMPAIGN_ORIGIN_SECRET`, the same value in both. The
+  middleware stamps it on what it forwards and the API believes forwarded client addresses only
+  when it matches, so the per-IP rate limits key on the viewer rather than the Vercel edge. Set
+  Vercel first: an API reading a secret the edge does not stamp sees every visitor as one client.
 - GitHub secrets: `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
   `VERCEL_ORG_ID`. Every deploy is attributed to the shared token; selecting a per-actor
   `VERCEL_TOKEN_<ACTOR>` required handing `toJSON(secrets)` — the whole repository secret store — to

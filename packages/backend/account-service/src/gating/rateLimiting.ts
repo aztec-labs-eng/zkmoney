@@ -16,13 +16,10 @@ import type { Request, RequestHandler } from "express"
 
 import type { PgRateLimitStore } from "./PgRateLimitStore.js"
 
-const ONBOARDING_WINDOW_MS = 15 * 60 * 1000
+const ONBOARDING_WINDOW_MS = 10 * 60 * 1000
 
-/**
- * A fully-retried registration spends a handful of these (initial sign + a retry per re-issue
- * cycle), so this clears one with room for a second attempt from the same viewer IP.
- */
-export const ONBOARDING_GATED_MAX = 40
+/** Signing budget per viewer IP: one name claim plus a single retry. */
+export const ONBOARDING_GATED_MAX = 2
 
 const byIp = (req: Request): string => req.ip || "unknown"
 
