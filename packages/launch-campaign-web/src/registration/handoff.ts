@@ -73,16 +73,24 @@ function storedReservation(handle: string): ReservationHint | null {
  * omitted when unknown.
  * `terms` is the operator-signed SignedTerms struct, base64url JSON: the amounts the controller
  * verifies, so the wallet can quote this name without re-deriving them.
+ *
+ * `tagEarned` says which route the user took. The free-tag hints ride on it, so the paid route
+ * cannot hand the wallet a waiver: a reservation may carry a free quote from before the tag was
+ * gated on earning it, and passing that through is what made the paid button register for nothing.
  */
 export function buildWalletHandoffUrl(
   base: string,
   handle: string,
   reservation: ReservationHint | null,
   passkey: PasskeyHint | null,
+  tagEarned: boolean,
 ): string {
   const params = new URLSearchParams({ entry: "passkey", src: "campaign" })
-  if (reservation?.free) params.set("fee", "waived")
-  if (reservation?.terms) params.set("terms", encodeTerms(reservation.terms))
+  if (tagEarned && reservation?.free) params.set("fee", "waived")
+  const freeTerms = reservation?.terms?.fee === "0"
+  if (reservation?.terms && (tagEarned || !freeTerms)) {
+    params.set("terms", encodeTerms(reservation.terms))
+  }
   if (reservation?.deadline) params.set("until", reservation.deadline)
   if (passkey) {
     params.set("cred", passkey.credentialId)
@@ -118,11 +126,12 @@ function encodeTerms(terms: SignedTermsResponse): string {
   return btoa(JSON.stringify(terms)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
-export function walletHandoffUrl(handle: string): string {
+export function walletHandoffUrl(handle: string, tagEarned = false): string {
   return buildWalletHandoffUrl(
     walletBaseUrl(),
     handle,
     storedReservation(handle),
     passkeyHandoffHint(),
+    tagEarned,
   )
 }

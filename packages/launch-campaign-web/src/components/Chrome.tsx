@@ -50,14 +50,14 @@ export function LandingHeader() {
       </div>
       <div className="lcw-header__actions">
         <DocsLink />
-        <StatusBadge />
+        {status ?? <StatusBadge />}
       </div>
     </header>
   )
 }
 
 /** Header once the user has joined: avatar + @handle + tag. Avatar toggles the dev window. */
-export function UserHeader({ user }: { user: WaitlistUser }) {
+export function UserHeader({ user, status }: { user: WaitlistUser; status?: ReactNode }) {
   const { toggleDevWindow } = useApp()
   return (
     <header className="lcw-header">

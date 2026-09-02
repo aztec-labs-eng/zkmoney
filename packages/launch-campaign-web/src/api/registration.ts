@@ -77,6 +77,9 @@ export interface ReserveNameRequest {
   signature: string | undefined
   /** The end user's address, relayed so account-service's limiter budgets per viewer. */
   forwardedFor: string | null
+  /** The campaign's signed word that this subject earned the reduced schedule. Undefined quotes
+   * the standard one. */
+  campaignStatus?: unknown
 }
 
 export interface ReserveNameResult {
@@ -165,6 +168,7 @@ export async function proxyReserveName(
             keyId: req.keyId,
             nameHash: req.nameHash,
             userAddress: req.userAddress,
+            ...(req.campaignStatus ? { campaignStatus: req.campaignStatus } : {}),
           }),
         ),
       () => false,

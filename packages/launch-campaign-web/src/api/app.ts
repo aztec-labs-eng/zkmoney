@@ -32,7 +32,7 @@ import { ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
 import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
 import { parseAdmissionVerifyRequest, verifyAdmissionByAddress } from "./admissionVerify"
 import type { Auth, CampaignContext } from "./auth"
-import { dbTransaction, type Db } from "./db"
+import { dbGet, dbTransaction, type Db } from "./db"
 import {
   claimedCategories,
   claimExists,
@@ -54,6 +54,10 @@ import {
   savePushSubscription,
 } from "./push"
 import { setAccessGranted } from "./access"
+import {
+  resolveCamp,
+  type CampaignStatusAttestation,
+} from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
@@ -81,6 +85,9 @@ const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
 const ELIGIBILITY_CATEGORIES: number[] = Object.values(ELIGIBLE_ADDRESS_CATEGORY_ID)
 
 const MINUTE = 60_000
+
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
+const HEX32_RE = /^0x[0-9a-fA-F]{64}$/
 
 /** The transport peer: the dev server's Node socket or the API Gateway event, duck-typed off c.env
  * (no AWS imports). Unspoofable, but behind the Vercel rewrite it is the edge, not the viewer. */
@@ -143,6 +150,7 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   ensDomain: "oxidestaging.eth",
   originSecret: "",
   rateLimitPepper: "launch-campaign-dev-pepper",
+  statusSigner: null,
 }
 
 export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignContext>): Hono {
@@ -190,6 +198,35 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return session.user.id
   }
 
+  /**
+   * The campaign's signed word that this caller earned their tag, or undefined. Signed only for
+   * the session user's OWN bootstrap address: attesting for whatever key the body names would let
+   * one account spend another's achievement. account-service cross-checks the subject against the
+   * address its gate recovers, so a mismatched key is refused there too.
+   */
+  async function earnedStatus(
+    c: Context,
+    keyId: string,
+    nameHash: string,
+  ): Promise<CampaignStatusAttestation | undefined> {
+    if (!ctx.statusSigner || !ADDRESS_RE.test(keyId) || !HEX32_RE.test(nameHash)) return undefined
+    const session = await auth.api.getSession({ headers: c.req.raw.headers })
+    if (!session) return undefined
+    const owned = await dbGet<{ one: number }>(
+      db,
+      `select 1 as "one" from "walletAddress" where "user_id" = ? and lower("address") = ?`,
+      [session.user.id, keyId.toLowerCase()],
+    )
+    if (!owned) return undefined
+    const camp = await resolveCamp(db, session.user.id)
+    if (camp === null) return undefined
+    return ctx.statusSigner.sign({
+      subject: keyId as `0x${string}`,
+      nameHash: nameHash as `0x${string}`,
+      camp,
+    })
+  }
+
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
 
   /** Reserves a name through the claim server (registration-fee.md; src/api/registration.ts). No
@@ -201,14 +238,17 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       nameHash?: unknown
       userAddress?: unknown
     } | null
+    const keyId = typeof body?.keyId === "string" ? body.keyId : ""
+    const nameHash = typeof body?.nameHash === "string" ? body.nameHash : ""
     const result = await proxyReserveName(
       { accountServiceUrl: ctx.accountServiceUrl },
       {
-        keyId: typeof body?.keyId === "string" ? body.keyId : "",
-        nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
+        keyId,
+        nameHash,
         userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
         forwardedFor: clientAddress(c, ctx.originSecret),
+        campaignStatus: await earnedStatus(c, keyId, nameHash),
       },
     )
     if (result.retryAfterSec !== undefined) {

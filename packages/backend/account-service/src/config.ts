@@ -57,6 +57,9 @@ export interface AccountServiceConfig {
   registrationFee: bigint
   registrationMin: bigint
   /** Reduced schedule for the first `reducedTermsMax` names. Both default 0 — the grant waives fee AND minimum. */
+  /** Addresses whose CampaignStatus attestations unlock the reduced schedule. Empty means no
+   * attestation is accepted, so every name is quoted the standard schedule. */
+  campaignAttesters: Address[]
   waivedFee: bigint
   waivedMin: bigint
   /**
@@ -250,6 +253,10 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
     registrationFee: parseBigIntEnv("ACCOUNT_REGISTRATION_FEE", standardFallback),
     registrationMin: parseBigIntEnv("ACCOUNT_REGISTRATION_MIN", standardFallback),
+    campaignAttesters: (process.env.ACCOUNT_CAMPAIGN_ATTESTER ?? "")
+      .split(",")
+      .map((a) => a.trim())
+      .filter((a) => a.length > 0) as Address[],
     waivedFee: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_FEE", 0n),
     waivedMin: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_MIN", 0n),
     reducedTermsMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),

@@ -1,97 +1,125 @@
-import { useCallback, useEffect, useState } from "react"
-import { Backdrop, GradientButton, UserHeader, XGlyph } from "../components/Chrome"
+import badgeSuccess from "../assets/badge-success.png"
+import iconRowInvite from "../assets/icon-row-invite.svg"
+import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
+import { ActionRow, shareBoxIcon, walletIcon } from "../components/ActionRow"
+import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
-import { Spinner } from "../components/Modal"
-import { ShareCard } from "../components/ShareCard"
-import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
-import { useInviteUrl, useOgCardUrl } from "../invites"
-import { IS_PRODUCTION } from "../mocks"
-import { openXCompose } from "../share"
+import { freeTagWindowEndsAt, walletHandoffUrl } from "../registration/handoff"
+import { depositAmountOnly } from "../registration/registrationFee"
 import { useApp } from "../state/app"
-import { usePostRewardAction } from "../state/useAdmission"
 
-/** Cap on holding the reveal for the share card: card generation runs ~10s server-side after
- * sign-up, but its polling only gives up after ~60s, far too long to sit on a spinner. Past the
- * cap the page reveals with the card's own spinner frame and the image pops in when ready. */
-const CARD_HOLD_MAX_MS = 15_000
+const dayMonth = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric" })
+
+/** Coarse countdown to the reservation deadline, e.g. "7D 23H". */
+function remainingLabel(endsAt: number, now = Date.now()): string {
+  const hours = Math.max(0, Math.floor((endsAt - now) / 3_600_000))
+  return `${Math.floor(hours / 24)}D ${hours % 24}H`
+}
+
+function TagExpiryBadge({ endsAt }: { endsAt: number }) {
+  return (
+    <div className="lcw-status">
+      <span className="lcw-status__dot" />
+      <span className="lcw-status__label">TAG EXPIRES</span>
+      <span className="lcw-status__value">{remainingLabel(endsAt)}</span>
+    </div>
+  )
+}
 
 /**
- * Screen 2: one-time post-verification prompt. This screen IS the share-tag modal step for entry
- * point A (ULT-565): compose fires on click and the site hands off to Queue Actions with the
- * notifications modal open. No success screen in this path. The page renders hidden (so the
- * share card's OG image loads) behind a spinner, and reveals together with the confetti only
- * once the card settled or the hold cap expired.
+ * Screen 2: the one-time landing after joining. The tag is reserved, not owned — this screen is
+ * where that is said, and where the two ways to keep it sit side by side: earn it with the
+ * actions, or pay the deposit now and skip the queue entirely.
  */
 export function Verified() {
-  const { user, queuePosition, arriveAtQueue } = useApp()
-  const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
-  const ogCard = useOgCardUrl()
-  const rewardAction = usePostRewardAction()
-  const [cardReady, setCardReady] = useState(false)
-  const [holdExpired, setHoldExpired] = useState(false)
-  useEffect(() => {
-    const timer = window.setTimeout(() => setHoldExpired(true), CARD_HOLD_MAX_MS)
-    return () => clearTimeout(timer)
-  }, [])
-  const markCardReady = useCallback(() => setCardReady(true), [])
-  const show = cardReady || holdExpired
+  const { user, queuePosition, verifiedRoles, openFlow } = useApp()
   if (!user) return null
 
-  const onShare = () => {
-    // Only production posts the invite link to X, so only production must wait for a real,
-    // attributable URL. Outside it the share just credits and advances — a URL it never posts must
-    // not gate the button (that left it permanently disabled whenever /api/invites/mine was unset).
-    if (IS_PRODUCTION && !ready) return
-    if (IS_PRODUCTION) openXCompose(shareUrl)
-    rewardAction.mutate("share-tag-on-x")
-    arriveAtQueue(true)
-  }
+  const reservedUntil = freeTagWindowEndsAt(user.handle)
+  const price = depositAmountOnly()
+  const friends = user.inviteCountGeneral + user.inviteCountShareOnX
+  const zkVerified = verifiedRoles.includes("past-zk-user")
+  // Either route earns the tag; both still owe the activation deposit, so the CTA stays.
+  const tagEarned = zkVerified || friends >= FRIENDS_FOR_FREE_TAG
+  const dueNow = depositAmountOnly(tagEarned)
 
   return (
     <div className="lcw-screen lcw-verified">
       <Backdrop dim />
-      {show && <ConfettiBurst />}
-      <div className={"lcw-verified__page" + (show ? "" : " lcw-verified__page--holding")}>
-        <UserHeader user={user} />
-        <main className="lcw-verified__content">
-          <div className="lcw-verified__text">
-            {/* Real position only; a non-breaking space holds the line while it loads. */}
-            <p className="lcw-verified__position">
-              {queuePosition === null ? " " : `Position #${queuePosition.toLocaleString("en-US")}`}
-            </p>
-            <h1 className="lcw-verified__headline">You&rsquo;re on the list!</h1>
-            <p className="lcw-verified__subhead">
-              {user.tag.toLowerCase()} is now your private payments tag.
-            </p>
-          </div>
-          <div className="lcw-verified__card">
-            <ShareCard
-              user={user}
-              ogImageUrl={ogCard.url}
-              ogImagePending={ogCard.pending}
-              onCardSettled={markCardReady}
-            />
-            <p className="lcw-verified__jump">Jump the queue by sharing your @tag on X</p>
-          </div>
-          <div className="lcw-verified__actions">
-            <GradientButton
-              className="lcw-verified__share"
-              onClick={onShare}
-              disabled={IS_PRODUCTION && !ready}
-            >
-              Share on <XGlyph />
-            </GradientButton>
-            <button className="lcw-verified__skip" onClick={() => arriveAtQueue(false)}>
-              Skip
-            </button>
-          </div>
-        </main>
-      </div>
-      {!show && (
-        <div className="lcw-signing-in">
-          <Spinner size={40} />
+      <ConfettiBurst />
+      <UserHeader
+        user={user}
+        status={reservedUntil ? <TagExpiryBadge endsAt={reservedUntil} /> : undefined}
+      />
+      <main className="lcw-verified__content">
+        {/* Real position only; a non-breaking space holds the line while it loads. */}
+        <p className="lcw-verified__position">
+          {queuePosition === null
+            ? "\u00a0"
+            : `WAITLIST POSITION #${queuePosition.toLocaleString("en-US")}`}
+        </p>
+        <div className="lcw-verified__text">
+          <img className="lcw-verified__badge" src={badgeSuccess} alt="" width={141} height={141} />
+          <h1 className="lcw-verified__headline">You reserved</h1>
+          <p className="lcw-verified__tag">
+            <span className="lcw-verified__tag-handle">@{user.handle}</span>
+            <span className="lcw-verified__tag-domain">.zk.money</span>
+          </p>
+          <p className="lcw-verified__subhead">
+            {reservedUntil ? `The tag is reserved until ${dayMonth.format(reservedUntil)}. ` : ""}
+            {price ? `Earn it free, or get instant access for ${price}.` : "Earn it free."}
+          </p>
         </div>
-      )}
+        <div className="lcw-verified__earn">
+          <h2 className="lcw-verified__earn-title">Earn it free</h2>
+          <div className="lcw-queue__actions lcw-verified__earn-actions">
+            <ActionRow
+              icon={<span className="lcw-row__zk">zk</span>}
+              title="Past zk.money user"
+              subtext="Free tag + instant access"
+              status={
+                zkVerified
+                  ? { kind: "done", label: "Verified" }
+                  : {
+                      kind: "cta",
+                      label: "Verify",
+                      icon: walletIcon,
+                      onClick: () => openFlow("verify-zk"),
+                    }
+              }
+            />
+            <hr className="lcw-queue__divider" />
+            <ActionRow
+              icon={<img src={iconRowInvite} width="27" height="27" alt="" />}
+              title="Invite friends"
+              subtext={`Free tag \u00b7 ${friends} of ${FRIENDS_FOR_FREE_TAG} friends`}
+              status={{
+                kind: "cta",
+                label: "Invite",
+                icon: shareBoxIcon,
+                onClick: () => openFlow("invite"),
+              }}
+            />
+          </div>
+          <div className="lcw-verified__or">
+            <span>or</span>
+          </div>
+          <GradientButton
+            className="lcw-verified__instant"
+            onClick={() =>
+              window.open(walletHandoffUrl(user.handle, tagEarned), "_blank", "noopener")
+            }
+          >
+            {tagEarned
+              ? dueNow
+                ? `Claim your free tag for ${dueNow}`
+                : "Claim your free tag"
+              : dueNow
+                ? `Get instant access for ${dueNow}`
+                : "Get instant access"}
+          </GradientButton>
+        </div>
+      </main>
     </div>
   )
 }
