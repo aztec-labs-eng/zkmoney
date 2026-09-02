@@ -28,7 +28,7 @@ async function claimFpcArtifact() {
 }
 
 describe("ClaimFPC pinned counterfactual addresses", () => {
-  it("recomputes every pinned address from the artifact and pinned password hash", async () => {
+  it("recomputes the canonical-salt pin from the artifact and pinned password hash", async () => {
     const artifact = await claimFpcArtifact()
     const pins = Object.entries(CLAIM_FPC_ADDRESS_PINS)
     expect(pins.length).toBeGreaterThan(0)

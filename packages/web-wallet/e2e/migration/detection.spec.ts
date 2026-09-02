@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test"
 import { addVirtualAuthenticator, forwardBrowserProblems, raceErrorModal } from "../support/browser"
-import { fundWalletBalance } from "../support/l1"
+import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { pollBalance } from "../support/wallet"
+import { navigateTo, pollBalance, waitForDepositPool } from "../support/wallet"
 
 // The funds-gated "Migration detected" modal, against REAL residuals: onboard + fund on the
 // sandbox deployment (stored-unclaimed-deposit rail + one $5 link create to redeem it into
@@ -50,6 +50,30 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   await page.getByRole("button", { name: "Close" }).click()
   await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click()
   await pollBalance(page, 240_000).toBeGreaterThanOrEqual(95)
+
+  // Publish a genuine same-rollup SIPA, then fund it directly on L1. The wallet's own deposit
+  // record is cleared before the roll: the historic probe must rediscover the identity from the
+  // retired broadcaster note alone. Depending on relayer timing it will be either an L1 balance
+  // (in transit) or a Sweep whose deposit nullifier is still absent (unclaimed); both are residual.
+  await waitForDepositPool(page)
+  await navigateTo(page, "Deposit")
+  // The privacy disclaimer fronts the screen on first arrival; it would also sit over the
+  // migration modal after the reload below.
+  const gotIt = page.getByRole("button", { name: "Got it!" })
+  if (await gotIt.isVisible({ timeout: 15_000 }).catch(() => false)) await gotIt.click()
+  const addrButton = page.getByTestId("deposit-address")
+  await expect(addrButton).toBeVisible({ timeout: 60_000 })
+  const sipa = (await addrButton.getAttribute("title"))!
+  // Above the deposit-fee floor so the relayer CAN sweep. The roll below is what blocks the
+  // user-side L2 claim: the app reboots into the fake deployment seconds after funding, so its
+  // own sync never claims on the historic one — the sweep lands as an unclaimed deposit.
+  await fundSipaAddress(sipa, 300_000_000_000n)
+  // Drop the wallet's own record so the rebooted app holds no storage trace of this SIPA — the
+  // probe's rediscovery must run from the broadcaster note + L1 alone.
+  await page.evaluate(() => {
+    const id = localStorage.getItem("webwallet.storageId")
+    if (id) localStorage.removeItem(`obsidion.${id}.@obsidion/sipa-deposits/records`)
+  })
 
   // Steady state: the real sandbox manifest has history: [] — no modal.
   await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)

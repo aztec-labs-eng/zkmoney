@@ -26,6 +26,11 @@ async function resolveFpc(contractService: ContractService): Promise<FpcRefuelTa
 export function maybeRefuelFpc(deps: {
   wallet: ObsidionWallet
   contractService: ContractService
+  /**
+   * The FPC that sponsored the flow — each portal generation's L1 funder deposits to its own
+   * FPC, so a retired-generation sponsor refuels its own instance. Omitted: the current one.
+   */
+  fpc?: FpcRefuelTarget
 }): void {
   try {
     const config = getConfig()
@@ -36,7 +41,7 @@ export function maybeRefuelFpc(deps: {
       createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
       { threshold: config.fpcRefuelThreshold },
     )
-    void service.maybeRefuel()
+    void service.maybeRefuel(deps.fpc)
   } catch (error) {
     console.warn("[fpcRefuel] skipped:", error)
   }

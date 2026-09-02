@@ -12,14 +12,15 @@
  * talk to its original portal. The portal side is symmetric — `initialize(_l2Portal)` is one-shot.
  *
  * The migration itself is `IntraRollupMigrationService.migrate` — burn on token A naming a
- * predicted deployment-B SIPA as the L1 recipient, TEE-signed `withdrawPublished` finalization on
- * portal A, CREATE2 SIPA deploy, `SIPA.sweep` → `Pool.relayedDeposit` → `portalB.deposit`, private
- * claim on token B. Before deployment B exists, the fixture also broadcasts, funds and sweeps a
- * separate SIPA into portal A without claiming it. After the deployment changes, the test pins the
- * old deposit's broadcaster note, bounded L1 logs and absent live nullifier — the real chain inputs
- * consumed by front-core's recovery scanner and its web E2E. This verifies the scanner can rely on
- * chain/PXE state rather than wallet deposit storage without importing front-core back into sdk.
- * The spec also drives the migration service once and pins value continuity end to end.
+ * predicted deployment-B SIPA as the L1 recipient, TEE-signed finalization through
+ * `Pool.processWithdrawals` on portal A, CREATE2 SIPA deploy, `SIPA.sweep` →
+ * `Pool.relayedDeposit` → `portalB.deposit`, private claim on token B. Before deployment B exists,
+ * the fixture also broadcasts, funds and sweeps a separate SIPA into portal A without claiming it.
+ * After the deployment changes, the test pins the old deposit's broadcaster note, bounded L1 logs
+ * and absent live nullifier — the real chain inputs consumed by front-core's recovery scanner and
+ * its web E2E. This verifies the scanner can rely on chain/PXE state rather than wallet deposit
+ * storage without importing front-core back into sdk. The spec also drives the migration service
+ * once and pins value continuity end to end.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import type { BaseAccount } from "@aztec/aztec.js/account"
@@ -32,20 +33,23 @@ import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import { TxHash } from "@aztec/stdlib/tx"
-import { withdrawPublished } from "@oxide/oxide-client/l1_operations.js"
+import { resolveBurnCheckpointArchive } from "@oxide/oxide-client/archive_ref.js"
+import { buildProcessWithdrawalRequest } from "@oxide/oxide-client/atlatl/process_withdrawal_request.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
+  PoolContract,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
+  deployWithdrawalSubsidyManager,
   encodeDeploySIPA,
   encodeSweep,
 } from "@oxide/l1-contracts"
 import { parseUnits } from "viem"
 import type { Address, Hex } from "viem"
-import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
+import { L1_CHAIN_ID, L1_RPC_URL, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 
 import { Fr } from "@aztec/aztec.js/fields"
 import { secp256k1 } from "@noble/curves/secp256k1"
@@ -118,6 +122,7 @@ describe("same-rollup portal migration: portal A → portal B", () => {
   /** SIPA wiring and chain facts for the independent, pre-migration portal-A deposit. */
   let feeStoreA: Address
   let subsidyManagerA: Address
+  let withdrawalSubsidyManagerA: Address
   let refundableSipa: SelfResolvedSipa
   let refundableScanRange: { fromBlock: bigint; toBlock: bigint }
 
@@ -131,7 +136,7 @@ describe("same-rollup portal migration: portal A → portal B", () => {
   /** Real Publisher used as the chain/PXE source of truth for the refundable portal-A SIPA. */
   let broadcaster: SIPABroadcasterContract
 
-  /** Funded on token A in `beforeAll`; must land on token B minus the one sweep fee. */
+  /** Funded on token A in `beforeAll`; must land on token B minus the processor tip and sweep fee. */
   let migratedAmount: bigint
 
   beforeAll(async () => {
@@ -190,6 +195,14 @@ describe("same-rollup portal migration: portal A → portal B", () => {
         priceFeedA,
       )
     ).toString() as Address
+    withdrawalSubsidyManagerA = (
+      await deployWithdrawalSubsidyManager(
+        extendedClient,
+        TeeEthAddress.fromString(stackA.relayerWallet.account!.address),
+        TeeEthAddress.fromString(stackA.l1Deployment.tokenPortal),
+        priceFeedA,
+      )
+    ).toString() as Address
 
     const refundableResolverPoint = secp256k1.ProjectivePoint.BASE.multiply(
       Fr.random().toBigInt(),
@@ -234,7 +247,7 @@ describe("same-rollup portal migration: portal A → portal B", () => {
     )
     const refundableDeployHash = await extendedClient.sendTransaction({
       to: stackA.l1Deployment.accountRegistry as Address,
-      data: encodeDeploySIPAContract(refundableSipa.sipaArgs),
+      data: encodeDeploySIPA(refundableSipa.sipaArgs),
     })
     const refundableDeployReceipt = await extendedClient.waitForTransactionReceipt({
       hash: refundableDeployHash,
@@ -391,22 +404,28 @@ describe("same-rollup portal migration: portal A → portal B", () => {
         publicClient: stackA.publicClient,
       })
 
-      // Finalization stand-in: production leaves this to oxide's relayer; the sandbox has none,
-      // so the test submits `withdrawPublished` itself. Local-network checkpoints are proven
-      // synchronously; retrying every error by mining empty transactions would hide permanent
-      // witness/decoding failures as fake finality waits. This is the only L1 signing in the flow
-      // — the service itself never signs.
+      // Finalization stand-in: production leaves this to oxide's relayer; the sandbox has none.
+      // This withdrawal carries the standard processor tip, so it must use Pool.processWithdrawals
+      // rather than the portal's zero-tip-only direct withdraw entrypoint. Local-network
+      // checkpoints are proven synchronously; there is no burn-checkpoint polling loop here.
       const finalizeStandIn = async ({ burnTxHash }: { burnTxHash: string }): Promise<void> => {
+        const txHash = TxHash.fromString(burnTxHash)
         const finalizeCtx = {
           portal: stackA.l1Deployment.portal,
-          node,
+          chain: node,
           signer: teeSignerA,
           l2Token: tokenA.address,
         }
-        await withdrawPublished(
-          finalizeCtx,
-          { txHash: TxHash.fromString(burnTxHash), withdrawalIndex: 0 },
-          { waitForReceipt: true },
+        const request = await buildProcessWithdrawalRequest(finalizeCtx, {
+          txHash,
+          archiveRoot: await resolveBurnCheckpointArchive(node, txHash),
+          withdrawalIndex: 0,
+        })
+        await new PoolContract(extendedClient, stackA.l1Deployment.pool).processWithdrawals(
+          TeeEthAddress.fromString(stackA.l1Deployment.tokenPortal),
+          TeeEthAddress.fromString(withdrawalSubsidyManagerA),
+          [request],
+          { waitForReceipt: true, gas: 8_000_000n },
         )
       }
 
@@ -501,16 +520,16 @@ describe("same-rollup portal migration: portal A → portal B", () => {
 
       // Value continuity, end to end.
       expect(result.grossAmount).toBe(migratedAmount)
-      expect(result.forwardedAmount).toBe(migratedAmount - DEPOSIT_FEE)
+      expect(result.forwardedAmount).toBe(migratedAmount - WITHDRAW_PROCESSOR_TIP - DEPOSIT_FEE)
       expect(await tokenServiceB.getBalance(holder)).toBe(result.forwardedAmount)
       expect(await tokenServiceA.getBalance(holder)).toBe(0n)
-      // Escrow physically moved: A released the burn amount, the fee went to the relayer (not
-      // escrow), and the SIPA is drained.
+      // Escrow physically moved: A released the burn amount, the processor tip and deposit fee
+      // went to the relayer (not escrow), and the SIPA is drained.
       expect(await erc20BalanceOf(stackA.publicClient, underlying, portalA)).toBe(
         escrowABefore - migratedAmount,
       )
       expect(await erc20BalanceOf(stackB.publicClient, underlying, relayerAddr)).toBe(
-        relayerBefore + DEPOSIT_FEE,
+        relayerBefore + WITHDRAW_PROCESSOR_TIP + DEPOSIT_FEE,
       )
       expect(await erc20BalanceOf(stackB.publicClient, underlying, result.sipaAddress)).toBe(0n)
     },

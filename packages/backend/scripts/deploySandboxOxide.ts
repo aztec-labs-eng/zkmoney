@@ -10,6 +10,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress as AztecEthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
+import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
@@ -22,6 +23,7 @@ import {
 import {
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
+  OXIDE_SANDBOX_VERSION_KEY,
   SANDBOX_REGISTRATION_BENEFICIARY_ID,
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
@@ -78,10 +80,10 @@ import { SIPABroadcasterContract } from "../../../vendor/oxide/yarn-project/noir
 
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
-const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
-const DEFAULT_VERSION = "v4"
-const DEFAULT_L1_RPC_URL = "http://localhost:8545"
-const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
+export const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
+export const DEFAULT_VERSION = OXIDE_SANDBOX_VERSION_KEY
+export const DEFAULT_L1_RPC_URL = "http://localhost:8545"
+export const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 const DEFAULT_CHAIN_ID = "31337"
 const DEFAULT_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
 const DEFAULT_RELAYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
@@ -178,7 +180,7 @@ const REQUIRED: RequiredSpec[] = [
   { env: "OXIDE_SANDBOX_SIPA_RESOLVER", field: "shared.sipaResolver", pattern: L1_ADDRESS },
 ]
 
-type OxideSandboxOutputs = {
+export type OxideSandboxOutputs = {
   token: string
   registry: string
   accountFactory: string
@@ -289,15 +291,15 @@ export async function resolverL2Address(): Promise<Hex> {
  * The resolver-service's SIPA broadcaster sends its L2 broadcasts from the Schnorr account derived
  * from OXIDE_RESOLVER_L2_ACCOUNT_{SECRET,SALT} and hard-fails while that account is undeployed.
  * Upstream that deploy belongs to oxide's resolver-cutover step, which sandbox parity has no
- * equivalent of, so deploy it here, paid via the canonical SponsoredFPC. Idempotent: skips when
- * the node already has the instance.
+ * equivalent of, so deploy it here, paid via the canonical SponsoredFPC. Idempotent: PXE
+ * `getContractMetadata` reads the init-nullifier (`node.getContract` misses Schnorr accounts).
  */
 export async function ensureResolverL2AccountDeployed(aztecNodeUrl: string): Promise<void> {
   const secret = env("OXIDE_RESOLVER_L2_ACCOUNT_SECRET", DEFAULT_RESOLVER_L2_ACCOUNT_SECRET)
   const salt = env("OXIDE_RESOLVER_L2_ACCOUNT_SALT", DEFAULT_RESOLVER_L2_ACCOUNT_SALT)
   const accountSecret = Fr.fromString(secret)
   const expected = await resolverL2Address()
-  const { node, wallet, paymentMethod } = await createAztecDeploymentWallet(aztecNodeUrl)
+  const { wallet, paymentMethod } = await createAztecDeploymentWallet(aztecNodeUrl)
   // The signing key has to be oxide's domain-separated derivation, matching resolver-service's
   // broadcaster. The wallet's own default derivation yields a different address, and the account
   // deployed under it is one the broadcaster never signs from.
@@ -312,7 +314,8 @@ export async function ensureResolverL2AccountDeployed(aztecNodeUrl: string): Pro
       `resolver L2 account mismatch: derived ${address.toString()}, resolver record has ${expected}`,
     )
   }
-  if (await node.getContract(address)) {
+  const metadata = await wallet.getContractMetadata(address)
+  if (metadata.initializationStatus === ContractInitializationStatus.INITIALIZED) {
     console.log(`Resolver L2 account already deployed at ${expected}`)
     return
   }
@@ -514,7 +517,7 @@ async function deployCanonicalEntryPoint(params: {
   return DEFAULT_ENTRY_POINT as Address
 }
 
-async function ensureSandboxResolver(params: {
+export async function ensureSandboxResolver(params: {
   l1RpcUrl: string
   registry: Address
   pool: Address
@@ -800,13 +803,17 @@ async function seedFeeBeneficiary(
   console.log(`  Fee beneficiary ${id}: ${beneficiary}`)
 }
 
-async function deployLocalOxideSandbox(params: {
+export async function deployLocalOxideSandbox(params: {
   l1RpcUrl: string
   aztecNodeUrl: string
   /** Adopt these shared L1 contracts (from a v4 band manifest) instead of deploying them. */
   adoptShared?: SharedAddresses
 }): Promise<OxideSandboxOutputs> {
-  console.log("No complete OXIDE_SANDBOX_* output set found; deploying local oxide sandbox stack.")
+  console.log(
+    params.adoptShared
+      ? "Deploying per-generation oxide stack (adopting shared L1)."
+      : "Deploying local oxide sandbox stack.",
+  )
 
   const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
   const domainOwnerKey = env(
@@ -1012,8 +1019,40 @@ async function deployLocalOxideSandbox(params: {
   }
 }
 
+/** The `versions.<v>.current` block — same shape for a first deploy (`history: []`) and a roll. */
+export function sandboxCurrentFromOutputs(
+  outputs: OxideSandboxOutputs,
+  meta: { version: string; enclaveUrl: string; pcr0: string },
+): Record<string, unknown> {
+  return {
+    version: meta.version,
+    gitSha: env("OXIDE_SANDBOX_GIT_SHA", "local"),
+    timestamp: new Date().toISOString(),
+    portal: outputs.portal,
+    pool: outputs.pool,
+    depositSubsidyManager: outputs.subsidyManager,
+    withdrawalSubsidyManager: outputs.withdrawalSubsidyManager,
+    operationExecutor: outputs.operationExecutor,
+    fpcFunder: outputs.fpcFunder,
+    // Omitted rather than zero-filled where the swap stack was skipped: the wallet reads a
+    // published factory as "this network offers swap routes".
+    ...(outputs.swapEscrowFactory ? { swapEscrowFactory: outputs.swapEscrowFactory } : {}),
+    l2Token: outputs.l2Token,
+    l2SipaBroadcaster: outputs.l2SipaBroadcaster,
+    enclaveUrl: meta.enclaveUrl,
+    pcr0: meta.pcr0,
+    rollupVersion: outputs.rollupVersion,
+    frozenNotesRefundVerifier: outputs.frozenNotesRefundVerifier,
+    frozenDepositRefundVerifier: outputs.frozenDepositRefundVerifier,
+    unprocessedDepositRefundVerifier: outputs.unprocessedDepositRefundVerifier,
+    frozenNotesRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VK_SHA256"),
+    frozenDepositRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VK_SHA256"),
+    unprocessedDepositRefundVkSha256: env("OXIDE_SANDBOX_UNPROCESSED_DEPOSIT_REFUND_VK_SHA256"),
+  }
+}
+
 /** Load a manifest JSON from an http(s) URL or a local file path (adopt-shared source). */
-async function loadManifestJson(urlOrPath: string): Promise<unknown> {
+export async function loadManifestJson(urlOrPath: string): Promise<unknown> {
   if (/^https?:\/\//i.test(urlOrPath)) {
     const res = await fetch(urlOrPath)
     if (!res.ok)
@@ -1025,7 +1064,7 @@ async function loadManifestJson(urlOrPath: string): Promise<unknown> {
   return JSON.parse(readFileSync(path, "utf8"))
 }
 
-function atomicWrite(path: string, content: string): void {
+export function atomicWrite(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true })
   const tmp = `${path}.${process.pid}.tmp`
   try {
@@ -1129,33 +1168,7 @@ deployment and only writes config from those supplied addresses.`)
     },
     versions: {
       [version]: {
-        current: {
-          version,
-          gitSha: env("OXIDE_SANDBOX_GIT_SHA", "local"),
-          timestamp: new Date().toISOString(),
-          portal: outputs.portal,
-          pool: outputs.pool,
-          depositSubsidyManager: outputs.subsidyManager,
-          withdrawalSubsidyManager: outputs.withdrawalSubsidyManager,
-          operationExecutor: outputs.operationExecutor,
-          fpcFunder: outputs.fpcFunder,
-          // Omitted rather than zero-filled where the swap stack was skipped: the wallet reads a
-          // published factory as "this network offers swap routes".
-          ...(outputs.swapEscrowFactory ? { swapEscrowFactory: outputs.swapEscrowFactory } : {}),
-          l2Token: outputs.l2Token,
-          l2SipaBroadcaster: outputs.l2SipaBroadcaster,
-          enclaveUrl,
-          pcr0: pcr0Hex,
-          rollupVersion: outputs.rollupVersion,
-          frozenNotesRefundVerifier: outputs.frozenNotesRefundVerifier,
-          frozenDepositRefundVerifier: outputs.frozenDepositRefundVerifier,
-          unprocessedDepositRefundVerifier: outputs.unprocessedDepositRefundVerifier,
-          frozenNotesRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VK_SHA256"),
-          frozenDepositRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VK_SHA256"),
-          unprocessedDepositRefundVkSha256: env(
-            "OXIDE_SANDBOX_UNPROCESSED_DEPOSIT_REFUND_VK_SHA256",
-          ),
-        },
+        current: sandboxCurrentFromOutputs(outputs, { version, enclaveUrl, pcr0: pcr0Hex }),
         history: [],
       },
     },
