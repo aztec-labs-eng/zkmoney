@@ -1,9 +1,10 @@
 /**
  * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, and signal it fulfilled / declined back to the requester.
+ * to a contact, and signal a decline back to the requester. (Fulfilment rides the
+ * on-chain `Transfer.meta`, not XMTP.)
  *
- * Three entry points — `announce`, `signalFulfilled`, `signalDeclined`. Each
- * mirrors `TransferBroadcaster.broadcast`: resolve `canMessage`, build the
+ * Two entry points — `announce`, `signalDeclined`. Each
+ * follows one pipeline: resolve `canMessage`, build the
  * codec content, ship it through the injected `IXmtpSender`, and return a
  * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
  * a status so callers pick their own UI policy. No retry, no persistence.
@@ -13,11 +14,7 @@
  * supplies the real adapter; tests use a hand-rolled fake.
  */
 
-import {
-  buildPaymentRequest,
-  buildPaymentRequestDeclined,
-  buildPaymentRequestFulfilled,
-} from "@obsidion/sdk"
+import { buildPaymentRequest, buildPaymentRequestDeclined } from "@obsidion/sdk"
 
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 
@@ -25,7 +22,7 @@ import type { BroadcastStatus, IXmtpSender } from "./types.js"
 export interface AnnounceRequestInput {
   /** Requester's resolved XMTP address (from the ens-gateway tag lookup). */
   recipientXmtpAddress: string | null | undefined
-  /** Join key minted by the requester; echoed back on fulfill/decline. */
+  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfilment. */
   requestId: string
   /** Requester's normalized Aztec tag — the payee. */
   requesterTag: string
@@ -43,14 +40,6 @@ export interface AnnounceRequestInput {
   note?: string
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
-}
-
-/** Inputs to `signalFulfilled` — sent by the payer back to the requester. */
-export interface SignalFulfilledInput {
-  recipientXmtpAddress: string | null | undefined
-  requestId: string
-  fulfillmentTxHash: string
-  networkId: string
 }
 
 /** Inputs to `signalDeclined` — sent by the payer back to the requester. */
@@ -73,16 +62,6 @@ export class RequestBroadcaster {
         networkId: input.networkId,
         note: input.note,
         expiresAt: input.expiresAt,
-      }),
-    )
-  }
-
-  async signalFulfilled(input: SignalFulfilledInput): Promise<BroadcastStatus> {
-    return this.send(input.recipientXmtpAddress, () =>
-      buildPaymentRequestFulfilled({
-        requestId: input.requestId,
-        fulfillmentTxHash: input.fulfillmentTxHash,
-        networkId: input.networkId,
       }),
     )
   }
