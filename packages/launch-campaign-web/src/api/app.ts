@@ -329,11 +329,13 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       nameHash?: unknown
       userAddress?: unknown
     } | null
+    const keyId = typeof body?.keyId === "string" ? body.keyId : ""
+    const nameHash = typeof body?.nameHash === "string" ? body.nameHash : ""
     const result = await proxyReserveName(
       { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
       {
-        keyId: typeof body?.keyId === "string" ? body.keyId : "",
-        nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
+        keyId,
+        nameHash,
         userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
         viewerAddress: clientAddress(c, originTrust),
