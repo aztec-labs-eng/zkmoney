@@ -33,6 +33,7 @@ import {
 } from "@obsidion/core/constants"
 import {
   parseEscrowAmount,
+  PaylinkWindowClosedError,
   TransactionStorage,
   TxLifecycleService,
   type PaylinkTransaction,
@@ -45,6 +46,7 @@ import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { latestChainSeconds } from "./chainTime"
+import { canCancelAt } from "./claimWindow"
 import { runUserFlow } from "../provingGate"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
@@ -58,6 +60,15 @@ const EMAIL_CLAIM_WINDOW_OVERRIDE = import.meta.env.VITE_E2E_EMAIL_CLAIM_WINDOW_
 /** E2e-only: opens a `from_claimable` grace window (seconds after chain now). Unset = {@link PAYLINK_GRACE_PERIOD_SECONDS}. */
 const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as string | undefined
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
+/** Cap on `viewLink`'s escrow-note read; see the call site. */
+const NOTE_READ_TIMEOUT_MS = 20_000
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms)
+    p.then(resolve, reject).finally(() => clearTimeout(id))
+  })
+}
 
 export interface SponsoredPaylinkDeps {
   wallet: ObsidionWallet
@@ -510,6 +521,17 @@ async function recoverSponsoredLinkFlow(
   const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+  // The offer was made from a polled tip that may be seconds old; the refund tx expires at
+  // `refundable_until` unless the link is already past expiry. Re-read once before anything is
+  // proven or recorded.
+  const [row, now] = await Promise.all([
+    creatorRowFor(fragment),
+    latestChainSeconds(deps.wallet.node),
+  ])
+  const expired = row?.untilClaimable != null && now > row.untilClaimable
+  if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
+    throw new PaylinkWindowClosedError()
+  }
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const queueId = await startPaylinkRow(
     deps,
@@ -634,12 +656,19 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
   )
   if (claimed) return { ...link, status: "claimed" }
   try {
-    const note = await svc.sync_note(
-      params.paylinkType as never,
-      params.secret,
-      params.initHash,
-      params.taggingPublicKey,
-      deps.account,
+    // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
+    // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
+    // read cannot pin the screen's status check; without it the link shows as claimable now and
+    // the contract still gates the claim.
+    const note = await withTimeout(
+      svc.sync_note(
+        params.paylinkType as never,
+        params.secret,
+        params.initHash,
+        params.taggingPublicKey,
+        deps.account,
+      ),
+      NOTE_READ_TIMEOUT_MS,
     )
     const decimals = tokenDecimalsForNetwork(getConfig().network)
     return {

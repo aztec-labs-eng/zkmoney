@@ -37,7 +37,7 @@ import {
 } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
-import { CHAIN_POLL_MS, latestChainSeconds } from "../../features/paylink/chainTime"
+import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import {
   canManualRegistrationSweep,
   registrationRecordForSipa,
@@ -388,7 +388,9 @@ export function useActivityEntries(): ActivityEntriesState {
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
   const [linkRecovery, setLinkRecovery] = useState<LinkRecovery | null>(null)
-  const [chainNow, setChainNow] = useState<number>()
+  // Rows offer Cancel during grace and Reclaim after expiry; a mounted list must flip as chain
+  // time crosses those boundaries, and offers neither until the tip has been read.
+  const chainNow = usePolledChainSeconds(paylinkDeps?.wallet.node)
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
@@ -421,24 +423,6 @@ export function useActivityEntries(): ActivityEntriesState {
     globalEventEmitter.onTransactionsUpdated(onUpdate)
     return () => globalEventEmitter.offTransactionsUpdated(onUpdate)
   }, [])
-
-  // Poll, not fetch-once: rows offer Cancel during grace and Reclaim after expiry, and a mounted
-  // list must flip actions when chain time crosses those boundaries.
-  useEffect(() => {
-    const node = paylinkDeps?.wallet.node
-    if (!node) return
-    let cancelled = false
-    const tick = () =>
-      void latestChainSeconds(node)
-        .then((ts) => !cancelled && setChainNow(ts))
-        .catch(() => {})
-    tick()
-    const id = setInterval(tick, CHAIN_POLL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(id)
-    }
-  }, [paylinkDeps, transactions])
 
   useEffect(() => {
     const store = RequestStorage.get()
@@ -486,7 +470,7 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const rows = useMemo(() => {
     const visible = withoutPaidLinkReceives(transactions, requests)
-    return buildActivityRows(visible, directory, chainNow ?? Math.floor(Date.now() / 1000))
+    return buildActivityRows(visible, directory, chainNow)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
   }, [transactions, requests, directory.contacts, chainNow])
   useEffect(() => {

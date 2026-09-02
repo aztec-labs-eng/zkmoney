@@ -4,6 +4,13 @@
  * clock: the sandbox ticker and `Date.now()` routinely diverge.
  */
 
+import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
+
+export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE =
+  "This link isn't claimable yet — try again in a moment."
+export const PAYLINK_WINDOW_MESSAGE =
+  "The window for this action has closed. Refresh the link to see what it offers now."
+
 /** True only when both timestamps are known and the claim window has not opened yet. */
 export function isPaylinkNotYetClaimable(
   claimableFrom: number | undefined,
@@ -11,6 +18,14 @@ export function isPaylinkNotYetClaimable(
 ): boolean {
   if (claimableFrom == null || chainNow == null) return false
   return chainNow < claimableFrom
+}
+
+/**
+ * True while a creator's cancel can still land before `refundable_until`. The refund tx expires
+ * there, and proof + inclusion must finish first, so the offer closes a margin early.
+ */
+export function canCancelAt(refundableUntil: number, chainNow: number): boolean {
+  return chainNow + Number(PAYLINK_CANCEL_MARGIN_SECONDS) < refundableUntil
 }
 
 /** Remaining seconds as `m:ss`, or `h:mm:ss` once an hour has elapsed. */

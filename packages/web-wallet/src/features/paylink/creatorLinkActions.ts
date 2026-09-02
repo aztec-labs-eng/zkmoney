@@ -3,15 +3,17 @@
  *
  * Both recoveries spend the escrow's single nullifier, so at most one is ever on offer and neither
  * survives a claim: `cancel` is the in-window refund (`now <= refundableUntil`, a window that opens
- * at creation and may overlap the claim window), `reclaim` is the post-expiry refund
- * (`now > untilClaimable`). The contract decides the branch itself; this only picks the copy.
- * Between the refund window closing and expiry only the recipient can move the funds.
+ * at creation and may overlap the claim window; offered only while `canCancelAt` says a proof can
+ * still land before it closes), `reclaim` is the post-expiry refund (`now > untilClaimable`). The
+ * contract decides the branch itself; this only picks the copy. Between the refund window closing
+ * and expiry only the recipient can move the funds.
  *
  * The window arithmetic and every material/lifecycle guard come from front-core's shared
  * `isPaylinkInRefundWindow` / `paylinkRefundEligibility`.
  */
 import { isPaylinkInRefundWindow, paylinkRefundEligibility } from "@obsidion/front-core"
 import type { PaylinkStatusKind, PaylinkTransaction } from "@obsidion/front-core"
+import { canCancelAt } from "./claimWindow"
 
 export type CreatorLinkAction = "reclaim" | "cancel"
 
@@ -39,5 +41,8 @@ export function creatorLinkAction(
   }
   if (row.flavor !== "email" && row.flavor !== "direct") return null
   if (!paylinkRefundEligibility(row, opts.nowSec).eligible) return null
-  return isPaylinkInRefundWindow(row, opts.nowSec) ? "cancel" : "reclaim"
+  if (isPaylinkInRefundWindow(row, opts.nowSec)) {
+    return canCancelAt(row.refundableUntil!, opts.nowSec) ? "cancel" : null
+  }
+  return "reclaim"
 }

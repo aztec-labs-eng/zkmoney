@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
   useAccountContext,
   useAztecContext,
@@ -34,8 +35,13 @@ import {
   viewLink,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
-import { CHAIN_POLL_MS, latestChainSeconds } from "./chainTime"
-import { formatClaimCountdown, isPaylinkNotYetClaimable } from "./claimWindow"
+import { usePolledChainSeconds } from "./chainTime"
+import {
+  formatClaimCountdown,
+  isPaylinkNotYetClaimable,
+  PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
+  PAYLINK_WINDOW_MESSAGE,
+} from "./claimWindow"
 import { creatorLinkAction, type CreatorLinkAction } from "./creatorLinkActions"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { stashClaimLink } from "./claimStash"
@@ -86,7 +92,7 @@ export function LinkViewScreen() {
   const [checking, setChecking] = useState(false)
   const { busy: signingIn, run: runSignIn } = useAsyncAction()
   const [creatorRow, setCreatorRow] = useState<Awaited<ReturnType<typeof creatorRowFor>>>(null)
-  const [chainNow, setChainNow] = useState<number>()
+  const chainNow = usePolledChainSeconds(statusDeps?.wallet.node)
   const [failedOnce, setFailedOnce] = useState(false)
   const [reclaimFailedOnce, setReclaimFailedOnce] = useState(false)
   const { copied, copy } = useCopy()
@@ -186,25 +192,6 @@ export function LinkViewScreen() {
     }
   }, [statusDeps, fragment])
 
-  useEffect(() => {
-    const node = statusDeps?.wallet.node
-    if (!node) return
-    let cancelled = false
-    const tick = () => {
-      void latestChainSeconds(node)
-        .then((ts) => {
-          if (!cancelled) setChainNow(ts)
-        })
-        .catch(() => {})
-    }
-    tick()
-    const id = setInterval(tick, CHAIN_POLL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(id)
-    }
-  }, [statusDeps])
-
   /**
    * Claiming needs the account key, and /link sits outside the wallet's unlock gate on purpose so a
    * visitor sees the amount first. A memory-lost MSK re-derives here from one passkey assertion; a
@@ -251,6 +238,12 @@ export function LinkViewScreen() {
     } catch (e) {
       if (e instanceof EmailMismatchError) {
         showErrorModal({ title: "Email mismatch", message: e.message, context: "paylink:claim" })
+      } else if (isPaylinkWindowRevert(e)) {
+        showErrorModal({
+          title: "Not claimable yet",
+          message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
+          context: "paylink:claim",
+        })
       } else {
         showReportableError(e, "paylink:claim")
         fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
@@ -279,6 +272,8 @@ export function LinkViewScreen() {
           message: PAYLINK_ALREADY_SPENT_MESSAGE,
           context: tag,
         })
+      } else if (isPaylinkWindowRevert(e)) {
+        showErrorModal({ title: "Window closed", message: PAYLINK_WINDOW_MESSAGE, context: tag })
       } else {
         showReportableError(e, tag)
         // The already-spent revert is terminal (a claim won the race) — only genuine failures

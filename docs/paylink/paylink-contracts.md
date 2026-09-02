@@ -231,7 +231,7 @@ rollup never includes. No fee is paid in either case.
 
 Both flavors protect `refund` with `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
 uses nonce `0`; a ClaimFPC-sponsored refund uses a fresh nonce and the sender's authwit. The shared
-`sender_hash` check verifies the refund recipient.
+`sender_hash` check verifies the refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard, so both flavors ride the sponsored rail.
 
 ## 7. Replay protection & claim status
 

@@ -242,11 +242,15 @@ export function txNoteFor(row: ActivityRowView, requests: PaymentRequest[]): str
   return requests.find((r) => r.fulfillmentTxHash?.toLowerCase() === hash)?.note || undefined
 }
 
-/** Projects TransactionStorage rows to enriched activity rows, newest first. */
+/**
+ * Projects TransactionStorage rows to enriched activity rows, newest first. `nowSec` is chain
+ * time; while it is unknown no creator recovery is offered (the contract gates on block time, not
+ * the wall clock).
+ */
 export function buildActivityRows(
   transactions: Transaction[],
   directory: TxContactDirectory,
-  nowSec: number = Math.floor(Date.now() / 1000),
+  nowSec?: number,
 ): ActivityRowView[] {
   return transactions
     .filter(isVisibleActivityRow)
@@ -283,11 +287,12 @@ export function buildActivityRows(
       }
 
       const paylinkStatus = isPaylinkCreate
-        ? paylinkStatusFor(tx as PaylinkTransaction, nowSec)
+        ? paylinkStatusFor(tx as PaylinkTransaction, nowSec ?? Math.floor(Date.now() / 1000))
         : undefined
-      const creatorAction = paylinkStatus
-        ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
-        : null
+      const creatorAction =
+        paylinkStatus && nowSec != null
+          ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
+          : null
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
       return {
         id: tx.txHash || tx.queueId || String(tx.timestamp),

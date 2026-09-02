@@ -124,10 +124,17 @@ describe("creatorLinkAction", () => {
     expect(gate(payRow({ flavor: "zk", untilClaimable: NOW - 1 }), "expired")).toBeNull()
   })
 
+  it("withholds cancel inside the proving margin before refundableUntil", () => {
+    expect(gate(payRow({ refundableUntil: NOW + 31 }))).toBe("cancel")
+    expect(gate(payRow({ refundableUntil: NOW + 30 }))).toBeNull()
+    expect(gate(payRow({ refundableUntil: NOW + 1 }))).toBeNull()
+  })
+
   it("reads the window at the time it is handed, so chain time decides", () => {
-    const row = payRow({ flavor: "email", refundableUntil: NOW, untilClaimable: NOW + 60 })
+    const row = payRow({ flavor: "email", refundableUntil: NOW + 60, untilClaimable: NOW + 60 })
     expect(creatorLinkAction(row, { nowSec: NOW, liveStatus: "awaitingClaim" })).toBe("cancel")
-    expect(creatorLinkAction(row, { nowSec: NOW + 1, liveStatus: "awaitingClaim" })).toBeNull()
+    expect(creatorLinkAction(row, { nowSec: NOW + 31, liveStatus: "awaitingClaim" })).toBeNull()
+    expect(creatorLinkAction(row, { nowSec: NOW + 60, liveStatus: "awaitingClaim" })).toBeNull()
     expect(creatorLinkAction(row, { nowSec: NOW + 61, liveStatus: "expired" })).toBe("reclaim")
   })
 })
