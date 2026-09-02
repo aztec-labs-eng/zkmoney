@@ -52,7 +52,7 @@ export interface AccountServiceConfig {
 
   /** Reservation lease (plan U5): re-drive allowed once a reserved row's lease lapses. */
   reservationLeaseSeconds: number
-  /** How long a reservation holds a name from its FIRST reserve (campaign spec: 15 days max);
+  /** How long a reservation holds a name from its FIRST reserve (campaign spec: 7 days);
    *  re-signs inside a live hold never extend it. */
   reservationHoldSeconds: number
   /** Max reserve attempts per (device, name) before giving up (plan U5). */
@@ -263,7 +263,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
       10,
     ),
     reservationLeaseSeconds: parseInt(process.env.ACCOUNT_RESERVATION_LEASE_SECONDS ?? "120", 10),
-    reservationHoldSeconds: parseInt(process.env.ACCOUNT_RESERVATION_HOLD_SECONDS ?? "1296000", 10),
+    reservationHoldSeconds: parseInt(process.env.ACCOUNT_RESERVATION_HOLD_SECONDS ?? "604800", 10),
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
     registrationFee: parseBigIntEnv("ACCOUNT_REGISTRATION_FEE", standardFallback),
     registrationMin: parseBigIntEnv("ACCOUNT_REGISTRATION_MIN", standardFallback),

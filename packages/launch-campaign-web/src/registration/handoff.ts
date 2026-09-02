@@ -33,9 +33,11 @@ export interface ReservationHint {
   terms?: SignedTermsResponse
 }
 
-/** Deposit within this many days of reserving and the tag costs nothing; after it, only the
- * standard schedule is offered. The claim server remains the authority on any single name. */
-export const FREE_TAG_WINDOW_DAYS = 3
+/** How long a reserved tag is held, matching the claim server's own hold
+ * (ACCOUNT_RESERVATION_HOLD_SECONDS). The landing page and the waitlist screen both quote it, so
+ * the number a user is shown is the number that is enforced. The claim server stays the authority
+ * on any single name. */
+export const FREE_TAG_WINDOW_DAYS = 7
 const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
 
 /** Public material of the passkey the campaign created, letting the wallet assert that one
