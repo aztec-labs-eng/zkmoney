@@ -2,7 +2,7 @@
  * Transfer-flow benchmark (live sandbox): per-circuit gate counts, metered DA/L2 gas, and the
  * mined transactionFee for the web wallet's simple L2 send — the ClaimFPC-sponsored,
  * TEE-attested oxide-token transfer (`TokenService.sendTokenSponsored`'s batch shapes) — in
- * both the steady-state `sponsor` shape and the folded first-send `subscribe_with_name_claim`
+ * both the steady-state `sponsor` shape and the folded first-send `subscribe`
  * shape, plus a plain TestToken transfer as the no-TEE comparator that isolates the
  * asserted-note + `publish_da` cost.
  *
@@ -33,6 +33,7 @@ import {
   type ClassWitnessInput,
   buildClaimSponsorPayload,
   type ClaimFpcMeasuredTx,
+  type ClaimFpcRailPolicy,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
@@ -50,7 +51,10 @@ import {
   classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
-  byAnyEntry,
+  fixtureRail,
+  nameClaimGate,
+  openRailSpec,
+  TEST_RAIL_SPONSORED,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
@@ -69,6 +73,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
   const entries: BenchmarkEntry[] = []
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
+  let rail: ClaimFpcRailPolicy
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let userSpendResolver: SpendMetadataResolver
@@ -116,8 +121,9 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       )
     ).contract as TestTokenContract
 
-    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 10 })
+    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 10 })])
     fpc = await setupClaimFPC(wallet, admin, sandbox.sponsoredFeePaymentMethod, config)
+    rail = fixtureRail(fpc, TEST_RAIL_SPONSORED)
   }, TIMEOUT)
 
   afterAll(async () => {
@@ -174,7 +180,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       await computeIntentsOnlySignatureHash([intentHash]),
     )
     let accountInteraction
-    let claim
+    let gate
     if (firstSend) {
       const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
       accountInteraction = accountContract.methods.entrypoint_setup_intents_only(
@@ -182,7 +188,9 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         Array.from(pubKeyX),
         Array.from(pubKeyY),
       )
-      claim = (await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)).witness
+      gate = nameClaimGate(
+        (await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)).witness,
+      )
     } else {
       accountInteraction = accountContract.methods.authorize_intents(padIntentHashes([intentHash]))
     }
@@ -193,7 +201,8 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
+        railId: rail.railId,
+        policy: rail.policy,
         user: user.getAddress(),
         tokenContract: sandbox.tokenContract as unknown as Contract,
         signer: sandbox.teeSigner,
@@ -205,7 +214,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         accountCall: { call: accountCall, classWitness: accountWitness },
         intentHashes: [intentHash],
         combinedAuthWitness,
-        claim,
+        gate,
       },
     )
   }
@@ -258,10 +267,10 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
   }
 
   it(
-    "first send: subscribe_with_name_claim[account_setup,transfer,publish_da]",
+    "first send: subscribe[account_setup,transfer,publish_da]",
     async () => {
       await benchTeeCase(
-        "subscribe_with_name_claim[account_setup,oxide_token.transfer,oxide_token.publish_da]",
+        "subscribe[account_setup,oxide_token.transfer,oxide_token.publish_da]",
         await buildSponsoredTransfer(true),
       )
     },
@@ -303,7 +312,8 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
+        railId: rail.railId,
+        policy: rail.policy,
         user: user.getAddress(),
         innerCalls: [authCall, call],
         classWitnesses: [accountWitness, undefined],
@@ -331,7 +341,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         payload,
         withClaimFpcGasCapture(
           payload,
-          { ...opts, fee: sponsoredFeeFor(fpc.policy, TEST_TOKEN_TRANSFER) },
+          { ...opts, fee: sponsoredFeeFor(rail.policy, TEST_TOKEN_TRANSFER) },
           (gas) => (measured = gas),
         ),
       )

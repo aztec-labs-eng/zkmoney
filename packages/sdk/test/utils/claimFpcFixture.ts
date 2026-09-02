@@ -41,12 +41,18 @@ import {
 import {
   KIND_BY_ANY,
   type ClaimFpcConfig,
-  type ClaimFpcPolicy,
+  type ClaimFpcGateKind,
+  type ClaimFpcGateWitness,
+  type ClaimFpcRail,
+  type ClaimFpcRailPolicy,
   type ClaimFpcWhitelistEntry,
   type ClassWitnessInput,
   type NameClaimWitness,
   bytes32ToFieldPair,
   buildClaimFpcPolicy,
+  gateSelector,
+  padClaimFpcRails,
+  railByName,
 } from "../../src/feePaymentMethod/claimSponsoredCall.js"
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
@@ -79,6 +85,11 @@ export function byAnyEntry(maxFeePerGas: bigint = TEST_MAX_FEE_PER_GAS): ClaimFp
       BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS) * maxFeePerGas +
       BigInt(CLAIM_FPC_MAX_BATCH_L2_GAS) * maxFeePerGas,
   }
+}
+
+/** A NameClaim witness as the gate-dispatch ABI takes it. */
+export function nameClaimGate(witness: NameClaimWitness): ClaimFpcGateWitness {
+  return { kind: "nameClaim", ...witness }
 }
 
 /** BY_CLASS whitelist witness for a (deployed or counterfactual) contract instance. */
@@ -213,18 +224,31 @@ export async function makeNameClaimWitness(
   }
 }
 
-export interface TestClaimFpcConfig {
-  config: ClaimFpcConfig
-  policy: ClaimFpcPolicy
+/** One rail of a test deployment: the name clients declare, its gate, policy and allowance. */
+export interface TestRailSpec {
+  name: string
+  gate: ClaimFpcGateKind
+  entries: ClaimFpcWhitelistEntry[]
+  maxTx?: number
+  refillPeriodSeconds?: bigint
 }
 
-/** The deploy-time config for tests: synthetic L1 constants + the given policy entries. */
+/** The rail names the fixtures deploy, matching the shipped deployment's (backend RailSpec[]). */
+export const TEST_RAIL_REGISTRATION_BROADCAST = "registration-broadcast"
+export const TEST_RAIL_SPONSORED = "sponsored"
 
+export interface TestClaimFpcConfig {
+  config: ClaimFpcConfig
+  rails: ClaimFpcRailPolicy[]
+}
+
+/**
+ * The deploy-time config for tests: synthetic L1 constants plus the given rails. Rail order is the
+ * `rail_id` — the same contract between deployment and client the published manifest carries.
+ */
 export async function makeTestClaimFpcConfig(
-  entries: ClaimFpcWhitelistEntry[],
+  specs: TestRailSpec[],
   opts?: {
-    maxDailyTx?: number
-    refillPeriodSeconds?: bigint
     /** Sponsored fee-per-gas (both dimensions); the circuit prices the entrypoint overhead at it. */
     maxFeePerGas?: bigint
     /** Public skim-pool claim secret `refuel` consumes messages with. */
@@ -236,7 +260,21 @@ export async function makeTestClaimFpcConfig(
   const [xHi, xLo] = bytes32ToFieldPair(ownerX)
   const [yHi, yLo] = bytes32ToFieldPair(ownerY)
   const [hi, lo] = bytes32ToFieldPair(registryDomainSeparator())
-  const policy = await buildClaimFpcPolicy(entries)
+  const artifact = await getClaimFPCArtifact()
+
+  const rails: ClaimFpcRailPolicy[] = []
+  const configured: ClaimFpcRail[] = []
+  for (const [railId, spec] of specs.entries()) {
+    const policy = await buildClaimFpcPolicy(spec.entries)
+    rails.push({ railId, name: spec.name, gate: spec.gate, policy })
+    configured.push({
+      gate_selector: (await gateSelector(artifact, spec.gate)).toField(),
+      policy_root: policy.root,
+      max_tx: spec.maxTx ?? 10,
+      refill_period: spec.refillPeriodSeconds ?? 86400n,
+    })
+  }
+
   const config: ClaimFpcConfig = {
     domain_owner_pub_key_x_hi: xHi,
     domain_owner_pub_key_x_lo: xLo,
@@ -246,14 +284,28 @@ export async function makeTestClaimFpcConfig(
     registry_domain_separator_lo: lo,
     factory_address: new Fr(BigInt(FACTORY_ADDRESS)),
     implementation_address: new Fr(BigInt(IMPLEMENTATION_ADDRESS)),
-    max_daily_tx: opts?.maxDailyTx ?? 10,
-    refill_period: opts?.refillPeriodSeconds ?? 86400n,
     max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,
     max_fee_per_l2_gas: opts?.maxFeePerGas ?? 10n ** 15n,
-    policy_root: policy.root,
+    rails: padClaimFpcRails(configured),
     claim_secret: opts?.claimSecret ?? new Fr(0x746573745f736b696dn), // "test_skim"
   }
-  return { config, policy }
+  return { config, rails }
+}
+
+/** The production-shaped open rail: one `ByAny` leaf, refilling daily. */
+export function openRailSpec(opts?: {
+  name?: string
+  maxTx?: number
+  refillPeriodSeconds?: bigint
+  maxFeePerGas?: bigint
+}): TestRailSpec {
+  return {
+    name: opts?.name ?? TEST_RAIL_SPONSORED,
+    gate: "nameClaim",
+    entries: [byAnyEntry(opts?.maxFeePerGas)],
+    maxTx: opts?.maxTx,
+    refillPeriodSeconds: opts?.refillPeriodSeconds,
+  }
 }
 
 /**
@@ -272,7 +324,12 @@ export interface ClaimFPCFixture {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
   config: ClaimFpcConfig
-  policy: ClaimFpcPolicy
+  rails: ClaimFpcRailPolicy[]
+}
+
+/** The rail a test declares by name, the way a client resolves one from the published manifest. */
+export function fixtureRail(fpc: ClaimFPCFixture, name: string): ClaimFpcRailPolicy {
+  return railByName(fpc.rails, name)
 }
 
 /** Deploy a ClaimFPC with `config` and bridge it fee juice. */
@@ -282,7 +339,7 @@ export async function setupClaimFPC(
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod,
   deploymentConfig: TestClaimFpcConfig,
 ): Promise<ClaimFPCFixture> {
-  const { config, policy } = deploymentConfig
+  const { config, rails } = deploymentConfig
   const node = wallet.node
   const fpcArtifact = await getClaimFPCArtifact()
 
@@ -342,5 +399,5 @@ export async function setupClaimFPC(
     )
     .send({ from: deployerAccount.getAddress() })
 
-  return { fpcAddress, fpcArtifact, config, policy }
+  return { fpcAddress, fpcArtifact, config, rails }
 }

@@ -59,7 +59,14 @@ const CLASS_IDS: Record<string, string> = {
   obsidionAccountAlpha: CLASS(9),
 }
 
-const POLICY_MANIFEST = { version: 1, depth: 6, root: "0x0a", entries: [] }
+const POLICY_MANIFEST = {
+  version: 2,
+  depth: 6,
+  rails: [
+    { name: "registration-broadcast", gate: "nameClaim", policy: { root: "0x0a", entries: [] } },
+    { name: "sponsored", gate: "nameClaim", policy: { root: "0x0b", entries: [] } },
+  ],
+}
 
 const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSliceInput => ({
   classIds: CLASS_IDS,

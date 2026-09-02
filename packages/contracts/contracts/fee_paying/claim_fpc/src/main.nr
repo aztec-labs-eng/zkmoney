@@ -1,22 +1,28 @@
 mod config;
 mod eligibility;
 mod gas;
+mod gate;
 mod notes;
 
 use aztec::macros::aztec;
 
-/// Campaign fee-paying contract, gated by the oxide Registry's NameClaim.
+/// Campaign fee-paying contract with parallel sponsorship rails.
 ///
 /// The FPC is the transaction entrypoint (`from: NO_FROM`) and controls the whole callstack --
-/// only whitelisted calls are dispatchable, which is the griefing defense. Eligibility is the
-/// unchanged domain-owner NameClaim signature plus the user's bootstrap-key signature binding
-/// their L2 account: the bootstrap key CREATE2-derives the claimed OxideAccount, so the same
-/// witness set is reconstructible from the master secret + public L1 across rollup migrations.
+/// only whitelisted calls are dispatchable, which is the griefing defense.
 ///
-/// There are two entrypoints -- `subscribe_with_name_claim` (first tx) and `sponsor` (every later
-/// one) -- and everything they can pay for is a whitelisted call in their batch. Capability
-/// therefore composes through the whitelist rather than through new entrypoints, and each batched
-/// call is its own circuit, so a batch pays only for what it carries.
+/// A RAIL is one sponsorship offer: a gate that admits users, a policy that bounds what their
+/// batches may carry, and a per-window allowance (config.nr). A deployment configures several, and
+/// they are independent -- a strict rail can admit a user on a hard-to-forge witness and sponsor a
+/// single call, while an open rail sponsors the product's flows on a different witness, with
+/// neither able to spend the other's allowance or dispatch through the other's policy.
+///
+/// There are two entrypoints -- `subscribe` (a rail's first tx) and `sponsor` (every later one) --
+/// and both take the `rail_id` they ride. `subscribe` calls the rail's configured gate on itself
+/// and gets back a `GateReceipt` (gate.nr); the contract itself knows no gate by name, so a new
+/// rail is a new gate function plus a config value. Everything a batch pays for is a whitelisted
+/// call in it. Capability therefore composes through rails and policies rather than through new
+/// entrypoints, and each batched call is its own circuit, so a batch pays only for what it carries.
 ///
 /// ALL configuration is fixed at `configure` time (one PublicImmutable read per entrypoint). No
 /// admin, no setters: the FPC self-limits by its fee-juice funding, and constants change by
@@ -37,13 +43,14 @@ use aztec::macros::aztec;
 pub contract ClaimFPC {
     use crate::config::{
         add_entry_budget, assert_call_whitelisted, bound_selector, ClassWitness, Config,
-        MAX_PUBLIC_CALLDATA_FIELDS, PolicyMerkleProof,
+        MAX_PUBLIC_CALLDATA_FIELDS, PolicyMerkleProof, Rail, rail_at,
     };
     use crate::eligibility::{
         binding_digest, derive_oxide_account, eth_address_from_pubkey, eth_address_to_field,
         field_to_eth_address, fields_to_bytes32, name_claim_digest,
     };
     use crate::gas::{overhead_max_fee, OverheadGas};
+    use crate::gate::GateReceipt;
     use crate::notes::{refresh_subscription_note, SubscriptionNote};
 
     use aztec::{
@@ -53,14 +60,19 @@ pub contract ClaimFPC {
             storage::storage,
         },
         messages::delivery::MessageDelivery,
-        note::note_getter_options::NoteGetterOptions,
+        note::{
+            note_getter_options::NoteGetterOptions, note_interface::NoteProperties,
+            note_viewer_options::NoteViewerOptions,
+        },
         protocol::{
+            abis::function_selector::FunctionSelector,
             address::{AztecAddress, EthAddress},
             constants::FEE_JUICE_ADDRESS,
             hash::{poseidon2_hash, poseidon2_hash_with_separator},
-            traits::{Serialize, ToField},
+            traits::{FromField, Serialize, ToField},
         },
         state_vars::{Owned, PrivateSet, PublicImmutable},
+        utils::comparison::Comparator,
     };
     use compressed_string::FieldCompressedString;
     use fee_juice_interface::FeeJuice;
@@ -86,6 +98,13 @@ pub contract ClaimFPC {
     /// `claimFpcConfig.ts`.
     #[abi(fpc_gas)]
     global CLAIM_FPC_OVERHEAD_GAS: OverheadGas = OverheadGas { da_gas: 800, l2_gas: 483700 };
+
+    /// What the NameClaim gate's self-call costs on top of the entrypoint overhead. Zero: gas is
+    /// metered on side effects, and this gate emits none -- it verifies two signatures and a CREATE2
+    /// derivation, all in-circuit. A gate that consumes a message or writes state reports its own
+    /// nonzero cost the same way, and `subscribe` prices whichever gate ran from the receipt.
+    #[abi(fpc_gate_gas)]
+    global NAME_CLAIM_GATE_GAS: OverheadGas = OverheadGas { da_gas: 0, l2_gas: 0 };
 
     /// What one `refuel` tx costs: its own circuit, the FeeJuice claim circuit (message-consumption
     /// nullifier + enqueued `_increase_public_balance`), and the public balance write. A fixed
@@ -128,19 +147,99 @@ pub contract ClaimFPC {
         self.storage.config.initialize(config);
     }
 
-    /// Claim-gated onboarding: verifies NameClaim eligibility, mints the user's SubscriptionNote,
-    /// pays the fee, and dispatches the first sponsored batch. The FPC knows nothing about
-    /// accounts: onboarding rides the batch as a whitelisted call to the account class's
-    /// no-payload setup entrypoint (`entrypoint_setup_intents_only`), built client-side --
-    /// a fresh user needs no funds and no prior tx.
+    /// Onboarding onto one rail: runs the rail's gate, mints the user's SubscriptionNote for that
+    /// rail, pays the fee, and dispatches the first sponsored batch.
+    ///
+    /// The gate runs as a self-call on the selector the rail names, and `gate_args_hash` is that
+    /// call's argument hash -- the caller supplies the preimage through the tx's hashed args, so
+    /// each gate takes whatever witnesses it needs without `subscribe` naming any of them. A gate
+    /// only attests; every state change is here, so a gate cannot mint anything by itself.
+    ///
+    /// The FPC knows nothing about accounts: onboarding rides the batch as a whitelisted call to
+    /// the account class's no-payload setup entrypoint (`entrypoint_setup_intents_only`), built
+    /// client-side -- a fresh user needs no funds and no prior tx.
     #[external("private")]
     #[allow_phase_change]
-    fn subscribe_with_name_claim(
+    fn subscribe(
+        rail_id: u8,
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
         class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
         policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
         public_calldata: [[Field; MAX_PUBLIC_CALLDATA_FIELDS]; MAX_SPONSORED_CALLS],
         public_calldata_lens: [u32; MAX_SPONSORED_CALLS],
+        user: AztecAddress,
+        gate_args_hash: Field,
+    ) {
+        let (config, rail, batch_max_fee) = self.internal._entrypoint_preamble(
+            rail_id,
+            calls,
+            class_witnesses,
+            policy_witnesses,
+            public_calldata,
+            public_calldata_lens,
+        );
+
+        let receipt: GateReceipt = self
+            .context
+            .call_private_function_with_args_hash(
+                self.context.this_address(),
+                FunctionSelector::from_field(rail.gate_selector),
+                gate_args_hash,
+                false,
+            )
+            .get_preimage();
+        // The gate attests about an L2 address of its own choosing; this is what stops a gate proof
+        // for one address from minting a subscription for another.
+        assert(receipt.user == user, "gate admits a different user");
+
+        // One subscription per (gate identity, rail), per rollup version. The identity is the
+        // gate's -- for a claim it is the L1 account, never the L2 address (a leaked bootstrap key
+        // must not mint unlimited subscriptions across fresh L2 addresses) and never the digest
+        // (claim retries differ only in deadline). Scoping it by rail is what lets one holder ride
+        // every rail they are eligible for while spending each rail's allowance only once.
+        self.context.push_nullifier_unsafe(poseidon2_hash_with_separator(
+            [receipt.identity, rail_id as Field],
+            DOM_SEP__CLAIM_SUBSCRIPTION,
+        ));
+
+        // This tx is the first use of the rail's first window. Inserted before end_setup so the
+        // note is non-revertible together with the nullifier above: if a future whitelisted call
+        // enqueues public work that reverts, the nullifier must not outlive the note -- that would
+        // burn the one-per-identity subscription with nothing to show for it, permanently.
+        self
+            .storage
+            .subscriptions
+            .at(user)
+            .insert(
+                SubscriptionNote {
+                    rail: rail_id,
+                    uses: rail.max_tx - 1,
+                    refilled_at: self.context.get_anchor_block_header().timestamp(),
+                },
+            )
+            .deliver(MessageDelivery::onchain_unconstrained());
+
+        self.internal._assert_fee_within_max(
+            batch_max_fee
+                + overhead_max_fee(
+                    receipt.gas,
+                    config.max_fee_per_da_gas,
+                    config.max_fee_per_l2_gas,
+                ),
+        );
+        self.context.set_as_fee_payer();
+        self.context.end_setup();
+
+        self.internal._dispatch_calls(calls);
+    }
+
+    /// The NameClaim gate: the domain owner's L1 claim plus the user's bootstrap-key signature
+    /// binding their L2 account. The bootstrap key CREATE2-derives the claimed OxideAccount, so the
+    /// whole witness set is reconstructible from the master secret plus public L1 data, across
+    /// rollup migrations. The identity it reports is that account.
+    #[external("private")]
+    #[only_self]
+    fn _gate_name_claim(
         user: AztecAddress,
         name_hash: [u8; 32],
         nonce: [u8; 32],
@@ -149,14 +248,8 @@ pub contract ClaimFPC {
         bootstrap_pub_key_x: [u8; 32],
         bootstrap_pub_key_y: [u8; 32],
         binding_sig: [u8; 64],
-    ) {
-        let (config, batch_max_fee) = self.internal._entrypoint_preamble(
-            calls,
-            class_witnesses,
-            policy_witnesses,
-            public_calldata,
-            public_calldata_lens,
-        );
+    ) -> GateReceipt {
+        let config = self.storage.config.read();
 
         // 1. Bootstrap key -> OxideAccount (CREATE2). The account is the claimed L1 identity.
         let bootstrap_addr = eth_address_from_pubkey(bootstrap_pub_key_x, bootstrap_pub_key_y);
@@ -167,10 +260,9 @@ pub contract ClaimFPC {
         );
 
         // 2. Domain owner signed NameClaim{name_hash, oxide_account, nonce, deadline} -- verified
-        // against the pubkey pinned in config. `deadline`
-        // is signed data only, NEVER enforced: after a rollup migration every deadline is long
-        // expired and the witness set must still reconstruct (replay is bounded by the nullifier,
-        // fresh per rollup version).
+        // against the pubkey pinned in config. `deadline` is signed data only, NEVER enforced:
+        // after a rollup migration every deadline is long expired and the witness set must still
+        // reconstruct (replay is bounded by the nullifier, fresh per rollup version).
         let claim_digest = name_claim_digest(
             fields_to_bytes32(
                 config.registry_domain_separator_hi,
@@ -209,44 +301,21 @@ pub contract ClaimFPC {
             "invalid L2 binding signature",
         );
 
-        // 4. One subscription per claimed account (per rollup version). Keyed on the account, not
-        // the L2 address (a leaked bootstrap key must not mint unlimited subscriptions across
-        // fresh L2 addresses) and not the digest (claim retries differ only in deadline).
-        self.context.push_nullifier_unsafe(poseidon2_hash_with_separator(
-            [eth_address_to_field(oxide_account)],
-            DOM_SEP__CLAIM_SUBSCRIPTION,
-        ));
-
-        // This tx is the first use of the first daily window. Inserted before end_setup so the
-        // note is non-revertible together with the claim nullifier above: if a future whitelisted
-        // call enqueues public work that reverts, the nullifier must not outlive the note -- that
-        // would burn the one-per-account claim with no subscription to show for it, permanently.
-        self
-            .storage
-            .subscriptions
-            .at(user)
-            .insert(
-                SubscriptionNote {
-                    uses: config.max_daily_tx - 1,
-                    refilled_at: self.context.get_anchor_block_header().timestamp(),
-                },
-            )
-            .deliver(MessageDelivery::onchain_unconstrained());
-
-        self.internal._assert_fee_within_max(batch_max_fee);
-        self.context.set_as_fee_payer();
-        self.context.end_setup();
-
-        self.internal._dispatch_calls(calls);
+        GateReceipt {
+            user,
+            identity: eth_address_to_field(oxide_account),
+            gas: NAME_CLAIM_GATE_GAS,
+        }
     }
 
-    /// A follow-up sponsored batch. Identity is the SubscriptionNote itself (only the owner's PXE
-    /// can produce it), and the note chain is also the rate limiter via `_consume_subscription`.
-    /// A batch carrying only the SIPABroadcaster's `broadcast_sipa` is how every SIPA broadcast
-    /// past the first one runs.
+    /// A follow-up sponsored batch on a rail the user already holds. Identity is the rail's
+    /// SubscriptionNote itself (only the owner's PXE can produce it), and the note chain is also
+    /// the rate limiter via `_consume_subscription`. A batch carrying only the SIPABroadcaster's
+    /// `broadcast_sipa` is how every SIPA broadcast past the first one runs.
     #[external("private")]
     #[allow_phase_change]
     fn sponsor(
+        rail_id: u8,
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
         class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
         policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
@@ -254,7 +323,8 @@ pub contract ClaimFPC {
         public_calldata_lens: [u32; MAX_SPONSORED_CALLS],
         user: AztecAddress,
     ) {
-        let (config, batch_max_fee) = self.internal._entrypoint_preamble(
+        let (_config, rail, batch_max_fee) = self.internal._entrypoint_preamble(
+            rail_id,
             calls,
             class_witnesses,
             policy_witnesses,
@@ -263,12 +333,7 @@ pub contract ClaimFPC {
         );
 
         let anchor_ts = self.context.get_anchor_block_header().timestamp();
-        self.internal._consume_subscription(
-            user,
-            config.max_daily_tx,
-            config.refill_period,
-            anchor_ts,
-        );
+        self.internal._consume_subscription(user, rail_id, rail, anchor_ts);
 
         // Proven-but-unmined batches stay valid only briefly (mempool hygiene; the note chain
         // already serializes a user's sponsored txs).
@@ -324,47 +389,52 @@ pub contract ClaimFPC {
             .call(self.context);
     }
 
-    /// Pop the user's SubscriptionNote, spend one use (or refill), and re-insert. A stale-anchor
-    /// game is impossible: the popped note only exists in anchors at or after its insertion, so
-    /// elapsed chain time is genuine.
+    /// Pop the user's SubscriptionNote for THIS rail, spend one use (or refill), and re-insert.
+    /// The rail select is what keeps the rails' allowances apart: a user holding several notes
+    /// spends only the one the batch rides. A stale-anchor game is impossible: the popped note only
+    /// exists in anchors at or after its insertion, so elapsed chain time is genuine.
     #[internal("private")]
-    fn _consume_subscription(
-        user: AztecAddress,
-        max_daily_tx: u32,
-        refill_period: u64,
-        anchor_ts: u64,
-    ) {
-        let options = NoteGetterOptions::new().set_limit(1);
+    fn _consume_subscription(user: AztecAddress, rail_id: u8, rail: Rail, anchor_ts: u64) {
+        let options = NoteGetterOptions::new()
+            .select(SubscriptionNote::properties().rail, Comparator.EQ, rail_id)
+            .set_limit(1);
         let subscriptions = self.storage.subscriptions.at(user).pop_notes(options);
-        assert(subscriptions.len() > 0, "No active subscription for this user");
-        let refreshed =
-            refresh_subscription_note(subscriptions.get(0), anchor_ts, max_daily_tx, refill_period);
+        assert(subscriptions.len() > 0, "No active subscription for this rail");
+        let refreshed = refresh_subscription_note(
+            subscriptions.get(0),
+            anchor_ts,
+            rail.max_tx,
+            rail.refill_period,
+        );
         self.storage.subscriptions.at(user).insert(refreshed).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
     }
 
-    /// Shared entrypoint gate: top-of-stack, every non-empty call matched against the policy by the
-    /// selector it actually runs (`bound_selector` -- a public call's comes from its calldata, whose
-    /// preimage the caller supplies and the circuit binds to the dispatched hash), including legs
-    /// back into this contract. Returns the config (one historical read) and the batch fee cap: this
-    /// contract's own `CLAIM_FPC_OVERHEAD_GAS` priced at the config's sponsored fee-per-gas (once,
-    /// whatever the batch shape) plus the SUM of the matched entries' marginal max_fees -- each call
-    /// brings its own budget and batches compose. A BY_ANY entry's max_fee is a per-batch budget
-    /// instead: counted AT MOST ONCE however many calls match through it (config.nr).
+    /// Shared entrypoint gate: top-of-stack, every non-empty call matched against the RAIL'S policy
+    /// by the selector it actually runs (`bound_selector` -- a public call's comes from its
+    /// calldata, whose preimage the caller supplies and the circuit binds to the dispatched hash),
+    /// including legs back into this contract. Returns the config (one historical read), the rail
+    /// (asserted configured), and the batch fee cap: this contract's own `CLAIM_FPC_OVERHEAD_GAS`
+    /// priced at the config's sponsored fee-per-gas (once, whatever the batch shape) plus the SUM of
+    /// the matched entries' marginal max_fees -- each call brings its own budget and batches
+    /// compose. A BY_ANY entry's max_fee is a per-batch budget instead: counted AT MOST ONCE however
+    /// many calls match through it (config.nr).
     #[internal("private")]
     fn _entrypoint_preamble(
+        rail_id: u8,
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
         class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
         policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
         public_calldata: [[Field; MAX_PUBLIC_CALLDATA_FIELDS]; MAX_SPONSORED_CALLS],
         public_calldata_lens: [u32; MAX_SPONSORED_CALLS],
-    ) -> (Config, u128) {
+    ) -> (Config, Rail, u128) {
         assert(
             self.context.maybe_msg_sender() == Option::none(),
             "msg_sender must be none for sponsored calls",
         );
         let config = self.storage.config.read();
+        let rail = rail_at(config, rail_id);
         assert(!calls[0].target_address.is_zero(), "primary call must be set");
 
         let mut batch_max_fee: u128 = overhead_max_fee(
@@ -388,7 +458,7 @@ pub contract ClaimFPC {
                     class_witnesses[i],
                     policy_witnesses[i],
                     self.context.this_address(),
-                    config,
+                    rail.policy_root,
                 );
                 let (total, counted) = add_entry_budget(
                     batch_max_fee,
@@ -400,7 +470,7 @@ pub contract ClaimFPC {
                 any_budget_counted = counted;
             }
         }
-        (config, batch_max_fee)
+        (config, rail, batch_max_fee)
     }
 
     /// Dispatch the matched batch, in order. Nothing is special-cased: the account's
@@ -455,22 +525,25 @@ pub contract ClaimFPC {
         poseidon2_hash(FieldCompressedString::from_string(password).serialize())
     }
 
-    /// Whether `user` holds a subscription note in THIS instance. Distinct from
+    /// Whether `user` holds a subscription note for `rail_id` in THIS instance. Distinct from
     /// `get_subscription_uses`, whose 0 means either "no note" or "note exhausted until the next
-    /// refill" -- a caller deciding between `subscribe_with_name_claim` and `sponsor` must not
-    /// conflate those: subscribing over a live note re-nullifies a spent nullifier and reverts.
-    /// Subscriptions live in this contract's storage, so a redeployed ClaimFPC answers false for
-    /// everyone.
+    /// refill" -- a caller deciding between `subscribe` and `sponsor` must not conflate those:
+    /// subscribing over a live note re-nullifies a spent nullifier and reverts. Subscriptions live
+    /// in this contract's storage, so a redeployed ClaimFPC answers false for everyone.
     #[external("utility")]
-    unconstrained fn has_subscription(user: AztecAddress) -> pub bool {
-        let options = aztec::note::note_viewer_options::NoteViewerOptions::new().set_limit(1);
+    unconstrained fn has_subscription(user: AztecAddress, rail_id: u8) -> pub bool {
+        let options = NoteViewerOptions::new()
+            .select(SubscriptionNote::properties().rail, Comparator.EQ, rail_id)
+            .set_limit(1);
         self.storage.subscriptions.at(user).view_notes(options).len() > 0
     }
 
-    /// Remaining sponsored txs for `user`; 0 when no subscription exists.
+    /// Remaining sponsored txs for `user` on `rail_id`; 0 when no subscription exists.
     #[external("utility")]
-    unconstrained fn get_subscription_uses(user: AztecAddress) -> pub u32 {
-        let options = aztec::note::note_viewer_options::NoteViewerOptions::new().set_limit(1);
+    unconstrained fn get_subscription_uses(user: AztecAddress, rail_id: u8) -> pub u32 {
+        let options = NoteViewerOptions::new()
+            .select(SubscriptionNote::properties().rail, Comparator.EQ, rail_id)
+            .set_limit(1);
         let notes = self.storage.subscriptions.at(user).view_notes(options);
         if notes.len() > 0 {
             notes.get_unchecked(0).uses

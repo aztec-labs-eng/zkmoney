@@ -5,7 +5,7 @@
  * shape `PaylinkService.createSponsoredPaylink` produces when
  * `sponsor.subscribe` is set (post-#776 deferred onboarding).
  *
- * ONE tx: subscribe_with_name_claim → [entrypoint_setup_intents_only(pull),
+ * ONE tx: subscribe → [entrypoint_setup_intents_only(pull),
  * deposit, publish_da]. The account is uninitialized and unsubscribed until
  * this very tx.
  */
@@ -20,6 +20,7 @@ import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contra
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
+  type ClaimFpcRailPolicy,
   type ClassWitnessInput,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
@@ -40,7 +41,10 @@ import {
   classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
-  byAnyEntry,
+  fixtureRail,
+  nameClaimGate,
+  openRailSpec,
+  TEST_RAIL_SPONSORED,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
@@ -51,6 +55,7 @@ const NAME_HASH = toBytes(keccak256(toBytes("grego-onetx")))
 describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
+  let rail: ClaimFpcRailPolicy
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let accountArtifact: ContractArtifact
@@ -92,17 +97,18 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
 
-    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 5 })
+    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 5 })])
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
       config,
     )
+    rail = fixtureRail(fpc, TEST_RAIL_SPONSORED)
   }, TIMEOUT)
 
   it(
-    "subscribe_with_name_claim carrying [setup(pull), deposit, publish_da] in ONE tx",
+    "subscribe carrying [setup(pull), deposit, publish_da] in ONE tx",
     async () => {
       const { wallet, node, tokenContract, teeSigner } = sandbox
       const userAddr = user.getAddress()
@@ -169,7 +175,8 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
-          policy: fpc.policy,
+          railId: rail.railId,
+          policy: rail.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -187,7 +194,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
           accountCall: { call: setupAuthCall, classWitness: accountWitness },
           intentHashes: [pullIntent],
           combinedAuthWitness: combinedWitness,
-          claim: witness,
+          gate: nameClaimGate(witness),
         },
       )
       const created = await wallet.sendTx(createOp.payload, {

@@ -24,6 +24,7 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { claimSponsorContext } from "../onboarding/accountSetup"
+import { RAIL_SPONSORED } from "../onboarding/rails"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { runUserFlow } from "../provingGate"
 
@@ -113,6 +114,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     sponsor: () =>
       claimSponsorContext(
         { wallet: params.wallet, account: params.account, contractService: params.contractService },
+        RAIL_SPONSORED,
         { targets: [AztecAddress.fromStringUnsafe(params.historic.l2Token)] },
       ),
     resolveSpendMetadata,

@@ -35,6 +35,7 @@ import {
 } from "@obsidion/front-core"
 
 import { claimSponsorContext } from "./accountSetup"
+import { RAIL_SPONSORED } from "./rails"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
@@ -84,11 +85,10 @@ export function createWebRegistrationBroadcaster(
         : {}),
     })
 
-    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
-      wallet,
-      account,
-      contractService,
-    })
+    const { fpcAddress, fpcArtifact, railId, policy, subscribe } = await claimSponsorContext(
+      { wallet, account, contractService },
+      RAIL_SPONSORED,
+    )
 
     // First-ever broadcast on an uninitialized account folds its setup call; later ones ride sponsor.
     const setup = subscribe?.setupPubkey
@@ -142,6 +142,7 @@ export function createWebRegistrationBroadcaster(
     const common = {
       fpcAddress,
       fpcArtifact,
+      railId,
       policy,
       user: address,
       innerCalls: [...(setup ? [setup.call] : []), broadcastCall],
@@ -149,7 +150,7 @@ export function createWebRegistrationBroadcaster(
       combinedAuthWitness: setup?.authWitness,
     }
     const txPayload = subscribe
-      ? await buildClaimSubscribePayload({ ...common, claim: subscribe.claim })
+      ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
       : await buildClaimSponsorPayload(common)
 
     // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the broadcast.

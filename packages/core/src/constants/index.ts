@@ -278,7 +278,7 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   [Network.SANDBOX]: {
     salt: CLAIM_FPC_SALT_V3,
     passwordHash: "0x25f049a9a0822bed12e1ebee30d3d36497e7c6fe5befbd4075f5fc5a04ef22fa",
-    address: "0x1a86dafa91013f24d460463ffd5ec73a5452b51d7b82362d8e1affcd9fe3e14b",
+    address: "0x145e96283aede5f4475e0744baa86b4ad2900046bda380fcdaf38c8ef7a359e0",
   },
   // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this). On v4 because oxide moved
   // the staging AccountRegistry + OxideAccountFactory, and the eligibility constants ClaimFPC
@@ -286,14 +286,14 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   [Network.TESTNET]: {
     salt: CLAIM_FPC_SALT_V4,
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x1c8226711be1a947f4d1cc3261a5d42087d082852df74652ab18aba6daaf1644",
+    address: "0x2f20c6d0904dafce8be7270c18e51ce55a5e134d4b5e3121625d2b5a2df4a1dc",
   },
   // Mainnet reuses the staging password but keeps its own salt: the address preimage carries no
   // chain id, so a shared salt makes every staging redeploy move mainnet's counterfactual too.
   [Network.MAINNET]: {
     salt: CLAIM_FPC_SALT_V3,
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x1dfffeaa2377670665e5b02440533658fbf9b45b1579a4aef97317404e0027fd",
+    address: "0x102d7e36898ab39398fb5955ddb159f6253f549d37a13e1244695a198f441758",
   },
 }
 

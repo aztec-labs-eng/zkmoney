@@ -16,7 +16,8 @@ import {
   claimFpcPolicySponsorsAnyCall,
   claimFpcPolicyMerkleRoot,
   parseClaimFpcPolicyManifest,
-  serializeClaimFpcPolicy,
+  railByName,
+  serializeClaimFpcPolicyManifest,
 } from "../../src/feePaymentMethod/claimSponsoredCall.js"
 import { loadClaimFpcPolicy } from "../../src/services/claimSponsor.js"
 import { buildSponsoredCallBatch } from "../../src/feePaymentMethod/sponsoredCall.js"
@@ -26,6 +27,38 @@ const entries = [
   { kind: KIND_BY_CLASS, target: new Fr(0x102n), selector: new Fr(0x202n), max_fee: 12n },
   { kind: KIND_BY_SELF, target: Fr.ZERO, selector: new Fr(0x203n), max_fee: 13n },
 ]
+
+/** A strict rail beside an open one — the shipped shape, as a client reads it back. */
+const STRICT_ENTRIES = [entries[0]!]
+const OPEN_ENTRIES = [{ kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 99n }]
+
+async function twoRailManifest() {
+  return serializeClaimFpcPolicyManifest([
+    {
+      name: "registration-broadcast",
+      gate: "nameClaim",
+      policy: await buildClaimFpcPolicy(STRICT_ENTRIES),
+    },
+    { name: "sponsored", gate: "nameClaim", policy: await buildClaimFpcPolicy(OPEN_ENTRIES) },
+  ])
+}
+
+async function expectedRails() {
+  return [
+    {
+      railId: 0,
+      name: "registration-broadcast",
+      gate: "nameClaim",
+      policy: await buildClaimFpcPolicy(STRICT_ENTRIES),
+    },
+    {
+      railId: 1,
+      name: "sponsored",
+      gate: "nameClaim",
+      policy: await buildClaimFpcPolicy(OPEN_ENTRIES),
+    },
+  ]
+}
 
 function call(to: Fr, selector: Fr, type = FunctionType.PRIVATE): FunctionCall {
   return FunctionCall.from({
@@ -75,36 +108,95 @@ describe("ClaimFPC Merkle policy", () => {
     )
   })
 
-  it("round-trips a public manifest only when its declared root is correct", async () => {
-    const policy = await buildClaimFpcPolicy(entries)
-    const manifest = serializeClaimFpcPolicy(policy)
+  it("round-trips every rail with its own root, keyed by declaration order", async () => {
+    const manifest = await twoRailManifest()
 
-    await expect(parseClaimFpcPolicyManifest(manifest)).resolves.toEqual(policy)
-    await expect(
-      parseClaimFpcPolicyManifest({ ...manifest, root: new Fr(0xbadn).toString() }),
-    ).rejects.toThrow("root")
+    expect(manifest.version).toBe(2)
+    expect(manifest.rails.map((rail) => rail.name)).toEqual(["registration-broadcast", "sponsored"])
+    // One root per rail, and they differ — a rail's policy binds only its own batches.
+    expect(manifest.rails[0]!.policy.root).not.toBe(manifest.rails[1]!.policy.root)
+    await expect(parseClaimFpcPolicyManifest(manifest)).resolves.toEqual(await expectedRails())
+  })
+
+  it("refuses a rail whose entries do not reproduce its declared root", async () => {
+    const manifest = await twoRailManifest()
+    const tampered = {
+      ...manifest,
+      rails: [
+        manifest.rails[0]!,
+        {
+          ...manifest.rails[1]!,
+          policy: { ...manifest.rails[1]!.policy, root: new Fr(0xbadn).toString() },
+        },
+      ],
+    }
+    await expect(parseClaimFpcPolicyManifest(tampered)).rejects.toThrow("root mismatch")
   })
 
   it("rejects missing, incompatible, and malformed public manifests", async () => {
-    const manifest = serializeClaimFpcPolicy(await buildClaimFpcPolicy(entries))
+    const manifest = await twoRailManifest()
 
     await expect(parseClaimFpcPolicyManifest(undefined)).rejects.toThrow("missing")
-    await expect(parseClaimFpcPolicyManifest({ ...manifest, version: 2 })).rejects.toThrow(
+    // Version 1 is the single-policy shape: it names no rails, so nothing can declare one.
+    await expect(parseClaimFpcPolicyManifest({ ...manifest, version: 1 })).rejects.toThrow(
       "version",
     )
     await expect(parseClaimFpcPolicyManifest({ ...manifest, depth: 5 })).rejects.toThrow("depth")
+    await expect(parseClaimFpcPolicyManifest({ ...manifest, rails: [] })).rejects.toThrow(
+      "no rails",
+    )
     await expect(
       parseClaimFpcPolicyManifest({
         ...manifest,
-        entries: [{ ...manifest.entries[0]!, maxFee: "not-a-number" }],
+        rails: [manifest.rails[0]!, { ...manifest.rails[1]!, name: manifest.rails[0]!.name }],
+      }),
+    ).rejects.toThrow("duplicate")
+    await expect(
+      parseClaimFpcPolicyManifest({
+        ...manifest,
+        rails: [{ ...manifest.rails[0]!, gate: "someGateThisSdkCannotBuild" }],
+      }),
+    ).rejects.toThrow("witnesses for")
+    await expect(
+      parseClaimFpcPolicyManifest({
+        ...manifest,
+        rails: [
+          {
+            ...manifest.rails[0]!,
+            policy: {
+              ...manifest.rails[0]!.policy,
+              entries: [{ ...manifest.rails[0]!.policy.entries[0]!, maxFee: "not-a-number" }],
+            },
+          },
+        ],
       }),
     ).rejects.toThrow("invalid")
   })
 
+  it("resolves a declared rail name to its id and refuses an undeclared one", async () => {
+    const rails = await parseClaimFpcPolicyManifest(await twoRailManifest())
+
+    expect(railByName(rails, "registration-broadcast").railId).toBe(0)
+    expect(railByName(rails, "sponsored").railId).toBe(1)
+    expect(railByName(rails, "sponsored").policy.root).toEqual(
+      (await buildClaimFpcPolicy(OPEN_ENTRIES)).root,
+    )
+    expect(() => railByName(rails, "no-such-rail")).toThrow("no rail named")
+  })
+
   it("evicts rejected cached manifests so a corrected registry object can be retried", async () => {
     const fpcAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0cn))
-    const validManifest = serializeClaimFpcPolicy(await buildClaimFpcPolicy(entries))
-    const mutableManifest = { ...validManifest, root: new Fr(0xbadn).toString() }
+    const validManifest = await twoRailManifest()
+    const mutableManifest = {
+      ...validManifest,
+      rails: [
+        {
+          ...validManifest.rails[0]!,
+          policy: { ...validManifest.rails[0]!.policy, root: new Fr(0xbadn).toString() },
+        },
+        validManifest.rails[1]!,
+      ],
+    }
     const contractService = {
       getContractRecord: async () => ({
         meta: { policyManifest: mutableManifest },
@@ -112,10 +204,10 @@ describe("ClaimFPC Merkle policy", () => {
       }),
     } as unknown as ContractService
 
-    await expect(loadClaimFpcPolicy(contractService)).rejects.toThrow("root")
-    mutableManifest.root = validManifest.root
-    await expect(loadClaimFpcPolicy(contractService)).resolves.toEqual({
-      policy: await buildClaimFpcPolicy(entries),
+    await expect(loadClaimFpcPolicy(contractService, "sponsored")).rejects.toThrow("root mismatch")
+    mutableManifest.rails[0]!.policy.root = validManifest.rails[0]!.policy.root
+    await expect(loadClaimFpcPolicy(contractService, "sponsored")).resolves.toEqual({
+      rail: (await expectedRails())[1],
       fpcAddress,
     })
   })
@@ -124,7 +216,7 @@ describe("ClaimFPC Merkle policy", () => {
     // Keeping the policy and the address from drifting apart is ContractService's job now
     // (getContractRecord); this only has to not undo it.
     const redeployedAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0c2n))
-    const manifest = serializeClaimFpcPolicy(await buildClaimFpcPolicy(entries))
+    const manifest = await twoRailManifest()
     const contractService = {
       getContractRecord: async () => ({
         meta: { policyManifest: manifest },
@@ -132,8 +224,8 @@ describe("ClaimFPC Merkle policy", () => {
       }),
     } as unknown as ContractService
 
-    await expect(loadClaimFpcPolicy(contractService)).resolves.toEqual({
-      policy: await buildClaimFpcPolicy(entries),
+    await expect(loadClaimFpcPolicy(contractService, "registration-broadcast")).resolves.toEqual({
+      rail: (await expectedRails())[0],
       fpcAddress: redeployedAddress,
     })
   })

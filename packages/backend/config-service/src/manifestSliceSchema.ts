@@ -21,13 +21,38 @@ const l1Entry = z.strictObject({
   address: z.string().regex(HEX_L1_ADDRESS, "must be a 20-byte hex address"),
 })
 
+/**
+ * Rail slots one ClaimFPC deployment holds — claim_fpc's `MAX_RAILS`. A manifest declaring more
+ * names a rail the contract has no slot for.
+ */
+const CLAIM_FPC_MAX_RAILS = 4
+
+/**
+ * The published rails, which are what clients resolve a declared rail name against. Rail ORDER is
+ * the `rail_id` the entrypoints take, so the array is part of the deployment's identity. Names must
+ * be unique: a client declaring one of two identically named rails would ride whichever came first.
+ */
+const claimFpcPolicyManifest = z
+  .looseObject({
+    version: z.literal(2),
+    rails: z
+      .array(z.looseObject({ name: z.string().min(1), gate: z.string().min(1) }))
+      .min(1)
+      .max(CLAIM_FPC_MAX_RAILS),
+  })
+  .refine(
+    (manifest) => new Set(manifest.rails.map((rail) => rail.name)).size === manifest.rails.length,
+    "rail names must be unique",
+  )
+
 /** claimFpc's config is load-bearing (sponsorship dies without it) — the envelope must carry the bound config identity. */
 const claimFpcEntry = z.looseObject({
   address: l2Address,
   classId,
-  meta: z
-    .looseObject({ configHash: z.string().min(1) })
-    .refine((meta) => meta.policyManifest !== undefined, "must carry policyManifest"),
+  meta: z.looseObject({
+    configHash: z.string().min(1),
+    policyManifest: claimFpcPolicyManifest,
+  }),
 })
 
 const envelopeEntry = z.union([instanceEntry, classOnlyEntry, l1Entry])

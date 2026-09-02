@@ -1185,6 +1185,7 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract: token,
@@ -1204,7 +1205,7 @@ export class PaylinkService extends ServiceBase {
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        gate: sponsor.subscribe?.gate,
       },
     )
 
@@ -1360,6 +1361,7 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract: token,
@@ -1384,7 +1386,7 @@ export class PaylinkService extends ServiceBase {
         accountCall,
         intentHashes: [claimIntentHash],
         combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        gate: sponsor.subscribe?.gate,
       },
     )
 
@@ -1468,6 +1470,7 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract: token,
@@ -1492,7 +1495,7 @@ export class PaylinkService extends ServiceBase {
         accountCall,
         intentHashes: [refundIntentHash],
         combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        gate: sponsor.subscribe?.gate,
       },
     )
 

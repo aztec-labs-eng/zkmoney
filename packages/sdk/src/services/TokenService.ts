@@ -847,6 +847,7 @@ export class TokenService extends ServiceContractBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract,
@@ -861,7 +862,7 @@ export class TokenService extends ServiceContractBase {
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        gate: sponsor.subscribe?.gate,
       },
     )
 
@@ -987,6 +988,7 @@ export class TokenService extends ServiceContractBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract,
@@ -1002,7 +1004,7 @@ export class TokenService extends ServiceContractBase {
         teeUnsignedInteractions: options?.teeUnsignedInteractions,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        gate: sponsor.subscribe?.gate,
       },
     )
 
