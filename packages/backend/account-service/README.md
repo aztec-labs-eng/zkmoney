@@ -95,8 +95,14 @@ Load-bearing details:
 Counters live in Postgres (`rate_limit_counters`, migration 007), shared by every replica — so
 scaling the service out does not multiply the budget by the replica count.
 
-One namespace: `onboarding-gated` on `/domain/sign`, keyed on IP (pre-gate — the device keyId is
-caller-supplied and untrusted until the gate verifies it), 40 requests / 15min.
+One budget: `onboarding-gated` on `/domain/sign`, keyed on IP (pre-gate — the device keyId is
+caller-supplied and untrusted until the gate verifies it), 2 names / 10min.
+
+The budget buys distinct names, not requests. A viewer coming back for a name its IP was already
+charged for — a re-issued claim, a reload, a resumed ceremony — is waved through, so no client can
+lock itself out of its own registration; the `onboarding-name-ip` namespace holds those markers. A
+body with no well-formed `nameHash` is charged every time, or a malformed flood would be free after
+its first request.
 
 **Store failures pass the request through.** A limiter bounds load, so refusing everyone because a
 counter is unreadable causes a bigger outage than the load would.

@@ -46,6 +46,55 @@ describe("limiter namespaces", () => {
   })
 })
 
+describe("onboarding budget", () => {
+  const name = (i: number) => `0x${i.toString(16).padStart(64, "0")}`
+
+  const signApp = () => {
+    const app = express()
+    app.use(express.json())
+    app.post("/sign", liveLimiters(pool).onboardingGated, ok)
+    return app
+  }
+
+  const post = (base: string, body: unknown): Promise<Response> =>
+    fetch(`${base}/sign`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+
+  it("charges per distinct name, so a retry of a charged name outlives the budget", async () => {
+    await withServer(signApp(), async (base) => {
+      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+        expect((await post(base, { nameHash: name(i) })).status).toBe(200)
+      }
+      expect((await post(base, { nameHash: name(ONBOARDING_GATED_MAX) })).status).toBe(429)
+      // The client re-issuing its own claim must not be locked out of the name it paid for.
+      expect((await post(base, { nameHash: name(0) })).status).toBe(200)
+    })
+  })
+
+  it("keeps refusing a name it refused, so a 429 cannot be replayed past the budget", async () => {
+    await withServer(signApp(), async (base) => {
+      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+        expect((await post(base, { nameHash: name(i) })).status).toBe(200)
+      }
+      const fresh = name(ONBOARDING_GATED_MAX)
+      expect((await post(base, { nameHash: fresh })).status).toBe(429)
+      expect((await post(base, { nameHash: fresh })).status).toBe(429)
+    })
+  })
+
+  it("charges every request that carries no name the limiter can recognise", async () => {
+    await withServer(signApp(), async (base) => {
+      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+        expect((await post(base, { nameHash: "not-a-hash" })).status).toBe(200)
+      }
+      expect((await post(base, { nameHash: "not-a-hash" })).status).toBe(429)
+    })
+  })
+})
+
 describe("limiter store outage", () => {
   it("serves the request instead of refusing it", async () => {
     // A limiter bounds load, so an unreadable counter must not become an outage.

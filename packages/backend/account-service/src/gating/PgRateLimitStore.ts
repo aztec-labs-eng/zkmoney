@@ -132,6 +132,21 @@ export class PgRateLimitStore {
     return { totalHits: row.hits, resetTime: new Date(Date.now() + remainingMs) }
   }
 
+  /** True while a mark for this key is live. Read-only — a probe must never charge anything. */
+  async isMarked(namespace: string, key: string): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `SELECT 1 FROM rate_limit_counters
+        WHERE namespace = $1 AND key_hash = $2 AND expires_at > now()`,
+      [namespace, this.hash(namespace, key)],
+    )
+    return (rowCount ?? 0) > 0
+  }
+
+  /** Record a key as spent for one window. Re-marking keeps the original expiry. */
+  async mark(namespace: string, key: string, windowMs: number): Promise<void> {
+    await this.increment(namespace, key, windowMs)
+  }
+
   private async decrement(namespace: string, key: string): Promise<void> {
     await this.pool.query(
       `UPDATE rate_limit_counters SET hits = GREATEST(hits - 1, 0)

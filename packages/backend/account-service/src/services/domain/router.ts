@@ -8,9 +8,9 @@
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline} plus an
  *                             optional campaign fee waiver
  *
- * Middleware order matters: rate-limit (by IP) -> validate -> credential gate (bootstrap-key
- * signature) -> handler (sign). The gate's clientDataHash binds the signature to this exact
- * (nameHash, userAddress).
+ * Middleware order matters: rate-limit (per IP, charged per distinct name) -> validate ->
+ * credential gate (bootstrap-key signature) -> handler (sign). The gate's clientDataHash binds the
+ * signature to this exact (nameHash, userAddress).
  */
 
 import { Router, type Request, type RequestHandler } from "express"
@@ -24,10 +24,9 @@ import {
   type CredentialContext,
   type CredentialGateOptions,
 } from "../../gating/credential.js"
-import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
+import { NAME_HASH_HEX, type AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import type { DomainService } from "./domain_service.js"
 
-const HEX32 = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
 const SignSchema = z.object({
@@ -36,12 +35,12 @@ const SignSchema = z.object({
     .min(1)
     .max(64)
     .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject"),
-  nameHash: z.string().regex(HEX32, "nameHash must be a 0x 32-byte hex string"),
+  nameHash: z.string().regex(NAME_HASH_HEX, "nameHash must be a 0x 32-byte hex string"),
   userAddress: z.string().regex(ADDRESS, "userAddress must be a 0x 20-byte address"),
 })
 
 const AvailableSchema = z.object({
-  nameHash: z.string().regex(HEX32, "nameHash must be a 0x 32-byte hex string"),
+  nameHash: z.string().regex(NAME_HASH_HEX, "nameHash must be a 0x 32-byte hex string"),
 })
 
 const AccountSchema = z.object({

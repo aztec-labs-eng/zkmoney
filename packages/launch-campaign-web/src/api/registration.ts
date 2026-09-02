@@ -34,8 +34,8 @@ export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
  * Retry policy for both account-service hops, mirroring account-service's own `retryingFetch`:
  * three attempts, 250ms doubling. Two deliberate narrowings:
  *
- * 429 is never retried. The `/domain/sign` budget is two calls per ten minutes, so a retry spends
- * the caller's remaining allowance instead of waiting for it; the status and its Retry-After are
+ * 429 is never retried. The `/domain/sign` budget is two names per ten minutes, and an immediate
+ * retry cannot find room the refusal just proved is gone; the status and its Retry-After are
  * relayed so the browser backs off with the real number.
  *
  * `/domain/sign` retries only when NO response arrived. Each call the service processes bumps a
