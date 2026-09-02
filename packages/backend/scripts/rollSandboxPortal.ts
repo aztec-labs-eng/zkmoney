@@ -197,6 +197,11 @@ Wait until Home shows the notes, then run this.`)
         env: {
           ...dotenvLines(resolve(backendDir, ".env")),
           GOOGLE_CLIENT_ID_SANDBOX: "local-sandbox-google-client-id",
+          // The envelope pair makes the deploy emit its manifest slice — the profile's input.
+          MANIFEST_SLICE_PATH: resolve(backendDir, ".deploy-state/sandbox/manifest-slice.json"),
+          DEPLOY_SOURCE_COMMIT: execFileSync("git", ["rev-parse", "HEAD"], { cwd: backendDir })
+            .toString()
+            .trim(),
           ...process.env,
         },
       })
@@ -217,6 +222,14 @@ Wait until Home shows the notes, then run this.`)
         `cd packages/backend && pnpm run:deploy -n sandbox --version ${CONTRACT_SERVICE_VERSION}`,
     )
   }
+
+  // The served profile pins the oxide entry it was generated against; config-service refuses to
+  // serve a manifest whose `current` timestamp drifted from that pin. Regenerate so the roll is
+  // visible through /oxide/sandbox.json at all (profiles are read per request — no restart).
+  execFileSync("pnpm", ["generate:sandbox"], {
+    stdio: "inherit",
+    cwd: resolve(fileURLToPath(import.meta.url), "../../config-service"),
+  })
 
   const portOffset = Number(env("PORT_OFFSET", "0"))
   const configServiceUrl = `${env("OXIDE_SANDBOX_HOST_URL", "http://localhost")}:${SERVICE_PORTS.configService + portOffset}`
