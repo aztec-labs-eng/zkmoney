@@ -8,7 +8,7 @@ on:
       - reopened
       - ready_for_review
       - edited
-      - labeled
+      - unlabeled
 
 # When several commits are pushed quickly, only review the newest version.
 concurrency:
@@ -17,18 +17,18 @@ concurrency:
 
 jobs:
   review:
-    # Only PRs carrying the codex-review label are reviewed. Additionally:
-    # - skip draft PRs
+    # Every non-draft PR is reviewed unless it carries the codex-review-pause label. Additionally:
     # - skip fork PRs because GitHub does not expose repository secrets
     # - skip Dependabot because it also cannot access Actions secrets
-    # - on labeled events, only react to the codex-review label itself
+    # - on edited events, only react to a base branch change
+    # - on unlabeled events, only react to codex-review-pause coming off, which resumes the review
     if: >-
-      contains(github.event.pull_request.labels.*.name, 'codex-review') &&
+      !contains(github.event.pull_request.labels.*.name, 'codex-review-pause') &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
       (github.event.action != 'edited' || github.event.changes.base != null) &&
-      (github.event.action != 'labeled' || github.event.label.name == 'codex-review')
+      (github.event.action != 'unlabeled' || github.event.label.name == 'codex-review-pause')
 
     runs-on: ubuntu-latest
 
@@ -358,7 +358,7 @@ jobs:
               '**Reviewed commit:** `' + shortSha + '`\n\n' +
               '<details> <summary>ℹ️ About Codex in GitHub</summary>\n<br/>\n\n' +
               'Automated review generated via the OpenAI Codex API in GitHub Actions. ' +
-              'Runs on non-draft pull requests labeled `codex-review`. ' +
+              'Runs on every non-draft pull request unless it carries the `codex-review-pause` label. ' +
               'Findings already posted by earlier runs are not repeated. ' +
               'Findings are advisory — verify before making changes.\n\n</details>';
 

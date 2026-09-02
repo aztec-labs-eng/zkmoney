@@ -383,7 +383,7 @@ because a deployed contract cannot be changed.
 
 ### Codex PR review
 
-The automated review workflow. It is advisory, opt-in per PR by label, and never blocks a merge.
+The automated review workflow. It is advisory, runs on every non-draft PR unless the PR carries the `codex-review-pause` label, and never blocks a merge.
 
 ## Product
 
