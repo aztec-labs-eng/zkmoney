@@ -26,6 +26,7 @@ import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrat
 import type { RegistrationTerms } from "./registrationTerms"
 import { DepositAddressRow, DepositQrBlock } from "./steps/DepositAddress"
 import type { RegistrationFunding } from "./registrationFunding"
+import { REGISTRATION_FEE_HINT } from "./steps/DepositTermsRows"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(record: PendingRegistrationRecord): {
@@ -131,7 +132,11 @@ export function RegistrationDepositDetailModal({
           label="Deposited"
           value={deposited ?? amount.replace(/^\+/, "")}
         />
-        <ConfirmationSheetDetailRow label="Registration fee" value={feeLabel} />
+        <ConfirmationSheetDetailRow
+          label="Registration fee"
+          value={feeLabel}
+          hint={REGISTRATION_FEE_HINT}
+        />
         {skimLabel && <ConfirmationSheetDetailRow label="Deposit fee" value={skimLabel} />}
         {terms && terms.deadline > 0 && (
           <ConfirmationSheetDetailRow

@@ -39,10 +39,19 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: ({ name }: { name: string }) => <span data-icon={name} />,
   StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
   TopNavIconButton: ({ onClick }: { onClick?: () => void }) => <button onClick={onClick}>x</button>,
-  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value?: React.ReactNode }) => (
+  ConfirmationSheetDetailRow: ({
+    label,
+    value,
+    hint,
+  }: {
+    label: string
+    value?: React.ReactNode
+    hint?: React.ReactNode
+  }) => (
     <div>
       <span>{label}</span>
       <span>{value}</span>
+      {hint !== undefined && <span data-hint>{hint}</span>}
     </div>
   ),
 }))
@@ -51,6 +60,7 @@ const { RegistrationDepositDetailModal } = await import(
   "../src/features/onboarding/RegistrationDepositDetailModal"
 )
 const { DepositAddressRow } = await import("../src/features/onboarding/steps/DepositAddress")
+const { REGISTRATION_FEE_HINT } = await import("../src/features/onboarding/steps/DepositTermsRows")
 const { registrationDepositGross } = await import("../src/features/onboarding/registrationTerms")
 
 const SIPA = "0x00000000000000000000000000000000000000c3"
@@ -181,10 +191,14 @@ describe("RegistrationDepositDetailModal", () => {
       />,
     )
     const rows = Array.from(container.querySelectorAll("div"))
-    const rowText = (label: string) =>
-      rows.find((r) => r.firstChild?.textContent === label)?.textContent
+    const row = (label: string) => rows.find((r) => r.firstChild?.textContent === label)
+    const rowText = (label: string) => row(label)?.textContent
     expect(rowText("Deposited")).toContain("11 DAI")
     expect(rowText("Registration fee")).toContain("1 DAI")
+    expect(row("Registration fee")?.querySelector("[data-hint]")?.textContent).toBe(
+      REGISTRATION_FEE_HINT,
+    )
+    expect(container.querySelectorAll("[data-hint]")).toHaveLength(1)
     expect(rowText("Deposit fee")).toContain("0.25 DAI")
     expect(container.textContent).toContain("+9.75 DAI")
   })

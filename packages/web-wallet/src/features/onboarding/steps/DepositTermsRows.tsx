@@ -1,6 +1,8 @@
 import { formatUnits } from "viem"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 
+export const REGISTRATION_FEE_HINT = "Funds the pool that pays your network fees."
+
 /** Amount in the token's display units, trimmed. */
 export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {
   return `${formatUnits(amount, decimals)} ${symbol}`
@@ -42,6 +44,7 @@ export function DepositTermsRows({
       <ConfirmationSheetDetailRow
         label="Tag price"
         value={free ? <span style={{ color: "var(--accent-green)" }}>Waived</span> : amount(fee)}
+        hint={REGISTRATION_FEE_HINT}
       />
       <ConfirmationSheetDetailRow label="Opening balance" value={amount(minimum)} />
       {networkLabel && <ConfirmationSheetDetailRow label="Network" value={networkLabel} />}
