@@ -1204,7 +1204,7 @@ export function OnboardingScreen({
           tokenSymbol={WALLET_TOKEN_SYMBOL}
           tokenDecimals={tokenDecimalsForNetwork(config.network)}
           chainLabel={chainLabel}
-          free={freeHint || Boolean(mock?.free)}
+          free={freeHint || feeWaived || Boolean(mock?.free)}
           deadline={untilHint}
           busy={step === "create" && modalBusy}
           busyLabel={
