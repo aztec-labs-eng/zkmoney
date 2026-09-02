@@ -41,7 +41,6 @@ export function Waitlist() {
   if (!user) return null
 
   const reservedUntil = freeTagWindowEndsAt(user.handle)
-  const price = depositAmountOnly()
   const friends = user.inviteCountGeneral + user.inviteCountShareOnX
   const zkVerified = verifiedRoles.includes("past-zk-user")
   // Either route earns the tag; both still owe the activation deposit, so the CTA stays.
@@ -74,7 +73,7 @@ export function Waitlist() {
           </p>
           <p className="lcw-waitlist__subhead">
             {reservedUntil ? `The tag is reserved until ${dayMonth.format(reservedUntil)}. ` : ""}
-            {price ? `Earn it free, or get instant access for ${price}.` : "Earn it free."}
+            Earn it for free below or buy instant access.
           </p>
         </div>
         <div className="lcw-waitlist__earn">
