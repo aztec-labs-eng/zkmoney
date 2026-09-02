@@ -12,10 +12,10 @@
 import { formatUnits } from "viem"
 
 // Byte-for-byte `@obsidion/core/constants`. Mirrored, not imported, so this standalone package
-// pulls none of core's @aztec peer-dep tree; tests/registration-fee-parity.test.ts reads core's
-// source and fails when the two drift, which is the only thing keeping the copy honest.
-export const CORE_REGISTRATION_MIN = 5n * 10n ** 18n
-export const CORE_REGISTRATION_FEE = 10n * 10n ** 18n
+// pulls none of core's @aztec peer-dep tree — which also means nothing detects a divergence, so
+// change these in the same commit as core's.
+const CORE_REGISTRATION_MIN = 5n * 10n ** 18n
+const CORE_REGISTRATION_FEE = 10n * 10n ** 18n
 
 function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
   if (!raw) return fallback
