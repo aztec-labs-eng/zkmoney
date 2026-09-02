@@ -39,13 +39,17 @@ function render(free: boolean) {
   )
 }
 
-function hintButton(): HTMLButtonElement {
+function trigger(): HTMLButtonElement {
   return container.querySelector("button")!
 }
 
-function click(el: Element) {
+function tooltip(): HTMLElement {
+  return document.getElementById(trigger().getAttribute("aria-describedby")!)!
+}
+
+function fire(el: Element, type: string, init: MouseEventInit = {}) {
   act(() => {
-    el.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    el.dispatchEvent(new MouseEvent(type, { bubbles: true, ...init }))
   })
 }
 
@@ -56,53 +60,62 @@ function escape(el: Element) {
 }
 
 describe("DepositTermsRows registration fee hint", () => {
-  it("is closed by default with an accessible button on the fee row only", () => {
+  it("underlines the fee label as the only trigger and hides the text until asked", () => {
     render(false)
     expect(container.querySelectorAll("button")).toHaveLength(1)
-    const button = hintButton()
-    expect(button.getAttribute("aria-expanded")).toBe("false")
-    expect(button.hasAttribute("aria-controls")).toBe(false)
-    const name = button
-      .getAttribute("aria-labelledby")!
-      .split(" ")
-      .map((id) => document.getElementById(id)?.textContent?.trim())
-      .join(" ")
-    expect(name).toBe("About Tag price")
-    expect(container.textContent).not.toContain(REGISTRATION_FEE_HINT)
+    expect(trigger().textContent).toBe("Tag price")
+    expect(tooltip().getAttribute("role")).toBe("tooltip")
+    expect(tooltip().hidden).toBe(true)
+    expect(tooltip().textContent).toBe(REGISTRATION_FEE_HINT)
     expect(container.textContent).toContain("5 DAI")
   })
 
-  it("opens on click, links the text, and closes on Escape without leaking it", () => {
+  it("shows on hover and hides when the pointer leaves", () => {
     render(false)
-    const button = hintButton()
-    click(button)
-    expect(button.getAttribute("aria-expanded")).toBe("true")
-    const hint = document.getElementById(button.getAttribute("aria-controls")!)
-    expect(hint?.textContent).toBe(REGISTRATION_FEE_HINT)
-    escape(button)
-    expect(button.getAttribute("aria-expanded")).toBe("false")
-    expect(container.textContent).not.toContain(REGISTRATION_FEE_HINT)
-    expect(parentKeyDown).not.toHaveBeenCalled()
+    fire(trigger(), "pointerover")
+    expect(tooltip().hidden).toBe(false)
+    fire(trigger(), "click")
+    expect(tooltip().hidden).toBe(false)
+    fire(trigger(), "pointerout", { relatedTarget: document.body })
+    expect(tooltip().hidden).toBe(true)
   })
 
-  it("lets Escape bubble when the hint is closed", () => {
+  it("shows on keyboard focus, hides on Escape without leaking it, hides on blur", () => {
     render(false)
-    escape(hintButton())
+    act(() => trigger().focus())
+    expect(tooltip().hidden).toBe(false)
+    escape(trigger())
+    expect(tooltip().hidden).toBe(true)
+    expect(parentKeyDown).not.toHaveBeenCalled()
+    act(() => trigger().blur())
+    act(() => trigger().focus())
+    expect(tooltip().hidden).toBe(false)
+    act(() => trigger().blur())
+    expect(tooltip().hidden).toBe(true)
+  })
+
+  it("lets Escape bubble when the text is hidden", () => {
+    render(false)
+    escape(trigger())
     expect(parentKeyDown).toHaveBeenCalledTimes(1)
   })
 
-  it("toggles closed on a second click", () => {
+  it("toggles on tap without opening on the tap's focus", () => {
     render(false)
-    const button = hintButton()
-    click(button)
-    click(button)
-    expect(button.getAttribute("aria-expanded")).toBe("false")
+    fire(trigger(), "pointerdown")
+    act(() => trigger().focus())
+    expect(tooltip().hidden).toBe(true)
+    fire(trigger(), "pointerup")
+    fire(trigger(), "click")
+    expect(tooltip().hidden).toBe(false)
+    fire(trigger(), "click")
+    expect(tooltip().hidden).toBe(true)
   })
 
   it("keeps the hint beside a waived fee", () => {
     render(true)
     expect(container.textContent).toContain("Waived")
-    click(hintButton())
-    expect(container.textContent).toContain(REGISTRATION_FEE_HINT)
+    fire(trigger(), "click")
+    expect(tooltip().hidden).toBe(false)
   })
 })
