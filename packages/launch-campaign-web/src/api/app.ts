@@ -4,6 +4,7 @@
 // here; domain logic stays in the sibling modules. Runtime-specific wiring (KMS, Secrets Manager,
 // self-invocation) lives under src/api/aws/, never here.
 
+import { timingSafeEqual } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { Hono } from "hono"

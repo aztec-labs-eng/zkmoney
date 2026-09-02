@@ -70,6 +70,42 @@ async function withBackoff<T>(
   throw lastError ?? new Error("account-service did not answer")
 }
 
+/**
+ * Retry policy for both account-service hops, mirroring account-service's own `retryingFetch`:
+ * three attempts, 250ms doubling. Two deliberate narrowings:
+ *
+ * 429 is never retried. The `/domain/sign` budget is two calls per ten minutes, so a retry spends
+ * the caller's remaining allowance instead of waiting for it; the status and its Retry-After are
+ * relayed so the browser backs off with the real number.
+ *
+ * `/domain/sign` retries only when NO response arrived. Each call the service processes bumps a
+ * capped `attempts` counter on the claim row, so replaying one it already handled burns the
+ * caller's claim attempts. `/domain/available` reads nothing and retries a 5xx too.
+ */
+const MAX_ATTEMPTS = 3
+const BASE_DELAY_MS = 250
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** Runs `attempt` with exponential backoff. A rejection is always a transport failure (no response
+ * arrived); `retryResponse` decides whether a response that DID arrive is worth another go. */
+async function withBackoff<T>(
+  attempt: () => Promise<T>,
+  retryResponse: (result: T) => boolean,
+): Promise<T> {
+  let lastError: unknown
+  for (let n = 0; n < MAX_ATTEMPTS; n++) {
+    if (n > 0) await sleep(BASE_DELAY_MS * 2 ** (n - 1))
+    try {
+      const result = await attempt()
+      if (n === MAX_ATTEMPTS - 1 || !retryResponse(result)) return result
+    } catch (err) {
+      lastError = err
+    }
+  }
+  throw lastError ?? new Error("account-service did not answer")
+}
+
 export interface ReserveNameDeps {
   accountServiceUrl: string
   /**
