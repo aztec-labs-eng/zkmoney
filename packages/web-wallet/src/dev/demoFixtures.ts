@@ -280,6 +280,7 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       taggingSecret: `0x${"81".repeat(32)}`,
       fromClaimable: sec(now + 5 * 60 * 1000),
       untilClaimable: sec(now + 7 * DAY),
+      refundableUntil: sec(now + 7 * DAY),
     },
     {
       ...base,
@@ -292,6 +293,7 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       taggingSecret: `0x${"82".repeat(32)}`,
       fromClaimable: 0,
       untilClaimable: sec(now - 10 * DAY),
+      refundableUntil: sec(now - 10 * DAY),
     },
     {
       ...base,
@@ -303,6 +305,7 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       taggingSecret: `0x${"83".repeat(32)}`,
       fromClaimable: 0,
       untilClaimable: sec(now + 17 * DAY),
+      refundableUntil: sec(now + 17 * DAY),
       isClaimed: true,
       paylink: undefined,
     },
@@ -317,6 +320,7 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       taggingSecret: `0x${"84".repeat(32)}`,
       fromClaimable: 0,
       untilClaimable: sec(now - 15 * DAY),
+      refundableUntil: sec(now - 15 * DAY),
       isRefunded: true,
       refundTxHash: hash("6a"),
       paylink: undefined,
