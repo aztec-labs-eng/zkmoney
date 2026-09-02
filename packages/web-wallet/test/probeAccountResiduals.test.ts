@@ -1,0 +1,110 @@
+/**
+ * The session probe's pending-paylink lane: reconcile runs on chain time before the manifest is
+ * consulted (so reminders outlive a delisted deployment), an unreadable tip skips it instead of
+ * judging by the wall clock, and the probe's locked rows reach the store.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const h = vi.hoisted(() => ({
+  reconcile: vi.fn(),
+  recordLocked: vi.fn(),
+  latestChainSeconds: vi.fn(),
+  probe: vi.fn(),
+  detect: vi.fn(),
+}))
+
+vi.mock("@obsidion/front-core", () => ({
+  PendingPaylinkMigrationService: class {
+    reconcile = h.reconcile
+    recordLocked = h.recordLocked
+  },
+  PendingPaylinkMigrationStore: { get: () => ({}) },
+  AppNotificationStore: { get: () => ({}) },
+  TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
+  WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
+  deriveStealthKey: () => ({ publicKey: "pk" }),
+  deriveRefundableSipaSources: vi.fn(),
+  setupSipaDiscovery: vi.fn(),
+}))
+vi.mock("@obsidion/sdk", () => ({
+  IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
+  getSipaBroadcasterArtifact: async () => ({}),
+  fetchSipaNotes: vi.fn(),
+  isSipaDepositClaimed: vi.fn(),
+  readDepositSIPAImplementation: vi.fn(),
+  SIPABroadcasterContract: { at: vi.fn() },
+}))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1 }),
+}))
+vi.mock("../src/config/oxideTuple", () => ({
+  l1PublicClient: () => ({ getBlockNumber: async () => 1n, readContract: vi.fn() }),
+}))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ getSecretKey: async () => "0x01" }),
+}))
+vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../src/features/paylink/chainTime", () => ({ latestChainSeconds: h.latestChainSeconds }))
+vi.mock("../src/features/migration/historicResiduals", () => ({
+  probeHistoricResiduals: h.probe,
+  countPendingWithdrawals: () => 0,
+}))
+
+const { probeAccountResiduals } = await import("../src/features/migration/probeAccountResiduals")
+
+const wallet = { node: {}, pxe: {} } as never
+const account = {
+  getAddress: () => ({ toString: () => "0xacct" }),
+  makeDepositSpendMetadataResolver: async () => async () => ({ masterNullifierHidingKey: 1 }),
+} as never
+const tuple = { portal: "0xhistoric", l2Token: "0xtok" }
+const current = { portal: "0xcurrent", l2Token: "0xtok2", timestamp: "2026-08-14T10:00:00.000Z" }
+const lockedRow = { txHash: "0xRow", untilClaimable: 1_800_000_000 }
+const lockedSummary = {
+  tuple,
+  balance: 0n,
+  sweptDeposits: 0,
+  inTransitDeposits: 0,
+  paylinkEscrows: 0,
+  lockedPaylinks: [lockedRow],
+  hasResiduals: true,
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  h.reconcile.mockResolvedValue([])
+  h.recordLocked.mockResolvedValue(undefined)
+})
+
+describe("probeAccountResiduals — pending paylinks", () => {
+  it("reconciles on chain time before the manifest is read, even with no retired deployments", async () => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [] })
+    await expect(probeAccountResiduals(wallet, account)).resolves.toBeNull()
+    expect(h.reconcile).toHaveBeenCalledWith(1234)
+    expect(h.reconcile.mock.invocationCallOrder[0]).toBeLessThan(
+      h.detect.mock.invocationCallOrder[0]!,
+    )
+    expect(h.probe).not.toHaveBeenCalled()
+    expect(h.recordLocked).not.toHaveBeenCalled()
+  })
+
+  it("skips reconcile when the tip is unreadable and lets the probe use its own default clock", async () => {
+    h.latestChainSeconds.mockRejectedValue(new Error("node down"))
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.probe.mockResolvedValue([lockedSummary])
+    const result = await probeAccountResiduals(wallet, account)
+    expect(h.reconcile).not.toHaveBeenCalled()
+    expect(h.probe.mock.calls[0]![0].nowSec).toBeUndefined()
+    expect(result?.residuals).toEqual([lockedSummary])
+  })
+
+  it("hands chain time to the probe and records its locked rows", async () => {
+    h.latestChainSeconds.mockResolvedValue(1_700_000_000)
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.probe.mockResolvedValue([lockedSummary])
+    await probeAccountResiduals(wallet, account)
+    expect(h.probe.mock.calls[0]![0].nowSec).toBe(1_700_000_000)
+    expect(h.recordLocked).toHaveBeenCalledWith([lockedRow])
+  })
+})

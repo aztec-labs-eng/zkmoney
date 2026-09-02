@@ -129,9 +129,11 @@ describe("probeHistoricResiduals", () => {
   it("probes every retired deployment when two rolls separate the funds from current (A → B → C)", async () => {
     const tokenA = HISTORIC_L2_TOKEN
     const tokenB = "0x" + "03".repeat(32)
-    createMock.mockImplementation(async (_w: unknown, _a: unknown, addr: { toString(): string }) => ({
-      getBalance: async () => (addr.toString() === tokenA ? 7n : 0n),
-    }))
+    createMock.mockImplementation(
+      async (_w: unknown, _a: unknown, addr: { toString(): string }) => ({
+        getBalance: async () => (addr.toString() === tokenA ? 7n : 0n),
+      }),
+    )
     const summaries = await probeHistoricResiduals(
       deps({
         current: tuple({ timestamp: CURRENT_TS, l2Token: "0x" + "04".repeat(32) }),
@@ -153,7 +155,7 @@ describe("probeHistoricResiduals", () => {
 
 describe("countPendingWithdrawals", () => {
   it("counts only non-terminal withdrawals", () => {
-    const rec = (phase: string) => ({ phase }) as never
+    const rec = (phase: string) => ({ phase } as never)
     const phases = ["submitting", "l2_mined", "awaiting_proven", "finalizing_l1", "done", "failed"]
     expect(countPendingWithdrawals(phases.map(rec))).toBe(4)
     expect(countPendingWithdrawals([])).toBe(0)

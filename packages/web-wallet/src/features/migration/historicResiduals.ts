@@ -143,7 +143,12 @@ export async function probeHistoricResiduals(
       }
 
       console.info(
-        `[migration] probe ${tuple.l2Token.slice(0, 10)}: balance=${balance} swept=${sweptDeposits} inTransit=${inTransitDeposits} escrows=${paylinkEscrows} locked=${lockedPaylinks.length}`,
+        `[migration] probe ${tuple.l2Token.slice(
+          0,
+          10,
+        )}: balance=${balance} swept=${sweptDeposits} inTransit=${inTransitDeposits} escrows=${paylinkEscrows} locked=${
+          lockedPaylinks.length
+        }`,
       )
       return {
         tuple,

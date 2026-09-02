@@ -2,9 +2,10 @@
  * PendingPaylinkMigrationService — the intra-rollup migration's deferred lane for paylinks it
  * cannot move. A creator paylink inside its claim window has no refund path (the contract asserts
  * chain time is past `until_claimable`), so the residual probe hands such rows to `recordLocked`
- * and `reconcile` re-derives each record from its row and chain time on every boot. The first
- * `waiting → claimable` flip mints one "reclaim" notification; the reclaim itself is the ordinary
- * post-expiry refund, after which the returned balance is a plain residual for the migration.
+ * and `reconcile` re-derives each record from its row and chain time on every boot. A `claimable`
+ * record mints one "reclaim" notification (idempotent by id, so a failed mint retries next boot);
+ * the reclaim itself is the ordinary post-expiry refund, after which the returned balance is a
+ * plain residual for the migration.
  */
 
 import type { PaylinkTransaction, Transaction } from "src/types/transactions"
@@ -72,8 +73,10 @@ export class PendingPaylinkMigrationService {
     const nowMs = this.now()
     for (const row of rows) {
       if (!row.txHash || row.untilClaimable == null) continue
-      // A record that already advanced past `waiting` is never pulled back by a stale probe.
-      if (store.get(row.txHash)) continue
+      // A live record is never pulled back by a stale probe. A resolved one is re-opened: a claim
+      // demotion can put the escrow back in play.
+      const existing = store.get(row.txHash)
+      if (existing && existing.status !== "resolved") continue
       await store.set({
         txHash: row.txHash,
         untilClaimable: row.untilClaimable,
@@ -109,8 +112,8 @@ export class PendingPaylinkMigrationService {
       if (record.status === "resolved") continue
       const row = rowsByHash.get(record.txHash.toLowerCase())
       const next = row ? this.derive(record, row, nowSec) : this.resolved(record, "unavailable")
-      if (next.status === record.status) continue
-      await store.set(next)
+      if (next.status !== record.status) await store.set(next)
+      // Minted from state, not from the transition, so a mint that failed or was cut off retries.
       if (next.status === "claimable" && row) {
         try {
           await notificationStore.createIfAbsent(reclaimableNotification(row, this.now()))

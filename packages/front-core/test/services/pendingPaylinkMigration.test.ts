@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { AppNotificationStore } from "../../src/core/services/notifications/AppNotificationStore"
@@ -117,6 +117,65 @@ describe("PendingPaylinkMigrationService", () => {
     rows.length = 0
     await service.reconcile(FROM + 10)
     expect(store.get("0xRow")).toMatchObject({ status: "resolved", resolvedReason: "unavailable" })
+  })
+
+  it("resolves as migrated when the escrow was exited by the frozen-generation path", async () => {
+    const rows = [row()]
+    const { store, service } = build(rows)
+    await service.recordLocked(rows as PaylinkTransaction[])
+    rows[0] = row({ isMigrated: true })
+    await service.reconcile(UNTIL + 1)
+    expect(store.get("0xRow")).toMatchObject({ status: "resolved", resolvedReason: "migrated" })
+  })
+
+  it("leaves records untouched when the transactions read throws or returns null", async () => {
+    const store = new PendingPaylinkMigrationStore(new InMemoryStorageAdapter())
+    const notifications = new AppNotificationStore(new InMemoryStorageAdapter())
+    const throwing = new PendingPaylinkMigrationService({
+      store,
+      notificationStore: notifications,
+      accountTransactions: async () => {
+        throw new Error("boom")
+      },
+      now: () => NOW_MS,
+    })
+    await throwing.recordLocked([row()])
+    await expect(throwing.reconcile(UNTIL + 1)).resolves.toHaveLength(1)
+    const empty = new PendingPaylinkMigrationService({
+      store,
+      notificationStore: notifications,
+      accountTransactions: async () => null,
+      now: () => NOW_MS,
+    })
+    await expect(empty.reconcile(UNTIL + 1)).resolves.toHaveLength(1)
+    expect(store.get("0xRow")!.status).toBe("waiting")
+    expect(notifications.list()).toHaveLength(0)
+  })
+
+  it("retries the reclaim notification on the next reconcile when the mint failed", async () => {
+    const { store, notifications, service } = build([row()])
+    await service.recordLocked([row()])
+    vi.spyOn(notifications, "createIfAbsent").mockRejectedValueOnce(new Error("disk"))
+    await service.reconcile(UNTIL + 1)
+    expect(store.get("0xRow")!.status).toBe("claimable")
+    expect(notifications.list()).toHaveLength(0)
+    await service.reconcile(UNTIL + 2)
+    expect(notifications.list()).toHaveLength(1)
+  })
+
+  it("re-opens a resolved record when the probe reports the escrow locked again", async () => {
+    const rows = [row({ isClaimed: true })]
+    const { store, notifications, service } = build(rows)
+    await service.recordLocked(rows as PaylinkTransaction[])
+    await service.reconcile(FROM + 10)
+    expect(store.get("0xRow")!.status).toBe("resolved")
+    rows[0] = row()
+    await service.recordLocked(rows as PaylinkTransaction[])
+    expect(store.get("0xRow")!.status).toBe("waiting")
+    expect(store.get("0xRow")!.resolvedReason).toBeUndefined()
+    await service.reconcile(UNTIL + 1)
+    expect(store.get("0xRow")!.status).toBe("claimable")
+    expect(notifications.list()).toHaveLength(1)
   })
 
   it("survives a reload — records persist through the adapter", async () => {
