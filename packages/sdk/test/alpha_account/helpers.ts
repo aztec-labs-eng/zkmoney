@@ -43,8 +43,8 @@ export async function getSandboxGasSettings(node: AztecNode): Promise<GasSetting
   return GasSettings.fallback({ gasLimits: Gas.from(txsLimits.gas), maxFeesPerGas: fees })
 }
 
-/** Prove + submit a recovery tx outside `wallet.sendTx` (recovery builds its own TxExecutionRequest). */
-export async function submitRecoveryTx(
+/** Prove + submit a hand-built `TxExecutionRequest` outside `wallet.sendTx`. */
+export async function proveAndSendTxRequest(
   pxe: PXE,
   node: AztecNode,
   txRequest: TxExecutionRequest,
@@ -183,7 +183,7 @@ export function createAlphaTeeHelpers(ctx: OxideTokenTeeTestContext) {
   }
 }
 
-/** Schnorr-fixture callers (e.g. recovery priming): use the sandbox metadata resolvers. */
+/** Schnorr-fixture callers: use the sandbox metadata resolvers. */
 export function createOxideTokenTeeHelpers(
   ctx: OxideTokenTeeTestContext,
   resolveSpendMetadata: SpendMetadataResolver,

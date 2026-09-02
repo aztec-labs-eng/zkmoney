@@ -112,9 +112,7 @@ export interface TestnetSetupResult {
 }
 
 /**
- * Build a `MasterKeyProvider` from the alpha account's secret key.
- * Mirrors the derivation in `buildRecoveryTxRequest` (see
- * `packages/sdk/src/obsidion/alpha/account/recovery.ts`):
+ * Build a `MasterKeyProvider` from the alpha account's secret key:
  *   ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
  *   tsk  = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
  */

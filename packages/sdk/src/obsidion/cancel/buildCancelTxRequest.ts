@@ -16,10 +16,7 @@
  * without a sandbox. `ObsidionWallet.proveCancel` does the IO (read pending
  * record, receipt probe, run prove inside `withProvingScope`).
  *
- * Mirrors the ABI shape of `recover_account` from `recovery.ts` since both
- * use the same master-key-knowledge auth pattern + FPC-fee-only call shape.
- * The Noir variant ships in the contract changes (already merged); the
- * artifact at `packages/contracts/src/artifacts/ObsidionAccountAlpha.ts`
+ * The artifact at `packages/contracts/src/artifacts/ObsidionAccountAlpha.ts`
  * exposes:
  *   entrypoint_cancel(fee_method: u8, fee_call: FunctionCall, tx_nonce: Field,
  *                     ovsk_m_hi: Field, ovsk_m_lo: Field,
@@ -42,14 +39,13 @@ import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
  * Master-key components needed by `entrypoint_cancel`'s
  * `verify_master_key_ownership(...)` check on-chain.
  *
- * Identical shape to the existing `recover_account` derivation: ovsk_m and
- * tsk_m are decomposed to `(hi, lo)` field pairs since the on-chain helper
- * takes them as 4 separate Field arguments rather than as Grumpkin scalars.
+ * ovsk_m and tsk_m are decomposed to `(hi, lo)` field pairs since the
+ * on-chain helper takes them as 4 separate Field arguments rather than as
+ * Grumpkin scalars.
  *
  * The only legitimate origin for these scalars is the wallet master secret
- * key passed through `deriveMasterOutgoingViewingSecretKey` and
- * `sha512ToGrumpkinScalar([msk, DomainSeparator.TSK_M])` respectively (see
- * `recovery.ts` for the canonical derivation).
+ * key: `ovsk = deriveMasterOutgoingViewingSecretKey(msk)` and
+ * `tsk = sha512ToGrumpkinScalar([msk, DomainSeparator.TSK_M])`.
  */
 export interface MasterKeyScalars {
   readonly ovsk: { hi: Fr; lo: Fr }
@@ -99,7 +95,7 @@ export interface BuildCancelTxRequestParams {
  *
  * Implementation notes:
  *   - The `fee_method` arg is the integer `accountFeePaymentMethodOptions`
- *     enum from the merged FeeOptions (mirrors recover_account's fee_method).
+ *     enum from the merged FeeOptions.
  *   - The `fee_call` struct mirrors `authwit::entrypoint::function_call::FunctionCall`
  *     and is built from the FIRST call in the FPC payment method's
  *     `getExecutionPayload()` output. FPC payment methods always emit
@@ -176,7 +172,7 @@ export async function buildCancelTxRequest(
 }
 
 // ============================================================================
-// ABI types — mirrors `recovery.ts`'s shape, with a different parameter list.
+// ABI types
 // ============================================================================
 
 interface EncodedFeeCall {
