@@ -180,14 +180,10 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   // unmounted there too.
   const entitlementsToken = env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? ""
 
-  // Signs the campaign's word that a user earned their tag. Unset attests nothing, so
-  // account-service quotes every name the standard schedule.
-  const statusSigningKey = env.CAMPAIGN_STATUS_SIGNING_KEY?.trim() || undefined
-  if (statusSigningKey && !/^0x[0-9a-fA-F]{64}$/.test(statusSigningKey)) {
-    problems.push("CAMPAIGN_STATUS_SIGNING_KEY must be a 0x 32-byte hex private key")
-  }
-  // Must match account-service's own chainId, or every attestation fails verification there.
-  const statusChainId = Number(env.CAMPAIGN_STATUS_CHAIN_ID?.trim() || "1")
+  // The SAME variable account-service reads: one secret, one name, so it cannot be set on one
+  // side and forgotten on the other. Unset skips the write, and account-service leaves the route
+  // unmounted there too.
+  const entitlementsToken = env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? ""
 
   // The client's own `VITE_ENS_DOMAIN` (visible to the server via process.env), so one value feeds
   // both the reserve hash and the availability hash; same default as Register.tsx.

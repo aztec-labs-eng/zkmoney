@@ -14,7 +14,6 @@ import {
   type BackgroundTasks,
   type SignedUpUser,
 } from "./invites"
-import { createStatusSigner, type StatusSigner } from "./campaignStatus"
 import { migrate } from "./migrate"
 import { createOgImageService, type OgImageService } from "./og-image"
 import { awardReward } from "./rewards"

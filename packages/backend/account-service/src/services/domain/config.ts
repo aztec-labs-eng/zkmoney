@@ -35,7 +35,6 @@ export function domainConfigFrom(config: AccountServiceConfig): DomainConfig {
     accountFactory: config.accountFactory,
     registrationFee: config.registrationFee,
     registrationMin: config.registrationMin,
-    campaignAttesters: config.campaignAttesters,
     waivedFee: config.waivedFee,
     waivedMin: config.waivedMin,
     reducedTermsMax: config.reducedTermsMax,

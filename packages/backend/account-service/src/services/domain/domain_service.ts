@@ -23,10 +23,6 @@ import type {
   ReservationOutcome,
 } from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
-import {
-  verifyCampaignStatus,
-  type CampaignStatusAttestation,
-} from "./campaignStatus.js"
 import { buildSignedTermsTypedData } from "./registrationTerms.js"
 
 // A chain-read blip clears in a block or two, so the client should come straight back.

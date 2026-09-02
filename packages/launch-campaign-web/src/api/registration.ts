@@ -221,7 +221,6 @@ export async function proxyReserveName(
             keyId: req.keyId,
             nameHash: req.nameHash,
             userAddress: req.userAddress,
-            ...(req.campaignStatus ? { campaignStatus: req.campaignStatus } : {}),
           }),
         ),
       () => false,
