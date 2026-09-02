@@ -1,6 +1,6 @@
 import { execFileSync, execSync, spawn, type ChildProcess } from "node:child_process"
 import { randomBytes } from "node:crypto"
-import { mkdirSync, openSync } from "node:fs"
+import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
@@ -263,13 +263,20 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
  *  relayer restart would kill the earlier roll's historic relayer, so the spec owns them all.
  *  Capped so a stall fails fast with the script's own PXE logs. */
 async function rollPortal(page: import("@playwright/test").Page, name: string) {
-  const log = openSync(logPath(`roll-portal-${name}.log`), "w")
-  execSync("pnpm oxide:sandbox:roll-portal --no-relayers", {
-    cwd: BACKEND_DIR,
-    stdio: ["ignore", log, log],
-    env: { ...process.env, LOG_LEVEL: "info" },
-    timeout: 600_000,
-  })
+  const path = logPath(`roll-portal-${name}.log`)
+  const log = openSync(path, "w")
+  try {
+    execSync("pnpm oxide:sandbox:roll-portal --no-relayers", {
+      cwd: BACKEND_DIR,
+      stdio: ["ignore", log, log],
+      env: { ...process.env, LOG_LEVEL: "info" },
+      timeout: 600_000,
+    })
+  } catch (error) {
+    // The script's output only lives in its log; surface the tail where the runner shows it.
+    const tail = readFileSync(path, "utf8").split("\n").slice(-60).join("\n")
+    throw new Error(`roll-portal ${name} failed: ${(error as Error).message}\n${tail}`)
+  }
   return manifest(page)
 }
 

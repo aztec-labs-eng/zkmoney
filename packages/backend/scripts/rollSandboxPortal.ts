@@ -17,7 +17,7 @@ import { resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
-import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { CONTRACT_SERVICE_VERSION, SERVICE_PORTS } from "@obsidion/core/constants"
 import type { Address } from "viem"
 import { extractSharedAddresses } from "./sharedAddresses.js"
 import {
