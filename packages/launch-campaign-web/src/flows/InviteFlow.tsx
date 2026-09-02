@@ -1,49 +1,45 @@
 import { useEffect, useRef, useState } from "react"
-import gift from "../assets/gift.png"
 import socialTelegram from "../assets/social-telegram.png"
 import socialWhatsapp from "../assets/social-whatsapp.svg"
 import socialSignal from "../assets/social-signal.svg"
 import socialDiscord from "../assets/social-discord.svg"
-import socialReddit from "../assets/social-reddit.svg"
-import { GradientButton, XGlyph } from "../components/Chrome"
+import { XGlyph } from "../components/Chrome"
 import { Modal } from "../components/Modal"
+import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
-import { displayInviteUrl, useInviteUrl } from "../invites"
+import { displayInviteUrl, useInviteUrl, useOgCardUrl } from "../invites"
+import { freeTagWindowEndsAt } from "../registration/handoff"
 import { sharePlatform, type SharePlatform } from "../share"
 import { useApp } from "../state/app"
 
+const GLYPH = 32
+
 const PLATFORMS: Array<{ id: SharePlatform; name: string; icon: React.ReactNode; tint: string }> = [
-  { id: "x", name: "X.com", icon: <XGlyph size={44} />, tint: "rgba(255,255,255,0.1)" },
   {
     id: "telegram",
     name: "Telegram",
-    icon: <img src={socialTelegram} width="44" height="44" alt="" />,
+    icon: <img src={socialTelegram} width={GLYPH} height={GLYPH} alt="" />,
     tint: "rgba(0,158,235,0.1)",
-  },
-  {
-    id: "whatsapp",
-    name: "WhatsApp",
-    icon: <img src={socialWhatsapp} width="44" height="44" alt="" />,
-    tint: "rgba(0,215,101,0.1)",
   },
   {
     id: "signal",
     name: "Signal",
-    icon: <img src={socialSignal} width="44" height="44" alt="" />,
+    icon: <img src={socialSignal} width={GLYPH} height={GLYPH} alt="" />,
     tint: "rgba(58,118,240,0.1)",
   },
   {
     id: "discord",
     name: "Discord",
-    icon: <img src={socialDiscord} width="42" height="42" alt="" />,
+    icon: <img src={socialDiscord} width={GLYPH} height={GLYPH} alt="" />,
     tint: "rgba(88,101,242,0.1)",
   },
   {
-    id: "reddit",
-    name: "Reddit",
-    icon: <img src={socialReddit} width="44" height="44" alt="" />,
-    tint: "rgba(255,87,0,0.1)",
+    id: "whatsapp",
+    name: "WhatsApp",
+    icon: <img src={socialWhatsapp} width={GLYPH} height={GLYPH} alt="" />,
+    tint: "rgba(0,215,101,0.1)",
   },
+  { id: "x", name: "X.com", icon: <XGlyph size={GLYPH} />, tint: "rgba(255,255,255,0.1)" },
 ]
 
 type CopyState = "idle" | "copied" | "failed"
@@ -89,15 +85,20 @@ function ReferralField({
   )
 }
 
-/** ULT-566: referral link + 6-platform share sheet. The row never locks into a completed state. */
+/** Sign-ups through the user's links that earn the tag; the progress line counts against it. */
+const FRIENDS_FOR_FREE_TAG = 3
+
+const dayMonth = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric" })
+
+/** Invite friends: the share card, the referral link, and the places to send it. */
 export function InviteFlow() {
   const { user, closeFlow } = useApp()
-  const [step, setStep] = useState<"entry" | "share">("entry")
   const [copyState, setCopyState] = useState<CopyState>("idle")
   const [platformNote, setPlatformNote] = useState<{ id: SharePlatform; label: string } | null>(
     null,
   )
   const { url: inviteUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, user)
+  const ogCard = useOgCardUrl()
   const revertTimer = useRef<number>(undefined)
   const noteTimer = useRef<number>(undefined)
   useEffect(
@@ -110,6 +111,8 @@ export function InviteFlow() {
   if (!user) return null
 
   const link = ready ? displayInviteUrl(inviteUrl) : "preparing your link…"
+  const friends = user.inviteCountGeneral + user.inviteCountShareOnX
+  const deadline = freeTagWindowEndsAt(user.handle)
 
   // Revert timing is not specified in the frames; 2s pending eng confirmation (ULT-566).
   const copy = async () => {
@@ -136,81 +139,55 @@ export function InviteFlow() {
     }
   }
 
-  if (step === "share") {
-    return (
-      <Modal onClose={closeFlow}>
-        <div className="lcw-sharesheet">
-          <h2>Share</h2>
-          <div className="lcw-sharesheet__grid">
+  return (
+    <Modal onClose={closeFlow}>
+      <div className="lcw-invite">
+        <div className="lcw-invite__head">
+          <h2 className="lcw-invite__title">Invite friends</h2>
+          <p className="lcw-invite__progress">
+            {friends} of {FRIENDS_FOR_FREE_TAG} friends
+            {deadline ? ` \u00b7 by ${dayMonth.format(deadline)}` : ""}
+          </p>
+        </div>
+        <ShareCard user={user} ogImageUrl={ogCard.url} ogImagePending={ogCard.pending} />
+        <div className="lcw-invite__share">
+          <ReferralField
+            link={link}
+            onCopy={() => void copy()}
+            state={copyState}
+            disabled={!ready}
+          />
+          <div className="lcw-invite__targets">
             {PLATFORMS.map((platform) => (
               <button
                 key={platform.id}
-                className="lcw-sharesheet__item"
+                className="lcw-invite__target"
                 onClick={() => void onPlatform(platform.id)}
                 disabled={!ready}
               >
-                <span className="lcw-sharesheet__logo" style={{ background: platform.tint }}>
+                <span className="lcw-invite__logo" style={{ background: platform.tint }}>
                   {platform.icon}
                 </span>
                 <span>{platformNote?.id === platform.id ? platformNote.label : platform.name}</span>
               </button>
             ))}
           </div>
-          <ReferralField link={link} onCopy={() => void copy()} state={copyState} disabled={!ready} />
-          {copyState === "failed" && (
-            <p className="lcw-field__error">Couldn&rsquo;t copy. Select the link text above.</p>
-          )}
         </div>
-      </Modal>
-    )
-  }
-
-  return (
-    <Modal onClose={closeFlow}>
-      <div className="lcw-invite">
-        <p className="lcw-share__badge">Queue jump</p>
-        <h2 className="lcw-share__title">Invite friends</h2>
-        <p className="lcw-share__subtext">
-          Show your support for private payments by sharing your invitation.
-        </p>
-        <div className="lcw-invite__art">
-          <img className="lcw-invite__gift" src={gift} alt="" />
-          <span className="lcw-verify__chip lcw-invite__chip">
-            <span className="lcw-verify__chip-icon">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="#fdfdfd" aria-hidden>
-                <path d="M15 2a4 4 0 0 1 3.46 6H21a1 1 0 0 1 1 1v4h-2v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8H2V9a1 1 0 0 1 1-1h2.54A4 4 0 0 1 12 3.35 3.98 3.98 0 0 1 15 2Zm-4 11H6v7h5v-7Zm7 0h-5v7h5v-7Zm-7-5H4v3h7V8Zm9 0h-7v3h7V8ZM9 4a2 2 0 0 0-.15 4H11V6a2 2 0 0 0-2-2Zm6 0a2 2 0 0 0-2 2v2h2.15A2 2 0 0 0 15 4Z" />
-              </svg>
-            </span>
-            <span className="lcw-verify__chip-text">
-              <b>Invite friends</b>
-              <i>Queue jump each</i>
-            </span>
-          </span>
-        </div>
-        <ReferralField link={link} onCopy={() => void copy()} state={copyState} disabled={!ready} />
         {copyState === "failed" && (
           <p className="lcw-field__error">Couldn&rsquo;t copy. Select the link text above.</p>
         )}
-        <div className="lcw-invite__buttons">
-          <button
-            className="lcw-btn-glass lcw-invite__copy"
-            onClick={() => void copy()}
-            disabled={!ready}
-          >
-            {copyState === "copied"
-              ? "✓ Copied!"
-              : copyState === "failed"
-                ? "Copy failed"
-                : "Copy link"}
-          </button>
-          <GradientButton
-            className="lcw-invite__share"
-            onClick={() => setStep("share")}
-            disabled={!ready}
-          >
-            Share
-          </GradientButton>
-        </div>
+        <button className="lcw-invite__back" onClick={closeFlow}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+            <path
+              d="M10 3.5 5.5 8l4.5 4.5"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Back
+        </button>
       </div>
     </Modal>
   )

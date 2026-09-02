@@ -387,26 +387,6 @@ button {
   opacity: 0.8;
 }
 
-.lcw-sharesheet__item {
-  transition: color 0.15s ease;
-}
-
-.lcw-sharesheet__logo {
-  transition: transform 0.15s ease;
-}
-
-.lcw-sharesheet__item:hover {
-  color: var(--text-primary);
-}
-
-.lcw-sharesheet__item:hover .lcw-sharesheet__logo {
-  transform: scale(1.06);
-}
-
-.lcw-sharesheet__item:active .lcw-sharesheet__logo {
-  transform: scale(0.98);
-}
-
 .lcw-referral__copy {
   transition: opacity 0.15s ease;
 }
@@ -1852,78 +1832,108 @@ button {
 /* ---- Share tag / invite flows -------------------------------------------- */
 
 .lcw-share,
+/* Sheet padding is 24; the design's modal breathes at 64 top and bottom. */
 .lcw-invite {
-  width: min(368px, 100%);
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 8px;
+  gap: 24px;
+  padding: 40px 0;
 }
 
-.lcw-share__badge {
-  margin: 0 0 8px;
+.lcw-invite__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.lcw-invite__title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.3px;
+  color: var(--text-primary);
+}
+
+.lcw-invite__progress {
+  margin: 0;
   font-family: var(--lcw-mono);
   font-size: 12px;
   color: var(--accent-green);
 }
 
-.lcw-share__title {
-  margin: 0 0 8px;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  text-align: center;
+.lcw-invite__share {
+  width: 368px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Five targets spread across the field's width, as the design spaces them. */
+.lcw-invite__targets {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lcw-invite__target {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.3;
+  transition: color 0.15s ease;
+}
+
+.lcw-invite__target:hover {
   color: var(--text-primary);
 }
 
-.lcw-share__subtext {
-  margin: 0 0 32px;
-  max-width: 248px;
-  font-size: 14px;
-  line-height: 1.3;
-  text-align: center;
+.lcw-invite__logo {
+  width: 57px;
+  height: 57px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  transition: transform 0.15s ease;
+}
+
+.lcw-invite__target:hover .lcw-invite__logo {
+  transform: scale(1.06);
+}
+
+.lcw-invite__target:active .lcw-invite__logo {
+  transform: scale(0.98);
+}
+
+.lcw-invite__back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 24px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
   color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
 }
 
-.lcw-share__cta {
-  width: 100%;
-  margin: 32px 0 24px;
-}
-
-.lcw-invite__art {
-  position: relative;
-  width: 219px;
-  margin-bottom: 24px;
-}
-
-.lcw-invite__gift {
-  display: block;
-  width: 164px;
-  height: 164px;
-  margin-left: 27.5px;
-}
-
-.lcw-invite__chip {
-  left: 0;
-  top: 123px;
-  width: 217.4px;
-  height: 52.8px;
-  padding: 11.7px;
-  border-radius: 11.7px;
-  gap: 5.8px;
-}
-
-.lcw-invite__chip .lcw-verify__chip-icon {
-  width: 28.1px;
-  height: 28.1px;
-}
-
-.lcw-invite__chip .lcw-verify__chip-text b {
-  font-size: 11.7px;
-}
-
-.lcw-invite__chip .lcw-verify__chip-text i {
-  font-size: 9.3px;
+.lcw-invite__back:hover {
+  color: var(--text-primary);
 }
 
 .lcw-referral {
@@ -1964,75 +1974,6 @@ button {
   border: none;
   background: none;
   padding: 0;
-}
-
-.lcw-invite__buttons {
-  width: 100%;
-  display: flex;
-  gap: 8px;
-  margin-top: 24px;
-}
-
-.lcw-invite__copy {
-  flex: 1;
-  height: 56px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.lcw-invite__share {
-  flex: 1;
-  padding: 12px 0;
-}
-
-.lcw-sharesheet {
-  width: min(368px, 100%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 32px 0 8px;
-}
-
-.lcw-sharesheet h2 {
-  margin: 0 0 32px;
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.lcw-sharesheet__grid {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 32px;
-}
-
-.lcw-sharesheet__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-
-.lcw-sharesheet__logo {
-  width: 101px;
-  height: 101px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  overflow: hidden;
-}
-
-.lcw-sharesheet .lcw-referral {
-  margin-top: 32px;
 }
 
 /* ---- Dev panel ----------------------------------------------------------- */
