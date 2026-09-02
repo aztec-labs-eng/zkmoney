@@ -12,6 +12,7 @@ import {
   checkRootQueryAuth,
   isPublicInvitePath,
 } from "./lib/basicAuth.js"
+import { ORIGIN_VERIFY_HEADER } from "./lib/originTrust.js"
 import { INVITE_CODE_RE } from "./lib/invite/constants.js"
 
 export const config = {
@@ -45,7 +46,25 @@ export function inviteDomainRewrite(
   const code = url.pathname.slice(1)
   if (!INVITE_CODE_RE.test(code)) return undefined
   const dest = `${apiOrigin.replace(/\/$/, "")}/invite/${code}`
-  return new Response(null, { headers: { "x-middleware-rewrite": dest } })
+  return new Response(null, { headers: { "x-middleware-rewrite": dest, ...originStamp() } })
+}
+
+/**
+ * Marks a request as having come through our edge. The AWS API origin is a public domain anything
+ * can dial directly and set its own `x-forwarded-for` on, so the API reads forwarded addresses only
+ * when this stamp is present (lib/originTrust.ts). No secret configured, no stamp, and the API
+ * keeps trusting them on their own.
+ */
+function originStamp(): Record<string, string> {
+  const secret = process.env.CAMPAIGN_ORIGIN_SECRET?.trim()
+  return secret ? { [`x-middleware-request-${ORIGIN_VERIFY_HEADER}`]: secret } : {}
+}
+
+/** Hands the request on unchanged, carrying the stamp when one is configured. */
+function passThrough(): Response | undefined {
+  const stamp = originStamp()
+  if (Object.keys(stamp).length === 0) return undefined
+  return new Response(null, { headers: { "x-middleware-next": "1", ...stamp } })
 }
 
 export default function middleware(request: Request): Response | undefined {
@@ -54,13 +73,13 @@ export default function middleware(request: Request): Response | undefined {
   const rewrite = inviteDomainRewrite(request)
   if (rewrite) return rewrite
   const url = new URL(request.url)
-  if (isPublicInvitePath(url.pathname)) return undefined
+  if (isPublicInvitePath(url.pathname)) return passThrough()
   if (checkBasicAuth(request.headers.get("authorization")) === "challenge") {
-    if (checkRootQueryAuth(url)) return undefined
+    if (checkRootQueryAuth(url)) return passThrough()
     return new Response("Authentication required", {
       status: 401,
       headers: { "WWW-Authenticate": BASIC_AUTH_CHALLENGE },
     })
   }
-  return undefined
+  return passThrough()
 }

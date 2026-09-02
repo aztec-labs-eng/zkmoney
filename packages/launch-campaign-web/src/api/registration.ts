@@ -10,6 +10,10 @@
  * rate limiter are the actual authority — this route only relays the body, the signature header, and
  * whatever status/body/Retry-After the service answers with.
  *
+ * Both forwards carry the end user's address as `x-forwarded-for`: account-service keys its
+ * `/domain/sign` rate limiter on the client IP, and a server-to-server hop would otherwise present
+ * this Lambda's egress address, collapsing every campaign user into one budget.
+ *
  * The forward uses Node's `http`/`https` directly, NOT `fetch`: undici enforces the same WHATWG
  * "bad ports" list the browser does, so `fetch` to :5060 throws `bad port` before it ever connects.
  */
@@ -26,6 +30,42 @@ const ACCOUNT_SERVICE_USER_AGENT = "obsidion-launch-campaign"
 const BARE_TAG = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
 export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 
+/**
+ * Retry policy for both account-service hops, mirroring account-service's own `retryingFetch`:
+ * three attempts, 250ms doubling. Two deliberate narrowings:
+ *
+ * 429 is never retried. The `/domain/sign` budget is two calls per ten minutes, so a retry spends
+ * the caller's remaining allowance instead of waiting for it; the status and its Retry-After are
+ * relayed so the browser backs off with the real number.
+ *
+ * `/domain/sign` retries only when NO response arrived. Each call the service processes bumps a
+ * capped `attempts` counter on the claim row, so replaying one it already handled burns the
+ * caller's claim attempts. `/domain/available` reads nothing and retries a 5xx too.
+ */
+const MAX_ATTEMPTS = 3
+const BASE_DELAY_MS = 250
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** Runs `attempt` with exponential backoff. A rejection is always a transport failure (no response
+ * arrived); `retryResponse` decides whether a response that DID arrive is worth another go. */
+async function withBackoff<T>(
+  attempt: () => Promise<T>,
+  retryResponse: (result: T) => boolean,
+): Promise<T> {
+  let lastError: unknown
+  for (let n = 0; n < MAX_ATTEMPTS; n++) {
+    if (n > 0) await sleep(BASE_DELAY_MS * 2 ** (n - 1))
+    try {
+      const result = await attempt()
+      if (n === MAX_ATTEMPTS - 1 || !retryResponse(result)) return result
+    } catch (err) {
+      lastError = err
+    }
+  }
+  throw lastError ?? new Error("account-service did not answer")
+}
+
 export interface ReserveNameDeps {
   accountServiceUrl: string
 }
@@ -35,6 +75,8 @@ export interface ReserveNameRequest {
   nameHash: string
   userAddress: string
   signature: string | undefined
+  /** The end user's address, relayed so account-service's limiter budgets per viewer. */
+  forwardedFor: string | null
 }
 
 export interface ReserveNameResult {
@@ -101,7 +143,8 @@ export async function proxyReserveName(
   deps: ReserveNameDeps,
   req: ReserveNameRequest,
 ): Promise<ReserveNameResult> {
-  if (!req.signature) return badRequest(`missing ${BOOTSTRAP_SIGNATURE_HEADER} header`)
+  const signature = req.signature
+  if (!signature) return badRequest(`missing ${BOOTSTRAP_SIGNATURE_HEADER} header`)
   if (typeof req.keyId !== "string" || req.keyId.length === 0 || req.keyId.length > 64) {
     return badRequest("keyId is required")
   }
@@ -109,13 +152,22 @@ export async function proxyReserveName(
   if (!ADDRESS.test(req.userAddress)) return badRequest("userAddress must be a 0x 20-byte address")
 
   try {
-    return await postJson(
-      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/sign`,
-      {
-        "content-type": "application/json",
-        [BOOTSTRAP_SIGNATURE_HEADER]: req.signature,
-      },
-      JSON.stringify({ keyId: req.keyId, nameHash: req.nameHash, userAddress: req.userAddress }),
+    return await withBackoff(
+      () =>
+        postJson(
+          `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/sign`,
+          {
+            "content-type": "application/json",
+            [BOOTSTRAP_SIGNATURE_HEADER]: signature,
+            ...(req.forwardedFor ? { "x-forwarded-for": req.forwardedFor } : {}),
+          },
+          JSON.stringify({
+            keyId: req.keyId,
+            nameHash: req.nameHash,
+            userAddress: req.userAddress,
+          }),
+        ),
+      () => false,
     )
   } catch (err) {
     // Unreachable claim server: a typed 503 (not a bare 500) so the client's retry classifier
@@ -129,6 +181,8 @@ export interface CheckAvailabilityRequest {
   handle: string
   /** Wire domain the handle hashes against; mirrors the client's `VITE_ENS_DOMAIN`. */
   ensDomain: string
+  /** The end user's address, relayed so account-service's limiter budgets per viewer. */
+  forwardedFor: string | null
 }
 
 export interface CheckAvailabilityResult {
@@ -138,7 +192,7 @@ export interface CheckAvailabilityResult {
 
 /** GET JSON over Node http/https (same reason as `postJson`: undici's fetch refuses :5060/:8060 as
  * unsafe ports), relaying the raw status and parsed body. Rejects on a transport error. */
-function getJson(url: string): Promise<CheckAvailabilityResult> {
+function getJson(url: string, headers: Record<string, string>): Promise<CheckAvailabilityResult> {
   const u = new URL(url)
   const request = u.protocol === "https:" ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
@@ -149,7 +203,7 @@ function getJson(url: string): Promise<CheckAvailabilityResult> {
         port: u.port,
         path: `${u.pathname}${u.search}`,
         method: "GET",
-        headers: { "user-agent": ACCOUNT_SERVICE_USER_AGENT },
+        headers: { ...headers, "user-agent": ACCOUNT_SERVICE_USER_AGENT },
       },
       (res) => {
         const chunks: Buffer[] = []
@@ -195,8 +249,13 @@ export async function proxyCheckAvailability(
   if (!req.ensDomain) return { status: 400, body: { error: "ensDomain is not configured" } }
   const nameHash = namehash(`${req.handle}.${req.ensDomain}`)
   try {
-    const result = await getJson(
-      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/available?nameHash=${nameHash}`,
+    const result = await withBackoff(
+      () =>
+        getJson(
+          `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/available?nameHash=${nameHash}`,
+          req.forwardedFor ? { "x-forwarded-for": req.forwardedFor } : {},
+        ),
+      (r) => r.status >= 500,
     )
     return result.status === 404 ? AVAILABILITY_UNKNOWN : result
   } catch (err) {
