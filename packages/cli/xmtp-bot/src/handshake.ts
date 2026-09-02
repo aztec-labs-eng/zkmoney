@@ -18,6 +18,7 @@
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { bytesToHex, getAddress, hexToBytes } from "viem"
+import { normalize } from "viem/ens"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 /** The connect format version this build mints. Coupled with the chain segment. */
@@ -180,13 +181,24 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
   return packet
 }
 
-/** Mirror of front-core `normalizeTag`'s TAG_REGEX / MAX_TAG_LENGTH. */
+/** Mirror of front-core `normalizeTag`'s TAG_REGEX / MAX_TAG_LENGTH / `isTagShape`. */
 const TAG_REGEX = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
 const MAX_TAG_LENGTH = 32
 
+/** A tag is an ENS label, and the charset can spell ones ENSIP-15 rejects ("bob_smith", "xn--foo").
+ * A tag the normalizer rewrites fails too: this side must reject, never sanitize. */
+function isTagShape(tag: string): boolean {
+  if (!TAG_REGEX.test(tag)) return false
+  try {
+    return normalize(tag) === tag
+  } catch {
+    return false
+  }
+}
+
 /** The tag's only validator, so it rejects rather than sanitizes. The bot runs no registry check. */
 function asTag(value: unknown, Err: new (message: string) => Error): string {
-  if (typeof value !== "string" || value.length > MAX_TAG_LENGTH || !TAG_REGEX.test(value)) {
+  if (typeof value !== "string" || value.length > MAX_TAG_LENGTH || !isTagShape(value)) {
     throw new Err("Invalid tag")
   }
   return value
