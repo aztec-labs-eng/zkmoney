@@ -167,6 +167,7 @@ describe("PaylinkDirect: deposit flows", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         masterSecret: Fr.random(),
         memo,
+        senderTag: "creator-tag",
       },
       DEFAULT_CONTRACTS.paylinkDirect,
       { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
@@ -190,15 +191,15 @@ describe("PaylinkDirect: deposit flows", () => {
     )
     expect(isClaimed).toBe(false)
 
-    // The memo is escrowed in the note the claimer syncs.
-    const synced = await receiverPaylinkService.sync_note(
+    // The claimer reads the memo and the creator's tag off the escrow's funding Transfer event,
+    // whose `from` is the creator.
+    const deposit = await receiverPaylinkService.readDepositMeta(
       DEFAULT_CONTRACTS.paylinkDirect,
-      paylinkParams.secret,
-      paylinkParams.initHash,
-      paylinkParams.taggingPublicKey,
-      recipientAccount,
+      paylinkParams,
     )
-    expect(synced.memo).toBe(memo)
+    expect(deposit?.memo).toBe(memo)
+    expect(deposit?.senderTag).toBe("creator-tag")
+    expect(deposit?.from.toLowerCase()).toBe(senderAccount.getAddress().toString().toLowerCase())
 
     // Claim — no proof needed
     const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
@@ -286,7 +287,7 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
-      { profile },
+      { profile, memo: REFUND_MEMO },
     )
     await refundResult.txHash
     await refundResult.txPromise
@@ -354,7 +355,7 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
-      { profile },
+      { profile, memo: REFUND_MEMO },
     )
     await refundResult.txHash
     await refundResult.txPromise

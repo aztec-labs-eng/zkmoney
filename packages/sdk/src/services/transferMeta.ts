@@ -17,7 +17,7 @@
 
 import { Fr } from "@aztec/aztec.js/fields"
 import type { FieldLike } from "@aztec/aztec.js/abi"
-import { MAX_TAG_LENGTH, PAYLINK_MEMO_LEN, TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH, TRANSFER_META_LEN } from "@obsidion/core/constants"
 
 const BYTES_PER_FIELD = 31
 const META_CAPACITY = TRANSFER_META_LEN * BYTES_PER_FIELD
@@ -36,9 +36,6 @@ const TAG_RE = /^[a-z0-9_-]+$/
 /** Memo bytes guaranteed to fit even beside a maximum-length tag and a reference. */
 export const TRANSFER_MEMO_MAX_BYTES =
   META_CAPACITY - 1 - (2 + REFERENCE_LEN) - (2 + MAX_TAG_BYTES) - 2 - 1
-
-/** Memo bytes that fit in the `PAYLINK_MEMO_LEN` fields a paylink note escrows (version + memo header). */
-export const PAYLINK_MEMO_MAX_BYTES = PAYLINK_MEMO_LEN * BYTES_PER_FIELD - 1 - 2
 
 export interface TransferMeta {
   requestId?: string
@@ -98,24 +95,6 @@ export function buildTransferMetaForSend(input: TransferMeta): Fr[] {
   return buildTransferMeta(out)
 }
 
-/**
- * The leading `PAYLINK_MEMO_LEN` fields of a memo-only meta stream, as escrowed in a paylink note.
- * Truncates like the send path: a memo never fails the deposit. Empty → all zero.
- */
-export function buildPaylinkMemo(memo: string | undefined): Fr[] {
-  if (!memo) return Array.from({ length: PAYLINK_MEMO_LEN }, () => Fr.ZERO)
-  const text = truncateUtf8(memo, PAYLINK_MEMO_MAX_BYTES)
-  return buildTransferMeta({ memo: text }).slice(0, PAYLINK_MEMO_LEN)
-}
-
-/** Inverse of `buildPaylinkMemo`: pad the note's fields back to a full stream and decode. */
-export function decodePaylinkMemo(memo: readonly FieldLike[] | undefined): string | undefined {
-  if (!memo || memo.length < PAYLINK_MEMO_LEN) return undefined
-  const padded = [...memo.slice(0, PAYLINK_MEMO_LEN)]
-  while (padded.length < TRANSFER_META_LEN) padded.push(Fr.ZERO)
-  return decodeTransferMeta(padded).memo
-}
-
 /** Longest prefix of `value` that fits `maxBytes` UTF-8 bytes, cut at a codepoint boundary. */
 export function truncateUtf8(value: string, maxBytes: number): string {
   const bytes = Buffer.from(value, "utf8")
@@ -139,7 +118,7 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
   try {
     buf = Buffer.concat(
       meta.slice(0, TRANSFER_META_LEN).map((f) =>
-        toFr(f)
+        fieldLikeToFr(f)
           .toBuffer()
           .subarray(Fr.SIZE_IN_BYTES - BYTES_PER_FIELD),
       ),
@@ -199,7 +178,7 @@ function decodeText(bytes: Buffer): string | undefined {
   }
 }
 
-function toFr(v: FieldLike): Fr {
+export function fieldLikeToFr(v: FieldLike): Fr {
   if (v instanceof Fr) return v
   if (Buffer.isBuffer(v)) return Fr.fromBuffer(v)
   if (typeof v === "object") return v.toField()

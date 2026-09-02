@@ -2,7 +2,7 @@ import { FieldLike } from "@aztec/aztec.js/abi"
 import { ContractName, DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { CommitmentInput, ClaimInput } from "../types.js"
 import { BasePaylinkProcessor, DepositArg, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
-import { buildPaylinkMemo } from "../../transferMeta.js"
+import { buildTransferMetaForSend } from "../../transferMeta.js"
 
 /**
  * Processor for direct paylinks — no identity verification.
@@ -23,7 +23,7 @@ export class DirectPaylinkProcessor extends BasePaylinkProcessor {
 
   /**
    * Matches PaylinkDirect.deposit(amount, from_claimable, until_claimable, token_address, sender,
-   * memo). No hash parameter — the contract sets hash=0 internally.
+   * meta). No hash parameter — the contract sets hash=0 internally.
    */
   getConstructorArgs(args: PaylinkConstructorArgs): DepositArg[] {
     if (!args.sender) throw new Error("direct paylink deposit requires the funding sender")
@@ -33,7 +33,7 @@ export class DirectPaylinkProcessor extends BasePaylinkProcessor {
       args.until_claimable,
       args.token,
       args.sender,
-      buildPaylinkMemo(args.memo),
+      buildTransferMetaForSend({ memo: args.memo, senderTag: args.senderTag }),
     ]
   }
 

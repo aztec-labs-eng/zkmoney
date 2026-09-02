@@ -1,5 +1,5 @@
 import { BasePaylinkProcessor, DepositArg, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
-import { buildPaylinkMemo } from "../../transferMeta.js"
+import { buildTransferMetaForSend } from "../../transferMeta.js"
 import {
   PROOF_FIELD_COUNT,
   ZKJWT_PUBLIC_INPUT_COUNT,
@@ -59,7 +59,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
    */
   getConstructorArgs(args: PaylinkConstructorArgs): DepositArg[] {
     // Matches PaylinkEmail.deposit(amount, oidc_key_registry, vkey_hash, emailhash,
-    // from_claimable, until_claimable, token_address, sender, memo). registry + vkey are per-paylink
+    // from_claimable, until_claimable, token_address, sender, meta). registry + vkey are per-paylink
     // init args; token is per-paylink and read from the note at claim; sender is the funding
     // account (explicit so the deposit is sponsorable — msg_sender is the FPC on that rail).
     assert(
@@ -77,7 +77,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
       args.until_claimable,
       args.token,
       args.sender,
-      buildPaylinkMemo(args.memo),
+      buildTransferMetaForSend({ memo: args.memo, senderTag: args.senderTag }),
     ]
   }
 

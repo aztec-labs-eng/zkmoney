@@ -2,9 +2,9 @@ import type { ContractName, PaylinkParams, PaylinkService } from "@obsidion/sdk"
 import { TxLifecycleService } from "src/core"
 
 /**
- * The memo escrowed in a paylink's note, for the claim row. The claimer's own row is written before
- * the scanner sees the claim `Transfer`, so it cannot come from the event. Fail-open: a note read
- * that throws never blocks the claim.
+ * The creator's memo, read off the escrow's funding `Transfer` event, for the claim row. The
+ * claimer's own row is written before the scanner sees the claim `Transfer`, so it cannot come from
+ * that event. Fail-open: a read that throws never blocks the claim.
  */
 export async function readPaylinkMemo(
   service: PaylinkService,
@@ -12,13 +12,7 @@ export async function readPaylinkMemo(
   params: PaylinkParams,
 ): Promise<string | undefined> {
   try {
-    const note = await service.sync_note(
-      paylinkType,
-      params.secret,
-      params.initHash,
-      params.taggingPublicKey,
-    )
-    return note.memo
+    return (await service.readDepositMeta(paylinkType, params))?.memo
   } catch {
     return undefined
   }

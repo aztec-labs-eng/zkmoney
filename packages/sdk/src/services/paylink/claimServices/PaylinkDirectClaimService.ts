@@ -13,7 +13,7 @@ import assert from "assert"
  * `contractInstance.methods.claim!(recipient)` (the payout target; explicit so
  * the claim works from any callstack, including FPC-sponsored) and routes
  * through the shared `preparePaylinkClaimSubmit` helper so the inner
- * `transfer(paylink, recipient, amount, 0)` carries the TEE
+ * `transfer(paylink, recipient, amount, meta, 0)` carries the TEE
  * capsules in the same batched tx.
  */
 export class PaylinkDirectClaimService extends ServiceBase implements ClaimService {
@@ -39,7 +39,11 @@ export class PaylinkDirectClaimService extends ServiceBase implements ClaimServi
     // recipient), so authorize_once takes the self path, which requires
     // authwit_nonce == 0. A sponsored/foreign claim (FPC callstack) instead
     // supplies a fresh nonce and the recipient's authwit over the nonce'd call.
-    const interaction = contractInstance.methods.claim!(recipient.getAddress(), new Fr(0))
+    const interaction = contractInstance.methods.claim!(
+      recipient.getAddress(),
+      new Fr(0),
+      submitContext.transferMeta,
+    )
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
       wallet: this.wallet,

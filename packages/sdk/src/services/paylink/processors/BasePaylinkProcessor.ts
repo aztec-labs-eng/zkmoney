@@ -18,11 +18,14 @@ export interface PaylinkConstructorArgs {
   // Funding account (direct flavor): refund rights bind to it; the token authwit-gates the pull
   // when the creation is sponsored (msg_sender != sender). Injected by PaylinkService.
   sender?: AztecAddress
-  // Free-text memo escrowed in the note and forwarded on the claim/refund `Transfer.meta`.
+  // Sender-asserted `Transfer.meta` lanes for the funding transfer: a link holder reads them off
+  // the escrow's `Transfer` event (memo ≤ TRANSFER_MEMO_MAX_BYTES, truncated; tag verified against
+  // the creator by the reader).
   memo?: string
+  senderTag?: string
 }
 
-/** One `deposit` calldata arg: a field, or the memo's field array. */
+/** One `deposit` calldata arg: a field, or the transfer meta's field array. */
 export type DepositArg = FieldLike | FieldLike[]
 
 /**

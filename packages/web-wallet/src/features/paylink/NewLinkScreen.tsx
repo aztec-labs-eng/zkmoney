@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
 import { formatUnits } from "viem"
-import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
+import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
   GradientToggle,
@@ -192,7 +192,7 @@ export function NewLinkScreen() {
                     label="Add note (optional)"
                     placeholder="e.g. dinner"
                     value={note}
-                    onChange={(v) => setNote(truncateUtf8(v, PAYLINK_MEMO_MAX_BYTES))}
+                    onChange={(v) => setNote(truncateUtf8(v, TRANSFER_MEMO_MAX_BYTES))}
                     onSubmit={() => canNext && setPhase("options")}
                   />
                   {feeRows}

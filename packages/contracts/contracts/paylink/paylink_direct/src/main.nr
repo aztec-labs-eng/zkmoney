@@ -17,8 +17,8 @@ pub contract PaylinkDirect {
 
     use aztec::public_checks::privately_check_timestamp;
     use paylink_note::{
-        execute_claim, execute_refund, get_note_and_unpack_data, MEMO_LEN, pack_data, PaylinkNote,
-        transfer, TRANSFER_META_LEN,
+        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
+        TRANSFER_META_LEN,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -46,7 +46,7 @@ pub contract PaylinkDirect {
         until_claimable: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
-        memo: [Field; MEMO_LEN],
+        meta: [Field; TRANSFER_META_LEN],
     ) {
         assert(!sender.is_zero(), "sender required");
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
@@ -59,7 +59,6 @@ pub contract PaylinkDirect {
             oidc_key_registry: AztecAddress::zero(),
             vkey_hash: 0,
             token_address,
-            memo,
         };
 
         // Constrained on-chain delivery tagged by the paylink contract itself, so anyone
@@ -68,7 +67,15 @@ pub contract PaylinkDirect {
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
-        transfer(sender, self.address, amount, token_address, [0; TRANSFER_META_LEN], self.context);
+        // The creator's memo and tag ride the escrow's `Transfer` event; a link holder reads them there.
+        transfer(
+            sender,
+            self.address,
+            amount,
+            token_address,
+            meta,
+            self.context,
+        );
 
         mark_as_initialized_from_private_initializer(self.context, false);
     }
@@ -86,7 +93,7 @@ pub contract PaylinkDirect {
     /// while a foreign callstack still cannot redirect the payout to an unconsenting address.
     #[authorize_once("recipient", "authwit_nonce")]
     #[external("private")]
-    fn claim(recipient: AztecAddress, authwit_nonce: Field) {
+    fn claim(recipient: AztecAddress, authwit_nonce: Field, meta: [Field; TRANSFER_META_LEN]) {
         assert_is_initialized_private(self.context);
         assert(!recipient.is_zero(), "recipient required");
         let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
@@ -102,7 +109,7 @@ pub contract PaylinkDirect {
             until_claimable_val,
             note.token_address,
             amount,
-            note.memo,
+            meta,
             self.context,
         );
     }
@@ -112,21 +119,31 @@ pub contract PaylinkDirect {
     // =============================================
 
     #[external("private")]
-    fn refund_post_claim() {
+    fn refund_post_claim(meta: [Field; TRANSFER_META_LEN]) {
         assert_is_initialized_private(self.context);
         let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
-        let (_, until_claimable_val) =
-            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+        let (_, until_claimable_val) = execute_refund(
+            self.msg_sender(),
+            self.address,
+            storage_slot,
+            meta,
+            self.context,
+        );
 
         privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
     }
 
     #[external("private")]
-    fn refund_pre_claim() {
+    fn refund_pre_claim(meta: [Field; TRANSFER_META_LEN]) {
         assert_is_initialized_private(self.context);
         let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
-        let (from_claimable_val, _) =
-            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+        let (from_claimable_val, _) = execute_refund(
+            self.msg_sender(),
+            self.address,
+            storage_slot,
+            meta,
+            self.context,
+        );
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
     }

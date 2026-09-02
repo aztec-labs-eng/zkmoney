@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
-import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
+import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import { readFileSync } from "fs"
@@ -44,7 +44,9 @@ describe("PaylinkService Encryption and URL Tests", () => {
         paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
         amount: 1_000_000n,
         commitment: Fr.random(),
-        taggingPublicKey: (await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })).taggingPublicKey,
+        taggingPublicKey: (
+          await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
+        ).taggingPublicKey,
       }
 
       const service = new PaylinkService(null as any, null as any, null as any, null as any)
@@ -64,9 +66,9 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
 
     it("throws on a URL with no fragment", async () => {
-      await expect(PaylinkService.parsePaylinkUrl("https://paylink.zk.money/claim")).rejects.toThrow(
-        "Invalid paylink URL format",
-      )
+      await expect(
+        PaylinkService.parsePaylinkUrl("https://paylink.zk.money/claim"),
+      ).rejects.toThrow("Invalid paylink URL format")
     })
   })
 
@@ -154,7 +156,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
         service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input),
       ).rejects.toThrow("exceeds 64 byte limit")
     })
-
   })
 
   describe("Getting contract name for type", () => {
@@ -217,16 +218,16 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.until_claimable,
         mockEmailInput.token,
         senderAddress,
-        buildPaylinkMemo(undefined),
+        buildTransferMetaForSend({}),
       ])
     })
 
-    it("escrows the memo as the trailing deposit arg", async () => {
+    it("passes the memo as the trailing deposit meta", async () => {
       const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
         ...mockEmailInput,
         memo: "hi",
       })
-      expect(args.at(-1)).toEqual(buildPaylinkMemo("hi"))
+      expect(args.at(-1)).toEqual(buildTransferMetaForSend({ memo: "hi" }))
     })
 
     it("should reject a missing sender for email paylink", () => {
@@ -384,7 +385,7 @@ describe("escrow class assertion", () => {
         if (configuredClassId instanceof Error) throw configuredClassId
         return configuredClassId
       },
-    }) as unknown as ContractService
+    } as unknown as ContractService)
 
   const derive = async (
     contractService: ContractService,

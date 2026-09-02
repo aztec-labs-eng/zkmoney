@@ -80,11 +80,11 @@ export class PaylinkDirectContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim(recipient: struct, authwit_nonce: field) */
-    claim: ((recipient: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(recipient: struct, authwit_nonce: field, meta: array) */
+    claim: ((recipient: AztecAddressLike, authwit_nonce: FieldLike, meta: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** deposit(amount: integer, from_claimable: integer, until_claimable: integer, token_address: struct, sender: struct, memo: array) */
-    deposit: ((amount: (bigint | number), from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike, sender: AztecAddressLike, memo: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** deposit(amount: integer, from_claimable: integer, until_claimable: integer, token_address: struct, sender: struct, meta: array) */
+    deposit: ((amount: (bigint | number), from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike, sender: AztecAddressLike, meta: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -92,11 +92,11 @@ export class PaylinkDirectContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_post_claim() */
-    refund_post_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_post_claim(meta: array) */
+    refund_post_claim: ((meta: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_pre_claim() */
-    refund_pre_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_pre_claim(meta: array) */
+    refund_pre_claim: ((meta: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_note() */
     sync_note: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

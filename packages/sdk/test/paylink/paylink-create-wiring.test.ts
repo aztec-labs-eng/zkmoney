@@ -18,7 +18,7 @@
  * dispatch wiring is under test.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
+import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
@@ -174,7 +174,7 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.until_claimable,
       emailInitParams.token,
       SENDER_ADDR,
-      buildPaylinkMemo(undefined),
+      buildTransferMetaForSend({}),
     )
 
     // txHash is read off the `sentTx` result, not txPromise.
@@ -184,11 +184,9 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
   it("passes direct-paylink deposit values as private calldata in ABI order", async () => {
     const { service } = makeService()
 
-    await service.createPaylinkContract(
-      emailInitParams,
-      DEFAULT_CONTRACTS.paylinkDirect,
-      { resolveSpendMetadata: async () => ({} as any) },
-    )
+    await service.createPaylinkContract(emailInitParams, DEFAULT_CONTRACTS.paylinkDirect, {
+      resolveSpendMetadata: async () => ({} as any),
+    })
 
     expect(depositSpy).toHaveBeenCalledWith(
       emailInitParams.amount,
@@ -196,11 +194,11 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.until_claimable,
       emailInitParams.token,
       SENDER_ADDR,
-      buildPaylinkMemo(undefined),
+      buildTransferMetaForSend({}),
     )
   })
 
-  it("escrows the memo as the trailing deposit arg", async () => {
+  it("passes the memo as the trailing deposit meta", async () => {
     const { service } = makeService()
 
     await service.createPaylinkContract(
@@ -209,6 +207,6 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       { resolveSpendMetadata: async () => ({} as any) },
     )
 
-    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(buildPaylinkMemo("coffee"))
+    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(buildTransferMetaForSend({ memo: "coffee" }))
   })
 })

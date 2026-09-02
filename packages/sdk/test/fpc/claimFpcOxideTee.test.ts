@@ -9,7 +9,7 @@
  *   create: [authorize_intents(pull), deposit, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
-import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -167,7 +167,14 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         secretKey: Fr.random(),
         taggingSecret: Fr.random(),
       })
-      const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr, buildPaylinkMemo(undefined)]
+      const depositArgs = [
+        PAYLINK_AMOUNT,
+        0n,
+        untilClaimable,
+        tokenContract.address,
+        userAddr,
+        emptyTransferMeta(),
+      ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,
@@ -250,7 +257,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const balanceBefore = (
         await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
       ).result
-      const claimInteraction = escrow.methods.claim!(userAddr, Fr.random())
+      const claimInteraction = escrow.methods.claim!(userAddr, Fr.random(), emptyTransferMeta())
       const claimIntent = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },
         { chainId: user.getChainId(), version: user.getVersion() },
@@ -326,8 +333,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         networkID,
         contractService,
       )
-      const registryContract =
-        await registryServer.deployOidcKeyRegistryAndInitialize(GOOGLE_CLIENT_ID)
+      const registryContract = await registryServer.deployOidcKeyRegistryAndInitialize(
+        GOOGLE_CLIENT_ID,
+      )
       const fixture = await generateZkJwtFixtureForCaller(userAddr.toString(), { persist: false })
       await registerFixtureRegistryEntries({
         registryServer,
@@ -357,7 +365,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         untilClaimable,
         tokenContract.address,
         userAddr,
-        buildPaylinkMemo(undefined),
+        emptyTransferMeta(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
         salt: new Fr(0n),
@@ -449,6 +457,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         hIss,
         userAddr,
         Fr.random(),
+        emptyTransferMeta(),
       )
       const claimIntent = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },

@@ -1,7 +1,6 @@
 import type { FieldLike } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { decodePaylinkMemo } from "../transferMeta.js"
 
 /** Unpacked `PaylinkNote.data` — amount + claim window timestamps. */
 export type PaylinkNoteData = {
@@ -21,12 +20,10 @@ export type RawPaylinkNote = {
   oidc_key_registry: AztecAddress
   vkey_hash: Fr
   token_address: AztecAddress
-  /** Leading `Transfer.meta` fields (`PAYLINK_MEMO_LEN`), forwarded on claim/refund. */
-  memo: Fr[]
 }
 
-/** Display-ready paylink note — output of `PaylinkService.sync_notes`. `memo` is the decoded text. */
-export type PaylinkNoteView = Omit<RawPaylinkNote, "memo"> & {
+/** Display-ready paylink note — output of `PaylinkService.sync_notes`. */
+export type PaylinkNoteView = RawPaylinkNote & {
   amount: bigint
   tokenAddress: AztecAddress
   /** Unix seconds — claim window opens (grace period ends). */
@@ -41,8 +38,6 @@ export type PaylinkNoteView = Omit<RawPaylinkNote, "memo"> & {
   isClaimable: boolean
   isExpired: boolean
   status: PaylinkClaimWindowStatus
-  /** Creator's memo, decoded from the note; absent when none was set. */
-  memo?: string
 }
 
 function fieldToBytes(data: FieldLike): Buffer {
@@ -93,8 +88,8 @@ export function buildPaylinkNoteView(
   const status: PaylinkClaimWindowStatus = isInGracePeriod
     ? "gracePeriod"
     : isExpired
-      ? "expired"
-      : "claimable"
+    ? "expired"
+    : "claimable"
 
   return {
     ...raw,
@@ -108,6 +103,5 @@ export function buildPaylinkNoteView(
     isClaimable,
     isExpired,
     status,
-    memo: decodePaylinkMemo(raw.memo),
   }
 }

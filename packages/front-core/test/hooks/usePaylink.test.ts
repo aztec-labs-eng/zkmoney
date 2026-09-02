@@ -153,7 +153,7 @@ const {
       createPaylinkContract: create,
       computeCommitmentHash: computeHash,
       generatePaymentLink: generateLink,
-      sync_note: syncNote,
+      readDepositMeta: syncNote,
       // U2b: usePaylink calls paylinkService.setTeeSigner reactively to
       // fan the AssetContext signer through. Stub a no-op here so the
       // existing tests still pass without exercising the fan-in path
@@ -365,7 +365,7 @@ describe("usePaylink.claimDirectPaylink", () => {
     const { result, unmount } = renderUsePaylink()
     await waitForServiceReady(result)
 
-    paylinkServiceSyncNote.mockResolvedValueOnce({ memo: "for the tickets" })
+    paylinkServiceSyncNote.mockResolvedValueOnce({ memo: "for the tickets", from: "0x1", meta: [] })
     await act(async () => {
       await result.current.claimDirectPaylink(
         { queueId: "q-1", operationId: "op-1" },

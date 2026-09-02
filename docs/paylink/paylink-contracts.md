@@ -45,16 +45,16 @@ pub struct PaylinkNote {
     pub oidc_key_registry: AztecAddress,   // zero for direct
     pub vkey_hash: Field,                  // zero for direct
     pub token_address: AztecAddress,       // per-link token
-    pub memo: [Field; MEMO_LEN],           // creator's note, pre-encoded Transfer.meta prefix
 }
 ```
 
-`memo` is the creator's free-text note, stored already encoded as the leading `MEMO_LEN = 2` fields
-of a `Transfer.meta` stream (the wallet's TLV format, sdk `transferMeta.ts`); the contract never
-parses it. Two is what fits beside the other six fields in one private log
-(`MAX_NOTE_PACKED_LEN = 8`), which caps the memo at 59 UTF-8 bytes. Claim and refund expand it with
-`memo_to_meta` (zero fill) and pass it straight into the token transfer, so the recipient's
-`Transfer` event carries the memo exactly like a plain send does. A link with no memo stores zeros.
+The creator's memo and tag are not in the note. They ride the funding transfer's `Transfer.meta`
+(the wallet's TLV format, sdk `transferMeta.ts`): `deposit` takes a caller-supplied
+`meta: [Field; TRANSFER_META_LEN]` and passes it into `transfer(sender -> escrow)`, so the escrow's
+own `Transfer` event carries it. A link holder decrypts that event with the link's keys
+(`PaylinkService.readDepositMeta`); its `from` is the creator, so the tag can be verified against
+the registry like any received transfer. Claim and refund take the same `meta` argument and forward
+whatever the caller read, so the payout event carries it too. The contract never parses meta.
 
 The email-only bindings are zeroed for a direct paylink. Each deposit supplies `token_address`, and
 the note stores it. Claim and refund therefore transfer the token selected for that link; there is
@@ -80,8 +80,8 @@ Both contracts use these functions from `paylink_note`:
 | `transfer`                 | Calls the per-link `OxideToken::transfer(from, to, amount, meta, 0)`.                             |
 | `_get_note`                | Reads the note **and pushes a nullifier** `Poseidon2([this_address, storage_slot], 2)`.            |
 | `get_note_and_unpack_data` | Reads/nullifies the note, checks the commitment, and unpacks amount plus claim-window timestamps. |
-| `execute_claim`            | Enforces the claim window and pays the recipient, with the note's memo as the transfer meta.      |
-| `execute_refund`           | Checks `sender_hash`, pays the sender back (memo as meta), and returns the claim-window timestamps. |
+| `execute_claim`            | Enforces the claim window and pays the recipient with the caller's transfer meta.                |
+| `execute_refund`           | Checks `sender_hash`, pays the sender back (caller's meta), and returns the claim-window timestamps. |
 
 Two consequences:
 
@@ -110,7 +110,7 @@ fn deposit(
     until_claimable: u64,
     token_address: AztecAddress,
     sender: AztecAddress,
-    memo: [Field; MEMO_LEN],
+    meta: [Field; TRANSFER_META_LEN],
 )
 
 // PaylinkEmail
@@ -123,14 +123,13 @@ fn deposit(
     until_claimable: u64,
     token_address: AztecAddress,
     sender: AztecAddress,
-    memo: [Field; MEMO_LEN],
+    meta: [Field; TRANSFER_META_LEN],
 )
 ```
 
-Both construct and deliver the seven-field note with
+Both construct and deliver the six-field note with
 `MessageDelivery::onchain_constrained().with_sender(self.address)`, call
-`transfer(sender, self.address, amount, token_address, [0; TRANSFER_META_LEN], self.context)` (the
-escrow's own `Transfer` event is never read, so the deposit leg carries no meta), and finally call
+`transfer(sender, self.address, amount, token_address, meta, self.context)`, and finally call
 `mark_as_initialized_from_private_initializer(self.context, false)`.
 
 Because the contract has no `#[initializer]` macro, claim/refund call
@@ -154,7 +153,7 @@ authorized `recipient`. The difference is **what they verify before releasing th
 
 ```noir
 #[authorize_once("recipient", "authwit_nonce")]
-fn claim(recipient: AztecAddress, authwit_nonce: Field) {
+fn claim(recipient: AztecAddress, authwit_nonce: Field, meta: [Field; TRANSFER_META_LEN]) {
     // read note and assert DIRECT_HASH, then transfer to recipient
 }
 ```
@@ -174,6 +173,7 @@ fn claim(
     email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss: Field,
     recipient: AztecAddress,
     authwit_nonce: Field,
+    meta: [Field; TRANSFER_META_LEN],
 ) {
     verify_proof_with_type(
         zkjwt_vkey, zkjwt_proof,
@@ -181,7 +181,7 @@ fn claim(
         note.vkey_hash, HONK_IDENTIFIER,
     );
 
-    execute_claim(recipient, self.address, from, until, note.token_address, amount, ctx);
+    execute_claim(recipient, self.address, from, until, note.token_address, amount, meta, ctx);
 
     OidcKeyRegistry::at(note.oidc_key_registry)
         .assert_valid(h_iss, aud_hash, jwk_id, iat as u64)
@@ -223,8 +223,8 @@ as a claim would:
 During the claim window `[from_claimable, until_claimable]` neither refund path is callable, so the
 recipient has an uncontested window to claim.
 
-`PaylinkEmail.refund_pre_claim(sender, authwit_nonce)` and `refund_post_claim(sender,
-authwit_nonce)` are both protected by `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
+`PaylinkEmail.refund_pre_claim(sender, authwit_nonce, meta)` and `refund_post_claim(sender,
+authwit_nonce, meta)` are both protected by `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
 uses nonce `0`; a ClaimFPC-sponsored refund uses a fresh nonce and the sender's authwit. The shared
 `sender_hash` check verifies the refund recipient. Direct refunds are self-called and
 derive the sender from `msg_sender`.

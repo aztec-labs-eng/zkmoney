@@ -96,6 +96,7 @@ export const useRefundPaylink = () => {
         const forwarded = {
           isCancelled: opts.isCancelled,
           onPreDispatchAbortTerminalized: opts.onPreDispatchAbortTerminalized,
+          memo: (row as PaylinkTransaction).memo,
         }
 
         const result =
