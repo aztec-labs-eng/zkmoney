@@ -270,3 +270,23 @@ fn test_pack_unpack_refund_window_zero() {
     assert_eq(from, 0);
     assert_eq(until, 0);
 }
+
+#[test(should_fail_with = "until_claimable must exceed from_claimable")]
+fn test_assert_windows_rejects_empty_claim_window() {
+    assert_windows(100, 100, 0, 100);
+}
+
+#[test(should_fail_with = "refundable_from must not exceed refundable_until")]
+fn test_assert_windows_rejects_inverted_refund_window() {
+    assert_windows(0, 100, 50, 40);
+}
+
+#[test(should_fail_with = "refundable_until must not exceed until_claimable")]
+fn test_assert_windows_rejects_refund_window_past_expiry() {
+    assert_windows(0, 100, 0, 101);
+}
+
+#[test]
+fn test_assert_windows_accepts_overlapping_windows() {
+    assert_windows(10, 100, 0, 100);
+}

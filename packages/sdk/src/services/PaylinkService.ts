@@ -244,6 +244,7 @@ export class PaylinkService extends ServiceBase {
       "until_claimable must be greater than from_claimable",
     )
     assert(typeof args.refundable_from === "bigint", "refundable_from must be a bigint")
+    assert(args.refundable_from >= 0n, "refundable_from must be non-negative")
     assert(typeof args.refundable_until === "bigint", "refundable_until must be a bigint")
     assert(
       args.refundable_from <= args.refundable_until,
@@ -1012,7 +1013,10 @@ export class PaylinkService extends ServiceBase {
       amount: bigint
       token: AztecAddress
       until_claimable: bigint
-      /** Claims open at this unix-seconds timestamp. Omit (or 0) = claimable immediately. Callers that want a grace window pass `now + PAYLINK_GRACE_PERIOD_SECONDS`. */
+      /**
+       * Claims open at this unix-seconds timestamp. Omit (or 0) = claimable immediately. Callers that
+       * want a grace window pass `now + PAYLINK_GRACE_PERIOD_SECONDS`.
+       */
       from_claimable?: bigint
       /** Creator refund window; must end by `until_claimable`. */
       refundable_from: bigint
@@ -1216,7 +1220,10 @@ export class PaylinkService extends ServiceBase {
         secret: claimParams.escrowTagSecret,
       })
     }
-    const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
+    const artifact = await this.contractService.getArtifactForContract(
+      paylinkType,
+      instance.address,
+    )
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()
@@ -1351,7 +1358,10 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
     )
     await this.wallet.registerSender(instance.address)
-    const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
+    const artifact = await this.contractService.getArtifactForContract(
+      paylinkType,
+      instance.address,
+    )
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()

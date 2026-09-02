@@ -353,6 +353,15 @@ describe("PaylinkService Encryption and URL Tests", () => {
       ).toThrow("until_claimable must be greater than from_claimable")
     })
 
+    it("should reject a negative refundable_from", () => {
+      expect(() =>
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
+          ...mockEmailInput,
+          refundable_from: -1n,
+        }),
+      ).toThrow("refundable_from must be non-negative")
+    })
+
     it("should reject an inverted or overlong refund window", () => {
       expect(() =>
         service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {

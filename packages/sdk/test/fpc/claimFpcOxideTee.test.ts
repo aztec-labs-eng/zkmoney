@@ -166,7 +166,15 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         secretKey: Fr.random(),
         taggingSecret: Fr.random(),
       })
-      const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr]
+      const depositArgs = [
+        PAYLINK_AMOUNT,
+        0n,
+        untilClaimable,
+        0n,
+        untilClaimable,
+        tokenContract.address,
+        userAddr,
+      ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,
@@ -325,8 +333,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         networkID,
         contractService,
       )
-      const registryContract =
-        await registryServer.deployOidcKeyRegistryAndInitialize(GOOGLE_CLIENT_ID)
+      const registryContract = await registryServer.deployOidcKeyRegistryAndInitialize(
+        GOOGLE_CLIENT_ID,
+      )
       const fixture = await generateZkJwtFixtureForCaller(userAddr.toString(), { persist: false })
       await registerFixtureRegistryEntries({
         registryServer,
@@ -352,6 +361,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         registryContract.address,
         fixtureVkeyHash(fixture),
         preEmailHash,
+        0n,
+        untilClaimable,
         0n,
         untilClaimable,
         tokenContract.address,
