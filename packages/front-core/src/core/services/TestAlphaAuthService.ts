@@ -206,20 +206,13 @@ export class TestAlphaAuthService implements AlphaAuthService {
   }> {
     updateStatus?.("Generating test key...")
 
-    // Reuse the vault MSK when present (signing-key-rotation parity with the
-    // production service: the MSK must never change for an existing account).
-    // Otherwise mint a random MSK — TEST-ONLY: the production WebAuthn
-    // service derives the MSK from the passkey's PRF output, but this class
-    // has no credential to derive from.
-    let secretKey = await this.getSecretKey()
-    if (!secretKey) {
-      const mskBytes = new Uint8Array(32)
-      globalThis.crypto.getRandomValues(mskBytes)
-      secretKey = Fr.fromBufferReduce(Buffer.from(mskBytes))
-      // Deliberately NOT vaulted here — commitSecret is the only MSK
-      // persistence point. Mirroring MobileAlphaAuthService means a caller that
-      // forgets commitSecret fails in test too, instead of masking the bug.
-    }
+    // Mint a random MSK — TEST-ONLY: the production WebAuthn service derives the
+    // MSK from the passkey's PRF output, but this class has no credential to
+    // derive from. Deliberately NOT vaulted here — commitSecret is the only MSK
+    // persistence point, so a caller that forgets it fails in test too.
+    const mskBytes = new Uint8Array(32)
+    globalThis.crypto.getRandomValues(mskBytes)
+    const secretKey = Fr.fromBufferReduce(Buffer.from(mskBytes))
 
     // Generate random 32-byte K256 private key
     const k256Bytes = new Uint8Array(32)

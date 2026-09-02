@@ -37,7 +37,7 @@ export type RecoverPasskeyResult = {
   authenticatorType?: "platform" | "security-key"
 }
 
-/** Recovery breadcrumb persisted at create (and on rotation, with `isMskRoot:false`). */
+/** Recovery breadcrumb persisted at create. `isMskRoot:false` marks a credential whose PRF never derived the account MSK. */
 export type RecoveryMetadata = {
   credentialId: string
   l2Address: string
@@ -97,12 +97,6 @@ export interface AlphaAuthService {
    * recovery metadata (`recordRecoveryMetadata`, REQUIRED) and then commit the
    * secret (`commitSecret`) once the account address is known. This ordering
    * guarantees a recovery record exists before the MSK is committed.
-   *
-   * Rotation: when an MSK is already cached (signing-key recovery), the
-   * existing MSK is kept and returned; the new credential only replaces the
-   * signer. Rotation callers MUST warm the MSK cache first (via `getSecretKey()`)
-   * — a cold cache always means a fresh account — and persist the rotated
-   * credential with `isMskRoot:false`.
    */
   createPasskey(
     accountName: string,
