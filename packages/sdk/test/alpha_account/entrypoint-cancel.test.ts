@@ -4,7 +4,8 @@
  * Cancel authenticates by master-key knowledge: the circuit derives ovpk/tpk from the supplied
  * ovsk/tsk scalars, recomputes the account address and asserts it matches. This suite proves the
  * true key passes, that a wrong ovsk, wrong tsk, or unrelated secret is rejected with the
- * address-mismatch reason.
+ * address-mismatch reason, that the fee call cannot be pointed at the account itself, and that a
+ * fee call which spends as the account leaves the tx without a fee payer, which the kernel refuses.
  *
  * Run:
  *   pnpm test test/alpha_account/entrypoint-cancel.test.ts
@@ -15,16 +16,19 @@ import { deriveMasterOutgoingViewingSecretKey } from "@aztec/stdlib/keys"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { DomainSeparator } from "@aztec/constants"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import type { FunctionCall } from "@aztec/stdlib/abi"
+import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { PXE } from "@aztec/pxe/server"
 import type { ChainInfo } from "@aztec/entrypoints/interfaces"
 import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
+import { emptyTransferMeta } from "@obsidion/core/constants"
+import type { TestTokenContract } from "@obsidion/contracts"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { TIMEOUT } from "../utils/index.js"
+import { TIMEOUT, deployTestToken } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
@@ -38,6 +42,7 @@ let obsidionWallet: ObsidionWalletTest
 let node: AztecNode
 let pxe: PXE
 let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
+let deployer: AztecAddress
 
 beforeAll(async () => {
   const setup = await setupTest()
@@ -45,6 +50,7 @@ beforeAll(async () => {
   node = setup.node
   pxe = setup.pxe
   sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
+  deployer = setup.accounts[0]!.getAddress()
 }, TIMEOUT)
 
 let alphaAccount: ObsidionAccount
@@ -134,6 +140,49 @@ describe("Alpha Account: entrypoint_cancel master-key check", () => {
       await expect(proveAndSendTxRequest(pxe, node, txRequest)).rejects.toThrow(/address mismatch/)
     },
     TIMEOUT,
+  )
+
+  it(
+    "rejects a fee call that targets the account itself",
+    async () => {
+      // A self-call would run as the account and satisfy enable_key's sender check.
+      const selfCall = FunctionCall.from({
+        name: "enable_key",
+        to: alphaAccount.getAddress(),
+        selector: await FunctionSelector.fromSignature("enable_key([u8;32],[u8;32])"),
+        type: FunctionType.PRIVATE,
+        hideMsgSender: false,
+        isStatic: false,
+        args: Array.from({ length: 64 }, () => Fr.ZERO),
+        returnTypes: [],
+      })
+      const txRequest = await buildCancel(scalarsFromSecret(secretKey), selfCall)
+      await expect(proveAndSendTxRequest(pxe, node, txRequest)).rejects.toThrow(
+        /cannot target the account/,
+      )
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "rejects a fee call that spends as the account: the tx has no fee payer",
+    async () => {
+      const owner = alphaAccount.getAddress()
+      const token = (await deployTestToken(obsidionWallet, deployer, deployer, owner, BigInt(10e18)))
+        .contract as TestTokenContract
+      const balance = async () => (await token.methods.balance_of(owner).simulate({ from: owner })).result
+      const before = await balance()
+
+      const transfer = await token.methods
+        .transfer(owner, await AztecAddress.random(), 1e18, emptyTransferMeta(), 0)
+        .getFunctionCall()
+      const txRequest = await buildCancel(scalarsFromSecret(secretKey), transfer)
+      await expect(proveAndSendTxRequest(pxe, node, txRequest)).rejects.toThrow(
+        /Fee payer can't be empty/,
+      )
+      expect(await balance()).toBe(before)
+    },
+    TIMEOUT * 2,
   )
 
   it(
