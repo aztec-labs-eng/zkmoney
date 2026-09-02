@@ -1,5 +1,5 @@
 import { Card, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { OnboardingModal, OnboardingSpinnerBody } from "../OnboardingModal"
+import { OnboardingCard, OnboardingSpinnerBody } from "../OnboardingCard"
 import { passkeysSupported } from "../../../platform/auth/passkeyCeremony"
 import {
   DepositTermsRows,
@@ -52,7 +52,7 @@ export function DepositTermsModal({
       ? `Deposit at least ${totalLabel} on ${chainLabel}. @${handle} is yours as soon as it lands.`
       : `Deposit ${terms.tokenSymbol} on ${chainLabel}. @${handle} is yours as soon as it lands.`
   return (
-    <OnboardingModal onClose={busy ? undefined : onClose} className="ww-modal--create">
+    <OnboardingCard onClose={busy ? undefined : onClose} className="ww-modal--create">
       <div className="ww-invite-modal-head">
         <span className="ww-invite-modal-badge">
           <Icon name="at" size={28} color="#fff" />
@@ -110,6 +110,6 @@ export function DepositTermsModal({
           </button>
         </>
       )}
-    </OnboardingModal>
+    </OnboardingCard>
   )
 }

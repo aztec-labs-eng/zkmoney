@@ -184,32 +184,6 @@ vi.mock("../src/features/onboarding/steps/InvitationStep", async (importOriginal
       ),
   }
 })
-vi.mock("../src/features/onboarding/steps/CreateAccountModal", () => ({
-  CreateAccountModal: ({
-    onCreate,
-    onCancel,
-    error,
-    busy,
-    busyPhase,
-  }: {
-    onCreate: () => void
-    onCancel: () => void
-    error?: string
-    busy?: boolean
-    busyPhase?: "passkey" | "claim"
-  }) => (
-    <div>
-      {busy
-        ? busyPhase === "claim"
-          ? "create-modal-claiming"
-          : "create-modal-busy"
-        : "create-modal"}
-      {error && <span>{error}</span>}
-      <button onClick={onCreate}>passkey-create</button>
-      <button onClick={onCancel}>cancel-op</button>
-    </div>
-  ),
-}))
 vi.mock("../src/features/onboarding/steps/ClaimTagModal", () => ({
   ClaimTagModal: ({
     busy,
@@ -893,6 +867,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1_600))
     })
+    expect(container.querySelectorAll(".ww-modal-overlay")).toHaveLength(0)
     await click("Let's go!")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })

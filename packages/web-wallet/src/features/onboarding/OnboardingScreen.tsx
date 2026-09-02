@@ -47,7 +47,7 @@ import {
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
-import { OnboardingModal } from "./OnboardingModal"
+import { OnboardingCard } from "./OnboardingCard"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
@@ -1233,7 +1233,7 @@ export function OnboardingScreen({
       )}
       {step === "allset" && <AllSetModal />}
       {step === "pending" && (
-        <OnboardingModal className="ww-modal--create">
+        <OnboardingCard className="ww-modal--create">
           <div className="ww-invite-modal-head">
             <span className="ww-invite-modal-badge">
               <Icon name="at" size={28} color="#fff" />
@@ -1316,7 +1316,7 @@ export function OnboardingScreen({
               </div>
             )}
           </div>
-        </OnboardingModal>
+        </OnboardingCard>
       )}
     </div>
   )

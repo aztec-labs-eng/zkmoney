@@ -3,10 +3,9 @@ import { GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 
 /**
  * The card of one signup step. The screen that owns the step sequence renders the
- * `.ww-modal-overlay` around it, so the dim stays put while the steps change. The optional
- * banner (the educational line shown while a spinner runs) is the card's full-bleed header.
+ * `.ww-modal-overlay` around it. The optional banner is the card's full-bleed header.
  */
-export function OnboardingModal({
+export function OnboardingCard({
   onClose,
   banner,
   narrow = false,
@@ -43,7 +42,7 @@ export function OnboardingModal({
   )
 }
 
-/** Spinner body shared by the two loading states: spinner, label, cancel. */
+/** Spinner body shared by the loading states: spinner, label, cancel. */
 export function OnboardingSpinnerBody({
   label,
   onCancel,

@@ -11,7 +11,7 @@ import { peekClaimStash } from "../paylink/claimStash"
 import { decodeLink } from "../paylink/sponsoredPaylink"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { InvitationChrome } from "./InvitationChrome"
-import { OnboardingSpinnerBody } from "./OnboardingModal"
+import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { ConfirmTagModal } from "./steps/ConfirmTagModal"
 import { InvitationStep } from "./steps/InvitationStep"
 
