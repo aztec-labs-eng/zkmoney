@@ -32,9 +32,9 @@ import {
   decodeLink,
   emitLinkOpened,
   recoverSponsoredLink,
-  viewLink,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
+import { watchLink } from "./linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
 import {
   formatClaimCountdown,
@@ -171,24 +171,33 @@ export function LinkViewScreen() {
       return
     }
     void creatorRowFor(fragment).then((r) => !cancelled && setCreatorRow(r))
-    if (statusDeps) {
-      setChecking(true)
-      viewLink(statusDeps, fragment)
-        .then((l) => !cancelled && setLink(l))
-        // Transport failures keep the decoded view but tell the user the
-        // status is unverified (viewLink only maps note-gone to "claimed").
-        .catch((e: unknown) => {
-          if (cancelled) return
-          showReportableError(e, "paylink:status", {
-            message: `Could not check the link's status: ${
-              e instanceof Error ? e.message : String(e)
-            }`,
-          })
-        })
-        .finally(() => !cancelled && setChecking(false))
+    if (!statusDeps) {
+      return () => {
+        cancelled = true
+      }
     }
+    setChecking(true)
+    const stop = watchLink(
+      statusDeps,
+      fragment,
+      (l) => {
+        setLink(l)
+        setChecking(false)
+      },
+      // Transport failures keep the decoded view but tell the user the status is unverified
+      // (viewLink only maps note-gone to "claimed").
+      (e) => {
+        setChecking(false)
+        showReportableError(e, "paylink:status", {
+          message: `Could not check the link's status: ${
+            e instanceof Error ? e.message : String(e)
+          }`,
+        })
+      },
+    )
     return () => {
       cancelled = true
+      stop()
     }
   }, [statusDeps, fragment])
 

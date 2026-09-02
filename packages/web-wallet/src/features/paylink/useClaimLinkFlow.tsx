@@ -13,11 +13,11 @@ import { ClaimLinkModal, ClaimProvingModal, type ClaimStage } from "./ClaimLinkM
 import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
+import { watchLink } from "./linkStatus"
 import {
   claimSponsoredLink,
   decodeLink,
   emitLinkOpened,
-  viewLink,
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
@@ -213,20 +213,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
 
   useEffect(() => {
     if (!statusDeps || !fragment) return
-    let cancelled = false
-    viewLink(statusDeps, fragment)
-      .then((l) => !cancelled && setLink(l))
-      .catch((e: unknown) => {
-        if (cancelled) return
-        showReportableError(e, "paylink:status", {
-          message: `Could not check the link's status: ${
-            e instanceof Error ? e.message : String(e)
-          }`,
-        })
-      })
-    return () => {
-      cancelled = true
-    }
+    return watchLink(statusDeps, fragment, setLink, (e) =>
+      showReportableError(e, "paylink:status", {
+        message: `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
+      }),
+    )
   }, [statusDeps, fragment])
 
   const claim = () => {

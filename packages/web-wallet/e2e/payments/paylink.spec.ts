@@ -111,7 +111,8 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // Recipient's view: countdown during grace, no Claim yet.
   await openLink(recipient, linkUrl)
   await expect(recipient.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
-  await expect(recipient.getByText("Claim available in")).toBeVisible({ timeout: 60_000 })
+  // The recipient's PXE reads the note when it catches up; the status check retries until then.
+  await expect(recipient.getByText("Claim available in")).toBeVisible({ timeout: 180_000 })
   await expect(recipient.getByTestId("link-claim")).toHaveCount(0)
 
   // Warp the chain past the grace window; the 1s chain-time poll flips both views without a reload.
