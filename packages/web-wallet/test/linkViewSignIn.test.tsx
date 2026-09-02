@@ -390,10 +390,26 @@ describe("LinkViewScreen sign-in", () => {
       await Promise.resolve()
     })
     expect(cta()?.textContent).toBe("Cancel link")
+    expect(container.textContent).toContain("Nobody has claimed this link yet")
     expect(buttonNamed("Claim privately")).toBeUndefined()
     expect(buttonNamed("Reclaim funds")).toBeUndefined()
     await act(async () => cta()!.click())
     expect(recoverSponsoredLink).toHaveBeenCalledOnce()
+  })
+
+  it("tells the creator the link is not claimable yet while its grace window is open", async () => {
+    accountState.obsidionAccount = account
+    accountState.accountExists = true
+    creatorRow = { refundableUntil: CHAIN_NOW + 100 }
+    creatorActionRef.action = "cancel"
+    await render()
+    await settleStatus("unclaimed", { claimableFrom: CHAIN_NOW + 100 })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(cta()?.textContent).toBe("Cancel link")
+    expect(container.textContent).toContain("This link is not claimable yet")
+    expect(container.textContent).not.toContain("Claim available in")
   })
 
   it("offers Reclaim to the creator after the claim window closes", async () => {

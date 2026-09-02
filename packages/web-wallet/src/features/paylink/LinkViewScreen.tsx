@@ -406,9 +406,11 @@ export function LinkViewScreen() {
                       lineHeight: 1.45,
                     }}
                   >
-                    {creatorAction === "cancel"
+                    {creatorAction !== "cancel"
+                      ? "This link expired unclaimed — reclaim the funds to your account."
+                      : notYetClaimable
                       ? "This link is not claimable yet. Cancel it to return the funds."
-                      : "This link expired unclaimed — reclaim the funds to your account."}
+                      : "Nobody has claimed this link yet. Cancel it to return the funds."}
                   </div>
                   {obsidionAccount ? (
                     <PrimaryGradientButton

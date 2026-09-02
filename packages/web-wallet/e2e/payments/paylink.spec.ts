@@ -9,19 +9,19 @@ import {
 import { fundWalletBalance } from "../support/l1"
 import { hasCachedNameClaim, onboard } from "../support/onboarding"
 
-// The paylink rail on the REAL (oxide/asserted) token, end to end:
-// onboard (ClaimFPC subscription) → fund via the bridge's stored-unclaimed-
-// deposit rail (L1 portal deposit; the browser PXE stores the hint and the
-// first spend claims it lazily IN the same tx) → create a DIRECT link
-// (ClaimFPC-sponsored, TEE-attested deposit on a counterfactual escrow,
-// single sim, in-browser proof) → claim it (sponsored claim(recipient),
-// recipient-authorized) → create an EMAIL-locked link on the same rail
-// (escrow bound to the recipient email's hash; web is create-only — claiming
-// an email link is app-side, so the link view shows the lock and no claim
-// CTA) → wait out the e2e-shortened email claim window and RECLAIM the
-// escrow (sponsored, sender-authorized refund). Requires the mock enclave
-// registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE
-// txs mined and the escrow paid.
+// The paylink rail on the REAL (oxide/asserted) token, end to end, between two onboarded
+// browsers: the creator onboards (ClaimFPC subscription) → funds via the bridge's
+// stored-unclaimed-deposit rail (L1 portal deposit; the browser PXE stores the hint and the first
+// spend claims it lazily IN the same tx) → creates a DIRECT link (ClaimFPC-sponsored, TEE-attested
+// deposit on a counterfactual escrow, single sim, in-browser proof) and CANCELS it inside its
+// grace window (sponsored, sender-authorized refund) → creates a second direct link, which a
+// separately onboarded recipient opens, waits out the grace on, and claims (sponsored
+// claim(recipient), recipient-authorized) → creates an EMAIL-locked link on the same rail (escrow
+// bound to the recipient email's hash; web is create-only — claiming an email link is app-side, so
+// the link view shows the lock and no claim CTA) → waits out the e2e-shortened email claim window
+// and RECLAIMS the escrow (sponsored, sender-authorized refund). Requires the mock enclave
+// registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE txs mined and the
+// escrow paid.
 // Mirror VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS / VITE_E2E_PAYLINK_GRACE_SECONDS in
 // playwright.config.ts — the windows the e2e build bakes in so the creator's grace cancel and
 // post-expiry reclaim are both reachable inside a test.
@@ -32,14 +32,23 @@ const GRACE_SECONDS = 600
 const PXE_NOTE_LAG_BLOCKS = 2
 const FUND_AMOUNT = 100n * 10n ** 18n
 
-test("paylink: sponsored create → sponsored claim", async ({ context, page }) => {
-  test.setTimeout(FLOW_TIMEOUT)
+test("paylink: sponsored create → sponsored claim", async ({ browser, context, page }) => {
+  // Two onboardings (creator + recipient), each a full registration round trip.
+  test.setTimeout(2 * FLOW_TIMEOUT)
   const handle = `pl${Date.now().toString(36)}`
-  forwardBrowserProblems(page)
+  forwardBrowserProblems(page, "creator")
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
 
   const address = await onboard(page, handle, FLOW_TIMEOUT)
+
+  // Recipient: a second browser with its own passkey, account and PXE. Onboarded up front because
+  // it mines blocks (a slot of chain time each), which must not eat into a link's grace window.
+  const recipientContext = await browser.newContext()
+  const recipient = await recipientContext.newPage()
+  forwardBrowserProblems(recipient, "recipient")
+  await addVirtualAuthenticator(recipientContext, recipient)
+  await onboard(recipient, `${handle}r`, FLOW_TIMEOUT)
 
   await fundWalletBalance(page, address, FUND_AMOUNT)
 
@@ -76,9 +85,9 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await page.getByRole("button", { name: "Done" }).click()
   await goHome(page)
 
-  // ── A second direct link, this time claimed. This browser is the creator, so during grace the
-  // link view offers it Cancel (never Claim); once the chain clock crosses `from_claimable` the
-  // creator can no longer cancel and, like any holder of the link, may claim it.
+  // ── A second direct link, this time claimed by someone else. The creator's refund window runs
+  // to expiry, so their own link view offers Cancel (never Claim) for the whole claim window; the
+  // recipient sees a countdown during grace and Claim once the chain clock crosses `from_claimable`.
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
@@ -86,26 +95,38 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Additional information")
+  const linkUrl = await copyLink(page)
+  // The recipient has no local row, so its view reads `from_claimable` off the escrow note.
+  await mineBlocks(PXE_NOTE_LAG_BLOCKS)
 
-  // View: the link is self-contained in the fragment. Amounts render at the
-  // token's real decimals (formatUnits), so 5 tokens display as "$5".
-  await openCopiedLink(page)
+  // Creator's view: the link is self-contained in the fragment. Amounts render at the token's real
+  // decimals (formatUnits), so 5 tokens display as "$5".
+  await openLink(page, linkUrl)
   await expect(page.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText("not claimable yet")).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole("button", { name: "Cancel link" })).toBeVisible()
   await expect(page.getByTestId("link-claim")).toHaveCount(0)
 
-  // Warp the chain past the grace window; the 1s chain-time poll flips the CTA without a reload.
+  // Recipient's view: countdown during grace, no Claim yet.
+  await openLink(recipient, linkUrl)
+  await expect(recipient.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(recipient.getByText("Claim available in")).toBeVisible({ timeout: 60_000 })
+  await expect(recipient.getByTestId("link-claim")).toHaveCount(0)
+
+  // Warp the chain past the grace window; the 1s chain-time poll flips both views without a reload.
   await warpChainBy(GRACE_SECONDS + 5)
-  // Claim: sponsored, payout to the active account.
-  await page.getByTestId("link-claim").click({ timeout: 60_000 })
-  await raceErrorModal(page, "Claimed to your account")
+  await expect(page.getByText("Nobody has claimed this link yet")).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole("button", { name: "Cancel link" })).toBeVisible()
+  // Claim: sponsored, payout to the recipient's account.
+  await recipient.getByTestId("link-claim").click({ timeout: 60_000 })
+  await raceErrorModal(recipient, "Claimed to your account")
+  await recipientContext.close()
 
   // ── Email-locked create on the same sponsored rail. The escrow binds the
   // recipient email's hash + the zkJWT vkey + the OidcKeyRegistry; web is
   // create-only, so the link view must show the lock and offer NO claim CTA.
-  await page.getByRole("button", { name: "Go to wallet" }).click()
+  await goHome(page)
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("3")
   await page.getByRole("button", { name: "Next" }).click()
@@ -122,7 +143,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
 
   // View: flavor + email hint decode from the fragment alone; claiming is handed off to the app.
   // Nothing has advanced the chain clock since the link was created, so the window is still open.
-  await openCopiedLink(page)
+  await openLink(page, await copyLink(page))
   await expect(page.getByText("locked to friend@example.com")).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText("Unclaimed", { exact: true })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
@@ -154,14 +175,19 @@ async function goHome(page: Page) {
   })
 }
 
-/**
- * From the created link's detail sheet: copy the claim URL and open it in-app. An in-app push (not
- * `page.goto`) keeps the unlocked session — a reload would memory-lose the MSK.
- */
-async function openCopiedLink(page: Page) {
+/** From the created link's detail sheet: copy the claim URL and return it. */
+async function copyLink(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Copy paylink" }).click()
   const url = await page.evaluate(() => navigator.clipboard.readText())
   expect(url).toContain("/link#")
+  return url
+}
+
+/**
+ * Open a link URL in-app. An in-app push (not `page.goto`) keeps the unlocked session — a reload
+ * would memory-lose the MSK.
+ */
+async function openLink(page: Page, url: string) {
   await page.evaluate((href) => {
     history.pushState(null, "", href)
     dispatchEvent(new PopStateEvent("popstate"))
