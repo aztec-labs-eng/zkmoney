@@ -53,9 +53,9 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
+  type ClaimFpcGateWitness,
   type ClaimFpcPolicy,
   type ClassWitnessInput,
-  type NameClaimWitness,
 } from "../feePaymentMethod/index.js"
 import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
 import { dedupeByAddressString } from "./teeOperation.js"
@@ -78,6 +78,8 @@ async function toCallAndCapsules(
 export interface SponsoredTeeOperationArgs {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+  /** The rail this batch rides and the policy that bounds it (`railByName`). */
+  railId: number
   policy: ClaimFpcPolicy
   user: AztecAddress
   tokenContract: Contract
@@ -101,8 +103,9 @@ export interface SponsoredTeeOperationArgs {
   teeUnsignedInteractions?: ContractFunctionInteraction[]
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
-  /** First-tx subscribe: ride `subscribe_with_name_claim` instead of `sponsor`. */
-  claim?: NameClaimWitness
+  /** First-tx subscribe on this rail: ride `subscribe` instead of `sponsor`, with the witnesses
+   * the rail's gate consumes. */
+  gate?: ClaimFpcGateWitness
 }
 
 export interface SponsoredTeeOperationResult {
@@ -146,9 +149,7 @@ export async function buildSponsoredTeeOperation(
   if (operations.length === 0) {
     throw new Error("buildSponsoredTeeOperation called with no operations")
   }
-  const teeUnsigned = await Promise.all(
-    (args.teeUnsignedInteractions ?? []).map(toCallAndCapsules),
-  )
+  const teeUnsigned = await Promise.all((args.teeUnsignedInteractions ?? []).map(toCallAndCapsules))
   const fixedCalls = (args.accountCall ? 1 : 0) + teeUnsigned.length + 1 // auth? + unsigned + publish_da
   if (operations.length + fixedCalls > MAX_SPONSORED_CALLS) {
     throw new Error(
@@ -206,6 +207,7 @@ export async function buildSponsoredTeeOperation(
     const common = {
       fpcAddress,
       fpcArtifact,
+      railId: args.railId,
       policy: args.policy,
       user,
       innerCalls,
@@ -214,8 +216,8 @@ export async function buildSponsoredTeeOperation(
       combinedAuthWitness: args.combinedAuthWitness,
       extraCapsules: dedupeCapsules([...collectedOpCapsules, ...extraCapsules]),
     }
-    const payload = args.claim
-      ? await buildClaimSubscribePayload({ ...common, claim: args.claim })
+    const payload = args.gate
+      ? await buildClaimSubscribePayload({ ...common, gate: args.gate })
       : await buildClaimSponsorPayload(common)
     return { payload, innerCalls }
   }

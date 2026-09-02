@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
+import { claimFpcGateGas, claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
 import {
   CLAIM_FPC_BATCH_CAPS,
   claimFpcBatchGas,
@@ -90,6 +90,21 @@ const batchFlavors = Object.entries(CLAIM_FPC_GAS_TABLE).filter(([key]) => key.i
 describe("ClaimFPC gas derivation", () => {
   it("charges the overhead the metering constants derive", () => {
     expect(claimFpcOverheadGas()).toEqual(meterClaimFpcOverheadGas())
+  })
+
+  it("charges a name-claim subscribe the overhead plus that gate's own reported gas", () => {
+    // A gate is its own circuit, and gas is metered on side effects: the NameClaim gate emits
+    // none, so what a subscribe declares is the plain entrypoint overhead. The measured subscribe
+    // shape minus its batched call is the same number, from the chain instead of the artifact.
+    const gate = claimFpcGateGas("nameClaim")
+    expect(gate).toEqual({ daGas: 0, l2Gas: 0 })
+
+    const { base, mSetup } = deriveClaimFpcGasBudgets()
+    const measured = CLAIM_FPC_GAS_TABLE["subscribe[account_setup]"]!
+    expect({
+      daGas: measured.daGas - mSetup.daGas,
+      l2Gas: measured.l2Gas - mSetup.l2Gas,
+    }).toEqual({ daGas: base.daGas + gate.daGas, l2Gas: base.l2Gas + gate.l2Gas })
   })
 
   it("derives budgets with every model-vs-measured cross-check passing", () => {

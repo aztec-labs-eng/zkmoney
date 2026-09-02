@@ -21,15 +21,18 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 }))
 
 import { claimSponsorContext } from "../src/features/onboarding/accountSetup"
+import { RAIL_REGISTERED } from "../src/features/onboarding/rails"
 
 const POLICY = { root: "0xpolicy" }
 const BUNDLED = { name: "ClaimFPC:bundled" }
 const REGISTERED = { name: "ClaimFPC:registered" }
+/** The deployment's second rail: what the wallet's declared name resolves to. */
+const SPONSORED_RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: POLICY }
 
 const address = (s: string) => ({ toString: () => s } as never)
 
 function deps(fpc: string, account: string) {
-  loadClaimFpcPolicy.mockResolvedValue({ policy: POLICY, fpcAddress: address(fpc) })
+  loadClaimFpcPolicy.mockResolvedValue({ rail: SPONSORED_RAIL, fpcAddress: address(fpc) })
   return {
     wallet: { pxe: {}, node: {} },
     account: { getAddress: () => address(account) },
@@ -49,15 +52,34 @@ describe("claimSponsorContext", () => {
       return true
     })
 
-    const sponsor = await claimSponsorContext(deps("0xfpc1", "0xacc1"))
+    const sponsor = await claimSponsorContext(deps("0xfpc1", "0xacc1"), RAIL_REGISTERED)
 
     // A read against an unregistered FPC throws, and the throw reads as "unsubscribed" — which
-    // replays the one-per-account claim nullifier on any device whose PXE never held the FPC.
+    // replays the rail's one-per-identity nullifier on any device whose PXE never held the FPC.
     expect(order).toEqual(["register", "read"])
     // The read runs against the registered artifact, not the bundled one it was built from.
     expect(hasClaimFpcSubscription.mock.calls[0][2]).toBe(REGISTERED)
     expect(sponsor.fpcArtifact).toBe(REGISTERED)
     expect(sponsor.subscribe).toBeUndefined()
+  })
+
+  it("carries the id, gate and policy of the rail it was asked for", async () => {
+    registerSponsorFpc.mockReset()
+    hasClaimFpcSubscription.mockReset()
+    registerSponsorFpc.mockResolvedValue(REGISTERED)
+    hasClaimFpcSubscription.mockResolvedValue(true)
+
+    const sponsor = await claimSponsorContext(deps("0xfpc3", "0xacc3"), RAIL_REGISTERED)
+
+    // The wallet declares a NAME; the deployment's manifest decides which rail_id that is, and
+    // every leg of the batch — the entrypoint's rail_id, the policy it proves against, the
+    // subscription it reads — has to come from that one answer.
+    expect(loadClaimFpcPolicy.mock.calls[0][1]).toBe(RAIL_REGISTERED)
+    expect(sponsor.railId).toBe(SPONSORED_RAIL.railId)
+    expect(sponsor.gate).toBe(SPONSORED_RAIL.gate)
+    expect(sponsor.policy).toBe(POLICY)
+    // The subscription read is scoped to the same rail.
+    expect(hasClaimFpcSubscription.mock.calls[0][4]).toBe(SPONSORED_RAIL.railId)
   })
 
   it("registers on every sponsored op, including one riding the memoized answer", async () => {
@@ -66,8 +88,8 @@ describe("claimSponsorContext", () => {
     registerSponsorFpc.mockResolvedValue(REGISTERED)
     hasClaimFpcSubscription.mockResolvedValue(true)
 
-    await claimSponsorContext(deps("0xfpc2", "0xacc2"))
-    await claimSponsorContext(deps("0xfpc2", "0xacc2"))
+    await claimSponsorContext(deps("0xfpc2", "0xacc2"), RAIL_REGISTERED)
+    await claimSponsorContext(deps("0xfpc2", "0xacc2"), RAIL_REGISTERED)
 
     // The FPC's entrypoint needs the instance in the PXE whichever leg the batch rides, so
     // registration is per op; only the chain answer is memoized.

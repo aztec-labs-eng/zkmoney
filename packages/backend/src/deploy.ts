@@ -75,13 +75,11 @@ import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory
 import { createPublicClient, http } from "viem"
 import type { Hex } from "viem"
 import {
-  CLAIM_FPC_POLICY_MODE,
   buildClaimFpcConfig,
   hashClaimFpcConfig,
   loadOxideTupleForDeploy,
   resolveClaimFpcPerCallPins,
   resolveDomainOwnerPubKey,
-  type ClaimFpcPolicySpec,
 } from "./claimFpcConfig.js"
 import type { DeployOptions } from "./deploy.types.js"
 import {
@@ -186,12 +184,30 @@ export function assertClaimFpcConfigMatches(
   onchain: Record<string, unknown>,
   fpcAddress: AztecAddress,
 ): void {
-  const normalize = (value: unknown): bigint => {
+  const scalar = (value: unknown): bigint => {
     if (typeof value === "bigint") return value
     if (typeof value === "number") return BigInt(value)
     const asObject = value as { toBigInt?: () => bigint; toString: () => string }
     if (typeof asObject?.toBigInt === "function") return asObject.toBigInt()
     return BigInt(asObject.toString())
+  }
+  // Structural: `rails` is an array of structs, and every field of every rail is part of the
+  // deployment's sponsorship offer. Leaves normalize to bigint because the intended config holds
+  // `Fr`s while `get_config` decodes the same values as plain numbers.
+  const normalize = (value: unknown): string => {
+    if (Array.isArray(value)) return `[${value.map(normalize).join(",")}]`
+    const isStruct =
+      value !== null &&
+      typeof value === "object" &&
+      typeof (value as { toBigInt?: unknown }).toBigInt !== "function"
+    if (isStruct) {
+      const record = value as Record<string, unknown>
+      return `{${Object.keys(record)
+        .sort()
+        .map((key) => `${key}:${normalize(record[key])}`)
+        .join(",")}}`
+    }
+    return scalar(value).toString()
   }
   const drifted = Object.keys(intended).filter(
     (key) => normalize(intended[key]) !== normalize(onchain[key]),
@@ -199,7 +215,7 @@ export function assertClaimFpcConfigMatches(
   if (drifted.length > 0) {
     // A factory move is the expected drift shape now that oxide owns the factory: their manifest
     // moved while this instance stays bound to the old address. Name both and the full roll.
-    const asAddress = (value: unknown) => `0x${normalize(value).toString(16).padStart(40, "0")}`
+    const asAddress = (value: unknown) => `0x${scalar(value).toString(16).padStart(40, "0")}`
     const factoryDetail = drifted.includes("factory_address")
       ? ` The manifest's factory is ${asAddress(intended.factory_address)} but this instance is ` +
         `bound to ${asAddress(onchain.factory_address)}; a factory move needs a coordinated ` +
@@ -376,29 +392,26 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     )
   }
   const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
-  // The sponsorship policy: open today, per-call behind the same constant (claimFpcConfig.ts). A
-  // per-call policy names the oxide token and SIPA broadcaster, so it only resolves in that branch.
-  const claimFpcPolicy: ClaimFpcPolicySpec =
-    CLAIM_FPC_POLICY_MODE === "open"
-      ? { mode: "open" }
-      : {
-          mode: "per-call",
-          ...resolveClaimFpcPerCallPins(oxideTuple),
-          artifacts: {
-            token: await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken),
-            paylinkDirect: paylinkDirectArtifact,
-            paylinkEmail: paylinkEmailArtifact,
-            account: alphaAccountArtifact,
-            sipaBroadcaster: await getSipaBroadcasterArtifact(),
-          },
-        }
+  // What a per-call rail's policy names on this network — the product surface it commits entries
+  // for (claimFpcConfig.ts). Every deployment resolves it, since the shape is a deploy-time choice.
+  const claimFpcSurface = {
+    ...resolveClaimFpcPerCallPins(oxideTuple),
+    artifacts: {
+      token: await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken),
+      paylinkDirect: paylinkDirectArtifact,
+      paylinkEmail: paylinkEmailArtifact,
+      account: alphaAccountArtifact,
+      sipaBroadcaster: await getSipaBroadcasterArtifact(),
+    },
+  }
   // ClaimFPC bakes the factory in immutably at configure; a bad manifest value cannot be fixed in
   // place, so it is validated on-chain before it can reach the config.
   const l1Client = createPublicClient({ transport: http(env.l1RpcUrl) })
   await validateFactoryOnChain(l1Client, accountFactory as Hex, env.l1ChainId)
   const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
     await buildClaimFpcConfig({
-      policy: claimFpcPolicy,
+      claimFpcArtifact,
+      surface: claimFpcSurface,
       l1: l1Client,
       registry: oxideRegistry as Hex,
       factory: accountFactory as Hex,

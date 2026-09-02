@@ -28,11 +28,12 @@ pub global KIND_BY_ANY: u8 = 4;
 /// deploy time, their class is not), or unused and zero (BY_SELF -- the FPC's own `#[only_self]`
 /// functions, where the target is the FPC address by definition; and BY_ANY).
 ///
-/// A BY_ANY entry (`target` and `selector` zero) matches ANY dispatched private call EXCEPT one
-/// into the FPC itself -- non-self is load-bearing, since a dispatched call runs with
-/// msg_sender == the FPC and would satisfy `#[only_self]`. A policy carrying one such entry
-/// sponsors openly: funds cannot be stolen through dispatch (fee juice is non-transferable and
-/// user assets stay authwit-gated), so the entry's budget bounds the only exposure, metered waste.
+/// A BY_ANY entry (`target` and `selector` zero) matches ANY dispatched call, this contract's own
+/// `#[only_self]` functions included. A policy carrying one sponsors openly: funds cannot be stolen
+/// through dispatch (fee juice is non-transferable and user assets stay authwit-gated), so the
+/// entry's budget bounds the only exposure, metered waste. What keeps the ENTRYPOINTS off that list
+/// is not the policy but `msg_sender must be none` -- a dispatched call carries the FPC as sender,
+/// so `subscribe`, `sponsor` and `refuel` refuse it however a policy is written.
 ///
 /// `max_fee` is the call's MARGINAL fee budget -- except for BY_ANY, where it is a PER-BATCH
 /// budget counted AT MOST ONCE however many calls match through it. A batch's cap is the
@@ -45,6 +46,34 @@ pub struct WhitelistEntry {
     pub target: Field,
     pub selector: Field,
     pub max_fee: u128,
+}
+
+/// Rail slots a deployment can carry. A deployment names as many as it needs and leaves the rest
+/// empty; the count is fixed because the config is one `PublicImmutable` of fixed layout.
+pub global MAX_RAILS: u32 = 4;
+
+/// One sponsorship rail: the gate that admits a user, the policy that bounds what their batches may
+/// carry, and the allowance the subscription starts with. Rails are independent -- a user can hold
+/// a subscription on several at once, and each gate answers only for its own.
+///
+/// `gate_selector` names an `#[only_self]` private function of this contract that returns a
+/// `GateReceipt` (gate.nr). Zero marks an empty slot, so no rail can be reached by accident.
+/// `refill_period` of zero never refills: that allowance is all the rail will ever grant (notes.nr).
+#[derive(Deserialize, Eq, Packable, Serialize)]
+pub struct Rail {
+    pub gate_selector: Field,
+    pub policy_root: Field,
+    pub max_tx: u32,
+    pub refill_period: u64,
+}
+
+/// The rail `rail_id` names. Both asserts are the fail-closed boundary of every entrypoint: a
+/// deployment's rails are exactly the non-empty slots its config was configured with.
+pub fn rail_at(config: Config, rail_id: u8) -> Rail {
+    assert((rail_id as u32) < MAX_RAILS, "rail id out of range");
+    let rail = config.rails[rail_id as u32];
+    assert(rail.gate_selector != 0, "rail not configured");
+    rail
 }
 
 /// The FPC's entire configuration, fixed by the one-shot `configure` in one `PublicImmutable`
@@ -66,12 +95,6 @@ pub struct Config {
     /// L1 `OxideAccountFactory` address and its `implementation` (ERC-1167 clone target).
     pub factory_address: Field,
     pub implementation_address: Field,
-    /// Per-user sponsored tx allowance per refill window. The SubscriptionNote carries the
-    /// remaining uses and refills to this cap once `refill_period` seconds of chain time have
-    /// passed since its last refill (see notes.nr).
-    pub max_daily_tx: u32,
-    /// Refill window in seconds (86400 in production; short in test deployments).
-    pub refill_period: u64,
     /// The price this FPC sponsors at, per gas dimension -- the single fee decision a deploy makes.
     /// The circuit prices its own `CLAIM_FPC_OVERHEAD_GAS` (gas.nr) at these, and every entry's
     /// `max_fee` is gas priced the same way: a call's marginal gas, or the whole-batch gas caps
@@ -79,9 +102,10 @@ pub struct Config {
     /// FPC is deployed.
     pub max_fee_per_da_gas: u128,
     pub max_fee_per_l2_gas: u128,
-    /// Root of a fixed-depth (64-leaf) Poseidon2 tree. The canonical manifest is public and lives
+    /// The rails this deployment offers, indexed by the `rail_id` its entrypoints take. Each root
+    /// is a fixed-depth (64-leaf) Poseidon2 tree whose canonical manifest is public and lives
     /// off-chain; each sponsored call supplies its committed entry and six-sibling inclusion path.
-    pub policy_root: Field,
+    pub rails: [Rail; MAX_RAILS],
     /// Preimage of the secret hash oxide's skim pool attaches to every FeeJuicePortal deposit for
     /// this FPC. PUBLIC BY DESIGN (published in oxide's manifest): it gates nothing -- the message
     /// content hash already pins recipient and amount -- it only lets anyone run `refuel`.
@@ -181,15 +205,17 @@ pub fn bound_selector(
     }
 }
 
-/// Verify one call against its committed policy leaf; returns that leaf's max_fee and whether the
-/// match went through a BY_ANY entry (whose max_fee the caller must count at most once per batch).
+/// Verify one call against the leaf `policy_root` commits; returns that leaf's max_fee and whether
+/// the match went through a BY_ANY entry (whose max_fee the caller must count at most once per
+/// batch). `policy_root` is the rail's, so a batch is bounded by the policy of the rail it rides
+/// and a leaf of some other rail proves nothing here.
 ///
 /// Membership binds all four fields (kind, target/class, selector, max_fee) to the root. BY_CLASS
 /// entries additionally require the call's target to derive from the entry's class id via
 /// `class_witness`. BY_SELF entries match calls back into the FPC itself (`this_address`) and
 /// require a zero target. What a BY_SELF entry authorizes is the FPC's own code, and the function
 /// it names carries `#[only_self]`, so no caller outside a dispatched batch can reach it either.
-/// BY_ANY entries match any target EXCEPT the FPC itself and require a zero target and selector.
+/// BY_ANY entries match any target at all, and require a zero target and selector.
 ///
 /// `selector` is the call's BOUND selector (`bound_selector`), so a public call is matched by the
 /// function its calldata actually runs -- committed entries bind public and private calls alike.
@@ -199,12 +225,9 @@ pub fn assert_call_whitelisted(
     class_witness: ClassWitness,
     policy_witness: PolicyMerkleProof,
     this_address: AztecAddress,
-    config: Config,
+    policy_root: Field,
 ) -> (u128, bool) {
-    assert(
-        policy_merkle_root(policy_witness) == config.policy_root,
-        "invalid policy merkle proof",
-    );
+    assert(policy_merkle_root(policy_witness) == policy_root, "invalid policy merkle proof");
 
     let entry = policy_witness.entry;
     let derived_from_class = class_witness.derive_address();
@@ -224,10 +247,8 @@ pub fn assert_call_whitelisted(
         & (entry.target == 0)
         & (target_address == this_address)
         & (entry.selector == selector);
-    let matched_by_any = (entry.kind == KIND_BY_ANY)
-        & (entry.target == 0)
-        & (entry.selector == 0)
-        & (target_address != this_address);
+    let matched_by_any =
+        (entry.kind == KIND_BY_ANY) & (entry.target == 0) & (entry.selector == 0);
     let matched = matched_by_address | matched_by_class | matched_by_self | matched_by_any;
     assert(matched, "call not whitelisted");
     (entry.max_fee, matched_by_any)
@@ -269,7 +290,7 @@ fn whitelist_matches_a_private_call() {
         test_witness(),
         policy_witness,
         TEST_SELF,
-        test_config(policy_witness),
+        policy_merkle_root(policy_witness),
     );
     assert(fee == 7);
     assert(!is_by_any);
@@ -285,7 +306,7 @@ fn whitelist_matches_a_self_call() {
         test_witness(),
         policy_witness,
         TEST_SELF,
-        test_config(policy_witness),
+        policy_merkle_root(policy_witness),
     );
     assert(fee == 9);
     assert(!is_by_any);
@@ -301,26 +322,29 @@ fn by_any_entry_matches_any_foreign_private_call() {
         test_witness(),
         policy_witness,
         TEST_SELF,
-        test_config(policy_witness),
+        policy_merkle_root(policy_witness),
     );
     assert(fee == 11);
     assert(is_by_any);
 }
 
-#[test(should_fail_with = "call not whitelisted")]
-fn by_any_entry_does_not_match_a_call_into_the_fpc() {
-    // A dispatched call runs with msg_sender == the FPC, which would satisfy #[only_self]; the
-    // BY_ANY kind therefore never opens the FPC's own functions.
+#[test]
+fn by_any_entry_matches_a_call_into_the_fpc() {
+    // BY_ANY is unqualified: it opens the FPC's own `#[only_self]` functions too, so a policy that
+    // carries one needs no separate BY_SELF leaf for them. The entrypoints stay out of reach
+    // regardless, on `msg_sender must be none` rather than on the policy.
     let entry = WhitelistEntry { kind: KIND_BY_ANY, target: 0, selector: 0, max_fee: 11 };
     let policy_witness = test_policy_merkle_proof(entry);
-    let _ = assert_call_whitelisted(
+    let (fee, is_by_any) = assert_call_whitelisted(
         TEST_SELF,
         0xabcd,
         test_witness(),
         policy_witness,
         TEST_SELF,
-        test_config(policy_witness),
+        policy_merkle_root(policy_witness),
     );
+    assert(fee == 11);
+    assert(is_by_any);
 }
 
 #[test(should_fail_with = "call not whitelisted")]
@@ -333,7 +357,7 @@ fn by_any_entry_with_a_nonzero_target_fails_closed() {
         test_witness(),
         policy_witness,
         TEST_SELF,
-        test_config(policy_witness),
+        policy_merkle_root(policy_witness),
     );
 }
 
@@ -348,7 +372,7 @@ fn by_any_entry_with_a_nonzero_selector_fails_closed() {
         test_witness(),
         policy_witness,
         TEST_SELF,
-        test_config(policy_witness),
+        policy_merkle_root(policy_witness),
     );
 }
 
@@ -364,7 +388,7 @@ fn self_entry_does_not_match_a_foreign_target() {
         test_witness(),
         policy_witness,
         TEST_SELF,
-        test_config(policy_witness),
+        policy_merkle_root(policy_witness),
     );
 }
 
@@ -378,7 +402,7 @@ fn self_entry_with_a_nonzero_target_fails_closed() {
         test_witness(),
         policy_witness,
         TEST_SELF,
-        test_config(policy_witness),
+        policy_merkle_root(policy_witness),
     );
 }
 
@@ -394,7 +418,7 @@ fn a_self_call_needs_its_own_entry() {
         test_witness(),
         policy_witness,
         TEST_SELF,
-        test_config(policy_witness),
+        policy_merkle_root(policy_witness),
     );
 }
 
@@ -413,7 +437,7 @@ fn policy_merkle_proof_cannot_change_a_committed_fee() {
         test_witness(),
         changed,
         TEST_SELF,
-        test_config(committed),
+        policy_merkle_root(committed),
     );
 }
 
@@ -518,7 +542,7 @@ fn a_committed_entry_matches_a_public_call_through_its_calldata() {
         test_witness(),
         policy_witness,
         TEST_SELF,
-        test_config(policy_witness),
+        policy_merkle_root(policy_witness),
     );
     assert(fee == 7);
     assert(!is_by_any);
@@ -532,7 +556,11 @@ fn test_policy_merkle_proof(entry: WhitelistEntry) -> PolicyMerkleProof {
     PolicyMerkleProof { entry, leaf_index: 0, sibling_path: [0; POLICY_TREE_DEPTH] }
 }
 
-fn test_config(policy_witness: PolicyMerkleProof) -> Config {
+fn empty_rail() -> Rail {
+    Rail { gate_selector: 0, policy_root: 0, max_tx: 0, refill_period: 0 }
+}
+
+fn test_config(rails: [Rail; MAX_RAILS]) -> Config {
     Config {
         domain_owner_pub_key_x_hi: 0,
         domain_owner_pub_key_x_lo: 0,
@@ -542,13 +570,64 @@ fn test_config(policy_witness: PolicyMerkleProof) -> Config {
         registry_domain_separator_lo: 0,
         factory_address: 0,
         implementation_address: 0,
-        max_daily_tx: 0,
-        refill_period: 0,
         max_fee_per_da_gas: 0,
         max_fee_per_l2_gas: 0,
-        policy_root: policy_merkle_root(policy_witness),
+        rails,
         claim_secret: 0,
     }
+}
+
+fn two_rail_config() -> Config {
+    test_config([
+        Rail { gate_selector: 0xa1, policy_root: 0xb1, max_tx: 1, refill_period: 0 },
+        Rail { gate_selector: 0xa2, policy_root: 0xb2, max_tx: 100, refill_period: 86400 },
+        empty_rail(),
+        empty_rail(),
+    ])
+}
+
+#[test]
+fn a_configured_rail_is_readable_by_its_id() {
+    let strict = rail_at(two_rail_config(), 0);
+    assert(strict.gate_selector == 0xa1);
+    assert(strict.policy_root == 0xb1);
+    assert(strict.max_tx == 1);
+    assert(strict.refill_period == 0);
+    let open = rail_at(two_rail_config(), 1);
+    assert(open.gate_selector == 0xa2);
+    assert(open.max_tx == 100);
+}
+
+#[test(should_fail_with = "rail id out of range")]
+fn a_rail_id_past_the_last_slot_is_refused() {
+    let _ = rail_at(two_rail_config(), MAX_RAILS as u8);
+}
+
+#[test(should_fail_with = "rail not configured")]
+fn an_empty_rail_slot_is_not_a_rail() {
+    // Zero gate_selector is the empty marker, so unused slots can never be subscribed to.
+    let _ = rail_at(two_rail_config(), 2);
+}
+
+#[test(should_fail_with = "invalid policy merkle proof")]
+fn a_leaf_of_one_rail_does_not_prove_against_another() {
+    // What keeps a strict rail strict: the batch is matched against the root of the rail it rides,
+    // so the open rail's BY_ANY leaf buys nothing on the strict one.
+    let by_any = WhitelistEntry { kind: KIND_BY_ANY, target: 0, selector: 0, max_fee: 11 };
+    let open_witness = test_policy_merkle_proof(by_any);
+    let strict_root = policy_merkle_root(
+        test_policy_merkle_proof(
+            WhitelistEntry { kind: KIND_BY_ADDRESS, target: 0x1234, selector: 0xabcd, max_fee: 7 },
+        ),
+    );
+    let _ = assert_call_whitelisted(
+        AztecAddress::from_field(0x1234),
+        0xabcd,
+        test_witness(),
+        open_witness,
+        TEST_SELF,
+        strict_root,
+    );
 }
 
 #[test]

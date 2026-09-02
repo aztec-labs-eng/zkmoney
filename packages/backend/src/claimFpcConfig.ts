@@ -7,16 +7,17 @@
  * the Registry's EIP-712 domain separator (chain-scoped), the OxideAccountFactory + its clone
  * implementation, and the domain owner whose NameClaim signatures the FPC will accept.
  *
- * The sponsorship policy comes in two shapes, chosen by `CLAIM_FPC_POLICY_MODE`:
- *   - "open" (shipped): a single `ByAny` entry — any private, non-FPC call an eligible user batches
- *     is dispatchable, and the spend brakes are that entry's flat per-batch budget, the fee-per-gas
- *     ceilings below, and the daily allowance. No call set is committed, so no per-flavor artifacts
- *     or addresses feed the build and an oxide deployment roll cannot invalidate the sponsorship
- *     surface (the eligibility constants remain deployment-coupled).
+ * The deployment's RAILS are deploy data: `CLAIM_FPC_RAILS` names them, in the `rail_id` order
+ * clients resolve through the published manifest. Each rail declares its gate, its allowance, and
+ * which shape of policy it commits:
+ *   - "open": a single `ByAny` entry — any private, non-FPC call an eligible user batches is
+ *     dispatchable, and the spend brakes are that entry's flat per-batch budget, the fee-per-gas
+ *     ceilings below, and the rail's allowance. No call set is committed, so an oxide deployment
+ *     roll cannot invalidate this rail's sponsorship surface.
  *   - "per-call": the whitelist — one entry per sponsorable (target|class, selector), each budgeted
  *     from the sdk's measured gas inventory. Tighter, and coupled to both the product surface and
  *     the oxide deployment: every new sponsorable flow is a redeploy.
- * Either way the policy is deploy-time immutable — changing it means a new FPC.
+ * Every rail is deploy-time immutable — changing one means a new FPC.
  */
 import { readFileSync } from "fs"
 import { createHash } from "crypto"
@@ -36,8 +37,13 @@ import {
   KIND_BY_CLASS,
   buildClaimFpcPolicy,
   bytes32ToFieldPair,
-  serializeClaimFpcPolicy,
+  gateSelector,
+  padClaimFpcRails,
+  serializeClaimFpcPolicyManifest,
   type ClaimFpcConfig,
+  type ClaimFpcGateKind,
+  type ClaimFpcRail,
+  type ClaimFpcRailPolicySpec,
   type ClaimFpcWhitelistEntry,
 } from "@obsidion/sdk"
 import { PORTAL_CONSTANT_SECRET } from "@oxide/oxide-lib/oxide_constants.gen.js"
@@ -64,8 +70,8 @@ import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@obsidio
  */
 const MAX_FEE_PER_DA_GAS = 10n ** 13n
 const MAX_FEE_PER_L2_GAS = 10n ** 13n
-/** Per-user sponsored-tx allowance per refill window (the SubscriptionNote refills to this cap).
- * Matches the App-Attest FPC's MAX_DAILY_TX (libs/fpc). */
+/** Per-user sponsored-tx allowance per refill window on the open rail (its SubscriptionNote refills
+ * to this cap). Matches the App-Attest FPC's MAX_DAILY_TX (libs/fpc). */
 const MAX_DAILY_TX = 100
 const REFILL_PERIOD_SECONDS = 86400n
 
@@ -75,12 +81,54 @@ const BATCH_CAPS_MAX_FEE =
   BigInt(CLAIM_FPC_MAX_BATCH_L2_GAS) * MAX_FEE_PER_L2_GAS
 
 /**
- * The policy shape this deploy commits (header). Flipping it to "per-call" is the whole switch:
- * `deploy.ts` then resolves the artifacts and oxide addresses the entries name, and clients follow
- * the manifest on their own (`claimFpcPolicySponsorsAnyCall` picks which gas they declare).
+ * The policy shape the open rail commits (header). Flipping it to "per-call" is the whole switch:
+ * that rail then commits the product's sponsorable set, and clients follow the manifest on their
+ * own (`claimFpcPolicySponsorsAnyCall` picks which gas they declare).
  */
 export type ClaimFpcPolicyMode = "open" | "per-call"
 export const CLAIM_FPC_POLICY_MODE: ClaimFpcPolicyMode = "open"
+
+/** The rail names clients declare. A deployment and its clients agree on these, not on ids. */
+export const CLAIM_FPC_RAIL_REGISTRATION_BROADCAST = "registration-broadcast"
+export const CLAIM_FPC_RAIL_REGISTERED = "registered"
+
+/** One rail of the deployment: what admits users, what their batches may carry, how often. */
+export interface RailSpec {
+  name: string
+  gate: ClaimFpcGateKind
+  policy: ClaimFpcPolicyMode
+  /** Sponsored txs per refill window. */
+  maxTx: number
+  /** Refill window in seconds; 0 never refills. */
+  refillPeriod: bigint
+}
+
+/**
+ * The rails this deploy configures, in `rail_id` order — the deployment's whole sponsorship offer.
+ *
+ * The broadcast rail is bounded by its ALLOWANCE, not by its call set: a NameClaim signature is
+ * cheap for us to hand out and says nothing about whether the user paid, so it buys exactly one
+ * batch, ever, with no refill. The batch itself is open, because what a registration has to send
+ * is not ours to freeze — the SIPA broadcast today, whatever the flow needs tomorrow — and one
+ * caps-bounded batch per L1 account is the whole exposure either way. Everything the product
+ * sponsors after registration rides the open rail, which refills.
+ */
+export const CLAIM_FPC_RAILS: RailSpec[] = [
+  {
+    name: CLAIM_FPC_RAIL_REGISTRATION_BROADCAST,
+    gate: "nameClaim",
+    policy: "open",
+    maxTx: 1,
+    refillPeriod: 0n,
+  },
+  {
+    name: CLAIM_FPC_RAIL_REGISTERED,
+    gate: "nameClaim",
+    policy: CLAIM_FPC_POLICY_MODE,
+    maxTx: MAX_DAILY_TX,
+    refillPeriod: REFILL_PERIOD_SECONDS,
+  },
+]
 
 const FACTORY_IMPLEMENTATION_ABI = [
   {
@@ -152,11 +200,6 @@ export interface ClaimFpcPerCallPolicyInputs {
   }
 }
 
-/** The policy this deploy commits — see `CLAIM_FPC_POLICY_MODE`. */
-export type ClaimFpcPolicySpec =
-  | { mode: "open" }
-  | ({ mode: "per-call" } & ClaimFpcPerCallPolicyInputs)
-
 export interface ClaimFpcConfigInputs {
   /** L1 read client for the target chain. */
   l1: PublicClient
@@ -168,8 +211,12 @@ export interface ClaimFpcConfigInputs {
   chainId: number
   /** Uncompressed secp256k1 domain-owner key (0x04 || x || y). */
   domainOwnerPubKey: Hex
-  /** The sponsorship policy to commit. */
-  policy: ClaimFpcPolicySpec
+  /** The compiled ClaimFPC: the rails' gate selectors are derived from the artifact deployed. */
+  claimFpcArtifact: ContractArtifact
+  /** The addresses and artifacts the rails' policies name on this deployment. */
+  surface: ClaimFpcPerCallPolicyInputs
+  /** The rails to configure; the shipped set by default. */
+  rails?: RailSpec[]
 }
 
 /** An entry's ceiling: its gas at the knob's price. Pricing is the only fee decision here. */
@@ -299,9 +346,20 @@ export async function buildClaimFpcPerCallEntries(
   ]
 }
 
+/** The entries one rail commits, given the deployment surface its policy shape names. */
+export async function buildClaimFpcRailEntries(
+  spec: RailSpec,
+  surface: ClaimFpcPerCallPolicyInputs,
+): Promise<ClaimFpcWhitelistEntry[]> {
+  if (spec.policy === "open") {
+    return [{ kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: BATCH_CAPS_MAX_FEE }]
+  }
+  return buildClaimFpcPerCallEntries(surface)
+}
+
 /**
- * Build the immutable `configure` payload: NameClaim eligibility constants plus the spend brakes,
- * with the sponsorship policy in whichever shape `inputs.policy` names (header).
+ * Build the immutable `configure` payload: NameClaim eligibility constants, the spend brakes, and
+ * one configured rail per `RailSpec` — plus the manifest clients resolve those rails by name from.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, factory, chainId, domainOwnerPubKey } = inputs
@@ -327,11 +385,20 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const [yHi, yLo] = bytes32ToFieldPair(ownerPub.slice(33, 65))
   const [sepHi, sepLo] = bytes32ToFieldPair(separator)
 
-  const entries =
-    inputs.policy.mode === "open"
-      ? [{ kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: BATCH_CAPS_MAX_FEE }]
-      : await buildClaimFpcPerCallEntries(inputs.policy)
-  const policy = await buildClaimFpcPolicy(entries)
+  const specs = inputs.rails ?? CLAIM_FPC_RAILS
+  const configured: ClaimFpcRail[] = []
+  const manifestRails: ClaimFpcRailPolicySpec[] = []
+  for (const spec of specs) {
+    const policy = await buildClaimFpcPolicy(await buildClaimFpcRailEntries(spec, inputs.surface))
+    configured.push({
+      gate_selector: (await gateSelector(inputs.claimFpcArtifact, spec.gate)).toField(),
+      policy_root: policy.root,
+      max_tx: spec.maxTx,
+      refill_period: spec.refillPeriod,
+    })
+    manifestRails.push({ name: spec.name, gate: spec.gate, policy })
+  }
+
   const config: ClaimFpcConfig = {
     domain_owner_pub_key_x_hi: xHi,
     domain_owner_pub_key_x_lo: xLo,
@@ -341,16 +408,14 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     registry_domain_separator_lo: sepLo,
     factory_address: new Fr(BigInt(factory)),
     implementation_address: new Fr(BigInt(implementation)),
-    max_daily_tx: MAX_DAILY_TX,
-    refill_period: REFILL_PERIOD_SECONDS,
     max_fee_per_da_gas: MAX_FEE_PER_DA_GAS,
     max_fee_per_l2_gas: MAX_FEE_PER_L2_GAS,
-    policy_root: policy.root,
+    rails: padClaimFpcRails(configured),
     // Oxide's FPC funders deposit through the FeeJuicePortal with this constant's hash (their
     // `fpcFunder` / OxidePortal skim), so `refuel` must prove exactly this preimage.
     claim_secret: new Fr(PORTAL_CONSTANT_SECRET),
   }
-  return { config, policyManifest: serializeClaimFpcPolicy(policy) }
+  return { config, policyManifest: serializeClaimFpcPolicyManifest(manifestRails) }
 }
 
 /**

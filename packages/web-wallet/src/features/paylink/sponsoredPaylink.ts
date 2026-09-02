@@ -59,6 +59,7 @@ import {
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import { runUserFlow } from "../provingGate"
 import {
   currentDeployment,
@@ -360,7 +361,7 @@ async function createSponsoredLinkFlow(
   const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo } = opts
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   await redeemPendingDeposits(deps)
 
   let emailInit: { address: string; registryAddress: AztecAddress; vkeyHash: Fr } | undefined
@@ -433,7 +434,7 @@ async function createSponsoredLinkFlow(
       // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
       { operationId: nextOperationId("paylink-create") },
     )
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
@@ -477,7 +478,7 @@ async function claimSponsoredLinkFlow(
 ): Promise<void> {
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   const params = decodePaylinkInline(fragment)
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
@@ -503,7 +504,7 @@ async function claimSponsoredLinkFlow(
       ...(isEmail ? { zkProof } : {}),
     })
     patchClaimRowMemo(svc, params.paylinkType as never, params, queueId)
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
@@ -575,7 +576,7 @@ async function claimLinkToL1Flow(
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   const store = getWithdrawalStore()
   await store.load()
   const token = await deps.tokenService.fetchTokenInformation()
@@ -632,7 +633,7 @@ async function claimLinkToL1Flow(
         amount: formatUnits(published.amount, decimals),
       })
     }
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     const tracker = await ensureWithdrawalTracker(deps.wallet)
     await tracker?.watch(mined)
@@ -712,7 +713,7 @@ async function recoverSponsoredLinkFlow(
   ])
   const { deps, sponsorTargets } = await refundDepsForRow(liveDeps, row)
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, { targets: sponsorTargets })
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { targets: sponsorTargets })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
     throw new PaylinkWindowClosedError()
@@ -731,7 +732,7 @@ async function recoverSponsoredLinkFlow(
     const txHash = await svc.refundSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-refund"),
     })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
