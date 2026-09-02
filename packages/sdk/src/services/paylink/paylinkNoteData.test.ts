@@ -22,11 +22,12 @@ function packPaylinkData(amount: bigint, from_claimable: bigint, until_claimable
   return new Fr(result)
 }
 
-function rawNote(data: Fr): RawPaylinkNote {
+function rawNote(data: Fr, refundable_until: Fr = Fr.ZERO): RawPaylinkNote {
   return {
     hash: Fr.ZERO,
     sender_hash: Fr.ZERO,
     data,
+    refundable_until,
     oidc_key_registry: AztecAddress.ZERO,
     vkey_hash: Fr.ZERO,
     token_address: AztecAddress.fromBigIntUnsafe(42n),
@@ -50,7 +51,42 @@ describe("unpackPaylinkData", () => {
     const packed = packPaylinkData(amount, from_claimable, until_claimable)
 
     expect(unpackPaylinkData(packed)).toEqual({ amount, from_claimable, until_claimable })
-    expect(unpackPaylinkData(packed.toString())).toEqual({ amount, from_claimable, until_claimable })
+    expect(unpackPaylinkData(packed.toString())).toEqual({
+      amount,
+      from_claimable,
+      until_claimable,
+    })
+  })
+})
+
+describe("buildPaylinkNoteView refund window", () => {
+  const packed = packPaylinkData(500n, 1_000n, 2_000n)
+  const note = rawNote(packed, new Fr(1_500n))
+
+  it("exposes refundableUntil", () => {
+    expect(buildPaylinkNoteView(note, 1_100).refundableUntil).toBe(1_500)
+  })
+
+  it("refundable from creation while still claimable, boundary inclusive", () => {
+    expect(buildPaylinkNoteView(note, 500).isRefundable).toBe(true)
+    const view = buildPaylinkNoteView(note, 1_300)
+    expect(view.isClaimable).toBe(true)
+    expect(view.isRefundable).toBe(true)
+    expect(buildPaylinkNoteView(note, 1_500).isRefundable).toBe(true)
+  })
+
+  it("not refundable between refundableUntil and claimableUntil", () => {
+    expect(buildPaylinkNoteView(note, 1_501).isRefundable).toBe(false)
+    expect(buildPaylinkNoteView(note, 2_000).isRefundable).toBe(false)
+  })
+
+  it("refundable again after expiry", () => {
+    expect(buildPaylinkNoteView(note, 2_001).isRefundable).toBe(true)
+  })
+
+  it("zero refundableUntil is refundable only after expiry", () => {
+    expect(buildPaylinkNoteView(rawNote(packed), 1_300).isRefundable).toBe(false)
+    expect(buildPaylinkNoteView(rawNote(packed), 2_001).isRefundable).toBe(true)
   })
 })
 

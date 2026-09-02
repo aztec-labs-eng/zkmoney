@@ -7,7 +7,6 @@ pub contract PaylinkDirect {
         messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
-        utils::comparison::Comparator,
     };
 
     use aztec::macros::functions::initialization_utils::{
@@ -15,9 +14,9 @@ pub contract PaylinkDirect {
         mark_as_initialized_from_private_initializer,
     };
 
-    use aztec::public_checks::privately_check_timestamp;
     use paylink_note::{
-        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
+        assert_windows, execute_claim, execute_refund, get_note_and_unpack_data, pack_data,
+        PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -43,10 +42,12 @@ pub contract PaylinkDirect {
         amount: u128,
         from_claimable: u64,
         until_claimable: u64,
+        refundable_until: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
     ) {
         assert(!sender.is_zero(), "sender required");
+        assert_windows(from_claimable, until_claimable, refundable_until);
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
 
@@ -54,6 +55,7 @@ pub contract PaylinkDirect {
             hash: DIRECT_HASH,
             sender_hash,
             data,
+            refundable_until: refundable_until as Field,
             oidc_key_registry: AztecAddress::zero(),
             vkey_hash: 0,
             token_address,
@@ -110,29 +112,19 @@ pub contract PaylinkDirect {
     /// `sender` must be the original funder (`execute_refund` checks it against the note's
     /// sender_hash) and authorizes the refund via `#[authorize_once]`: a self-refund
     /// (msg_sender == sender) passes authwit_nonce = 0; a sponsoring FPC's callstack consumes
-    /// the sender's authwit. Same treatment as PaylinkDirect.claim / PaylinkEmail.refund_*.
+    /// the sender's authwit. Valid until `refundable_until`, and again once the claim window has
+    /// expired; the branch is decided from the anchor block, not by the caller.
     #[authorize_once("sender", "authwit_nonce")]
     #[external("private")]
-    fn refund_post_claim(sender: AztecAddress, authwit_nonce: Field) {
+    fn refund(sender: AztecAddress, authwit_nonce: Field) {
         assert_is_initialized_private(self.context);
         assert(!sender.is_zero(), "sender required");
-        let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
-        let (_, until_claimable_val) =
-            execute_refund(sender, self.address, storage_slot, self.context);
-
-        privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
-    }
-
-    #[authorize_once("sender", "authwit_nonce")]
-    #[external("private")]
-    fn refund_pre_claim(sender: AztecAddress, authwit_nonce: Field) {
-        assert_is_initialized_private(self.context);
-        assert(!sender.is_zero(), "sender required");
-        let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
-        let (from_claimable_val, _) =
-            execute_refund(sender, self.address, storage_slot, self.context);
-
-        privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
+        execute_refund(
+            sender,
+            self.address,
+            self.storage.paylink_direct_note.get_storage_slot(),
+            self.context,
+        );
     }
 
     // utility function to get the note

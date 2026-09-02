@@ -9,16 +9,14 @@ import { createRoot, type Root } from "react-dom/client"
 import { PAYLINK_ALREADY_SPENT_MESSAGE } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
-  refundSponsoredLink: vi.fn(),
-  cancelSponsoredLink: vi.fn(),
+  recoverSponsoredLink: vi.fn(),
   showErrorModal: vi.fn(),
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
 }))
 
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
-  refundSponsoredLink: h.refundSponsoredLink,
-  cancelSponsoredLink: h.cancelSponsoredLink,
+  recoverSponsoredLink: h.recoverSponsoredLink,
 }))
 vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: h.showErrorModal,
@@ -87,8 +85,7 @@ describe("LinkRecoverModal", () => {
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    h.refundSponsoredLink.mockResolvedValue(undefined)
-    h.cancelSponsoredLink.mockResolvedValue(undefined)
+    h.recoverSponsoredLink.mockResolvedValue(undefined)
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -109,9 +106,9 @@ describe("LinkRecoverModal", () => {
     expect(button("Reclaim funds")).toBeTruthy()
   })
 
-  it("tells a canceller the link is not claimable yet", async () => {
+  it("tells a canceller nobody has claimed the link yet", async () => {
     await render("cancel")
-    expect(container.textContent).toContain("not claimable yet")
+    expect(container.textContent).toContain("Nobody has claimed this link yet")
     expect(container.textContent).toContain("come back to your balance")
     expect(button("Cancel link")).toBeTruthy()
   })
@@ -119,21 +116,19 @@ describe("LinkRecoverModal", () => {
   it("runs the refund leg for a reclaim and reports the funds are back", async () => {
     await render("reclaim")
     await act(async () => button("Reclaim funds")!.click())
-    expect(h.refundSponsoredLink).toHaveBeenCalledOnce()
-    expect(h.cancelSponsoredLink).not.toHaveBeenCalled()
+    expect(h.recoverSponsoredLink).toHaveBeenCalledOnce()
     expect(container.textContent).toContain("30 DAI is back in your balance.")
   })
 
   it("runs the cancel leg for a cancel", async () => {
     await render("cancel")
     await act(async () => button("Cancel link")!.click())
-    expect(h.cancelSponsoredLink).toHaveBeenCalledOnce()
-    expect(h.refundSponsoredLink).not.toHaveBeenCalled()
+    expect(h.recoverSponsoredLink).toHaveBeenCalledOnce()
     expect(container.textContent).toContain("30 DAI is back in your balance.")
   })
 
   it("maps a lost race to the shared already-spent copy, not a stack", async () => {
-    h.cancelSponsoredLink.mockRejectedValue(new Error("Existing nullifier 0x1234"))
+    h.recoverSponsoredLink.mockRejectedValue(new Error("Existing nullifier 0x1234"))
     await render("cancel")
     await act(async () => button("Cancel link")!.click())
     expect(h.showErrorModal).toHaveBeenCalledWith(
@@ -145,7 +140,7 @@ describe("LinkRecoverModal", () => {
   })
 
   it("keeps every other failure reportable", async () => {
-    h.refundSponsoredLink.mockRejectedValue(new Error("network unreachable"))
+    h.recoverSponsoredLink.mockRejectedValue(new Error("network unreachable"))
     await render("reclaim")
     await act(async () => button("Reclaim funds")!.click())
     expect(h.showReportableError).toHaveBeenCalledOnce()
@@ -159,7 +154,7 @@ describe("LinkRecoverModal", () => {
   it("refuses to submit before the wallet finishes loading", async () => {
     await render("cancel", null)
     await act(async () => button("Cancel link")!.click())
-    expect(h.cancelSponsoredLink).not.toHaveBeenCalled()
+    expect(h.recoverSponsoredLink).not.toHaveBeenCalled()
     expect(h.showReportableError).toHaveBeenCalledOnce()
   })
 })

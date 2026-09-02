@@ -54,12 +54,10 @@ const EXPECTED_ALLOWLIST = [
   "ObsidionAccountAlphaTest:entrypoint_cancel",
   // Paylink contracts
   "PaylinkDirect:claim",
-  "PaylinkDirect:refund_pre_claim",
-  "PaylinkDirect:refund_post_claim",
+  "PaylinkDirect:refund",
   "PaylinkDirect:deposit",
   "PaylinkEmail:claim",
-  "PaylinkEmail:refund_pre_claim",
-  "PaylinkEmail:refund_post_claim",
+  "PaylinkEmail:refund",
   "PaylinkEmail:deposit",
   // Fee-paying contracts
   "SponsorFPC:fee_entrypoint_private",

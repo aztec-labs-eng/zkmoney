@@ -42,6 +42,7 @@ pub struct PaylinkNote {
     pub hash: Field,                       // recipient commitment (0 for direct)
     pub sender_hash: Field,                // Poseidon2::hash([sender], 1)
     pub data: Field,                       // packed amount and claim window
+    pub refundable_until: Field,           // end of the creator refund window
     pub oidc_key_registry: AztecAddress,   // zero for direct
     pub vkey_hash: Field,                  // zero for direct
     pub token_address: AztecAddress,       // per-link token
@@ -63,6 +64,11 @@ bytes 24..32  until_claimable (u64, unix seconds)
 `pack_data(amount, from, until)` / `unpack_data(field)` are the inverse pair;
 `test_pack_unpack_timestamp_like_values` pins the round-trip.
 
+`refundable_until` is a plain u64 stored as a Field: the creator refund window opens at creation and
+closes there. `assert_windows` pins the deposit-time invariants: `from_claimable < until_claimable`
+and `refundable_until <= until_claimable` — the refund window may overlap the claim window but never
+outlives it.
+
 ## 3. Shared lifecycle primitives
 
 Both contracts use these functions from `paylink_note`:
@@ -72,8 +78,10 @@ Both contracts use these functions from `paylink_note`:
 | `transfer`                 | Calls the per-link `OxideToken::transfer(from, to, amount, 0)`.                                   |
 | `_get_note`                | Reads the note **and pushes a nullifier** `Poseidon2([this_address, storage_slot], 2)`.            |
 | `get_note_and_unpack_data` | Reads/nullifies the note, checks the commitment, and unpacks amount plus claim-window timestamps. |
-| `execute_claim`            | Enforces the claim window and transfers the note's token to the authorized recipient.            |
-| `execute_refund`           | Checks `sender_hash`, transfers the note's token back, and returns the claim-window timestamps.   |
+| `enforce_window`           | Gates `[from, until]` from the tx's anchor block with no public call: asserts the anchor timestamp is at or past `from` and sets the tx expiry to `until`. |
+| `is_past`                  | True once the anchor block already lies past a timestamp.                                        |
+| `execute_claim`            | Enforces the claim window via `enforce_window` and transfers the note's token to the recipient.  |
+| `execute_refund`           | Checks `sender_hash`, transfers the note's token back, and expires the tx at `refundable_until` unless the claim window is already past. |
 
 Two consequences:
 
@@ -100,6 +108,7 @@ fn deposit(
     amount: u128,
     from_claimable: u64,
     until_claimable: u64,
+    refundable_until: u64,
     token_address: AztecAddress,
     sender: AztecAddress,
 )
@@ -112,12 +121,13 @@ fn deposit(
     emailhash: Field,
     from_claimable: u64,
     until_claimable: u64,
+    refundable_until: u64,
     token_address: AztecAddress,
     sender: AztecAddress,
 )
 ```
 
-Both construct and deliver the six-field note with
+Both construct and deliver the seven-field note with
 `MessageDelivery::onchain_constrained().with_sender(self.address)`, call
 `transfer(sender, self.address, amount, token_address, self.context)`, and finally call
 `mark_as_initialized_from_private_initializer(self.context, false)`.
@@ -201,19 +211,25 @@ fn claim(
 
 ## 6. Refund
 
-Two refund paths, both sender-gated by `execute_refund` and both consuming the same note nullifier
-as a claim would:
+One entrypoint, `refund(sender, authwit_nonce)`, sender-gated by `execute_refund` and consuming the
+same note nullifier as a claim would. The branch is decided in-circuit from the tx's anchor block,
+with no public call:
 
-| Function            | Window enforced         | Use                                        |
-| ------------------- | ----------------------- | ------------------------------------------ |
-| `refund_pre_claim`  | `now < from_claimable`  | Reclaim before the claim window opens.     |
-| `refund_post_claim` | `now > until_claimable` | Reclaim after the claim window has closed. |
+| Anchor block                  | Gate                                   | Use                                                |
+| ----------------------------- | -------------------------------------- | -------------------------------------------------- |
+| at or before `until_claimable` | tx expires at `refundable_until`        | Cancel an unclaimed link inside its refund window. |
+| past `until_claimable`         | none                                    | Reclaim after the claim window has closed.         |
 
-During the claim window `[from_claimable, until_claimable]` neither refund path is callable, so the
-recipient has an uncontested window to claim.
+The refund window opens at creation and may overlap the claim window (the wallet defaults it to
+creation → expiry). Inside the overlap both `claim()` and `refund()` are valid; whichever lands first
+spends the nullifier and the other fails. Between `refundable_until` and `until_claimable` only the
+recipient can move the funds.
 
-`PaylinkEmail.refund_pre_claim(sender, authwit_nonce)` and `refund_post_claim(sender,
-authwit_nonce)` are both protected by `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
+Time gates never revert on-chain: a too-early claim fails in simulation (the anchor block is before
+`from_claimable`), and a too-late claim or refund carries an expiry the node refuses at send or the
+rollup never includes. No fee is paid in either case.
+
+Both flavors protect `refund` with `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
 uses nonce `0`; a ClaimFPC-sponsored refund uses a fresh nonce and the sender's authwit. The shared
 `sender_hash` check verifies the refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard, so both flavors ride the sponsored rail.
 

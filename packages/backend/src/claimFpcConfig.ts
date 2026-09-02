@@ -251,19 +251,13 @@ export async function buildClaimFpcPerCallEntries(
     {
       kind: KIND_BY_CLASS,
       target: paylinkClassId,
-      selector: await selectorField(artifacts.paylinkDirect, "refund_pre_claim"),
-      max_fee: pricedFee(mPaylinkClaim),
-    },
-    {
-      kind: KIND_BY_CLASS,
-      target: paylinkClassId,
-      selector: await selectorField(artifacts.paylinkDirect, "refund_post_claim"),
+      selector: await selectorField(artifacts.paylinkDirect, "refund"),
       max_fee: pricedFee(mPaylinkClaim),
     },
     // Email flavor: deposit (direct-deposit budget — both flavors emit one PaylinkNote + the
-    // funding transfer), the recipient-authorized claim, and both sender-authorized refunds.
-    // Each refund reuses the direct-claim budget (same escrow-note spend + payout, one timestamp
-    // check instead of two + the registry view).
+    // funding transfer), the recipient-authorized claim, and the sender-authorized refund.
+    // The refund reuses the direct-claim budget (same escrow-note spend + payout, at most two
+    // timestamp checks and no registry view).
     {
       kind: KIND_BY_CLASS,
       target: paylinkEmailClassId,
@@ -281,13 +275,7 @@ export async function buildClaimFpcPerCallEntries(
     {
       kind: KIND_BY_CLASS,
       target: paylinkEmailClassId,
-      selector: await selectorField(artifacts.paylinkEmail, "refund_pre_claim"),
-      max_fee: pricedFee(mPaylinkClaim),
-    },
-    {
-      kind: KIND_BY_CLASS,
-      target: paylinkEmailClassId,
-      selector: await selectorField(artifacts.paylinkEmail, "refund_post_claim"),
+      selector: await selectorField(artifacts.paylinkEmail, "refund"),
       max_fee: pricedFee(mPaylinkClaim),
     },
     {

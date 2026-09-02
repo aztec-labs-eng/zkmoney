@@ -2,15 +2,16 @@
  * Which recovery a creator's own paylink row offers in the activity detail modal.
  *
  * Both recoveries spend the escrow's single nullifier, so at most one is ever on offer and neither
- * survives a claim: `cancel` is the grace refund (`refund_pre_claim`, `now < fromClaimable`, offered
- * only while `canCancelAt` says a proof can still land inside the window), `reclaim` is the
- * post-expiry refund (`refund_post_claim`, `now > untilClaimable`). While the claim window is open
- * the recipient can claim and the creator cannot refund.
+ * survives a claim: `cancel` is the in-window refund (`now <= refundableUntil`, a window that opens
+ * at creation and may overlap the claim window; offered only while `canCancelAt` says a proof can
+ * still land before it closes), `reclaim` is the post-expiry refund (`now > untilClaimable`). The
+ * contract decides the branch itself; this only picks the copy. Between the refund window closing
+ * and expiry only the recipient can move the funds.
  *
  * The window arithmetic and every material/lifecycle guard come from front-core's shared
- * `isPaylinkWithinGracePeriod` / `paylinkRefundEligibility`.
+ * `isPaylinkInRefundWindow` / `paylinkRefundEligibility`.
  */
-import { isPaylinkWithinGracePeriod, paylinkRefundEligibility } from "@obsidion/front-core"
+import { isPaylinkInRefundWindow, paylinkRefundEligibility } from "@obsidion/front-core"
 import type { PaylinkStatusKind, PaylinkTransaction } from "@obsidion/front-core"
 import { canCancelAt } from "./claimWindow"
 
@@ -39,10 +40,9 @@ export function creatorLinkAction(
     return null
   }
   if (row.flavor !== "email" && row.flavor !== "direct") return null
-  const { eligible } = paylinkRefundEligibility(row, opts.nowSec)
-  if (isPaylinkWithinGracePeriod(row, opts.nowSec)) {
-    return eligible && canCancelAt(row.fromClaimable!, opts.nowSec) ? "cancel" : null
+  if (!paylinkRefundEligibility(row, opts.nowSec).eligible) return null
+  if (isPaylinkInRefundWindow(row, opts.nowSec)) {
+    return canCancelAt(row.refundableUntil!, opts.nowSec) ? "cancel" : null
   }
-  if (eligible) return "reclaim"
-  return null
+  return "reclaim"
 }

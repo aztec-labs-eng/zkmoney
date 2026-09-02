@@ -68,7 +68,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
 
   // ── Grace: the creator's own detail sheet offers Cancel while `from_claimable` is ahead of
   // chain time. The sheet's status refresh reads the escrow note, so let the PXE catch up first.
-  // Then cancel — a ClaimFPC-sponsored, sender-authorized refund_pre_claim.
+  // Then cancel — a ClaimFPC-sponsored, sender-authorized refund inside the refund window.
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
   await page.getByRole("button", { name: "Cancel paylink" }).click({ timeout: 120_000 })
   await page.getByRole("button", { name: "Cancel link" }).click()
@@ -132,7 +132,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   // and depending on how much clock each one happens to carry.
   await warpChainBy(EMAIL_CLAIM_WINDOW_SECONDS * 2)
   // ── Reclaim: reload (the MSK is memory-lost, so the creator re-unlocks with the passkey) and
-  // reclaim the escrow — a ClaimFPC-sponsored, sender-authorized refund_post_claim.
+  // reclaim the escrow — a ClaimFPC-sponsored, sender-authorized expired-branch refund.
   await page.reload()
   await expect(page.getByText("expired unclaimed")).toBeVisible({ timeout: 60_000 })
   await page.getByRole("button", { name: "Sign in with passkey" }).click()

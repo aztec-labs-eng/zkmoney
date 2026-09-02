@@ -14,8 +14,7 @@ const showErrorModal = vi.fn()
 const showReportableError = vi.fn()
 const obtainEmailClaimProof = vi.fn()
 const claimSponsoredLink = vi.fn()
-const refundSponsoredLink = vi.fn()
-const cancelSponsoredLink = vi.fn()
+const recoverSponsoredLink = vi.fn()
 const CHAIN_NOW = 1_800_000_000
 const chainNowRef = { now: CHAIN_NOW }
 const creatorActionRef: { action: "cancel" | "reclaim" | null } = { action: null }
@@ -89,8 +88,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   viewLink: (...args: unknown[]) => viewLinkMock(...args),
   claimSponsoredLink: (...args: unknown[]) => claimSponsoredLink(...args),
   creatorRowFor: vi.fn(async () => creatorRow),
-  refundSponsoredLink: (...args: unknown[]) => refundSponsoredLink(...args),
-  cancelSponsoredLink: (...args: unknown[]) => cancelSponsoredLink(...args),
+  recoverSponsoredLink: (...args: unknown[]) => recoverSponsoredLink(...args),
   emitLinkOpened: (...args: unknown[]) => emitLinkOpened(...args),
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({
@@ -380,12 +378,12 @@ describe("LinkViewScreen sign-in", () => {
     expect(container.textContent).not.toContain("Claim available in")
   })
 
-  it("offers Cancel (not Reclaim or Claim) to the creator during grace", async () => {
+  it("offers Cancel (not Reclaim or Claim) to the creator inside the refund window", async () => {
     accountState.obsidionAccount = account
     accountState.accountExists = true
-    creatorRow = { fromClaimable: CHAIN_NOW + 100 }
+    creatorRow = { refundableUntil: CHAIN_NOW + 100 }
     creatorActionRef.action = "cancel"
-    cancelSponsoredLink.mockResolvedValue(undefined)
+    recoverSponsoredLink.mockResolvedValue(undefined)
     await render()
     await settleStatus()
     await act(async () => {
@@ -395,8 +393,7 @@ describe("LinkViewScreen sign-in", () => {
     expect(buttonNamed("Claim privately")).toBeUndefined()
     expect(buttonNamed("Reclaim funds")).toBeUndefined()
     await act(async () => cta()!.click())
-    expect(cancelSponsoredLink).toHaveBeenCalledOnce()
-    expect(refundSponsoredLink).not.toHaveBeenCalled()
+    expect(recoverSponsoredLink).toHaveBeenCalledOnce()
   })
 
   it("offers Reclaim to the creator after the claim window closes", async () => {
@@ -404,7 +401,7 @@ describe("LinkViewScreen sign-in", () => {
     accountState.accountExists = true
     creatorRow = { untilClaimable: CHAIN_NOW - 1 }
     creatorActionRef.action = "reclaim"
-    refundSponsoredLink.mockResolvedValue(undefined)
+    recoverSponsoredLink.mockResolvedValue(undefined)
     await render()
     await settleStatus()
     await act(async () => {
@@ -412,7 +409,6 @@ describe("LinkViewScreen sign-in", () => {
     })
     expect(cta()?.textContent).toBe("Reclaim funds")
     await act(async () => cta()!.click())
-    expect(refundSponsoredLink).toHaveBeenCalledOnce()
-    expect(cancelSponsoredLink).not.toHaveBeenCalled()
+    expect(recoverSponsoredLink).toHaveBeenCalledOnce()
   })
 })

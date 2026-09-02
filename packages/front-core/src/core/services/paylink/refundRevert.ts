@@ -33,13 +33,21 @@ export class PaylinkWindowClosedError extends Error {
   }
 }
 
+const WINDOW_PATTERNS = [
+  // `enforce_window`: the anchor block is still before the window opens (fails in simulation).
+  "window not open",
+  // The tx expired at the window's end before the node accepted it.
+  "invalid expiration timestamp",
+  "timestamp mismatch",
+]
+
 /**
- * True when the escrow's claim-window check rejected the tx (`PublicChecks.check_timestamp`
- * asserts "Timestamp mismatch.") or the wallet pre-flight caught it first. Time moved on between
- * offer and inclusion; nothing was spent.
+ * True when the escrow's time gate rejected the action (too early in simulation, too late at
+ * send) or the wallet pre-flight caught it first. Time moved on between offer and inclusion;
+ * nothing was spent.
  */
 export function isPaylinkWindowRevert(error: unknown): boolean {
   if (error instanceof PaylinkWindowClosedError) return true
   const msg = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase()
-  return msg.includes("timestamp mismatch")
+  return WINDOW_PATTERNS.some((p) => msg.includes(p))
 }

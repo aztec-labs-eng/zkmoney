@@ -743,7 +743,14 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         secretKey: Fr.random(),
         taggingSecret: Fr.random(),
       })
-      const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, token.address, user.getAddress()]
+      const depositArgs = [
+        PAYLINK_AMOUNT,
+        0n,
+        untilClaimable,
+        untilClaimable,
+        token.address,
+        user.getAddress(),
+      ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,
@@ -898,6 +905,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         fixtureVkeyHash(fixture),
         preEmailHash,
         0n,
+        untilClaimable,
         untilClaimable,
         token.address,
         user.getAddress(),

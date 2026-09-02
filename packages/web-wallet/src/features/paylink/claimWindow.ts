@@ -21,11 +21,11 @@ export function isPaylinkNotYetClaimable(
 }
 
 /**
- * True while a creator's cancel can still land before `from_claimable`. Cancel needs the whole
- * proof + inclusion to finish inside the grace window, so the offer closes a margin early.
+ * True while a creator's cancel can still land before `refundable_until`. The refund tx expires
+ * there, and proof + inclusion must finish first, so the offer closes a margin early.
  */
-export function canCancelAt(fromClaimable: number, chainNow: number): boolean {
-  return chainNow + Number(PAYLINK_CANCEL_MARGIN_SECONDS) < fromClaimable
+export function canCancelAt(refundableUntil: number, chainNow: number): boolean {
+  return chainNow + Number(PAYLINK_CANCEL_MARGIN_SECONDS) < refundableUntil
 }
 
 /** Remaining seconds as `m:ss`, or `h:mm:ss` once an hour has elapsed. */

@@ -170,15 +170,15 @@ export const SECONDS_IN_A_DAY = 86400n
 
 /**
  * Seconds after deposit before a paylink becomes claimable. Create sites pass
- * `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable immediately (no
- * `refund_pre_claim` window). Bump this to open a grace period for cancel-before-claim testing.
+ * `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable immediately. The
+ * creator's refund window is independent of this and opens at creation.
  */
 export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
 
 /**
- * Seconds before `from_claimable` at which the wallet stops offering Cancel. `refund_pre_claim`'s
- * window check runs at inclusion, so a cancel proven late in the grace period lands after it and
- * reverts (sponsor pays). Roughly one web proof plus one slot; tune against measured prove time.
+ * Seconds before `refundable_until` at which the wallet stops offering Cancel. The refund tx expires
+ * at `refundable_until`, so a cancel proven late is refused at send or never included. Roughly one
+ * web proof plus one slot; tune against measured prove time.
  */
 export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
 

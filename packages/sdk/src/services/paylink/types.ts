@@ -11,6 +11,7 @@ export {
   type EmailClaimInput,
   type DirectClaimInput,
   type ZkProofClaimInput,
+  type PaylinkWindow,
 } from "@obsidion/core/types"
 
 import { Account } from "@aztec/aztec.js/account"

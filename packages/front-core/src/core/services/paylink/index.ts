@@ -1,6 +1,7 @@
 export {
   refundParamsFromRow,
-  isPaylinkWithinGracePeriod,
+  paylinkWindows,
+  isPaylinkInRefundWindow,
   paylinkRefundEligibility,
   eligibleEscrowRows,
 } from "./refundParamsFromRow"

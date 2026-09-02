@@ -278,17 +278,18 @@ describe("buildActivityRows — the recovery a creator link row offers", () => {
     ).toBe("reclaim")
   })
 
-  it("offers cancel while the grace window is still open", () => {
+  it("offers cancel while the refund window is still open", () => {
     const row = payRow({
       flavor: "direct",
       taggingSecret: `0x${"55".repeat(32)}`,
-      fromClaimable: NOW_SEC + 60,
+      fromClaimable: 0,
       untilClaimable: NOW_SEC + 86_400,
+      refundableUntil: NOW_SEC + 60,
     })
     expect(buildActivityRows([row], directory([]), NOW_SEC)[0].creatorAction).toBe("cancel")
   })
 
-  it("offers nothing while the claim window is open", () => {
+  it("offers nothing while only the claim window is open", () => {
     expect(
       buildActivityRows([escrowRow("direct", NOW_SEC + 60)], directory([]), NOW_SEC)[0]
         .creatorAction,

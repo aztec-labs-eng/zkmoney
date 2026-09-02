@@ -167,7 +167,14 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         secretKey: Fr.random(),
         taggingSecret: Fr.random(),
       })
-      const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr]
+      const depositArgs = [
+        PAYLINK_AMOUNT,
+        0n,
+        untilClaimable,
+        untilClaimable,
+        tokenContract.address,
+        userAddr,
+      ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,
@@ -326,8 +333,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         networkID,
         contractService,
       )
-      const registryContract =
-        await registryServer.deployOidcKeyRegistryAndInitialize(GOOGLE_CLIENT_ID)
+      const registryContract = await registryServer.deployOidcKeyRegistryAndInitialize(
+        GOOGLE_CLIENT_ID,
+      )
       const fixture = await generateZkJwtFixtureForCaller(userAddr.toString(), { persist: false })
       await registerFixtureRegistryEntries({
         registryServer,
@@ -354,6 +362,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         fixtureVkeyHash(fixture),
         preEmailHash,
         0n,
+        untilClaimable,
         untilClaimable,
         tokenContract.address,
         userAddr,
@@ -508,7 +517,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
 
       // ── Short-window link through the production surface: expire → sponsored refund ──
       // Exactly the web reclaim path: deposit opens immediately, the claim window lapses
-      // unclaimed, and refund_post_claim pays the bound sender back under the sender's
+      // unclaimed, and the expired refund branch pays the bound sender back under the sender's
       // authwit (the timestamp check runs at inclusion time, so the refund tx's own block
       // must postdate the window).
       const userTokenService = await TokenService.create(
@@ -535,7 +544,11 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         {
           amount: PAYLINK_AMOUNT,
           token: tokenContract.address,
-          until_claimable: shortUntil,
+          window: {
+            fromClaimable: 0n,
+            untilClaimable: shortUntil,
+            refundableUntil: 0n,
+          },
           email: {
             address: "johnny@obsidion.xyz",
             registryAddress: registryContract.address,
@@ -555,7 +568,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         await sendEmptyTxs(wallet, sandbox.accounts[0]!, 1, sandbox.sponsoredFeePaymentMethod)
       }
       expect(BigInt(await getChainTimestamp(node))).toBeGreaterThan(shortUntil)
-      const refundTx = await paylinkService.refundSponsoredPaylink(shortParams, false, {
+      const refundTx = await paylinkService.refundSponsoredPaylink(shortParams, {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         policy: fpc.policy,
@@ -573,7 +586,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
   })
 
   it(
-    "sponsored cancel (refund_pre_claim) and reclaim (refund_post_claim) of a DIRECT paylink, TEE-attested",
+    "sponsored cancel (inside the refund window) and reclaim (after expiry) of a DIRECT paylink, TEE-attested",
     async () => {
       const { wallet, node, tokenContract, teeSigner, contractService } = sandbox
       const userAddr = user.getAddress()
@@ -591,29 +604,36 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         undefined,
         teeSigner,
       )
-      const sponsor = { fpcAddress: fpc.fpcAddress, fpcArtifact: fpc.fpcArtifact, policy: fpc.policy }
+      const sponsor = {
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
+      }
       const creatorBalance = async () =>
         BigInt(
           (await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })).result,
         )
 
-      // ── Grace window: the web Cancel path. The link opens far in the future, so only the
-      // sender-authorized refund_pre_claim can spend the escrow, on the sponsored rail.
+      // ── Refund window: the web Cancel path. The link opens far in the future, so only the
+      // sender-authorized refund can spend the escrow, on the sponsored rail.
       const balBefore = await creatorBalance()
       const now = BigInt(await getChainTimestamp(node))
       const graceParams = await paylinkService.createSponsoredPaylink(
         {
           amount: PAYLINK_AMOUNT,
           token: tokenContract.address,
-          from_claimable: now + 3600n,
-          until_claimable: now + 7200n,
+          window: {
+            fromClaimable: now + 3600n,
+            untilClaimable: now + 7200n,
+            refundableUntil: now + 7200n,
+          },
           masterSecret: Fr.random(),
         },
         sponsor,
       )
       await waitForPaylinkDepositMined(node, graceParams)
       expect(await creatorBalance()).toBe(balBefore - PAYLINK_AMOUNT)
-      const cancelTx = await paylinkService.refundSponsoredPaylink(graceParams, true, sponsor)
+      const cancelTx = await paylinkService.refundSponsoredPaylink(graceParams, sponsor)
       expect(cancelTx).toBeTruthy()
       expect(await creatorBalance()).toBe(balBefore)
 
@@ -624,7 +644,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         {
           amount: PAYLINK_AMOUNT,
           token: tokenContract.address,
-          until_claimable: shortUntil,
+          window: { fromClaimable: 0n, untilClaimable: shortUntil, refundableUntil: shortUntil },
           masterSecret: Fr.random(),
         },
         sponsor,
@@ -635,7 +655,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         await sendEmptyTxs(wallet, sandbox.accounts[0]!, 1, sandbox.sponsoredFeePaymentMethod)
       }
       expect(BigInt(await getChainTimestamp(node))).toBeGreaterThan(shortUntil)
-      const reclaimTx = await paylinkService.refundSponsoredPaylink(shortParams, false, sponsor)
+      const reclaimTx = await paylinkService.refundSponsoredPaylink(shortParams, sponsor)
       expect(reclaimTx).toBeTruthy()
       expect(await creatorBalance()).toBe(balBefore)
     },
