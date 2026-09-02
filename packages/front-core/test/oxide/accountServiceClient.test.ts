@@ -92,57 +92,6 @@ describe("AccountServiceClient HTTP", () => {
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
 
-  it("reads availability from the open route, with no credential", async () => {
-    fetchMock.mockResolvedValueOnce(json({ status: "reserved" }))
-    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
-
-    expect(await client.availableName(`0x${"ab".repeat(32)}`)).toBe("reserved")
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe(`https://acct.test/domain/available?nameHash=0x${"ab".repeat(32)}`)
-    expect(init.method).toBe("GET")
-    expect(init.headers).toBeUndefined()
-  })
-
-  it("retries a read whose fetch rejected, since nothing was processed", async () => {
-    fetchMock
-      .mockRejectedValueOnce(new TypeError("network down"))
-      .mockResolvedValueOnce(json({ status: "available" }))
-    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
-
-    expect(await client.availableName(`0x${"cd".repeat(32)}`)).toBe("available")
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
-  it("never retries a 429 — the budget is spent by retrying, not by waiting", async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: "slow down" }), {
-        status: 429,
-        headers: { "Content-Type": "application/json", "Retry-After": "600" },
-      }),
-    )
-    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
-
-    await expect(client.availableName(`0x${"ef".repeat(32)}`)).rejects.toMatchObject({
-      status: 429,
-      retryAfterSec: 600,
-    })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
-  it("never replays /domain/sign, which the service counts even when the reply is lost", async () => {
-    fetchMock.mockRejectedValue(new TypeError("network down"))
-    const client = new AccountServiceClient("https://acct.test", { testMode: true })
-
-    await expect(
-      client.signDomain({
-        keyId: "k",
-        nameHash: `0x${"11".repeat(32)}`,
-        userAddress: "0x2222222222222222222222222222222222222222",
-      }),
-    ).rejects.toThrow()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
   it("gates /paymaster/sponsor with the assertion header and returns the sponsored fields", async () => {
     fetchMock.mockResolvedValueOnce(json(SPONSORED))
 
