@@ -34,7 +34,7 @@ import { Buffer } from "buffer"
 import { bytesToHex, getAddress, hexToBytes } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
-import { TAG_REGEX } from "../../utils/normalizeTag"
+import { isTagShape } from "../../utils/normalizeTag"
 
 /* -------------------------------------------------------------------------- */
 /*  Packet type                                                               */
@@ -359,7 +359,7 @@ function bytesToAztec(value: unknown): string {
  * entirely and store a payment route under a homograph.
  */
 function asTag(value: unknown, Err: ErrCtor): string {
-  if (typeof value !== "string" || value.length > MAX_TAG_LENGTH || !TAG_REGEX.test(value)) {
+  if (typeof value !== "string" || value.length > MAX_TAG_LENGTH || !isTagShape(value)) {
     throw new Err("Invalid tag")
   }
   return value
