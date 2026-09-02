@@ -3,14 +3,13 @@ title: XMTP Off-chain Messaging
 ---
 # XMTP Off-chain Messaging
 
-The wallet uses [XMTP](https://xmtp.org) to deliver peer-to-peer messages outside the Aztec protocol. Delivery is best-effort. The messaging system has four parts:
+The wallet uses [XMTP](https://xmtp.org) to deliver peer-to-peer messages outside the Aztec protocol. Delivery is best-effort. The messaging system has three parts:
 
 1. **Registry-based recipient discovery** — before sending an XMTP notification, the wallet resolves a tag through the oxide Registry, then reads the recipient's signed XMTP binding from their account.
-2. **Transfer notifications** — after sending a payment, the sender announces its `txHash`. The recipient verifies the corresponding transfer against their PXE before displaying it.
-3. **Payment requests** — XMTP carries `request`, `request-fulfilled`, and `request-declined` lifecycle messages for requests sent to contacts.
-4. **ConnectBack discovery** — a serverless QR/link packet contains the sharer's XMTP handle. The scanner returns a one-time UUID over XMTP so both users can add each other.
+2. **Payment requests** — XMTP carries `request` and `request-declined` lifecycle messages for requests sent to contacts; fulfilment is joined from the on-chain transfer `meta`.
+3. **ConnectBack discovery** — a serverless QR/link packet contains the sharer's XMTP handle. The scanner returns a one-time UUID over XMTP so both users can add each other.
 
-XMTP only transports these messages. It does not prove payments or identity. The wallet checks transfer and request-fulfilment claims against verified Aztec state. When a forward binding exists, it checks tag claims against the Registry.
+Transfers themselves never ride XMTP — see "Incoming transfers are chain-native" below. XMTP only transports these messages. It does not prove payments or identity. When a forward binding exists, the wallet checks tag claims against the Registry.
 
 > Source of truth: `packages/sdk/src/xmtp/*` (identity, bindings, codecs, and builders), `packages/front-core/src/core/services/RegistryTagResolver.ts` (tag and binding reads), `packages/front-core/src/core/handshake/*` (serverless link codec and flow), `packages/front-core/src/xmtp/*` (transport ports, broadcasters, receivers, and inbox driver), and `packages/mobile/wallet-mobile/src/backend/xmtp/*` (React Native client and adapters).
 
@@ -68,33 +67,17 @@ The flow is:
 
 1. The sharer records the fresh UUID in local `IssuedConnectStorage` and renders the inline link as a QR.
 2. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, and adds the sharer as a contact or pending handshake. It sends the UUID to the packet's XMTP handle as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. If the send fails, the wallet stores it in `PendingConnectBackStorage` and retries on XMTP startup and later foreground transitions.
-3. The sharer's `ConnectBackReceiver` matches the UUID against its local issued ledger and attributes the contact to the authenticated DM sender. A claimed tag on the payload is accepted only after a Registry forward-resolve whose published XMTP binding matches that sender; otherwise the scanner is stored handle-only. It adds the scanner idempotently and removes the UUID. There is no server blob to revoke.
+3. The sharer's `ConnectBackReceiver` matches the UUID against its local issued ledger and attributes the contact to the authenticated DM sender. It adds the scanner idempotently and removes the UUID. There is no server blob to revoke.
 
-A ConnectBack that does not carry a verifiable claimed tag does not establish a verified payment route. The sharer stores that scanner as a non-routable `pending-handshake` contact keyed by the XMTP handle. A later Registry-backed L2 add can update the contact.
+The wallet cannot reverse-resolve an XMTP address to a tag or L2 address. The sharer therefore stores the scanner as a non-routable `pending-handshake` contact keyed by the XMTP handle. A later Registry-backed L2 add can update the contact. A ConnectBack alone does not establish a verified payment route.
 
 The inline packet is unencrypted and cannot be revoked. Anyone who sees a packet containing an L2 address learns that address permanently. The fragment is not sent in the HTTP request, but clients can still copy or log it, and recipients can share it.
 
-## Transfer notifications and incoming discovery
+## Incoming transfers are chain-native (no XMTP)
 
-The sender uses XMTP to announce a transfer; the recipient verifies the claim against the chain before trusting it.
+Transfers carry no XMTP message. The sender packs its bare tag (and any memo / payment-request id) into the on-chain `Transfer.meta` passthrough (`packages/sdk/src/services/transferMeta.ts`), and the recipient's `TransferEventScanner` (`packages/front-core/src/core/services/transactions/TransferEventScanner.ts`) polls the wallet's own private `Transfer` events from a persisted block cursor. Discovery needs no sender registration: the token's unconstrained delivery establishes a non-interactive handshake on the standard `HandshakeRegistry` inside the transfer transaction, and the recipient's PXE sync reads handshakes addressed to it back off the registry.
 
-### Wire format
-
-- **Content type:** `obsidion.xyz/aztec-send-transfer:2.0`
-- **Codec:** `packages/sdk/src/xmtp/AztecSendTransferCodec.ts`; UTF-8 JSON, Zod-validated on encode and decode.
-- **Payload:** `senderTag`, token address, base-unit `amount`, `decimals`, `networkId`, required `txHash`, and optional `tokenSymbol` and `memo`.
-
-OxideToken delivers both the private note and `TransferEvent` with `MessageDelivery::onchain_constrained()`. The recipient discovers the event through PXE sync, finds it by `txHash`, and checks the decoded event against the notification claims with `TokenService.verifyTransferClaims`. The XMTP payload does not contain event ciphertext.
-
-### Send and receive
-
-During pre-send tag resolution, the wallet resolves the recipient's current signed binding. After `txHash` is available, it uses `TransferBroadcaster` to send the typed message with the resolved XMTP address. A missing binding, an unreachable XMTP inbox, or a transport failure does not affect the on-chain transfer.
-
-`XmtpInboxReceiverDriver` listens to the message stream and runs periodic sweeps. It uses persisted per-conversation cursors and limits verifier work. It sends each transfer message to `TransferReceiver`, which resolves the sender tag through the Registry, checks the transaction receipt, verifies the on-chain event, checks its recipient and sender, and only then stores the incoming transfer.
-
-The XMTP message can arrive before the transaction is mined or before the recipient's PXE has scanned its block. In that case, the receiver returns a pending receive hint to the driver. The driver stores the hint, and the poller retries verification. The wallet does not show unverified claims as completed transfers.
-
-The repository targets Aztec v5.1.0. `HandshakeRegistry` is the upstream standard contract imported from `@aztec/standard-contracts/handshake-registry` for constrained-delivery flows; it does not provide wallet discovery. Current XMTP transfer notifications use the v2 `txHash` to identify the OxideToken event delivered through the constrained on-chain path.
+The claimed tag is display attribution only. The scanner forward-resolves it through the Registry and keeps it only when it resolves to the on-chain `Transfer.from`; otherwise the row shows the raw sender address and no contact is auto-added. The funds are credited either way — the note is real regardless of what the meta claims.
 
 ## Payment requests
 
@@ -105,10 +88,11 @@ Payment requests are shipped. A request is off-chain metadata plus a notificatio
 `AztecPaymentRequestCodec` is in `packages/sdk/src/xmtp/AztecPaymentRequestCodec.ts`. Its XMTP content type is **`obsidion.xyz/payment-request:1.0`**. The `authorityId` (domain) is `obsidion.xyz`, the type is `payment-request`, the major version is 1, and the minor version is 0. The codec encodes a Zod-validated UTF-8 JSON union discriminated by `kind` and joined by `requestId`:
 
 - `request` carries the requester tag, token, base-unit amount, decimals, network, and optional note/expiry.
-- `request-fulfilled` carries the request id, fulfilment transaction hash, and network.
 - `request-declined` carries the request id and network.
 
-Fallback text is generic: `Payment request`, `Request paid`, or `Request declined`. This keeps request details out of fallback rendering for clients without the codec.
+`requestId` is a `0x`-hex BN254 field. Fulfilment has no XMTP message: the fulfilling L2 send carries the request id as the on-chain `Transfer.meta` reference entry.
+
+Fallback text is generic: `Payment request` or `Request declined`. This keeps request details out of fallback rendering for clients without the codec.
 
 ### Delivery and verification
 
@@ -116,4 +100,4 @@ Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. On 
 
 `XmtpInboxReceiverDriver` sends inbound lifecycle messages to front-core's `RequestReceiver`. The receiver accepts a request announcement only when the authenticated XMTP peer matches the claimed requester's signed Registry binding. It accepts a declined signal only when the peer matches the stored contact's binding.
 
-A `request-fulfilled` signal is never sufficient proof of payment. `RequestReceiver` looks up the cited hash among verified incoming transfers and requires the token and amount to satisfy the outgoing request. If the transfer has not verified yet, it stores only the claimed hash. `requestFulfillmentReconciler` marks the request as fulfilled when the verified receive later arrives. For link requests without a fixed contact, this on-chain check replaces the sender-binding check.
+Fulfilment is joined on-chain. When a verified incoming transfer lands, `requestFulfillmentReconciler` reads the request id from its `Transfer.meta`, finds the pending outgoing row with that id, and marks it fulfilled when the token and amount satisfy the request — and, for a contact request, when the verified sender is that contact. Link requests accept any verified payer. The transfer itself is discovered by the chain scan.
