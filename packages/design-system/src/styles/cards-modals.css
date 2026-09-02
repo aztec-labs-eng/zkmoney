@@ -270,7 +270,8 @@
   display: inline;
 }
 .zkm-hint__trigger {
-  text-decoration: underline wavy;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 2px;
   text-decoration-color: rgba(191, 194, 215, 0.55);
   text-underline-offset: 3px;
   cursor: help;
