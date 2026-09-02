@@ -1,0 +1,166 @@
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+vi.mock("@obsidion/web-ds", () => ({
+  Icon: () => null,
+  Spinner: () => null,
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    isDisabled,
+  }: {
+    title: string
+    onClick?: () => void
+    isDisabled?: boolean
+  }) => (
+    <button onClick={onClick} disabled={isDisabled}>
+      {title}
+    </button>
+  ),
+}))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ accountServiceUrl: "https://account.test/" }),
+}))
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({ ensDomain: "oxidestaging.eth" }),
+  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
+}))
+
+const { probeNameAvailability } = await import("../src/features/onboarding/nameAvailability")
+const { InvitationStep } = await import("../src/features/onboarding/steps/InvitationStep")
+
+const answering = (body: unknown, status = 200) =>
+  vi.fn(async (_url: string) => new Response(JSON.stringify(body), { status }))
+
+describe("probeNameAvailability", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("hashes the tag against the wire domain and passes the service status through", async () => {
+    const fetchMock = answering({ status: "reserved" })
+    vi.stubGlobal("fetch", fetchMock)
+
+    expect(await probeNameAvailability("satoshi")).toBe("reserved")
+    const url = new URL(fetchMock.mock.calls[0][0])
+    expect(url.origin + url.pathname).toBe("https://account.test/domain/available")
+    expect(url.searchParams.get("nameHash")).toMatch(/^0x[0-9a-f]{64}$/)
+  })
+
+  it("reads a refusal, an unrecognised status and a dead network as unknown", async () => {
+    vi.stubGlobal("fetch", answering({ error: "down" }, 503))
+    expect(await probeNameAvailability("satoshi")).toBe("unknown")
+
+    vi.stubGlobal("fetch", answering({ status: "maybe" }))
+    expect(await probeNameAvailability("satoshi")).toBe("unknown")
+
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("offline")
+    })
+    expect(await probeNameAvailability("satoshi")).toBe("unknown")
+  })
+})
+
+/** The typed tag is probed while the user is still on the invitation step. */
+describe("InvitationStep availability", () => {
+  let container: HTMLDivElement
+  let root: Root
+  const onUnlock = vi.fn()
+
+  const render = async () => {
+    await act(async () => {
+      root.render(
+        <InvitationStep
+          busy={false}
+          header={<span />}
+          checkAvailability
+          onUnlock={onUnlock}
+          onCancelSignIn={vi.fn()}
+        />,
+      )
+    })
+  }
+  const cta = () => container.querySelector("button")!
+  const type = async (value: string) => {
+    const input = container.querySelector("input")!
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+      setter.call(input, value)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  }
+  /** Past the probe's debounce, with the answer applied. */
+  const settle = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 450))
+    })
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  })
+
+  it("blocks a name held by another claim", async () => {
+    vi.stubGlobal("fetch", answering({ status: "reserved" }))
+    await render()
+    await type("satoshi")
+    await settle()
+
+    expect(container.textContent).toContain("is being claimed by someone else")
+    expect(cta().disabled).toBe(true)
+    await act(async () => cta().click())
+    expect(onUnlock).not.toHaveBeenCalled()
+  })
+
+  it("blocks a blocklisted name", async () => {
+    vi.stubGlobal("fetch", answering({ status: "blocked" }))
+    await render()
+    await type("admin")
+    await settle()
+
+    expect(container.textContent).toContain("isn't available")
+    expect(cta().disabled).toBe(true)
+  })
+
+  it("confirms a free name and lets it through", async () => {
+    vi.stubGlobal("fetch", answering({ status: "available" }))
+    await render()
+    await type("satoshi")
+    await settle()
+
+    expect(container.textContent).toContain("is available")
+    expect(cta().disabled).toBe(false)
+    await act(async () => cta().click())
+    expect(onUnlock).toHaveBeenCalledWith("satoshi")
+  })
+
+  it("stays out of the way when the service cannot answer", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("offline")
+    })
+    await render()
+    await type("satoshi")
+    await settle()
+
+    expect(container.textContent).not.toContain("available")
+    expect(cta().disabled).toBe(false)
+  })
+
+  it("never probes a malformed tag", async () => {
+    const fetchMock = answering({ status: "available" })
+    vi.stubGlobal("fetch", fetchMock)
+    await render()
+    await type("not a tag!")
+    await settle()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(cta().disabled).toBe(true)
+  })
+})
