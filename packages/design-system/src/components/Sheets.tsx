@@ -1,4 +1,12 @@
-import { useId, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react"
+import {
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react"
 import { DestructiveActionButton, PrimaryGradientButton } from "./Buttons"
 import { GlassCircleButton } from "./GlassCircle"
 import { GradientText } from "./GradientText"
@@ -138,52 +146,62 @@ export function ConfirmationSheetPartyCard({
 export interface ConfirmationSheetDetailRowProps {
   label: ReactNode
   value: ReactNode
-  /** One-line explanation behind an info button after the label; toggles under the row. */
+  /** One-line explanation of the label; shows on hover, focus, or tap, hides on Escape. */
   hint?: ReactNode
 }
 
 /** Label/value line in a confirmation sheet (fee, total, network …). */
 export function ConfirmationSheetDetailRow({ label, value, hint }: ConfirmationSheetDetailRowProps) {
   const [open, setOpen] = useState(false)
-  const id = useId()
-  const labelId = `${id}-label`
-  const hintId = `${id}-hint`
-  const aboutId = `${id}-about`
-  const onHintKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+  const hovering = useRef(false)
+  const pointerDown = useRef(false)
+  const hintId = useId()
+  const onHover = (event: PointerEvent<HTMLSpanElement>, next: boolean) => {
+    if (event.pointerType === "touch") return
+    hovering.current = next
+    setOpen(next)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "Escape" || !open) return
     event.stopPropagation()
     setOpen(false)
   }
   return (
-    <>
-      <div className="zkm-confirm-detail-row">
-        <span className="zkm-confirm-detail-row__label">
-          {hint == null ? label : <span id={labelId}>{label}</span>}
-          {hint != null && (
+    <div className="zkm-confirm-detail-row">
+      <span className="zkm-confirm-detail-row__label">
+        {hint == null ? (
+          label
+        ) : (
+          <span
+            className="zkm-hint"
+            onPointerEnter={(event) => onHover(event, true)}
+            onPointerLeave={(event) => onHover(event, false)}
+          >
             <button
               type="button"
-              className="zkm-btn-reset zkm-confirm-detail-row__hint-btn"
-              aria-labelledby={`${aboutId} ${labelId}`}
-              aria-expanded={open}
-              aria-controls={open ? hintId : undefined}
-              onClick={() => setOpen((current) => !current)}
-              onKeyDown={onHintKeyDown}
+              className="zkm-btn-reset zkm-hint__trigger"
+              aria-describedby={hintId}
+              onPointerDown={() => {
+                pointerDown.current = true
+              }}
+              onPointerUp={() => {
+                pointerDown.current = false
+              }}
+              onFocus={() => !pointerDown.current && setOpen(true)}
+              onBlur={() => setOpen(false)}
+              onClick={() => !hovering.current && setOpen((current) => !current)}
+              onKeyDown={onKeyDown}
             >
-              <span id={aboutId} className="zkm-sr-only">
-                About
-              </span>
-              <Icon name="info-circle" size={14} />
+              {label}
             </button>
-          )}
-        </span>
-        <span className="zkm-confirm-detail-row__value">{value}</span>
-      </div>
-      {open && (
-        <p id={hintId} className="zkm-confirm-detail-row__hint">
-          {hint}
-        </p>
-      )}
-    </>
+            <span role="tooltip" id={hintId} className="zkm-hint__body" hidden={!open}>
+              {hint}
+            </span>
+          </span>
+        )}
+      </span>
+      <span className="zkm-confirm-detail-row__value">{value}</span>
+    </div>
   )
 }
 
