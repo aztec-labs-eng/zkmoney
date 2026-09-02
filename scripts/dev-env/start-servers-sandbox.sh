@@ -230,13 +230,11 @@ echo "Starting PostgreSQL + Redis..."
 (cd "$BACKEND_DIR" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
 
-# 2. Create tables if needed
-# account-service (App-Attest counters + claim ledgers) on the shared root-compose Postgres (:5432).
-# CREATE DATABASE covers volumes predating POSTGRES_DB=account_service; migrations are idempotent.
+# 2. Create the account-service database (App-Attest counters + claim ledgers) on the shared
+# root-compose Postgres (:5432). CREATE DATABASE covers volumes predating
+# POSTGRES_DB=account_service. The tables themselves are the migration step below.
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) \
   || echo "  account_service DB already exists"
-(cd "$BACKEND_DIR/account-service" && "${PNPM[@]}" db:migrate) \
-  || echo "  WARNING: account-service migrations failed — App-Attest endpoints will 500"
 
 # Per-generation port offset (frozen/non-canonical uses +100; canonical/base uses 0). Must match
 # GENERATIONS[<gen>].services (@obsidion/core) — the URLs the app routes each generation to.
@@ -259,7 +257,7 @@ ACCOUNT_DB_MIGRATED=0
 for _ in $(seq 1 30); do
   (cd "$BACKEND_DIR/account-service" && \
     DATABASE_URL="postgresql://postgres:postgres@localhost:5432/account_service" \
-    pnpm db:migrate) && { ACCOUNT_DB_MIGRATED=1; break; }
+    "${PNPM[@]}" db:migrate) && { ACCOUNT_DB_MIGRATED=1; break; }
   sleep 2
 done
 # account-service's /health does not read postgres, so the endpoint summary calls the stack up
