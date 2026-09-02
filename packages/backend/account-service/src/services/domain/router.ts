@@ -22,6 +22,8 @@ import {
   type CredentialContext,
   type CredentialGateOptions,
 } from "../../gating/credential.js"
+import { timingSafeEqual } from "crypto"
+
 import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import type { DomainService } from "./domain_service.js"
 
@@ -36,18 +38,6 @@ const SignSchema = z.object({
     .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject"),
   nameHash: z.string().regex(HEX32, "nameHash must be a 0x 32-byte hex string"),
   userAddress: z.string().regex(ADDRESS, "userAddress must be a 0x 20-byte address"),
-  /** The campaign's signed word that this subject earned the reduced schedule. Optional: without
-   * it the name is quoted the standard schedule. */
-  campaignStatus: z
-    .object({
-      camp: z.number().int(),
-      subject: z.string().regex(ADDRESS),
-      nameHash: z.string().regex(HEX32),
-      issuedAt: z.string().regex(/^\d+$/),
-      expiry: z.string().regex(/^\d+$/),
-      signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
-    })
-    .optional(),
 })
 
 const AvailableSchema = z.object({
@@ -57,12 +47,46 @@ const AvailableSchema = z.object({
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
 
+/** Camps the campaign may record. Both earn the same schedule; the value is kept for operators
+ * reading the table, not to branch on. */
+const EntitlementSchema = z.object({
+  subject: z.string().regex(ADDRESS, "subject must be a 0x 20-byte address"),
+  camp: z.enum(["zkmoney", "invites"]),
+})
+
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   limiters: Pick<AccountServiceLimiters, "onboardingGated">,
+  entitlementsToken: string,
 ): Router {
   const router = Router()
+
+  /**
+   * Server-to-server write from the campaign: "this subject earned the tag". Gated by a shared
+   * bearer token, not the bootstrap-key credential — the caller is a service, and no user request
+   * may reach it. An unset token leaves the route unmounted, so a deployment that never configured
+   * one cannot be written to at all.
+   */
+  if (entitlementsToken) {
+    router.post("/entitlements", validateRequest(EntitlementSchema), async (req, res) => {
+      const presented = (req.header("authorization") ?? "").replace(/^Bearer /, "")
+      const expected = entitlementsToken
+      const ok =
+        presented.length === expected.length &&
+        timingSafeEqual(Buffer.from(presented), Buffer.from(expected))
+      if (!ok) {
+        res.status(401).json({ error: "unauthorized" })
+        return
+      }
+      try {
+        const created = await service.grantEntitlement(req.body.subject, req.body.camp)
+        res.json({ created })
+      } catch (err) {
+        respondHttpError(res, err, "domain/entitlements")
+      }
+    })
+  }
 
   router.get("/info", (_req, res) => {
     res.json({
@@ -111,7 +135,6 @@ export function createDomainRouter(
           // Test mode runs the gate as a pass-through and stamps no subject; the caller's keyId
           // stands in there, where nothing is a security property anyway.
           credentialSubject: (ctx.credentialSubject ?? req.body.keyId) as `0x${string}`,
-          campaignStatus: req.body.campaignStatus,
         })
         res.json(out)
       } catch (err) {

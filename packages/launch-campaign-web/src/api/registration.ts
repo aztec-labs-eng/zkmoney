@@ -77,9 +77,6 @@ export interface ReserveNameRequest {
   signature: string | undefined
   /** The end user's address, relayed so account-service's limiter budgets per viewer. */
   forwardedFor: string | null
-  /** The campaign's signed word that this subject earned the reduced schedule. Undefined quotes
-   * the standard one. */
-  campaignStatus?: unknown
 }
 
 export interface ReserveNameResult {
@@ -168,7 +165,6 @@ export async function proxyReserveName(
             keyId: req.keyId,
             nameHash: req.nameHash,
             userAddress: req.userAddress,
-            ...(req.campaignStatus ? { campaignStatus: req.campaignStatus } : {}),
           }),
         ),
       () => false,
@@ -265,5 +261,45 @@ export async function proxyCheckAvailability(
   } catch (err) {
     console.error("[registration] account-service unreachable:", err)
     return { status: 503, body: { error: "claim server unavailable" } }
+  }
+}
+
+export interface GrantEntitlementRequest {
+  subject: string
+  camp: string
+  /** Shared bearer token; both services must carry the same value. Empty skips the call, which is
+   * what an environment with no token configured wants — account-service does not mount the route
+   * there either. */
+  token: string
+}
+
+/**
+ * Tells account-service that `subject` earned their tag, so it quotes the reduced schedule when
+ * they register (`POST /domain/entitlements`). Server-to-server: the caller is this service, not a
+ * user, so it presents a shared bearer token rather than a bootstrap-key signature.
+ *
+ * Best-effort by design. The write is idempotent on the far side, and every path that can grant one
+ * runs again on the user's next action, so a failure here costs a retry rather than the tag. It is
+ * never allowed to fail the request that triggered it.
+ */
+export async function grantEntitlement(
+  deps: ReserveNameDeps,
+  req: GrantEntitlementRequest,
+): Promise<boolean> {
+  if (!req.token) return false
+  try {
+    const result = await postJson(
+      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/entitlements`,
+      { "content-type": "application/json", authorization: `Bearer ${req.token}` },
+      JSON.stringify({ subject: req.subject, camp: req.camp }),
+    )
+    if (result.status >= 400) {
+      console.error("[entitlements] account-service refused the grant:", result.status, result.body)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.error("[entitlements] account-service unreachable:", err)
+    return false
   }
 }
