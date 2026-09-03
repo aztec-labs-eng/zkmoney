@@ -17,6 +17,7 @@ vi.mock("../src/features/migration/historicTokenContext", () => ({
 }))
 
 const { refundDepsForRow } = await import("../src/features/paylink/sponsoredPaylink")
+type SponsoredPaylinkDeps = Parameters<typeof refundDepsForRow>[0]
 
 const CURRENT = "0x" + "02".repeat(32)
 const HISTORIC = "0x" + "01".repeat(32)
@@ -27,7 +28,7 @@ const liveDeps = {
   contractService: {},
   teeSigner: { live: true },
   rollupAddress: "0xrollup",
-} as never
+} as unknown as SponsoredPaylinkDeps
 const row = (tokenAddress?: string) => ({ tokenAddress } as never)
 
 describe("refundDepsForRow", () => {
