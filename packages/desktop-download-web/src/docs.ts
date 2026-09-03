@@ -9,7 +9,7 @@ import docsTrustAndExitMd from "../content/trust-and-exit.md?raw"
 import docsWithdrawMd from "../content/withdraw.md?raw"
 import howItWorksMd from "../../web-wallet-desktop/HOW-IT-WORKS.md?raw"
 import userGuideMd from "../../web-wallet-desktop/USER-GUIDE.md?raw"
-import { faqMarkdown, parseFaq } from "./faq"
+import { type FaqEntry, faqMarkdown, parseFaq, publishedFaq } from "./faq"
 
 export type DocPage = {
   /** Browser-tab title. */
@@ -37,67 +37,78 @@ function rewriteDocLinks(markdown: string): string {
 
 /**
  * Every page the site serves, in sidebar order. Entries under /docs are product documentation
- * written in this package (the FAQ is structured entries in content/faq.json, rendered to markdown
- * by src/faq.ts); /guide and /how-it-works are the desktop docs, bundled verbatim at build time
- * from their canonical home in packages/web-wallet-desktop/.
+ * written in this package; /guide and /how-it-works are the desktop docs, bundled verbatim at
+ * build time from their canonical home in packages/web-wallet-desktop/.
+ *
+ * The FAQ is structured entries in content/faq.json, rendered to markdown by src/faq.ts. Its route
+ * exists only while at least one entry is `published`: with none, the page is not-found and the
+ * sidebar has no link, which keeps the rule that no page can exist unlisted.
  */
-export const DOC_PAGES: Record<string, DocPage> = {
-  "/docs": {
-    title: "zk.money documentation",
-    markdown: docsIndexMd,
-    nav: { group: "zk.money", label: "Overview" },
-  },
-  "/docs/get-started": {
-    title: "Get started — zk.money",
-    markdown: docsGetStartedMd,
-    nav: { group: "zk.money", label: "Get started" },
-  },
-  "/docs/deposit": {
-    title: "Put money in — zk.money",
-    markdown: docsDepositMd,
-    nav: { group: "zk.money", label: "Put money in" },
-  },
-  "/docs/send-and-receive": {
-    title: "Send and receive money — zk.money",
-    markdown: docsSendAndReceiveMd,
-    nav: { group: "zk.money", label: "Send and receive money" },
-  },
-  "/docs/withdraw": {
-    title: "Take money out — zk.money",
-    markdown: docsWithdrawMd,
-    nav: { group: "zk.money", label: "Take money out" },
-  },
-  "/docs/limits": {
-    title: "Limits and availability — zk.money",
-    markdown: docsLimitsMd,
-    nav: { group: "zk.money", label: "Limits and availability" },
-  },
-  "/docs/trust-and-exit": {
-    title: "Trust and exit — zk.money",
-    markdown: docsTrustAndExitMd,
-    nav: { group: "zk.money", label: "Trust and exit" },
-  },
-  "/docs/glossary": {
-    title: "Glossary — zk.money",
-    markdown: docsGlossaryMd,
-    nav: { group: "zk.money", label: "Glossary" },
-  },
-  "/docs/faq": {
-    title: "FAQ — zk.money",
-    markdown: faqMarkdown(parseFaq(docsFaqJson)),
-    nav: { group: "zk.money", label: "FAQ" },
-  },
-  "/guide": {
-    title: "zk.money Desktop — User guide",
-    markdown: rewriteDocLinks(userGuideMd),
-    nav: { group: "Desktop app", label: "User guide" },
-  },
-  "/how-it-works": {
-    title: "zk.money Desktop — How it works",
-    markdown: rewriteDocLinks(howItWorksMd),
-    nav: { group: "Desktop app", label: "How the desktop app works" },
-  },
+export function buildDocPages(faq: FaqEntry[]): Record<string, DocPage> {
+  return {
+    "/docs": {
+      title: "zk.money documentation",
+      markdown: docsIndexMd,
+      nav: { group: "zk.money", label: "Overview" },
+    },
+    "/docs/get-started": {
+      title: "Get started — zk.money",
+      markdown: docsGetStartedMd,
+      nav: { group: "zk.money", label: "Get started" },
+    },
+    "/docs/deposit": {
+      title: "Put money in — zk.money",
+      markdown: docsDepositMd,
+      nav: { group: "zk.money", label: "Put money in" },
+    },
+    "/docs/send-and-receive": {
+      title: "Send and receive money — zk.money",
+      markdown: docsSendAndReceiveMd,
+      nav: { group: "zk.money", label: "Send and receive money" },
+    },
+    "/docs/withdraw": {
+      title: "Take money out — zk.money",
+      markdown: docsWithdrawMd,
+      nav: { group: "zk.money", label: "Take money out" },
+    },
+    "/docs/limits": {
+      title: "Limits and availability — zk.money",
+      markdown: docsLimitsMd,
+      nav: { group: "zk.money", label: "Limits and availability" },
+    },
+    "/docs/trust-and-exit": {
+      title: "Trust and exit — zk.money",
+      markdown: docsTrustAndExitMd,
+      nav: { group: "zk.money", label: "Trust and exit" },
+    },
+    "/docs/glossary": {
+      title: "Glossary — zk.money",
+      markdown: docsGlossaryMd,
+      nav: { group: "zk.money", label: "Glossary" },
+    },
+    ...(publishedFaq(faq).length > 0
+      ? {
+          "/docs/faq": {
+            title: "FAQ — zk.money",
+            markdown: faqMarkdown(faq),
+            nav: { group: "zk.money", label: "FAQ" },
+          },
+        }
+      : {}),
+    "/guide": {
+      title: "zk.money Desktop — User guide",
+      markdown: rewriteDocLinks(userGuideMd),
+      nav: { group: "Desktop app", label: "User guide" },
+    },
+    "/how-it-works": {
+      title: "zk.money Desktop — How it works",
+      markdown: rewriteDocLinks(howItWorksMd),
+      nav: { group: "Desktop app", label: "How the desktop app works" },
+    },
+  }
 }
+
+export const DOC_PAGES: Record<string, DocPage> = buildDocPages(parseFaq(docsFaqJson))
 
 /**
  * The site's whole route table. `vercel.json` hands every unmatched path to index.html, so this

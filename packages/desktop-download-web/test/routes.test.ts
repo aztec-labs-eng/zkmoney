@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { DOC_PAGES, docNav, resolveRoute } from "../src/docs"
+import faqJson from "../content/faq.json?raw"
+import { DOC_PAGES, buildDocPages, docNav, resolveRoute } from "../src/docs"
+import { type FaqEntry, parseFaq, publishedFaq } from "../src/faq"
+
+/** The FAQ route and its sidebar entry exist only while content/faq.json has a published entry. */
+const FAQ_LIVE = publishedFaq(parseFaq(faqJson)).length > 0
 
 const EXPECTED_ROUTES = [
   "/docs",
@@ -10,7 +15,7 @@ const EXPECTED_ROUTES = [
   "/docs/limits",
   "/docs/trust-and-exit",
   "/docs/glossary",
-  "/docs/faq",
+  ...(FAQ_LIVE ? ["/docs/faq"] : []),
   "/guide",
   "/how-it-works",
 ]
@@ -27,11 +32,18 @@ const EXPECTED_NAV = [
       "Limits and availability",
       "Trust and exit",
       "Glossary",
-      "FAQ",
+      ...(FAQ_LIVE ? ["FAQ"] : []),
     ],
   },
   { group: "Desktop app", labels: ["User guide", "How the desktop app works"] },
 ]
+
+const DRAFT: FaqEntry = { id: "a", status: "draft", question: "Draft?", answer: "Hidden." }
+const PUBLISHED: FaqEntry = { id: "b", status: "published", question: "Live?", answer: "Shown." }
+
+function labels(pages: Record<string, { nav: { label: string } }>): string[] {
+  return Object.values(pages).map((page) => page.nav.label)
+}
 
 describe("the route table", () => {
   it("serves exactly the published routes, in order", () => {
@@ -43,6 +55,29 @@ describe("the route table", () => {
       expect(DOC_PAGES[path].title.length).toBeGreaterThan(0)
       expect(DOC_PAGES[path].markdown.length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe("the FAQ route", () => {
+  it("does not exist while no entry is published", () => {
+    const pages = buildDocPages([DRAFT])
+    expect(Object.keys(pages)).not.toContain("/docs/faq")
+    expect(labels(pages)).not.toContain("FAQ")
+  })
+
+  it("appears after Glossary, with a sidebar link, once an entry is published", () => {
+    const pages = buildDocPages([DRAFT, PUBLISHED])
+    const keys = Object.keys(pages)
+    expect(keys.indexOf("/docs/faq")).toBe(keys.indexOf("/docs/glossary") + 1)
+    expect(keys.indexOf("/docs/faq")).toBe(keys.indexOf("/guide") - 1)
+    expect(labels(pages)).toContain("FAQ")
+  })
+
+  it("renders only the published entries", () => {
+    const md = buildDocPages([DRAFT, PUBLISHED])["/docs/faq"].markdown
+    expect(md).toContain("## Live?")
+    expect(md).not.toContain("Draft?")
+    expect(md).not.toContain("Hidden.")
   })
 })
 

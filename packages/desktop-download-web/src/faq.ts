@@ -11,9 +11,9 @@ export type FaqEntry = {
   /** Stable key for the entry, kebab-case. Never shown; exists so an edit can name the entry. */
   id: string
   /**
-   * Editorial state. `draft` is copy that has not had its final sign-off; `published` has. The
-   * page renders both today, so the field records where an entry is in review rather than hiding
-   * it from the preview. Gate rendering on it here if that changes.
+   * Editorial state. `draft` is copy that has not had its final sign-off; `published` has. Only
+   * `published` entries render, and the page and its sidebar link exist only while at least one
+   * entry is published.
    */
   status: FaqStatus
   /** Plain text, shown as the section heading. */
@@ -54,8 +54,16 @@ export function parseFaq(raw: string): FaqEntry[] {
   })
 }
 
-/** One markdown document: the page title, then each question as a section. */
+/** The entries that render: `published` only. */
+export function publishedFaq(entries: FaqEntry[]): FaqEntry[] {
+  return entries.filter((entry) => entry.status === "published")
+}
+
+/**
+ * One markdown document: the page title, then each published question as a section. Drafts are
+ * dropped here, so no caller can render one by accident.
+ */
 export function faqMarkdown(entries: FaqEntry[]): string {
-  const sections = entries.map((entry) => `## ${entry.question}\n\n${entry.answer}`)
+  const sections = publishedFaq(entries).map((entry) => `## ${entry.question}\n\n${entry.answer}`)
   return ["# FAQ", ...sections].join("\n\n") + "\n"
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import faqJson from "../content/faq.json?raw"
-import { faqMarkdown, parseFaq } from "../src/faq"
+import { faqMarkdown, parseFaq, publishedFaq } from "../src/faq"
 
 describe("content/faq.json", () => {
   const entries = parseFaq(faqJson)
@@ -72,19 +72,44 @@ describe("parseFaq", () => {
   })
 })
 
-describe("faqMarkdown", () => {
-  it("starts with the page title and renders every question as a heading, in order", () => {
-    const md = faqMarkdown([
+describe("publishedFaq", () => {
+  it("keeps published entries, in order, and drops drafts", () => {
+    const entries = [
       { id: "one", status: "draft", question: "One?", answer: "First." },
+      { id: "two", status: "published", question: "Two?", answer: "Second." },
+      { id: "three", status: "published", question: "Three?", answer: "Third." },
+    ] as const
+    expect(publishedFaq([...entries]).map((e) => e.id)).toEqual(["two", "three"])
+  })
+})
+
+describe("faqMarkdown", () => {
+  it("starts with the page title and renders every published question as a heading, in order", () => {
+    const md = faqMarkdown([
+      { id: "one", status: "published", question: "One?", answer: "First." },
       { id: "two", status: "published", question: "Two?", answer: "Second." },
     ])
     expect(md).toBe("# FAQ\n\n## One?\n\nFirst.\n\n## Two?\n\nSecond.\n")
   })
 
-  it("renders the committed FAQ with one heading per entry", () => {
+  it("leaves drafts out", () => {
+    const md = faqMarkdown([
+      { id: "one", status: "draft", question: "One?", answer: "First." },
+      { id: "two", status: "published", question: "Two?", answer: "Second." },
+    ])
+    expect(md).toBe("# FAQ\n\n## Two?\n\nSecond.\n")
+  })
+
+  it("renders only the title when nothing is published", () => {
+    expect(faqMarkdown([{ id: "one", status: "draft", question: "One?", answer: "A." }])).toBe(
+      "# FAQ\n",
+    )
+  })
+
+  it("renders the committed FAQ with one heading per published entry", () => {
     const entries = parseFaq(faqJson)
     const md = faqMarkdown(entries)
     const headings = [...md.matchAll(/^## (.+)$/gm)].map((m) => m[1])
-    expect(headings).toEqual(entries.map((e) => e.question))
+    expect(headings).toEqual(publishedFaq(entries).map((e) => e.question))
   })
 })

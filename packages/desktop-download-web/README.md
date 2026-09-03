@@ -125,8 +125,9 @@ The FAQ is the one page that is not a markdown file. `content/faq.json` is a lis
 unique ids, `status` of `draft` or `published`, no blank question or answer) and renders the list as one markdown document, so the page goes
 through the same pipeline, sidebar and link check as every other doc. Adding, removing or reordering
 a question is an edit to one entry. Answers are markdown, and review flags live in them as HTML
-comments, as in the other pages. `status` records where an entry is in review; the page renders
-both states today. `test/faq.test.ts` pins the shape check.
+comments, as in the other pages. Only `published` entries render, and the `/docs/faq` route and its sidebar
+link exist only while at least one entry is published; with none, the path is not-found, which keeps
+the rule that no page exists unlisted. `test/faq.test.ts` pins the shape check and the gate.
 
 ## Bundled desktop docs (/guide, /how-it-works)
 

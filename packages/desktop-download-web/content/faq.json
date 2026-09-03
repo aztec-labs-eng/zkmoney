@@ -15,7 +15,7 @@
     "id": "network-and-tokens",
     "status": "draft",
     "question": "What network is zk.money built on, and which tokens can I use?",
-    "answer": "zk.money runs on Aztec, a privacy-focused Layer 2 on Ethereum. Transactions are proven on your device before they're sent, so your private data never leaves it. At launch your balance is held in DAI, with more tokens added over time. You can deposit DAI directly, or send USDC or USDT and they're swapped to DAI as they come in. Withdrawals go back to Ethereum mainnet."
+    "answer": "zk.money runs on Aztec, a privacy-focused Layer 2 on Ethereum. Transactions are proven on your device before they're sent, so your keys and balances never leave it. At launch your balance is held in DAI, with more tokens added over time. You can deposit DAI directly, or send USDC or USDT and they're swapped to DAI as they come in. Withdrawals go back to Ethereum mainnet."
   },
   {
     "id": "who-can-see-my-payments",
@@ -33,7 +33,7 @@
     "id": "can-zk-money-freeze-my-account",
     "status": "draft",
     "question": "Can zk.money freeze my account or block my funds?",
-    "answer": "No. We can never spend or take your funds; only you control them. The most we can do is pause new deposits, and even then existing balances can still be withdrawn. If every zk.money service went offline, the Recovery Kit lets you exit without our servers."
+    "answer": "No. We can never spend or take your funds; only you control them. Our services can pause or refuse service, and a freeze stops the network, but even then your existing balance can still be withdrawn."
   },
   {
     "id": "seed-phrase-and-lost-passkey",
