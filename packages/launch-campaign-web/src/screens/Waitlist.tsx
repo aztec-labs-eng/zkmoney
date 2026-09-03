@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import badgeReserved from "../assets/badge-reserved.png"
+import badgeReserved from "../assets/badge-reserved.webp"
 import iconRowInvite from "../assets/icon-row-invite.svg"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
 import { ActionRow, shareBoxIcon, walletIcon } from "../components/ActionRow"
