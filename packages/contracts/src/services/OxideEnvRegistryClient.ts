@@ -4,23 +4,16 @@ import type { FetchFunction, OxideEnvProfile, OxideEnvTuple } from "@obsidion/co
 // (@obsidion/core/oxide), which carries zero @aztec/* weight, so strict
 // full-tuple consumers can share one copy. Re-exported here for consumers that
 // import them from this module.
-import {
-  OxideManifestValidationError,
-  extractOxideEnvTuple,
-  extractPinnedOxideEnvTuple,
-} from "@obsidion/core/oxide"
+import { OxideManifestValidationError, extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 
-export { OxideManifestValidationError, extractOxideEnvTuple }
+export { OxideManifestValidationError, extractPinnedOxideEnvTuple }
 
-// OxideEnvRegistryClient — runtime consumer of oxide's hosted env-registry
-// manifest (schema v2 or v3). Resolves one atomic tuple per fetch: the
-// attestation-coupled enclaveUrl ↔ portal ↔ pcr0 triple comes from
-// `versions.<pinned>.current` (FleetSigner.connect verifies the enclave
-// against the on-chain portal binding), so those must never be mixed across
-// snapshots. `dev.json` sources token / certManager / nitroValidator
-// from a top-level `shared` block (current fallback for staging.json's flat
-// layout). Only `current` is read for the attestation triple — `history[]`
-// entries point at dead enclaves within hours.
+// OxideEnvRegistryClient — runtime consumer of oxide's hosted v4 manifest. Resolves one atomic
+// tuple per fetch: the entry in `deployments[]` whose `portal` the profile pins. The
+// attestation-coupled enclaveUrl ↔ portal ↔ pcr0 triple (FleetSigner.connect verifies the
+// enclave against the on-chain portal binding) must never be mixed across snapshots, so the
+// tuple is frozen and replaced whole. Other entries on the pinned rollup are migration sources,
+// never attestation sources — their enclaves may be dead.
 //
 // Layering note: a pure HTTP client would normally live in front-core per
 // CLAUDE.md's decision tree. It lives here because ContractService (contracts
@@ -238,9 +231,7 @@ export class OxideEnvRegistryClient {
   }
 
   private pinLabel(): string {
-    return this.profile.portal
-      ? `portal ${this.profile.portal}`
-      : `version "${this.profile.version}"`
+    return `portal ${this.profile.portal}`
   }
 
   private applyLive(tuple: OxideEnvTuple, timestampMs: number): void {

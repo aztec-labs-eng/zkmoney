@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import { parseArgs } from "util"
 import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createPublicClient,
@@ -20,6 +19,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
 import { createAztecDeploymentWallet, DEFAULT_VERSION } from "./deploySandboxOxide.js"
+import { sandboxTuple } from "./sandboxV4.js"
 
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
@@ -165,7 +165,7 @@ async function main(): Promise<void> {
   const privateKey = requirePrivateKey(values.privateKey ?? env("L1_PRIVATE_KEY", DEFAULT_MINTER_KEY))
 
   const manifest = loadManifest(manifestPath)
-  const { tuple } = extractOxideEnvTuple(manifest, version)
+  const tuple = sandboxTuple(manifest, version)
   if (!tuple.depositFeeStore) {
     throw new Error("sandbox manifest is missing shared.depositFeeStore")
   }

@@ -10,11 +10,7 @@ import {
 // mocks @obsidion/sdk, so pulling these straight from the unmocked leaf keeps
 // the test from having to extend that mock. Established mobile pattern (see
 // appAttestCircuit.ts, paymentsChat.ts).
-import {
-  GENERATIONS,
-  OXIDE_SANDBOX_VERSION_KEY,
-  OXIDE_VERSION_ALLOWLIST,
-} from "@obsidion/core/constants"
+import { GENERATIONS } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
@@ -235,15 +231,11 @@ if (!__DEV__ && !PROFILE_MODE) {
 // EXPO_PUBLIC_OXIDE_ENV picks the oxide manifest without a source edit: `staging`
 // (the default) leaves the pointer to the config profile's version; `dev` points at
 // an env-supplied manifest URL (oxide's dev.json), and `local`/`sandbox` points at
-// the locally-served schema-v2 sandbox manifest. `OXIDE_ENV_OVERRIDE` is what the
-// guards below inspect AND what ContractService fetches at runtime (set on
+// the locally-served sandbox manifest. EXPO_PUBLIC_OXIDE_PORTAL pins one deployment
+// entry inside the selected manifest. `OXIDE_ENV_OVERRIDE` is what the guards below
+// inspect AND what ContractService fetches at runtime (set on
 // `contractServiceOptions.oxideEnvProfile` in app/_layout.tsx) — one exported
 // value, so the guard and the runtime fetch can never diverge.
-//
-// EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the stream. Only the two
-// parity-verified lineages are allowed — v5 (canonical band) and v4 (frozen
-// band / dev.json): other streams the remote manifest exposes (v4new / mitch-*
-// / vtest) would resolve bytecode the app's class IDs don't match.
 const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
 /**
  * Whether the pointer was picked by hand; the version's pointer applies only where nothing was.
@@ -251,7 +243,7 @@ const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
  * install the frozen stream over the version the wallet booted.
  */
 export const OXIDE_ENV_EXPLICIT = !!(
-  process.env.EXPO_PUBLIC_OXIDE_ENV || process.env.EXPO_PUBLIC_OXIDE_VERSION
+  process.env.EXPO_PUBLIC_OXIDE_ENV || process.env.EXPO_PUBLIC_OXIDE_PORTAL
 )
 if (
   OXIDE_ENV_SELECTOR !== "dev" &&
@@ -267,11 +259,12 @@ if (
 }
 const localOxideManifestUrl = toDeviceUrl(
   process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL ||
-    `http://localhost:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
+    `http://localhost:${SERVICE_PORTS.configService}/oxide/sandbox.v4.json`,
 )
 // An env-selected pointer is the exception; the profile's version supplies one wherever nothing
 // was chosen by hand. `staging`/unset yields `undefined` and the boot gate seeds the version's.
 function resolveRequiredOxideEnvProfile(): OxideEnvProfile | undefined {
+  const portal = process.env.EXPO_PUBLIC_OXIDE_PORTAL
   if (OXIDE_ENV_SELECTOR === "dev") {
     const devManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL
     if (!devManifestUrl) {
@@ -280,18 +273,23 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile | undefined {
           "has no baked pointer.",
       )
     }
+    if (!portal) {
+      throw new Error(
+        "EXPO_PUBLIC_OXIDE_ENV=dev requires EXPO_PUBLIC_OXIDE_PORTAL — the dev manifest lists " +
+          "several deployments and has no baked pin.",
+      )
+    }
     return {
       manifestUrl: toDeviceUrl(devManifestUrl),
-      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || "v4",
+      portal,
       expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA || undefined,
     }
   }
   if (OXIDE_ENV_SELECTOR === "local" || OXIDE_ENV_SELECTOR === "sandbox") {
-    // Canonical band's stack label is the versions.* key on that band's sandbox.json.
-    // Hardcoding "v4" after cutover looks up versions.v4 → "no entry for pinned version".
+    if (!portal) return undefined
     return {
       manifestUrl: localOxideManifestUrl,
-      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || GEN_CANONICAL?.stack || OXIDE_SANDBOX_VERSION_KEY,
+      portal,
       expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA || undefined,
     }
   }
@@ -305,7 +303,7 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile | undefined {
       // funds-recovery path.
       throw new Error(
         "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET " +
-          "(plus _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot without an oxide " +
+          "(plus _PORTAL_MAINNET and _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot without an oxide " +
           "manifest pointer — the frozen v4 exit reads it even when a config profile supplies " +
           "the live version.",
       )
@@ -322,35 +320,33 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile | undefined {
           "would accept a manifest from a different, incompatible deploy cut.",
       )
     }
+    const mainnetPortal = process.env.EXPO_PUBLIC_OXIDE_PORTAL_MAINNET
+    if (!mainnetPortal) {
+      throw new Error(
+        "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_PORTAL_MAINNET — the pinned " +
+          "deployment inside the mainnet manifest. Without it the baked pin names a manifest but " +
+          "no entry in it.",
+      )
+    }
     return {
       manifestUrl: toDeviceUrl(mainnetManifestUrl),
-      version: process.env.EXPO_PUBLIC_OXIDE_VERSION_MAINNET || "v4",
+      portal: mainnetPortal,
       expectedGitSha: mainnetExpectedGitSha,
     }
   }
-  // `staging`/unset: the config profile's version supplies the pointer at boot. A bare stream
-  // re-pin has no manifest URL to attach to, so it fails loudly rather than being ignored.
-  if (process.env.EXPO_PUBLIC_OXIDE_VERSION) {
+  // `staging`/unset: the config profile's version supplies the pointer at boot. A bare portal
+  // pin has no manifest URL to attach to, so it fails loudly rather than being ignored.
+  if (portal) {
     throw new Error(
-      "EXPO_PUBLIC_OXIDE_VERSION without EXPO_PUBLIC_OXIDE_ENV has nothing to pin — the config " +
+      "EXPO_PUBLIC_OXIDE_PORTAL without EXPO_PUBLIC_OXIDE_ENV has nothing to pin — the config " +
         "profile's version supplies the pointer. Set EXPO_PUBLIC_OXIDE_ENV (with its manifest " +
-        "URL) to select a stream by hand, or unset the version.",
+        "URL) to select a manifest by hand, or unset the portal.",
     )
   }
   return undefined
 }
-/** The env-selected pointer. `undefined` only in profile mode, where the version supplies one. */
+/** The env-selected pointer. `undefined` where the profile's version supplies one. */
 export const OXIDE_ENV_OVERRIDE: OxideEnvProfile | undefined = resolveRequiredOxideEnvProfile()
-if (OXIDE_ENV_OVERRIDE && !OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
-  throw new Error(
-    `EXPO_PUBLIC_OXIDE_VERSION=${OXIDE_ENV_OVERRIDE.version} is not a parity-verified oxide stream. ` +
-      `Only ${OXIDE_VERSION_ALLOWLIST.join(
-        ", ",
-      )} matches the pinned vendored artifacts; other streams ` +
-      `(v4new / mitch-* / vtest) resolve a manifest whose deployed bytecode the app's class IDs ` +
-      `do not match. Unset EXPO_PUBLIC_OXIDE_VERSION or pin a parity-verified stream.`,
-  )
-}
 
 let activeOxideEnvProfile = OXIDE_ENV_OVERRIDE
 
@@ -390,16 +386,17 @@ export const ALLOW_DEV_MANIFEST_IN_RELEASE =
 // installed copy would silently start reading the wrong environment. This
 // checks the env-selected pointer at load; the served pointer gets the same
 // check in the boot gate (assertPointerUsable).
+export const EPHEMERAL_MANIFEST = /\/(dev|sandbox)(\.v\d+)?\.json([?#]|$)/
 if (
   !__DEV__ &&
   !ALLOW_DEV_MANIFEST_IN_RELEASE &&
-  (oxideEnvProfile?.manifestUrl.includes("dev.json") ||
-    oxideEnvProfile?.manifestUrl.includes("sandbox.json"))
+  oxideEnvProfile &&
+  EPHEMERAL_MANIFEST.test(oxideEnvProfile.manifestUrl)
 ) {
   throw new Error(
     `Release build resolves the oxide manifest to ${oxideEnvProfile.manifestUrl} — ` +
-      "dev.json must never ship in a released binary, and local sandbox.json must not ship " +
-      "either. Unset the EXPO_PUBLIC_OXIDE_* selector so the config profile's pointer applies. " +
+      "a dev or local sandbox manifest must never ship in a released binary. " +
+      "Unset the EXPO_PUBLIC_OXIDE_* selector so the config profile's pointer applies. " +
       "For a LOCAL Release-mode device smoke against the dev tier or sandbox, set " +
       "EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true in .env (never in an EAS profile).",
   )

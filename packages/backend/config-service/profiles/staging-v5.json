@@ -19,10 +19,10 @@
       "zkmoneyApiUrl": "https://api.staging.zk.money/v1/usage",
       "paylinkDomain": "https://paylink.test.zk.money",
       "oxide": {
-        "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
-        "stack": "v5",
-        "expectedGitSha": "4b48dca8ec2f2f8c1aa13cdcfc5f18080bd3e214",
-        "expectedEntryTimestamp": "2026-08-23T14:26:26.459Z"
+        "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.v4.json",
+        "portal": "0x92308cE04e2416f20b03e941a14F9238C3603334",
+        "expectedGitSha": "3ff4479405521b6f96369910fa3f3c526eddca96",
+        "expectedEntryTimestamp": "2026-09-03T20:32:18.761Z"
       },
       "contracts": {
         "sponsorFPC": {

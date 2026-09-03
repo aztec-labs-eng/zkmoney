@@ -11,8 +11,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 
 export interface LoadOxideManifestOpts {
   manifestUrl: string
-  version: string
-  portal?: string
+  portal: string
   network: Network
   /** Enforced on MAINNET only, where a mismatch is fatal. */
   expectedGitSha?: string
@@ -22,26 +21,16 @@ export interface LoadOxideManifestOpts {
 export interface LoadedOxideManifest {
   tuple: OxideEnvTuple
   /**
-   * The chain id (v3 `shared.chainId`, v4 entry `chainId`), normalized. Oxide publishes it as a decimal STRING while the config profile
-   * carries a number, so the two are only comparable once both are bigint — a raw `!==` between them
-   * can never be equal, and a loose compare would accept malformed input.
+   * The entry's chain id, normalized. Oxide publishes it as a decimal STRING while the config
+   * profile carries a number, so the two are only comparable once both are bigint — a raw `!==`
+   * between them can never be equal, and a loose compare would accept malformed input.
    */
   chainId: bigint
 }
 
-function requireChainId(manifest: unknown): bigint {
-  const shared = (manifest as { shared?: Record<string, unknown> } | null)?.shared
-  const raw = shared?.chainId
-  if (typeof raw !== "string" || !/^[0-9]+$/.test(raw)) {
-    throw new OxideManifestValidationError(
-      `oxide manifest: shared.chainId must be a decimal string (got ${JSON.stringify(raw)})`,
-    )
-  }
-  const value = BigInt(raw)
-  if (value === 0n) {
-    throw new OxideManifestValidationError("oxide manifest: shared.chainId is zero")
-  }
-  return value
+function requireChainId(tuple: OxideEnvTuple): bigint {
+  if (!tuple.chainId) throw new OxideManifestValidationError("oxide manifest: entry has no chainId")
+  return BigInt(tuple.chainId)
 }
 
 export async function loadOxideManifest(opts: LoadOxideManifestOpts): Promise<LoadedOxideManifest> {
@@ -54,7 +43,7 @@ export async function loadOxideManifest(opts: LoadOxideManifestOpts): Promise<Lo
   const isMainnet = opts.network === Network.MAINNET
   const { tuple } = extractPinnedOxideEnvTuple(
     manifest,
-    opts,
+    { portal: opts.portal },
     isMainnet ? { requireProdSchema: true, expectedGitSha: opts.expectedGitSha } : undefined,
   )
 
@@ -63,6 +52,6 @@ export async function loadOxideManifest(opts: LoadOxideManifestOpts): Promise<Lo
     tuple: isMainnet
       ? Object.freeze({ ...tuple, entryPoint: MAINNET_ENTRY_POINT, ensDomain: MAINNET_ENS_DOMAIN })
       : tuple,
-    chainId: opts.portal ? BigInt(tuple.chainId!) : requireChainId(manifest),
+    chainId: requireChainId(tuple),
   }
 }

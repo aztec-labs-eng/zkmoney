@@ -11,7 +11,7 @@ import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 
 import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { sandboxTuple } from "./sandboxV4.js"
 
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -76,7 +76,7 @@ function versionKeyOf(manifest: unknown, override?: string, prefer?: string): st
 }
 
 function pinsFrom(manifest: unknown, versionKey: string): BandPins {
-  const { tuple } = extractOxideEnvTuple(manifest, versionKey)
+  const tuple = sandboxTuple(manifest, versionKey)
   if (!L1_ADDRESS.test(tuple.portal)) throw new Error(`bad portal: ${tuple.portal}`)
   if (!L1_ADDRESS.test(tuple.token)) throw new Error(`bad token: ${tuple.token}`)
   if (!/^\d+$/.test(tuple.rollupVersion)) {

@@ -4,7 +4,7 @@ import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
-import { manifestV4PathFor, sandboxV4FromV3 } from "./sandboxV4.js"
+import { manifestV4PathFor, sandboxTuple, sandboxV4FromV3 } from "./sandboxV4.js"
 import { accountServiceSandboxEnv, envFile } from "./sandboxEnvFiles.js"
 import { getSchnorrAccountContractAddress } from "@aztec/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -28,7 +28,6 @@ import {
   SANDBOX_REGISTRATION_BENEFICIARY_ID,
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { OxideTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
@@ -1245,7 +1244,7 @@ deployment and only writes config from those supplied addresses.`)
     },
   }
 
-  extractOxideEnvTuple(manifest, version)
+  sandboxTuple(manifest, version)
   atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
   atomicWrite(
     manifestV4PathFor(manifestPath),

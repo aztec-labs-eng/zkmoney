@@ -73,13 +73,14 @@ describe("config-service dev server", () => {
     expect((await fetch(`${running.baseUrl}/profiles/${PROFILE_FILE}`)).status).toBe(500)
   })
 
-  it("refuses to serve a manifest published since the sandbox profile pinned it", async () => {
-    const entry = { version: "v5", portal: "0xabc", timestamp: "2026-08-14T00:00:00Z" }
+  it("serves the relayers' v3 document verbatim, ungated by the sandbox profile", async () => {
+    const PORTAL = "0x4444444444444444444444444444444444444444"
+    const entry = { version: "v5", portal: PORTAL, timestamp: "2026-08-14T00:00:00Z" }
     const manifest = { schemaVersion: "3", versions: { v5: { current: entry } } }
 
     const profile = sandboxProfile({
-      manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-      stack: "v5",
+      manifestUrl: "http://localhost:8083/oxide/sandbox.v4.json",
+      portal: PORTAL,
       expectedEntryTimestamp: entry.timestamp,
     })
 
@@ -91,19 +92,13 @@ describe("config-service dev server", () => {
       createConfigServiceApp({ profilesDir: dir, oxideSandboxManifestPath: manifestPath }),
     )
 
-    // Coherent pair serves; an equivalent spelling of the same instant is not a mismatch.
-    expect((await fetch(`${running.baseUrl}/oxide/sandbox.json`)).status).toBe(200)
-    manifest.versions.v5.current = { ...entry, timestamp: "2026-08-14T00:00:00.000+00:00" }
-    writeFileSync(manifestPath, JSON.stringify(manifest))
-    expect((await fetch(`${running.baseUrl}/oxide/sandbox.json`)).status).toBe(200)
+    const served = await fetch(`${running.baseUrl}/oxide/sandbox.json`)
+    expect(served.status).toBe(200)
+    expect(await served.json()).toEqual(manifest)
 
-    // A sandbox redeploy restamps the entry, so the pair now spans two bring-ups — refused rather
-    // than serving a profile whose contracts belong to the old one.
-    manifest.versions.v5.current = { ...entry, portal: "0xdef", timestamp: "2026-08-15T00:00:00Z" }
+    manifest.versions.v5.current = { ...entry, timestamp: "2026-08-15T00:00:00Z" }
     writeFileSync(manifestPath, JSON.stringify(manifest))
-    const stale = await fetch(`${running.baseUrl}/oxide/sandbox.json`)
-    expect(stale.status).toBe(500)
-    expect(((await stale.json()) as { error: string }).error).toContain("regenerate")
+    expect((await fetch(`${running.baseUrl}/oxide/sandbox.json`)).status).toBe(200)
   })
 })
 
@@ -120,7 +115,6 @@ describe("/oxide/sandbox.v4.json", () => {
 
     const profile = sandboxProfile({
       manifestUrl: "http://localhost:8083/oxide/sandbox.v4.json",
-      stack: "v5",
       portal: PORTAL,
       expectedEntryTimestamp: entry.updatedAt,
     })

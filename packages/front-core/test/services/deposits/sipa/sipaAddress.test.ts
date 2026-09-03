@@ -21,14 +21,17 @@ import {
   type PublicClient,
 } from "viem"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import { predictSIPA } from "@obsidion/sdk"
 import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
 
 const INPUTS = {
   sipaFactory: EthAddress.fromString("0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"),
   implementation: EthAddress.fromString("0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4"),
-  intentHash: Buffer.from("2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171", "hex"),
+  intentHash: Buffer.from(
+    "2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171",
+    "hex",
+  ),
   recoveryAddress: EthAddress.fromString("0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"),
   rollupVersion: 4127419662n,
   depositPool: EthAddress.fromString("0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"),
@@ -85,9 +88,9 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
         implementation: EthAddress.fromString("0x239474855dff1eb58dca3ee877d599e3c6bd0bd2"),
       }).toString(),
     ).not.toBe(base)
-    expect(
-      computeSIPAAddress({ ...INPUTS, intentHash: Buffer.alloc(32, 1) }).toString(),
-    ).not.toBe(base)
+    expect(computeSIPAAddress({ ...INPUTS, intentHash: Buffer.alloc(32, 1) }).toString()).not.toBe(
+      base,
+    )
     expect(computeSIPAAddress({ ...INPUTS, resweepable: true }).toString()).not.toBe(base)
     expect(
       computeSIPAAddress({ ...INPUTS, rollupVersion: INPUTS.rollupVersion + 1n }).toString(),
@@ -101,6 +104,10 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
   })
 })
 
+const LIVE_MANIFEST_URL =
+  process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
+const LIVE_PORTAL = process.env.OXIDE_PORTAL
+
 const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
   {
     type: "function",
@@ -113,8 +120,9 @@ const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
 
 describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => {
   it("offline derivation equals the deployed SIPAFactory.predictSIPA", async () => {
-    const manifest = await (await fetch("https://d1162cdsa8f9md.cloudfront.net/dev.json")).json()
-    const { tuple } = extractOxideEnvTuple(manifest, "v4")
+    if (!LIVE_PORTAL) throw new Error("LIVE_OXIDE=1 needs OXIDE_PORTAL")
+    const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
+    const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
     if (!tuple.sipaFactory || !tuple.pool || !tuple.depositFeeStore) {
       throw new Error("live dev.json lacks the SIPA surface")
     }

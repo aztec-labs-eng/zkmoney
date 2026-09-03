@@ -81,7 +81,7 @@ export GOOGLE_CLIENT_ID=...           # for the OIDC key registry (we provide)
 export FPC_PASSWORD=...               # PasswordFPC password (we provide)
 export CLAIM_FPC_PASSWORD=...         # ClaimFPC configure password (we provide)
 export OXIDE_MANIFEST_URL=...         # oxide's mainnet manifest URL (we provide)
-export OXIDE_VERSION=...              # the oxide stack key in that manifest (we provide)
+export OXIDE_PORTAL=0x...             # the pinned deployment's portal in that manifest (we provide)
 ```
 
 > **`CLAIM_FPC_PASSWORD` is the staging tier's value, on purpose.** The ClaimFPC address preimage
@@ -155,7 +155,7 @@ those endpoints.
 > **Fail-loud:** neither the Aztec node URL nor the L1 RPC URL has a mainnet default, so the run
 > refuses to start without `--nodeUrl` (or `NODE_URL_MAINNET`) and without `--l1RpcUrl` (or
 > `L1_RPC_URL_MAINNET`). Mainnet also bakes no oxide profile, so `OXIDE_MANIFEST_URL` +
-> `OXIDE_VERSION` are required. Pass oxide's mainnet node and your mainnet L1 RPC.
+> `OXIDE_PORTAL` are required. Pass oxide's mainnet node and your mainnet L1 RPC.
 
 ---
 
@@ -244,9 +244,8 @@ facts: `web-wallet/{bucket,distribution-id,proxy-function}`. The Route53 A-alias
 - Set the GitHub **Environment** settings (staging / production hold different values under the
   same names):
   `WEB_WALLET_{NETWORK,REGISTRY_URL,ACCOUNT_SERVICE_URL,PASSKEY_RP_ID,PREDICATE_VERIFICATION_HASH,PREDICATE_CHAIN,GOOGLE_CLIENT_ID}`
-  vars + `WEB_WALLET_{NODE_URL,NODE_API_KEY,L1_RPC_URL}` secrets; production additionally
-  `WEB_WALLET_OXIDE_{MANIFEST_URL,VERSION,EXPECTED_GIT_SHA}` (mainnet bakes no oxide profile and
-  requires the sha). `WEB_WALLET_PASSKEY_RP_ID` must equal the CDN alias.
+  vars + `WEB_WALLET_{NODE_URL,NODE_API_KEY,L1_RPC_URL}` secrets. The oxide pointer comes from
+  the config profile, not from a build variable. `WEB_WALLET_PASSKEY_RP_ID` must equal the CDN alias.
 - Backend deltas the wallet needs on prod: browser onboarding (xauth) is wired for both tiers in
   the iac — prod runs `ens_domain = "zk.money"` with redirect
   `https://wallet.zk.money/auth/x/callback`. Two operator steps remain: seed

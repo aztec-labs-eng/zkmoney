@@ -131,7 +131,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
     const canonicalOxide = getOxideEnvProfile()
     return makeRegistryAddressUpdate({
       manifestUrl: canonicalOxide.manifestUrl,
-      manifestVersion: canonicalOxide.version,
+      portal: canonicalOxide.portal,
       accountServiceUrl: ACCOUNT_SERVICE_URL,
       accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
       isTestAccount: IS_TEST_ACCOUNT,
@@ -170,7 +170,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         userTag,
         v5Account,
         manifestUrl: canonicalOxide.manifestUrl,
-        manifestVersion: canonicalOxide.version,
+        portal: canonicalOxide.portal,
         publicClient,
         chain: TARGET_CHAIN,
         selfHealRecord: updateRegistryAddress,

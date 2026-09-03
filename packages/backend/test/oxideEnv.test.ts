@@ -24,7 +24,7 @@ const v4 = {
   ],
 }
 
-const ENV_KEYS = ["OXIDE_MANIFEST_URL", "OXIDE_PORTAL", "OXIDE_VERSION"] as const
+const ENV_KEYS = ["OXIDE_MANIFEST_URL", "OXIDE_PORTAL"] as const
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]))
 
 afterEach(() => {
@@ -36,24 +36,22 @@ afterEach(() => {
 })
 
 describe("loadOxideTupleForDeploy", () => {
-  it("pins by OXIDE_PORTAL on a v4 document and reports the entry's label as the stack", async () => {
+  it("pins by OXIDE_PORTAL on a v4 document", async () => {
     process.env.OXIDE_MANIFEST_URL = "https://manifest.example/staging.v4.json"
     process.env.OXIDE_PORTAL = PORTAL.toLowerCase()
-    delete process.env.OXIDE_VERSION
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(v4), { status: 200 })),
     )
     const read = await loadOxideTupleForDeploy(Network.TESTNET, "/unused")
-    expect(read.portal).toBe(PORTAL)
-    expect(read.stack).toBe("v1")
+    expect(read.tuple.portal).toBe(PORTAL)
+    expect(read.tuple.version).toBe("v1")
     expect(read.tuple.timestamp).toBe("2026-09-03T20:32:18.761Z")
   })
 
-  it("refuses a pointer with neither OXIDE_PORTAL nor OXIDE_VERSION", async () => {
+  it("refuses a pointer without OXIDE_PORTAL", async () => {
     process.env.OXIDE_MANIFEST_URL = "https://manifest.example/staging.v4.json"
     delete process.env.OXIDE_PORTAL
-    delete process.env.OXIDE_VERSION
     await expect(loadOxideTupleForDeploy(Network.TESTNET, "/unused")).rejects.toThrow(
       /OXIDE_PORTAL/,
     )
@@ -61,16 +59,14 @@ describe("loadOxideTupleForDeploy", () => {
 })
 
 describe("manifestOxideProvenance", () => {
-  it("carries the pinned portal beside the stack and timestamp", () => {
+  it("carries the pinned portal beside the timestamp", () => {
     expect(
       manifestOxideProvenance({
         manifestUrl: "https://manifest.example/staging.v4.json",
-        stack: "v1",
         tuple: { timestamp: "2026-09-03T20:32:18.761Z", gitSha: "local", portal: PORTAL },
       }),
     ).toEqual({
       manifestUrl: "https://manifest.example/staging.v4.json",
-      stack: "v1",
       portal: PORTAL,
       timestamp: "2026-09-03T20:32:18.761Z",
     })

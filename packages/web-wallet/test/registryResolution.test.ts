@@ -12,7 +12,7 @@ const METADATA_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f56360"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}`
-const MANIFEST_URL = "http://oxide-manifest.test/sandbox.json"
+const MANIFEST_URL = "http://oxide-manifest.test/sandbox.v4.json"
 
 // Mutable stubs the mocked viem client and fetch read on every call.
 const state = vi.hoisted(() => ({
@@ -51,22 +51,24 @@ vi.stubGlobal("fetch", async (url: string) => {
   return {
     ok: true,
     json: async () => ({
-      schemaVersion: "2",
-      versions: {
-        v4: {
-          current: {
-            timestamp: "2026-07-29T00:00:00Z",
-            portal: REGISTRY,
-            token: REGISTRY,
-            l2Token: L2_ADDRESS,
-            enclaveUrl: "http://localhost:9999",
-            rollupVersion: state.manifestRollupVersion,
-            nameRegistry: REGISTRY,
-            accountMetadataRegistry: METADATA_REGISTRY,
-            ensDomain: "oxidestaging.eth",
-          },
+      schemaVersion: "4",
+      deployments: [
+        {
+          schemaVersion: "1",
+          label: "v4",
+          portal: REGISTRY,
+          deployedAt: "2026-07-29T00:00:00Z",
+          updatedAt: "2026-07-29T00:00:00Z",
+          rollupVersion: state.manifestRollupVersion,
+          chainId: "31337",
+          token: REGISTRY,
+          l2Token: L2_ADDRESS,
+          enclaveUrl: "http://localhost:9999",
+          nameRegistry: REGISTRY,
+          accountMetadataRegistry: METADATA_REGISTRY,
+          ensDomain: "oxidestaging.eth",
         },
-      },
+      ],
     }),
   }
 })
@@ -97,7 +99,7 @@ function bootProfile() {
         paylinkDomain: "http://profile-paylink.test",
         oxide: {
           manifestUrl: MANIFEST_URL,
-          stack: "v4",
+          portal: REGISTRY,
           expectedEntryTimestamp: "1970-01-01T00:00:00Z",
         },
         contracts: {
@@ -109,7 +111,11 @@ function bootProfile() {
 }
 
 const serveProfile = () =>
-  (async () => ({ ok: true, status: 200, json: async () => bootProfile() })) as unknown as typeof fetch
+  (async () => ({
+    ok: true,
+    status: 200,
+    json: async () => bootProfile(),
+  })) as unknown as typeof fetch
 
 /**
  * Fresh module graph so the getOxideTuple cache starts empty per test. Seeding order matters:

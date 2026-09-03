@@ -131,9 +131,8 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )
   }
 
-  const stack = envelope.oxide.stack
   const portal = envelope.oxide.portal
-  const { tuple } = extractPinnedOxideEnvTuple(input.manifest, { version: stack, portal })
+  const { tuple } = extractPinnedOxideEnvTuple(input.manifest, { portal })
   const expectedEntryTimestamp = tuple.timestamp
   const expectedGitSha =
     /^[0-9a-f]{40}$/.test(tuple.gitSha) && !/^0{40}$/.test(tuple.gitSha) ? tuple.gitSha : undefined
@@ -219,7 +218,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         paylinkDomain: input.endpoints.paylinkDomain,
         oxide: {
           manifestUrl: input.endpoints.oxideManifestUrl,
-          stack,
           portal,
           ...(expectedGitSha ? { expectedGitSha } : {}),
           expectedEntryTimestamp,

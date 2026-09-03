@@ -25,13 +25,9 @@ const live = (oxide, claimFpc) => ({
 const v4 = (portals) => ({
   deployments: portals.map(([portal, rollupVersion = "1821665230"]) => ({ portal, rollupVersion })),
 })
-const v3 = (timestamp = PINNED_AT) => ({
-  versions: { v1: { current: { portal: V1_PORTAL, timestamp }, history: [] } },
-})
-const v3Oxide = (h) => ({ manifestUrl: h.priorUrl, stack: "v1", expectedEntryTimestamp: PINNED_AT })
+const portalless = (h) => ({ manifestUrl: h.manifestUrl, expectedEntryTimestamp: PINNED_AT })
 const v4Oxide = (h, portal) => ({
   manifestUrl: h.manifestUrl,
-  stack: "v1",
   portal,
   expectedEntryTimestamp: PINNED_AT,
 })
@@ -39,7 +35,6 @@ const v4Oxide = (h, portal) => ({
 function harness({
   profile,
   manifestDoc = v4([[V1_PORTAL], [V2_PORTAL]]),
-  priorDoc = v3(),
   s3 = "ok",
   bucket = "test-bucket",
 } = {}) {
@@ -47,12 +42,10 @@ function harness({
   const bin = join(dir, "bin")
   const profilePath = join(dir, "profile.json")
   const manifestPath = join(dir, "manifest.v4.json")
-  const priorPath = join(dir, "manifest.v3.json")
   const slicePath = join(dir, "run", "contracts.json")
   mkdirSync(bin, { recursive: true })
   mkdirSync(dirname(slicePath), { recursive: true })
   writeFileSync(manifestPath, JSON.stringify(manifestDoc))
-  writeFileSync(priorPath, JSON.stringify(priorDoc))
   writeFileSync(
     join(bin, "aws"),
     `#!/usr/bin/env bash
@@ -69,14 +62,13 @@ esac
   const h = {
     slicePath,
     manifestUrl: `file://${manifestPath}`,
-    priorUrl: `file://${priorPath}`,
     bin,
   }
   if (profile) writeFileSync(profilePath, JSON.stringify(profile(h)))
   return h
 }
 
-function run(h, { portal, stack } = {}) {
+function run(h, { portal } = {}) {
   return spawnSync("bash", [SCRIPT, "seed-envelope", "staging"], {
     cwd: REPO_ROOT,
     encoding: "utf8",
@@ -87,7 +79,6 @@ function run(h, { portal, stack } = {}) {
       MANIFEST_AZTEC_VERSION: "v5",
       MANIFEST_SLICE_PATH: h.slicePath,
       OXIDE_PORTAL: portal ?? "",
-      OXIDE_STACK: stack ?? "",
       OXIDE_MANIFEST_URL: h.manifestUrl,
     },
   })
@@ -139,30 +130,15 @@ test("portal repoint: refuses a live entry without a ClaimFPC policy to retire",
   assert.match(r.stderr, /ClaimFPC/)
 })
 
-test("v3-pinned live entry: its portal is resolved by manifest + pinned timestamp", () => {
-  const h = harness({ profile: (h) => live(v3Oxide(h)) })
-  assert.equal(run(h, { portal: V1_PORTAL }).status, 0, "same portal")
-  assert.equal(run(h, { portal: V2_PORTAL }).status, 0, "repoint")
-  const stale = harness({
-    profile: (h) => live(v3Oxide(h)),
-    priorDoc: v3("2026-01-01T00:00:00.000Z"),
-  })
-  const r = run(stale, { portal: V1_PORTAL })
-  assert.equal(r.status, 1, "stale pin")
-  assert.match(r.stderr, /no entry published at/)
-})
-
-test("stack pin: seeds on the same stack, refuses a stack change and a downgrade from a portal pin", () => {
-  const same = harness({ profile: (h) => live(v3Oxide(h)) })
-  assert.equal(run(same, { stack: "v1" }).status, 0, "same stack")
-  assert.equal(slice(same).contracts.claimFpc.address, CLAIM_FPC)
-  const change = run(same, { stack: "v2" })
-  assert.equal(change.status, 1, "stack change")
-  assert.match(change.stderr, /not supported/)
-  const down = harness({ profile: (h) => live(v4Oxide(h, V1_PORTAL)) })
-  const r = run(down, { stack: "v1" })
-  assert.equal(r.status, 1, "downgrade")
-  assert.match(r.stderr, /set OXIDE_PORTAL/)
+test("refuses a live entry that pins no portal, and a run without OXIDE_PORTAL", () => {
+  const h = harness({ profile: (h) => live(portalless(h)) })
+  const r = run(h, { portal: V1_PORTAL })
+  assert.equal(r.status, 1, "no portal on the live entry")
+  assert.match(r.stderr, /pins no portal/)
+  assert.equal(existsSync(h.slicePath), false)
+  const unset = run(harness({ profile: (h) => live(v4Oxide(h, V1_PORTAL)) }))
+  assert.equal(unset.status, 1, "OXIDE_PORTAL unset")
+  assert.match(unset.stderr, /OXIDE_PORTAL/)
 })
 
 test("nothing to carry: no object, promoted nothing, infra disabled; a read error fails closed", () => {
@@ -170,7 +146,7 @@ test("nothing to carry: no object, promoted nothing, infra disabled; a read erro
   assert.equal(run(missing, { portal: V2_PORTAL }).status, 0, "no object")
   assert.equal(existsSync(missing.slicePath), false, "no object")
   const none = harness({
-    profile: (h) => ({ current: "", versions: { "0.1.0": entry(v3Oxide(h)) } }),
+    profile: (h) => ({ current: "", versions: { "0.1.0": entry(v4Oxide(h, V1_PORTAL)) } }),
   })
   assert.equal(run(none, { portal: V2_PORTAL }).status, 0, "promoted nothing")
   assert.equal(existsSync(none.slicePath), false, "promoted nothing")

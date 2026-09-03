@@ -18,7 +18,7 @@
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { sandboxTuple } from "./sandboxV4.js"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import {
   SWAP_ON_WITHDRAW_OUTPUTS,
@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   }
 
   const manifest = JSON.parse(readFileSync(MANIFEST_JSON, "utf8"))
-  const { tuple } = extractOxideEnvTuple(manifest, VERSION)
+  const tuple = sandboxTuple(manifest, VERSION)
   const factory = tuple.swapEscrowFactory as Address
   if (!factory) throw new Error("manifest lacks swapEscrowFactory")
 

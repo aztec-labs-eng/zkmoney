@@ -65,20 +65,15 @@ export interface ContractServiceOptions {
 // ── Oxide env-registry ───────────────────────────────────────────────
 
 /**
- * Pointer to oxide's hosted env-registry manifest. This is the ONLY part of
- * the oxide environment that builds bake in — the values behind it roll at
- * runtime. `version` is a pinned stream key (e.g. "v4"), never "latest".
+ * Pointer to oxide's hosted deployment-env manifest. This is the ONLY part of the oxide
+ * environment that builds bake in — the values behind it roll at runtime. `portal` is a pinned
+ * deployment, never "latest".
  */
 export interface OxideEnvProfile {
-  /** HTTPS URL of oxide's manifest: `<env>.json` (schema v2/v3) or `<env>.v4.json` (schema v4). */
+  /** HTTPS URL of oxide's `<env>.v4.json` manifest. */
   manifestUrl: string
-  /**
-   * Pinned key inside a v3 manifest's `versions` map. Under a portal pin: the profile's `stack`
-   * when it carries one, else the portal string; informational only there.
-   */
-  version: string
-  /** Pinned deployment `portal` in a v4 manifest. Present ⇒ the v4 path; absent ⇒ `version` selects v3. */
-  portal?: string
+  /** The pinned deployment's `portal`: one entry in the manifest's `deployments[]`. */
+  portal: string
   /**
    * Full 40-char git SHA of the deployment this profile is pinned to. When set,
    * the boot-time apply path logs a drift WARN if the live `tuple.gitSha` is
@@ -113,28 +108,22 @@ export interface ContractServiceConfig {
 }
 
 /**
- * The resolved env-registry tuple. The attestation-coupled
- * `enclaveUrl` ↔ `portal` ↔ `pcr0` triple is ATOMIC and is always sourced from
- * `versions.<pinned>.current` (the enclave's identity is verified against the
- * on-chain portal binding), so consumers must never mix it across tuples or
- * sources. Schema v2's `dev.json` relocated `token` / `certManager` /
- * `nitroValidator` into a top-level `shared` block; the parser sources those
- * three `shared ?? current` (the `current` fallback covers `staging.json`'s
- * flat layout). `token` stays required.
+ * The resolved deployment tuple. The attestation-coupled `enclaveUrl` ↔ `portal` ↔ `pcr0`
+ * triple is ATOMIC and always comes from one manifest entry (the enclave's identity is verified
+ * against the on-chain portal binding), so consumers must never mix it across entries.
  */
 export interface OxideEnvTuple {
-  /** Stream key this tuple belongs to: the pinned version (v3) or the deployment's `label` (v4). */
+  /** The deployment's `label` (its SSM scope and fleet name). */
   version: string
   gitSha: string
   /**
-   * ISO publish timestamp: v3 `current.timestamp`, v4 `updatedAt`. Parsed to epoch ms at
-   * validation time; drives the monotonic-apply guard (an older tuple is never applied over a
-   * newer one).
+   * The entry's `updatedAt`. Parsed to epoch ms at validation time; drives the monotonic-apply
+   * guard (an older tuple is never applied over a newer one).
    */
   timestamp: string
   /** L1 TEE portal address (20-byte hex). */
   portal: string
-  /** L1 chain id as a decimal string. v4 entries carry it; v3 tuples leave it unset. */
+  /** L1 chain id as a decimal string. */
   chainId?: string
   /** L1 ERC-20 token address (20-byte hex). */
   token: string
@@ -146,13 +135,7 @@ export interface OxideEnvTuple {
   rollupVersion: string
   certManager?: string
   nitroValidator?: string
-  /**
-   * Schema-v2 `shared` account-abstraction + ENS block — present on `dev.json`,
-   * absent on `staging.json`, sourced `shared ?? current` (so `undefined` when
-   * the block is absent). The a1 gasless-onboarding path is the first consumer;
-   * `entryPoint` echoes the canonical ERC-4337 EntryPoint. `registry` is the L1
-   * NameRegistry — the permanent name store the metadata registry hangs off.
-   */
+  /** Account-abstraction + ENS handles. `registry` is the entry's `nameRegistry`. */
   registry?: string
   /** L1 AccountMetadataRegistry — the replaceable per-user metadata and resolver-operator store the
    *  NameRegistry points at. */
@@ -161,12 +144,7 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /**
-   * SIPA stealth-deposit surface. The first four live in the `shared` block
-   * (dev.json), sourced `shared ?? current`; `pool` / `subsidyManager` /
-   * `l2SipaBroadcaster` are deployment-coupled — they roll with every
-   * redeploy — and are read from `current` only.
-   */
+  /** SIPA stealth-deposit surface; `pool`, `subsidyManager`, `l2SipaBroadcaster` roll per deployment. */
   sipaFactory?: string
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string

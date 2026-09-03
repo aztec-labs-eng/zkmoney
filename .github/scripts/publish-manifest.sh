@@ -15,14 +15,13 @@
 #       $NODE_URL (SSM fallback); targets/<tier>.json's public l1RpcUrl; $PAYLINK_DOMAIN
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
 #       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL plus
-#       $OXIDE_PORTAL (v4 pin) or $OXIDE_STACK (v3 pin),
-#       asserted against the envelope's own provenance so the recorded stack can only come from
-#       the read the deploy bound itself to
+#       $OXIDE_PORTAL, asserted against the envelope's own provenance so the recorded portal can
+#       only come from the read the deploy bound itself to
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
 #   publish-manifest.sh seed-envelope <target>               the published profile's live contracts
 #       into $MANIFEST_SLICE_PATH so the deploy's ClaimFPC carry sees the previous generation;
-#       refuses a portal repoint unless both portals sit in the v4 document on one rollup, and
-#       refuses a repoint under a stack pin. Without it a redeploy publishes `retired=[]`.
+#       refuses a portal repoint unless both portals sit in the v4 document on one rollup.
+#       Without it a redeploy publishes `retired=[]`.
 
 set -euo pipefail
 
@@ -54,8 +53,7 @@ if [ "${ACTION}" = preflight ]; then
       infra) : "${PAYLINK_DOMAIN:?PAYLINK_DOMAIN unset — the infra publish will fail}" ;;
       contracts)
         : "${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset — the contracts publish will fail}"
-        [ -n "${OXIDE_PORTAL:-}" ] ||
-          : "${OXIDE_STACK:?OXIDE_STACK or OXIDE_PORTAL unset — the contracts publish will fail}"
+        : "${OXIDE_PORTAL:?OXIDE_PORTAL unset — the contracts publish will fail}"
         ;;
       *) echo "unknown layer '${layer}' (infra|contracts)" >&2; exit 1 ;;
     esac
@@ -112,10 +110,7 @@ if [ "${ACTION}" = seed-envelope ]; then
   lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
   SLICE_FILE="${MANIFEST_SLICE_PATH:?MANIFEST_SLICE_PATH unset — nothing to seed}"
   MANIFEST_URL="${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset}"
-  PORTAL_PIN="${OXIDE_PORTAL:-}"
-  STACK_PIN="${OXIDE_STACK:-}"
-  [ -n "${PORTAL_PIN}" ] || [ -n "${STACK_PIN}" ] ||
-    { echo "seed-envelope: OXIDE_PORTAL or OXIDE_STACK unset" >&2; exit 1; }
+  PORTAL_PIN="${OXIDE_PORTAL:?seed-envelope: OXIDE_PORTAL unset}"
   if [ "${CS_BUCKET}" = NONE ]; then
     echo "seed-envelope: config-service infra disabled for ${TARGET} — no previous generation to carry"
     exit 0
@@ -130,42 +125,26 @@ if [ "${ACTION}" = seed-envelope ]; then
   [ -n "${entry}" ] || { echo "seed-envelope: ${PROFILE_ID} promotes nothing yet — nothing to carry"; exit 0; }
 
   prior_portal="$(jq -r '.oxide.portal // empty' <<< "${entry}")"
-  prior_stack="$(jq -r '.oxide.stack // empty' <<< "${entry}")"
+  [ -n "${prior_portal}" ] ||
+    { echo "seed-envelope: ${PROFILE_ID}'s live entry pins no portal — republish it with oxide.portal before carrying it forward" >&2; exit 1; }
   claim_fpc="$(jq -r '.contracts.claimFpc | select(.meta.policyManifest != null) | .address // empty' <<< "${entry}")"
 
-  if [ -n "${PORTAL_PIN}" ]; then
-    if [ -z "${prior_portal}" ]; then
-      prior_url="$(jq -r '.oxide.manifestUrl // empty' <<< "${entry}")"
-      pinned_at="$(jq -r '.oxide.expectedEntryTimestamp // empty' <<< "${entry}")"
-      prior_manifest="$(curl -fsSL "${prior_url}")" ||
-        { echo "seed-envelope: cannot read the live entry's manifest ${prior_url}" >&2; exit 1; }
-      prior_portal="$(printf '%s' "${prior_manifest}" | jq -r --arg s "${prior_stack}" --arg at "${pinned_at}" '
-        [.versions[$s] | .current, .history[]?] | map(select(.timestamp == $at)) | first | .portal // empty')"
-      [ -n "${prior_portal}" ] ||
-        { echo "seed-envelope: ${prior_url} versions.${prior_stack:-<none>} has no entry published at ${pinned_at:-<unset>}" >&2; exit 1; }
-    fi
-    if [ "$(lower "${prior_portal}")" != "$(lower "${PORTAL_PIN}")" ]; then
-      [ -n "${claim_fpc}" ] ||
-        { echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN}, but ${PROFILE_ID}'s live entry carries no ClaimFPC policy to retire" >&2; exit 1; }
-      manifest="$(curl -fsSL "${MANIFEST_URL}")" ||
-        { echo "seed-envelope: cannot read ${MANIFEST_URL}" >&2; exit 1; }
-      verdict="$(printf '%s' "${manifest}" | jq -r --arg a "${prior_portal}" --arg b "${PORTAL_PIN}" '
-        def find($p): first(.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))) // null;
-        find($a) as $x | find($b) as $y
-        | if $x == null then "no entry for the live portal \($a)"
-          elif $y == null then "no entry for the pinned portal \($b)"
-          elif $x.rollupVersion != $y.rollupVersion then "rollup \($x.rollupVersion) (\($a)) != \($y.rollupVersion) (\($b))"
-          else "ok \($y.rollupVersion)" end')"
-      case "${verdict}" in
-        "ok "*) echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} on rollup ${verdict#ok }" ;;
-        *) echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} refused: ${verdict} in ${MANIFEST_URL}" >&2; exit 1 ;;
-      esac
-    fi
-  else
-    [ -z "${prior_portal}" ] ||
-      { echo "seed-envelope: ${PROFILE_ID}'s live entry pins portal ${prior_portal}; a stack pin (${STACK_PIN}) cannot follow it — set OXIDE_PORTAL" >&2; exit 1; }
-    [ "${prior_stack}" = "${STACK_PIN}" ] ||
-      { echo "seed-envelope: stack ${prior_stack:-<none>} → ${STACK_PIN} under a v3 pin is not supported — move ${PROFILE_ID} to a portal pin first" >&2; exit 1; }
+  if [ "$(lower "${prior_portal}")" != "$(lower "${PORTAL_PIN}")" ]; then
+    [ -n "${claim_fpc}" ] ||
+      { echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN}, but ${PROFILE_ID}'s live entry carries no ClaimFPC policy to retire" >&2; exit 1; }
+    manifest="$(curl -fsSL "${MANIFEST_URL}")" ||
+      { echo "seed-envelope: cannot read ${MANIFEST_URL}" >&2; exit 1; }
+    verdict="$(printf '%s' "${manifest}" | jq -r --arg a "${prior_portal}" --arg b "${PORTAL_PIN}" '
+      def find($p): first(.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))) // null;
+      find($a) as $x | find($b) as $y
+      | if $x == null then "no entry for the live portal \($a)"
+        elif $y == null then "no entry for the pinned portal \($b)"
+        elif $x.rollupVersion != $y.rollupVersion then "rollup \($x.rollupVersion) (\($a)) != \($y.rollupVersion) (\($b))"
+        else "ok \($y.rollupVersion)" end')"
+    case "${verdict}" in
+      "ok "*) echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} on rollup ${verdict#ok }" ;;
+      *) echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} refused: ${verdict} in ${MANIFEST_URL}" >&2; exit 1 ;;
+    esac
   fi
 
   jq -n --argjson entry "${entry}" '{contracts: $entry.contracts}' > "${SLICE_FILE}"
@@ -286,10 +265,7 @@ case "${ACTION}" in
   contracts)
     SLOT="$("${HERE}/resolve-contract-slot.sh" "${SLOT_ARG}")"
     OXIDE_MANIFEST="${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset — cannot publish}"
-    OXIDE_PORTAL_VAL="${OXIDE_PORTAL:-}"
-    OXIDE_STACK_VAL="${OXIDE_STACK:-}"
-    [ -n "${OXIDE_PORTAL_VAL}" ] || [ -n "${OXIDE_STACK_VAL}" ] ||
-      { echo "OXIDE_PORTAL or OXIDE_STACK unset — cannot publish" >&2; exit 1; }
+    OXIDE_PORTAL_VAL="${OXIDE_PORTAL:?OXIDE_PORTAL unset — cannot publish}"
     SLICE_FILE="${MANIFEST_SLICE_PATH:?MANIFEST_SLICE_PATH unset — the deploy writes the envelope this action merges}"
     [ -f "${SLICE_FILE}" ] ||
       { echo "no contracts envelope at ${SLICE_FILE} — did the contract deploy run?" >&2; exit 1; }
@@ -305,7 +281,6 @@ case "${ACTION}" in
         and (.slot | type == "string" and length > 0)
         and (.gitSha | type == "string" and length > 0)
         and (.oxide.manifestUrl | type == "string" and length > 0)
-        and (.oxide.stack | type == "string" and length > 0)
         and (.oxide.portal | type == "string" and test("^0x[0-9a-fA-F]{40}\\z"))
         and (.oxide.timestamp | type == "string" and length > 0)
         and ((.oxide.gitSha // null) == null
@@ -322,26 +297,21 @@ case "${ACTION}" in
     # The envelope must describe THIS deployment, and the oxide entry it pins is the one the
     # deploy actually read — not a separately configured expectation nobody compared to anything.
     drift="$(jq -rs --arg n "${NETWORK}" --arg s "${SLOT}" --arg sha "${SHA}" \
-      --arg url "${OXIDE_MANIFEST}" --arg stack "${OXIDE_STACK_VAL}" --arg portal "${OXIDE_PORTAL_VAL}" '.[0] |
+      --arg url "${OXIDE_MANIFEST}" --arg portal "${OXIDE_PORTAL_VAL}" '.[0] |
       [ if .network != $n then "network \(.network) != \($n)" else empty end,
         if .slot != $s then "slot \(.slot) != \($s)" else empty end,
         if .gitSha != $sha then "gitSha \(.gitSha) != \($sha)" else empty end,
         if .oxide.manifestUrl != $url then "oxide.manifestUrl \(.oxide.manifestUrl) != \($url)" else empty end,
-        if $portal != "" then
-          (if (.oxide.portal | ascii_downcase) != ($portal | ascii_downcase) then "oxide.portal \(.oxide.portal) != \($portal)" else empty end)
-        else
-          (if .oxide.stack != $stack then "oxide.stack \(.oxide.stack) != \($stack)" else empty end)
-        end
+        if (.oxide.portal | ascii_downcase) != ($portal | ascii_downcase) then "oxide.portal \(.oxide.portal) != \($portal)" else empty end
       ] | join("; ")' "${SLICE_FILE}")"
     [ -z "${drift}" ] ||
       { echo "contracts envelope at ${SLICE_FILE} describes another deployment: ${drift}" >&2; exit 1; }
 
     doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}" \
-      --arg omanifest "${OXIDE_MANIFEST}" --arg portal "${OXIDE_PORTAL_VAL}" '
+      --arg omanifest "${OXIDE_MANIFEST}" '
       .versions[$ver] += ({
-        oxide: ({manifestUrl: $omanifest, stack: $envelope[0].oxide.stack,
+        oxide: ({manifestUrl: $omanifest, portal: $envelope[0].oxide.portal,
                  expectedEntryTimestamp: $envelope[0].oxide.timestamp}
-                + (if $portal != "" then {portal: $envelope[0].oxide.portal} else {} end)
                 + (if $envelope[0].oxide.gitSha then {expectedGitSha: $envelope[0].oxide.gitSha}
                    else {} end))}
         + {contracts: $envelope[0].contracts, vkeys: $envelope[0].vkeys})')"

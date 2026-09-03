@@ -2,50 +2,42 @@ import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import { OxideManifestValidationError } from "@obsidion/core/oxide"
 import { loadOxideManifest } from "../src/oxideManifest.js"
-import { jsonFetch, MANIFEST_SHARED, oxideManifest } from "./fixtures/oxideManifest.js"
+import { jsonFetch, MANIFEST_ENTRY, oxideManifest } from "./fixtures/oxideManifest.js"
 
 const base = {
-  manifestUrl: "https://manifest.example/staging.json",
-  version: "v5",
+  manifestUrl: "https://manifest.example/staging.v4.json",
+  portal: MANIFEST_ENTRY.portal,
   network: Network.TESTNET,
 }
 
 describe("loadOxideManifest", () => {
-  it("resolves the pinned version's tuple, with nameRegistry surfacing as registry", async () => {
+  it("resolves the pinned portal's tuple, with nameRegistry surfacing as registry", async () => {
     const { tuple } = await loadOxideManifest({ ...base, fetchImpl: jsonFetch(oxideManifest()) })
 
-    expect(tuple.registry).toBe(MANIFEST_SHARED.nameRegistry)
-    expect(tuple.accountMetadataRegistry).toBe(MANIFEST_SHARED.accountMetadataRegistry)
-    expect(tuple.accountFactory).toBe(MANIFEST_SHARED.accountFactory)
-    expect(tuple.ensDomain).toBe(MANIFEST_SHARED.ensDomain)
+    expect(tuple.portal).toBe(MANIFEST_ENTRY.portal)
+    expect(tuple.version).toBe(MANIFEST_ENTRY.label)
+    expect(tuple.registry).toBe(MANIFEST_ENTRY.nameRegistry)
+    expect(tuple.accountMetadataRegistry).toBe(MANIFEST_ENTRY.accountMetadataRegistry)
+    expect(tuple.accountFactory).toBe(MANIFEST_ENTRY.accountFactory)
+    expect(tuple.ensDomain).toBe(MANIFEST_ENTRY.ensDomain)
   })
 
-  it("reads a schema-v2 manifest carrying the fields flat in current", async () => {
-    const v2 = {
-      schemaVersion: "2",
-      shared: { chainId: "11155111", token: MANIFEST_SHARED.token },
-      versions: {
-        v5: {
-          current: {
-            ...oxideManifest().versions.v5.current,
-            nameRegistry: MANIFEST_SHARED.nameRegistry,
-            ensDomain: MANIFEST_SHARED.ensDomain,
-          },
-        },
-      },
-    }
-    const { tuple } = await loadOxideManifest({ ...base, fetchImpl: jsonFetch(v2) })
+  it("selects the entry by portal, compared case-insensitively", async () => {
+    const { tuple } = await loadOxideManifest({
+      ...base,
+      portal: MANIFEST_ENTRY.portal.toLowerCase(),
+      fetchImpl: jsonFetch(oxideManifest()),
+    })
 
-    expect(tuple.registry).toBe(MANIFEST_SHARED.nameRegistry)
-    expect(tuple.ensDomain).toBe(MANIFEST_SHARED.ensDomain)
+    expect(tuple.portal).toBe(MANIFEST_ENTRY.portal)
   })
 
   it("overlays entryPoint and ensDomain on mainnet even when the manifest zeroes them", async () => {
-    const prod = oxideManifest({ shared: { entryPoint: undefined, ensDomain: undefined } })
+    const prod = oxideManifest({ entry: { entryPoint: undefined, ensDomain: undefined } })
     const { tuple } = await loadOxideManifest({
       ...base,
       network: Network.MAINNET,
-      expectedGitSha: oxideManifest().versions.v5.current.gitSha,
+      expectedGitSha: MANIFEST_ENTRY.gitSha,
       fetchImpl: jsonFetch(prod),
     })
 
@@ -62,10 +54,14 @@ describe("loadOxideManifest", () => {
     await expect(loadOxideManifest(opts)).resolves.toBeDefined()
   })
 
-  it("names the version when the manifest has no entry for it", async () => {
+  it("names the pinned portal and the available ones when the manifest lacks it", async () => {
     await expect(
-      loadOxideManifest({ ...base, version: "v9", fetchImpl: jsonFetch(oxideManifest()) }),
-    ).rejects.toThrow(/v9/)
+      loadOxideManifest({
+        ...base,
+        portal: "0x" + "1".repeat(40),
+        fetchImpl: jsonFetch(oxideManifest()),
+      }),
+    ).rejects.toThrow(/0x1111111111111111111111111111111111111111.*available/)
   })
 
   it("surfaces the URL on a non-ok response", async () => {
@@ -75,8 +71,8 @@ describe("loadOxideManifest", () => {
   })
 })
 
-describe("loadOxideManifest — shared.chainId", () => {
-  it("normalizes the decimal string into a bigint", async () => {
+describe("loadOxideManifest — chainId", () => {
+  it("normalizes the entry's decimal string into a bigint", async () => {
     const { chainId } = await loadOxideManifest({ ...base, fetchImpl: jsonFetch(oxideManifest()) })
 
     // Oxide publishes a string; the profile carries a number. Only bigint compares correctly.
@@ -93,7 +89,7 @@ describe("loadOxideManifest — shared.chainId", () => {
     ["a number rather than a string", 11155111],
   ])("rejects %s", async (_label, chainId) => {
     await expect(
-      loadOxideManifest({ ...base, fetchImpl: jsonFetch(oxideManifest({ shared: { chainId } })) }),
+      loadOxideManifest({ ...base, fetchImpl: jsonFetch(oxideManifest({ entry: { chainId } })) }),
     ).rejects.toThrow(/chainId/)
   })
 })
@@ -103,7 +99,7 @@ describe("loadOxideManifest — parity with front-core's loader", () => {
   // deliberately (this service cannot take front-core's @aztec weight); this is the fence.
   it.each([
     ["testnet", Network.TESTNET, undefined],
-    ["mainnet", Network.MAINNET, oxideManifest().versions.v5.current.gitSha],
+    ["mainnet", Network.MAINNET, MANIFEST_ENTRY.gitSha],
   ])("agrees on %s", async (_label, network, expectedGitSha) => {
     const { loadOxideManifestTuple } = await import(
       "../../../front-core/src/oxide/loadOxideManifestTuple.js"
@@ -114,55 +110,5 @@ describe("loadOxideManifest — parity with front-core's loader", () => {
     const theirs = await loadOxideManifestTuple({ ...opts, fetchImpl: jsonFetch(oxideManifest()) })
 
     expect(mine.tuple).toEqual(theirs)
-  })
-})
-
-describe("loadOxideManifest — v4 portal pin", () => {
-  const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
-  const v4 = {
-    schemaVersion: "4",
-    deployments: [
-      {
-        schemaVersion: "1",
-        label: "v1",
-        portal: PORTAL,
-        deployedAt: "2026-09-01T20:52:40.152Z",
-        updatedAt: "2026-09-01T20:52:40.152Z",
-        gitSha: "3ff4479405521b6f96369910fa3f3c526eddca96",
-        rollupVersion: "1821665230",
-        chainId: "11155111",
-        token: MANIFEST_SHARED.token,
-        l2Token: "0x0b7aaacded16373356f9b8dbcc95d6b002463b050af1d8f18aa3c80a6c820d95",
-        enclaveUrl: "https://v1.staging.oxide.zk.money/rpc",
-        nameRegistry: MANIFEST_SHARED.accountRegistry,
-        ensDomain: MANIFEST_SHARED.ensDomain,
-        entryPoint: MANIFEST_SHARED.entryPoint,
-      },
-    ],
-  }
-
-  it("selects the entry by portal and reads chainId from it", async () => {
-    const { tuple, chainId } = await loadOxideManifest({
-      ...base,
-      manifestUrl: "https://manifest.example/staging.v4.json",
-      version: "v1",
-      portal: PORTAL.toLowerCase(),
-      fetchImpl: jsonFetch(v4),
-    })
-    expect(tuple.portal).toBe(PORTAL)
-    expect(tuple.version).toBe("v1")
-    expect(tuple.registry).toBe(MANIFEST_SHARED.accountRegistry)
-    expect(chainId).toBe(11155111n)
-  })
-
-  it("names the pinned portal when the manifest lacks it", async () => {
-    await expect(
-      loadOxideManifest({
-        ...base,
-        version: "v1",
-        portal: "0x" + "1".repeat(40),
-        fetchImpl: jsonFetch(v4),
-      }),
-    ).rejects.toThrow(/0x1111111111111111111111111111111111111111.*available/)
   })
 })

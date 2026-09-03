@@ -212,7 +212,6 @@ describe("manifest envelope", () => {
 
   const oxide = {
     manifestUrl: "https://env.example/manifest.json",
-    stack: "v5",
     portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
     timestamp: "2026-08-19T12:00:00Z",
   }
@@ -265,7 +264,6 @@ describe("manifest envelope", () => {
 describe("oxide provenance", () => {
   const read = (gitSha: string) => ({
     manifestUrl: "https://env-registry.example/staging.json",
-    stack: "v5",
     tuple: {
       timestamp: "2026-08-19T12:00:00Z",
       gitSha,
@@ -276,7 +274,6 @@ describe("oxide provenance", () => {
   it("carries the entry's commit when it names one", () => {
     expect(manifestOxideProvenance(read("a".repeat(40)))).toEqual({
       manifestUrl: "https://env-registry.example/staging.json",
-      stack: "v5",
       portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
       timestamp: "2026-08-19T12:00:00Z",
       gitSha: "a".repeat(40),

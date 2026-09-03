@@ -117,7 +117,6 @@ jobs:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
-          OXIDE_STACK: ${{ vars.OXIDE_STACK }}
           OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/deploy-gates.sh "${{ inputs.target }}"
 
@@ -318,7 +317,6 @@ jobs:
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
-          OXIDE_STACK: ${{ vars.OXIDE_STACK }}
           OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/contracts-stage.sh "${{ inputs.target }}"
 
@@ -413,9 +411,6 @@ jobs:
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           # Optional kill switch ("true" = screening off); the build refuses it on mainnet.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
-          VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_OXIDE_MANIFEST_URL }}
-          VITE_OXIDE_VERSION: ${{ vars.WEB_WALLET_OXIDE_VERSION }}
-          VITE_OXIDE_EXPECTED_GIT_SHA: ${{ vars.WEB_WALLET_OXIDE_EXPECTED_GIT_SHA }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: pnpm --filter @obsidion/web-wallet build
 

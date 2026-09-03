@@ -6,7 +6,7 @@
  *      zkJWT verification key (the email deposit binds vkey_hash from this
  *      constant). Both sides are committed, so D runs in a clean checkout.
  *   E. (--oxide-manifest) The live oxide entry still carries the publish-stamp the pinned
- *      version recorded as `oxide.expectedEntryTimestamp` — the redeploy-under-the-same-stack
+ *      version recorded as `oxide.expectedEntryTimestamp` — the republish-under-the-same-portal
  *      change a git sha cannot see. The pointer resolves from the committed staging profile's
  *      live version; oxide addresses are never compared field-by-field, since any entry change
  *      moves the stamp E pins.
@@ -144,8 +144,7 @@ export async function checkVkeyHash(args: {
 export function resolveStagingOxidePointer(profileDoc: any): {
   liveId: string
   manifestUrl: string
-  stack?: string
-  portal?: string
+  portal: string
   expectedEntryTimestamp?: string
 } {
   const versions = profileDoc?.versions
@@ -182,22 +181,19 @@ export function resolveStagingOxidePointer(profileDoc: any): {
         `but this checker reads "1" — update the checker before trusting Check E`,
     )
   }
-  const { manifestUrl, stack, portal, expectedEntryTimestamp } = version.oxide ?? {}
+  const { manifestUrl, portal, expectedEntryTimestamp } = version.oxide ?? {}
   if (typeof manifestUrl !== "string" || manifestUrl.length === 0) {
     throw new DriftError(
       `staging profile versions["${liveId}"].oxide.manifestUrl is missing or empty`,
     )
   }
-  const hasStack = typeof stack === "string" && stack.length > 0
-  const hasPortal = typeof portal === "string" && portal.length > 0
-  if (!hasStack && !hasPortal) {
-    throw new DriftError(`staging profile versions["${liveId}"].oxide has neither stack nor portal`)
+  if (typeof portal !== "string" || portal.length === 0) {
+    throw new DriftError(`staging profile versions["${liveId}"].oxide.portal is missing or empty`)
   }
   return {
     liveId,
     manifestUrl,
-    ...(hasStack ? { stack } : {}),
-    ...(hasPortal ? { portal } : {}),
+    portal,
     ...(typeof expectedEntryTimestamp === "string" && expectedEntryTimestamp.length > 0
       ? { expectedEntryTimestamp }
       : {}),
@@ -205,22 +201,18 @@ export function resolveStagingOxidePointer(profileDoc: any): {
 }
 
 /** Check E: the live entry's publish-stamp vs the pinned one — a mismatch means oxide has
- *  published under this stack since the pin. The epoch sentinel means unrecorded; the live stamp
- *  is printed for an operator to adopt rather than turned into a red. */
+ *  republished the pinned deployment since the pin. The epoch sentinel means unrecorded; the live
+ *  stamp is printed for an operator to adopt rather than turned into a red. */
 export function checkOxideEntryTimestamp(args: {
   manifest: any
-  stream?: string
-  portal?: string
+  portal: string
   expected: string | undefined
   liveId: string
 }): Drift[] {
-  const pin = args.portal ? `portal ${args.portal}` : `${args.stream}.current`
+  const pin = `portal ${args.portal}`
   let live: string
   try {
-    live = extractPinnedOxideEnvTuple(args.manifest, {
-      version: args.stream ?? "",
-      portal: args.portal,
-    }).tuple.timestamp
+    live = extractPinnedOxideEnvTuple(args.manifest, { portal: args.portal }).tuple.timestamp
   } catch (error) {
     throw new DriftError(`Oxide manifest has no usable ${pin} entry: ${(error as Error).message}`)
   }
@@ -332,7 +324,6 @@ async function main(): Promise<void> {
     report([
       ...checkOxideEntryTimestamp({
         manifest,
-        stream: pointer.stack,
         portal: pointer.portal,
         expected: pointer.expectedEntryTimestamp,
         liveId: pointer.liveId,

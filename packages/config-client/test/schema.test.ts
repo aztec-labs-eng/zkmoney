@@ -376,33 +376,12 @@ describe("per-entry schemaVersion", () => {
   })
 })
 
-describe("oxide pointer: v3 stack or v4 portal", () => {
-  const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
-  const withPortal = (doc: ReturnType<typeof stagingDoc>) => {
-    const next = structuredClone(doc)
-    const oxide = next.versions["0.0.2"].oxide as Record<string, unknown>
-    delete oxide.stack
-    oxide.portal = PORTAL
-    oxide.manifestUrl = "https://manifest.example/staging.v4.json"
-    return next
-  }
-
-  it("accepts a portal pin without a stack", () => {
-    const oxide = parseConfigProfile(withPortal(stagingDoc())).versions["0.0.2"]?.oxide as
-      | { portal?: string; stack?: string }
-      | undefined
-    expect(oxide?.portal).toBe(PORTAL)
-    expect(oxide?.stack).toBeUndefined()
-  })
-
-  it("refuses a pointer with neither stack nor portal", () => {
-    const none = withPortal(stagingDoc())
-    delete (none.versions["0.0.2"].oxide as Record<string, unknown>).portal
-    expect(() => parseConfigProfile(none)).toThrow(/stack.*portal/)
-  })
-
-  it("validates the portal as a 20-byte address", () => {
-    const bad = withPortal(stagingDoc())
+describe("oxide pointer", () => {
+  it("requires the pinned portal as a 20-byte address", () => {
+    const missing = stagingDoc()
+    delete (missing.versions["0.0.2"].oxide as Record<string, unknown>).portal
+    expect(() => parseConfigProfile(missing)).toThrow(/portal/)
+    const bad = stagingDoc()
     ;(bad.versions["0.0.2"].oxide as Record<string, unknown>).portal = "0x1234"
     expect(() => parseConfigProfile(bad)).toThrow(/portal/)
   })

@@ -92,7 +92,7 @@ describe("fetch tolerates keys a build predates", () => {
     const live = resolveVersion(profile, "0.0.2").version
     expect(live.nodeUrl).toBe("https://node.example")
     expect(live.contracts.sponsorFPC?.address).toBeDefined()
-    expect(live.oxide.manifestUrl).toBe("https://manifest.example/staging.json")
+    expect(live.oxide.manifestUrl).toBe("https://manifest.example/staging.v4.json")
     const claimFpc = live.contracts.claimFpc!
     expect("meta" in claimFpc && claimFpc.meta?.laterField).toBe("y")
     expect("somethingLater" in profile).toBe(false)
@@ -155,10 +155,11 @@ describe("fetch tolerates keys a build predates", () => {
 
 describe("checkOxideEntryPin — every consumer's free advisory", () => {
   const PINNED = "2026-08-10T09:00:00.000Z" // the live version's pin in the shared fixture
-  const MANIFEST_URL = "https://manifest.example/staging.json"
+  const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
+  const MANIFEST_URL = "https://manifest.example/staging.v4.json"
 
-  function manifestWith(timestamp: unknown) {
-    return { schemaVersion: "3", versions: { v5: { current: { portal: "0xabc", timestamp } } } }
+  function manifestWith(updatedAt: unknown) {
+    return { schemaVersion: "4", deployments: [{ portal: PORTAL.toLowerCase(), updatedAt }] }
   }
 
   function routed(manifest: unknown): typeof fetch {
@@ -421,51 +422,12 @@ describe("an entry schema this build does not speak", () => {
       schemaVersion: "1",
       oxide: {
         manifestUrl: "https://unvalidated.example/m.json",
-        stack: "v5",
+        portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
         expectedEntryTimestamp: "2026-08-10T09:00:00.000Z",
       },
     }
     await checkOxideEntryPin(forged, fetchImpl as never, warn)
     expect(fetchImpl).not.toHaveBeenCalled()
-    expect(warn).not.toHaveBeenCalled()
-  })
-})
-
-describe("checkOxideEntryPin — v4 portal pin", () => {
-  const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
-  const V4_URL = "https://manifest.example/staging.v4.json"
-  const PINNED = "2026-08-10T09:00:00.000Z"
-  function v4Profile() {
-    const doc = stagingDoc()
-    const oxide = doc.versions["0.0.2"].oxide as Record<string, unknown>
-    delete oxide.stack
-    oxide.portal = PORTAL
-    oxide.manifestUrl = V4_URL
-    return parseConfigProfile(doc)
-  }
-  function routedV4(updatedAt: string): typeof fetch {
-    return (async (url: RequestInfo | URL) =>
-      String(url) === V4_URL
-        ? new Response(
-            JSON.stringify({
-              schemaVersion: "4",
-              deployments: [{ portal: PORTAL.toLowerCase(), updatedAt }],
-            }),
-            { status: 200 },
-          )
-        : new Response("not found", { status: 404 })) as unknown as typeof fetch
-  }
-
-  it("warns when the pinned entry's updatedAt moved", async () => {
-    const warn = vi.fn()
-    await checkOxideEntryPin(v4Profile(), routedV4("2026-08-11T09:00:00.000Z"), warn)
-    expect(warn).toHaveBeenCalledTimes(1)
-    expect(warn.mock.calls[0]![0]).toMatch(new RegExp(PORTAL))
-  })
-
-  it("stays silent when updatedAt equals the pin", async () => {
-    const warn = vi.fn()
-    await checkOxideEntryPin(v4Profile(), routedV4(PINNED), warn)
     expect(warn).not.toHaveBeenCalled()
   })
 })

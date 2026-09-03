@@ -65,8 +65,8 @@ oxide's env-registry manifest (`https://d1162cdsa8f9md.cloudfront.net/dev.json`,
 pinned stream `v4`) via `OxideEnvRegistryClient` — the enclave IP rolls on
 every oxide redeploy, so a baked URL goes stale by design. The manifest
 pointer comes from the deployment's `OXIDE_ENV_REGISTRY_URL` + `OXIDE_VERSION`
-pair (both or neither); a wallet takes the same pointer from its config
-profile's version.
+pair (both or neither); a wallet pins one deployment's `portal` in the
+`<env>.v4.json` document named by its config profile's version.
 
 Do NOT set `TEE_SECP_SK` alongside `remote` mode — the relayer rejects mixed
 signals (the enclave provides its own identity via attestation). Setting

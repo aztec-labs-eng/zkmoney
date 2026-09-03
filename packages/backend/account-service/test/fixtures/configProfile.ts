@@ -28,11 +28,11 @@ export function configProfile(
         zkmoneyApiUrl: "https://api.staging.example",
         paylinkDomain: "https://paylink.staging.example",
         oxide: {
-          manifestUrl: "https://manifest.example/staging.json",
-          stack: "v5",
+          manifestUrl: "https://manifest.example/staging.v4.json",
+          portal: "0xe9431B5A348CF701f10a707c10F71d3A3b8fDB70",
           expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-          // Matches the oxide manifest fixture's current.timestamp: a coherent pair is silent, so
-          // the fetch-time advisory stays out of every unrelated test's stderr.
+          // Matches the oxide manifest fixture's updatedAt: a coherent pair is silent, so the
+          // fetch-time advisory stays out of every unrelated test's stderr.
           expectedEntryTimestamp: "2026-08-01T10:00:00.000Z",
         },
         contracts: {

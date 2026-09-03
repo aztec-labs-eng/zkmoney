@@ -48,8 +48,8 @@ function demoProfile() {
         zkmoneyApiUrl: "http://profile-analytics.test",
         paylinkDomain: "http://profile-paylink.test",
         oxide: {
-          manifestUrl: "http://profile-oxide.test/sandbox.json",
-          stack: "v5",
+          manifestUrl: "http://profile-oxide.test/sandbox.v4.json",
+          portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
           expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {

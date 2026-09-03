@@ -174,14 +174,4 @@ describe("extractPinnedOxideEnvTuple", () => {
     ).toThrow(/gitSha/)
   })
 
-  it("takes the v3 path when the profile has no portal", () => {
-    const v3 = {
-      schemaVersion: "3",
-      shared: { token: V1.token },
-      versions: { v1: { current: { ...V1, version: "v1", timestamp: V1.updatedAt } } },
-    }
-    const profile = { manifestUrl: "https://m.example/staging.json", version: "v1" }
-    expect(extractPinnedOxideEnvTuple(v3, profile).tuple.portal).toBe(V1.portal)
-    expect(() => extractPinnedOxideEnvTuple(fixture, profile)).toThrow(/schemaVersion/)
-  })
 })

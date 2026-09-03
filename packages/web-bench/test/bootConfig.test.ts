@@ -22,11 +22,14 @@ function sandboxProfile(overrides: Record<string, unknown> = {}): any {
         zkmoneyApiUrl: "http://localhost:5070",
         paylinkDomain: "http://localhost:3000",
         oxide: {
-          manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-          stack: "v5",
+          manifestUrl: "http://localhost:8083/oxide/sandbox.v4.json",
+          portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
           expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
-        contracts: { accountFactory: { address: `0x${"a".repeat(40)}` }, sponsorFPC: { classId: L2("b") } },
+        contracts: {
+          accountFactory: { address: `0x${"a".repeat(40)}` },
+          sponsorFPC: { classId: L2("b") },
+        },
       },
     },
     ...overrides,
@@ -67,7 +70,7 @@ describe("resolveBenchConfig", () => {
           paylinkDomain: "https://paylink.staging.example",
           oxide: {
             manifestUrl: "https://manifest.staging.example/x.json",
-            stack: "v5",
+            portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
             expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
           },
         },

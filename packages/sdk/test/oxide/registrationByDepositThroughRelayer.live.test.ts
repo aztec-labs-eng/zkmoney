@@ -40,7 +40,7 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   predictAccountAddress,
   buildNameClaimTypedData,
@@ -66,10 +66,10 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 const LIVE = process.env.OXIDE_LIVE_RELAYER_E2E === "1"
 
 const MANIFEST_URL =
-  process.env.OXIDE_SANDBOX_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
+  process.env.OXIDE_SANDBOX_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.v4.json"
 const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_RPC = process.env.L1_RPC_URL ?? "http://localhost:8545"
-const VERSION = process.env.OXIDE_VERSION ?? "v4"
+const PORTAL = process.env.OXIDE_PORTAL ?? ""
 // Anvil #0 — the sandbox token owner (mint) and the default relayer EOA.
 const TOKEN_OWNER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as Hex
 // Registry domain owner + beneficiary id 0 (deploySandboxOxide DEFAULT_DOMAIN_OWNER_KEY).
@@ -122,7 +122,7 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
   it(
     "broadcasts a registration SIPA that the running relayer discovers, sweeps, and register()s",
     async () => {
-      const { tuple } = extractOxideEnvTuple(manifest, VERSION)
+      const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: PORTAL })
       const registry = tuple.registry as Address
       const metadataRegistry = tuple.accountMetadataRegistry as Address
       const factory = tuple.accountFactory as Address

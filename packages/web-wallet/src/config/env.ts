@@ -3,7 +3,6 @@ import { resolveWalletProfile, type WalletProfileBoot } from "@obsidion/config-c
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
-  OXIDE_VERSION_ALLOWLIST,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
@@ -367,8 +366,8 @@ function accountServiceFrom(boot: WalletProfileBoot, base: BaseWebWalletConfig):
 }
 
 /**
- * The version's pointer is held to the release-guard invariants mobile also applies: a
- * parity-verified stream, no dev/sandbox manifest on a durable network, a pinned mainnet cut.
+ * The version's pointer is held to the release-guard invariants mobile also applies: no
+ * dev/sandbox manifest on a durable network, a pinned mainnet cut.
  */
 function assertPointerUsable(
   oxide: OxideEnvProfile,
@@ -381,17 +380,7 @@ function assertPointerUsable(
         " — the manifest gate would degrade to schema-only and accept a different deploy cut.",
     )
   }
-  if (!oxide.portal && !OXIDE_VERSION_ALLOWLIST.includes(oxide.version)) {
-    throw new Error(
-      `profile "${boot.profile.profileId}" version "${boot.versionId}" pins oxide stream ` +
-        `"${oxide.version}", which is not parity-verified (${OXIDE_VERSION_ALLOWLIST.join(
-          ", ",
-        )}) — ` +
-        "its deployed bytecode would not match this build's class ids.",
-    )
-  }
-  const ephemeralManifest =
-    oxide.manifestUrl.includes("dev.json") || oxide.manifestUrl.includes("sandbox.json")
+  const ephemeralManifest = /\/(dev|sandbox)(\.v\d+)?\.json([?#]|$)/.test(oxide.manifestUrl)
   if (network !== Network.SANDBOX && ephemeralManifest) {
     throw new Error(
       `profile "${boot.profile.profileId}" resolves the oxide manifest to ${oxide.manifestUrl} — ` +

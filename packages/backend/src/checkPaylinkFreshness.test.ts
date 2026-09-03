@@ -12,6 +12,7 @@ import {
 import { ENTRY_TIMESTAMP_SENTINEL } from "../config-service/src/oxideEntryPin.js"
 
 const TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
+const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 describe("sameAddress / assertHexAddress", () => {
   it("treats case and leading-zero padding as equal", () => {
     expect(sameAddress("0x0C63", "0x0c63")).toBe(true)
@@ -39,22 +40,16 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
   const doc = {
     current: "0.0.2",
     versions: {
-      "0.0.1": {
-        schemaVersion: "1",
-        oxide: { manifestUrl: "https://manifests.test/old.json", stack: "v4" },
-      },
-      "0.0.2": {
-        schemaVersion: "1",
-        oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" },
-      },
+      "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/old.json", portal: PORTAL } },
+      "0.0.2": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/staging.json", portal: PORTAL } },
     },
   }
 
-  it("resolves manifestUrl + stack from the version `current` names", () => {
+  it("resolves manifestUrl + portal from the version `current` names", () => {
     expect(resolveStagingOxidePointer(doc)).toEqual({
       liveId: "0.0.2",
       manifestUrl: "https://manifests.test/staging.json",
-      stack: "v5",
+      portal: PORTAL,
     })
   })
 
@@ -63,14 +58,8 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
       resolveStagingOxidePointer({
         current: "0.0.9",
         versions: {
-          "0.0.9": {
-            schemaVersion: "1",
-            oxide: { manifestUrl: "https://manifests.test/nine.json", stack: "v4" },
-          },
-          "0.1.0": {
-            schemaVersion: "1",
-            oxide: { manifestUrl: "https://manifests.test/ten.json", stack: "v5" },
-          },
+          "0.0.9": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/nine.json", portal: PORTAL } },
+          "0.1.0": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/ten.json", portal: PORTAL } },
         },
       }).manifestUrl,
     ).toBe("https://manifests.test/nine.json")
@@ -86,7 +75,7 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
             schemaVersion: "1",
             oxide: {
               manifestUrl: "https://manifests.test/m.json",
-              stack: "v5",
+              portal: PORTAL,
               expectedEntryTimestamp: stamp,
             },
           },
@@ -103,7 +92,7 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
         versions: {
           "0.0.2": {
             schemaVersion: "2",
-            oxide: { manifestUrl: "https://manifests.test/m.json", stack: "v5" },
+            oxide: { manifestUrl: "https://manifests.test/m.json", portal: PORTAL },
           },
         },
       }),
@@ -111,7 +100,7 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
     expect(() =>
       resolveStagingOxidePointer({
         current: "0.0.2",
-        versions: { "0.0.2": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+        versions: { "0.0.2": { oxide: { manifestUrl: "https://x.test/m.json", portal: PORTAL } } },
       }),
     ).toThrow(DriftError)
   })
@@ -121,12 +110,7 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
       expect(() =>
         resolveStagingOxidePointer({
           current: bad,
-          versions: {
-            [bad]: {
-              schemaVersion: "1",
-              oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" },
-            },
-          },
+          versions: { [bad]: { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", portal: PORTAL } } },
         }),
       ).toThrow(DriftError)
     }
@@ -135,14 +119,8 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
       resolveStagingOxidePointer({
         current: "0.0.1",
         versions: {
-          "0.0.1": {
-            schemaVersion: "1",
-            oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" },
-          },
-          "0.0.01": {
-            schemaVersion: "1",
-            oxide: { manifestUrl: "https://x.test/other.json", stack: "v5" },
-          },
+          "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", portal: PORTAL } },
+          "0.0.01": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/other.json", portal: PORTAL } },
         },
       }),
     ).toThrow(DriftError)
@@ -154,39 +132,26 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
     expect(() => resolveStagingOxidePointer({ current: "0.0.1", versions: {} })).toThrow(DriftError)
     expect(() =>
       resolveStagingOxidePointer({
-        versions: {
-          "0.0.1": {
-            schemaVersion: "1",
-            oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" },
-          },
-        },
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", portal: PORTAL } } },
       }),
     ).toThrow(/current/)
     expect(() =>
       resolveStagingOxidePointer({
         current: "0.0.9",
-        versions: {
-          "0.0.1": {
-            schemaVersion: "1",
-            oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" },
-          },
-        },
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", portal: PORTAL } } },
       }),
     ).toThrow(/0\.0\.9/)
     expect(() =>
       resolveStagingOxidePointer({
         current: "0.0.1",
-        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "", stack: "v5" } } },
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "", portal: PORTAL } } },
       }),
     ).toThrow(DriftError)
     expect(() =>
       resolveStagingOxidePointer({
         current: "0.0.1",
         versions: {
-          "0.0.1": {
-            schemaVersion: "1",
-            oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" },
-          },
+          "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/x.json", portal: "" } },
         },
       }),
     ).toThrow(DriftError)
@@ -198,7 +163,7 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
     )
     const pointer = resolveStagingOxidePointer(committed)
     expect(pointer.manifestUrl).toMatch(/^https:\/\//)
-    expect(pointer.stack.length).toBeGreaterThan(0)
+    expect(pointer.portal).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(pointer.liveId).toBe(committed.current)
   })
 })
@@ -252,21 +217,24 @@ describe("checkVkeyHash (Check D)", () => {
 
 describe("checkOxideEntryTimestamp (Check E)", () => {
   const current = {
-    version: "v5",
-    portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
-    token: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
-    l2Token: "0x095dbd2ca68a79e98182f7fd9103d361361044df646999f20ca6523437fde0c3",
-    enclaveUrl: "http://54.144.26.3:8080/rpc",
-    timestamp: "2026-08-14T10:53:38.536Z",
+    schemaVersion: "1",
+    label: "v1",
+    portal: PORTAL,
+    updatedAt: "2026-08-14T10:53:38.536Z",
+    rollupVersion: "1821665230",
+    chainId: "11155111",
+    token: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+    l2Token: TOKEN,
+    enclaveUrl: "https://v1.staging.oxide.zk.money/rpc",
   }
-  const manifest = { schemaVersion: "3", versions: { v5: { current } } }
+  const manifest = { schemaVersion: "4", deployments: [current] }
 
   it("passes when the recorded publish-stamp matches the live entry's", () => {
     expect(
       checkOxideEntryTimestamp({
         manifest,
-        stream: "v5",
-        expected: current.timestamp,
+        portal: PORTAL,
+        expected: current.updatedAt,
         liveId: "0.0.3",
       }),
     ).toEqual([])
@@ -276,7 +244,7 @@ describe("checkOxideEntryTimestamp (Check E)", () => {
     expect(
       checkOxideEntryTimestamp({
         manifest,
-        stream: "v5",
+        portal: PORTAL,
         expected: "2026-08-14T10:53:38.536+00:00",
         liveId: "0.0.3",
       }),
@@ -286,7 +254,7 @@ describe("checkOxideEntryTimestamp (Check E)", () => {
   it("reports Check E drift when the entry has been published since the pin", () => {
     const drifts = checkOxideEntryTimestamp({
       manifest,
-      stream: "v5",
+      portal: PORTAL,
       expected: "2026-08-14T09:28:27.461Z",
       liveId: "0.0.3",
     })
@@ -301,7 +269,7 @@ describe("checkOxideEntryTimestamp (Check E)", () => {
     expect(
       checkOxideEntryTimestamp({
         manifest,
-        stream: "v5",
+        portal: PORTAL,
         expected: ENTRY_TIMESTAMP_SENTINEL,
         liveId: "0.0.3",
       }),
@@ -310,7 +278,7 @@ describe("checkOxideEntryTimestamp (Check E)", () => {
 
   it("a missing pin is a loud error — the schema requires the field", () => {
     expect(() =>
-      checkOxideEntryTimestamp({ manifest, stream: "v5", expected: undefined, liveId: "0.0.3" }),
+      checkOxideEntryTimestamp({ manifest, portal: PORTAL, expected: undefined, liveId: "0.0.3" }),
     ).toThrow(DriftError)
   })
 
@@ -318,7 +286,7 @@ describe("checkOxideEntryTimestamp (Check E)", () => {
     expect(() =>
       checkOxideEntryTimestamp({
         manifest,
-        stream: "v5",
+        portal: PORTAL,
         expected: "yesterday-ish",
         liveId: "0.0.3",
       }),
@@ -328,7 +296,7 @@ describe("checkOxideEntryTimestamp (Check E)", () => {
     expect(() =>
       checkOxideEntryTimestamp({
         manifest,
-        stream: "v5",
+        portal: PORTAL,
         expected: "1970-01-01T00:00:00",
         liveId: "0.0.3",
       }),
@@ -336,25 +304,23 @@ describe("checkOxideEntryTimestamp (Check E)", () => {
   })
 
   it("a live entry without a parseable timestamp is a loud error", () => {
-    const stampless = {
-      schemaVersion: "3",
-      versions: { v5: { current: { ...current, timestamp: undefined } } },
-    }
+    const { updatedAt: _, ...entry } = current
+    const stampless = { schemaVersion: "4", deployments: [entry] }
     expect(() =>
       checkOxideEntryTimestamp({
         manifest: stampless,
-        stream: "v5",
-        expected: current.timestamp,
+        portal: PORTAL,
+        expected: current.updatedAt,
         liveId: "0.0.3",
       }),
-    ).toThrow(/no usable v5\.current entry: .*timestamp/)
+    ).toThrow(/updatedAt/)
   })
 
-  it("a manifest with no current entry for the stream is a loud error", () => {
+  it("a manifest without the pinned portal is a loud error", () => {
     expect(() =>
       checkOxideEntryTimestamp({
-        manifest: { schemaVersion: "3", versions: {} },
-        stream: "v5",
+        manifest: { schemaVersion: "4", deployments: [] },
+        portal: PORTAL,
         expected: ENTRY_TIMESTAMP_SENTINEL,
         liveId: "0.0.3",
       }),

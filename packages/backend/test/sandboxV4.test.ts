@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { extractPinnedOxideEnvTuple, migrationSources } from "@obsidion/core/oxide"
-import { manifestV4PathFor, sandboxV4FromV3 } from "../scripts/sandboxV4.js"
+import { manifestV4PathFor, sandboxTuple, sandboxV4FromV3 } from "../scripts/sandboxV4.js"
 
 const L1 = (n: string) => "0x" + n.repeat(40)
 const L2 = (n: string) => "0x" + n.repeat(64)
@@ -75,7 +75,7 @@ describe("sandboxV4FromV3", () => {
     const a = entry("1", "2026-08-12T00:00:00.000Z")
     const b = entry("2", "2026-08-13T00:00:00.000Z")
     const doc = sandboxV4FromV3(v3(b, [a]), "v4")
-    const { tuple } = extractPinnedOxideEnvTuple(doc, { version: "v4", portal: b.portal })
+    const { tuple } = extractPinnedOxideEnvTuple(doc, { portal: b.portal })
     expect(tuple.version).toBe("v4")
     expect(tuple.registry).toBe(shared.accountRegistry)
     expect(migrationSources(doc, tuple).sources.map((t) => t.portal)).toEqual([a.portal])
@@ -92,6 +92,16 @@ describe("sandboxV4FromV3", () => {
     expect(doc.deployments.map((d) => d.portal)).toEqual([a.portal, b.portal])
     expect(doc.deployments[0]!.updatedAt).toBe(aAgain.timestamp)
     expect(doc.deployments[0]!.enclaveUrl).toBe(aAgain.enclaveUrl)
+  })
+
+  it("sandboxTuple pins the stream's current portal", () => {
+    const a = entry("1", "2026-08-12T00:00:00.000Z")
+    const b = entry("2", "2026-08-13T00:00:00.000Z")
+    const tuple = sandboxTuple(v3(b, [a]), "v4")
+    expect(tuple.portal).toBe(b.portal)
+    expect(tuple.timestamp).toBe(b.timestamp)
+    expect(tuple.registry).toBe(shared.accountRegistry)
+    expect(() => sandboxTuple("not a document", "v4")).toThrow(/not an object/)
   })
 
   it("refuses a manifest without the version's current entry", () => {

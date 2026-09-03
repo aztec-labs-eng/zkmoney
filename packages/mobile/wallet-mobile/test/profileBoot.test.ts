@@ -22,6 +22,7 @@ const PROFILE_URL = "http://localhost:8083/profiles/sandbox.json"
 const CLASS_ID = `0x${"11".repeat(32)}`
 const FACTORY = `0x${"ab".repeat(20)}`
 const GIT_SHA = "3e22bc848458039c94b406de93075581e00177e5"
+const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const CANONICAL_ROLLUP = String(GENERATIONS.find((g) => g.status === "canonical")!.version)
 
 type Json = Record<string, unknown>
@@ -53,7 +54,7 @@ function sandboxProfile(overrides: Json = {}): Json {
         paylinkDomain: "http://localhost:5173",
         oxide: {
           manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-          stack: "v5",
+          portal: PORTAL,
           expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {
@@ -88,7 +89,7 @@ function testnetProfile(version: Json = {}, overrides: Json = {}): Json {
         paylinkDomain: "https://paylink.example",
         oxide: {
           manifestUrl: "https://oxide.example/staging.json",
-          stack: "v5",
+          portal: PORTAL,
           expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {
@@ -119,13 +120,14 @@ const PROFILE_ENV_KEYS = [
   "EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID",
   "EXPO_PUBLIC_NETWORK",
   "EXPO_PUBLIC_OXIDE_ENV",
-  "EXPO_PUBLIC_OXIDE_VERSION",
+  "EXPO_PUBLIC_OXIDE_PORTAL",
   "EXPO_PUBLIC_OXIDE_MANIFEST_URL",
   "EXPO_PUBLIC_DEV_MACHINE_IP",
   "EXPO_PUBLIC_NODE_URL_MAINNET",
   "EXPO_PUBLIC_L1_RPC_URL_MAINNET",
   "EXPO_PUBLIC_ACCOUNT_SERVICE_URL",
   "EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET",
+  "EXPO_PUBLIC_OXIDE_PORTAL_MAINNET",
   "EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET",
 ] as const
 
@@ -143,7 +145,7 @@ describe("mobile profile boot", () => {
     for (const key of PROFILE_ENV_KEYS) ORIGINAL[key] = process.env[key]
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     delete process.env.EXPO_PUBLIC_OXIDE_ENV
-    delete process.env.EXPO_PUBLIC_OXIDE_VERSION
+    delete process.env.EXPO_PUBLIC_OXIDE_PORTAL
     setDev(true)
   })
 
@@ -214,7 +216,25 @@ describe("mobile profile boot", () => {
     expect(config.getOxideEnvProfile()).toBe(boot!.oxideProfile)
   })
 
-  it("an explicitly-set oxide selector still wins over the version", async () => {
+  it("an explicitly-set oxide selector + portal still wins over the version", async () => {
+    armSandbox()
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:9999/oxide/sandbox.json"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL = PORTAL
+    const { resolveProfileBoot, config } = await loadBoot()
+
+    const boot = await resolveProfileBoot({
+      fetchImpl: fetchServing(sandboxProfile()),
+      isDev: true,
+    })
+
+    expect(boot!.oxideProfile).toBe(config.OXIDE_ENV_OVERRIDE)
+    expect(boot!.oxideProfile.manifestUrl).toBe("http://localhost:9999/oxide/sandbox.json")
+    expect(config.getOxideEnvProfile()).toBe(boot!.oxideProfile)
+    expect(boot!.snapshot.oxide).toBe(boot!.oxideProfile)
+  })
+
+  it("a selector without a portal takes the version's pointer", async () => {
     armSandbox()
     process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:9999/oxide/sandbox.json"
@@ -225,9 +245,9 @@ describe("mobile profile boot", () => {
       isDev: true,
     })
 
-    expect(boot!.oxideProfile).toBe(config.OXIDE_ENV_OVERRIDE)
-    expect(config.getOxideEnvProfile()).toBe(boot!.oxideProfile)
-    expect(boot!.snapshot.oxide).toBe(boot!.oxideProfile)
+    expect(config.OXIDE_ENV_OVERRIDE).toBeUndefined()
+    expect(boot!.oxideProfile.manifestUrl).toBe("http://localhost:8083/oxide/sandbox.json")
+    expect(boot!.oxideProfile.portal).toBe(PORTAL)
   })
 
   it("no profile URL is fatal — nothing fetched, the accessor stays unseeded", async () => {
@@ -308,7 +328,7 @@ describe("mobile profile boot", () => {
     // bundle against exactly this document, so the dev arm must keep resolving.
     await expect(
       resolveProfileBoot({ fetchImpl: fetchServing(sandboxProfile()), isDev: false }),
-    ).rejects.toThrow(/sandbox\.json must not ship/)
+    ).rejects.toThrow(/sandbox manifest must never ship/)
   })
 
   it("a release tier refuses a profile pointing at dev.json", async () => {
@@ -319,33 +339,14 @@ describe("mobile profile boot", () => {
     const doc = testnetProfile({
       oxide: {
         manifestUrl: "https://oxide.example/dev.json",
-        stack: "v5",
+        portal: PORTAL,
         expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
       },
     })
 
     await expect(
       resolveProfileBoot({ fetchImpl: fetchServing(doc), isDev: false }),
-    ).rejects.toThrow(/dev\.json must never ship/)
-  })
-
-  it("a release tier refuses a profile on an off-allowlist stream", async () => {
-    process.env.EXPO_PUBLIC_NETWORK = "testnet"
-    process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL = "https://config.example/profiles/staging-v5.json"
-    process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "staging-v5"
-    const { resolveProfileBoot, config } = await loadBoot()
-    const doc = testnetProfile({
-      oxide: {
-        manifestUrl: "https://oxide.example/staging.json",
-        stack: "vtest",
-        expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
-      },
-    })
-
-    await expect(
-      resolveProfileBoot({ fetchImpl: fetchServing(doc), isDev: false }),
-    ).rejects.toThrow(/not a parity-verified oxide stream/)
-    expect(() => config.getOxideEnvProfile()).toThrow(/No oxide manifest pointer is resolved/)
+    ).rejects.toThrow(/must never ship in a released binary/)
   })
 
   it("a mainnet document cannot supply the pointer its own same-sha pin is checked against", async () => {
@@ -355,6 +356,7 @@ describe("mobile profile boot", () => {
     process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL = "https://config.example/profiles/mainnet.json"
     process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "mainnet"
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/frozen.json"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL_MAINNET = PORTAL
     process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = GIT_SHA
     setDev(false)
     const { resolveProfileBoot } = await loadBoot()
@@ -364,7 +366,7 @@ describe("mobile profile boot", () => {
       {
         oxide: {
           manifestUrl: "https://oxide.example/attacker.json",
-          stack: "v5",
+          portal: PORTAL,
           expectedGitSha: `${"b".repeat(40)}`,
           expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
@@ -390,6 +392,7 @@ describe("mobile profile boot", () => {
     // The frozen v4 exit reads the BAKED pointer and no version can supply it, so mainnet still
     // demands it even here — only the node URL stands down for the version.
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/frozen.json"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL_MAINNET = PORTAL
     process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = GIT_SHA
     setDev(false)
     const { resolveProfileBoot, config } = await loadBoot()
@@ -397,7 +400,7 @@ describe("mobile profile boot", () => {
       {
         oxide: {
           manifestUrl: "https://oxide.example/frozen.json",
-          stack: "v5",
+          portal: PORTAL,
           expectedGitSha: GIT_SHA,
           expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
@@ -414,7 +417,40 @@ describe("mobile profile boot", () => {
 
     expect(boot!.nodeUrl).toBe("https://node.example")
     expect(boot!.oxideProfile.manifestUrl).toBe("https://oxide.example/frozen.json")
+    expect(boot!.oxideProfile.portal).toBe(PORTAL)
     expect(boot!.oxideProfile.expectedGitSha).toBe(GIT_SHA)
+  })
+
+  it("a mainnet document naming another portal in the pinned manifest is refused", async () => {
+    process.env.EXPO_PUBLIC_NETWORK = "mainnet"
+    process.env.EXPO_PUBLIC_L1_RPC_URL_MAINNET = "https://mainnet-l1.example"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
+    process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL = "https://config.example/profiles/mainnet.json"
+    process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "mainnet"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/frozen.json"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL_MAINNET = PORTAL
+    process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = GIT_SHA
+    setDev(false)
+    const { resolveProfileBoot } = await loadBoot()
+    const mainnet = testnetProfile(
+      {
+        oxide: {
+          manifestUrl: "https://oxide.example/frozen.json",
+          portal: `0x${"ee".repeat(20)}`,
+          expectedGitSha: GIT_SHA,
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
+        },
+      },
+      {
+        profileId: "mainnet",
+        network: "mainnet",
+        shared: { l1ChainId: 1, xmtpEnv: "production", rollupVersion: CANONICAL_ROLLUP },
+      },
+    )
+
+    await expect(
+      resolveProfileBoot({ fetchImpl: fetchServing(mainnet), isDev: false }),
+    ).rejects.toThrow(/must name the manifest this build pins/)
   })
 
   it("a mainnet build refuses to start without the frozen oxide manifest pointer", async () => {

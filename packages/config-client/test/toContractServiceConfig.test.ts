@@ -19,14 +19,6 @@ describe("toContractServiceConfig", () => {
     expect(config.contracts.oidcKeyRegistry?.address).toBe(live.contracts.oidcKeyRegistry!.address)
   })
 
-  it("renames the oxide stack key to the version the overlay expects", () => {
-    const doc = parsed()
-    const config = toContractServiceConfig(doc)
-    const live = resolveVersion(doc).version
-    expect(config.oxide?.version).toBe(live.oxide.stack)
-    expect(config.oxide?.manifestUrl).toBe(live.oxide.manifestUrl)
-  })
-
   it("keeps the keys that name a contract and drops keys the wallet has none for", () => {
     const config = toContractServiceConfig(parsed())
     expect(config.contracts.obsidionAccountAlpha?.classId).toMatch(/^0x[0-9a-f]{64}$/)
@@ -106,7 +98,7 @@ describe("toContractServiceConfig", () => {
 
   it("omits expectedGitSha when the version's pointer carries none", () => {
     const config = toContractServiceConfig(parsed(), "0.0.1")
-    expect(config.oxide?.version).toBe("v5")
+    expect(config.oxide?.portal).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect("expectedGitSha" in config.oxide!).toBe(false)
   })
 
@@ -118,18 +110,9 @@ describe("toContractServiceConfig", () => {
 })
 
 describe("portal pin", () => {
-  it("carries oxide.portal and names the version by the portal when no stack is pinned", () => {
-    const doc = stagingDoc()
-    const oxide = doc.versions["0.0.2"].oxide as Record<string, unknown>
-    delete oxide.stack
-    oxide.portal = "0x92308cE04e2416f20b03e941a14F9238C3603334"
-    const config = toContractServiceConfig(parseConfigProfile(doc))
-    expect(config.oxide?.portal).toBe("0x92308cE04e2416f20b03e941a14F9238C3603334")
-    expect(config.oxide?.version).toBe("0x92308cE04e2416f20b03e941a14F9238C3603334")
-  })
-
-  it("omits portal for a stack pin", () => {
+  it("carries oxide.portal and the manifest URL", () => {
     const config = toContractServiceConfig(parseConfigProfile(stagingDoc()))
-    expect(config.oxide).not.toHaveProperty("portal")
+    expect(config.oxide?.portal).toBe("0x92308cE04e2416f20b03e941a14F9238C3603334")
+    expect(config.oxide?.manifestUrl).toBe("https://manifest.example/staging.v4.json")
   })
 })

@@ -16,7 +16,6 @@ import { existsSync, mkdirSync, openSync, readFileSync } from "fs"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { CONTRACT_SERVICE_VERSION, SERVICE_PORTS } from "@obsidion/core/constants"
 import type { Address } from "viem"
 import { extractSharedAddresses } from "./sharedAddresses.js"
@@ -31,7 +30,7 @@ import {
   sandboxCurrentFromOutputs,
 } from "./deploySandboxOxide.js"
 import { registerSandboxEnclaveFromManifest } from "./registerSandboxEnclave.js"
-import { manifestV4PathFor, sandboxV4FromV3 } from "./sandboxV4.js"
+import { manifestV4PathFor, sandboxTuple, sandboxV4FromV3 } from "./sandboxV4.js"
 
 const DEFAULT_HISTORIC_PATH = "config-service/generated/oxide/sandbox.historic.json"
 
@@ -115,7 +114,7 @@ Wait until Home shows the notes, then run this.`)
     )
   }
 
-  extractOxideEnvTuple(live, version)
+  sandboxTuple(live, version)
   const oldHistory = Array.isArray(versionBlock.history) ? versionBlock.history : []
 
   console.log(
@@ -169,7 +168,7 @@ Wait until Home shows the notes, then run this.`)
       },
     },
   }
-  extractOxideEnvTuple(rolled, version)
+  sandboxTuple(rolled, version)
   atomicWrite(manifestPath, `${JSON.stringify(rolled, null, 2)}\n`)
   atomicWrite(
     manifestV4PathFor(manifestPath),

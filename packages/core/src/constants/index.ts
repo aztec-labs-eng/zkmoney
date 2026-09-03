@@ -473,16 +473,9 @@ export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 // never pin those, and never follow "latest".
 //
 // The `versions.*` stack key `deploySandboxOxide.ts` writes into the local sandbox.json —
-// oxide's stack name, unrelated to the wallet's rollup generation. Every sandbox consumer
-// (ClaimFPC deploy, fund/enclave/roll scripts, the relayer runner's OXIDE_VERSION default)
-// must look up the same key or fail with `no entry for pinned version`.
+// oxide's stack name, unrelated to the wallet's rollup generation. The sandbox bridge and the
+// relayer runner's OXIDE_VERSION default read the same key; the bridge throws when it is absent.
 export const OXIDE_SANDBOX_VERSION_KEY = "v4"
-//
-// dev.json must NEVER ship in a released binary — wallet-mobile's release
-// guard throws on it in non-dev builds. It is reachable only via the
-// EXPO_PUBLIC_OXIDE_ENV=dev selector plus the local-smoke escape hatch in
-// wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
-export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v1", "v4", "v5"]
 
 // Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
 // design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on

@@ -22,7 +22,6 @@ function resolutionOpts() {
       transport: http(L1_RPC_URL),
     }) as PublicClient,
     manifestUrl: oxide.manifestUrl,
-    version: oxide.version,
     portal: oxide.portal,
     network: NETWORK,
     chainId: TARGET_CHAIN.id,

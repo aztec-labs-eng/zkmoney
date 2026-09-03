@@ -10,10 +10,13 @@
 import { describe, expect, it } from "vitest"
 import { createPublicClient, http, type Address, type Hex, type PublicClient } from "viem"
 import { namehash } from "viem/ens"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import { getUserRecord, readUserAddress } from "@oxide/l1-contracts"
 import { readUserByNameHash } from "../../src/services/registryUserResolver.js"
 
+const LIVE_MANIFEST_URL =
+  process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
+const LIVE_PORTAL = process.env.OXIDE_PORTAL ?? ""
 const NAME_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
 const METADATA_REGISTRY = "0x00000000000000000000000000000000000000ab" as Address
 const NAME_HASH = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a1334e3bdd706cd" as Hex
@@ -108,10 +111,10 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live registry user record", () =
   it.runIf(Boolean(process.env.LIVE_OXIDE_NAME))(
     "reads a registered name's record byte-equal to a direct getUserRecord",
     async () => {
-      const manifest = await (await fetch("https://d1162cdsa8f9md.cloudfront.net/dev.json")).json()
-      const { tuple } = extractOxideEnvTuple(manifest, "v4")
+      const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
+      const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
       if (!tuple.registry || !tuple.accountMetadataRegistry) {
-        throw new Error("live dev.json lacks the name / metadata registries")
+        throw new Error("live manifest lacks the name / metadata registries")
       }
       const nameRegistry = tuple.registry as Address
       const metadataRegistry = tuple.accountMetadataRegistry as Address

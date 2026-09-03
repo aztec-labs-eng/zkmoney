@@ -94,7 +94,7 @@ are compiled into the binary; changing one means a new build.
 - `EXPO_PUBLIC_NETWORK=mainnet`, `EXPO_PUBLIC_ENABLE_MAINNET=true`
 - `EXPO_PUBLIC_NODE_URL_MAINNET`, `EXPO_PUBLIC_L1_RPC_URL_MAINNET`
 - oxide profile (Design B): `EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET`,
-  `EXPO_PUBLIC_OXIDE_VERSION_MAINNET` (`v4`), `EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET`
+  `EXPO_PUBLIC_OXIDE_PORTAL_MAINNET` (the pinned deployment's portal), `EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET`
 - mainnet backend URLs (`EXPO_PUBLIC_*_URL`, incl. `EXPO_PUBLIC_ACCOUNT_SERVICE_URL`)
 - `EXPO_PUBLIC_ROLLUP_ID` — checklist/warning-level (consumers catch/fallback), not a boot blocker
 

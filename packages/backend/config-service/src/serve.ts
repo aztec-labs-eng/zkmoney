@@ -66,17 +66,7 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
       })
       return
     }
-    const raw = readFileSync(manifestPath, "utf8")
-    const drift = pinnedEntryDrift(profilesDir, "/oxide/sandbox.json", (oxide) =>
-      oxide.stack === undefined
-        ? undefined
-        : { pin: oxide.stack, live: JSON.parse(raw)?.versions?.[oxide.stack]?.current?.timestamp },
-    )
-    if (drift) {
-      res.status(500).json({ ok: false, error: drift })
-      return
-    }
-    res.type("application/json").send(raw)
+    res.type("application/json").send(readFileSync(manifestPath, "utf8"))
   })
 
   app.get("/oxide/sandbox.v4.json", (_req, res) => {
@@ -101,7 +91,6 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
       return
     }
     const drift = pinnedEntryDrift(profilesDir, "/oxide/sandbox.v4.json", (oxide) => {
-      if (!oxide.portal) return undefined
       const pinned = oxide.portal.toLowerCase()
       const live = deployments.find(
         (d) => typeof d.portal === "string" && d.portal.toLowerCase() === pinned,
@@ -159,10 +148,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 function pinnedEntryDrift(
   profilesDir: string,
   urlSuffix: string,
-  liveStamp: (oxide: {
-    stack?: string
-    portal?: string
-  }) => { pin: string; live: unknown } | undefined,
+  liveStamp: (oxide: { portal: string }) => { pin: string; live: unknown } | undefined,
 ): string | undefined {
   const sandboxProfilePath = join(profilesDir, "sandbox.json")
   if (!existsSync(sandboxProfilePath)) return undefined

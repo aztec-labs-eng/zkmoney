@@ -18,7 +18,6 @@ import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import {
@@ -33,6 +32,7 @@ import {
 import { mnemonicToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { createAztecDeploymentWallet, DEFAULT_VERSION } from "./deploySandboxOxide.js"
+import { sandboxTuple } from "./sandboxV4.js"
 
 const HERE = resolve(new URL(".", import.meta.url).pathname)
 const MANIFEST_JSON = resolve(HERE, "../config-service/generated/oxide/sandbox.json")
@@ -55,7 +55,7 @@ async function main(): Promise<void> {
   const amount = BigInt(amountArg)
 
   const manifest = JSON.parse(readFileSync(MANIFEST_JSON, "utf8"))
-  const { tuple } = extractOxideEnvTuple(manifest, VERSION)
+  const tuple = sandboxTuple(manifest, VERSION)
   const portal = tuple.portal as Address
   const token = tuple.token as Address
   if (!portal || !token) throw new Error("manifest lacks portal/token")

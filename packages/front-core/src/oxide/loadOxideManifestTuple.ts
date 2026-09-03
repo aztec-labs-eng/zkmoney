@@ -7,9 +7,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 export interface LoadOxideManifestOpts {
   /** The pinned manifest URL to fetch. */
   manifestUrl: string
-  /** Manifest schema version to extract (e.g. "v4"). */
-  version: string
-  portal?: string
+  portal: string
   /** MAINNET applies the prod-schema gate + entryPoint/ensDomain overlay; other networks bare-extract. */
   network: Network
   /** Required on MAINNET: the manifest gitSha must match (fatal on mismatch). */

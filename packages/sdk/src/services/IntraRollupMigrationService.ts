@@ -13,14 +13,7 @@ import {
 } from "@oxide/l1-contracts"
 import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import {
-  extractOxideEnvHistory,
-  extractOxideEnvTuple,
-  extractPinnedOxideEnvTuple,
-  migrationSources,
-  parseDeployment,
-  selectDeployment,
-} from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple, migrationSources } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 
@@ -142,16 +135,15 @@ export class IntraRollupMigrationService {
   constructor(private readonly deps: IntraRollupMigrationDeps) {}
 
   /**
-   * Fetch the oxide env manifest and return the pinned version's live deployment alongside its
-   * retired ones (`versions.<v>.history[]`). Every historic portal may still hold user funds —
-   * the historic tuples are the residual probe's inputs, and `historic.length === 0` is the
-   * steady state that costs nothing. No cache: unlike {@link detectMigration}, presence of
-   * history is a manifest fact, not a diff.
+   * Fetch the oxide env manifest and return the pinned deployment alongside the other deployments
+   * on its rollup. Every historic portal may still hold user funds — the historic tuples are the
+   * residual probe's inputs, and `historic.length === 0` is the steady state that costs nothing.
+   * No cache: unlike {@link detectMigration}, presence of other deployments is a manifest fact,
+   * not a diff.
    */
   static async detectHistoricDeployments(args: {
     manifestUrl: string
-    version: string
-    portal?: string
+    portal: string
     fetchImpl?: typeof fetch
   }): Promise<{ current: OxideEnvTuple; historic: OxideEnvTuple[] }> {
     const fetchImpl = args.fetchImpl ?? fetch
@@ -162,13 +154,7 @@ export class IntraRollupMigrationService {
       )
     }
     const manifest = await res.json()
-    if (!args.portal) {
-      return {
-        current: extractOxideEnvTuple(manifest, args.version).tuple,
-        historic: extractOxideEnvHistory(manifest, args.version),
-      }
-    }
-    const current = parseDeployment(selectDeployment(manifest, { portal: args.portal })).tuple
+    const current = extractPinnedOxideEnvTuple(manifest, args).tuple
     const { sources, skipped } = migrationSources(manifest, current)
     for (const { portal, reason } of skipped) {
       console.warn(`[migration] skipping deployment ${portal}: ${reason}`)
@@ -177,15 +163,14 @@ export class IntraRollupMigrationService {
   }
 
   /**
-   * Fetch the oxide env manifest and report whether the pinned version's deployment rolled since
-   * the last acknowledged look. A roll is a changed `portal` or `l2Token`. First run baselines
+   * Fetch the oxide env manifest and report whether the pinned deployment rolled since the last
+   * acknowledged look. A roll is a changed `portal` or `l2Token`. First run baselines
    * silently; a manifest older than the baseline (stale CDN read) is ignored rather than treated
    * as a rollback-roll.
    */
   static async detectMigration(args: {
     manifestUrl: string
-    version: string
-    portal?: string
+    portal: string
     cache: MigrationDetectionCache
     fetchImpl?: typeof fetch
   }): Promise<MigrationDetection> {
@@ -198,9 +183,7 @@ export class IntraRollupMigrationService {
     }
     const { tuple: current, timestampMs } = extractPinnedOxideEnvTuple(await res.json(), args)
 
-    const key = `intra-rollup-migration/last-tuple/${args.portal ?? args.version}@${
-      args.manifestUrl
-    }`
+    const key = `intra-rollup-migration/last-tuple/${args.portal}@${args.manifestUrl}`
     const acknowledge = async () => {
       await args.cache.set(key, JSON.stringify(current))
     }

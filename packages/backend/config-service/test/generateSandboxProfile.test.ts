@@ -72,7 +72,6 @@ function envelopeDoc(): any {
     gitSha: GIT_SHA,
     oxide: {
       manifestUrl: "http://localhost:8083/oxide/sandbox.v4.json",
-      stack: "v4",
       portal: PORTAL,
       timestamp: "2026-08-12T00:00:00.000Z",
     },
@@ -213,7 +212,7 @@ describe("sandbox profile document", () => {
     const oxide = liveVersion(await build()).oxide
     expect(oxide.portal).toBe(PORTAL)
     expect(oxide.manifestUrl).toMatch(/\/oxide\/sandbox\.v4\.json$/)
-    expect(oxide.stack).toBe("v4")
+    expect(oxide).not.toHaveProperty("stack")
   })
 
   it("stamps deployedAt from the injected clock, not wall time", async () => {
@@ -270,9 +269,8 @@ describe("sandbox profile document", () => {
     expect(version.paylinkDomain).toBe(ENDPOINTS.paylinkDomain)
   })
 
-  it("names the oxide stack from the manifest, separately from the wallet version", async () => {
+  it("takes the rollup from the pinned entry, separately from the wallet version", async () => {
     const profile = await build()
-    expect(liveVersion(profile).oxide.stack).toBe("v4")
     expect(liveVersion(profile).oxide.manifestUrl).toBe(ENDPOINTS.oxideManifestUrl)
     expect(profile.shared.rollupVersion).toBe("1821665230")
   })

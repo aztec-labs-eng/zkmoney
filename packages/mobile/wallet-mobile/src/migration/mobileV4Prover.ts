@@ -20,6 +20,7 @@
  */
 import type { GenerationManifestEntry, NetworkType } from "@obsidion/core/types"
 import { GENERATIONS } from "@obsidion/core/constants"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { generationStorePrefix } from "@obsidion/front-core"
@@ -38,7 +39,6 @@ const TEE_REMOTE_SENTINEL = "0x" + "00".repeat(32)
 // production, ECDSA in test). No raw key rides in the DTO (bare hex — no 0x).
 const SIGNING_KEY_PASSKEY_SENTINEL = "00".repeat(32)
 
-
 /** Auth surface the prover needs — both mobile auth services satisfy it. */
 export interface V4ExitAuthService {
   getSecretKey(): Promise<{ toString(): string } | undefined>
@@ -56,9 +56,9 @@ export interface DeviceV4ProverDeps {
   /** Contract-service options routed at the FROZEN band's registries. */
   contractOptions: { addressRegistryURL?: string; [k: string]: unknown }
   /**
-   * Oxide manifest carrying the frozen band's versions.v4 tuple. Set on remote networks
-   * (the shipped staging manifest is dual-band); unset on sandbox, which falls back to
-   * the frozen band's local registry route (/oxide/sandbox.json).
+   * Oxide manifest carrying the frozen portal's deployment entry. Set on remote networks;
+   * unset on sandbox, which falls back to the frozen band's local registry route
+   * (/oxide/sandbox.v4.json).
    */
   frozenManifestUrl?: string
   /** Persistent KV caching anchor-state witnesses before the node prunes them. */
@@ -100,26 +100,22 @@ async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> 
     if (!registry) {
       throw new Error("v4 exit: frozen GENERATIONS entry has no services.addressRegistry")
     }
-    manifestUrl = `${registry}/oxide/sandbox.json`
+    manifestUrl = `${registry}/oxide/sandbox.v4.json`
   }
+  const portal = deps.frozen.portalAddress
+  if (!portal) throw new Error("v4 exit: frozen GENERATIONS entry has no portalAddress")
   const url = deps.toDeviceUrl(manifestUrl)
   const res = await fetch(url)
   if (!res.ok)
     throw new Error(`v4 exit: frozen oxide manifest fetch failed (${res.status}) at ${url}`)
-  const manifest = (await res.json()) as {
-    versions?: Record<string, { current?: { enclaveUrl?: string; gitSha?: string } }>
-  }
-  const current = manifest.versions?.v4?.current
+  const { tuple } = extractPinnedOxideEnvTuple(await res.json(), { portal })
   const pinned = deps.frozen.expectedGitSha
-  if (pinned && current?.gitSha && current.gitSha !== pinned) {
+  if (pinned && tuple.gitSha && tuple.gitSha !== pinned) {
     logger.warn(
-      `[v4exit] frozen manifest gitSha ${current.gitSha} != pinned ${pinned} — oxide redeployed the v4 band since this build's pins were cut`,
+      `[v4exit] frozen manifest gitSha ${tuple.gitSha} != pinned ${pinned} — oxide redeployed the v4 band since this build's pins were cut`,
     )
   }
-  const enclaveUrl = current?.enclaveUrl
-  if (!enclaveUrl)
-    throw new Error("v4 exit: frozen oxide manifest has no versions.v4.current.enclaveUrl")
-  return deps.toDeviceUrl(enclaveUrl)
+  return deps.toDeviceUrl(tuple.enclaveUrl)
 }
 
 /**

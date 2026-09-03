@@ -17,7 +17,7 @@
 import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import { parseArgs } from "util"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { sandboxTuple } from "./sandboxV4.js"
 import {
   createPublicClient,
   createTestClient,
@@ -108,8 +108,8 @@ async function main(): Promise<void> {
   const l1RpcUrl = values.l1RpcUrl ?? env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
 
   const manifest = loadManifest(manifestPath)
-  const { tuple } = extractOxideEnvTuple(manifest, version)
-  if (!tuple.registry) throw new Error("manifest is missing shared.nameRegistry")
+  const tuple = sandboxTuple(manifest, version)
+  if (!tuple.registry) throw new Error("manifest is missing nameRegistry")
   const nameRegistry = tuple.registry as Address
   const rollupVersion = BigInt(values.rollupVersion ?? tuple.rollupVersion)
 

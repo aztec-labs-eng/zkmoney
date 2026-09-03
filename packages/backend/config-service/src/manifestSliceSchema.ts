@@ -63,7 +63,6 @@ export const manifestEnvelopeSchema = z.strictObject({
   gitSha: z.string().regex(/^[0-9a-f]{40}$/, "must be a full lowercase commit sha"),
   oxide: z.strictObject({
     manifestUrl: z.string().min(1),
-    stack: z.string().min(1),
     portal: z.string().regex(/^0x[0-9a-fA-F]{40}$/, "must be a 20-byte 0x-hex L1 address"),
     timestamp: z
       .string()

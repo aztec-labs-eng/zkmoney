@@ -14,6 +14,7 @@ import { OxidePortalContract } from "@oxide/l1-contracts"
 import { foundry } from "viem/chains"
 import type { Address, Hex } from "viem"
 import { registerLiveEnclave } from "./lib/oxideTeeRegistration.js"
+import { sandboxTuple } from "./sandboxV4.js"
 
 const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
@@ -35,12 +36,11 @@ export async function registerSandboxEnclaveFromManifest(manifestPath?: string):
   const aztecNodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
   const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
 
-  const manifest = JSON.parse(readFileSync(resolvedPath, "utf8"))
-  const current = manifest.versions[version].current
+  const current = sandboxTuple(JSON.parse(readFileSync(resolvedPath, "utf8")), version)
 
   const l1Client = createExtendedL1Client([l1RpcUrl], relayerKey, foundry)
   const portal = new OxidePortalContract(l1Client, current.portal as Hex)
-  const nitroValidator = manifest.shared.nitroValidator as Address
+  const nitroValidator = current.nitroValidator as Address
 
   const node = createAztecNodeClient(aztecNodeUrl)
   const nodeInfo = await node.getNodeInfo()

@@ -198,16 +198,12 @@ export async function checkOxideEntryPin(
     })
     if (!response.ok) return
     const manifest = (await response.json()) as {
-      versions?: Record<string, { current?: { timestamp?: unknown } }>
       deployments?: { portal?: unknown; updatedAt?: unknown }[]
     }
-    const pin = oxide.portal ?? oxide.stack
-    const live = oxide.portal
-      ? manifest?.deployments?.find(
-          (d) =>
-            typeof d.portal === "string" && d.portal.toLowerCase() === oxide.portal!.toLowerCase(),
-        )?.updatedAt
-      : manifest?.versions?.[oxide.stack!]?.current?.timestamp
+    const pin = oxide.portal
+    const live = manifest?.deployments?.find(
+      (d) => typeof d.portal === "string" && d.portal.toLowerCase() === pin.toLowerCase(),
+    )?.updatedAt
     if (typeof live !== "string" || Number.isNaN(Date.parse(live))) return
     if (Date.parse(live) !== Date.parse(recorded)) {
       warn(

@@ -30,6 +30,7 @@ afterEach(() => {
 })
 
 const PROFILE_URL = "https://config.example/profiles/sandbox.json"
+const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 
 const profile = {
   profileId: "sandbox",
@@ -47,8 +48,8 @@ const profile = {
       zkmoneyApiUrl: "http://localhost:5070",
       paylinkDomain: "http://localhost:3000",
       oxide: {
-        manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-        stack: "v5",
+        manifestUrl: "http://localhost:8083/oxide/sandbox.v4.json",
+        portal: PORTAL,
         expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
         expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
       },
@@ -108,22 +109,20 @@ describe("CLI flags reach the resolved config", () => {
 })
 
 describe("the oxide pointer is profile identity, not an override", () => {
-  test("OXIDE_MANIFEST_URL and _VERSION cannot move the pointer in profile mode", async () => {
+  test("OXIDE_MANIFEST_URL and OXIDE_PORTAL cannot move the pointer in profile mode", async () => {
     // The bot auto-loads .env from five locations, so an env var here is not "explicit" in any
     // useful sense — and moving the pointer silently is the split the single-pointer rule exists to
     // prevent. To point elsewhere on sandbox, edit the sandbox profile.
     process.env.OXIDE_MANIFEST_URL = "http://stale-from-a-dotenv/x.json"
-    process.env.OXIDE_MANIFEST_VERSION = "v4"
+    process.env.OXIDE_PORTAL = "0x" + "1".repeat(40)
 
     const config = await resolveConfig({ configProfileUrl: PROFILE_URL, fetchImpl: serving })
 
-    expect(config.oxidePointer.manifestUrl).toBe("http://localhost:8083/oxide/sandbox.json")
-    expect(config.oxidePointer.version).toBe("v5")
-    expect(config.oxidePointer.expectedGitSha).toBe(
-      "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-    )
+    expect(config.oxidePointer.manifestUrl).toBe("http://localhost:8083/oxide/sandbox.v4.json")
+    expect(config.oxidePointer.portal).toBe(PORTAL)
+    expect(config.oxidePointer.expectedGitSha).toBe("5e839cdbfedb7cba359c20efa0324d52ab3af184")
 
     delete process.env.OXIDE_MANIFEST_URL
-    delete process.env.OXIDE_MANIFEST_VERSION
+    delete process.env.OXIDE_PORTAL
   })
 })

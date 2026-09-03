@@ -23,8 +23,6 @@ function run(doc, env) {
     env: {
       ...process.env,
       OXIDE_MANIFEST_URL: `file://${path}`,
-      OXIDE_STACK: "",
-      OXIDE_VERSION: "",
       OXIDE_PORTAL: "",
       ...env,
     },
@@ -35,9 +33,9 @@ const v4 = (factory = FACTORY) => ({
   schemaVersion: "4",
   deployments: [{ schemaVersion: "1", portal: PORTAL, accountFactory: factory }],
 })
-const v3 = (factory = FACTORY) => ({
+const v3 = () => ({
   schemaVersion: "3",
-  shared: { accountFactory: factory },
+  shared: { accountFactory: FACTORY },
   versions: { v1: { current: { portal: PORTAL } } },
 })
 
@@ -60,8 +58,8 @@ test("portal pin: refuses a zero factory and a v3 document", () => {
   assert.match(r.stderr, /schema 4/)
 })
 
-test("stack pin: the v3 gate is unchanged", () => {
-  assert.equal(run(v3(), { OXIDE_STACK: "v1" }).status, 0)
-  assert.equal(run(v3("0x" + "0".repeat(40)), { OXIDE_STACK: "v1" }).status, 1)
-  assert.equal(run(v3(), { OXIDE_STACK: "v9" }).status, 1)
+test("refuses to run without OXIDE_PORTAL", () => {
+  const r = run(v4())
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /OXIDE_PORTAL/)
 })

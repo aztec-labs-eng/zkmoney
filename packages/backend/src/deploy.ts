@@ -377,11 +377,10 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
       : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
-  const {
-    tuple: oxideTuple,
-    manifestUrl: oxideManifestUrl,
-    stack: oxideStack,
-  } = await loadOxideTupleForDeploy(network, SANDBOX_OXIDE_MANIFEST_PATH)
+  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
+    network,
+    SANDBOX_OXIDE_MANIFEST_PATH,
+  )
   const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
   // Oxide owns the account factory on every network and their manifest is the only source.
   // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
@@ -697,11 +696,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         network,
         slot: version,
         gitSha: manifestHandoff.gitSha,
-        oxide: manifestOxideProvenance({
-          manifestUrl: oxideManifestUrl,
-          stack: oxideStack,
-          tuple: oxideTuple,
-        }),
+        oxide: manifestOxideProvenance({ manifestUrl: oxideManifestUrl, tuple: oxideTuple }),
         ...buildManifestSlice({
           classIds,
           addresses,

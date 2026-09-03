@@ -1,5 +1,6 @@
 import { CLAIM_FPC_ADDRESS_PINS, Network } from "@obsidion/core/constants"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const SANDBOX_PROTOCOLS = { relayer: "0.1.0", resolver: "0.1.0" } as const
 
@@ -105,7 +106,13 @@ export function sandboxV4FromV3(
     }
   })
   const doc = { schemaVersion: "4" as const, deployments }
-  for (const entry of deployments)
-    extractPinnedOxideEnvTuple(doc, { version, portal: entry.portal })
+  for (const entry of deployments) extractPinnedOxideEnvTuple(doc, { portal: entry.portal })
   return doc
+}
+
+/** The tuple of the sandbox stream's current portal, read through the v4 document. */
+export function sandboxTuple(v3: unknown, version: string): OxideEnvTuple {
+  const doc = sandboxV4FromV3(record(v3, "document") as SandboxV3, version)
+  const portal = String(doc.deployments.at(-1)?.portal)
+  return extractPinnedOxideEnvTuple(doc, { portal }).tuple
 }

@@ -3,9 +3,8 @@ import {
   resolveVersion,
   toContractServiceConfig,
   type ConfigProfile,
-  oxidePin,
 } from "@obsidion/config-client"
-import type { ContractServiceConfig } from "@obsidion/core/types"
+import type { ContractServiceConfig, OxideEnvProfile } from "@obsidion/core/types"
 import { Network } from "@obsidion/sdk"
 import { z } from "zod"
 
@@ -21,12 +20,7 @@ export type SupportedNetwork = (typeof NETWORKS)[number]
  * moved some but not others would leave the bot signing against a different enclave than it
  * resolves addresses from. Carried on the config so `makeResolveTag`'s callers inherit it.
  */
-export interface EffectiveOxidePointer {
-  manifestUrl: string
-  version: string
-  portal?: string
-  expectedGitSha?: string
-}
+export type EffectiveOxidePointer = OxideEnvProfile
 
 export interface ResolvedConfig {
   ensGatewayUrl: string
@@ -154,7 +148,7 @@ interface ProfileLayer {
   l1RpcUrl: string
   l1ChainId: number
   xmtpEnv: string
-  oxide: { manifestUrl: string; stack?: string; portal?: string; expectedGitSha?: string }
+  oxide: { manifestUrl: string; portal: string; expectedGitSha?: string }
 }
 
 export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<ResolvedConfig> {
@@ -195,7 +189,7 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
   // the sandbox profile; the document stays the single knob.
   const oxidePointer: EffectiveOxidePointer = {
     manifestUrl: layer.oxide.manifestUrl,
-    ...oxidePin(layer.oxide),
+    portal: layer.oxide.portal,
     expectedGitSha: layer.oxide.expectedGitSha,
   }
 

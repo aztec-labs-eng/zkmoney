@@ -15,6 +15,7 @@ import type { ContractServiceConfig, OxideEnvProfile } from "@obsidion/core/type
 
 import {
   ALLOW_DEV_MANIFEST_IN_RELEASE,
+  EPHEMERAL_MANIFEST,
   CONFIG_EXPECTED_PROFILE_ID,
   CONFIG_PROFILE_URL,
   NETWORK,
@@ -24,7 +25,6 @@ import {
   setOxideEnvProfile,
   toDeviceUrl,
 } from "../config"
-import { OXIDE_VERSION_ALLOWLIST } from "@obsidion/core/constants"
 import { logger } from "@/utils/logger"
 
 export interface MobileProfileBoot {
@@ -76,25 +76,14 @@ function versionOxidePointer(boot: WalletProfileBoot): OxideEnvProfile {
 }
 
 /**
- * Release-guard invariants against the resolved pointer: parity-verified stream, no dev/sandbox
- * manifest in release, same-sha pin on mainnet.
+ * Release-guard invariants against the resolved pointer: no dev/sandbox manifest in release,
+ * same-sha pin on mainnet.
  */
 function assertPointerUsable(oxide: OxideEnvProfile, isDev: boolean): void {
-  if (!oxide.portal && !OXIDE_VERSION_ALLOWLIST.includes(oxide.version)) {
+  if (!isDev && !ALLOW_DEV_MANIFEST_IN_RELEASE && EPHEMERAL_MANIFEST.test(oxide.manifestUrl)) {
     throw new Error(
-      `The config profile selects oxide stream "${oxide.version}", which is not a parity-verified ` +
-        `oxide stream (${OXIDE_VERSION_ALLOWLIST.join(", ")}). Its deployed bytecode is not what ` +
-        `this build's class IDs describe.`,
-    )
-  }
-  if (
-    !isDev &&
-    !ALLOW_DEV_MANIFEST_IN_RELEASE &&
-    (oxide.manifestUrl.includes("dev.json") || oxide.manifestUrl.includes("sandbox.json"))
-  ) {
-    throw new Error(
-      `The config profile resolves the oxide manifest to ${oxide.manifestUrl} — dev.json must ` +
-        "never ship in a released binary, and local sandbox.json must not ship either.",
+      `The config profile resolves the oxide manifest to ${oxide.manifestUrl} — a dev or local ` +
+        "sandbox manifest must never ship in a released binary.",
     )
   }
   if (NETWORK === Network.MAINNET && !oxide.expectedGitSha) {
@@ -105,14 +94,18 @@ function assertPointerUsable(oxide: OxideEnvProfile, isDev: boolean): void {
     )
   }
   // A document naming both the manifest and its sha would make the same-sha gate confirm itself;
-  // the baked pair is the independent side, so the version must agree with it, not replace it.
+  // the baked pin is the independent side, so the version must agree with it, not replace it.
   if (NETWORK === Network.MAINNET && OXIDE_ENV_OVERRIDE) {
     const baked = OXIDE_ENV_OVERRIDE
-    if (oxide.manifestUrl !== baked.manifestUrl || oxide.expectedGitSha !== baked.expectedGitSha) {
+    if (
+      oxide.manifestUrl !== baked.manifestUrl ||
+      oxide.portal.toLowerCase() !== baked.portal.toLowerCase() ||
+      oxide.expectedGitSha !== baked.expectedGitSha
+    ) {
       throw new Error(
         `A mainnet config profile must name the manifest this build pins. Profile says ` +
-          `${oxide.manifestUrl} @ ${oxide.expectedGitSha}; the build pins ${baked.manifestUrl} @ ` +
-          `${baked.expectedGitSha}.`,
+          `${oxide.manifestUrl} / ${oxide.portal} @ ${oxide.expectedGitSha}; the build pins ` +
+          `${baked.manifestUrl} / ${baked.portal} @ ${baked.expectedGitSha}.`,
       )
     }
   }
@@ -161,12 +154,15 @@ export async function resolveProfileBoot(
       ? OXIDE_ENV_OVERRIDE
       : versionOxidePointer(boot)
   assertPointerUsable(oxideProfile, isDev)
-  // An env-pinned foreign stream splits token and contract addresses across generations — say so.
-  if (boot.snapshot.oxide && oxideProfile.version !== boot.snapshot.oxide.version) {
+  // An env-pinned foreign portal splits token and contract addresses across deployments — say so.
+  if (
+    boot.snapshot.oxide &&
+    oxideProfile.portal.toLowerCase() !== boot.snapshot.oxide.portal.toLowerCase()
+  ) {
     logger.warn(
-      `[profileBoot] oxide stream "${oxideProfile.version}" is pinned by env while version ` +
-        `"${boot.versionId}" describes "${boot.snapshot.oxide.version}" — the token and the ` +
-        "contract addresses come from different generations",
+      `[profileBoot] oxide portal "${oxideProfile.portal}" is pinned by env while version ` +
+        `"${boot.versionId}" describes "${boot.snapshot.oxide.portal}" — the token and the ` +
+        "contract addresses come from different deployments",
     )
   }
 

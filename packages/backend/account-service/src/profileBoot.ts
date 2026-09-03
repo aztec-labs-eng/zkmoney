@@ -6,7 +6,7 @@
  * one-line diagnosis.
  */
 
-import { fetchConfigProfile, resolveVersion, oxidePin } from "@obsidion/config-client"
+import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
 import type { ConfigProfile } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
@@ -125,7 +125,7 @@ export async function resolveProfileConfig(
 
   const { tuple, chainId: manifestChainId } = await loadOxideManifest({
     manifestUrl: version.oxide.manifestUrl,
-    ...oxidePin(version.oxide),
+    portal: version.oxide.portal,
     network,
     expectedGitSha: version.oxide.expectedGitSha,
     fetchImpl,

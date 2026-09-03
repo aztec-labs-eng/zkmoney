@@ -87,7 +87,7 @@ const sharedSchema = z.strictObject({
 
 /**
  * A self-contained snapshot of one deployment; `shared` holds what no deployment can change. The
- * name collides with the oxide manifest's own `versions` map — `oxide.stack` keys theirs.
+ * name is the wallet's own version stream, unrelated to oxide's deployment labels.
  */
 const versionSchema = z.strictObject({
   /** The shape of this entry — see VERSION_ENTRY_SCHEMA_VERSION. */
@@ -105,23 +105,17 @@ const versionSchema = z.strictObject({
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied. `expectedGitSha` is optional here but required on mainnet by
   // the document check — a missing pin would degrade the same-sha gate to schema-only.
-  oxide: z
-    .strictObject({
-      manifestUrl: httpUrl,
-      /** v3 pin: the label inside the manifest's `versions` map. */
-      stack: nonEmpty.optional(),
-      /** v4 pin: the deployment's portal in `<env>.v4.json`; present ⇒ the v4 reader path. */
-      portal: l1Address.optional(),
-      expectedGitSha: fullGitSha.optional(),
+  oxide: z.strictObject({
+    manifestUrl: httpUrl,
+    /** The pinned deployment's portal in `<env>.v4.json`. */
+    portal: l1Address,
+    expectedGitSha: fullGitSha.optional(),
       /**
        * Publish-stamp of the pinned manifest entry — the entry identity a git sha cannot be; any
        * change to the live entry moves it. Required; the epoch instant means "not recorded yet".
        */
-      expectedEntryTimestamp: isoInstantMs,
-    })
-    .refine((o) => o.stack !== undefined || o.portal !== undefined, {
-      message: "oxide pointer needs a stack (v3) or a portal (v4)",
-    }),
+    expectedEntryTimestamp: isoInstantMs,
+  }),
   /**
    * Both layers, one map. Key sets differ per version by design — a version predating a
    * contract omits it. The OxideAccountFactory is oxide's and lives in their manifest, not here.
