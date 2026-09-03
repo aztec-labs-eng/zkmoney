@@ -1,62 +1,65 @@
 # Glossary
 
-<!-- NEW PAGE. Entries marked (source) are verbatim from how-it-works.md "The parts". The rest are
-mine, built from source sentences where one existed. -->
+<!-- NEW PAGE. Entries drawn verbatim from how-it-works.md "The parts" were previously marked
+"(source)" in the body text, which rendered on the page. The markers are removed; the entries they
+marked are the first six below. The rest are written from source sentences where one existed. -->
 
-**Your device and its passkey.** (source) The passkey makes your master key, and every other key
-comes from it. Your notes are read on your own machine.
+**Your passkey.** Your passkey produces your master secret key, and every other key comes from it.
+Your notes are read on your own device.
 
-**The Aztec network.** (source) The private network that holds your notes and your balance.
+**The Aztec Network.** The private network that holds your notes and your balance.
 
-**The Oxide portal on Ethereum.** (source) It holds the real DAI while the Aztec side holds your
-private claim on it.
+**The Oxide portal on Ethereum.** Holds the real DAI while the Aztec side holds your private claim
+on it.
 
-**The enclave.** (source) The sealed server that co-signs token operations, so the token contract
-can trust a statement about notes it cannot read.
+**An enclave.** A sealed server that co-signs token operations, so the token contract can trust a
+statement about notes it cannot read. Anyone can run one.
 
-**The deposit address (SIPA).** (source) A fresh Ethereum address for money coming in. It shows
-nothing about you, and each deposit uses a new one.
+**The deposit address (SIPA).** A fresh Ethereum address for funds coming in. It shows nothing
+about you, and each deposit uses a new one.
 
-**The fee-paying contract.** (source) It pays your network fees, so you never hold gas.
+**The fee-paying contract.** Pays your network fees, so you never need to hold gas.
 
-**Oxide.** The portal, the enclave, the relayer and the resolver together. <!-- TODO: confirm. -->
+**Oxide.** The portal, the enclaves, the relayer and the resolver together. <!-- TODO: confirm. -->
+
+**The Oxide relayer.** Moves a deposit from its arrival address into the network, and finishes a
+withdrawal on Ethereum. Both jobs are open to anyone.
+
+**The Oxide resolver.** Derives a deposit address for someone who pays your tag from outside
+zk.money.
 
 **zk.money.** The wallet: the web wallet, zk.money Desktop, and an iOS app that is not yet released.
 
-**Tag.** A name you choose. <!-- CHANGED from "Your tag is your X handle." --> Your tag and your account
-address are a public pair on Ethereum.
+<!-- CHANGED from "Your tag is your X handle." -->
+**Tag.** A name you choose. Your tag and your account address are a public pair on Ethereum.
 
 **AccountRegistry.** The contract on Ethereum that holds your Aztec address, your Ethereum account
 address, and a public key.
 
-**Note.** A private record of value on the Aztec network. <!-- NEW wording. -->
+**Note.** A private record of value on the Aztec Network.
 
-**The Oxide relayer.** It moves a deposit from its arrival address into the network, and finishes a
-withdrawal on Ethereum. Both jobs are open to anyone.
-
-**The Oxide resolver.** The resolver derives a deposit address for a person who pays your name from
-outside zk.money.
-
-**Sweep.** Moving a deposit from its arrival address into the shared pool. <!-- NEW wording. -->
+**Sweep.** Moving a deposit from its arrival address into the shared pool.
 
 **Paylink.** A web link that carries a payment.
 
-**Payment request.** A request asks a person for an amount. It carries no money and touches no
-contract.
+**Payment request.** An ask for an amount. It carries no funds and touches no contract.
+
+**Freeze.** The owner of an Oxide portal can freeze it at any time, and a freeze is permanent. It
+stops deposits and stops the network from moving. Balances come back through the refund routes,
+each of which needs a proof from your wallet and an enclave signature.
 
 **Predicate.** The service that screens Ethereum addresses against a sanctions policy. The check
 runs off the chain.
 
-**XMTP.** The messaging network the wallet uses to tell the other person where to find a payment.
-<!-- NEW wording; the source names XMTP only in the "messaging address" paragraph. -->
+<!-- CHANGED: the entry said XMTP "tells the other person where to find a payment". That pipeline
+was deleted in #1348; transfers carry no XMTP message. See docs/messaging/xmtp.md. -->
+**XMTP.** The messaging network zk.money uses for payment requests and for finding a contact. It
+does not carry payments: a transfer's tag and memo travel on the Aztec Network, inside the
+transaction.
 
 **Pimlico.** Pays the Ethereum gas for a new account.
 
 **Curve.** Where the deposit contract swaps USDC or USDT to DAI.
 
-**Freeze.** The owner of the Oxide portal can freeze it at any time. A freeze is permanent. It stops
-deposits and stops the network from moving. Balances come back through the refund routes, which need
-a proof from your wallet and an enclave signature.
-
-**The recovery kit.** Finds your deposit addresses again from your key alone. It is not built. We
-give no date.
+**The recovery kit.** Would find your deposit addresses again from your key alone. It is not built,
+and there is no date.

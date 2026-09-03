@@ -64,9 +64,9 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       nav: { group: "zk.money", label: "Put money in" },
     },
     "/docs/send-and-receive": {
-      title: "Send and receive money — zk.money",
+      title: "Receive and send money — zk.money",
       markdown: docsSendAndReceiveMd,
-      nav: { group: "zk.money", label: "Send and receive money" },
+      nav: { group: "zk.money", label: "Receive and send money" },
     },
     "/docs/withdraw": {
       title: "Take money out — zk.money",

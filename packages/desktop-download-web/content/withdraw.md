@@ -1,52 +1,60 @@
-# Take money out
+# Getting funds out of zk.money
 
-<!-- SOURCE: guides.md "Take money out", verbatim unless marked. -->
+<!-- SOURCE: guides.md "Take money out", verbatim unless marked. Sections renamed and restructured
+to the shape of the other pages: What you need as a bold lead, a numbered "How to" on the spine of
+what the user does, What it costs, What to watch for, then Troubleshooting. -->
 
-You destroy the amount on Aztec, and somebody releases the same amount on Ethereum.
+You can get funds out of zk.money by naming an Ethereum address. Your zk.money balance goes down,
+and the same amount arrives at that address on Ethereum.
 
-A withdrawal needs a signature from a live Oxide enclave. Without that signature, the wallet cannot
-start one. See [Trust and exit](/docs/trust-and-exit).
+**What you need:** an Ethereum address for the outgoing funds, and an amount large enough to cover
+the fees below and no larger than 2,500 US dollars. Read
+[Limits and availability](/docs/limits) for more details.
 
-## What you need
+## How to get funds out of zk.money
 
-- An Ethereum address for the money, and an amount above the deductions below and below the cap in
-  [Limits and availability](/docs/limits).
+<!-- CHANGED: was six steps that mixed two things you do with four things the system does. Now three
+steps on what you do, with the address screening, the enclave co-signature, the proof, the Aztec
+block proof and the release transaction folded into the step they belong to. The proof is named
+before it is timed. -->
+1. **Enter the Ethereum address and the amount.** Predicate screens the address first, and a
+   blocked address stops the withdrawal here, before anything moves.
+2. **Confirm with your passkey.** The Oxide enclave co-signs, your device computes a zero-knowledge
+   proof of the withdrawal, and the amount leaves your balance on the Aztec Network.
+3. **The money is released to your address on Ethereum.** The Aztec Network proves the block on
+   Ethereum, and a relayer sends the transaction that releases the money and takes the tip.
 
-## What comes out of the amount you withdraw
+A withdrawal usually takes about an hour from that proof. zk.money tells you when a stage is
+taking longer than that.
 
-- A tip of 0.1 DAI pays whoever sends the last Ethereum transaction. Anybody may do that job, and
-  nobody must.
-- The portal keeps about 0.25 DAI for the contract that pays your network fees.
+## What it costs
 
-<!-- CUT: "A second tip pays for a faster proof, and cuts the wait from about 50 minutes to about 3
-minutes. The wallet does not offer it: every withdrawal it makes sets this tip to zero and takes the
-slow path." Documents a feature the user cannot use. Restore when the wallet offers it. -->
+Two amounts come out of what you withdraw, and the address you name receives what is left.
 
-The address you name receives what is left.
+- **A tip of 0.1 DAI** pays whoever sends the last Ethereum transaction. Anybody may do that job,
+  and nobody must.
+- **About 0.25 DAI** goes to the contract that pays your network fees.
 
-## What happens
+## What to watch for
 
-1. You enter the Ethereum address and the amount.
-2. Predicate screens the address. A blocked address stops the withdrawal here, before anything
-   moves.
-3. The Oxide enclave co-signs. Your device computes the proof, and you confirm with your passkey.
-4. The amount leaves your balance on Aztec.
-5. The Aztec network proves the block on Ethereum.
-6. Oxide's relayer sends the transaction that releases the money to your address, and takes the tip.
+<!-- ADDED, second bullet, from limits.md; guides.md does not say the cap goes unwarned here. -->
+- **A withdrawal needs a signature from a live Oxide enclave.** Without one, zk.money cannot start
+  a withdrawal at all. See [Trust and exit](/docs/trust-and-exit).
+- **Nothing warns you if the amount is over the cap.** zk.money warns you before a deposit that is
+  too large, but not before a withdrawal. One over 2,500 US dollars fails when you make it.
 
-**How long it takes** — The wallet quotes about one hour after the proof, and says so when a stage
-takes longer than that.
+## Troubleshooting failed withdrawals
 
-## If it does not work
+If a withdrawal does not arrive, one of these is usually the cause. In every case your funds are
+still yours.
 
-- Predicate blocks the address, or cannot answer. The wallet refuses the withdrawal, and nothing
-  leaves your balance.
-- Nobody takes the release job. The money waits on Ethereum. After one hour the wallet offers to
-  send that last transaction yourself, with your own gas, and you keep the tip. Step 4 fixes the
-  address, so nobody can send the money elsewhere.
-  <!-- ADDED from security-and-exit.md: --> This is in the web wallet and in zk.money Desktop. The
-  iOS app, which is not yet released, does not have it.
-- Your amount is at or below the deductions. The transaction fails, and the wallet does not stop it
-  before it sends.
-- <!-- ADDED from limits.md: --> The amount is over the cap. The wallet does not warn you before a
-  withdrawal that is over the cap. It fails when you make it.
+- **Predicate blocked the address, or could not answer.** zk.money refuses the withdrawal before
+  anything moves. Your funds stay in your zk.money balance.
+- **The amount was at or below the fees.** zk.money does not check this before you send, so the
+  transaction is submitted and then fails. Your funds stay in your zk.money balance.
+- **The amount was over the cap.** Nothing warns you first, so the withdrawal fails when you make
+  it. Your funds stay in your zk.money balance.
+- **Nobody took the release job.** Your funds have left your zk.money balance and are waiting on
+  Ethereum. After one hour, zk.money offers to let you send that last transaction yourself, with
+  your own gas, and you keep the tip. **The address you entered is fixed when you confirm, so
+  nobody can send the funds anywhere else.**

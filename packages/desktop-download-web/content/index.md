@@ -1,7 +1,7 @@
 # Overview
 
 zk.money is an open source, self-custodial wallet that lets people send and receive crypto
-privately. Your money is held as private notes on the Aztec network, and your device holds the
+privately. Your money is held as private notes on the Aztec Network, and your device holds the
 keys.
 
 <!-- NEW: the next two paragraphs are supplied copy, not drawn from the source pages. -->

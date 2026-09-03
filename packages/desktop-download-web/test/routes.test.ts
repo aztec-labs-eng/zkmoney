@@ -28,7 +28,7 @@ const EXPECTED_NAV = [
       "Overview",
       "Get started",
       "Put money in",
-      "Send and receive money",
+      "Receive and send money",
       "Take money out",
       "Limits and availability",
       "Trust and exit",
