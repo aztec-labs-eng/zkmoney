@@ -141,6 +141,17 @@ if [ ! -f "$CONFIG_LEAF_DIST" ]; then
   echo ""
 fi
 
+# 0. Mock TEE/enclave process (--with-enclave only). Started here, registered at step 5: it binds
+# its TCP port only after Barretenberg CRS init and worker spin-up — the longest single wait in
+# this script — and nothing it does at boot touches the chain, so it warms up underneath the
+# deploys and every service below. Registration is what needs contracts, and that stays put.
+PID_ENCLAVE=""
+if [ "$WITH_ENCLAVE" = "1" ]; then
+  echo "Starting mock TEE/enclave (registers once the chain is ready)..."
+  (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
+  PID_ENCLAVE=$!
+fi
+
 # 0a. Verify the committed resolver_circuit pin (the verifier regenerated from the pinned vk still
 # matches PinnedResolverVerifier.sol) before starting services, so a drifted pin fails loudly here
 # instead of reverting every on-chain resolve. Idempotent: no-op while the vendor sha matches the
@@ -339,7 +350,6 @@ PID_RESOLVER=$!
 
 # 5. Mock TEE/enclave (--with-enclave only) — must be up + registered before the relayer runs
 # withdrawals mode, since FleetSigner.connect fails without a registered binding.
-PID_ENCLAVE=""
 if [ "$WITH_ENCLAVE" = "1" ]; then
   # @oxide/tee-enclave, @oxide/oxide-client, and @oxide/l1-contracts export gitignored dest/
   # output. mock-oxide-tee/run.sh builds it too, but registerSandboxEnclave.ts's static imports
@@ -364,9 +374,6 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     return 1
   }
 
-  echo "Starting mock TEE/enclave..."
-  (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
-  PID_ENCLAVE=$!
   wait_enclave || {
     kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
     exit 1
