@@ -21,6 +21,26 @@ const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 export const CHAIN_POLL = { timeout: 180_000, intervals: [10_000] }
 
 /**
+ * For a predicate that only reads. Reading costs no chain time, so there is nothing to ration and
+ * no reason to learn about a phase change up to ten seconds after it happened.
+ */
+export const CHAIN_READ_POLL = { timeout: 180_000, intervals: [1_000] }
+
+/**
+ * Mine on {@link CHAIN_POLL}'s cadence while the caller is polled on a fast one. A block costs a
+ * slot of chain time and the day budget is finite, so the pacing belongs on the mining, not on
+ * the read that happens to sit beside it.
+ */
+export function pacedMiner(): () => Promise<void> {
+  let last = 0
+  return async () => {
+    if (Date.now() - last < CHAIN_POLL.intervals[0]) return
+    last = Date.now()
+    await mineBlocks(1)
+  }
+}
+
+/**
  * Chain seconds one mined block costs — one slot on the local network. Measured against a running
  * sandbox, not assumed.
  *
