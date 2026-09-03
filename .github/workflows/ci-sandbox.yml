@@ -50,7 +50,10 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
-    runs-on: ubuntu-latest
+    # Noir compilation is CPU-bound and nine jobs wait on it, so this is the one place in the
+    # workflow where cores buy wall clock. The e2e shards stay hosted: these AMIs carry Node 22
+    # and the bring-up needs 24.12.0.
+    runs-on: gantry-aztec-8cpu
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft # dependents skip via needs
 
     steps:
@@ -583,7 +586,11 @@ jobs:
   web-wallet-e2e:
     name: Web Wallet E2E (${{ matrix.shard.name }})
     needs: [build-contracts, e2e-shards]
-    runs-on: ubuntu-latest
+    # The aztec-flavoured 8-core image, not the generic one: setup-aztec skips its ~/.aztec
+    # cache on self-hosted runners because these AMIs bake the toolchain. The generic image
+    # does not, so it falls through to a full aztec-up whose installer wants a newer Node
+    # than it ships. Bring-up is CPU-bound, so the cores are where the wall clock is.
+    runs-on: gantry-aztec-8cpu
     if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
@@ -599,7 +606,10 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.e2e-shards.outputs.matrix) }}
-    timeout-minutes: 75
+    # Under the 8-core pool's own 15-minute ceiling, so an overrun is reported as a timeout on the
+    # step that ran long. Reclaimed by the pool instead, the job ends mid-step with every remaining
+    # step pending and no failing step to point at, which reads as a mystery rather than a limit.
+    timeout-minutes: 14
     env:
       # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
       # the archive's relative paths, and a restore onto a host whose home differs fails every
@@ -705,11 +715,15 @@ jobs:
       # restore in seconds. The list is playwright-core's registry/nativeDeps.js set for
       # ubuntu24.04-x64, full chromium+firefox+webkit so adding a browser later is a
       # one-line config change; bump `version` to bust the cache when the list changes.
+      #
+      # The key names the runner family. A .deb set captured on the hosted image and restored on
+      # a self-hosted one reports success and leaves chromium without libatk-1.0.so.0, which
+      # surfaces as "Target page, context or browser has been closed" rather than as a bad cache.
       - name: Install Playwright system deps
         uses: awalsh128/cache-apt-pkgs-action@0e3c11464a8cfae52ee6ceb2b33777bcc9187892 # v1
         timeout-minutes: 15
         with:
-          version: playwright-deps-v1
+          version: playwright-deps-v1-${{ runner.environment }}
           packages: >-
             fonts-freefont-ttf fonts-ipafont-gothic fonts-liberation fonts-noto-color-emoji
             fonts-tlwg-loma-otf fonts-unifont fonts-wqy-zenhei gstreamer1.0-libav

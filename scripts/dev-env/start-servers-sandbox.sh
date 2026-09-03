@@ -141,6 +141,17 @@ if [ ! -f "$CONFIG_LEAF_DIST" ]; then
   echo ""
 fi
 
+# 0. Mock TEE/enclave process (--with-enclave only). Started here, registered at step 5: it binds
+# its TCP port only after Barretenberg CRS init and worker spin-up — the longest single wait in
+# this script — and nothing it does at boot touches the chain, so it warms up underneath the
+# deploys and every service below. Registration is what needs contracts, and that stays put.
+PID_ENCLAVE=""
+if [ "$WITH_ENCLAVE" = "1" ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
+  echo "Starting mock TEE/enclave (registers once the chain is ready)..."
+  (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
+  PID_ENCLAVE=$!
+fi
+
 # 0a. Verify the committed resolver_circuit pin (the verifier regenerated from the pinned vk still
 # matches PinnedResolverVerifier.sol) before starting services, so a drifted pin fails loudly here
 # instead of reverting every on-chain resolve. Idempotent: no-op while the vendor sha matches the
@@ -252,9 +263,12 @@ ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
 # (idempotent); retry while postgres is not yet accepting connections, then give up. Without the
 # tables the domain signer's /sign 503s "name policy store unavailable" and onboarding never
 # lands a claim, so the wallet never reveals a deposit address.
+# The budget assumes postgres is the only thing starting. It is not: the deploys and the enclave's
+# Barretenberg init run alongside it now, and a container coming up under that load took longer
+# than a minute of retries allowed. Overridable for a slower box.
 echo "Migrating account-service DB..."
 ACCOUNT_DB_MIGRATED=0
-for _ in $(seq 1 30); do
+for _ in $(seq 1 "$(( ${ACCOUNT_DB_WAIT_SECS:-300} / 2 ))"); do
   (cd "$BACKEND_DIR/account-service" && \
     DATABASE_URL="postgresql://postgres:postgres@localhost:5432/account_service" \
     "${PNPM[@]}" db:migrate) && { ACCOUNT_DB_MIGRATED=1; break; }
@@ -265,7 +279,7 @@ done
 # `docker exec ens-gateway-db` reaching postgres while :5432 refuses means the container is
 # running without its host port published.
 if [ "$ACCOUNT_DB_MIGRATED" != 1 ]; then
-  echo "account-service migrations failed — postgres never accepted a connection on :5432." >&2
+  echo "account-service migrations failed — postgres never accepted a connection on :5432 within ${ACCOUNT_DB_WAIT_SECS:-300}s." >&2
   echo "  docker compose -f $BACKEND_DIR/docker-compose.yml ps" >&2
   exit 1
 fi
@@ -339,7 +353,6 @@ PID_RESOLVER=$!
 
 # 5. Mock TEE/enclave (--with-enclave only) — must be up + registered before the relayer runs
 # withdrawals mode, since FleetSigner.connect fails without a registered binding.
-PID_ENCLAVE=""
 if [ "$WITH_ENCLAVE" = "1" ]; then
   # @oxide/tee-enclave, @oxide/oxide-client, and @oxide/l1-contracts export gitignored dest/
   # output. mock-oxide-tee/run.sh builds it too, but registerSandboxEnclave.ts's static imports
@@ -364,9 +377,12 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     return 1
   }
 
-  echo "Starting mock TEE/enclave..."
-  (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
-  PID_ENCLAVE=$!
+  # Started at step 0 unless SANDBOX_UP_SERIAL=1 held it back to here.
+  if [ -z "$PID_ENCLAVE" ]; then
+    echo "Starting mock TEE/enclave..."
+    (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
+    PID_ENCLAVE=$!
+  fi
   wait_enclave || {
     kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
     exit 1
@@ -407,19 +423,17 @@ fi
   OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-5000}" ./run.sh) &
 PID_RELAYER=$!
 
-# run.sh builds its runtime copy before the relayer process exists — minutes on a cold
-# checkout. The deposit-flow e2e needs a live sweeper, so block until the built binary runs.
+# run.sh builds its runtime copy before the relayer process exists — minutes on a cold checkout.
+# Steady state does not include it: nothing needs a sweeper until a deposit is funded, and the
+# caller reaches that long after this returns (the e2e blocks on the sweeper in its own global
+# setup). A short probe still catches a runner that dies on the spot.
 RELAYER_BIN="$BACKEND_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
-# The budget covers a cold runtime build. A vendor bump makes the relayer's and the resolver's
-# runtimes cold at once, and two yarn installs with native builds on one runner is what pushed
-# this past twelve minutes. A warm runtime starts in seconds and never spends it.
-echo "Waiting for the oxide relayer (runtime build on first run)..."
-for _ in $(seq 1 "$(( ${RELAYER_BOOT_SECS:-1200} / 5 ))"); do
+echo "Oxide relayer starting in the background..."
+for _ in $(seq 1 6); do
   pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
   kill -0 "$PID_RELAYER" 2>/dev/null || { echo "oxide-relayer runner exited during startup" >&2; exit 1; }
   sleep 5
 done
-pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 || { echo "oxide-relayer did not start within ${RELAYER_BOOT_SECS:-1200}s" >&2; exit 1; }
 
 echo ""
 echo "All services started ($NETWORK)"

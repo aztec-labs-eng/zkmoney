@@ -24,6 +24,11 @@
 #       UTC midnight mid-run and trips the FPC's day-freshness check.
 #   5c. A fresh sandbox config profile (the document expires 24h after
 #       generation; the server re-reads per request).
+#
+# SANDBOX_UP_SERIAL=1 restores the pre-overlap ordering: the aztec node, the relayer and the
+# enclave are each waited on where they start. Bring-up varies by more than a minute run to run,
+# which is wider than any single overlap, so this is how to A/B them on one machine instead of
+# across runs.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -75,11 +80,21 @@ done
 # browsers, the prod app build) exhausts the stock GitHub image mid-run — LMDB commits fail with
 # `mdb_txn_commit: 5`/ENOSPC. Drop the preinstalled toolchains this stack never touches (~25GB).
 if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-  say "CI: freeing runner disk"
+  say "CI: freeing runner disk (in the background)"
+  # Deleting 25GB is disk work, not CPU, so it is the one phase here that genuinely overlaps the
+  # builds rather than queueing behind them. The space is not wanted until the e2e run fills it
+  # minutes later, and nothing below reads these paths.
   sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
-    /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/powershell 2>/dev/null || true
+    /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/powershell 2>/dev/null &
+  DISK_FREE_PID=$!
+  # The prune stays in front: it drops every unused image, and docker compose pulls postgres and
+  # redis below. Racing those two would reclaim the images the stack is about to start.
   sudo docker image prune --all --force >/dev/null 2>&1 || true
-  df -h / || true
+  if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
+    wait "$DISK_FREE_PID" 2>/dev/null || true
+    df -h / || true
+    DISK_FREE_PID=""
+  fi
 fi
 
 # ── 1. Anvil (P256 precompile at 0x100) ─────────────────────────────────────
@@ -123,8 +138,19 @@ else
   # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
   # on a chain with no P256 precompile. ANVIL_PORT parks it out of the way.
   ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
-  for _ in $(seq 1 45); do aztec_up && break; sleep 2; done
-  aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
+  # Readiness is waited on below, after the oxide build. Nothing between here and there touches
+  # the node: the manifest guard probes L1, and building @oxide/* and generating
+  # noir-contracts.js are compile steps. So its startup runs underneath that work.
+  #
+  # SANDBOX_UP_SERIAL=1 waits here instead. The overlaps in this script are unproven: bring-up
+  # varies by more than a minute run to run, which is wider than any of them, so the flag exists
+  # to A/B them on one machine rather than across runs.
+  if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
+    for _ in $(seq 1 45); do aztec_up && break; sleep 2; done
+    aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
+  else
+    AZTEC_STARTING=1
+  fi
 fi
 
 # ── 2b. Stale oxide manifest guard ──────────────────────────────────────────
@@ -200,6 +226,13 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "
   echo "$VENDOR_SHA" > "$NC_STAMP"
 fi
 say "@oxide/noir-contracts.js OK"
+
+# The node has been booting under the build above; everything past here needs it.
+if [ "${AZTEC_STARTING:-0}" = "1" ]; then
+  say "waiting for the aztec local network"
+  for _ in $(seq 1 45); do aztec_up && break; sleep 2; done
+  aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
+fi
 
 # ── 3b. Oxide sandbox stack (Registry, portal, factories, manifest) ─────────
 # The service launcher would also do this, but the obsidion deploy below runs
@@ -284,16 +317,22 @@ else
   }
   wait_launcher_http http://localhost:8083/health 120 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   wait_launcher_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  # The launcher backgrounds the relayer behind a minutes-long runtime build. The deposit-flow
-  # e2e needs a live sweeper, so block until its built binary is actually running.
+  # The relayer needs no user before a deposit is funded, and the specs spend their first minute
+  # building the app and booting PXE — so its startup overlaps that instead of preceding it. The
+  # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
+  # runs. This short probe only catches a runner that died on the spot.
   RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
-  say "waiting for the oxide relayer (runtime build on first run)"
-  relayer_ok=0
-  for _ in $(seq 1 150); do
-    if pgrep -f "$RELAYER_BIN" > /dev/null 2>&1; then relayer_ok=1; break; fi
+  if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
+    say "waiting for the oxide relayer"
+    tries=$(( ${RELAYER_BOOT_SECS:-1200} / 5 ))
+  else
+    say "oxide relayer starting in the background (global-setup waits for the sweeper)"
+    tries=6
+  fi
+  for _ in $(seq 1 "$tries"); do
+    pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
     sleep 5
   done
-  [ "$relayer_ok" = 1 ] || { echo "oxide relayer did not start (see $LOG_DIR/servers.log)"; exit 1; }
 fi
 
 # ── 5a. Analytics ingest (zkmoney-api on 5090 + its dockerized postgres) ─────
@@ -392,6 +431,13 @@ fi
 # runtime answers in seconds and never spends this.
 wait_http http://localhost:5070/health "${RESOLVER_BOOT_SECS:-420}" >/dev/null 2>&1 || true
 
+# The delete has had the whole bring-up to run; collect it before the e2e fills the disk it
+# frees, so a failure is reported here and `df` shows what the run actually starts from.
+if [ -n "${DISK_FREE_PID:-}" ]; then
+  wait "$DISK_FREE_PID" 2>/dev/null || true
+  df -h / || true
+fi
+
 say "endpoint summary"
 UNHEALTHY=""
 for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "5060/health" "5070/health" "5090/health"; do
@@ -399,10 +445,15 @@ for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "5
   printf "  %-30s %s\n" "$p" "$code"
   [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
 done
-# The relayer has no HTTP surface, so its liveness is the process itself. Checked here too, not
-# just on the cold path above, so a warm re-run notices a relayer that died since.
+# The relayer has no HTTP surface, so its liveness is the process itself. Three states, not two:
+# the sweeper is running, or its runner is still building the runtime copy — minutes on a cold
+# cache — or neither, which is the only one worth failing on. Nothing needs a sweeper before a
+# deposit is funded, and the e2e blocks on it in its own global setup, so "still building" is a
+# note here rather than an unhealthy stack.
 if pgrep -f "oxide-relayer/dest/bin/oxide-relayer.js" >/dev/null 2>&1; then
   printf "  %-30s %s\n" "oxide-relayer (process)" "up"
+elif pgrep -f "oxide-relayer/run.sh" >/dev/null 2>&1; then
+  printf "  %-30s %s\n" "oxide-relayer (process)" "starting (runtime build)"
 else
   printf "  %-30s %s\n" "oxide-relayer (process)" "DOWN"
   UNHEALTHY="$UNHEALTHY oxide-relayer"
