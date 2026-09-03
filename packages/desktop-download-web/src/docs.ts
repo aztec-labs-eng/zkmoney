@@ -1,4 +1,5 @@
 import docsDepositMd from "../content/deposit.md?raw"
+import docsFaqJson from "../content/faq.json?raw"
 import docsGetStartedMd from "../content/get-started.md?raw"
 import docsGlossaryMd from "../content/glossary.md?raw"
 import docsIndexMd from "../content/index.md?raw"
@@ -8,6 +9,7 @@ import docsTrustAndExitMd from "../content/trust-and-exit.md?raw"
 import docsWithdrawMd from "../content/withdraw.md?raw"
 import howItWorksMd from "../../web-wallet-desktop/HOW-IT-WORKS.md?raw"
 import userGuideMd from "../../web-wallet-desktop/USER-GUIDE.md?raw"
+import { faqMarkdown, parseFaq } from "./faq"
 
 export type DocPage = {
   /** Browser-tab title. */
@@ -35,8 +37,9 @@ function rewriteDocLinks(markdown: string): string {
 
 /**
  * Every page the site serves, in sidebar order. Entries under /docs are product documentation
- * written in this package; /guide and /how-it-works are the desktop docs, bundled verbatim at
- * build time from their canonical home in packages/web-wallet-desktop/.
+ * written in this package (the FAQ is structured entries in content/faq.json, rendered to markdown
+ * by src/faq.ts); /guide and /how-it-works are the desktop docs, bundled verbatim at build time
+ * from their canonical home in packages/web-wallet-desktop/.
  */
 export const DOC_PAGES: Record<string, DocPage> = {
   "/docs": {
@@ -78,6 +81,11 @@ export const DOC_PAGES: Record<string, DocPage> = {
     title: "Glossary — zk.money",
     markdown: docsGlossaryMd,
     nav: { group: "zk.money", label: "Glossary" },
+  },
+  "/docs/faq": {
+    title: "FAQ — zk.money",
+    markdown: faqMarkdown(parseFaq(docsFaqJson)),
+    nav: { group: "zk.money", label: "FAQ" },
   },
   "/guide": {
     title: "zk.money Desktop — User guide",

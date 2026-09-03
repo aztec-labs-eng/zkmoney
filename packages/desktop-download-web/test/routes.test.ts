@@ -10,6 +10,7 @@ const EXPECTED_ROUTES = [
   "/docs/limits",
   "/docs/trust-and-exit",
   "/docs/glossary",
+  "/docs/faq",
   "/guide",
   "/how-it-works",
 ]
@@ -26,6 +27,7 @@ const EXPECTED_NAV = [
       "Limits and availability",
       "Trust and exit",
       "Glossary",
+      "FAQ",
     ],
   },
   { group: "Desktop app", labels: ["User guide", "How the desktop app works"] },

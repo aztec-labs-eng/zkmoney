@@ -120,6 +120,13 @@ Anything bundled here must stay repository-committed for that to hold.
 change still runs this package's checks; every other markdown path is stripped before CI computes
 its flags.
 
+The FAQ is the one page that is not a markdown file. `content/faq.json` is a list of
+`{ id, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list, kebab-case unique
+ids, no blank question or answer) and renders the list as one markdown document, so the page goes
+through the same pipeline, sidebar and link check as every other doc. Adding, removing or reordering
+a question is an edit to one entry. Answers are markdown, and review flags live in them as HTML
+comments, as in the other pages. `test/faq.test.ts` pins the shape check.
+
 ## Bundled desktop docs (/guide, /how-it-works)
 
 `src/docs.ts` also imports `packages/web-wallet-desktop/USER-GUIDE.md` and `HOW-IT-WORKS.md`
