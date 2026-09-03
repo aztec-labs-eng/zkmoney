@@ -18,12 +18,9 @@ import { fetchSessionUser } from "../auth"
 import { rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
+import { bareTagError, isBareTag } from "../tagShape"
 
 const ENS_DOMAIN = import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
-
-/** Bare tag rules: lowercase letters, digits, single internal hyphens, 3-30 chars. Mirrors the
- * ENS label shape the wire nameHash commits to (registration-fee.md). */
-const HANDLE_RE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
 
 type Step =
   | { id: "pick" }
@@ -92,7 +89,7 @@ export function Register({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<Step>({ id: "pick" })
   // Reserving signs the user in, which is what gives them a rank: fetch on reaching "reserved".
 
-  const validFormat = HANDLE_RE.test(handle)
+  const validFormat = isBareTag(handle)
   const live = useLiveAvailability(handle, validFormat)
   const liveTaken = live.status === "reserved" || live.status === "blocked"
 
@@ -317,7 +314,11 @@ export function Register({ onClose }: { onClose: () => void }) {
             />
             {validFormat && live.checking && <Spinner size={16} />}
             {live.status === "available" && (
-              <span className="lcw-field__status lcw-field__status--ok" aria-label="Available" role="img">
+              <span
+                className="lcw-field__status lcw-field__status--ok"
+                aria-label="Available"
+                role="img"
+              >
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                   <path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z" />
                 </svg>
@@ -336,7 +337,7 @@ export function Register({ onClose }: { onClose: () => void }) {
             )}
             <span className="lcw-field__suffix">.zk.money</span>
           </div>
-          {handle && !validFormat && <p className="lcw-field__error">Letters and numbers only</p>}
+          {handle && !validFormat && <p className="lcw-field__error">{bareTagError(handle)}</p>}
           {live.status === "available" && <p className="lcw-field__ok">Tag available</p>}
           {live.status === "reserved" && (
             <p className="lcw-field__error">

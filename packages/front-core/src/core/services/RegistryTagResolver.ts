@@ -19,7 +19,7 @@
 
 import type { Address, PublicClient } from "viem"
 import { readUserByNameHash, readXmtpBinding } from "@obsidion/sdk"
-import { normalizeTag, validateTag } from "../../utils/normalizeTag"
+import { normalizeTag } from "../../utils/normalizeTag"
 import { composeWireNameHash } from "./wireDomain"
 
 export interface RegistryTagResolverConfig {
@@ -67,10 +67,7 @@ export class RegistryTagResolver {
 
   async resolveTag(tag: string, currentRollupVersion: bigint): Promise<RegistryTagResolution> {
     const normalized = normalizeTag(tag)
-    const validation = validateTag(normalized)
-    if (!validation.valid) {
-      throw new TagValidationError(validation.error ?? `Invalid tag: ${tag}`)
-    }
+    if (normalized === null) throw new TagValidationError(`Invalid tag: ${tag}`)
 
     const nameHash = composeWireNameHash(normalized, this.config.ensDomain)
     const record = await readUserByNameHash(this.config.client, this.config.registry, nameHash)
@@ -83,11 +80,7 @@ export class RegistryTagResolver {
     // failure. Scoped to this read so a throw cannot mask notFound/staleRollup.
     let xmtpAddress: string | null = null
     try {
-      const binding = await readXmtpBinding(
-        this.config.client,
-        record.account,
-        this.config.chainId,
-      )
+      const binding = await readXmtpBinding(this.config.client, record.account, this.config.chainId)
       xmtpAddress = binding?.xmtpAddress ?? null
     } catch {
       xmtpAddress = null

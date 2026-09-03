@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { createPublicClient, formatUnits, type PublicClient } from "viem"
 import { createNode } from "@obsidion/sdk"
-import { decodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
+import { decodeRequestInline, normalizeTag, type RequestInlinePacket } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
@@ -50,7 +50,12 @@ export function RequestLandingScreen() {
   const fragment = location.hash.replace(/^#/, "")
   const packet = useMemo(() => {
     try {
-      return decodeRequestInline(fragment)
+      const decoded = decodeRequestInline(fragment)
+      // The link is untrusted input and its tag derives the payee's deposit address, which a
+      // different case resolves differently. Fold it once here so every consumer agrees; a tag
+      // that does not survive the fold is a link nothing can be paid to.
+      const requesterTag = normalizeTag(decoded.requesterTag)
+      return requesterTag === null ? null : { ...decoded, requesterTag }
     } catch {
       return null
     }
@@ -335,11 +340,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
       </div>
 
       {payOpen && result && (
-        <ExternalWalletPayModal
-          packet={packet}
-          result={result}
-          onClose={() => setPayOpen(false)}
-        />
+        <ExternalWalletPayModal packet={packet} result={result} onClose={() => setPayOpen(false)} />
       )}
     </InvitationChrome>
   )
