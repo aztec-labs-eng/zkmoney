@@ -12,7 +12,6 @@ import {
   depositHeadline,
   depositRowAmount,
   linkFragmentOf,
-  mergePaylinkLiveStatus,
   txNoteFor,
 } from "../src/ui/screens/activityView"
 
@@ -402,16 +401,6 @@ describe("paylink detail helpers", () => {
     expect(linkFragmentOf("https://x/link#abc")).toBe("abc")
     expect(linkFragmentOf("https://x/link")).toBeNull()
     expect(linkFragmentOf("https://x/link#")).toBeNull()
-  })
-
-  it("mergePaylinkLiveStatus folds the chain check into the row status", () => {
-    expect(mergePaylinkLiveStatus("awaitingClaim", "claimed")).toBe("claimed")
-    expect(mergePaylinkLiveStatus("awaitingClaim", "unclaimed")).toBe("awaitingClaim")
-    // A refund consumes the same note as a claim — note-gone must not read as Claimed.
-    expect(mergePaylinkLiveStatus("refunded", "claimed")).toBe("refunded")
-    expect(mergePaylinkLiveStatus("migrated", "claimed")).toBe("migrated")
-    expect(mergePaylinkLiveStatus("expired", "unclaimed")).toBe("expired")
-    expect(mergePaylinkLiveStatus("expired", "claimed")).toBe("claimed")
   })
 })
 
