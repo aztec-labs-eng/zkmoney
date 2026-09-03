@@ -351,11 +351,12 @@ export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
  * — `deploy` is permissionless and pays its caller, so the user can always self-execute and keep
  * the tip.
  *
- * Sized for the sandbox, whose anvil break-even is a few DAI. Mainnet needs a value priced off L1
- * gas for a deploy-and-swap; that calibration is due when oxide first publishes `swapEscrowFactory`
- * in a mainnet manifest, which is the only thing that can offer the route there.
+ * $1, in DAI: it covers the L1 gas of a deploy-and-swap at ~1 gwei, the mainnet baseline. Above
+ * that the relayer declines and the user self-executes; a higher flat tip would overcharge every
+ * user for the common case to spare a few a self-execution, so the tip tracks the baseline, not the
+ * peak.
  */
-export const SWAP_ON_WITHDRAW_RELAYER_TIP = 5_000_000_000_000_000_000n
+export const SWAP_ON_WITHDRAW_RELAYER_TIP = 1_000_000_000_000_000_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 
