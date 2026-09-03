@@ -26,6 +26,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     unlockError: undefined,
     retryUnlock: vi.fn(),
   }),
+  useAztecContext: () => ({ obsidionWallet: undefined }),
 }))
 
 let container: HTMLDivElement
