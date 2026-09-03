@@ -976,11 +976,13 @@ export class PaylinkService extends ServiceBase {
         secret: params.escrowTagSecret,
       })
     }
-    const receipt = await this.wallet.node.getTxReceipt(new TxHash(Fr.fromString(params.txHash)))
+    const txHash = new TxHash(Fr.fromString(params.txHash))
+    const receipt = await this.wallet.node.getTxReceipt(txHash)
     if (!receipt.blockNumber) return undefined
     const events = await this.wallet.getPrivateEvents<TransferEvent>(
       OxideTokenContract.events.Transfer,
       {
+        txHash,
         contractAddress: this.tokenService.tokenAddress,
         fromBlock: BlockNumber(Number(receipt.blockNumber)),
         toBlock: BlockNumber(Number(receipt.blockNumber) + 1),

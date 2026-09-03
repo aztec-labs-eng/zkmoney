@@ -92,7 +92,7 @@ describe("registration deposit floor", () => {
       depositFeeStore: FEE_STORE,
       registry: REGISTRY,
     })
-    // The mirrored constants hold the campaign spec (10 min + 5 fee DAI), so the fallback floor is 15.
+    // The mirrored constants hold the campaign spec (5 min + 10 fee DAI), so the fallback floor is 15.
     expect(await reader.floor(TOKEN, "0xacc1")).toBe(15n * DAI)
     values.fail = false
     expect(await reader.floor(TOKEN, "0xacc1")).toBe(11n * DAI)

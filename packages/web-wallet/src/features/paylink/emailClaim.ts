@@ -43,11 +43,6 @@ function zkJwtService(): ZkJwtService {
 
 export type EmailClaimStage = "signing-in" | "proving-jwt"
 
-/** True when this deployment can claim email links in the browser at all. */
-export function emailClaimAvailable(): boolean {
-  return getConfig().googleClientId !== undefined
-}
-
 /**
  * A zkJWT proof bound to `claimerAddress` for this link's email commitment. Cache hit skips OAuth
  * entirely; otherwise the Google id_token (nonce-bound to the claimer) feeds the WASM prover and
