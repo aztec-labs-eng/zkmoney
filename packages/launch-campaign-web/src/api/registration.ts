@@ -17,13 +17,11 @@
 import { request as httpRequest } from "node:http"
 import { request as httpsRequest } from "node:https"
 import { namehash } from "viem"
+import { isBareTag } from "../tagShape"
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const ACCOUNT_SERVICE_USER_AGENT = "obsidion-launch-campaign"
-/** Bare tag shape, mirroring the client's `HANDLE_RE` (Register.tsx): the label the wire nameHash
- * commits to (registration-fee.md). Kept in sync so the proxy rejects the same inputs the UI does. */
-const BARE_TAG = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
 export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 
 export interface ReserveNameDeps {
@@ -189,7 +187,7 @@ export async function proxyCheckAvailability(
   deps: ReserveNameDeps,
   req: CheckAvailabilityRequest,
 ): Promise<CheckAvailabilityResult> {
-  if (typeof req.handle !== "string" || !BARE_TAG.test(req.handle)) {
+  if (typeof req.handle !== "string" || !isBareTag(req.handle)) {
     return { status: 400, body: { error: "handle must be a bare tag, 3-30 chars" } }
   }
   if (!req.ensDomain) return { status: 400, body: { error: "ensDomain is not configured" } }
@@ -199,6 +197,38 @@ export async function proxyCheckAvailability(
       `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/available?nameHash=${nameHash}`,
     )
     return result.status === 404 ? AVAILABILITY_UNKNOWN : result
+  } catch (err) {
+    console.error("[registration] account-service unreachable:", err)
+    return { status: 503, body: { error: "claim server unavailable" } }
+  }
+}
+
+export interface PredictAccountRequest {
+  bootstrap: string
+}
+
+export interface PredictAccountResult {
+  status: number
+  body: unknown
+}
+
+const ACCOUNT_UNAVAILABLE: PredictAccountResult = {
+  status: 503,
+  body: { error: "claim server cannot predict the account for this reservation" },
+}
+
+export async function proxyPredictAccount(
+  deps: ReserveNameDeps,
+  req: PredictAccountRequest,
+): Promise<PredictAccountResult> {
+  if (!ADDRESS.test(req.bootstrap)) {
+    return { status: 400, body: { error: "bootstrap must be a 0x 20-byte address" } }
+  }
+  try {
+    const result = await getJson(
+      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/account?bootstrap=${req.bootstrap}`,
+    )
+    return result.status === 404 ? ACCOUNT_UNAVAILABLE : result
   } catch (err) {
     console.error("[registration] account-service unreachable:", err)
     return { status: 503, body: { error: "claim server unavailable" } }

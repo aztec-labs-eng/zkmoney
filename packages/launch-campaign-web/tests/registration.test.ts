@@ -1,6 +1,10 @@
 import { createServer, type IncomingMessage, type Server } from "node:http"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { proxyCheckAvailability, proxyReserveName } from "../src/api/registration"
+import {
+  proxyCheckAvailability,
+  proxyPredictAccount,
+  proxyReserveName,
+} from "../src/api/registration"
 import {
   AccountServiceError,
   isNameBlocked,
@@ -139,6 +143,47 @@ describe("refusal classifiers", () => {
   it("never mistakes a transient 409 for a taken name", () => {
     expect(isNameReserved(refusal(409, "claim_conflict"))).toBe(false)
     expect(isNameReserved(new AccountServiceError(409, "refused", { error: "refused" }))).toBe(false)
+  })
+})
+
+describe("proxyPredictAccount", () => {
+  const BOOTSTRAP = "0xABebE3ce3c1382633b13f0EE11e3E07CbA852C58"
+  const ACCOUNT = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
+
+  it("rejects a malformed bootstrap address before dialing the claim server", async () => {
+    const deps = { accountServiceUrl: "http://127.0.0.1:1" }
+    expect((await proxyPredictAccount(deps, { bootstrap: "0xshort" })).status).toBe(400)
+    expect((await proxyPredictAccount(deps, { bootstrap: "" })).status).toBe(400)
+  })
+
+  it("relays the account the claim server predicts for the bootstrap", async () => {
+    const { url, server, seen } = await fakeClaimServer(200, { account: ACCOUNT })
+    try {
+      const result = await proxyPredictAccount({ accountServiceUrl: url }, { bootstrap: BOOTSTRAP })
+      expect(seen.req?.method).toBe("GET")
+      expect(seen.req?.url).toBe(`/domain/account?bootstrap=${BOOTSTRAP}`)
+      expect(result).toEqual({ status: 200, body: { account: ACCOUNT } })
+    } finally {
+      server.close()
+    }
+  })
+
+  it("fails closed with a 503 when the claim server has no /domain/account", async () => {
+    const { url, server } = await fakeClaimServer(404, { error: "not found" })
+    try {
+      const result = await proxyPredictAccount({ accountServiceUrl: url }, { bootstrap: BOOTSTRAP })
+      expect(result.status).toBe(503)
+      expect(result.body).toMatchObject({ error: expect.stringContaining("cannot predict") })
+    } finally {
+      server.close()
+    }
+  })
+
+  it("answers a 503 when the claim server is unreachable", async () => {
+    const { url, server } = await fakeClaimServer(200, {})
+    await new Promise((resolve) => server.close(resolve))
+    const result = await proxyPredictAccount({ accountServiceUrl: url }, { bootstrap: BOOTSTRAP })
+    expect(result.status).toBe(503)
   })
 })
 

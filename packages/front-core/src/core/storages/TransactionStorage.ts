@@ -820,6 +820,7 @@ export class TransactionStorage {
       partialAddress?: string
       tokenAddress?: string
       paylink?: string
+      memo?: string
       kind?: "paylink-create" | "paylink-claim" | "paylink-refund"
     },
   ): Promise<void> {
@@ -838,6 +839,7 @@ export class TransactionStorage {
       partialAddress: params.partialAddress,
       tokenAddress: params.tokenAddress,
       paylink: params.paylink,
+      memo: params.memo,
       queueId,
       operationId,
       detailedStatus: QueueStatus.PENDING,
@@ -880,6 +882,8 @@ export class TransactionStorage {
       taggingSecret?: string
       fromClaimable?: number
       untilClaimable?: number
+      memo?: string
+      refundableUntil?: number
     },
   ): Promise<boolean> {
     return this.updateTransaction(
@@ -893,6 +897,8 @@ export class TransactionStorage {
         if (fields.taggingSecret !== undefined) ptx.taggingSecret = fields.taggingSecret
         if (fields.fromClaimable !== undefined) ptx.fromClaimable = fields.fromClaimable
         if (fields.untilClaimable !== undefined) ptx.untilClaimable = fields.untilClaimable
+        if (fields.memo !== undefined) ptx.memo = fields.memo
+        if (fields.refundableUntil !== undefined) ptx.refundableUntil = fields.refundableUntil
       },
     )
   }
@@ -1067,6 +1073,7 @@ export class TransactionStorage {
       taggingSecret?: string
       fromClaimable?: number
       untilClaimable?: number
+      refundableUntil?: number
     },
   ): Promise<void> {
     const queueItem = this.findQueueItem(queueId)
@@ -1097,6 +1104,7 @@ export class TransactionStorage {
       taggingSecret: refundFields?.taggingSecret,
       fromClaimable: refundFields?.fromClaimable,
       untilClaimable: refundFields?.untilClaimable,
+      refundableUntil: refundFields?.refundableUntil,
     } as Partial<PaylinkTransaction>)
   }
 

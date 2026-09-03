@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import express from "express"
 import type { AddressInfo } from "node:net"
 import type { Address, Hex } from "viem"
+import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 
 import { DomainService } from "../src/services/domain/domain_service.js"
 import type { DomainConfig } from "../src/services/domain/config.js"
@@ -171,6 +172,32 @@ describe("DomainService — attempts exhaustion", () => {
       status: 429,
       options: { details: { reason: "claim_attempts_exhausted" } },
     })
+  })
+})
+
+describe("DomainService — predicted account, the subject a campaign reservation binds", () => {
+  const FACTORY = `0x${"22".repeat(20)}` as Address
+  const BOOTSTRAP = "0xABebE3ce3c1382633b13f0EE11e3E07CbA852C58" as Address
+  const PREDICTED = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
+
+  it("predicts with oxide's own helper; the vector is pinned in launch-campaign-web/tests/campaignAccount.test.ts", () => {
+    const { service } = makeService(undefined, undefined, {
+      config: { ...CONFIG, accountFactory: FACTORY },
+    })
+    expect(service.predictAccount(BOOTSTRAP)).toBe(PREDICTED)
+    expect(service.predictAccount(BOOTSTRAP)).toBe(predictAccountAddressLocally(FACTORY, BOOTSTRAP))
+  })
+
+  it("refuses with a 503 when the manifest carries no account factory", () => {
+    const { service } = makeService()
+    let caught: unknown
+    try {
+      service.predictAccount(BOOTSTRAP)
+    } catch (err) {
+      caught = err
+    }
+    expect(caught).toBeInstanceOf(HttpError)
+    expect(caught).toMatchObject({ status: 503 })
   })
 })
 

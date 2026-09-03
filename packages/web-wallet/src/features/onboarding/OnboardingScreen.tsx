@@ -3,8 +3,8 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import type { Address, Hex } from "viem"
 import {
   deriveBootstrapKey,
-  isClaimAttemptsExhausted,
   isRegistrationEscalated,
+  isValidTag,
   normalizeTag,
   useAccountContext,
   useAztecContext,
@@ -50,6 +50,7 @@ import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
+import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
 import { passkeysSupported } from "../../platform/auth/passkeyCeremony"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
@@ -96,42 +97,6 @@ const BUSY_LABELS = {
 const subscribePendingStore = (onChange: () => void) => getPendingStore().onListChanged(onChange)
 
 /**
- * One-line cause for the modal error. viem errors carry the whole call (args, docs link,
- * version) in `message`; `shortMessage` is the human line. Other errors keep their first line.
- */
-const errorSummary = (err: unknown): string => {
-  if (!(err instanceof Error)) return ""
-  const short = (err as { shortMessage?: unknown }).shortMessage
-  const line = (typeof short === "string" ? short : err.message).split("\n")[0].trim()
-  return line.replace(/\.$/, "")
-}
-
-const withCause = (lead: string, err: unknown): string => {
-  const cause = errorSummary(err)
-  return `${lead}${cause ? `. ${cause}` : ""}. Try again.`
-}
-
-const passkeyErrorMessage = (err: unknown): string => {
-  if (err instanceof Error && err.name === "NotAllowedError") {
-    return "The passkey prompt was closed before it finished. Nothing was created. Try again when you're ready."
-  }
-  return withCause("Couldn't create your passkey", err)
-}
-
-const enterErrorMessage = (err: unknown): string => {
-  if (err instanceof Error && err.name === "NotAllowedError") {
-    return "The passkey prompt was closed before it finished. Try again when you're ready."
-  }
-  return withCause("Couldn't enter with your passkey", err)
-}
-
-/** The attempts budget is per (device, name) and outlives the reservation, so retrying is futile. */
-const claimErrorMessage = (err: unknown, tag: string): string =>
-  isClaimAttemptsExhausted(err)
-    ? `This device has used up its claim attempts on @${tag}. Pick a different tag to carry on.`
-    : withCause("Couldn't claim your tag", err)
-
-/**
  * Signup wizard (/claim/:handle?), ULT-667: a full-bleed invitation page with
  * the signup steps as modals over it — create account (passkey, then the
  * chained claim on the same spinner), "All set!", then the onboarding carousel
@@ -160,10 +125,15 @@ export function OnboardingScreen({
   /** Landing-layout content above the invitation step (the /link paylink summary). */
   inviteHeader?: ReactNode
 }) {
+  // `/claim/:handle` is the only tag source that skips the invitation step's own check, and with
+  // `entry=passkey` it opens straight on terms. Folded because registration hashes a tag as typed
+  // while every resolver folds first, then dropped if it still cannot be claimed, so the wizard
+  // falls back to asking for one.
   const { handle: routeParam } = useParams()
-  // Registration hashes a tag as typed while every resolver normalises first, so a tag that
-  // reaches a claim in any other case registers under a hash nobody can resolve or pay to.
-  const routeHandle = routeParam === undefined ? undefined : normalizeTag(routeParam)
+  const routeHandle = (() => {
+    const bare = routeParam === undefined ? undefined : normalizeTag(routeParam)
+    return bare && isValidTag(bare) ? bare : undefined
+  })()
   const { pathname } = useLocation()
   const [params] = useSearchParams()
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
@@ -395,7 +365,7 @@ export function OnboardingScreen({
       if (gen !== opGen.current) return
       if (keysRef.current) {
         fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
-        setModalError(claimErrorMessage(err, handle))
+        setModalError(claimErrorMessage(err, { tag: handle, until: untilHint }))
         setStep("claim")
       } else {
         fireEvent("action_failed", {
@@ -658,7 +628,7 @@ export function OnboardingScreen({
     } catch (err) {
       fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
       if (gen !== opGen.current) return
-      setModalError(claimErrorMessage(err, handle))
+      setModalError(claimErrorMessage(err, { tag: handle, until: untilHint }))
       setStep("claim")
     } finally {
       if (gen === opGen.current) setModalBusy(false)

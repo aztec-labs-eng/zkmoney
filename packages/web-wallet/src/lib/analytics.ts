@@ -83,7 +83,7 @@ export type AnalyticsEvent =
   // ── Registration deposit (deposit-to-skip, ULT-777) ── The paid admission path between
   // onboarding_account_created and onboarding_tag_claimed. terms → shown → funded → swept, plus
   // the lapse terminal for a reservation that expired unfunded. No event carries an address or an
-  // amount (the floor is a fixed $10 — nothing to bucket).
+  // amount (the floor is a fixed $5 — nothing to bucket).
   | "registration_terms_accepted"
   | "registration_deposit_shown"
   | "registration_deposit_funded"

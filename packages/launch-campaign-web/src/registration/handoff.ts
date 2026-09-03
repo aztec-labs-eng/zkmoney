@@ -5,9 +5,8 @@
  * `campaignAccount.ts`). Handing off is therefore just a deep link carrying the reserved name to the
  * wallet's signup wizard (`/claim/:handle`, `OnboardingScreen`). `entry=passkey` tells the wizard
  * the user already holds the shared passkey, so it leads with entering (the same passkey re-derives
- * the same account there) rather than creating; the wallet then makes its own `/domain/sign` call —
- * the campaign's reservation only holds the name for the short window
- * (`ACCOUNT_RESERVATION_LEASE_SECONDS`) it takes to get there.
+ * the same account there) rather than creating; the wallet then makes its own `/domain/sign` call on
+ * the same keyId and subject, which replays the campaign's claim while it is in window.
  */
 
 import type { SignedTermsResponse } from "./accountServiceClient"

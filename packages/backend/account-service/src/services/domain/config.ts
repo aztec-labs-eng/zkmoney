@@ -11,6 +11,8 @@ export interface DomainConfig {
   maxClaimAttempts: number
   /** RegistrationController contract (SignedTerms verifyingContract). Unset disables terms issuance. */
   registrationController?: Address
+  /** OxideAccountFactory `/domain/account` predicts against. Unset makes that route answer 503. */
+  accountFactory?: Address
   /** Standard schedule SignedTerms quotes once the reduced cap is spent. */
   registrationFee: bigint
   registrationMin: bigint
@@ -30,6 +32,7 @@ export function domainConfigFrom(config: AccountServiceConfig): DomainConfig {
     reservationHoldSeconds: config.reservationHoldSeconds,
     maxClaimAttempts: config.maxClaimAttempts,
     registrationController: config.registrationController,
+    accountFactory: config.accountFactory,
     registrationFee: config.registrationFee,
     registrationMin: config.registrationMin,
     waivedFee: config.waivedFee,

@@ -169,6 +169,20 @@ export const DEFAULT_DECIMALS = 18
 export const SECONDS_IN_A_DAY = 86400n
 
 /**
+ * Seconds after deposit before a paylink becomes claimable. Create sites pass
+ * `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable immediately. The
+ * creator's refund window is independent of this and opens at creation.
+ */
+export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
+
+/**
+ * Seconds before `refundable_until` at which the wallet stops offering Cancel. The refund tx expires
+ * at `refundable_until`, so a cancel proven late is refused at send or never included. Roughly one
+ * web proof plus one slot; tune against measured prove time.
+ */
+export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
+
+/**
  * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
  * half of a deposit's cost — the relayer's L1 fee — is oxide's on-chain `DepositFeeStore` and is
  * read from there; this half has no on-chain counterpart, so it is set here.
@@ -322,11 +336,11 @@ export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
  * Client-quote defaults for the registration floor + fee, in the fee token's base units. The
  * AUTHORITATIVE values are the claim server's signed terms, then the RegistrationController's
  * immutable schedule read on-chain; these constants only answer before those resolve or when they
- * fail. Held to the campaign spec: activation deposit $10 minimum plus a $5 tag fee — the $15
- * unearned activation total — with an earned tag signing the fee away (the $10 minimum stays).
+ * fail. Held to the campaign spec: activation deposit $5 minimum plus a $10 tag fee — the $15
+ * unearned activation total — with an earned tag signing the fee away (the $5 minimum stays).
  */
-export const REGISTRATION_MIN = 10n * 10n ** 18n
-export const REGISTRATION_FEE = 5n * 10n ** 18n
+export const REGISTRATION_MIN = 5n * 10n ** 18n
+export const REGISTRATION_FEE = 10n * 10n ** 18n
 
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's

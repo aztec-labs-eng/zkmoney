@@ -13,13 +13,10 @@ import { fetchSessionUser } from "../auth"
 import { FREE_TAG_WINDOW_DAYS, rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
+import { bareTagError, isBareTag } from "../tagShape"
 import { useAdmissionPeek } from "../state/useAdmission"
 
 const ENS_DOMAIN = import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
-
-/** Bare tag rules: lowercase letters, digits, single internal hyphens, 3-30 chars. Mirrors the
- * ENS label shape the wire nameHash commits to (registration-fee.md). */
-const HANDLE_RE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
 
 type Step =
   | { id: "pick" }
@@ -120,7 +117,7 @@ export function Register({ onClose }: { onClose: () => void }) {
   // Reserving signs the user in, which is what gives them a rank: fetch on reaching "reserved".
   const position = useAdmissionPeek(step.id === "reserved")
 
-  const validFormat = HANDLE_RE.test(handle)
+  const validFormat = isBareTag(handle)
   const live = useLiveAvailability(handle, validFormat)
   const liveTaken = live.status === "reserved" || live.status === "blocked"
 
@@ -391,11 +388,7 @@ export function Register({ onClose }: { onClose: () => void }) {
               </svg>
             )}
           </div>
-          {handle && !validFormat && (
-            <p className="lcw-field__error">
-              Lowercase letters and numbers, 3-30 characters, no leading or trailing hyphen.
-            </p>
-          )}
+          {handle && !validFormat && <p className="lcw-field__error">{bareTagError(handle)}</p>}
           {live.status === "reserved" && (
             <p className="lcw-field__error">
               @{normalizeHandle(handle)} is already taken.{" "}

@@ -1,15 +1,12 @@
-export const config = { matcher: ["/docs/guides(.*)"], runtime: "nodejs" }
+export const config = { runtime: "nodejs" }
 
-const GATED_PATH = "/docs/guides"
-const CHALLENGE = 'Basic realm="zk.money docs", charset="UTF-8"'
+const CHALLENGE = 'Basic realm="zk.money", charset="UTF-8"'
 const BASIC_HEADER = /^Basic +([A-Za-z0-9+/]+=*)$/i
 
 type Env = Record<string, string | undefined>
 type Credentials = { user: string; pass: string }
 
 export async function gate(request: Request, env: Env): Promise<Response | undefined> {
-  const path = new URL(request.url).pathname.replace(/\/+$/, "")
-  if (path !== GATED_PATH) return undefined
   const user = env.BASIC_AUTH_USER
   const pass = env.BASIC_AUTH_PASS
   if (!user || !pass) return unauthorized()
