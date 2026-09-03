@@ -9,14 +9,14 @@ const RECIPIENT_HASH = `0x${"aa".repeat(32)}` as Hex
 const RECOVERY = "0x1111111111111111111111111111111111111111" as Address
 
 const deploymentA = {
-  registry: "0x2222222222222222222222222222222222222222" as Address,
+  sipaFactory: "0x2222222222222222222222222222222222222222" as Address,
   pool: "0x3333333333333333333333333333333333333333" as Address,
   depositFeeStore: "0x4444444444444444444444444444444444444444" as Address,
   rollupVersion: 7n,
   implementation: "0x5555555555555555555555555555555555555555" as Address,
 }
 const deploymentB = {
-  registry: "0x6666666666666666666666666666666666666666" as Address,
+  sipaFactory: "0x6666666666666666666666666666666666666666" as Address,
   pool: "0x7777777777777777777777777777777777777777" as Address,
   depositFeeStore: "0x8888888888888888888888888888888888888888" as Address,
   rollupVersion: 8n,
@@ -43,7 +43,7 @@ describe("sipaDeployArgCandidates", () => {
       [candidates[2], deploymentB],
       [candidates[3], deploymentB],
     ] as const) {
-      expect(candidate.registry).toBe(deployment.registry)
+      expect(candidate.sipaFactory).toBe(deployment.sipaFactory)
       expect(candidate.args.implementation).toBe(deployment.implementation)
       expect(candidate.args.depositPool).toBe(deployment.pool)
       expect(candidate.args.depositFeeStore).toBe(deployment.depositFeeStore)
@@ -62,10 +62,9 @@ describe("sipaDeployArgCandidates", () => {
     expect(candidate.args.intentHash).toBe(keccak256(intent.intentData))
 
     // Sensitivity: a different recipient hash must move the commitment.
-    const [other] = sipaDeployArgCandidates(
-      { ...record, recipientHash: `0x${"bb".repeat(32)}` },
-      [deploymentA],
-    )
+    const [other] = sipaDeployArgCandidates({ ...record, recipientHash: `0x${"bb".repeat(32)}` }, [
+      deploymentA,
+    ])
     expect(other.args.intentHash).not.toBe(candidate.args.intentHash)
   })
 })

@@ -381,22 +381,22 @@ export function encodeRecoverErc20Call(params: {
 export function buildSipaRecoverCall(params: {
   /** Whether the SIPA already has code (`getCode` non-empty). */
   deployed: boolean
-  /** CREATE2 origin, required on the deploy path (`deployed: false`). */
-  registry?: Address
+  /** The CREATE2 deployer the deploy leg targets; required on the deploy path. */
+  sipaFactory?: Address
   deployArgs?: SipaDeployArgs
   recover: Parameters<typeof encodeRecoverErc20Call>[0]
   multicall3?: Address
 }): SipaSweepCall {
   const recoverCall = encodeRecoverErc20Call(params.recover)
   if (params.deployed) return recoverCall
-  if (!params.registry || !params.deployArgs) {
-    throw new Error("registry + deployArgs required to recover an undeployed SIPA")
+  if (!params.sipaFactory || !params.deployArgs) {
+    throw new Error("sipaFactory + deployArgs required to recover an undeployed SIPA")
   }
   const calls = [
     {
-      target: params.registry,
+      target: params.sipaFactory,
       allowFailure: false,
-      callData: encodeDeploySIPAContract(params.deployArgs),
+      callData: encodeDeploySIPA(params.deployArgs),
     },
     { target: recoverCall.to, allowFailure: false, callData: recoverCall.data },
   ]

@@ -63,7 +63,7 @@ export interface SipaRecoveryDeps {
     readDeployed: (sipa: Address) => Promise<boolean>
     /** Candidate CREATE2 origins (e.g. per manifest generation × resweepable flag). */
     candidates: SipaRecoverCandidate[]
-    /** CREATE2 prediction for one candidate, against its own registry. */
+    /** CREATE2 prediction for one candidate, against its own factory. */
     predict: (candidate: SipaRecoverCandidate) => Promise<Address>
   }
   /** L1 submission channel (connected wallet); resolves to the tx hash. */
@@ -75,9 +75,9 @@ export interface SipaRecoveryDeps {
   makeNonce?: () => Uint8Array
 }
 
-/** One possible CREATE2 origin for a record's SIPA: the deploying registry and its args. */
+/** One possible CREATE2 origin for a record's SIPA: the deploying factory and its args. */
 export interface SipaRecoverCandidate {
-  registry: Address
+  sipaFactory: Address
   args: SipaDeployArgs
 }
 
@@ -90,11 +90,11 @@ export interface SipaRecoverCandidate {
 export function sipaDeployArgCandidates(
   record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress">,
   deployments: {
-    registry: Address
+    sipaFactory: Address
     pool: Address
     depositFeeStore: Address
     rollupVersion: bigint
-    /** The registry's `depositSIPAImplementation()` — deployment-constant per registry. */
+    /** The factory's `depositSIPAImplementation()` — constant per factory. */
     implementation: Address
   }[],
 ): SipaRecoverCandidate[] {
@@ -105,7 +105,7 @@ export function sipaDeployArgCandidates(
       recipientCommitment: record.recipientHash as Hex,
     })
     return [true, false].map((resweepable) => ({
-      registry: d.registry,
+      sipaFactory: d.sipaFactory,
       args: {
         implementation: d.implementation,
         intentHash: intent.intentHash,
@@ -173,7 +173,7 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   const call = buildSipaRecoverCall({
     deployed,
     // The predict match above guarantees the origin reproduces the record's address.
-    registry: origin?.registry,
+    sipaFactory: origin?.sipaFactory,
     deployArgs: origin?.args,
     recover: {
       sipa: record.sipaAddress,

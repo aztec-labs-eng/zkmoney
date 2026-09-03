@@ -24,7 +24,7 @@ import { createEthereumChain } from "@aztec/ethereum/chain"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
-import { deployDepositFeeStore, encodeDeploySIPAContract } from "@oxide/l1-contracts"
+import { deployDepositFeeStore, encodeDeploySIPA } from "@oxide/l1-contracts"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
@@ -40,7 +40,7 @@ import {
   type SelfResolvedSipa,
   type SipaK1Point,
 } from "../../src/index.js"
-import type { SandboxTeePortalStack } from "../utils/assertedTokenOxideSandbox.js"
+import type { SandboxTeePortalStack } from "../utils/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import {
   deployHarnessTeePortalStack,
@@ -70,7 +70,7 @@ describe("SIPA recoverERC20 on the real L1 stack", () => {
       day,
       nonce,
       publicClient: stack.publicClient,
-      accountRegistry: stack.l1Deployment.accountRegistry as Address,
+      sipaFactory: stack.l1Deployment.sipaFactory as Address,
       depositPool: stack.l1Deployment.pool as Address,
       depositFeeStore: feeStore,
       rollupVersion,
@@ -172,7 +172,7 @@ describe("SIPA recoverERC20 on the real L1 stack", () => {
       const nonce = `0x${"02".repeat(32)}` as Hex
       const call = buildSipaRecoverCall({
         deployed: false,
-        registry: stack.l1Deployment.accountRegistry as Address,
+        sipaFactory: stack.l1Deployment.sipaFactory as Address,
         deployArgs: sipa.sipaArgs,
         recover: {
           sipa: sipa.sipaAddress,
@@ -202,8 +202,8 @@ describe("SIPA recoverERC20 on the real L1 stack", () => {
       const sipa = await resolveSipa(3)
       const token = stack.l1Deployment.testToken as Address
       const deployHash = await extendedClient.sendTransaction({
-        to: stack.l1Deployment.accountRegistry as Address,
-        data: encodeDeploySIPAContract(sipa.sipaArgs),
+        to: stack.l1Deployment.sipaFactory as Address,
+        data: encodeDeploySIPA(sipa.sipaArgs),
       })
       await extendedClient.waitForTransactionReceipt({ hash: deployHash })
       await mintTestTokens(stack.relayerWallet, stack.publicClient, token, sipa.sipaAddress, AMOUNT)

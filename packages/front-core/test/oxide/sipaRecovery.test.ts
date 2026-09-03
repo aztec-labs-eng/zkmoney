@@ -135,7 +135,7 @@ describe("runSipaRecovery", () => {
     const { deps, store, send } = makeDeps({
       deployment: {
         readDeployed: vi.fn(async () => false),
-        candidates: [{ registry: TARGET, args: { resweepable: true } }],
+        candidates: [{ sipaFactory: TARGET, args: { resweepable: true } }],
         predict: vi.fn(async () => "0x9999999999999999999999999999999999999999"),
       },
     })
@@ -145,8 +145,8 @@ describe("runSipaRecovery", () => {
   })
 
   it("deploy-and-recovers an undeployed SIPA through the predicted candidate", async () => {
-    const candidate = { registry: TARGET, args: { resweepable: false } }
-    const decoy = { registry: TARGET, args: { resweepable: true } }
+    const candidate = { sipaFactory: TARGET, args: { resweepable: false } }
+    const decoy = { sipaFactory: TARGET, args: { resweepable: true } }
     const predict = vi.fn(async (c: { args: { resweepable: boolean } }) =>
       c.args.resweepable ? "0x9999999999999999999999999999999999999999" : SIPA,
     )
@@ -161,7 +161,7 @@ describe("runSipaRecovery", () => {
     expect(mocks.buildSipaRecoverCall).toHaveBeenCalledWith(
       expect.objectContaining({
         deployed: false,
-        registry: candidate.registry,
+        sipaFactory: candidate.sipaFactory,
         deployArgs: candidate.args,
       }),
     )

@@ -12,18 +12,26 @@
  */
 import { erc20Abi, isAddress, type Address, type Hex, type PublicClient } from "viem"
 import {
+  createRegistrationSipaDeriver,
   depositAmounts,
   deriveStealthKey,
   runSipaRecovery,
   sipaDeployArgCandidates,
   SIPADepositStore,
   type SIPADepositRecord,
+  type SipaRecoverCandidate,
   type SipaRecoveryDeps,
 } from "@obsidion/front-core"
 import { predictSIPA, readDepositSIPAImplementation } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1ChainFor, type WebWalletConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import {
+  getOxideTuple,
+  l1PublicClient,
+  oxideEnvFor,
+  requireTupleField,
+} from "../../config/oxideTuple"
+import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
@@ -265,7 +273,7 @@ export async function recoverDeposit(
 /**
  * Deploy capability for the current manifest tuple: an unswept deposit is counterfactual, so
  * recovery must be able to deploy it. The implementation read is best-effort — an unreadable
- * registry yields no candidates and the recovery fails closed instead of submitting a no-op.
+ * factory yields no deposit candidates and the recovery fails closed instead of submitting a no-op.
  */
 async function recoveryDeployment(
   publicClient: PublicClient,
@@ -274,19 +282,19 @@ async function recoveryDeployment(
 ): Promise<SipaRecoveryDeps["deployment"]> {
   let deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
   if (
-    tuple.registry &&
+    tuple.sipaFactory &&
     tuple.pool &&
     tuple.depositFeeStore &&
     /^\d+$/.test(tuple.rollupVersion ?? "")
   ) {
     const implementation = await readDepositSIPAImplementation(
       publicClient,
-      tuple.registry as Address,
+      tuple.sipaFactory as Address,
     ).catch(() => null)
     if (implementation) {
       deployments = [
         {
-          registry: tuple.registry as Address,
+          sipaFactory: tuple.sipaFactory as Address,
           pool: tuple.pool as Address,
           depositFeeStore: tuple.depositFeeStore as Address,
           rollupVersion: BigInt(tuple.rollupVersion!),
@@ -295,13 +303,17 @@ async function recoveryDeployment(
       ]
     }
   }
+  const registration = await registrationCandidate(record)
   return {
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
-    candidates: sipaDeployArgCandidates(record, deployments),
+    candidates: [
+      ...sipaDeployArgCandidates(record, deployments),
+      ...(registration ? [registration] : []),
+    ],
     predict: (candidate) =>
       predictSIPA(
         publicClient as never,
-        candidate.registry,
+        candidate.sipaFactory,
         candidate.args.implementation,
         candidate.args.intentHash,
         candidate.args.recoveryAddress,
@@ -310,6 +322,39 @@ async function recoveryDeployment(
         candidate.args.depositFeeStore,
         candidate.args.resweepable,
       ),
+  }
+}
+
+/**
+ * The CREATE2 args of a registration SIPA, or null for a plain deposit. A registration SIPA
+ * commits to the registration intent (registration implementation, non-resweepable), which the
+ * pending record does not persist — it is re-derived from the unlocked master secret.
+ */
+async function registrationCandidate(
+  record: SIPADepositRecord,
+): Promise<SipaRecoverCandidate | null> {
+  const pending = registrationRecordForSipa(record.sipaAddress)
+  if (!pending) return null
+  const msk = await getAuthService().getSecretKey()
+  if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
+  const config = getConfig()
+  const { tuple, env, publicClient } = await oxideEnvFor(config)
+  const derive = createRegistrationSipaDeriver({
+    publicClient,
+    env,
+    tuple,
+    network: config.network,
+  })
+  const derivation = await derive({
+    owner: pending.account as Address,
+    nameHash: pending.nameHash,
+    l2Address: pending.l2Address,
+    beneficiaryId: pending.beneficiaryId,
+    masterSecret: msk,
+  })
+  return {
+    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+    args: derivation.sipaArgs,
   }
 }
 
