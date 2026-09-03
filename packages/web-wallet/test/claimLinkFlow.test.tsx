@@ -185,7 +185,7 @@ describe("useClaimLinkFlow", () => {
     decodeLink.mockReturnValue({ ...directLink, flavor: "email", email: "satoshi@gmail.com" })
     await render()
     expect(container.textContent).toContain(
-      "Confirm your email to securely receive funds in your account",
+      "Confirm satoshi@gmail.com to securely receive funds in your account",
     )
     expect(container.textContent).toContain("or")
     expect(button("Claim with Google")).toBeDefined()

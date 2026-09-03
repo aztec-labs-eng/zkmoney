@@ -22,6 +22,7 @@ import {
   Icon,
   IconCircle,
   PrimaryGradientButton,
+  Spinner,
   StatusBadge,
   avatarColors,
   type StatusBadgeStyle,
@@ -221,6 +222,16 @@ export function TxDetailModal({
       />
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
+      {/* A link exists before its deposit lands; the proof runs in this tab, so leaving kills it. */}
+      {isLink && pending && (
+        <div className="ww-txd__notice ww-txd__notice--live" role="status">
+          <Spinner size={14} />
+          <span>
+            Your link is ready to share. The deposit behind it is still being proved in this tab —
+            keep the tab open until the status reads sent, or the link will have nothing to pay out.
+          </span>
+        </div>
+      )}
 
       {isLink ? (
         <div className="ww-txd__card">
