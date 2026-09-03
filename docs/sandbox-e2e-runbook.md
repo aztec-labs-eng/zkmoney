@@ -144,9 +144,9 @@ The burn pays a counterfactual `SwapEscrow`; deploying that escrow is what runs 
 
 ### Finishing the swap by hand (fallback)
 
-Expect the relayer to complete the swap on its own: at the current pin it deployed and executed both escrows of a two-withdrawal run within a few L1 blocks of each release, taking the 5 DAI tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
+Expect the relayer to complete the swap on its own within a couple of L1-operation polls (30s each) of the release, taking the 5 DAI tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
 
-The failure it guards against is real but was not observed. The sandbox relayer runs `--allow-unprofitable`, which removes the payout floor for `l1-operations` too, so its submitter can accept a zero-payout quote and fire `SwapEscrowFactory.deploy` while the escrow is still unfunded. That call is a balance-gated no-op that mines successfully, and the operation can then be marked `executed` for good, stranding the swap. Deferring a zero-payout operation under every policy would be an upstream oxide change (OX-1458, closed as accepted); until then the escape hatch below is how a stuck escrow gets finished.
+The relayer can only do that because the sandbox deploy etches a mock ETH/USD feed at the mainnet Chainlink proxy address answering $1 (`etchRelayerPriceFeed` in `deploySandboxOxide.ts`). `l1-operations` enforce a USD gas floor with **no** `--allow-unprofitable` bypass, and the relayer's ChainlinkPriceOracle prices any devnet chain with that mainnet address: without code there every swap operation defers with `evaluation_error`, and at a realistic $3,000 answer the buffered gas price puts the floor (~$180) far above the 5 DAI tip (`unprofitable`). On a stack deployed before the etch existed, the escape hatch below is how a stuck escrow gets finished.
 
 `deploy` is permissionless and pays its caller the tip, so this is the same self-execution path a user has in production — nothing is stranded, because anyone can run it and keep the tip.
 
@@ -214,9 +214,10 @@ pnpm sandbox:down --wipe     # drops the manifest, generated .env.sandbox files,
 | `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` has drifted from the vendored relayer CLI | flag rename in `run.sh`; check `runtime/yarn-project/oxide-relayer/src/cli/options.ts` for the current names |
 | `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI floor | raise `--amount`, or pass `--allowBelowFee` to test the floor |
 | `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | re-check the handle from §4, or pass `--sipa <address>` directly |
-| Withdrawal burns but nothing lands on L1 | the swap needs manual execution at this pin | §6 |
+| Withdrawal burns but nothing lands on L1; relayer logs `l1_operation_deferred` with `evaluation_error` or `unprofitable` | stack deployed before the relayer price-feed etch (`etchRelayerPriceFeed`) | redeploy (`pnpm sandbox:down --wipe && pnpm sandbox:up`), or execute the escrow by hand per §6 |
 | Deposits and messages hang with no error | nothing is producing L2 blocks | `cd packages/backend && pnpm sandbox:drive-blocks` |
 | Onboarding reverts `AA23` | anvil without the P256 precompile at `0x100` | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
 | Services point at dead contracts after a chain restart | stale `sandbox.json` | `pnpm sandbox:down --wipe && pnpm sandbox:up` |
+| Registration deposit stuck "Waiting to be swept"; relayer logs `deposit_sweep_deferred` / `gas_estimate_failed` every 30s | the sweep reverts with `RegistrationController__TermsExpired()`: claim deadlines are signed against the chain clock, which the ticker warps ~7x wall speed, so the claim expires minutes after onboarding | the launcher now signs claims with a 24h window (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, ≈3.4h wall); on an older stack, restart it and re-onboard — an expired claim's SIPA cannot be swept |
 
 Sandbox caveat worth knowing before you chase a phantom bug: `aztec start --local-network` warps the chain clock about 72s per block, so a long-running block ticker drifts past UTC midnight within minutes and trips the App-Attest FPC's day-freshness check. `pnpm sandbox:up --no-ticker` avoids it for flows that mine their own blocks.

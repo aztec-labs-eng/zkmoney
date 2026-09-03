@@ -72,6 +72,19 @@ describe("waitingNote", () => {
     ).toBe(inFlight)
   })
 
+  it("names the swap leg on a swap withdrawal's waiting notes", () => {
+    const proving = waitingNote(
+      record({ phase: "awaiting_proven", l2TxHash: L2_TX, swapOutput: "ETH" }),
+    )!
+    const relaying = waitingNote(
+      record({ phase: "finalizing_l1", l2TxHash: L2_TX, swapOutput: "ETH" }),
+    )!
+    expect(proving).toMatch(/swapped to ETH/)
+    expect(relaying).toMatch(/swapped to ETH/)
+    // The direct route promises the recipient the release itself — no swap to mention.
+    expect(waitingNote(record({ phase: "finalizing_l1", l2TxHash: L2_TX }))).not.toMatch(/swapped/)
+  })
+
   it("explains nothing about a released withdrawal", () => {
     expect(
       waitingNote(record({ phase: "done", l2TxHash: L2_TX, endTime: Date.now() })),
