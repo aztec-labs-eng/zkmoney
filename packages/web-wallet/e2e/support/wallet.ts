@@ -3,7 +3,7 @@
  * deposit rail that puts a real one there.
  */
 import { expect, type Page } from "@playwright/test"
-import { CHAIN_POLL, mineBlocks } from "./chain"
+import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks } from "./chain"
 import { readAccountStorage } from "./browser"
 import { fundSipaAddress } from "./l1"
 
@@ -43,7 +43,7 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
   // Mining and reading are paced separately. A block costs chain time, so it keeps CHAIN_POLL's
   // cadence; reading the balance costs nothing, so it runs often enough to notice a credit when
   // it lands rather than up to a full interval later. Same blocks per minute, less waiting.
-  const mineEvery = CHAIN_POLL.intervals[0]
+  const mineEvery = CHAIN_MINE_INTERVAL_MS
   let lastMined = 0
   return expect.poll(
     async () => {

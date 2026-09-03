@@ -18,7 +18,18 @@ const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
  * of chain time ({@link CHAIN_SECONDS_PER_BLOCK}), so a tight poll would warp the chain by hours
  * over a suite run and walk the App Attest FPC into the next UTC day.
  */
-export const CHAIN_POLL = { timeout: 180_000, intervals: [10_000] }
+/**
+ * How often a paced miner mines, and the budget it spends from.
+ *
+ * The App Attest FPC takes a date within a day of the anchor block's, so a run may drift the chain
+ * about {@link SECONDS_IN_DAY} before a quote is refused — roughly 1200 blocks at
+ * {@link CHAIN_SECONDS_PER_BLOCK}. A shard mining every two seconds for twenty minutes spends
+ * about half of that, which leaves room for a retry but not for much more. Raise this before
+ * lengthening a suite, and remember that repeats draw on the same budget.
+ */
+export const CHAIN_MINE_INTERVAL_MS = 2_000
+
+export const CHAIN_POLL = { timeout: 180_000, intervals: [CHAIN_MINE_INTERVAL_MS] }
 
 /**
  * For a predicate that only reads. Reading costs no chain time, so there is nothing to ration and
@@ -34,7 +45,7 @@ export const CHAIN_READ_POLL = { timeout: 180_000, intervals: [1_000] }
 export function pacedMiner(): () => Promise<void> {
   let last = 0
   return async () => {
-    if (Date.now() - last < CHAIN_POLL.intervals[0]) return
+    if (Date.now() - last < CHAIN_MINE_INTERVAL_MS) return
     last = Date.now()
     await mineBlocks(1)
   }
