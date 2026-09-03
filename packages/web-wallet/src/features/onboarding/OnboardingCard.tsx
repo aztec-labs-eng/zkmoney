@@ -42,27 +42,29 @@ export function OnboardingCard({
   )
 }
 
-/** Spinner body shared by the loading states: spinner, label, cancel. */
+/** Spinner body shared by the loading states: spinner, label, and a cancel when the op allows one. */
 export function OnboardingSpinnerBody({
   label,
   onCancel,
   cancelLabel = "Cancel sign-in",
 }: {
   label: string
-  onCancel: () => void
+  onCancel?: () => void
   cancelLabel?: string
 }) {
   return (
     <div className="ww-invite-spinner">
       <GradientSpinner />
       <span className="ww-invite-spinner__label">{label}</span>
-      <button
-        type="button"
-        className="zkm-btn-reset zkm-pressable ww-invite-pill"
-        onClick={onCancel}
-      >
-        {cancelLabel}
-      </button>
+      {onCancel && (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-invite-pill"
+          onClick={onCancel}
+        >
+          {cancelLabel}
+        </button>
+      )}
     </div>
   )
 }

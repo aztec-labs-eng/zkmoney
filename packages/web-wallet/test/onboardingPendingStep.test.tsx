@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   claimTag: vi.fn(),
   collectOnboardingKeys: vi.fn(),
   reusePasskeyAccount: vi.fn(),
+  resolveHandoff: vi.fn(),
+  adoptHandoff: vi.fn(),
   buildRetrySignDeps: vi.fn(),
   runDetectionTick: vi.fn(),
   buildWebDetectionDeps: vi.fn(),
@@ -221,6 +223,8 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => 
   claimTag: h.claimTag,
   collectOnboardingKeys: h.collectOnboardingKeys,
   reusePasskeyAccount: h.reusePasskeyAccount,
+  resolveHandoff: h.resolveHandoff,
+  adoptHandoff: h.adoptHandoff,
   buildRetrySignDeps: h.buildRetrySignDeps,
 }))
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
@@ -287,6 +291,8 @@ const fakeKeys = {
   authProvider: {},
   pubkeyHex: `0x${"22".repeat(64)}`,
 }
+/** What `resolveHandoff` hands to `adoptHandoff`; nothing is read from it here. */
+const fakeResolved = { recovered: {}, msk: fakeKeys.secretKey, slot: "first" }
 const CLAIM = { signature: "0x", nonce: "1", deadline: "4102444800" }
 
 let container: HTMLDivElement
@@ -397,6 +403,13 @@ beforeEach(async () => {
   h.createAccount.mockResolvedValue(fakeAccount)
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
   h.reusePasskeyAccount.mockResolvedValue(fakeKeys)
+  h.resolveHandoff.mockResolvedValue(fakeResolved)
+  h.adoptHandoff.mockImplementation(
+    async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
+      await beforeCommit?.()
+      return fakeKeys
+    },
+  )
   h.buildRetrySignDeps.mockReturnValue({ sign: true })
   h.runDetectionTick.mockResolvedValue("pending")
   h.buildWebDetectionDeps.mockImplementation(async (_config: unknown, extras = {}) => ({
@@ -1304,13 +1317,36 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     h.getAuthService.mockReturnValue(auth)
   })
 
-  it("an in-flight record for another tag neither captures the wizard nor survives (no custody)", async () => {
+  it("an in-flight record for another tag does not capture the wizard, and is abandoned only once the hand-off passkey resolves (no custody)", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
     await seedRecord({ tag: "oldtag" })
     await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(container.textContent).toContain("@newtag.zk.money")
     expect(container.textContent).not.toContain("oldtag")
-    expect(getPendingStore().current()).toBeNull()
+    // Nothing has moved yet: a refused or unknown hand-off must leave the old record in place.
+    expect(getPendingStore().current()?.tag).toBe("oldtag")
+
+    // The abandon lands inside adoption's pre-commit step: after the account resolved, before
+    // storage moves to the hand-off's account.
+    let tagBefore: string | undefined
+    let tagAfter: string | undefined
+    h.adoptHandoff.mockImplementationOnce(
+      async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
+        tagBefore = getPendingStore().current()?.tag
+        await beforeCommit?.()
+        tagAfter = getPendingStore().current()?.tag
+        return fakeKeys
+      },
+    )
+    await clickDeposit()
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
+    expect(tagBefore).toBe("oldtag")
+    expect(tagAfter).not.toBe("oldtag")
+    expect(getPendingStore().current()?.tag).not.toBe("oldtag")
   })
 
   it("a funded record for another tag stays tracked, and the wizard still opens on the URL's tag", async () => {
@@ -1321,14 +1357,36 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     expect(getPendingStore().current()?.tag).toBe("oldtag")
   })
 
-  it("a different local identity or root passkey is signed out before the hand-off passkey is used", async () => {
+  it("a different local identity is signed out only once the hand-off passkey resolves", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
     saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
     auth.rootCredentialId.mockResolvedValue("other-cred")
     await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
-    expect(auth.clear).toHaveBeenCalledTimes(1)
-    expect(loadWalletIdentity()).toBeNull()
     expect(container.textContent).toContain("@newtag.zk.money")
+    // Mounting the hand-off clears nothing.
+    expect(loadWalletIdentity()?.handle).toBe("someoneelse")
+    expect(auth.clear).not.toHaveBeenCalled()
+
+    await clickDeposit()
+    expect(loadWalletIdentity()).toBeNull()
+  })
+
+  it("a hand-off that resolves to no wallet leaves the local session untouched", async () => {
+    saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
+    await seedRecord({ tag: "oldtag" })
+    h.resolveHandoff.mockRejectedValueOnce(new Error("No wallet was found for this passkey"))
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    await clickDeposit()
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
+    expect(h.adoptHandoff).not.toHaveBeenCalled()
+    expect(loadWalletIdentity()?.handle).toBe("someoneelse")
+    expect(getPendingStore().current()?.tag).toBe("oldtag")
+    expect(h.claimTag).not.toHaveBeenCalled()
   })
 
   it("the same passkey and tag leave the local session alone", async () => {
@@ -1338,6 +1396,53 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(auth.clear).not.toHaveBeenCalled()
     expect(loadWalletIdentity()?.handle).toBe("newtag")
+  })
+
+  it("a ceremony cancelled before it resolves adopts nothing and displaces nothing", async () => {
+    let release!: (value: unknown) => void
+    h.resolveHandoff.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+    saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
+    await seedRecord({ tag: "oldtag" })
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    await clickDeposit()
+    await click("Cancel")
+
+    // WebAuthn has no client-side abort: the ceremony completes anyway, and its result is dropped.
+    // Nothing was written, so the next click asks again.
+    await act(async () => release(fakeResolved))
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(h.adoptHandoff).not.toHaveBeenCalled()
+    expect(h.setObsidionAccount).not.toHaveBeenCalled()
+    expect(loadWalletIdentity()?.handle).toBe("someoneelse")
+    expect(getPendingStore().current()?.tag).toBe("oldtag")
+    expect(h.claimTag).not.toHaveBeenCalled()
+  })
+
+  it("once adoption starts, Cancel is withdrawn and the switch finishes", async () => {
+    let release!: () => void
+    h.adoptHandoff.mockImplementationOnce(
+      async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
+        await new Promise<void>((resolve) => (release = resolve))
+        await beforeCommit?.()
+        return fakeKeys
+      },
+    )
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    await clickDeposit()
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(container.textContent).toContain("Finishing sign-in")
+    expect(button("Cancel")).toBeUndefined()
+
+    await act(async () => release())
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(h.setObsidionAccount).toHaveBeenCalledTimes(1)
+    expect(h.claimTag).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -1378,10 +1483,11 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(button("I'll do this later")).toBeUndefined()
 
     await clickDeposit()
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, undefined, {
+    expect(h.resolveHandoff).toHaveBeenCalledWith(h.aztec.obsidionWallet, h.config, {
       credentialId: "cred-1",
       pubkeyHex: "ab12",
     })
+    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.claimTag).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("@taga is reserved for you")
@@ -1398,7 +1504,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     await click("I'll do this later")
 
     // The campaign already made the passkey: assert it, never mint a second one.
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, undefined, {
+    expect(h.resolveHandoff).toHaveBeenCalledWith(h.aztec.obsidionWallet, h.config, {
       credentialId: "cred-1",
       pubkeyHex: "ab12",
     })

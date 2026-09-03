@@ -1,6 +1,11 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { p256 } from "@noble/curves/p256"
-import { DOMAIN_SEPARATORS, deriveKeyFromSecret, type IStorageAdapter } from "@obsidion/front-core"
+import {
+  DOMAIN_SEPARATORS,
+  deriveKeyFromSecret,
+  selectRecoveredMsk,
+  type IStorageAdapter,
+} from "@obsidion/front-core"
 import {
   getActiveCredentialId,
   setActiveCredentialId,
@@ -12,18 +17,30 @@ import {
   type AlphaAuthService,
   type CommitSecretInput,
   MSK_PRF_SALT,
+  type PrfSlot,
   type RecoverPasskeyResult,
   type RecoveryMetadata,
   type WebAuthnSignResult,
   WebAuthnAlphaAuthProvider,
   computeIntentsOnlySignatureHash,
+  contextualize,
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
+import { currentDevicePosture, type DevicePosture } from "./devicePosture"
 import {
   BrowserPasskeyCeremony,
   type PasskeyAssertResult,
+  type PasskeyAttachment,
   type PasskeyCeremony,
+  type PasskeyHint,
 } from "./passkeyCeremony"
+import {
+  DeviceBoundPasskeyError,
+  LocalPasskeyRequiredError,
+  NoPrfError,
+  PhoneRequiredError,
+  SingleSaltProviderError,
+} from "./passkeyErrors"
 import { candidatePubkeys, recoverPubkeyFromAssertions } from "./pubkeyRecovery"
 import { makeWebauthnSignFn } from "./webauthnSigning"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
@@ -49,36 +66,74 @@ const toSignResult = (assertion: PasskeyAssertResult): WebAuthnSignResult => ({
   clientDataJSON: assertion.clientDataJSON,
 })
 
+/** What one ceremony attested. Fields are never mixed across two ceremonies. */
+type Evidence = {
+  backupEligible?: boolean
+  prfFirst?: Uint8Array
+  prfSecond?: Uint8Array
+}
+
+const evidenceOf = (r: Evidence): Evidence => ({
+  backupEligible: r.backupEligible,
+  prfFirst: r.prfFirst,
+  prfSecond: r.prfSecond,
+})
+
+const prfOf = (e: Evidence, slot: PrfSlot) => (slot === "first" ? e.prfFirst : e.prfSecond)
+
+/** Readable flags and the slot this route binds to; anything less and an assertion has to stand in. */
+const isComplete = (e: Evidence, slot: PrfSlot) =>
+  e.backupEligible !== undefined && prfOf(e, slot) !== undefined
+
+/** Local reads land the account's value in `second`, cross-device reads in `first` (the route table). */
+const slotFor = (attachment: PasskeyAttachment): PrfSlot =>
+  attachment === "platform" ? "second" : "first"
+
+const deriveSafe = (out?: Uint8Array): Fr | undefined => {
+  if (!out) return undefined
+  try {
+    return deriveMskFromPrfOutput(out)
+  } catch {
+    return undefined
+  }
+}
+
+const DEFAULT_LAPTOP_HINTS: readonly PasskeyHint[] = ["hybrid"]
+
 export type WebAlphaAuthServiceOptions = {
   storage: IStorageAdapter
   /** Production: `"auth.zk.money"` (via related-origins). Dev/e2e: `"localhost"`. */
   rpId: string
   rpName?: string
   ceremony?: PasskeyCeremony
+  posture?: () => DevicePosture
+  /** Steering for laptop ceremonies; `null` sends none (the e2e build's virtual authenticators). */
+  laptopHints?: readonly PasskeyHint[] | null
 }
 
 /**
  * Browser `AlphaAuthService`: passkey signing + PRF-derived MSK.
  *
- * The browser always applies the WebAuthn-L3 contextualization itself, so a
- * single `eval.first = MSK_PRF_SALT` evaluation yields the canonical value the
- * account is bound to (mobile's dual-salt AAGUID pick is an iOS-native-only
- * concern; the recorded slot is always `"first"` here).
+ * A laptop asks a phone for the passkey (`cross-platform`); a phone uses its own (`platform`).
+ * Every PRF ceremony sends both salts, and the attachment the browser reports picks the slot the
+ * account is bound to. Reads on another route evaluate both slots and let an anchor decide.
  *
- * The MSK is held in memory only — there is no at-rest MSK on web. A cold
- * session re-derives it from the passkey (`recoverPasskey` → caller verifies
- * the derived address → `commitSecret`), so `getSecretKey()` returning
- * `undefined` means "locked", exactly like mobile's pre-unlock state.
+ * The MSK is held in memory only — there is no at-rest MSK on web. A cold session re-derives it
+ * from the passkey (`recoverPasskey` → caller verifies the derived address → `commitSecret`), so
+ * `getSecretKey()` returning `undefined` means "locked", exactly like mobile's pre-unlock state.
  */
 export class WebAlphaAuthService implements AlphaAuthService {
   private readonly ceremony: PasskeyCeremony
   private readonly identityMap: WebPasskeyIdentityMap
   private readonly rpId: string
   private readonly rpName: string
+  private readonly posture: () => DevicePosture
+  private readonly laptopHints: readonly PasskeyHint[] | undefined
 
   private msk?: Fr
   private authProvider?: AlphaAuthProvider
   private unlocking?: Promise<void>
+  private secondSalt?: Promise<Uint8Array>
   private readonly derivedKeys = new Map<string, Uint8Array>()
 
   constructor(options: WebAlphaAuthServiceOptions) {
@@ -86,10 +141,94 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.identityMap = new WebPasskeyIdentityMap(options.storage, options.rpId)
     this.rpId = options.rpId
     this.rpName = options.rpName ?? "zk.money"
+    this.posture = options.posture ?? currentDevicePosture
+    this.laptopHints =
+      options.laptopHints === null ? undefined : options.laptopHints ?? DEFAULT_LAPTOP_HINTS
   }
 
   /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
   private readonly providerCredential = new WeakMap<AlphaAuthProvider, string>()
+
+  private async salts() {
+    this.secondSalt ??= contextualize(MSK_PRF_SALT)
+    return { prfFirstSalt: MSK_PRF_SALT, prfSecondSalt: await this.secondSalt }
+  }
+
+  private hintsFor(posture: DevicePosture) {
+    return posture === "laptop" ? this.laptopHints : undefined
+  }
+
+  /** A laptop must have been answered by a phone; a phone, at creation, by itself. */
+  private checkRoute(
+    posture: DevicePosture,
+    attachment: PasskeyAttachment | undefined,
+    creating: boolean,
+  ) {
+    if (posture === "laptop" && attachment !== "cross-platform") throw new PhoneRequiredError()
+    if (creating && posture === "phone" && attachment !== "platform") {
+      throw new LocalPasskeyRequiredError()
+    }
+  }
+
+  /** One PRF-reading assertion that also signs the setup message, checked against the route. */
+  private async assertForRecovery(posture: DevicePosture, credentialIds?: string[]) {
+    const challenge = await getSetupChallenge()
+    const assertion = await this.ceremony.assert({
+      rpId: this.rpId,
+      challenge: new Uint8Array(challenge),
+      credentialIds,
+      hints: this.hintsFor(posture),
+      ...(await this.salts()),
+    })
+    this.checkRoute(posture, assertion.authenticatorAttachment, false)
+    const presigned: Presigned = { challenge, result: toSignResult(assertion) }
+    return { assertion, presigned }
+  }
+
+  /** This browser's record for the credential. A rotated signing credential never derives the key. */
+  private async rootRecord(credentialId: string): Promise<RecoveryMetadata | undefined> {
+    const record = await this.identityMap.get(credentialId)
+    if (record && !record.isMskRoot) {
+      throw new Error(
+        "This passkey is a rotated signing credential; its PRF does not reproduce the account key. " +
+          "Recover with the original onboarding passkey.",
+      )
+    }
+    return record
+  }
+
+  /** Both candidate keys from one assertion. Refuses what no anchor could rescue. */
+  private candidatesFrom(assertion: PasskeyAssertResult): RecoverPasskeyResult["candidates"] {
+    if (assertion.backupEligible !== true) throw new DeviceBoundPasskeyError()
+    const candidates = {
+      first: deriveSafe(assertion.prfFirst),
+      second: deriveSafe(assertion.prfSecond),
+    }
+    if (!candidates.first && !candidates.second) throw new NoPrfError()
+    return candidates
+  }
+
+  private recovered(
+    assertion: PasskeyAssertResult,
+    candidates: RecoverPasskeyResult["candidates"],
+    pubkey: Uint8Array,
+    presigned: Presigned,
+    record: RecoveryMetadata | undefined,
+  ): RecoverPasskeyResult {
+    return {
+      authProvider: this.buildProvider(pubkey, assertion.credentialId, presigned),
+      credentialId: assertion.credentialId,
+      pubkey: Buffer.from(pubkey).toString("hex"),
+      candidates,
+      preferredSlot:
+        record?.prfSlot ??
+        (assertion.authenticatorAttachment ? slotFor(assertion.authenticatorAttachment) : "first"),
+      hasPersistedSlot: record?.prfSlot !== undefined,
+      candidateSource: "webauthn",
+      expectedAddress: record?.l2Address,
+      authenticatorType: record?.authenticatorType ?? "platform",
+    }
+  }
 
   private buildProvider(
     pubkey: Uint8Array,
@@ -97,10 +236,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     presigned?: Presigned,
   ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
-    const sign = makeWebauthnSignFn(this.ceremony, this.rpId, credentialId, {
-      prfSalt: MSK_PRF_SALT,
-      onPrf: (prfFirst) => this.absorbPrf(prfFirst),
-    })
+    const sign = makeWebauthnSignFn(this.ceremony, this.rpId, credentialId)
     let held = presigned
     const provider = new WebAuthnAlphaAuthProvider(
       buf.subarray(0, 32),
@@ -116,17 +252,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
     )
     this.providerCredential.set(provider, credentialId)
     return provider
-  }
-
-  /**
-   * Commit the MSK from a signing assertion's PRF output when the session is
-   * locked — so the first signature after a cold load unlocks in the SAME
-   * ceremony (no separate unlock prompt). No-op once unlocked.
-   */
-  private absorbPrf(prfFirst?: Uint8Array): void {
-    if (this.msk || !prfFirst) return
-    this.msk = deriveMskFromPrfOutput(prfFirst)
-    this.derivedKeys.clear()
   }
 
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
@@ -166,39 +291,50 @@ export class WebAlphaAuthService implements AlphaAuthService {
     credentialId: string
     pubkey: string
     secretKey: Fr
-    prfSlot?: "first" | "second"
+    prfSlot?: PrfSlot
     prfAaguid?: string
     authenticatorType?: "platform" | "security-key"
   }> {
+    const posture = this.posture()
+    const hints = this.hintsFor(posture)
     updateStatus?.("Creating passkey…")
     const created = await this.ceremony.create({
       rpId: this.rpId,
       rpName: this.rpName,
       userName: accountName,
-      prfFirstSalt: MSK_PRF_SALT,
+      authenticatorAttachment: posture === "laptop" ? "cross-platform" : "platform",
+      hints,
+      ...(await this.salts()),
     })
+    this.checkRoute(posture, created.authenticatorAttachment, true)
+    const slot = slotFor(created.authenticatorAttachment!)
 
-    let prfOutput = created.prfFirst
+    let evidence = evidenceOf(created)
     let presigned: Presigned | undefined
-    if (!prfOutput) {
-      // Some authenticators (security keys) only return PRF on assertion. That assertion signs
-      // the setup message, so the account's first batch costs no further prompt.
+    if (!isComplete(evidence, slot)) {
+      // Some providers only return PRF on an assertion, some evaluate one salt at creation, and
+      // some responses carry no readable flags. The assertion has to stand on its own: nothing
+      // from the create result is kept. It signs the setup message, so the account's first batch
+      // costs no further prompt.
       updateStatus?.("Reading key material…")
       const challenge = await getSetupChallenge()
       const chained = await this.ceremony.assert({
         rpId: this.rpId,
         challenge: new Uint8Array(challenge),
         credentialIds: [created.credentialId],
-        prfFirstSalt: MSK_PRF_SALT,
+        hints,
+        ...(await this.salts()),
       })
-      prfOutput = chained.prfFirst
+      this.checkRoute(posture, chained.authenticatorAttachment, true)
+      evidence = evidenceOf(chained)
       presigned = { challenge, result: toSignResult(chained) }
     }
+
+    if (evidence.backupEligible !== true) throw new DeviceBoundPasskeyError()
+    const prfOutput = prfOf(evidence, slot)
     if (!prfOutput) {
-      throw new Error(
-        "This passkey provider returned no PRF output; a wallet key cannot be derived. " +
-          "Use a PRF-capable provider (iCloud Keychain, Google Password Manager, YubiKey 5).",
-      )
+      const other = slot === "first" ? evidence.prfSecond : evidence.prfFirst
+      throw other ? new SingleSaltProviderError() : new NoPrfError()
     }
 
     const secretKey = deriveMskFromPrfOutput(prfOutput)
@@ -209,9 +345,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialId: created.credentialId,
       pubkey: Buffer.from(created.pubkey).toString("hex"),
       secretKey,
-      prfSlot: "first",
-      authenticatorType:
-        created.authenticatorAttachment === "cross-platform" ? "security-key" : "platform",
+      prfSlot: slot,
+      authenticatorType: "platform",
     }
   }
 
@@ -224,12 +359,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
     await this.identityMap.upsert(meta)
   }
 
+  /** Nothing is held or pointed at until every value the switch needs exists. */
   async commitSecret(input: CommitSecretInput): Promise<void> {
+    const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
+    const credentialId = this.providerCredential.get(input.authProvider)
     this.msk = input.secretKey
     this.authProvider = input.authProvider
     this.derivedKeys.clear()
-    setActiveStorageId(await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer())))
-    const credentialId = this.providerCredential.get(input.authProvider)
+    setActiveStorageId(storageId)
     if (credentialId) setActiveCredentialId(credentialId)
   }
 
@@ -238,150 +375,91 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Warm-session unlock: re-derive the MSK from the mskRoot passkey (one
-   * assertion) and commit it. The local identity map + OPFS PXE store already
-   * hold the account, so — unlike /enter's cross-device recovery — no L1 claim
-   * lookup or L2 re-register is needed; only the in-memory MSK was lost to the
-   * refresh. No-op when already unlocked. Throws when no mskRoot credential
-   * exists on this device (a fresh browser goes through /enter instead).
+   * Warm-session unlock: re-derive the MSK from the session's passkey (one assertion), verify the
+   * candidate against this browser's own record with `deriveAddress`, and commit it. The local
+   * identity map + OPFS PXE store already hold the account, so — unlike /enter's cross-device
+   * recovery — no L1 lookup or L2 re-register is needed; only the in-memory MSK was lost to the
+   * refresh. Bound to the active credential: a session with no record for it goes through /enter,
+   * never to whichever root is newest on the device. No-op when already unlocked.
    */
-  async unlock(): Promise<void> {
+  async unlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
     if (this.msk) return
     // Concurrent callers share one ceremony. The unlock gate, a `/link` claim and a re-tapped
     // button can all land within the same window, and a second passkey request while the first
     // is up is exactly what the browser rejects with "A request is already pending."
-    this.unlocking ??= this.runUnlock().finally(() => {
+    this.unlocking ??= this.runUnlock(deriveAddress).finally(() => {
       this.unlocking = undefined
     })
     return this.unlocking
   }
 
-  private async runUnlock(): Promise<void> {
-    // The session's own passkey first: `getMskRoot()` is the newest root on the device, which is
-    // another account's when several share this browser.
-    const credentialId =
-      getActiveCredentialId() ?? (await this.identityMap.getMskRoot())?.credentialId
-    if (!credentialId) throw new Error("no passkey on this device — enter with your passkey first")
+  private async runUnlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
+    const credentialId = getActiveCredentialId()
+    const record = credentialId ? await this.identityMap.get(credentialId) : undefined
+    if (!credentialId || !record?.l2Address) {
+      throw new Error("no passkey session on this device — enter with your passkey first")
+    }
     const recovered = await this.recoverPasskey(credentialId)
-    const msk = recovered.candidates.first
-    if (!msk) throw new Error("the passkey returned no key material — cannot unlock")
+    const msk = await selectRecoveredMsk(recovered, deriveAddress)
     await this.commitSecret({ secretKey: msk, authProvider: recovered.authProvider })
   }
 
-  async recoverPasskey(
-    credentialId?: string,
-    opts?: {
-      /**
-       * Pick the credential's key among a single assertion's recovered
-       * candidates (e.g. against the r1 key onboarding installed on-chain).
-       * Returning undefined falls back to a second assertion — signature
-       * recovery alone yields two valid candidates.
-       */
-      selectPubkey?: (candidates: Uint8Array[], mskCandidate: Fr) => Promise<Uint8Array | undefined>
-    },
-  ): Promise<RecoverPasskeyResult> {
+  /**
+   * One assertion reads both PRF slots and signs the setup message. Nothing is committed here: the
+   * caller derives each candidate's address and lets an anchor pick (`selectRecoveredMsk`, or the
+   * onboarding resolver on a fresh browser). A browser with no record for the credential takes a
+   * second assertion to recover the public key.
+   */
+  async recoverPasskey(credentialId?: string): Promise<RecoverPasskeyResult> {
+    const posture = this.posture()
     // A recorded root passkey is named to the authenticator, so the browser never asks the user
     // to pick one; only a fresh device (no record) falls back to the discoverable-credential list.
     const rootId = credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
-    const known = rootId ? await this.identityMap.get(rootId) : undefined
-    const challenge = await getSetupChallenge()
-    const assertion = await this.ceremony.assert({
-      rpId: this.rpId,
-      challenge: new Uint8Array(challenge),
-      credentialIds: rootId ? [rootId] : undefined,
-      prfFirstSalt: MSK_PRF_SALT,
-    })
+    const { assertion, presigned } = await this.assertForRecovery(
+      posture,
+      rootId ? [rootId] : undefined,
+    )
+    const record = await this.rootRecord(assertion.credentialId)
+    const candidates = this.candidatesFrom(assertion)
 
-    const record = known ?? (await this.identityMap.get(assertion.credentialId))
-    if (record && !record.isMskRoot) {
-      throw new Error(
-        "This passkey is a rotated signing credential; its PRF does not reproduce the account key. " +
-          "Recover with the original onboarding passkey.",
-      )
-    }
-    if (!assertion.prfFirst) {
-      throw new Error(
-        "The asserted passkey returned no PRF output; cannot re-derive the wallet key",
-      )
-    }
-
-    // Fresh browser (no local record): the assertion carries no public key.
-    // Recover it from the signature — one signature yields two candidates, so
-    // either the caller's selector disambiguates (no extra prompt) or a second
-    // assertion over a different payload does.
-    let pubkey: Uint8Array | undefined
+    let pubkey: Uint8Array
     if (record) {
       pubkey = new Uint8Array(Buffer.from(record.pubkey, "hex"))
-    } else if (opts?.selectPubkey) {
-      const candidates = (await candidatePubkeys(assertion)).map(
-        (hex) => new Uint8Array(Buffer.from(hex, "hex")),
-      )
-      pubkey = await opts.selectPubkey(candidates, deriveMskFromPrfOutput(assertion.prfFirst))
-    }
-    if (!pubkey) {
+    } else {
+      // Fresh browser: one signature yields two candidate keys, a second one settles it.
       const second = await this.ceremony.assert({
         rpId: this.rpId,
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         credentialIds: [assertion.credentialId],
+        hints: this.hintsFor(posture),
       })
+      this.checkRoute(posture, second.authenticatorAttachment, false)
       pubkey = await recoverPubkeyFromAssertions(assertion, second)
     }
-
-    return {
-      authProvider: this.buildProvider(pubkey, assertion.credentialId, {
-        challenge,
-        result: toSignResult(assertion),
-      }),
-      credentialId: assertion.credentialId,
-      pubkey: Buffer.from(pubkey).toString("hex"),
-      candidates: { first: deriveMskFromPrfOutput(assertion.prfFirst) },
-      preferredSlot: record?.prfSlot ?? "first",
-      hasPersistedSlot: record?.prfSlot !== undefined,
-      candidateSource: "webauthn",
-      expectedAddress: record?.l2Address,
-      authenticatorType: record?.authenticatorType,
-    }
+    return this.recovered(assertion, candidates, pubkey, presigned, record)
   }
 
   /**
    * A passkey another origin of this RP created (the campaign funnel), identified by the hand-off:
-   * one assertion reads the PRF and signs the setup message, and the hinted public key is checked
-   * against that signature before anything is committed. A hint the signature does not match
-   * throws, never selects a key.
+   * one assertion reads both PRF slots and signs the setup message, and the hinted public key is
+   * checked against that signature before anything is committed. A hint the signature does not
+   * match throws, never selects a key. A record this browser already holds for the credential
+   * counts the same as in `recoverPasskey`.
    */
   async adoptKnownPasskey(hint: {
     credentialId: string
     pubkeyHex: string
   }): Promise<RecoverPasskeyResult> {
-    const challenge = await getSetupChallenge()
-    const assertion = await this.ceremony.assert({
-      rpId: this.rpId,
-      challenge: new Uint8Array(challenge),
-      credentialIds: [hint.credentialId],
-      prfFirstSalt: MSK_PRF_SALT,
-    })
-    if (!assertion.prfFirst) {
-      throw new Error(
-        "The asserted passkey returned no PRF output; cannot re-derive the wallet key",
-      )
-    }
+    const posture = this.posture()
+    const { assertion, presigned } = await this.assertForRecovery(posture, [hint.credentialId])
+    const record = await this.rootRecord(assertion.credentialId)
+    const candidates = this.candidatesFrom(assertion)
     const wanted = hint.pubkeyHex.toLowerCase().replace(/^0x/, "")
     if (!(await candidatePubkeys(assertion)).includes(wanted)) {
       throw new Error("The hand-off's passkey key does not match the passkey that signed")
     }
     const pubkey = new Uint8Array(Buffer.from(wanted, "hex"))
-    return {
-      authProvider: this.buildProvider(pubkey, assertion.credentialId, {
-        challenge,
-        result: toSignResult(assertion),
-      }),
-      credentialId: assertion.credentialId,
-      pubkey: wanted,
-      candidates: { first: deriveMskFromPrfOutput(assertion.prfFirst) },
-      preferredSlot: "first",
-      hasPersistedSlot: false,
-      candidateSource: "webauthn",
-    }
+    return this.recovered(assertion, candidates, pubkey, presigned, record)
   }
 
   clear(): void {
