@@ -166,21 +166,24 @@ describe("tag field", () => {
     expect(decodeInline(encodeInline(minimalPacket())).tag).toBeUndefined()
   })
 
-  it("accepts the full registry charset (digits, underscore, inner hyphen, 32 chars)", () => {
-    for (const tag of ["a", "honk-goose", "a_b-c9", "a".repeat(32)]) {
+  it("accepts the full registry charset (digits, leading underscore, inner hyphen, 32 chars)", () => {
+    for (const tag of ["a", "honk-goose", "_ab-c9", "a".repeat(32)]) {
       expect(decodeInline(encodeInline({ ...minimalPacket(), tag })).tag).toBe(tag)
     }
   })
 
   it("rejects a tag outside the registry charset on ENCODE (a bad mint fails loudly)", () => {
-    // Uppercase, leading/trailing hyphen, empty, oversized, and the homograph/RTL/whitespace
-    // shapes a host label could never have carried.
+    // Uppercase, leading/trailing hyphen, empty, oversized, the two shapes ENSIP-15 fences
+    // (inner underscore, 3rd/4th-position `--`), and the homograph/RTL/whitespace shapes a host
+    // label could never have carried.
     for (const tag of [
       "Alice",
       "-alice",
       "alice-",
       "",
       "a".repeat(33),
+      "a_b",
+      "xn--foo",
       "аlice",
       "al\u202Eice",
       " alice",
@@ -197,7 +200,16 @@ describe("handshakeInlineCodec — tampered tag rejects", () => {
   // which would SKIP the registry cross-check. The codec must reject before it gets there.
   it("rejects an out-of-charset tag on DECODE", async () => {
     const { encode } = await importCbor()
-    for (const tag of ["Alice", "аlice", "-alice", "", "a".repeat(33), "al\u202Eice"]) {
+    for (const tag of [
+      "Alice",
+      "аlice",
+      "-alice",
+      "",
+      "a".repeat(33),
+      "a_b",
+      "xn--foo",
+      "al\u202Eice",
+    ]) {
       const m = baseMap()
       m.set(9, tag)
       expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)

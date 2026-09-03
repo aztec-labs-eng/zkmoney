@@ -40,15 +40,17 @@ export function createClaimedTagVerifier(
   resolveTag: (tag: string) => Promise<RegistryTagResolution>,
 ): ClaimedTagVerifier {
   return async (tag, senderXmtp) => {
+    const bare = normalizeTag(tag)
+    if (bare === null) return null
     let resolution: RegistryTagResolution
     try {
-      resolution = await resolveTag(tag)
+      resolution = await resolveTag(bare)
     } catch (cause) {
       if (cause instanceof TagValidationError) return null
       throw cause
     }
     if (resolution.status !== "resolved" || !resolution.xmtpAddress) return null
     if (resolution.xmtpAddress.toLowerCase() !== senderXmtp.toLowerCase()) return null
-    return { tag: normalizeTag(tag), l2: resolution.l2Address }
+    return { tag: bare, l2: resolution.l2Address }
   }
 }

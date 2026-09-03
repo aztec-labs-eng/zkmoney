@@ -74,6 +74,7 @@ describe("loadServerEnv", () => {
     const deployed = loadServerEnv({
       ...valid,
       AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+      CAMPAIGN_ORIGIN_SECRET: "edge-secret",
       BETTER_AUTH_URL: "https://campaign.zk.money",
       DATABASE_URL: "postgresql://user:pass@host/db",
       ACCOUNT_SERVICE_URL: "https://account.zk.money",
@@ -90,6 +91,7 @@ describe("loadServerEnv", () => {
       loadServerEnv({
         ...valid,
         AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+        CAMPAIGN_ORIGIN_SECRET: "edge-secret",
         BETTER_AUTH_URL: "https://campaign.zk.money",
         DATABASE_URL: "postgresql://user:pass@host/db",
       }),
@@ -97,11 +99,31 @@ describe("loadServerEnv", () => {
     const env = loadServerEnv({
       ...valid,
       AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+      CAMPAIGN_ORIGIN_SECRET: "edge-secret",
       BETTER_AUTH_URL: "https://campaign.zk.money",
       DATABASE_URL: "postgresql://user:pass@host/db",
       ACCOUNT_SERVICE_URL: "https://account.staging.zk.money",
     })
     expect(env.accountServiceUrl).toBe("https://account.staging.zk.money")
+  })
+
+  // Without the stamp the API believes any forwarded address, and the per-IP limits are then keyed
+  // on a header the caller picks. The AWS origin is publicly resolvable, so nothing else stops a
+  // request that skipped the edge.
+  it("requires CAMPAIGN_ORIGIN_SECRET in deployed environments", () => {
+    const deployed = {
+      ...valid,
+      AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+      BETTER_AUTH_URL: "https://campaign.zk.money",
+      DATABASE_URL: "postgresql://user:pass@host/db",
+      ACCOUNT_SERVICE_URL: "https://account.zk.money",
+    }
+    expect(() => loadServerEnv(deployed)).toThrowError(/CAMPAIGN_ORIGIN_SECRET is required/)
+    expect(loadServerEnv({ ...deployed, CAMPAIGN_ORIGIN_SECRET: "edge-secret" }).originSecret).toBe(
+      "edge-secret",
+    )
+    // Local dev has no edge to stamp anything, so it stays optional there.
+    expect(loadServerEnv(valid).originSecret).toBe("")
   })
 
   it("rejects a short secret", () => {
@@ -115,6 +137,7 @@ describe("loadServerEnv", () => {
       loadServerEnv({
         ...valid,
         AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+        CAMPAIGN_ORIGIN_SECRET: "edge-secret",
         BETTER_AUTH_URL: "http://campaign.zk.money",
         ACCOUNT_SERVICE_URL: "https://account.zk.money",
       }),
@@ -122,6 +145,7 @@ describe("loadServerEnv", () => {
     const env = loadServerEnv({
       ...valid,
       AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+      CAMPAIGN_ORIGIN_SECRET: "edge-secret",
       BETTER_AUTH_URL: "https://campaign.zk.money",
       DATABASE_URL: "postgresql://user:pass@host/db",
       ACCOUNT_SERVICE_URL: "https://account.zk.money",

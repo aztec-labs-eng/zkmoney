@@ -124,6 +124,45 @@ describe("PgRateLimitStore — client identifiers are not recoverable", () => {
   })
 })
 
+describe("PgRateLimitStore — claims", () => {
+  const NAMES = "onboarding-name-ip"
+  const key = `${IP}|0x${"ab".repeat(32)}`
+
+  it("gives the key to exactly one caller, and to no one else while the window holds", async () => {
+    expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(true)
+    expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(false)
+  })
+
+  // Concurrent submissions of one name must not each come away believing they were first — that is
+  // what would let a single budget slot be spent twice.
+  it("settles a race to one winner", async () => {
+    const races = await Promise.all(
+      Array.from({ length: 8 }, () => store.claim(NAMES, key, WINDOW_MS)),
+    )
+    expect(races.filter(Boolean)).toHaveLength(1)
+  })
+
+  it("hands a lapsed claim back out on a fresh window", async () => {
+    expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(true)
+    await expire(NAMES)
+    expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(true)
+    // The retaken claim carries a live window, so it holds again rather than being free forever.
+    expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(false)
+  })
+
+  it("releases a claim so the key is takeable again", async () => {
+    expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(true)
+    await store.release(NAMES, key)
+    expect(await rowCount()).toBe(0)
+    expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(true)
+  })
+
+  it("keeps claims out of the counting namespaces", async () => {
+    await store.claim(NAMES, key, WINDOW_MS)
+    expect((await store.namespaced(NS, WINDOW_MS).increment(key)).totalHits).toBe(1)
+  })
+})
+
 describe("PgRateLimitStore — retention", () => {
   it("deletes lapsed rows and leaves live ones", async () => {
     const limiter = store.namespaced(NS, WINDOW_MS)

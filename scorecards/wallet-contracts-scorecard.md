@@ -193,9 +193,10 @@ expected peak.
    2. **Status:** RED
    3. **Justification:** The mainnet launch intentionally ships without `sponsorFPC` — its
       sponsorship is unconditional, so anyone can drain it, and on mainnet its reserve is real
-      money. The user-visible consequence: `recoverSigningKey` is disabled at launch, because its
-      recovery transaction pays through `sponsorFPC`'s private fee entrypoint. The initial mainnet
-      product has no signing-key recovery.
+      money. The user-visible consequence at launch: signing-key recovery was disabled, because its
+      recovery transaction paid through `sponsorFPC`'s private fee entrypoint; the on-chain
+      recovery entrypoint has since been removed from the account contract. The product has no
+      signing-key recovery.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED

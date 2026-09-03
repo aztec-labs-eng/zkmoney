@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import { isValidTag, TAG_FORMAT_HINT } from "@obsidion/front-core"
+import { normalizeTag } from "@obsidion/front-core"
+import { tagError } from "../tagError"
 import { useNameAvailability } from "../nameAvailability"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 
 /**
  * Invitation page content (ULT-667): heading, the joined handle input +
- * "Unlock access" control with the valid-handle check, the error states, and
+ * "Activate account" control with the valid-handle check, the error states, and
  * the log-in footer for returning users.
  *
  * With `header` it switches to the landing layout: that content sits where the
@@ -23,7 +24,6 @@ export function InvitationStep({
   onUnlock,
   onLogIn,
   onCancelSignIn,
-  onSkipName,
 }: {
   initialHandle?: string
   busy: boolean
@@ -38,11 +38,9 @@ export function InvitationStep({
   onLogIn?: () => void
   /** Abandons whatever made this step busy. */
   onCancelSignIn: () => void
-  /** Nameless entry: create the account with no name and register one later from Home. */
-  onSkipName?: () => void
 }) {
-  const [typed, setTyped] = useState(initialHandle ?? "")
-  const valid = isValidTag(typed)
+  const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
+  const valid = normalizeTag(typed) !== null
   const { status: availability, checking } = useNameAvailability(typed, checkAvailability)
   const taken = availability === "reserved" || availability === "blocked"
   const submittable = valid && !taken
@@ -54,7 +52,7 @@ export function InvitationStep({
     <>
       {typed && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
-          That handle can't be used — {TAG_FORMAT_HINT.toLowerCase()}.
+          {tagError(typed)}
         </p>
       )}
       {!notice && taken && (
@@ -103,7 +101,7 @@ export function InvitationStep({
               placeholder="tag"
               value={typed}
               autoFocus={!initialHandle}
-              onChange={(e) => setTyped(e.target.value.replace(/^@/, ""))}
+              onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
               disabled={busy}
             />
             <span>.zk.money</span>
@@ -156,7 +154,7 @@ export function InvitationStep({
           placeholder="Your handle"
           value={typed}
           autoFocus={!initialHandle}
-          onChange={(e) => setTyped(e.target.value.replace(/^@/, ""))}
+          onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
           disabled={busy}
         />
         {checking ? (
@@ -176,7 +174,7 @@ export function InvitationStep({
           className="ww-invite__unlock"
           disabled={!submittable || busy}
         >
-          {busy ? <Spinner size={14} color="#fff" /> : <>Unlock access &rarr;</>}
+          {busy ? <Spinner size={14} color="#fff" /> : <>Activate account &rarr;</>}
         </button>
       </form>
       {errors}
@@ -191,22 +189,9 @@ export function InvitationStep({
       )}
       {onLogIn && (
         <p className="ww-invite__footer">
-          I already have an account{" "}
+          Already have an account,{" "}
           <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
             Log in
-          </button>
-        </p>
-      )}
-      {onSkipName && (
-        <p className="ww-invite__footer">
-          Not ready to pick a name?{" "}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-invite__link"
-            onClick={onSkipName}
-            disabled={busy}
-          >
-            Enter without one
           </button>
         </p>
       )}

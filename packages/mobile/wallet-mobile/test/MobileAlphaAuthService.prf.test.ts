@@ -194,13 +194,13 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
     })
 
-    it("signing-key rotation: keeps the existing MSK and ignores the new credential's PRF", async () => {
+    it("warm cache: derives the MSK from the new credential's PRF and leaves the cache alone", async () => {
       loadMasterSecretMock.mockResolvedValue(MSK_HEX_A)
       const svc = new MobileAlphaAuthService()
-      await svc.getSecretKey() // warm the cache — recoverSigningKey's precondition
+      await svc.getSecretKey()
 
       createNewWebauthnCredentialMock.mockResolvedValue({
-        credentialId: "rotated-credential-id",
+        credentialId: "second-credential-id",
         pubkey: Buffer.alloc(64, 0xcc),
         prfOutput: PRF_BYTES,
         prfSlot: "first",
@@ -210,7 +210,8 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       const result = await svc.createPasskey("Account 1")
 
       expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
-      expect(result.secretKey.toString()).toBe(MSK_HEX_A)
+      expect(result.secretKey.toString()).not.toBe(MSK_HEX_A)
+      expect(result.secretKey.toString()).toBe("0x" + "42".repeat(32))
 
       // The cached MSK is untouched.
       const fr = await svc.getSecretKey()

@@ -1,8 +1,7 @@
 /**
- * Wiring guard for `claimSponsoredPaylinkToL1`: the burn recipient and the TEE-unsigned broadcast
- * reach `buildSponsoredTeeOperation` unchanged, and no account intent rides the batch — the bearer
- * link (or the proof bound to the recipient) is the credential. Everything past interaction
- * building is stubbed; the sandbox suites under `direct/` and `email/` cover the real burn.
+ * Wiring guard for `claimSponsoredPaylinkToL1`: the burn recipient, the TEE-unsigned broadcast and
+ * the link's amount reach `buildSponsoredTeeOperation` unchanged. Everything past interaction
+ * building is stubbed; the ClaimFPC sandbox suite covers the real burn.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -57,10 +56,17 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
   })),
 }))
 
+vi.mock("../../src/feePaymentMethod/sponsoredCall.js", () => ({
+  computeIntentsOnlySignatureHash: vi.fn(async () => Fr.ZERO),
+}))
+
+vi.mock("@aztec/aztec.js/authorization", () => ({
+  computeAuthWitMessageHash: vi.fn(async () => Fr.fromString("0xa11ce")),
+}))
+
 import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
-import { buildAccountBatchCall } from "../../src/services/claimSponsor.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
 function makeAccount() {
@@ -73,7 +79,7 @@ function makeAccount() {
 
 function makeService() {
   const sendTx = vi.fn(async (_payload: unknown, _opts: unknown) => ({
-    receipt: { txHash: { toString: () => "0xabc" } },
+    receipt: { txHash: { toString: () => "0xabc" }, blockNumber: 7 },
   }))
   const wallet: any = { node: {}, sendTx, registerSender: vi.fn(async () => undefined) }
   const tokenService: any = {
@@ -122,31 +128,24 @@ describe("claimSponsoredPaylinkToL1 wiring", () => {
     vi.clearAllMocks()
   })
 
-  it("burns to the given recipient and rides the broadcast unsigned, with no account intent", async () => {
+  it("burns to the given recipient and rides the broadcast unsigned", async () => {
     const { service, sendTx } = makeService()
 
-    const txHash = await service.claimSponsoredPaylinkToL1(
+    const result = await service.claimSponsoredPaylinkToL1(
       linkParams,
+      ESCROW,
+      { processorTip: 7n, proverTip: 0n, teeUnsignedInteractions: [BROADCAST] },
       sponsor,
-      {
-        l1Recipient: ESCROW,
-        processorTip: 7n,
-        proverTip: 0n,
-        teeUnsignedInteractions: [BROADCAST],
-      },
       { operationId: "op-1" },
     )
 
-    expect(txHash).toBe("0xabc")
+    expect(result).toEqual({ txHash: "0xabc", blockNumber: 7 })
     expect(claimToL1Spy).toHaveBeenCalledWith(ESCROW, 7n, 0n)
-    expect(buildAccountBatchCall).not.toHaveBeenCalled()
     const args = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
     expect(args.teeUnsignedInteractions).toEqual([BROADCAST])
     expect(args.operations).toMatchObject([
       { kind: "outerCall", interaction: { __fake: "claimToL1Interaction" } },
     ])
-    expect(args.accountCall).toBeUndefined()
-    expect(args.intentHashes).toBeUndefined()
     // The link's amount is untrusted; the finalizer must refuse a note that burns anything else.
     expect(args.expectedWithdrawalAmount).toBe(linkParams.amount)
     const opts = sendTx.mock.calls[0]![1] as any
@@ -171,8 +170,9 @@ describe("claimSponsoredPaylinkToL1 wiring", () => {
     await expect(
       service.claimSponsoredPaylinkToL1(
         { ...linkParams, paylinkType: DEFAULT_CONTRACTS.paylinkEmail },
+        ESCROW,
+        { processorTip: 0n, proverTip: 0n, zkProof },
         sponsor,
-        { l1Recipient: ESCROW, processorTip: 0n, proverTip: 0n, zkProof },
       ),
     ).rejects.toThrow(/not the L1 recipient/)
     expect(buildSponsoredTeeOperation).not.toHaveBeenCalled()

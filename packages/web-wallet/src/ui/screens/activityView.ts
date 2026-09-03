@@ -83,20 +83,6 @@ export function linkFragmentOf(paylink: string): string | null {
   return i >= 0 && i < paylink.length - 1 ? paylink.slice(i + 1) : null
 }
 
-/**
- * Fold a live chain check (`viewLink`: nullifier spent) into the row-derived status.
- * Refunded/migrated row flags win — a refund spends the same nullifier as a claim, so a spent
- * nullifier must not read as "Claimed" on those rows. A live "unclaimed" keeps the row's expired label.
- */
-export function mergePaylinkLiveStatus(
-  rowStatus: PaylinkStatusKind,
-  live: "claimed" | "unclaimed",
-): PaylinkStatusKind {
-  if (rowStatus === "refunded" || rowStatus === "migrated") return rowStatus
-  if (live === "claimed") return "claimed"
-  return rowStatus === "expired" ? "expired" : "awaitingClaim"
-}
-
 /** On-chain funder + funding tx for the deposit detail sheet. Prefers the Transfer sender. */
 export function depositAttribution(record: SIPADepositRecord): {
   funder?: string

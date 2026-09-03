@@ -868,21 +868,21 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       await expect(
         paylinkService.claimSponsoredPaylinkToL1(
           { ...params, amount: PAYLINK_AMOUNT * 2n },
+          EthAddress.fromString(plan.escrow),
+          { ...tips, teeUnsignedInteractions: [broadcast] },
           sponsor,
-          {
-            l1Recipient: EthAddress.fromString(plan.escrow),
-            ...tips,
-            teeUnsignedInteractions: [broadcast],
-          },
         ),
       ).rejects.toThrow(/does not match the expected amount/)
 
       const txHash = TxHash.fromString(
-        await paylinkService.claimSponsoredPaylinkToL1(params, sponsor, {
-          l1Recipient: EthAddress.fromString(plan.escrow),
-          ...tips,
-          teeUnsignedInteractions: [broadcast],
-        }),
+        (
+          await paylinkService.claimSponsoredPaylinkToL1(
+            params,
+            EthAddress.fromString(plan.escrow),
+            { ...tips, teeUnsignedInteractions: [broadcast] },
+            sponsor,
+          )
+        ).txHash,
       )
 
       const published = await readPublishedL1Claim(node, txHash, tokenContract.address, teeSigner)

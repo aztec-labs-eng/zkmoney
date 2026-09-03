@@ -38,7 +38,7 @@ HogQL note says otherwise.
 ### 1b. Registration deposit (deposit-to-skip)
 
 The campaign's paid admission path, between `onboarding_account_created` and
-`onboarding_tag_claimed`. No event carries an address or an amount (the floor is a fixed $10). The
+`onboarding_tag_claimed`. No event carries an address or an amount (the floor is a fixed $5). The
 shown/funded/swept laps latch per registration, so multiple surfaces and reloads never double-count.
 
 | Panel                   | Insight                                                                                                                                                                         | Events                                                                                                                      |

@@ -108,13 +108,13 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
   const REDUCED = { fee: 0n, minDeposit: 0n }
 
   it("quotes the reduced schedule while the cap has room, standard after", async () => {
-    expect(await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 1)).toEqual({
+    expect(await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 1, true)).toEqual({
       nonce: nonceA,
       fee: REDUCED.fee,
       minDeposit: REDUCED.minDeposit,
       reduced: true,
     })
-    expect(await store.getOrCreateTerms(OTHER_NAME, nonceB, STANDARD, REDUCED, 1)).toEqual({
+    expect(await store.getOrCreateTerms(OTHER_NAME, nonceB, STANDARD, REDUCED, 1, true)).toEqual({
       nonce: nonceB,
       fee: STANDARD.fee,
       minDeposit: STANDARD.minDeposit,
@@ -122,8 +122,36 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
     })
   })
 
+  it("quotes the standard schedule to a caller who has not earned it, cap or no cap", async () => {
+    const grant = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 10, false)
+    expect(grant).toEqual({
+      nonce: nonceA,
+      fee: STANDARD.fee,
+      minDeposit: STANDARD.minDeposit,
+      reduced: false,
+    })
+  })
+
+  it("upgrades a standard row once the caller earns it, keeping the nonce", async () => {
+    const before = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 1, false)
+    expect(before.reduced).toBe(false)
+    const after = await store.getOrCreateTerms(NAME, nonceB, STANDARD, REDUCED, 1, true)
+    expect(after).toEqual({
+      nonce: nonceA,
+      fee: REDUCED.fee,
+      minDeposit: REDUCED.minDeposit,
+      reduced: true,
+    })
+  })
+
+  it("never downgrades a reduced row when a later call carries no attestation", async () => {
+    const earned = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 1, true)
+    expect(earned.reduced).toBe(true)
+    expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, REDUCED, 1, false)).toEqual(earned)
+  })
+
   it("quotes every name the standard schedule when the cap is 0", async () => {
-    const grant = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 0)
+    const grant = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 0, true)
     expect(grant).toEqual({
       nonce: nonceA,
       fee: STANDARD.fee,
@@ -133,7 +161,7 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
   })
 
   it("persists the FIRST nonce and schedule, and keeps returning them on replay", async () => {
-    const first = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 1)
+    const first = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 1, true)
     expect(first.reduced).toBe(true)
     // A replay passes a fresh candidate nonce and may even carry a CHANGED schedule config; the
     // durable quote must not move — the signature the client holds binds the original values.
@@ -143,6 +171,7 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
       { fee: 9n, minDeposit: 9n },
       { fee: 9n, minDeposit: 9n },
       1,
+      true,
     )
     expect(replay).toEqual(first)
     const rows = await pool.query("SELECT nonce FROM terms_grants WHERE name_hash = $1", [
@@ -152,10 +181,10 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
   })
 
   it("retries with a fresh nonce when the candidate collides with a DIFFERENT name's row", async () => {
-    expect((await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 2)).nonce).toBe(nonceA)
+    expect((await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 2, true)).nonce).toBe(nonceA)
     // OTHER_NAME's first candidate collides with NAME's already-persisted nonce; the unique index
     // catches it and the store retries with a freshly-generated one rather than throwing.
-    const result = await store.getOrCreateTerms(OTHER_NAME, nonceA, STANDARD, REDUCED, 2)
+    const result = await store.getOrCreateTerms(OTHER_NAME, nonceA, STANDARD, REDUCED, 2, true)
     expect(result.nonce).not.toBe(nonceA)
     expect(result.reduced).toBe(true)
   })

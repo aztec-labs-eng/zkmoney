@@ -10,15 +10,14 @@ import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
-import { RegisterNameCard, SecureNameNoticeCard } from "../../features/onboarding/SecureNameNoticeCard"
+import {
+  RegisterNameCard,
+  SecureNameNoticeCard,
+} from "../../features/onboarding/SecureNameNoticeCard"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
-import {
-  useRegistrationEscalated,
-  useTagPresentationPending,
-} from "../../features/onboarding/webRegistration"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
 import { writeClipboard } from "../hooks"
@@ -79,7 +78,10 @@ export function HomeScreen() {
   // Registration funds ride the SIPA rail only once their claim inputs are recorded; one pass here
   // seeds any funds-bearing registration the rail does not know (self-initiated intent tracking).
   useEffect(() => {
-    const timer = setTimeout(() => void healRegistrationDeposits(getConfig()).catch(() => {}), 4_000)
+    const timer = setTimeout(
+      () => void healRegistrationDeposits(getConfig()).catch(() => {}),
+      4_000,
+    )
     return () => clearTimeout(timer)
   }, [])
 
@@ -87,8 +89,6 @@ export function HomeScreen() {
   const identity = loadWalletIdentity()
   // Until the boot detection settles a pending registration, the tag renders as
   // claiming-in-progress — never as settled ownership of a name that may be lost.
-  const claiming = useTagPresentationPending()
-  const escalated = useRegistrationEscalated()
   const { walletBalance, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [inviteOpen, setInviteOpen] = useState(true)
@@ -120,23 +120,6 @@ export function HomeScreen() {
       <LostRegistrationNoticeCard />
       <SecureNameNoticeCard />
       <RegisterNameCard />
-      {claiming && identity && (
-        // The only place web offers the manual completion path — unreachable from here
-        // otherwise, and an escalated claim has no background driver left behind it.
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-type-body-sm"
-          style={{
-            color: "var(--text-secondary)",
-            textDecoration: "underline",
-            alignSelf: "flex-start",
-          }}
-          onClick={() => navigate(`/claim/${identity.handle}`)}
-        >
-          @{identity.handle} · {escalated ? "still claiming, check" : "claiming…"}
-        </button>
-      )}
-
       <div className="ww-home">
         <section className="ww-home__wallet">
           <div className="ww-home__balance">

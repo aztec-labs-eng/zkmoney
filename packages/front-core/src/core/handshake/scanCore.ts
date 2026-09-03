@@ -2,7 +2,7 @@ import type { Contact } from "../storages/ContactStorage"
 import type { HandshakeInlinePacket } from "./handshakeInlineCodec"
 import { parseConnectLink, parseUserTagFromQRPayload } from "./connectLink"
 import { CONNECT_FORMAT_VERSION } from "./shareCore"
-import { isValidTag, normalizeTag } from "../../utils/normalizeTag"
+import { normalizeTag } from "../../utils/normalizeTag"
 
 /** Connect-back wire content. Optional `tag` is the scanner's own handle. */
 export type ConnectBackWire = { version: number; uuid: string; tag?: string }
@@ -11,7 +11,7 @@ function connectBackContent(version: number, uuid: string, ownTag?: string): Con
   const content: ConnectBackWire = { version, uuid }
   if (ownTag) {
     const tag = normalizeTag(ownTag)
-    if (isValidTag(tag)) content.tag = tag
+    if (tag) content.tag = tag
   }
   return content
 }

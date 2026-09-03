@@ -378,35 +378,13 @@ button {
   background-color: rgba(255, 255, 255, 0.09);
 }
 
-.lcw-textlink:hover,
-.lcw-verified__skip:hover {
+.lcw-textlink:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.lcw-textlink:active,
-.lcw-verified__skip:active {
+.lcw-textlink:active {
   opacity: 0.8;
-}
-
-.lcw-sharesheet__item {
-  transition: color 0.15s ease;
-}
-
-.lcw-sharesheet__logo {
-  transition: transform 0.15s ease;
-}
-
-.lcw-sharesheet__item:hover {
-  color: var(--text-primary);
-}
-
-.lcw-sharesheet__item:hover .lcw-sharesheet__logo {
-  transform: scale(1.06);
-}
-
-.lcw-sharesheet__item:active .lcw-sharesheet__logo {
-  transform: scale(0.98);
 }
 
 .lcw-referral__copy {
@@ -454,30 +432,34 @@ button {
 .lcw-landing__badge {
   display: flex;
   align-items: center;
-  gap: 12px;
   width: fit-content;
-  padding: 3px 12px 3px 3px;
+  height: 30px;
+  margin: 0 0 32px;
+  padding: 3px 12px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
-  margin-bottom: 32px;
-}
-
-.lcw-landing__badge-early {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.lcw-landing__badge-count {
   font-family: var(--lcw-mono);
   font-size: 12px;
   color: var(--accent-green);
+}
+
+.lcw-landing__terms {
+  display: flex;
+  gap: 26px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.lcw-landing__terms a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.lcw-landing__terms a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .lcw-landing__headline {
@@ -573,33 +555,32 @@ button {
   background: rgba(255, 255, 255, 0.08);
 }
 
-/* ---- Verified (screen 2) ----------------------------------------------- */
+/* ---- Waitlist (the joined resting screen) ----------------------------------------------- */
 
-/* Reveal hold: the page renders (so the hidden share-card img loads) but nothing paints until
-   the card settles. display:contents keeps the children laying out against .lcw-screen. */
-.lcw-verified__page {
-  display: contents;
-}
-
-.lcw-verified__page--holding {
-  visibility: hidden;
-}
-
-.lcw-verified__content {
+/* The screen is exactly 100vh and never scrolls, so the blocks must not shrink to fit: without
+   flex:none below they compress and the text squashes together. Padding is sized so the whole
+   column clears the 832px design height. */
+.lcw-waitlist__content {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
   height: 100%;
-  padding: 120px 140px 60px;
+  padding: 88px 140px 56px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 40px;
+  gap: 24px;
   z-index: 2;
 }
 
-.lcw-verified__text {
+.lcw-waitlist__content > * {
+  flex: none;
+}
+
+.lcw-waitlist__text {
+  width: 374px;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -607,66 +588,135 @@ button {
   text-align: center;
 }
 
-.lcw-verified__position {
+/* The CTA gradient lightened by a flat white wash, so the label reads as a quiet echo of the
+   button rather than competing with it. */
+.lcw-waitlist__position {
   margin: 0;
   font-family: var(--lcw-mono);
   font-size: 12px;
-  color: var(--accent-green);
+  font-weight: 700;
+  letter-spacing: 3px;
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.3)),
+    var(--lcw-gradient-cta);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
-.lcw-verified__headline {
+/* The source art carries a wide transparent margin; the design crops it away by scaling past the
+   frame and offsetting, so the badge itself fills the 141px box. Percentages are the Figma ones. */
+.lcw-waitlist__badge {
+  position: relative;
+  flex: none;
+  width: 141px;
+  height: 141px;
+  overflow: hidden;
+}
+
+.lcw-waitlist__badge img {
+  position: absolute;
+  left: -19.17%;
+  top: -17.56%;
+  width: 135.13%;
+  height: 135.13%;
+  max-width: none;
+}
+
+.lcw-waitlist__headline {
   margin: 0;
-  font-size: 32px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: 0.3px;
   color: var(--text-primary);
 }
 
-.lcw-verified__subhead {
+/* Reserved-name chip: the inset highlight is what lifts it off the panel behind. */
+.lcw-waitlist__tag {
   margin: 0;
-  max-width: 276px;
-  font-size: 18px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 24px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset -1.3px 0 20.8px 0 rgba(255, 255, 255, 0.25);
+  font-size: 16px;
+}
+
+.lcw-waitlist__tag-handle {
+  font-weight: 600;
+  line-height: 1.2;
+  color: #fff;
+}
+
+.lcw-waitlist__tag-domain {
   line-height: 1.35;
   color: var(--text-secondary);
 }
 
-.lcw-verified__card {
-  width: 100%;
+.lcw-waitlist__subhead {
+  margin: 0;
+  max-width: 336px;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+
+/* Wider than the text block above it: the design's modal body is 374px, but the actions panel and
+   the button below span the full 472px content column. At 374 the rows compress and the titles
+   collide with their CTAs. */
+.lcw-waitlist__earn {
+  width: 472px;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 24px;
+  gap: 12px;
 }
 
-.lcw-verified__jump {
+.lcw-waitlist__earn-title {
   margin: 0;
-  max-width: 292px;
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 600;
-  text-align: center;
+  line-height: 1.3;
   color: var(--text-primary);
 }
 
-.lcw-verified__actions {
+/* Fixed height with the rows pinned to its ends, so the panel keeps its shape whether a row shows
+   a CTA or a done state. */
+.lcw-waitlist__earn-actions {
+  width: 100%;
+  height: 192px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 24px;
-  width: min(400px, 100%);
+  justify-content: space-between;
+  padding: 24px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
 }
 
-.lcw-verified__share {
+.lcw-waitlist__or {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.lcw-waitlist__or::before,
+.lcw-waitlist__or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.lcw-waitlist__instant {
   width: 100%;
 }
 
-.lcw-verified__skip {
-  background: none;
-  border: none;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-}
 
 /* ---- Share card --------------------------------------------------------- */
 
@@ -858,35 +908,7 @@ button {
   color: var(--text-primary);
 }
 
-.lcw-queue__actions-wrapper {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-
-.lcw-queue__heading {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-
-/* Fixed width + max-width for the same content-sized-parent reason as .lcw-sharecard. */
-.lcw-queue__actions {
-  width: 518px;
-  max-width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 24px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.lcw-queue__divider {
+.lcw-waitlist__divider {
   width: 100%;
   margin: 0;
   border: none;
@@ -977,35 +999,6 @@ button {
   background-clip: text;
   color: transparent;
   white-space: nowrap;
-}
-
-/* Padding is cancelled by the negative margin so the pill reveal never shifts layout; it also
-   widens the hit target. */
-.lcw-queue__notify {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: -10px -16px;
-  padding: 10px 16px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-  transition: background-color 0.15s ease;
-}
-
-.lcw-queue__notify:hover {
-  background-color: rgba(255, 255, 255, 0.1);
-}
-
-.lcw-queue__notify svg {
-  transform-origin: 50% 15%;
-}
-
-.lcw-queue__notify:hover svg {
-  animation: lcw-bell-ring 0.6s ease;
 }
 
 @keyframes lcw-bell-ring {
@@ -1161,9 +1154,69 @@ button {
 }
 
 /* Passkey explainer bullets (name-pick -> Create account) — mirrors the wallet's ww-invite-facts. */
+.lcw-sheet-form {
+  width: 372px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  padding: 16px 0;
+}
+
+.lcw-sheet-form__badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 999px;
+  background: var(--lcw-gradient-cta);
+  box-shadow: 0 0 17.167px 4.725px rgba(0, 0, 0, 0.1);
+}
+
+.lcw-sheet-form__title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.3px;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+/* Wraps to two lines, as drawn. */
+.lcw-sheet-form__title--narrow {
+  width: 250px;
+}
+
+.lcw-sheet-form__actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lcw-sheet-form__actions .lcw-btn-gradient {
+  width: 100%;
+}
+
+.lcw-sheet-form__alt {
+  margin: 0;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.lcw-sheet-form__alt .lcw-textlink {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
 .lcw-facts {
   list-style: none;
-  margin: 20px 0 24px;
+  margin: 0;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -1185,7 +1238,8 @@ button {
   text-align: left;
 }
 
-.lcw-facts li svg {
+.lcw-facts li svg,
+.lcw-facts li img {
   flex: none;
   margin-top: 1px;
 }
@@ -1395,16 +1449,42 @@ button {
 /* Inline availability mark at the field's trailing edge (tick or cross). */
 .lcw-field__status {
   flex: none;
-  width: 18px;
-  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.lcw-field__status svg {
+  width: 14px;
+  height: 14px;
 }
 
 .lcw-field__status--ok {
+  background: rgba(86, 231, 157, 0.1);
   color: var(--accent-green);
 }
 
 .lcw-field__status--taken {
+  background: rgba(254, 112, 139, 0.1);
   color: var(--accent-pink);
+}
+
+/* The wire domain is fixed, so it reads as part of the field rather than something typed. */
+.lcw-field__suffix {
+  flex: none;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.lcw-field__ok {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--accent-green);
 }
 
 .lcw-field__input .lcw-spinner {
@@ -1717,17 +1797,6 @@ button {
 }
 
 /* Reservation countdown pill. Scoped under .lcw-result to outrank `.lcw-result p`. */
-.lcw-result .lcw-result__timer {
-  margin: 0;
-  max-width: none;
-  white-space: nowrap;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(86, 231, 157, 0.12);
-  font-family: var(--lcw-mono);
-  font-size: 13px;
-  color: var(--accent-green);
-}
 
 .lcw-result h2 {
   margin: 0;
@@ -1843,78 +1912,108 @@ button {
 /* ---- Share tag / invite flows -------------------------------------------- */
 
 .lcw-share,
+/* Sheet padding is 24; the design's modal breathes at 64 top and bottom. */
 .lcw-invite {
-  width: min(368px, 100%);
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 8px;
+  gap: 24px;
+  padding: 40px 0;
 }
 
-.lcw-share__badge {
-  margin: 0 0 8px;
+.lcw-invite__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.lcw-invite__title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.3px;
+  color: var(--text-primary);
+}
+
+.lcw-invite__progress {
+  margin: 0;
   font-family: var(--lcw-mono);
   font-size: 12px;
   color: var(--accent-green);
 }
 
-.lcw-share__title {
-  margin: 0 0 8px;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  text-align: center;
+.lcw-invite__share {
+  width: 368px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Five targets spread across the field's width, as the design spaces them. */
+.lcw-invite__targets {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lcw-invite__target {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.3;
+  transition: color 0.15s ease;
+}
+
+.lcw-invite__target:hover {
   color: var(--text-primary);
 }
 
-.lcw-share__subtext {
-  margin: 0 0 32px;
-  max-width: 248px;
-  font-size: 14px;
-  line-height: 1.3;
-  text-align: center;
+.lcw-invite__logo {
+  width: 57px;
+  height: 57px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  transition: transform 0.15s ease;
+}
+
+.lcw-invite__target:hover .lcw-invite__logo {
+  transform: scale(1.06);
+}
+
+.lcw-invite__target:active .lcw-invite__logo {
+  transform: scale(0.98);
+}
+
+.lcw-invite__back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 24px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
   color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
 }
 
-.lcw-share__cta {
-  width: 100%;
-  margin: 32px 0 24px;
-}
-
-.lcw-invite__art {
-  position: relative;
-  width: 219px;
-  margin-bottom: 24px;
-}
-
-.lcw-invite__gift {
-  display: block;
-  width: 164px;
-  height: 164px;
-  margin-left: 27.5px;
-}
-
-.lcw-invite__chip {
-  left: 0;
-  top: 123px;
-  width: 217.4px;
-  height: 52.8px;
-  padding: 11.7px;
-  border-radius: 11.7px;
-  gap: 5.8px;
-}
-
-.lcw-invite__chip .lcw-verify__chip-icon {
-  width: 28.1px;
-  height: 28.1px;
-}
-
-.lcw-invite__chip .lcw-verify__chip-text b {
-  font-size: 11.7px;
-}
-
-.lcw-invite__chip .lcw-verify__chip-text i {
-  font-size: 9.3px;
+.lcw-invite__back:hover {
+  color: var(--text-primary);
 }
 
 .lcw-referral {
@@ -1955,75 +2054,6 @@ button {
   border: none;
   background: none;
   padding: 0;
-}
-
-.lcw-invite__buttons {
-  width: 100%;
-  display: flex;
-  gap: 8px;
-  margin-top: 24px;
-}
-
-.lcw-invite__copy {
-  flex: 1;
-  height: 56px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.lcw-invite__share {
-  flex: 1;
-  padding: 12px 0;
-}
-
-.lcw-sharesheet {
-  width: min(368px, 100%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 32px 0 8px;
-}
-
-.lcw-sharesheet h2 {
-  margin: 0 0 32px;
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.lcw-sharesheet__grid {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 32px;
-}
-
-.lcw-sharesheet__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-
-.lcw-sharesheet__logo {
-  width: 101px;
-  height: 101px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  overflow: hidden;
-}
-
-.lcw-sharesheet .lcw-referral {
-  margin-top: 32px;
 }
 
 /* ---- Dev panel ----------------------------------------------------------- */
@@ -2216,7 +2246,7 @@ button {
     display: none;
   }
 
-  .lcw-verified__content {
+  .lcw-waitlist__content {
     padding: 120px 16px 40px;
     gap: 32px;
   }
@@ -2226,12 +2256,10 @@ button {
     gap: 32px;
   }
 
-  .lcw-queue__actions {
+  .lcw-waitlist__earn-actions {
+    height: auto;
+    gap: 16px;
     padding: 16px;
-  }
-
-  .lcw-queue__heading {
-    text-align: center;
   }
 
   .lcw-row__title {

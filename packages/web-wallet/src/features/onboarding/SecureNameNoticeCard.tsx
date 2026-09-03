@@ -1,15 +1,34 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
-import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
+import { formatDateLabel, type PendingRegistrationRecord } from "@obsidion/front-core"
+import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { formatRemaining, useRegistrationAmounts, useRegistrationTerms } from "./registrationTerms"
+import {
+  getPendingStore,
+  useRegistrationEscalated,
+  useTagPresentationPending,
+} from "./webRegistration"
+import {
+  signedRegistrationAmounts,
+  termsUnpriced,
+  useRegistrationAmounts,
+  useRegistrationTerms,
+} from "./registrationTerms"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
-import { getPendingStore } from "./webRegistration"
 
 const CLOCK_MS = 60_000
+
+/** The active wallet's registration whose deposit landed and whose claim is on the wire: the
+ *  only state that is genuinely "claiming". An unfunded or unbroadcast record is still waiting. */
+function claimingRecord(): PendingRegistrationRecord | null {
+  const identity = loadWalletIdentity()
+  const record = getPendingStore().current()
+  if (!identity?.pending || !record || record.phase !== "funded" || !record.broadcast) return null
+  return record.l2Address.toLowerCase() === identity.address.toLowerCase() ? record : null
+}
 
 /** The active wallet's registration still waiting for its deposit, if any. */
 function awaitingDepositRecord(): PendingRegistrationRecord | null {
@@ -27,13 +46,19 @@ function awaitingDepositRecord(): PendingRegistrationRecord | null {
 export function SecureNameNoticeCard() {
   const navigate = useNavigate()
   const config = getConfig()
+  const claiming = useTagPresentationPending()
+  const escalated = useRegistrationEscalated()
   // Snapshot on the record key: the store hands out fresh objects, which would never settle.
-  const account = useSyncExternalStore(
+  const key = useSyncExternalStore(
     (onChange) => getPendingStore().onListChanged(onChange),
-    () => awaitingDepositRecord()?.account ?? null,
+    () => {
+      const open = getPendingStore().current()
+      return open ? `${open.account}:${open.phase}:${open.broadcast}` : null
+    },
   )
+  const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
-  const terms = useRegistrationTerms(record?.account)
+  const terms = useRegistrationTerms(record?.account, record?.tag)
   const amounts = useRegistrationAmounts(config, record !== null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
@@ -42,47 +67,82 @@ export function SecureNameNoticeCard() {
     return () => clearInterval(timer)
   }, [record])
 
+  const identity = loadWalletIdentity()
+  // The claim is still in flight: the same hero, holding, rather than a separate line on Home.
+  // An escalated claim has no background driver left, so it says so and stays the way back in.
+  if (claiming && identity?.handle && claimingRecord()) {
+    return (
+      <button
+        type="button"
+        className="zkm-btn-reset ww-banner ww-banner--activate"
+        data-testid="claiming-notice"
+        aria-label={`Claiming @${identity.handle}`}
+        onClick={() => navigate(`/claim/${identity.handle}`)}
+      >
+        <span className="ww-banner__text">
+          <span className="ww-banner__title">Claiming @{identity.handle}</span>
+          <span className="ww-banner__body">
+            {escalated
+              ? "This is taking longer than expected. Check on it."
+              : "Securing your tag. This only takes a moment."}
+          </span>
+        </span>
+        <img src={paylinkCoins} alt="" />
+        <span className="ww-banner__chevron">
+          <Spinner size={12} color="#fff" />
+        </span>
+      </button>
+    )
+  }
+
   if (!record) return null
-  const feeWaived = terms?.feeWaived === true
-  const total =
-    terms?.fee !== undefined && terms.minDeposit !== undefined
-      ? BigInt(terms.minDeposit) + BigInt(terms.fee)
-      : amounts.minimum + (feeWaived ? 0n : amounts.fee)
-  const amount =
-    total > 0n
-      ? `at least ${formatTokenAmount(
-          total,
-          tokenDecimalsForNetwork(config.network),
-          WALLET_TOKEN_SYMBOL,
-        )}`
-      : `some ${WALLET_TOKEN_SYMBOL}`
+  // An unpriced quote cannot waive a fee it never priced, and cannot price this hero either.
+  const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
+  const signed = signedRegistrationAmounts(terms)
+  const fee = signed?.fee ?? amounts.fee
+  const minimum = signed?.minimum ?? amounts.minimum
+  const total = minimum + (feeWaived ? 0n : fee)
+  const decimals = tokenDecimalsForNetwork(config.network)
+  const label = (v: bigint) => formatTokenAmount(v, decimals, WALLET_TOKEN_SYMBOL)
+  const amount = total > 0n ? `at least ${label(total)}` : `some ${WALLET_TOKEN_SYMBOL}`
   const expired = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
-  const remaining = terms ? formatRemaining(terms.deadline * 1000, nowMs) : ""
-  const window = remaining ? ` within ${remaining}` : " before your reservation ends"
-  const body = expired
-    ? `Your reservation for @${record.tag} has expired. If it is still free you can reserve it again.`
-    : feeWaived
-    ? `Deposit ${amount}${window} to keep @${record.tag}. The registration fee is waived.`
-    : `Deposit ${amount}${window} to register @${record.tag}.`
+  const reservedUntil = terms?.deadline ? formatDateLabel(terms.deadline * 1000) : ""
 
   return (
-    <Card padding={16} style={{ marginBottom: 24 }} data-testid="secure-name-notice">
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <span
-          className="zkm-type-card-title"
-          style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
-        >
-          Secure @{record.tag}
+    <button
+      type="button"
+      className="zkm-btn-reset ww-banner ww-banner--activate"
+      data-testid="secure-name-notice"
+      aria-label={`Activate @${record.tag}`}
+      onClick={() => navigate(`/claim/${record.tag}`)}
+    >
+      <span className="ww-banner__text">
+        <span className="ww-banner__title">
+          {expired ? `@${record.tag} is free again` : "Activate account"}
         </span>
-        <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-          {body}
+        <span className="ww-banner__body">
+          {expired ? (
+            `Your reservation ended. Reserve it again if it is still available.`
+          ) : (
+            <>
+              {reservedUntil
+                ? `Reserved until ${reservedUntil}.`
+                : `Deposit ${amount} to keep @${record.tag}.`}
+              <br />
+              {feeWaived
+                ? `Deposit ${label(minimum)} to claim it free.`
+                : `Deposit ${label(total)}: ${label(fee)} tag plus ${label(
+                    minimum,
+                  )} opening balance.`}
+            </>
+          )}
         </span>
-        <PrimaryGradientButton
-          title={expired ? "Register again" : "Show deposit address"}
-          onClick={() => navigate(`/claim/${record.tag}`)}
-        />
-      </div>
-    </Card>
+      </span>
+      <img src={paylinkCoins} alt="" />
+      <span className="ww-banner__chevron">
+        <Icon name="chevron-right" size={12} color="#fff" />
+      </span>
+    </button>
   )
 }
 

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const getConfig = vi.fn()
 vi.mock("../src/config/env", () => ({ getConfig }))
 const current = vi.fn()
+const list = vi.fn()
 vi.mock("../src/features/onboarding/webRegistration", () => ({
-  getPendingStore: () => ({ current }),
+  getPendingStore: () => ({ current, list }),
 }))
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", () => ({ hasMskRootBreadcrumb: () => true }))
 const fireEvent = vi.fn()
@@ -28,6 +29,7 @@ describe("admission cache identity pin", () => {
     localStorage.clear()
     getConfig.mockReturnValue({ campaignUrl: "https://launch.test.invalid", rpId: "localhost" })
     current.mockReturnValue(null)
+    list.mockReturnValue([])
   })
 
   it("admits the identity the grant was proved for", () => {
@@ -50,6 +52,28 @@ describe("admission cache identity pin", () => {
     )
     expect(hasWalletEntry()).toBe(false)
     expect(hasCachedAdmission()).toBe(false)
+  })
+
+  it("admits on a deposit L1 has seen, before a tick promotes the phase", () => {
+    saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    // fundedAt is stamped by the L1 watcher; `phase` only catches up on the next detection tick.
+    list.mockReturnValue([{ l2Address: L2_A, phase: "awaiting_deposit", fundedAt: 123 }])
+    expect(hasWalletEntry()).toBe(true)
+  })
+
+  it("does not admit another identity's funded registration", () => {
+    saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    list.mockReturnValue([{ l2Address: L2_B, phase: "funded", fundedAt: 123 }])
+    expect(hasWalletEntry()).toBe(false)
+  })
+
+  it("admits on an earlier funded attempt, not only the newest record", () => {
+    saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    list.mockReturnValue([
+      { l2Address: L2_A, phase: "awaiting_deposit", fundedAt: 99 },
+      { l2Address: L2_A, phase: "awaiting_deposit" },
+    ])
+    expect(hasWalletEntry()).toBe(true)
   })
 
   it("matches the record address on the record-only path", () => {
@@ -81,6 +105,7 @@ describe("admission_checked instrumentation", () => {
     showReportableError.mockClear()
     getConfig.mockReturnValue({ campaignUrl: "https://launch.test.invalid", rpId: "localhost" })
     current.mockReturnValue(null)
+    list.mockReturnValue([])
   })
 
   const respond = (status: number, body?: unknown) =>

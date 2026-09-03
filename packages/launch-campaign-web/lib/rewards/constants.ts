@@ -36,6 +36,9 @@ export const REWARD_ACTION_TYPE_IDS = REWARD_ACTION_TYPES.map((t) => t.id)
  * their reward points, ranked ascending. Every this-many net points earned passes one person. */
 export const QUEUE_SPREAD_FACTOR = 100
 
+/** Sign-ups through a user's invite links that earn the tag outright. */
+export const FRIENDS_FOR_FREE_TAG = 3
+
 /** What GET /api/admission answers: a 1-based queue position until an operator grants access. */
 export type AdmissionState =
   | { status: "queued"; queuePosition: number }

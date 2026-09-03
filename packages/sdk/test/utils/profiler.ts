@@ -118,12 +118,12 @@ export const renderProfileMarkdown = (
 
 /**
  * Profile a TxExecutionRequest directly using PXE.profileTx.
- * Use this for transactions that are built manually (e.g., recovery entrypoints)
+ * Use this for transactions that are built manually (e.g., `entrypoint_cancel`)
  * instead of through ContractFunctionInteraction.
  *
  * @param pxe - The PXE instance
  * @param txRequest - The transaction execution request to profile
- * @param label - Optional label for the profile output (e.g., "entrypoint_propose_recovery")
+ * @param label - Optional label for the profile output (e.g., "entrypoint_cancel")
  */
 export const profileTxRequest = async (
   pxe: PXE,

@@ -266,8 +266,24 @@ else
   rm -f "$LAUNCHER_READY_FILE"
   LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   LAUNCHER_PID=$!
-  wait_http http://localhost:8083/health 120 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  wait_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  # The launcher exits on a failed precondition — account-service's postgres never accepting a
+  # connection, say — minutes before either port would bind. Give up the moment it dies rather
+  # than spending the whole budget and then blaming whichever service was waited on first.
+  wait_launcher_http() {
+    local url="$1" tries="$2"
+    for _ in $(seq 1 "$tries"); do
+      curl -sf -m 3 "$url" >/dev/null 2>&1 && return 0
+      if ! kill -0 "$LAUNCHER_PID" 2>/dev/null; then
+        echo "services launcher exited early — its last output:"
+        tail -20 "$LOG_DIR/servers.log"
+        return 1
+      fi
+      sleep 2
+    done
+    return 1
+  }
+  wait_launcher_http http://localhost:8083/health 120 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_launcher_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   # The launcher backgrounds the relayer behind a minutes-long runtime build. The deposit-flow
   # e2e needs a live sweeper, so block until its built binary is actually running.
   RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"

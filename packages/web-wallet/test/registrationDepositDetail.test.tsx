@@ -39,13 +39,7 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: ({ name }: { name: string }) => <span data-icon={name} />,
   StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
   TopNavIconButton: ({ onClick }: { onClick?: () => void }) => <button onClick={onClick}>x</button>,
-  ConfirmationSheetDetailRow: ({
-    label,
-    value,
-  }: {
-    label: string
-    value?: React.ReactNode
-  }) => (
+  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value?: React.ReactNode }) => (
     <div>
       <span>{label}</span>
       <span>{value}</span>
@@ -56,9 +50,7 @@ vi.mock("@obsidion/web-ds", () => ({
 const { RegistrationDepositDetailModal } = await import(
   "../src/features/onboarding/RegistrationDepositDetailModal"
 )
-const { DepositAddressBlock } = await import(
-  "../src/features/onboarding/steps/DepositAddressBlock"
-)
+const { DepositAddressRow } = await import("../src/features/onboarding/steps/DepositAddress")
 const { registrationDepositGross } = await import("../src/features/onboarding/registrationTerms")
 
 const SIPA = "0x00000000000000000000000000000000000000c3"
@@ -78,7 +70,7 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
     phase: "awaiting_deposit",
     startTime: Date.now() - 60_000,
     ...over,
-  }) as PendingRegistrationRecord
+  } as PendingRegistrationRecord)
 
 let container: HTMLDivElement
 let root: Root
@@ -101,22 +93,16 @@ const render = (node: React.ReactElement) =>
   )
 const buttons = () => Array.from(container.querySelectorAll("button"))
 
-describe("DepositAddressBlock", () => {
-  it("shows the full address and copies it untruncated", () => {
-    render(
-      <DepositAddressBlock
-        address={SIPA as never}
-        token={TOKEN as never}
-        chainId={11155111}
-        total={11n * 10n ** 18n}
-        tokenSymbol="DAI"
-      />,
-    )
-    const btn = buttons().find((b) => b.getAttribute("aria-label") === "Copy deposit address")!
-    expect(btn.textContent).toContain(SIPA)
+describe("DepositAddressRow", () => {
+  it("copies the address untruncated, and keeps it whole for a reader", () => {
+    render(<DepositAddressRow address={SIPA as never} />)
+    const btn = buttons().find((b) => b.getAttribute("aria-label")?.startsWith("Copy deposit"))!
+    // The design shortens what is drawn; a mistyped deposit is unrecoverable, so the whole
+    // address stays reachable and is what the button puts on the clipboard.
+    expect(btn.getAttribute("aria-label")).toContain(SIPA)
+    expect(btn.getAttribute("title")).toBe(SIPA)
     act(() => btn.click())
     expect(h.copied).toEqual([SIPA])
-    expect(container.querySelector("svg")).toBeTruthy()
   })
 })
 
@@ -159,13 +145,25 @@ describe("RegistrationDepositDetailModal", () => {
       <RegistrationDepositDetailModal
         record={record()}
         {...base}
-        pay={{ token: TOKEN as never, chainId: 11155111, total: 11n * 10n ** 18n, tokenSymbol: "DAI" }}
+        pay={{
+          token: TOKEN as never,
+          chainId: 11155111,
+          total: 11n * 10n ** 18n,
+          tokenSymbol: "DAI",
+        }}
       />,
     )
-    expect(container.querySelector(".ww-deposit-address-block svg")).toBeTruthy()
-    // Both the inline block and the detail row copy the full address.
-    const copies = buttons().filter(
-      (b) => b.getAttribute("aria-label") === "Copy deposit address",
+    // The design keeps the code behind its pill; the address row is on screen either way.
+    expect(container.querySelector(".ww-deposit-qr svg")).toBeNull()
+    act(() =>
+      buttons()
+        .find((b) => b.textContent?.includes("Show QR"))!
+        .click(),
+    )
+    expect(container.querySelector(".ww-deposit-qr svg")).toBeTruthy()
+    // Both the inline row and the detail row copy the full address.
+    const copies = buttons().filter((b) =>
+      b.getAttribute("aria-label")?.startsWith("Copy deposit address"),
     )
     expect(copies.length).toBe(2)
     act(() => copies.forEach((b) => b.click()))
@@ -194,9 +192,7 @@ describe("RegistrationDepositDetailModal", () => {
   it("keeps the copyable address row but no QR once the deposit is in", () => {
     render(<RegistrationDepositDetailModal record={record({ fundedAt: Date.now() })} {...base} />)
     expect(container.querySelector(".ww-deposit-address-block")).toBeNull()
-    const copies = buttons().filter(
-      (b) => b.getAttribute("aria-label") === "Copy deposit address",
-    )
+    const copies = buttons().filter((b) => b.getAttribute("aria-label") === "Copy deposit address")
     expect(copies.length).toBe(1)
     act(() => copies[0].click())
     expect(h.copied).toEqual([SIPA])

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { isValidTag } from "@obsidion/front-core"
+import { normalizeTag } from "@obsidion/front-core"
 import { OnboardingCard } from "../OnboardingCard"
 
 /**
@@ -20,8 +20,8 @@ export function ConfirmTagModal({
   onShowPasskeys: () => void
   onClose: () => void
 }) {
-  const [typed, setTyped] = useState(initialHandle)
-  const valid = isValidTag(typed)
+  const [typed, setTyped] = useState(normalizeTag(initialHandle) ?? "")
+  const valid = normalizeTag(typed) !== null
   return (
     <OnboardingCard onClose={onClose} className="ww-modal--create">
       <form

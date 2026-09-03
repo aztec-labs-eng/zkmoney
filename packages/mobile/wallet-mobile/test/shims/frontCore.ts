@@ -105,7 +105,7 @@ export type {
   TransactionStoreWrites,
 } from "../../../../front-core/src/xmtp/receiverTypes"
 
-export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
+export { normalizeTag } from "../../../../front-core/src/utils/normalizeTag"
 
 // Pure escrow-amount parse (comma-normalize → parseUnits); no runtime deps.
 export { parseEscrowAmount } from "../../../../front-core/src/utils/escrowAmount"
