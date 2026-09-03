@@ -13,7 +13,7 @@ import { fetchSessionUser } from "../auth"
 import { FREE_TAG_WINDOW_DAYS, rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
-import { isBareTag } from "../tagShape"
+import { bareTagError, isBareTag } from "../tagShape"
 import { useAdmissionPeek } from "../state/useAdmission"
 
 const ENS_DOMAIN = import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
@@ -388,11 +388,7 @@ export function Register({ onClose }: { onClose: () => void }) {
               </svg>
             )}
           </div>
-          {handle && !validFormat && (
-            <p className="lcw-field__error">
-              Lowercase letters and numbers, 3-30 characters, no leading or trailing hyphen.
-            </p>
-          )}
+          {handle && !validFormat && <p className="lcw-field__error">{bareTagError(handle)}</p>}
           {live.status === "reserved" && (
             <p className="lcw-field__error">
               @{normalizeHandle(handle)} is already taken.{" "}
