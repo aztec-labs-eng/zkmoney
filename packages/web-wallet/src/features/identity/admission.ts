@@ -77,9 +77,24 @@ export function admissionGateEnabled(): boolean {
 }
 
 /**
+ * The deposit is the paid queue-skip, so it admits the moment L1 shows it at the SIPA. `fundedAt`
+ * is stamped by the L1 watcher; the `funded` phase only follows once a detection tick promotes the
+ * record, and waiting for that would hold a paying user outside their own wallet. Every one of the
+ * identity's registrations counts, not just the newest: an earlier funded attempt still bought entry.
+ */
+function depositAdmits(l2Address: string): boolean {
+  return getPendingStore()
+    .list()
+    .some(
+      (rec) =>
+        rec.l2Address === l2Address &&
+        (rec.fundedAt !== undefined || rec.phase === "funded" || rec.phase === "confirmed"),
+    )
+}
+
+/**
  * The synchronous entry decision (WalletGate renders on it): a cached grant, a confirmed name
- * registration, a funded one (the paid queue-skip admits the moment the deposit is seen, not
- * after the relayer sweep), or no gate configured. Queued users still reach onboarding — the
+ * registration, a funded one, or no gate configured. Queued users still reach onboarding — the
  * claim + deposit flow lives outside the wallet routes on purpose.
  */
 export function hasWalletEntry(): boolean {
@@ -88,12 +103,7 @@ export function hasWalletEntry(): boolean {
   if (identity === null) return false
   if (identity.handle && identity.pending !== true) return true
   if (cacheAdmits(identity.address)) return true
-  const rec = getPendingStore().current()
-  return (
-    rec !== null &&
-    rec.l2Address === identity.address &&
-    (rec.phase === "funded" || rec.phase === "confirmed")
-  )
+  return depositAdmits(identity.address)
 }
 
 /** The record-only variant of the entry decision, for completion paths that run before the
@@ -101,7 +111,11 @@ export function hasWalletEntry(): boolean {
  * the account being entered — a cached grant only counts when it was proved for that account. */
 export function registrationAdmits(phase: string, l2Address: string): boolean {
   return (
-    !admissionGateEnabled() || cacheAdmits(l2Address) || phase === "funded" || phase === "confirmed"
+    !admissionGateEnabled() ||
+    cacheAdmits(l2Address) ||
+    phase === "funded" ||
+    phase === "confirmed" ||
+    depositAdmits(l2Address)
   )
 }
 

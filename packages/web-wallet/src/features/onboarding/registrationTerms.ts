@@ -36,12 +36,23 @@ export function saveRegistrationTerms(terms: RegistrationTerms): void {
   listeners.forEach((fn) => fn())
 }
 
-export function loadRegistrationTerms(account?: string): RegistrationTerms | null {
+/**
+ * The stored quote for one claim, identified by both halves of what it priced. The account alone
+ * does not identify it: an OxideAccount is CREATE2-derived from the passkey, so every claim from
+ * one device shares an account, and matching on that hands the previous tag's quote to the next
+ * tag. A caller that cannot name both gets nothing.
+ */
+export function loadRegistrationTerms(
+  account: string | undefined,
+  tag?: string,
+): RegistrationTerms | null {
+  if (account === undefined) return null
   const raw = localStorage.getItem(TERMS_KEY)
   if (!raw) return null
   try {
     const terms = JSON.parse(raw) as RegistrationTerms
-    if (account && terms.account.toLowerCase() !== account.toLowerCase()) return null
+    if (terms.account.toLowerCase() !== account.toLowerCase()) return null
+    if (tag !== undefined && terms.tag.toLowerCase() !== tag.toLowerCase()) return null
     return terms
   } catch {
     return null
@@ -50,7 +61,12 @@ export function loadRegistrationTerms(account?: string): RegistrationTerms | nul
 
 /** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */
 export function recordRegistrationDeposit(account: string, tag: string, amount: bigint): void {
-  const terms = loadRegistrationTerms(account) ?? { account, tag, deadline: 0, feeWaived: false }
+  const terms = loadRegistrationTerms(account, tag) ?? {
+    account,
+    tag,
+    deadline: 0,
+    feeWaived: false,
+  }
   if (terms.depositAmount === amount.toString()) return
   saveRegistrationTerms({ ...terms, depositAmount: amount.toString() })
 }
@@ -67,9 +83,12 @@ const subscribeTerms = (onChange: () => void) => {
   }
 }
 
-export function useRegistrationTerms(account?: string): RegistrationTerms | null {
+export function useRegistrationTerms(
+  account: string | undefined,
+  tag?: string,
+): RegistrationTerms | null {
   const raw = useSyncExternalStore(subscribeTerms, () => localStorage.getItem(TERMS_KEY))
-  return raw === null ? null : loadRegistrationTerms(account)
+  return raw === null ? null : loadRegistrationTerms(account, tag)
 }
 
 /**
@@ -79,7 +98,11 @@ export function useRegistrationTerms(account?: string): RegistrationTerms | null
  * credit projection subtracts the fee from this, so a short gross would misreport the credit as the
  * first tranche instead of the whole deposit.
  */
-export function registrationDepositGross(live: bigint, fundedTotal: bigint, stamped: bigint): bigint {
+export function registrationDepositGross(
+  live: bigint,
+  fundedTotal: bigint,
+  stamped: bigint,
+): bigint {
   if (live > 0n) return live
   return fundedTotal > stamped ? fundedTotal : stamped
 }
@@ -88,6 +111,28 @@ export function registrationDepositGross(live: bigint, fundedTotal: bigint, stam
 export interface RegistrationAmounts {
   minimum: bigint
   fee: bigint
+}
+
+/** The shape both a fresh NameClaim and the stored terms share: the signed schedule, or nothing. */
+type SignedSchedule = { fee?: string; minDeposit?: string } | null | undefined
+
+/**
+ * A signed quote that prices the tag at nothing. That is a claim server running without a
+ * schedule configured, not a free registration, so neither its amounts nor its waiver are usable.
+ */
+export function termsUnpriced(terms: SignedSchedule): boolean {
+  if (terms?.fee === undefined || terms.minDeposit === undefined) return false
+  return BigInt(terms.fee) === 0n && BigInt(terms.minDeposit) === 0n
+}
+
+/**
+ * What the claim committed to, when it committed to anything usable. Signed amounts outrank the
+ * deployment's own schedule, so an unpriced quote has to fall through rather than win at zero.
+ */
+export function signedRegistrationAmounts(terms: SignedSchedule): RegistrationAmounts | undefined {
+  if (terms?.fee === undefined || terms.minDeposit === undefined) return undefined
+  if (termsUnpriced(terms)) return undefined
+  return { minimum: BigInt(terms.minDeposit), fee: BigInt(terms.fee) }
 }
 
 function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
@@ -121,14 +166,19 @@ const REGISTRY_PARAMS_ABI = parseAbi([
   "function REGISTRATION_FEE() view returns (uint256)",
 ])
 
-const REGISTRY_CONTROLLER_ABI = parseAbi(["function registrationController() view returns (address)"])
+const REGISTRY_CONTROLLER_ABI = parseAbi([
+  "function registrationController() view returns (address)",
+])
 
 /**
  * Where the schedule immutables live. The registry names its own controller, so it is the source
  * of truth — a manifest pin can be absent or stale, and staging proved both. A pre-split registry
  * does not answer the call and holds the immutables itself.
  */
-export async function scheduleSource(config: WebWalletConfig, client: PublicClient): Promise<Address> {
+export async function scheduleSource(
+  config: WebWalletConfig,
+  client: PublicClient,
+): Promise<Address> {
   const registry = requireTupleField(await getOxideTuple(config), "registry") as Address
   try {
     const controller = await client.readContract({
@@ -162,7 +212,12 @@ export async function resolveBeneficiaryId(
   const client = l1PublicClient(config)
   const source = await scheduleSource(config, client)
   const read = (fn: "beneficiaries" | "nextBeneficiaryId", args?: readonly [bigint]) =>
-    client.readContract({ address: source, abi: BENEFICIARY_ABI, functionName: fn, args: args as never })
+    client.readContract({
+      address: source,
+      abi: BENEFICIARY_ABI,
+      functionName: fn,
+      args: args as never,
+    })
   try {
     const at = (await read("beneficiaries", [BigInt(preferred)])) as Address
     if (at && at !== zeroAddress) return preferred

@@ -17,6 +17,7 @@ import {
   buildRegistrationSelfSweepCall,
   createRegistrationSipaDeriver,
   SIPADepositStore,
+  type SIPADepositPhase,
   signRegistrationConsent,
   type AddressScreener,
   type PendingRegistrationRecord,
@@ -36,6 +37,18 @@ import { getPendingStore } from "./webRegistration"
 import { requireNameClaim } from "./nameClaim"
 import type { OnboardingKeys } from "./oxideOnboarding"
 import { reportRegistrationDepositSwept } from "./registrationFunnel"
+
+/**
+ * What the rail should say once a sweep receipt is in hand. The feed hands the deposit over from
+ * the registration row to the rail's own row when the rail advances past `broadcast`, and the sync
+ * loop is not the only thing that can know: a manual sweep watched its own receipt land. Leaving
+ * the rail behind left both rows speaking for one deposit. Phases past the sweep, and the terminal
+ * ones, already know better than this receipt does.
+ */
+export function sweptPhase(phase: SIPADepositPhase): SIPADepositPhase {
+  const beforeSweep: readonly SIPADepositPhase[] = ["resolved", "funding", "funded", "broadcast"]
+  return beforeSweep.includes(phase) ? "sweeping" : phase
+}
 
 /** A registration deposit the user can push through by hand: pending, and not already swept. */
 export function canManualRegistrationSweep(
@@ -197,12 +210,15 @@ export async function manualRegistrationSweep(
   // clears the stuck-sweep affordance on the deposit surface too; the phase is re-read because a
   // sync pass may have advanced it while the receipt was awaited.
   try {
-    await getPendingStore().upsert(record.account, { sweepTxHash: hash })
+    await getPendingStore().upsert(record.account, { sweepTxHash: hash, sweptAt: Date.now() })
     const rail = SIPADepositStore.get(webStorage)
     await rail.load()
     const deposit = rail.get(record.sipaAddress as Address)
     if (deposit) {
-      await rail.upsert(deposit.sipaAddress, { phase: deposit.phase, sweepTxHash: hash })
+      await rail.upsert(deposit.sipaAddress, {
+        phase: sweptPhase(deposit.phase),
+        sweepTxHash: hash,
+      })
     }
   } catch (err) {
     console.warn("[registrationSweep] sweep landed but the local stamp failed", err)
