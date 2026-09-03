@@ -3,10 +3,13 @@ import { DOC_PAGES, docNav, resolveRoute } from "../src/docs"
 
 const EXPECTED_ROUTES = [
   "/docs",
-  "/docs/how-it-works",
-  "/docs/guides",
+  "/docs/get-started",
+  "/docs/deposit",
+  "/docs/send-and-receive",
+  "/docs/withdraw",
   "/docs/limits",
-  "/docs/security-and-exit",
+  "/docs/trust-and-exit",
+  "/docs/glossary",
   "/guide",
   "/how-it-works",
 ]
@@ -15,11 +18,14 @@ const EXPECTED_NAV = [
   {
     group: "zk.money",
     labels: [
-      "Start here",
-      "How it works",
-      "Using zk.money",
+      "Overview",
+      "Get started",
+      "Put money in",
+      "Send and receive money",
+      "Take money out",
       "Limits and availability",
-      "Security and exit",
+      "Trust and exit",
+      "Glossary",
     ],
   },
   { group: "Desktop app", labels: ["User guide", "How the desktop app works"] },

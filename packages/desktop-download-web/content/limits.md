@@ -1,5 +1,8 @@
 # Limits and availability
 
+<!-- SOURCE: limits.md, verbatim unless marked. Sections reordered so "Which tokens" comes before
+the amounts, and the fee sentences from guides.md "What you pay" are merged in. -->
+
 Read this page before you put money in. It holds the rules that stop you, and the costs that come
 out of your money.
 
@@ -16,6 +19,18 @@ Our terms do not permit use of zk.money from these places.
 
 This is a rule in our terms, not a rule in the contracts. The contracts hold no list of places and
 no list of addresses.
+
+## Which tokens
+
+The portal holds one token: **DAI** on Ethereum.
+
+You can deposit DAI, USDC or USDT. USDC and USDT are swapped to DAI on the way in.
+
+You cannot deposit any other token. A new token needs a new portal contract.
+
+<!-- NEW: the source never says "Ethereum only" in so many words on this page. guides.md says "Send
+only USDC, USDT or DAI, on Ethereum." Add a sentence here if you want the other-chains case
+covered. -->
 
 ## How much you can move
 
@@ -42,8 +57,7 @@ lost. You can try again later, or you can send it back to an Ethereum address yo
 activity list.
 
 The caps exist for two reasons. They hold down the loss in the failure described on
-[Security and exit](/docs/security-and-exit). They are also a launch safeguard, while the system is
-new.
+[Trust and exit](/docs/trust-and-exit). They are also a launch safeguard, while the system is new.
 
 ## What it costs
 
@@ -62,18 +76,25 @@ whatever it is. A deposit of 100 USDC does not become 100 DAI.
 **Network fees inside zk.money.** You pay none today. A contract that we fund pays them. You get
 **100 transactions per day**. The iOS app counts them per device. The web wallet counts them per
 account. The count fills again the next day.
+<!-- MERGED from guides.md "What you pay": --> A payment, a withdrawal, a paylink and a cancel each
+use one. Sponsorship also stops while the Aztec network fee is above the price the contract will pay.
 
-We have no charge beyond the amounts above. A yearly subscription that keeps your handle and covers
-your fees is planned. It is not built, and we give no date. We also give no date for the end of the
-free fee cover.
+<!-- CONFLICT: limits.md says the count "fills again the next day". guides.md says "The count fills
+again 24 hours after it last filled." These are different rules. Confirm which. -->
 
-## Which tokens
+<!-- NEW: the source never states plainly when the user pays Ethereum gas. This paragraph is mine,
+built from facts on the guides and security pages. -->
+**Ethereum gas.** You pay the gas on your own deposit transaction. You pay gas again only if you do
+a job yourself: "Sweep now" on a late deposit, the last transaction of a withdrawal that no relayer
+finalises, or sending a failed deposit back to an address you control.
 
-The portal holds one token: **DAI** on Ethereum.
-
-You can deposit DAI, USDC or USDT. USDC and USDT are swapped to DAI on the way in.
-
-You cannot deposit any other token. A new token needs a new portal contract.
+We have no charge beyond the amounts above.
+<!-- MERGED: the next three sentences combine limits.md and guides.md "What you pay", which say the
+same thing in different words. Both originals are preserved below; delete one. -->
+A yearly subscription that keeps your tag <!-- CHANGED from "handle" --> and covers your fees is planned. It is not built, and
+we give no date. We also give no date for the end of the free fee cover.
+Free fees are a promotion for the first months. After it, we plan an annual subscription that keeps
+your tag and includes the fees. That subscription is not built, and it has no price yet.
 
 ## Address screening
 

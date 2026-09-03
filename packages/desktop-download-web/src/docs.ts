@@ -1,8 +1,11 @@
-import docsHowItWorksMd from "../content/how-it-works.md?raw"
-import docsGuidesMd from "../content/guides.md?raw"
+import docsDepositMd from "../content/deposit.md?raw"
+import docsGetStartedMd from "../content/get-started.md?raw"
+import docsGlossaryMd from "../content/glossary.md?raw"
 import docsIndexMd from "../content/index.md?raw"
 import docsLimitsMd from "../content/limits.md?raw"
-import docsSecurityMd from "../content/security-and-exit.md?raw"
+import docsSendAndReceiveMd from "../content/send-and-receive.md?raw"
+import docsTrustAndExitMd from "../content/trust-and-exit.md?raw"
+import docsWithdrawMd from "../content/withdraw.md?raw"
 import howItWorksMd from "../../web-wallet-desktop/HOW-IT-WORKS.md?raw"
 import userGuideMd from "../../web-wallet-desktop/USER-GUIDE.md?raw"
 
@@ -39,27 +42,42 @@ export const DOC_PAGES: Record<string, DocPage> = {
   "/docs": {
     title: "zk.money documentation",
     markdown: docsIndexMd,
-    nav: { group: "zk.money", label: "Start here" },
+    nav: { group: "zk.money", label: "Overview" },
   },
-  "/docs/how-it-works": {
-    title: "How zk.money works",
-    markdown: docsHowItWorksMd,
-    nav: { group: "zk.money", label: "How it works" },
+  "/docs/get-started": {
+    title: "Get started — zk.money",
+    markdown: docsGetStartedMd,
+    nav: { group: "zk.money", label: "Get started" },
   },
-  "/docs/guides": {
-    title: "Using zk.money",
-    markdown: docsGuidesMd,
-    nav: { group: "zk.money", label: "Using zk.money" },
+  "/docs/deposit": {
+    title: "Put money in — zk.money",
+    markdown: docsDepositMd,
+    nav: { group: "zk.money", label: "Put money in" },
+  },
+  "/docs/send-and-receive": {
+    title: "Send and receive money — zk.money",
+    markdown: docsSendAndReceiveMd,
+    nav: { group: "zk.money", label: "Send and receive money" },
+  },
+  "/docs/withdraw": {
+    title: "Take money out — zk.money",
+    markdown: docsWithdrawMd,
+    nav: { group: "zk.money", label: "Take money out" },
   },
   "/docs/limits": {
     title: "Limits and availability — zk.money",
     markdown: docsLimitsMd,
     nav: { group: "zk.money", label: "Limits and availability" },
   },
-  "/docs/security-and-exit": {
-    title: "Security and exit — zk.money",
-    markdown: docsSecurityMd,
-    nav: { group: "zk.money", label: "Security and exit" },
+  "/docs/trust-and-exit": {
+    title: "Trust and exit — zk.money",
+    markdown: docsTrustAndExitMd,
+    nav: { group: "zk.money", label: "Trust and exit" },
+  },
+  "/docs/glossary": {
+    title: "Glossary — zk.money",
+    markdown: docsGlossaryMd,
+    nav: { group: "zk.money", label: "Glossary" },
   },
   "/guide": {
     title: "zk.money Desktop — User guide",
