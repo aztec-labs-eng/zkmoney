@@ -1,6 +1,6 @@
 /**
- * Live notification row for a send, a paylink claim, or a paylink create. The modal hands off once
- * the passkey ceremony ends, so the proof runs with no UI attached to it — this row is where the user watches
+ * Live notification row for a send or a paylink claim. The modal hands off once the passkey
+ * ceremony ends, so the proof runs with no UI attached to it — this row is where the user watches
  * the rest, and where a failure surfaces if they have already navigated away.
  *
  * Deposits and withdrawals need none of this: both have a stored record, and
@@ -10,17 +10,10 @@ import { AppNotificationStore, type CreateAppNotificationInput } from "@obsidion
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { PayStage } from "../contacts/contactPay"
 import type { ClaimStage } from "../paylink/ClaimLinkModal"
-import type { CreateStage } from "../paylink/types"
 
 // Kept short: the row ellipsizes past roughly thirty characters including the summary.
 const SEND_STAGE_TEXT: Record<PayStage, string> = {
   resolving: "Preparing",
-  proving: "Proving privately",
-  submitting: "Submitting",
-}
-
-const CREATE_STAGE_TEXT: Record<CreateStage, string> = {
-  building: "Preparing",
   proving: "Proving privately",
   submitting: "Submitting",
 }
@@ -55,15 +48,6 @@ const SEND: RowCopy<PayStage> = {
   settled: "Sent",
   failed: "Send failed",
   icon: "arrow.up.right",
-}
-
-const CREATE: RowCopy<CreateStage> = {
-  producer: "paylink-create",
-  stageText: CREATE_STAGE_TEXT,
-  live: "Creating paylink",
-  settled: "Paylink created",
-  failed: "Paylink failed",
-  icon: "link",
 }
 
 const CLAIM: RowCopy<ClaimStage> = {
@@ -136,9 +120,4 @@ export function trackSendProgress(summary: string): TxProgressNotification<PaySt
 /** `summary` is the row's second line once received — e.g. "$25 via paylink". */
 export function trackClaimProgress(summary: string): TxProgressNotification<ClaimStage> {
   return track(CLAIM, summary)
-}
-
-/** `summary` is the row's second line once created — e.g. "$25 paylink". */
-export function trackCreateProgress(summary: string): TxProgressNotification<CreateStage> {
-  return track(CREATE, summary)
 }

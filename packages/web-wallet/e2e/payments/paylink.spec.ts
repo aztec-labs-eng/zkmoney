@@ -127,6 +127,11 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // Claim: sponsored, payout to the recipient's account. The sheet hands off to the notifications
   // panel at the passkey ceremony, so success is the row settling there.
   await recipientModal.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })
+  await expect(page.getByText("Nobody has claimed this link yet")).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole("button", { name: "Cancel link" })).toBeVisible()
+  // Claim: sponsored, payout to the recipient's account. The sheet hands off to the notifications
+  // panel at the passkey ceremony, so success is the row settling there.
+  await recipient.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })
   await raceErrorModal(recipient, "Received")
   await recipientContext.close()
 

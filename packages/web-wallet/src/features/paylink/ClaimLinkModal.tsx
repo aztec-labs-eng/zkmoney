@@ -155,7 +155,12 @@ export function ClaimLinkModal({
  * beat + the don't-close warning. useClaimLinkFlow closes it when the passkey ceremony ends and
  * the notification row carries the proof from there. No close control: leaving mid-beat is what
  * the warning is about.
+ * The claim sheet for the beats that need the user present (ULT-671 page 7): spinner + active
+ * beat + the don't-close warning. useClaimLinkFlow closes it when the passkey ceremony ends and
+ * the notification row carries the proof from there. No close control: leaving mid-beat is what
+ * the warning is about.
  */
+export function ClaimProvingModal({ beat }: { beat?: ClaimBeat }) {
 export function ClaimProvingModal({ beat }: { beat?: ClaimBeat }) {
   return (
     <Modal variant="create" label="Claiming payment">
@@ -163,7 +168,13 @@ export function ClaimProvingModal({ beat }: { beat?: ClaimBeat }) {
         <div className="ww-claim-proving__status">
           <GradientSpinner size={48} />
           <span className="ww-claim-proving__label">{BEAT_LABEL[beat ?? "building"]}</span>
+          <span className="ww-claim-proving__label">{BEAT_LABEL[beat ?? "building"]}</span>
         </div>
+        <span className="ww-claim-proving__warning">
+          Don't close this screen,
+          <br />
+          your transaction may be lost
+        </span>
         <span className="ww-claim-proving__warning">
           Don't close this screen,
           <br />
