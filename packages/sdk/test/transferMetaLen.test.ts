@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { PAYLINK_MEMO_LEN, TRANSFER_META_LEN } from "@obsidion/core/constants"
 
 async function metaParamLength(artifact: ContractArtifact): Promise<number> {
   const transfer = artifact.functions.find((f) => f.name === "transfer")
@@ -42,5 +42,35 @@ describe("TRANSFER_META_LEN", () => {
   it.each(ARTIFACTS)("matches %s.transfer's meta array length", async (_name, load) => {
     const artifact = loadContractArtifact((await load()).default as NoirCompiledContract)
     expect(await metaParamLength(artifact)).toBe(TRANSFER_META_LEN)
+  })
+})
+
+const ESCROWS: Array<[string, () => Promise<{ default: unknown }>]> = [
+  [
+    "PaylinkDirect",
+    () =>
+      import(
+        "../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+        {
+          with: { type: "json" },
+        }
+      ),
+  ],
+  [
+    "PaylinkEmail",
+    () =>
+      import("../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json", {
+        with: { type: "json" },
+      }),
+  ],
+]
+
+describe("PAYLINK_MEMO_LEN", () => {
+  it.each(ESCROWS)("matches %s.deposit's memo array length", async (_name, load) => {
+    const artifact = loadContractArtifact((await load()).default as NoirCompiledContract)
+    const deposit = artifact.functions.find((f) => f.name === "deposit")
+    const memo = deposit?.parameters.find((p) => p.name === "memo")
+    expect(memo?.type.kind).toBe("array")
+    expect((memo!.type as unknown as { length: number }).length).toBe(PAYLINK_MEMO_LEN)
   })
 })

@@ -232,10 +232,8 @@ export const usePaylink = () => {
          * the run parks on `confirmGate`).
          */
         onRowPersisted?: () => void
-        /** Free-text memo the claimer sees; rides the funding `Transfer.meta` and both activity rows. */
+        /** Free-text memo the claimer sees; escrowed in the note and shown on both activity rows. */
         memo?: string
-        /** The creator's tag, for the claimer to verify against the funding transfer's sender. */
-        senderTag?: string
       },
       /**
        * Explicit claim-window length in seconds.
@@ -293,7 +291,6 @@ export const usePaylink = () => {
           // passkey alone. Undefined falls back to random secrets that live only on the local row.
           masterSecret: await getSecretKey(),
           memo: opts?.memo,
-          senderTag: opts?.senderTag,
         }
 
         const usedToken = {
@@ -711,8 +708,6 @@ export const usePaylink = () => {
       opts: {
         isCancelled: () => boolean
         onPreDispatchAbortTerminalized?: () => void
-        /** The creator's own memo, so the refund `Transfer` carries it back. */
-        memo?: string
       },
     ): Promise<PaylinkRefundResult> => {
       if (!paylinkService || !obsidionWallet || !obsidionAccount) {
@@ -805,7 +800,6 @@ export const usePaylink = () => {
             operationId,
             kind: "paylink-refund",
             isCancelled: opts.isCancelled,
-            memo: opts.memo,
           },
         )
 

@@ -65,12 +65,11 @@ struct PaylinkNote {
 }
 ```
 
-The creator's optional memo (≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8, truncated client-side) and tag ride
-the funding transfer's `Transfer.meta`, not the note. The claimer decrypts the escrow's funding
-`Transfer` event with the link's keys (`readDepositMeta`), shows the memo on the claim screen, and
-forwards the meta into `claim`, so their own receive event carries it and a rebuilt wallet recovers
-it from chain events. The refund forwards the creator's memo the same way. Nothing is in the link,
-so the accountless landing page cannot show it. See
+The creator's optional memo (≤ `PAYLINK_MEMO_MAX_BYTES` UTF-8, truncated client-side) is escrowed in
+the note. The claimer reads it with `sync_note` and sees it on the claim screen; `claim` forwards it
+into the payout's `Transfer.meta`, so their own receive event carries it and a rebuilt wallet recovers
+it from chain events. The refund forwards it the same way. Nothing is in the link, so the accountless
+landing page cannot show it. See
 [Paylink Contracts §2](paylink-contracts.md#2-the-escrow-note).
 
 ## 4. Creation

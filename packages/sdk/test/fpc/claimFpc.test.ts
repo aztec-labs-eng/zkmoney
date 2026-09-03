@@ -16,7 +16,7 @@
  * The main fixture is production-shaped: one `ByAny` entry, so every batch under it — account
  * setup, transfers, paylink deposits and claims — dispatches without per-flavor entries.
  */
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { emptyPaylinkMemo, emptyTransferMeta } from "@obsidion/core/constants"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
@@ -751,7 +751,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         untilClaimable,
         token.address,
         user.getAddress(),
-        emptyTransferMeta(),
+        emptyPaylinkMemo(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
@@ -820,11 +820,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           from: user.getAddress(),
         })
       ).result
-      const claimInteraction = escrow.methods.claim(
-        user.getAddress(),
-        Fr.random(),
-        emptyTransferMeta(),
-      )
+      const claimInteraction = escrow.methods.claim(user.getAddress(), Fr.random())
       const claimCall = (await claimInteraction.request()).calls[0]!
       const claimIntentHash = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },
@@ -915,7 +911,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         untilClaimable,
         token.address,
         user.getAddress(),
-        emptyTransferMeta(),
+        emptyPaylinkMemo(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
         salt: new Fr(0n),
@@ -985,7 +981,6 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         hIss,
         user.getAddress(),
         Fr.random(),
-        emptyTransferMeta(),
       )
       const claimIntentHash = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },

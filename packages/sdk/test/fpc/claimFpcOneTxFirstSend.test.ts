@@ -9,7 +9,7 @@
  * deposit, publish_da]. The account is uninitialized and unsubscribed until
  * this very tx.
  */
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { emptyPaylinkMemo, emptyTransferMeta } from "@obsidion/core/constants"
 import { beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -122,7 +122,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
         untilClaimable,
         tokenContract.address,
         userAddr,
-        emptyTransferMeta(),
+        emptyPaylinkMemo(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),

@@ -226,6 +226,16 @@ export const MAX_TAG_LENGTH = 32
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
 
+/**
+ * Memo fields a paylink escrows in its note (`paylink_note::MEMO_LEN`): `MAX_NOTE_PACKED_LEN` (8) minus the
+ * note's seven other fields. Stored already TLV-encoded as the leading fields of a `Transfer.meta` stream and
+ * forwarded on claim/refund.
+ */
+export const PAYLINK_MEMO_LEN = 1
+
+/** The all-zero paylink memo argument. */
+export const emptyPaylinkMemo = (): number[] => new Array<number>(PAYLINK_MEMO_LEN).fill(0)
+
 /** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
  * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
 export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n

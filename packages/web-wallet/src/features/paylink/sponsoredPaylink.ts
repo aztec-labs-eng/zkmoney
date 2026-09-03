@@ -825,16 +825,12 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       NOTE_READ_TIMEOUT_MS,
     )
     const decimals = tokenDecimalsForNetwork(getConfig().network)
-    const memo = await svc
-      .readDepositMeta(params.paylinkType as never, params)
-      .then((d) => d?.memo)
-      .catch(() => undefined)
     return {
       ...link,
       status: "unclaimed",
       amount: formatUnits(note.amount, decimals),
       claimableFrom: note.claimableFrom,
-      memo,
+      memo: note.memo,
     }
   } catch {
     // Note sync failed but nullifier says unclaimed — keep the decoded amount.

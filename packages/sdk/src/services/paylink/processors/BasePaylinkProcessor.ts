@@ -17,12 +17,11 @@ export interface PaylinkConstructorArgs {
   // Funding account (direct flavor): refund rights bind to it; the token authwit-gates the pull
   // when the creation is sponsored (msg_sender != sender). Injected by PaylinkService.
   sender?: AztecAddress
-  // The funding transfer's `Transfer.meta`, already encoded. Built once by PaylinkService so the
-  // sender's pull authwit hashes exactly the fields `deposit` passes to the token.
-  meta: FieldLike[]
+  // The memo the note escrows, already encoded (`buildPaylinkMemo`); forwarded on claim/refund.
+  memo: FieldLike[]
 }
 
-/** One `deposit` calldata arg: a field, or the transfer meta's field array. */
+/** One `deposit` calldata arg: a field, or the memo's field array. */
 export type DepositArg = FieldLike | FieldLike[]
 
 /**
