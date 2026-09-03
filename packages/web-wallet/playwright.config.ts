@@ -25,6 +25,11 @@ export default defineConfig({
   workers: 1,
   timeout: 600_000,
   expect: { timeout: 30_000 },
+  // CI abandons the shard on the first failure. These specs are minutes long and share one
+  // helper, so a single wrong locator fails all of them the same way — and paying every
+  // remaining timeout to be told that costs ~19 minutes before anything is reported. Locally the
+  // run continues, where the whole picture is worth more than the wait.
+  maxFailures: process.env.CI ? 1 : 0,
   // The HTML report is what CI uploads; `pnpm test:e2e:report` opens the last local one.
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
