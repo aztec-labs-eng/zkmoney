@@ -159,7 +159,9 @@ export async function deployHarnessTeePortalStack(
       relayerPrivateKey,
       l1Chain: foundry,
       l1RpcUrl: httpUrl,
-      l1ChainTimestampMillis: Number(l1Block.timestamp) * 1000,
+      // registerTeeSigner warps a lagging sandbox chain forward to wall clock; stamp against the
+      // later of the two so the attestation is fresh under either clock.
+      l1ChainTimestampMillis: Math.max(Number(l1Block.timestamp) * 1000, Date.now()),
       // Ignored by trees whose deploy helper predates the option (v4/alpha).
       existingTestToken,
     } as any,

@@ -126,8 +126,11 @@ const emailInitParams = {
   amount: 1_000_000n,
   hash: Fr.fromString("0x1234"),
   token: AztecAddress.fromBigIntUnsafe(44n),
-  from_claimable: 0n,
-  until_claimable: 86_400n,
+  window: {
+    fromClaimable: 0n,
+    untilClaimable: 86_400n,
+    refundableUntil: 0n,
+  },
   registry_address: AztecAddress.fromBigIntUnsafe(55n),
   vkey_hash: Fr.fromString("0x66"),
   paylinkKeys: {
@@ -170,8 +173,9 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.registry_address,
       emailInitParams.vkey_hash,
       emailInitParams.hash,
-      emailInitParams.from_claimable,
-      emailInitParams.until_claimable,
+      emailInitParams.window.fromClaimable,
+      emailInitParams.window.untilClaimable,
+      emailInitParams.window.refundableUntil,
       emailInitParams.token,
       SENDER_ADDR,
       buildTransferMetaForSend({}),
@@ -190,8 +194,9 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
 
     expect(depositSpy).toHaveBeenCalledWith(
       emailInitParams.amount,
-      emailInitParams.from_claimable,
-      emailInitParams.until_claimable,
+      emailInitParams.window.fromClaimable,
+      emailInitParams.window.untilClaimable,
+      emailInitParams.window.refundableUntil,
       emailInitParams.token,
       SENDER_ADDR,
       buildTransferMetaForSend({}),

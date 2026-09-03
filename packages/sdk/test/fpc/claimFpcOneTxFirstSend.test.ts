@@ -119,6 +119,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
         PAYLINK_AMOUNT,
         0n,
         untilClaimable,
+        untilClaimable,
         tokenContract.address,
         userAddr,
         emptyTransferMeta(),

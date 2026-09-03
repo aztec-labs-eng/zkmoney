@@ -71,6 +71,8 @@ export interface ResolvedProfileConfig {
   registry: Address
   /** Absent (or zero — oxide's placeholder convention) on a manifest deployed pre-controller. */
   registrationController?: Address
+  /** Absent (or zero — oxide's placeholder) where oxide's ERC-4337 stack is not deployed. */
+  accountFactory?: Address
   provenance: ProfileProvenance
 }
 
@@ -141,6 +143,10 @@ export async function resolveProfileConfig(
 
   // Optional on the tuple — a missing one would otherwise surface deep in a signing path.
   const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
+  const accountFactory =
+    tuple.accountFactory && !isAllZeroHex(tuple.accountFactory)
+      ? (requireNonZeroL1Address(tuple.accountFactory, "accountFactory") as Address)
+      : undefined
   // Absent or zero (oxide's placeholder) means no controller; anything else must be a real address
   // or it would only fail later, inside SignedTerms typed-data construction.
   let registrationController =
@@ -177,6 +183,7 @@ export async function resolveProfileConfig(
     l1RpcUrl: version.l1RpcUrl,
     registry,
     registrationController,
+    accountFactory,
     provenance: Object.freeze({
       profileId: profile.profileId,
       versionId,

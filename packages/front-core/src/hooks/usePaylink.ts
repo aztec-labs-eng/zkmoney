@@ -25,6 +25,7 @@ import {
   isPaylinkAlreadySpentRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
   getPaylinkServiceFactory,
+  paylinkWindows,
 } from "src/core"
 import {
   useAccountContext,
@@ -268,13 +269,16 @@ export const usePaylink = () => {
         const hash = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect, "")
 
         const nowSeconds = BigInt(Math.floor(Date.now() / 1000))
-        const fromClaimable = nowSeconds
         const useOverride =
           expirySecondsOverride !== undefined &&
           Number.isFinite(expirySecondsOverride) &&
           expirySecondsOverride > 0
-        const untilClaimable =
-          nowSeconds + BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400)
+        // No grace: claimable immediately; the refund window makes cancel-before-claim unnecessary.
+        const windows = paylinkWindows(
+          nowSeconds,
+          BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400),
+          0n,
+        )
         const { atomic: amountBigInt, human: amountHuman } = parseEscrowAmount(
           amount,
           selectedAsset.decimals,
@@ -284,8 +288,7 @@ export const usePaylink = () => {
           amount: amountBigInt,
           hash,
           token: AztecAddress.fromStringUnsafe(selectedAsset.address),
-          from_claimable: fromClaimable,
-          until_claimable: untilClaimable,
+          window: windows,
           // Binds the paylink's secrets to the creator, so every escrow is recoverable from the
           // passkey alone. Undefined falls back to random secrets that live only on the local row.
           masterSecret: await getSecretKey(),
@@ -362,8 +365,9 @@ export const usePaylink = () => {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
           taggingSecret: paylinkParams.taggingSecret?.toString(),
-          fromClaimable: Number(fromClaimable),
-          untilClaimable: Number(untilClaimable),
+          fromClaimable: Number(windows.fromClaimable),
+          untilClaimable: Number(windows.untilClaimable),
+          refundableUntil: Number(windows.refundableUntil),
         })
 
         const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
@@ -704,7 +708,6 @@ export const usePaylink = () => {
     async (
       ids: { queueId: string; operationId: string },
       paylinkParams: PaylinkParams,
-      gracePeriod: boolean,
       opts: {
         isCancelled: () => boolean
         onPreDispatchAbortTerminalized?: () => void
@@ -798,7 +801,6 @@ export const usePaylink = () => {
           paylinkParams.initHash,
           paylinkParams.taggingSecret,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
-          gracePeriod,
           {
             operationId,
             kind: "paylink-refund",

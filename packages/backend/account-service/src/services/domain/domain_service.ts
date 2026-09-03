@@ -11,7 +11,7 @@
  */
 
 import { randomBytes } from "crypto"
-import { buildNameClaimTypedData } from "@oxide/l1-contracts"
+import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 
 import { HttpError } from "../../httpError.js"
@@ -104,6 +104,13 @@ export class DomainService {
 
   get domainOwner(): Address {
     return this.signer.address
+  }
+
+  predictAccount(bootstrap: Address): Address {
+    if (!this.config.accountFactory) {
+      throw new HttpError(503, "no account factory is configured — cannot predict an OxideAccount")
+    }
+    return predictAccountAddressLocally(this.config.accountFactory, bootstrap)
   }
 
   /** Uncompressed key behind `domainOwner` — ClaimFPC pins it to verify NameClaims in-circuit. */

@@ -169,6 +169,20 @@ export const DEFAULT_DECIMALS = 18
 export const SECONDS_IN_A_DAY = 86400n
 
 /**
+ * Seconds after deposit before a paylink becomes claimable. Create sites pass
+ * `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable immediately. The
+ * creator's refund window is independent of this and opens at creation.
+ */
+export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
+
+/**
+ * Seconds before `refundable_until` at which the wallet stops offering Cancel. The refund tx expires
+ * at `refundable_until`, so a cancel proven late is refused at send or never included. Roughly one
+ * web proof plus one slot; tune against measured prove time.
+ */
+export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
+
+/**
  * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
  * half of a deposit's cost — the relayer's L1 fee — is oxide's on-chain `DepositFeeStore` and is
  * read from there; this half has no on-chain counterpart, so it is set here.

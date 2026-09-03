@@ -1,3 +1,4 @@
+import type { PaylinkWindow } from "@obsidion/core/types"
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
@@ -188,8 +189,11 @@ describe("PaylinkService Encryption and URL Tests", () => {
       amount: BigInt(1000000),
       hash: Fr.random(),
       token: await AztecAddress.random(),
-      from_claimable: BigInt(1718582400),
-      until_claimable: BigInt(1718582400) + BigInt(86400),
+      window: {
+        fromClaimable: BigInt(1718582400),
+        untilClaimable: BigInt(1718582400) + BigInt(86400),
+        refundableUntil: 0n,
+      },
       registry_address: await AztecAddress.random(),
       vkey_hash: Fr.fromHexString(ZKJWT_VKEY_HASH),
     }
@@ -214,8 +218,9 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.registry_address,
         mockEmailInput.vkey_hash,
         mockEmailInput.hash,
-        mockEmailInput.from_claimable,
-        mockEmailInput.until_claimable,
+        mockEmailInput.window.fromClaimable,
+        mockEmailInput.window.untilClaimable,
+        mockEmailInput.window.refundableUntil,
         mockEmailInput.token,
         senderAddress,
         buildTransferMetaForSend({}),
@@ -307,51 +312,69 @@ describe("PaylinkService Encryption and URL Tests", () => {
       ).toThrow("token must be provided")
     })
 
-    it("should reject non-bigint timestamps", () => {
-      const invalidInput = {
-        ...mockEmailInput,
-        from_claimable: "123456" as any,
-      }
-      expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
-      ).toThrow("from_claimable must be a bigint")
+    const withWindow = (over: Partial<PaylinkWindow>) => ({
+      ...mockEmailInput,
+      window: { ...mockEmailInput.window, ...over },
+    })
 
-      const invalidInput2 = {
-        ...mockEmailInput,
-        until_claimable: 123456 as any,
-      }
+    it("should reject non-bigint timestamps", () => {
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
-      ).toThrow("until_claimable must be a bigint")
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ fromClaimable: "123456" as any }),
+        ),
+      ).toThrow("fromClaimable must be a bigint")
+      expect(() =>
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ untilClaimable: 123456 as any }),
+        ),
+      ).toThrow("untilClaimable must be a bigint")
+      expect(() =>
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ refundableUntil: 1 as any }),
+        ),
+      ).toThrow("refundableUntil must be a bigint")
     })
 
     it("should reject negative timestamps", () => {
-      const invalidInput = {
-        ...mockEmailInput,
-        from_claimable: -1n,
-      }
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
-      ).toThrow("from_claimable must be non-negative")
-
-      const invalidInput2 = {
-        ...mockEmailInput,
-        until_claimable: -1n,
-      }
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ fromClaimable: -1n }),
+        ),
+      ).toThrow("fromClaimable must be non-negative")
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
-      ).toThrow("until_claimable must be non-negative")
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ untilClaimable: -1n }),
+        ),
+      ).toThrow("untilClaimable must be non-negative")
+      expect(() =>
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ refundableUntil: -1n }),
+        ),
+      ).toThrow("refundableUntil must be non-negative")
     })
 
     it("should reject invalid timestamp range", () => {
-      const invalidInput = {
-        ...mockEmailInput,
-        from_claimable: 1000n,
-        until_claimable: 500n,
-      }
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
-      ).toThrow("until_claimable must be greater than from_claimable")
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ fromClaimable: 1000n, untilClaimable: 500n, refundableUntil: 0n }),
+        ),
+      ).toThrow("untilClaimable must be greater than fromClaimable")
+    })
+
+    it("should reject a refund window outliving the claim window", () => {
+      expect(() =>
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ refundableUntil: mockEmailInput.window.untilClaimable + 1n }),
+        ),
+      ).toThrow("refundableUntil must not exceed untilClaimable")
     })
   })
 })

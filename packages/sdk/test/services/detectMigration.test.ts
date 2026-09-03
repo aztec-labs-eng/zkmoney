@@ -60,6 +60,11 @@ function mapCache() {
 
 const TUPLE_A = { portal: PORTAL_A, l2Token: L2_TOKEN_A, timestamp: "2026-08-01T00:00:00Z" }
 const TUPLE_B = { portal: PORTAL_B, l2Token: L2_TOKEN_B, timestamp: "2026-08-15T00:00:00Z" }
+const TUPLE_C = {
+  portal: "0x" + "ee".repeat(20),
+  l2Token: "0x" + "03".repeat(32),
+  timestamp: "2026-08-20T00:00:00Z",
+}
 
 describe("IntraRollupMigrationService.detectMigration", () => {
   it("baselines silently on first run", async () => {
@@ -170,6 +175,17 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     expect(rolled.historic).toHaveLength(1)
     expect(rolled.historic[0]!.portal).toBe(PORTAL_A)
     expect(rolled.historic[0]!.l2Token).toBe(L2_TOKEN_A)
+  })
+
+  it("keeps every retired deployment after two rolls (A → B → C)", async () => {
+    const twice = await IntraRollupMigrationService.detectHistoricDeployments({
+      manifestUrl: MANIFEST_URL,
+      version: VERSION,
+      fetchImpl: fetchReturning(manifest(TUPLE_C, [TUPLE_B, TUPLE_A])),
+    })
+    expect(twice.current.portal).toBe(TUPLE_C.portal)
+    // Funds stuck on A must still be probed once the app is on C.
+    expect(twice.historic.map((t) => t.portal)).toEqual([PORTAL_B, PORTAL_A])
   })
 
   it("throws on a failed fetch", async () => {

@@ -126,6 +126,8 @@ export type PaylinkTransaction = BaseTransaction & {
    */
   fromClaimable?: number
   untilClaimable?: number
+  /** End of the creator refund window (unix seconds), which opens at creation. */
+  refundableUntil?: number
   tokenAddress?: string
   paylink?: string
   /** Creator's memo: set at create; on a claim row, read from the escrow note. */

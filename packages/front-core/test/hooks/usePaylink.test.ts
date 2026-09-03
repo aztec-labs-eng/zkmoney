@@ -562,7 +562,6 @@ describe("usePaylink.refundPaylink", () => {
       await result.current.refundPaylink(
         { queueId: "rq-1", operationId: "rop-1" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => false },
       )
     })
@@ -602,7 +601,6 @@ describe("usePaylink.refundPaylink", () => {
       await result.current.refundPaylink(
         { queueId: "rq-mark", operationId: "rop-mark" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => false, onPreDispatchAbortTerminalized },
       )
     })
@@ -631,7 +629,6 @@ describe("usePaylink.refundPaylink", () => {
       await result.current.refundPaylink(
         { queueId: "rq-un", operationId: "rop-un" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => cancelled, onPreDispatchAbortTerminalized },
       )
     })
@@ -652,7 +649,6 @@ describe("usePaylink.refundPaylink", () => {
       await result.current.refundPaylink(
         { queueId: "rq-persist", operationId: "rop-persist" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => false },
       )
     })
@@ -675,7 +671,6 @@ describe("usePaylink.refundPaylink", () => {
       await result.current.refundPaylink(
         { queueId: "rq-fail", operationId: "rop-fail" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => false },
       )
     })
@@ -691,14 +686,13 @@ describe("usePaylink.refundPaylink", () => {
 })
 
 // ===========================================================================
-// refund reads storage, grace/expired selection, already-spent
-// backstop, double-refund guard. Storage is the source of truth; the
-// reconstruction of params happens at the caller, so these exercise the
-// gracePeriod boolean forwarding + the hook-side guards/mapping.
+// refund reads storage, already-spent backstop, double-refund guard. Storage
+// is the source of truth; the reconstruction of params happens at the caller,
+// so these exercise the forwarding + the hook-side guards/mapping.
 // ===========================================================================
 describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () => {
-  it("forwards gracePeriod=true → refund_pre_claim selected (grace window)", async () => {
-    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xgrace"))
+  it("forwards the params to PaylinkService.refundPaylink without a branch flag", async () => {
+    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xrefund"))
     const { result, unmount } = renderUsePaylink()
     await waitForServiceReady(result)
 
@@ -706,32 +700,13 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
       await result.current.refundPaylink(
         { queueId: "g-1", operationId: "gop-1" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => false },
       )
     })
 
-    // The hook passes gracePeriod straight through as the 6th positional arg
-    // to PaylinkService.refundPaylink — the SDK picks refund_pre_claim on true.
-    expect(paylinkServiceRefund.mock.calls[0]?.[5]).toBe(true)
-    unmount()
-  })
-
-  it("forwards gracePeriod=false → refund_post_claim selected (expired)", async () => {
-    paylinkServiceRefund.mockResolvedValue(buildClaimResult("0xexpired"))
-    const { result, unmount } = renderUsePaylink()
-    await waitForServiceReady(result)
-
-    await act(async () => {
-      await result.current.refundPaylink(
-        { queueId: "e-1", operationId: "eop-1" },
-        stubPaylinkParams() as never,
-        false,
-        { isCancelled: () => false },
-      )
-    })
-
-    expect(paylinkServiceRefund.mock.calls[0]?.[5]).toBe(false)
+    // The contract decides in-window vs expired from chain time; the 6th arg is the options bag.
+    expect(paylinkServiceRefund).toHaveBeenCalledTimes(1)
+    expect(paylinkServiceRefund.mock.calls[0]?.[5]).toMatchObject({ kind: "paylink-refund" })
     unmount()
   })
 
@@ -745,7 +720,6 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
       res = await result.current.refundPaylink(
         { queueId: "spent-1", operationId: "sop-1" },
         stubPaylinkParams() as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -772,7 +746,6 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
       res = await result.current.refundPaylink(
         { queueId: "net-1", operationId: "nop-1" },
         stubPaylinkParams() as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -800,7 +773,6 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
       res = await result.current.refundPaylink(
         { queueId: "dup-1", operationId: "dop-1" },
         params as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -825,7 +797,6 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
       res = await result.current.refundPaylink(
         { queueId: "race-2", operationId: "rop-b" },
         params as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -849,7 +820,6 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
       await result.current.refundPaylink(
         { queueId: "ok-1", operationId: "ook-1" },
         params as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -870,7 +840,6 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
       await result.current.refundPaylink(
         { queueId: "abort-1", operationId: "aop-1" },
         stubPaylinkParams() as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -907,7 +876,6 @@ describe("usePaylink.refundPaylink — bug-fix regressions (U1)", () => {
       await result.current.refundPaylink(
         { queueId: "if-1", operationId: "ifop-1" },
         params as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -930,7 +898,6 @@ describe("usePaylink.refundPaylink — bug-fix regressions (U1)", () => {
       res = await result.current.refundPaylink(
         { queueId: "tag-1", operationId: "tagop-1" },
         params as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -966,7 +933,6 @@ describe("usePaylink.refundPaylink — bug-fix regressions (U1)", () => {
       await result.current.refundPaylink(
         { queueId: "acct-1", operationId: "acctop-1" },
         params as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -1001,7 +967,6 @@ describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)"
       res = await result.current.refundPayment(
         { queueId: "e-spent-1", operationId: "esop-1" },
         stubPaylinkParams() as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -1028,7 +993,6 @@ describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)"
       res = await result.current.refundPayment(
         { queueId: "e-dup-1", operationId: "edop-1" },
         params as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -1047,7 +1011,6 @@ describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)"
       await result.current.refundPayment(
         { queueId: "e-ok-1", operationId: "eook-1" },
         stubPaylinkParams() as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -1074,7 +1037,6 @@ describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)"
       await result.current.refundPayment(
         { queueId: "e-if-1", operationId: "e-ifop-1" },
         params as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -1096,7 +1058,6 @@ describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)"
       res = await result.current.refundPayment(
         { queueId: "e-tag-1", operationId: "e-tagop-1" },
         params as never,
-        false,
         { isCancelled: () => false },
       )
     })
@@ -1460,7 +1421,6 @@ describe("usePaylinkEmail.refundPayment", () => {
       await result.current.refundPayment(
         { queueId: "erq-1", operationId: "erop-1" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => false },
       )
     })
@@ -1495,7 +1455,6 @@ describe("usePaylinkEmail.refundPayment", () => {
       await result.current.refundPayment(
         { queueId: "erq-cancel", operationId: "erop-cancel" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => true, onPreDispatchAbortTerminalized },
       )
     })
@@ -1521,7 +1480,6 @@ describe("usePaylinkEmail.refundPayment", () => {
       await result.current.refundPayment(
         { queueId: "erq-mark", operationId: "erop-mark" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => false, onPreDispatchAbortTerminalized },
       )
     })
@@ -1550,7 +1508,6 @@ describe("usePaylinkEmail.refundPayment", () => {
       await result.current.refundPayment(
         { queueId: "erq-un", operationId: "erop-un" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => cancelled, onPreDispatchAbortTerminalized },
       )
     })
@@ -1571,7 +1528,6 @@ describe("usePaylinkEmail.refundPayment", () => {
       await result.current.refundPayment(
         { queueId: "erq-persist", operationId: "erop-persist" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => false },
       )
     })
@@ -1594,7 +1550,6 @@ describe("usePaylinkEmail.refundPayment", () => {
       await result.current.refundPayment(
         { queueId: "erq-fail", operationId: "erop-fail" },
         stubPaylinkParams() as never,
-        true,
         { isCancelled: () => false },
       )
     })
@@ -1622,7 +1577,10 @@ const createInitParams = () => paylinkServiceCreate.mock.calls[0]?.[0]
 const expectWindow = (deltaSeconds: number) => {
   const initParams = createInitParams()
   expect(initParams).toBeDefined()
-  expect(initParams.until_claimable - initParams.from_claimable).toBe(BigInt(deltaSeconds))
+  const { window } = initParams
+  expect(window.untilClaimable - window.fromClaimable).toBe(BigInt(deltaSeconds))
+  // Refund window runs from creation to expiry (paylinkWindows default).
+  expect(window.refundableUntil).toBe(window.untilClaimable)
 }
 
 describe("usePaylink.createDirectPaylink — expiry window (Unit 1)", () => {

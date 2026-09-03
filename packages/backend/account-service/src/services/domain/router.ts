@@ -3,6 +3,8 @@
  *   GET  /domain/info       - open; reports registry + chainId + domainOwner
  *   GET  /domain/available  - open; global availability probe (available / reserved / blocked),
  *                             issues nothing — a pre-commit check before the passkey ceremony
+ *   GET  /domain/account    - open; the OxideAccount predicted for a bootstrap EOA — the subject a
+ *                             reservation must bind so the wallet's later sign replays it
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline} plus an
  *                             optional campaign fee waiver
  *
@@ -13,7 +15,7 @@
 
 import { Router, type Request, type RequestHandler } from "express"
 import { z } from "zod"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 
 import { validateRequest } from "../../middleware/validation.js"
 import { respondHttpError } from "../../httpError.js"
@@ -40,6 +42,10 @@ const SignSchema = z.object({
 
 const AvailableSchema = z.object({
   nameHash: z.string().regex(HEX32, "nameHash must be a 0x 32-byte hex string"),
+})
+
+const AccountSchema = z.object({
+  bootstrap: z.string().regex(ADDRESS, "bootstrap must be a 0x 20-byte address"),
 })
 
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
@@ -70,6 +76,14 @@ export function createDomainRouter(
       res.json({ status })
     } catch (err) {
       respondHttpError(res, err, "domain/available")
+    }
+  })
+
+  router.get("/account", validateRequest(AccountSchema, "query"), (req, res) => {
+    try {
+      res.json({ account: service.predictAccount(String(req.query.bootstrap) as Address) })
+    } catch (err) {
+      respondHttpError(res, err, "domain/account")
     }
   })
 

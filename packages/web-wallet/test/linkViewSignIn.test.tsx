@@ -14,6 +14,10 @@ const showErrorModal = vi.fn()
 const showReportableError = vi.fn()
 const obtainEmailClaimProof = vi.fn()
 const claimSponsoredLink = vi.fn()
+const recoverSponsoredLink = vi.fn()
+const CHAIN_NOW = 1_800_000_000
+const chainNowRef = { now: CHAIN_NOW }
+const creatorActionRef: { action: "cancel" | "reclaim" | null } = { action: null }
 const emitLinkOpened = vi.fn()
 /** Resolves when the in-flight status check should finish — hang it to assert sign-in stays parallel. */
 let resolveViewLink: ((value: unknown) => void) | undefined
@@ -37,7 +41,7 @@ let linkFlavor: "direct" | "email" = "direct"
 // would re-fire the status effect forever. rollupAddress gates usePaylinkDeps, so tests mutate the
 // field in place (identity stays stable) and beforeEach restores it.
 const ROLLUP_ADDRESS = "0x" + "ab".repeat(20)
-const aztec = { obsidionWallet: {}, rollupAddress: ROLLUP_ADDRESS }
+const aztec = { obsidionWallet: { node: {} }, rollupAddress: ROLLUP_ADDRESS }
 const asset = { tokenService: {}, teeSigner: {} }
 const contracts = { contractService: {} }
 
@@ -51,9 +55,20 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => aztec,
   useAssetContext: () => asset,
   useContractServiceContext: () => contracts,
+  isPaylinkAlreadySpentRevert: () => false,
+  isPaylinkWindowRevert: () => false,
+  PAYLINK_ALREADY_SPENT_MESSAGE: "already spent",
   NETWORK_STORAGE_KEY: "obsidion_network",
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({ unlock }) }))
+vi.mock("../src/features/paylink/chainTime", () => ({
+  CHAIN_POLL_MS: 1000,
+  latestChainSeconds: async () => chainNowRef.now,
+  usePolledChainSeconds: () => chainNowRef.now,
+}))
+vi.mock("../src/features/paylink/creatorLinkActions", () => ({
+  creatorLinkAction: () => creatorActionRef.action,
+}))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => identity,
 }))
@@ -73,8 +88,8 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   viewLink: (...args: unknown[]) => viewLinkMock(...args),
   claimSponsoredLink: (...args: unknown[]) => claimSponsoredLink(...args),
   creatorRowFor: vi.fn(async () => creatorRow),
+  recoverSponsoredLink: (...args: unknown[]) => recoverSponsoredLink(...args),
   emitLinkOpened: (...args: unknown[]) => emitLinkOpened(...args),
-  refundSponsoredLink: vi.fn(),
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({
   emailClaimAvailable: () => true,
@@ -139,8 +154,13 @@ describe("LinkViewScreen sign-in", () => {
     })
   }
   const cta = () => container.querySelector("button")
+  const buttonNamed = (title: string) =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === title)
 
-  const settleStatus = async (status: "unclaimed" | "claimed" = "unclaimed") => {
+  const settleStatus = async (
+    status: "unclaimed" | "claimed" = "unclaimed",
+    extra: Record<string, unknown> = {},
+  ) => {
     await act(async () => {
       resolveViewLink?.({
         id: FRAGMENT,
@@ -150,6 +170,7 @@ describe("LinkViewScreen sign-in", () => {
         status,
         flavor: linkFlavor,
         createdAt: 0,
+        ...extra,
       })
     })
   }
@@ -158,6 +179,8 @@ describe("LinkViewScreen sign-in", () => {
     vi.clearAllMocks()
     resolveViewLink = undefined
     linkFlavor = "direct"
+    chainNowRef.now = CHAIN_NOW
+    creatorActionRef.action = null
     identity = { handle: "creator", address: "0xself" }
     creatorRow = { obsidionAccountAddress: "0xself" }
     aztec.rollupAddress = ROLLUP_ADDRESS
@@ -328,5 +351,80 @@ describe("LinkViewScreen sign-in", () => {
     })
     expect(showReportableError).not.toHaveBeenCalled()
     expect(claimSponsoredLink).not.toHaveBeenCalled()
+  })
+
+  it("shows a claim countdown instead of Claim while the grace window is open", async () => {
+    accountState.obsidionAccount = account
+    accountState.accountExists = true
+    await render()
+    await settleStatus("unclaimed", { claimableFrom: CHAIN_NOW + 100 })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(container.textContent).toContain("Claim available in 1:40")
+    expect(buttonNamed("Claim privately")).toBeUndefined()
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
+  })
+
+  it("offers Claim once chain time reaches from_claimable", async () => {
+    accountState.obsidionAccount = account
+    accountState.accountExists = true
+    await render()
+    await settleStatus("unclaimed", { claimableFrom: CHAIN_NOW })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(cta()?.textContent).toBe("Claim privately")
+    expect(container.textContent).not.toContain("Claim available in")
+  })
+
+  it("offers Cancel (not Reclaim or Claim) to the creator inside the refund window", async () => {
+    accountState.obsidionAccount = account
+    accountState.accountExists = true
+    creatorRow = { refundableUntil: CHAIN_NOW + 100 }
+    creatorActionRef.action = "cancel"
+    recoverSponsoredLink.mockResolvedValue(undefined)
+    await render()
+    await settleStatus()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(cta()?.textContent).toBe("Cancel link")
+    expect(container.textContent).toContain("Nobody has claimed this link yet")
+    expect(buttonNamed("Claim privately")).toBeUndefined()
+    expect(buttonNamed("Reclaim funds")).toBeUndefined()
+    await act(async () => cta()!.click())
+    expect(recoverSponsoredLink).toHaveBeenCalledOnce()
+  })
+
+  it("tells the creator the link is not claimable yet while its grace window is open", async () => {
+    accountState.obsidionAccount = account
+    accountState.accountExists = true
+    creatorRow = { refundableUntil: CHAIN_NOW + 100 }
+    creatorActionRef.action = "cancel"
+    await render()
+    await settleStatus("unclaimed", { claimableFrom: CHAIN_NOW + 100 })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(cta()?.textContent).toBe("Cancel link")
+    expect(container.textContent).toContain("This link is not claimable yet")
+    expect(container.textContent).not.toContain("Claim available in")
+  })
+
+  it("offers Reclaim to the creator after the claim window closes", async () => {
+    accountState.obsidionAccount = account
+    accountState.accountExists = true
+    creatorRow = { untilClaimable: CHAIN_NOW - 1 }
+    creatorActionRef.action = "reclaim"
+    recoverSponsoredLink.mockResolvedValue(undefined)
+    await render()
+    await settleStatus()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(cta()?.textContent).toBe("Reclaim funds")
+    await act(async () => cta()!.click())
+    expect(recoverSponsoredLink).toHaveBeenCalledOnce()
   })
 })

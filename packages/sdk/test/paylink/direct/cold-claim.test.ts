@@ -154,8 +154,11 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
         amount: 1000000n,
         hash: commitment,
         token,
-        from_claimable: 0n,
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkDirect,

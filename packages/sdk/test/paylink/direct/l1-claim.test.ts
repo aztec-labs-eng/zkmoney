@@ -10,6 +10,7 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import type { PaylinkWindow } from "@obsidion/core/types"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
@@ -123,7 +124,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
     )
   }, 600_000)
 
-  async function createDirectPaylink(window: { from: bigint; until: bigint }) {
+  async function createDirectPaylink(window: PaylinkWindow) {
     const balanceBefore = await tokenService.getBalance(senderAccount)
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
     const params = await paylinkService.createPaylinkContract(
@@ -131,8 +132,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
         amount: AMOUNT,
         hash: commitment,
         token,
-        from_claimable: window.from,
-        until_claimable: window.until,
+        window,
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
@@ -143,8 +143,9 @@ describe("PaylinkDirect: claim_to_l1", () => {
     return params
   }
 
-  async function openWindow() {
-    return { from: 0n, until: BigInt((await getChainTimestamp(node)) + 86400) }
+  async function openWindow(): Promise<PaylinkWindow> {
+    const until = BigInt((await getChainTimestamp(node)) + 86400)
+    return { fromClaimable: 0n, untilClaimable: until, refundableUntil: until }
   }
 
   async function claimToL1(
@@ -182,14 +183,13 @@ describe("PaylinkDirect: claim_to_l1", () => {
     )
   }
 
-  async function refund(params: PaylinkParams, preClaim: boolean) {
+  async function refund(params: PaylinkParams) {
     const result = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkDirect,
       params.secret,
       params.initHash,
       params.taggingSecret!,
       new TxHash(Fr.fromString(params.txHash)),
-      preClaim,
     )
     await result.txHash
     await result.txPromise
@@ -243,24 +243,32 @@ describe("PaylinkDirect: claim_to_l1", () => {
     ).rejects.toThrow()
   }, 400_000)
 
-  it("rejects a claim after the window closes and leaves the post-claim refund open", async () => {
-    const params = await createDirectPaylink({ from: 0n, until: 1n })
+  it("rejects a claim after the window closes and leaves the expired refund open", async () => {
+    const params = await createDirectPaylink({
+      fromClaimable: 0n,
+      untilClaimable: 1n,
+      refundableUntil: 0n,
+    })
     await expect(claimToL1(params, L1_RECIPIENT)).rejects.toThrow()
     expect(await isClaimed(params)).toBe(false)
 
     const before = await tokenService.getBalance(senderAccount)
-    await refund(params, false)
+    await refund(params)
     expect(await tokenService.getBalance(senderAccount)).toBeGreaterThan(before)
   }, 300_000)
 
-  it("rejects a claim before the window opens and leaves the pre-claim refund open", async () => {
+  it("rejects a claim before the window opens and leaves the in-window refund open", async () => {
     const now = BigInt(await getChainTimestamp(node))
-    const params = await createDirectPaylink({ from: now + 86400n, until: now + 86500n })
+    const params = await createDirectPaylink({
+      fromClaimable: now + 86400n,
+      untilClaimable: now + 86500n,
+      refundableUntil: now + 86500n,
+    })
     await expect(claimToL1(params, L1_RECIPIENT)).rejects.toThrow()
     expect(await isClaimed(params)).toBe(false)
 
     const before = await tokenService.getBalance(senderAccount)
-    await refund(params, true)
+    await refund(params)
     expect(await tokenService.getBalance(senderAccount)).toBeGreaterThan(before)
   }, 300_000)
 
