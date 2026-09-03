@@ -114,9 +114,9 @@ jobs:
       - name: Cache Noir package store
         uses: actions/cache@v4
         with:
-          path: ~/.cache/obsidion-noir
+          path: .noir-store
           key: ${{ steps.store-key.outputs.key }}
-          restore-keys: noir-store-v1-
+          restore-keys: noir-store-v2-
 
       - name: Restore compiled packages
         id: noir
