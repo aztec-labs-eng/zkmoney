@@ -74,8 +74,8 @@ export function ShareTagFlow() {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="#bfc2d7" aria-hidden>
             <path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm1 9h-2v6h2v-6Zm0-4h-2v2h2V7Z" />
           </svg>
-          Your X handle is your payment tag &lsquo;handle.zk.money&rsquo; instead of a complex 0x
-          address. Your balance and history stay private.
+          People pay you at &lsquo;handle.zk.money&rsquo; instead of a complex 0x address. Your
+          balance and history stay private.
         </p>
       </div>
     </Modal>
