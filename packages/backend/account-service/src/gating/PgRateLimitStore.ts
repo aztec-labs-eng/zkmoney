@@ -132,19 +132,30 @@ export class PgRateLimitStore {
     return { totalHits: row.hits, resetTime: new Date(Date.now() + remainingMs) }
   }
 
-  /** True while a mark for this key is live. Read-only — a probe must never charge anything. */
-  async isMarked(namespace: string, key: string): Promise<boolean> {
+  /**
+   * Claim a key for one window, answering whether THIS call took it. One statement, so two
+   * concurrent requests for the same key cannot both come away believing they were first and each
+   * spend a slot on one name. A claim whose window has lapsed is taken again on a fresh window.
+   */
+  async claim(namespace: string, key: string, windowMs: number): Promise<boolean> {
     const { rowCount } = await this.pool.query(
-      `SELECT 1 FROM rate_limit_counters
-        WHERE namespace = $1 AND key_hash = $2 AND expires_at > now()`,
-      [namespace, this.hash(namespace, key)],
+      `INSERT INTO rate_limit_counters (namespace, key_hash, hits, expires_at)
+       VALUES ($1, $2, 1, now() + make_interval(secs => $3))
+       ON CONFLICT (namespace, key_hash) DO UPDATE
+         SET hits = 1, expires_at = now() + make_interval(secs => $3)
+       WHERE rate_limit_counters.expires_at <= now()
+       RETURNING 1`,
+      [namespace, this.hash(namespace, key), windowMs / 1000],
     )
     return (rowCount ?? 0) > 0
   }
 
-  /** Record a key as spent for one window. Re-marking keeps the original expiry. */
-  async mark(namespace: string, key: string, windowMs: number): Promise<void> {
-    await this.increment(namespace, key, windowMs)
+  /** Give a claim back, so a refused request is never recorded as one that paid. */
+  async release(namespace: string, key: string): Promise<void> {
+    await this.pool.query(
+      `DELETE FROM rate_limit_counters WHERE namespace = $1 AND key_hash = $2`,
+      [namespace, this.hash(namespace, key)],
+    )
   }
 
   private async decrement(namespace: string, key: string): Promise<void> {

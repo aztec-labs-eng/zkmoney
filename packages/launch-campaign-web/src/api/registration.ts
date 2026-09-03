@@ -10,9 +10,9 @@
  * rate limiter are the actual authority — this route only relays the body, the signature header, and
  * whatever status/body/Retry-After the service answers with.
  *
- * Both forwards carry the end user's address as `x-forwarded-for`: account-service keys its
- * `/domain/sign` rate limiter on the client IP, and a server-to-server hop would otherwise present
- * this Lambda's egress address, collapsing every campaign user into one budget.
+ * Both forwards name the end user to account-service, which keys its `/domain/sign` rate limiter on
+ * the viewer address: a server-to-server hop otherwise presents this Lambda's egress address and
+ * collapses every campaign user into one budget. See `viewerHeaders`.
  *
  * The forward uses Node's `http`/`https` directly, NOT `fetch`: undici enforces the same WHATWG
  * "bad ports" list the browser does, so `fetch` to :5060 throws `bad port` before it ever connects.
@@ -68,6 +68,26 @@ async function withBackoff<T>(
 
 export interface ReserveNameDeps {
   accountServiceUrl: string
+  /**
+   * Shared secret that lets these calls name the viewer they are made for. Without it
+   * account-service budgets every campaign visitor against this app's egress address, because
+   * that address is the socket peer it sees. Empty just falls back to that.
+   */
+  trustedProxyToken: string
+}
+
+/** Mirrors account-service's `gating/rateLimiting.ts`; kept literal, this app takes no workspace deps. */
+export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
+export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
+
+/**
+ * Names the viewer to account-service's limiter. `x-forwarded-for` cannot do this job: CloudFront
+ * and the ALB append to whatever we write, so account-service's `trust proxy` hop count resolves
+ * our own egress rather than the address we meant.
+ */
+function viewerHeaders(token: string, viewer: string | null): Record<string, string> {
+  if (!token || !viewer) return {}
+  return { [PROXY_TOKEN_HEADER]: token, [VIEWER_IP_HEADER]: viewer }
 }
 
 export interface ReserveNameRequest {
@@ -76,7 +96,7 @@ export interface ReserveNameRequest {
   userAddress: string
   signature: string | undefined
   /** The end user's address, relayed so account-service's limiter budgets per viewer. */
-  forwardedFor: string | null
+  viewerAddress: string | null
 }
 
 export interface ReserveNameResult {
@@ -159,7 +179,7 @@ export async function proxyReserveName(
           {
             "content-type": "application/json",
             [BOOTSTRAP_SIGNATURE_HEADER]: signature,
-            ...(req.forwardedFor ? { "x-forwarded-for": req.forwardedFor } : {}),
+            ...viewerHeaders(deps.trustedProxyToken, req.viewerAddress),
           },
           JSON.stringify({
             keyId: req.keyId,
@@ -182,7 +202,7 @@ export interface CheckAvailabilityRequest {
   /** Wire domain the handle hashes against; mirrors the client's `VITE_ENS_DOMAIN`. */
   ensDomain: string
   /** The end user's address, relayed so account-service's limiter budgets per viewer. */
-  forwardedFor: string | null
+  viewerAddress: string | null
 }
 
 export interface CheckAvailabilityResult {
@@ -192,7 +212,10 @@ export interface CheckAvailabilityResult {
 
 /** GET JSON over Node http/https (same reason as `postJson`: undici's fetch refuses :5060/:8060 as
  * unsafe ports), relaying the raw status and parsed body. Rejects on a transport error. */
-function getJson(url: string, headers: Record<string, string>): Promise<CheckAvailabilityResult> {
+function getJson(
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<CheckAvailabilityResult> {
   const u = new URL(url)
   const request = u.protocol === "https:" ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
@@ -253,7 +276,7 @@ export async function proxyCheckAvailability(
       () =>
         getJson(
           `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/available?nameHash=${nameHash}`,
-          req.forwardedFor ? { "x-forwarded-for": req.forwardedFor } : {},
+          viewerHeaders(deps.trustedProxyToken, req.viewerAddress),
         ),
       (r) => r.status >= 500,
     )
@@ -279,7 +302,7 @@ const ACCOUNT_UNAVAILABLE: PredictAccountResult = {
 }
 
 export async function proxyPredictAccount(
-  deps: ReserveNameDeps,
+  deps: Pick<ReserveNameDeps, "accountServiceUrl">,
   req: PredictAccountRequest,
 ): Promise<PredictAccountResult> {
   if (!ADDRESS.test(req.bootstrap)) {

@@ -51,6 +51,9 @@ export interface ServerEnv {
   accountServiceUrl: string
   /** Edge-stamped secret proving a request reached the API through Vercel; "" disables the check. */
   originSecret: string
+  /** Shared with account-service, letting this app name the viewer a proxied call is made for so
+   * its limiter budgets per visitor rather than per Lambda; "" leaves that keying to the peer. */
+  trustedProxyToken: string
   /** Wire domain the availability proxy hashes handles against (`/domain/available`). Read from the
    * SAME `VITE_ENS_DOMAIN` the client hashes with, so the checked name can never drift from the
    * reserved one. */
@@ -104,9 +107,18 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     env.ACCOUNT_SERVICE_URL?.trim() || (deployed ? "" : "http://localhost:8060")
   if (!accountServiceUrl) problems.push("ACCOUNT_SERVICE_URL is required in deployed environments")
 
-  // Shared with the edge middleware (lib/originTrust.ts). Unset leaves forwarded client addresses
-  // trusted, which is what a deployment without the middleware stamp needs.
+  // Shared with the edge middleware (lib/originTrust.ts). Unset, any caller can claim any client
+  // address, and the per-IP limits are then keyed on a header the attacker chooses. Deployed
+  // environments must set it: the AWS API origin is publicly resolvable, so nothing else keeps a
+  // request that skipped the edge from being believed.
   const originSecret = env.CAMPAIGN_ORIGIN_SECRET?.trim() ?? ""
+  if (deployed && !originSecret) {
+    problems.push("CAMPAIGN_ORIGIN_SECRET is required in deployed environments")
+  }
+
+  // Optional: unset means account-service budgets every campaign visitor against this app's egress
+  // address. Must match ACCOUNT_TRUSTED_PROXY_TOKEN there.
+  const trustedProxyToken = env.ACCOUNT_TRUSTED_PROXY_TOKEN?.trim() ?? ""
 
   // The client's own `VITE_ENS_DOMAIN` (visible to the server via process.env), so one value feeds
   // both the reserve hash and the availability hash; same default as Register.tsx.
@@ -167,6 +179,7 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     authSecret,
     accountServiceUrl,
     originSecret,
+    trustedProxyToken,
     ensDomain,
     db,
     inviteBaseUrl,

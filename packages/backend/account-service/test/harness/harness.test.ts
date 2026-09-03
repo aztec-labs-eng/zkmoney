@@ -47,6 +47,7 @@ describe("domainOnlyConfig", () => {
       port: 0,
       enabledServices: ["domain"],
       IS_TEST_MODE: true,
+      trustedProxyToken: "",
       freeze: false,
       chainId: 31337n,
       registry: `0x${"11".repeat(20)}`,

@@ -57,7 +57,14 @@ export function inviteDomainRewrite(
  */
 function originStamp(): Record<string, string> {
   const secret = process.env.CAMPAIGN_ORIGIN_SECRET?.trim()
-  return secret ? { [`x-middleware-request-${ORIGIN_VERIFY_HEADER}`]: secret } : {}
+  if (!secret) return {}
+  // Vercel applies an `x-middleware-request-*` value only when `x-middleware-override-headers`
+  // names it. Without the list the header is silently dropped, the API sees every rewritten
+  // request as unstamped, and every viewer collapses onto the edge's own address.
+  return {
+    "x-middleware-override-headers": ORIGIN_VERIFY_HEADER,
+    [`x-middleware-request-${ORIGIN_VERIFY_HEADER}`]: secret,
+  }
 }
 
 /** Hands the request on unchanged, carrying the stamp when one is configured. */

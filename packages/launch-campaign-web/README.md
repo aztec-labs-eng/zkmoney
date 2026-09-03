@@ -382,6 +382,11 @@ One-time setup:
   middleware stamps it on what it forwards and the API believes forwarded client addresses only
   when it matches, so the per-IP rate limits key on the viewer rather than the Vercel edge. Set
   Vercel first: an API reading a secret the edge does not stamp sees every visitor as one client.
+  Required in deployed environments — the AWS origin is publicly resolvable, so without the stamp
+  any caller can name any client address.
+- The API secret and account-service: `ACCOUNT_TRUSTED_PROXY_TOKEN`, the same value in both. The
+  reserve and availability proxies present it alongside the visitor's address, which is the only
+  way account-service can budget per visitor rather than per Lambda for campaign traffic.
 - GitHub secrets: `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
   `VERCEL_ORG_ID`. Every deploy is attributed to the shared token; selecting a per-actor
   `VERCEL_TOKEN_<ACTOR>` required handing `toJSON(secrets)` — the whole repository secret store — to

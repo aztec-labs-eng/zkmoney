@@ -14,8 +14,12 @@ export { disabledLimiters } from "../../src/gating/rateLimiting.js"
 import { TEST_PEPPER } from "./config.js"
 
 /** Real limiters over the throwaway Postgres, for tests that assert on budgets. */
-export function liveLimiters(pool: Pool): AccountServiceLimiters {
-  return createLimiters(new PgRateLimitStore({ pool, pepper: TEST_PEPPER }), false)
+export function liveLimiters(pool: Pool, trustedProxyToken = ""): AccountServiceLimiters {
+  return createLimiters(
+    new PgRateLimitStore({ pool, pepper: TEST_PEPPER }),
+    false,
+    trustedProxyToken,
+  )
 }
 
 /** Reset every counter. Call in `beforeEach` wherever a live limiter is mounted. */

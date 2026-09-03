@@ -143,6 +143,7 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   accountServiceUrl: "http://localhost:5060",
   ensDomain: "oxidestaging.eth",
   originSecret: "",
+  trustedProxyToken: "",
   rateLimitPepper: "launch-campaign-dev-pepper",
 }
 
@@ -170,11 +171,16 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * real use — a name pick types several characters, a share fires a few actions. Each bucket is
    * counted separately, so a flood on one route never spends another's allowance.
    */
-  const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) => clientAddress(c, ctx.originSecret))
+  const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) =>
+    clientAddress(c, ctx.originSecret),
+  )
   app.use("/api/auth/*", limiter.limit("auth", { limit: 15, windowMs: MINUTE }))
   app.use("/api/eligibility/tree", limiter.limit("tree", { limit: 5, windowMs: MINUTE }))
   app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 3, windowMs: 60 * MINUTE }))
-  app.use("/api/registration/available", limiter.limit("available", { limit: 15, windowMs: MINUTE }))
+  app.use(
+    "/api/registration/available",
+    limiter.limit("available", { limit: 15, windowMs: MINUTE }),
+  )
   app.use("/api/actions/*", limiter.limit("actions", { limit: 5, windowMs: MINUTE }))
   app.use("/api/push/*", limiter.limit("push", { limit: 30, windowMs: MINUTE }))
   app.use("/invite/:code", limiter.limit("invite-visit", { limit: 30, windowMs: MINUTE }))
@@ -203,13 +209,13 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       userAddress?: unknown
     } | null
     const result = await proxyReserveName(
-      { accountServiceUrl: ctx.accountServiceUrl },
+      { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
       {
         keyId: typeof body?.keyId === "string" ? body.keyId : "",
         nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
         userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
-        forwardedFor: clientAddress(c, ctx.originSecret),
+        viewerAddress: clientAddress(c, ctx.originSecret),
       },
     )
     if (result.retryAfterSec !== undefined) {
@@ -232,11 +238,11 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * answers `{ status: "unknown" }` and an unreachable one a 503, both "unknown" to the client. */
   app.get("/api/registration/available", async (c) => {
     const result = await proxyCheckAvailability(
-      { accountServiceUrl: ctx.accountServiceUrl },
+      { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
       {
         handle: c.req.query("handle") ?? "",
         ensDomain: ctx.ensDomain,
-        forwardedFor: clientAddress(c, ctx.originSecret),
+        viewerAddress: clientAddress(c, ctx.originSecret),
       },
     )
     return c.json(result.body as object, result.status as ContentfulStatusCode)
@@ -397,7 +403,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   /** Admission for the wallet (src/api/admissionVerify.ts): signature-authenticated and
    * cookie-free, so it is CORS-open for the wallet origin. */
   app.use("/api/admission/verify", cors())
-  app.use("/api/admission/verify", limiter.limit("admission-verify", { limit: 10, windowMs: MINUTE }))
+  app.use(
+    "/api/admission/verify",
+    limiter.limit("admission-verify", { limit: 10, windowMs: MINUTE }),
+  )
   app.post("/api/admission/verify", async (c) => {
     const req = parseAdmissionVerifyRequest(await c.req.json().catch(() => null))
     if (!req) throw apiError(400, "Invalid admission verify payload")
