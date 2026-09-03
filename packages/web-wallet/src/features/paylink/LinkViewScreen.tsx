@@ -24,6 +24,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { useAsyncAction, useCopy, useProvingOutcome } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
+import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import type { CreateStage, PaymentLink } from "./types"
 import { emailClaimAvailable, obtainEmailClaimProof, type EmailClaimStage } from "./emailClaim"
 import {
@@ -84,6 +85,7 @@ export function LinkViewScreen() {
   const [checking, setChecking] = useState(false)
   const { busy: signingIn, run: runSignIn } = useAsyncAction()
   const [creatorRow, setCreatorRow] = useState<Awaited<ReturnType<typeof creatorRowFor>>>(null)
+  const [l1Open, setL1Open] = useState(false)
   const [chainNow, setChainNow] = useState<number>()
   const [failedOnce, setFailedOnce] = useState(false)
   const [reclaimFailedOnce, setReclaimFailedOnce] = useState(false)
@@ -448,12 +450,34 @@ export function LinkViewScreen() {
                     buttonStyle="dark"
                     onClick={() => copy(link.url)}
                   />
+                  {obsidionAccount && link.flavor === "direct" && (
+                    <button
+                      type="button"
+                      className="zkm-btn-reset ww-claim-modal__alt"
+                      onClick={() => setL1Open(true)}
+                    >
+                      Withdraw to Ethereum instead
+                    </button>
+                  )}
                 </>
               )}
             </div>
           </>
         )}
       </div>
+      {link && l1Open && (
+        <ClaimToL1Modal
+          link={link}
+          fragment={fragment}
+          deps={claimDeps}
+          onClose={() => setL1Open(false)}
+          onDone={() => {
+            setL1Open(false)
+            setPhase("claimed")
+            setLink((l) => (l ? { ...l, status: "claimed" } : l))
+          }}
+        />
+      )}
     </OnboardingLayout>
   )
 }
