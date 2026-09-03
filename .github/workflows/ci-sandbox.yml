@@ -586,7 +586,11 @@ jobs:
   web-wallet-e2e:
     name: Web Wallet E2E (${{ matrix.shard.name }})
     needs: [build-contracts, e2e-shards]
-    runs-on: ubuntu-latest
+    # The aztec-flavoured 8-core image, not the generic one: setup-aztec skips its ~/.aztec
+    # cache on self-hosted runners because these AMIs bake the toolchain. The generic image
+    # does not, so it falls through to a full aztec-up whose installer wants a newer Node
+    # than it ships. Bring-up is CPU-bound, so the cores are where the wall clock is.
+    runs-on: gantry-aztec-8cpu
     if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
