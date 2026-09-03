@@ -185,14 +185,19 @@ export function isClaimAttemptsExhausted(err: unknown): boolean {
 }
 
 /**
- * The machine-readable refusal reason a /domain/sign 409 carries: `claim_inflight` (our own
- * reservation is mid-sign), `claim_conflict` (a still-live grant binds this device+name to a
- * different address), or `claim_superseded` (a concurrent request re-issued the reservation).
- * All three are wait-and-retry refusals, never "the name is taken".
+ * The machine-readable refusal reason a /domain/sign 409 carries. `claim_inflight` (our own
+ * reservation is mid-sign) and `claim_superseded` (a concurrent request re-issued the reservation)
+ * clear within seconds. `claim_conflict` (a still-live grant binds this device+name to a different
+ * address) clears only when that grant's deadline lapses: no retry inside the window can succeed.
+ * None of them means "the name is taken".
  */
 export function claimRefusalReason(err: unknown): string | undefined {
   if (!(err instanceof AccountServiceError) || err.status !== 409) return undefined
   return (err.body as { reason?: string } | undefined)?.reason
+}
+
+export function isClaimConflict(err: unknown): boolean {
+  return claimRefusalReason(err) === "claim_conflict"
 }
 
 /** The name-policy 409: the name is reserved by another user (registration-fee.md Campaign). */

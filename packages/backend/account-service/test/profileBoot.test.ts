@@ -223,6 +223,40 @@ describe("resolveProfileConfig — refusals", () => {
     ).rejects.toThrow(/registrationController/)
   })
 
+  it("carries the manifest's accountFactory, the factory the wallet predicts its OxideAccount against", async () => {
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(),
+      readRegistrationController: noController,
+    })
+    expect(config.accountFactory).toBe(MANIFEST_SHARED.accountFactory)
+  })
+
+  it.each([
+    ["absent", undefined],
+    ["oxide's zero placeholder", `0x${"0".repeat(40)}`],
+  ])("leaves accountFactory unset when the manifest's is %s", async (_label, value) => {
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(
+        configProfile(),
+        oxideManifest({ shared: { accountFactory: value } }),
+      ),
+      readRegistrationController: noController,
+    })
+    expect(config.accountFactory).toBeUndefined()
+  })
+
+  it("refuses a malformed non-zero accountFactory rather than predicting against it", async () => {
+    await expect(
+      resolveProfileConfig(env(), {
+        fetchImpl: bothDocuments(
+          configProfile(),
+          oxideManifest({ shared: { accountFactory: "0xnot-an-address" } }),
+        ),
+        readRegistrationController: noController,
+      }),
+    ).rejects.toThrow(/accountFactory/)
+  })
+
   it("reports VERSION_NOT_FOUND only for an explicit override", async () => {
     await expect(
       resolveProfileConfig(env({ CONFIG_VERSION: "0.0.9" }), { fetchImpl: bothDocuments() }),

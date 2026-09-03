@@ -34,6 +34,11 @@ export interface AccountServiceConfig {
    * carry no terms and the contract's immutable schedule applies.
    */
   registrationController?: Address
+  /**
+   * Deployed OxideAccountFactory. `/domain/account` predicts a bootstrap key's OxideAccount
+   * against it; unset, that route answers 503 and every other route is unaffected.
+   */
+  accountFactory?: Address
 
   /**
    * domainOwner signer material. Exactly one of privateKey / kmsKeyArn when
@@ -193,6 +198,7 @@ export interface ProfileSuppliedConfig {
   l1RpcUrl: string
   registry: Address
   registrationController?: Address
+  accountFactory?: Address
 }
 
 export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig {
@@ -239,6 +245,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     chainId,
     registry: profile.registry,
     registrationController,
+    accountFactory: profile.accountFactory,
     domainOwnerPrivateKey,
     domainOwnerKmsKeyArn,
     domainValidityWindowSeconds: parseInt(
