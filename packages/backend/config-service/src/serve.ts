@@ -60,7 +60,10 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
   app.get("/oxide/sandbox.json", (req, res) => {
     const manifestPath = options.oxideSandboxManifestPath ?? process.env.OXIDE_SANDBOX_MANIFEST_PATH
     if (!manifestPath || !existsSync(manifestPath)) {
-      res.status(404).json({ ok: false, error: `sandbox oxide manifest not found at ${manifestPath ?? "(unset)"}` })
+      res.status(404).json({
+        ok: false,
+        error: `sandbox oxide manifest not found at ${manifestPath ?? "(unset)"}`,
+      })
       return
     }
     const raw = readFileSync(manifestPath, "utf8")
@@ -81,6 +84,7 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
           oxide &&
           recorded &&
           !isEntryTimestampSentinel(recorded) &&
+          oxide.stack !== undefined &&
           oxide.manifestUrl.endsWith("/oxide/sandbox.json")
         ) {
           const live = JSON.parse(raw)?.versions?.[oxide.stack]?.current?.timestamp

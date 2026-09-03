@@ -23,6 +23,7 @@ function resolutionOpts() {
     }) as PublicClient,
     manifestUrl: oxide.manifestUrl,
     version: oxide.version,
+    portal: oxide.portal,
     network: NETWORK,
     chainId: TARGET_CHAIN.id,
     expectedGitSha: oxide.expectedGitSha,

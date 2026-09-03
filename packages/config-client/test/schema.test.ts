@@ -17,8 +17,19 @@ describe("document rules", () => {
   })
 
   it("admits only x.y.z version ids", () => {
-    expect(() => parseConfigProfile(withVersions("0.0.1", "0.0.2", "0.1.0", "10.2.30"))).not.toThrow()
-    for (const id of ["v1", "1", "0.0", "0.0.03", "00.1.0", "0.0.3-rc.1", "0.0.3+build", "current"]) {
+    expect(() =>
+      parseConfigProfile(withVersions("0.0.1", "0.0.2", "0.1.0", "10.2.30")),
+    ).not.toThrow()
+    for (const id of [
+      "v1",
+      "1",
+      "0.0",
+      "0.0.03",
+      "00.1.0",
+      "0.0.3-rc.1",
+      "0.0.3+build",
+      "current",
+    ]) {
       expect(() => parseConfigProfile(withVersions(id)), `${id} must be rejected`).toThrow()
     }
   })
@@ -351,7 +362,10 @@ describe("per-entry schemaVersion", () => {
       whatever: { nested: true },
     }
     const profile = parseConfigProfile(doc)
-    expect(profile.versions["0.0.3"]).toMatchObject({ schemaVersion: "2", whatever: { nested: true } })
+    expect(profile.versions["0.0.3"]).toMatchObject({
+      schemaVersion: "2",
+      whatever: { nested: true },
+    })
   })
 
   it("current may name an entry the build cannot read — resolution is where that fails, not parse", () => {
@@ -359,5 +373,37 @@ describe("per-entry schemaVersion", () => {
     doc.versions["0.0.3"] = { schemaVersion: "2" }
     doc.current = "0.0.3"
     expect(() => parseConfigProfile(doc)).not.toThrow()
+  })
+})
+
+describe("oxide pointer: v3 stack or v4 portal", () => {
+  const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
+  const withPortal = (doc: ReturnType<typeof stagingDoc>) => {
+    const next = structuredClone(doc)
+    const oxide = next.versions["0.0.2"].oxide as Record<string, unknown>
+    delete oxide.stack
+    oxide.portal = PORTAL
+    oxide.manifestUrl = "https://manifest.example/staging.v4.json"
+    return next
+  }
+
+  it("accepts a portal pin without a stack", () => {
+    const oxide = parseConfigProfile(withPortal(stagingDoc())).versions["0.0.2"]?.oxide as
+      | { portal?: string; stack?: string }
+      | undefined
+    expect(oxide?.portal).toBe(PORTAL)
+    expect(oxide?.stack).toBeUndefined()
+  })
+
+  it("refuses a pointer with neither stack nor portal", () => {
+    const none = withPortal(stagingDoc())
+    delete (none.versions["0.0.2"].oxide as Record<string, unknown>).portal
+    expect(() => parseConfigProfile(none)).toThrow(/stack.*portal/)
+  })
+
+  it("validates the portal as a 20-byte address", () => {
+    const bad = withPortal(stagingDoc())
+    ;(bad.versions["0.0.2"].oxide as Record<string, unknown>).portal = "0x1234"
+    expect(() => parseConfigProfile(bad)).toThrow(/portal/)
   })
 })

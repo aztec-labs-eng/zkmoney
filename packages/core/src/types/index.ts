@@ -59,10 +59,7 @@ export interface ContractServiceOptions {
    * compilation (the dual-stack mobile app supplies its vendored v4 set).
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
-  onL1AddressesLoaded?: (addresses: {
-    token: string
-    portal: string
-  }) => void
+  onL1AddressesLoaded?: (addresses: { token: string; portal: string }) => void
 }
 
 // ── Oxide env-registry ───────────────────────────────────────────────
@@ -73,10 +70,15 @@ export interface ContractServiceOptions {
  * runtime. `version` is a pinned stream key (e.g. "v4"), never "latest".
  */
 export interface OxideEnvProfile {
-  /** HTTPS URL of oxide's `<env>.json` manifest (env-registry schema v2). */
+  /** HTTPS URL of oxide's manifest: `<env>.json` (schema v2/v3) or `<env>.v4.json` (schema v4). */
   manifestUrl: string
-  /** Pinned key inside the manifest's `versions` map. */
+  /**
+   * Pinned key inside a v3 manifest's `versions` map. Under a portal pin: the profile's `stack`
+   * when it carries one, else the portal string; informational only there.
+   */
   version: string
+  /** Pinned deployment `portal` in a v4 manifest. Present ⇒ the v4 path; absent ⇒ `version` selects v3. */
+  portal?: string
   /**
    * Full 40-char git SHA of the deployment this profile is pinned to. When set,
    * the boot-time apply path logs a drift WARN if the live `tuple.gitSha` is
@@ -121,16 +123,19 @@ export interface ContractServiceConfig {
  * flat layout). `token` stays required.
  */
 export interface OxideEnvTuple {
-  /** Stream key this tuple belongs to (echoes the pinned version). */
+  /** Stream key this tuple belongs to: the pinned version (v3) or the deployment's `label` (v4). */
   version: string
   gitSha: string
   /**
-   * ISO publish timestamp. Parsed to epoch ms at validation time; drives the
-   * monotonic-apply guard (an older tuple is never applied over a newer one).
+   * ISO publish timestamp: v3 `current.timestamp`, v4 `updatedAt`. Parsed to epoch ms at
+   * validation time; drives the monotonic-apply guard (an older tuple is never applied over a
+   * newer one).
    */
   timestamp: string
   /** L1 TEE portal address (20-byte hex). */
   portal: string
+  /** L1 chain id as a decimal string. v4 entries carry it; v3 tuples leave it unset. */
+  chainId?: string
   /** L1 ERC-20 token address (20-byte hex). */
   token: string
   /** L2 oxide-token address (32-byte hex). */
@@ -187,7 +192,6 @@ export interface OxideEnvTuple {
   fpcBeneficiarySalt?: string
 }
 
-
 /**
  * What a ContractService needs from storage in every mode: a per-process memo for artifact
  * promises. Artifacts are multi-MB JSON behind dynamic imports, and PXE keys them by class id
@@ -210,7 +214,6 @@ export interface ILocalLedgerStorage extends IContractServiceStorage {
   getContractAddress(name: ContractName): Promise<AztecAddress | null>
   setContractAddress(name: ContractName, address: AztecAddress): Promise<void>
 }
-
 
 // ── Auth ─────────────────────────────────────────────────────────────
 

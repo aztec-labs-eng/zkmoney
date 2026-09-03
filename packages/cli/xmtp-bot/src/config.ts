@@ -3,6 +3,7 @@ import {
   resolveVersion,
   toContractServiceConfig,
   type ConfigProfile,
+  oxidePin,
 } from "@obsidion/config-client"
 import type { ContractServiceConfig } from "@obsidion/core/types"
 import { Network } from "@obsidion/sdk"
@@ -23,6 +24,7 @@ export type SupportedNetwork = (typeof NETWORKS)[number]
 export interface EffectiveOxidePointer {
   manifestUrl: string
   version: string
+  portal?: string
   expectedGitSha?: string
 }
 
@@ -152,7 +154,7 @@ interface ProfileLayer {
   l1RpcUrl: string
   l1ChainId: number
   xmtpEnv: string
-  oxide: { manifestUrl: string; stack: string; expectedGitSha?: string }
+  oxide: { manifestUrl: string; stack?: string; portal?: string; expectedGitSha?: string }
 }
 
 export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<ResolvedConfig> {
@@ -193,7 +195,7 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
   // the sandbox profile; the document stays the single knob.
   const oxidePointer: EffectiveOxidePointer = {
     manifestUrl: layer.oxide.manifestUrl,
-    version: layer.oxide.stack,
+    ...oxidePin(layer.oxide),
     expectedGitSha: layer.oxide.expectedGitSha,
   }
 
@@ -204,8 +206,7 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
       DEFAULTS.ensGatewayUrl,
     snapshot: layer.snapshot,
     oxidePointer,
-    l1RpcUrl:
-      overrides.l1RpcUrl ?? firstEnv("L1_RPC_URL", "VITE_L1_RPC_URL") ?? layer.l1RpcUrl,
+    l1RpcUrl: overrides.l1RpcUrl ?? firstEnv("L1_RPC_URL", "VITE_L1_RPC_URL") ?? layer.l1RpcUrl,
     l1ChainId: layer.l1ChainId,
     aztecNodeUrl:
       overrides.aztecNodeUrl ??

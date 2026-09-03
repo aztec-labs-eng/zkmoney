@@ -171,6 +171,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       oxideEnvProfile: {
         manifestUrl: opts.oxidePointer.manifestUrl,
         version: opts.oxidePointer.version,
+        portal: opts.oxidePointer.portal,
         expectedGitSha: opts.oxidePointer.expectedGitSha,
       },
     },
@@ -208,6 +209,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     const tuple = await loadOxideManifestTuple({
       manifestUrl: opts.oxidePointer.manifestUrl,
       version: opts.oxidePointer.version,
+      portal: opts.oxidePointer.portal,
       expectedGitSha: opts.oxidePointer.expectedGitSha,
       network: network as Network,
     })

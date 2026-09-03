@@ -23,10 +23,7 @@ export type ConfigProfileErrorCode =
   | "UNSUPPORTED_VERSION_SCHEMA"
 
 export class ConfigProfileError extends Error {
-  constructor(
-    readonly code: ConfigProfileErrorCode,
-    message: string,
-  ) {
+  constructor(readonly code: ConfigProfileErrorCode, message: string) {
     super(message)
     this.name = "ConfigProfileError"
   }
@@ -121,7 +118,10 @@ export async function fetchConfigProfile(
       data = await response.json()
     } catch (e) {
       if (controller.signal.aborted) throw e
-      throw new ConfigProfileError("INVALID_PROFILE", `profile is not JSON: ${(e as Error).message}`)
+      throw new ConfigProfileError(
+        "INVALID_PROFILE",
+        `profile is not JSON: ${(e as Error).message}`,
+      )
     }
   } catch (e) {
     if (e instanceof ConfigProfileError) throw e
@@ -135,7 +135,10 @@ export async function fetchConfigProfile(
     profile = parseWireProfile(data)
   } catch (e) {
     if (e instanceof z.ZodError) {
-      throw new ConfigProfileError("INVALID_PROFILE", `schema violations:\n${formatProfileIssues(e)}`)
+      throw new ConfigProfileError(
+        "INVALID_PROFILE",
+        `schema violations:\n${formatProfileIssues(e)}`,
+      )
     }
     throw e
   }
@@ -196,12 +199,19 @@ export async function checkOxideEntryPin(
     if (!response.ok) return
     const manifest = (await response.json()) as {
       versions?: Record<string, { current?: { timestamp?: unknown } }>
+      deployments?: { portal?: unknown; updatedAt?: unknown }[]
     }
-    const live = manifest?.versions?.[oxide.stack]?.current?.timestamp
+    const pin = oxide.portal ?? oxide.stack
+    const live = oxide.portal
+      ? manifest?.deployments?.find(
+          (d) =>
+            typeof d.portal === "string" && d.portal.toLowerCase() === oxide.portal!.toLowerCase(),
+        )?.updatedAt
+      : manifest?.versions?.[oxide.stack!]?.current?.timestamp
     if (typeof live !== "string" || Number.isNaN(Date.parse(live))) return
     if (Date.parse(live) !== Date.parse(recorded)) {
       warn(
-        `[config-client] oxide ${oxide.stack}.current was published ${live}, after profile ` +
+        `[config-client] oxide ${pin} was published ${live}, after profile ` +
           `"${profile.profileId}" version "${profile.current}" pinned ${recorded} — compare the ` +
           "live entry against the pinned deployment before trusting it",
       )
@@ -223,13 +233,18 @@ export interface ResolvedVersion {
  * (and reaches a published-but-not-yet-current version). An unknown-schema entry is refused
  * HERE, typed "app update required" — resolution is where an entry becomes config acted on.
  */
-export function resolveVersion(profile: ConfigProfile, versionIdOverride?: string): ResolvedVersion {
+export function resolveVersion(
+  profile: ConfigProfile,
+  versionIdOverride?: string,
+): ResolvedVersion {
   const versionId = versionIdOverride ?? profile.current
   // Own keys only; NOT_FOUND means absent — a junk-filled present slot classifies below.
   if (!Object.hasOwn(profile.versions, versionId)) {
     throw new ConfigProfileError(
       "VERSION_NOT_FOUND",
-      `version "${versionId}" is not in profile "${profile.profileId}" (${Object.keys(profile.versions).join(", ")})`,
+      `version "${versionId}" is not in profile "${profile.profileId}" (${Object.keys(
+        profile.versions,
+      ).join(", ")})`,
     )
   }
   const version = profile.versions[versionId]

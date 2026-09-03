@@ -73,7 +73,9 @@ describe("toContractServiceConfig", () => {
     // Two ways an L1 entry could reach the loop: an unmapped name (stealthPortal, from the
     // fixture) and a KNOWN name carrying an L1 shape — only the shape check catches the latter.
     const doc = stagingDoc()
-    doc.versions["0.0.2"].contracts.sponsorFPC = { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" }
+    doc.versions["0.0.2"].contracts.sponsorFPC = {
+      address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9",
+    }
     const config = toContractServiceConfig(parseConfigProfile(doc))
     expect("stealthPortal" in config.contracts).toBe(false)
     expect("sponsorFPC" in config.contracts).toBe(false)
@@ -112,5 +114,22 @@ describe("toContractServiceConfig", () => {
     const config = toContractServiceConfig(parsed(), "0.0.1")
     expect(config.contracts.claimFpc).toBeUndefined()
     expect(() => toContractServiceConfig(parsed(), "no-such-version")).toThrow(ConfigProfileError)
+  })
+})
+
+describe("portal pin", () => {
+  it("carries oxide.portal and names the version by the portal when no stack is pinned", () => {
+    const doc = stagingDoc()
+    const oxide = doc.versions["0.0.2"].oxide as Record<string, unknown>
+    delete oxide.stack
+    oxide.portal = "0x92308cE04e2416f20b03e941a14F9238C3603334"
+    const config = toContractServiceConfig(parseConfigProfile(doc))
+    expect(config.oxide?.portal).toBe("0x92308cE04e2416f20b03e941a14F9238C3603334")
+    expect(config.oxide?.version).toBe("0x92308cE04e2416f20b03e941a14F9238C3603334")
+  })
+
+  it("omits portal for a stack pin", () => {
+    const config = toContractServiceConfig(parseConfigProfile(stagingDoc()))
+    expect(config.oxide).not.toHaveProperty("portal")
   })
 })

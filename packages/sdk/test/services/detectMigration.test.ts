@@ -199,3 +199,41 @@ describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
     ).rejects.toThrow(/manifest fetch failed \(500\)/)
   })
 })
+
+describe("IntraRollupMigrationService.detectHistoricDeployments — v4 portal pin", () => {
+  const V4_URL = "https://example.test/staging.v4.json"
+  const deployment = (label: string, portal: string, l2Token: string, rollupVersion = "7") => ({
+    schemaVersion: "1",
+    label,
+    portal,
+    l2Token,
+    deployedAt: "2026-08-01T00:00:00.000Z",
+    updatedAt: "2026-08-01T00:00:00.000Z",
+    gitSha: "deadbeef",
+    rollupVersion,
+    chainId: "31337",
+    token: "0x" + "cc".repeat(20),
+    enclaveUrl: "https://tee.example.test/rpc",
+    pcr0: "0x" + "dd".repeat(48),
+  })
+  const v4 = {
+    schemaVersion: "4",
+    deployments: [
+      deployment("a", PORTAL_A, L2_TOKEN_A),
+      deployment("b", PORTAL_B, L2_TOKEN_B),
+      deployment("other", "0x" + "ee".repeat(20), "0x" + "0e".repeat(32), "8"),
+    ],
+  }
+
+  it("returns the pinned entry and the other same-rollup entries", async () => {
+    const found = await IntraRollupMigrationService.detectHistoricDeployments({
+      manifestUrl: V4_URL,
+      version: "b",
+      portal: PORTAL_B,
+      fetchImpl: fetchReturning(v4),
+    })
+    expect(found.current.portal).toBe(PORTAL_B)
+    expect(found.current.version).toBe("b")
+    expect(found.historic.map((t) => t.portal)).toEqual([PORTAL_A])
+  })
+})

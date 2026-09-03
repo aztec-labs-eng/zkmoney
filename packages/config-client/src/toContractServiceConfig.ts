@@ -61,10 +61,20 @@ export function toContractServiceConfig(
     contracts,
     oxide: {
       manifestUrl: version.oxide.manifestUrl,
-      version: version.oxide.stack,
+      ...oxidePin(version.oxide),
       ...(version.oxide.expectedGitSha === undefined
         ? {}
         : { expectedGitSha: version.oxide.expectedGitSha }),
     },
   }
+}
+
+/** The pin a profile pointer selects: a portal (v4) names its own `version`, a stack (v3) is the version. */
+export function oxidePin(oxide: { stack?: string; portal?: string }): {
+  version: string
+  portal?: string
+} {
+  if (oxide.portal !== undefined)
+    return { version: oxide.stack ?? oxide.portal, portal: oxide.portal }
+  return { version: oxide.stack! }
 }

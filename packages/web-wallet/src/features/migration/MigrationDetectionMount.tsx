@@ -36,7 +36,13 @@ export function MigrationDetectionMount() {
 
   const refresh = useCallback(async () => {
     if (!obsidionWallet || !obsidionAccount) return
-    const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+    let found: Awaited<ReturnType<typeof probeAccountResiduals>>
+    try {
+      found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+    } catch (error) {
+      console.warn("[migration] re-probe failed:", error)
+      return
+    }
     if (!found) {
       setResiduals([])
       return

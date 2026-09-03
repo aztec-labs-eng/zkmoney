@@ -68,9 +68,9 @@ describe("loadOxideManifest", () => {
   })
 
   it("surfaces the URL on a non-ok response", async () => {
-    await expect(
-      loadOxideManifest({ ...base, fetchImpl: jsonFetch({}, 500) }),
-    ).rejects.toThrow(/manifest.example/)
+    await expect(loadOxideManifest({ ...base, fetchImpl: jsonFetch({}, 500) })).rejects.toThrow(
+      /manifest.example/,
+    )
   })
 })
 
@@ -113,5 +113,55 @@ describe("loadOxideManifest — parity with front-core's loader", () => {
     const theirs = await loadOxideManifestTuple({ ...opts, fetchImpl: jsonFetch(oxideManifest()) })
 
     expect(mine.tuple).toEqual(theirs)
+  })
+})
+
+describe("loadOxideManifest — v4 portal pin", () => {
+  const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
+  const v4 = {
+    schemaVersion: "4",
+    deployments: [
+      {
+        schemaVersion: "1",
+        label: "v1",
+        portal: PORTAL,
+        deployedAt: "2026-09-01T20:52:40.152Z",
+        updatedAt: "2026-09-01T20:52:40.152Z",
+        gitSha: "3ff4479405521b6f96369910fa3f3c526eddca96",
+        rollupVersion: "1821665230",
+        chainId: "11155111",
+        token: MANIFEST_SHARED.token,
+        l2Token: "0x0b7aaacded16373356f9b8dbcc95d6b002463b050af1d8f18aa3c80a6c820d95",
+        enclaveUrl: "https://v1.staging.oxide.zk.money/rpc",
+        nameRegistry: MANIFEST_SHARED.accountRegistry,
+        ensDomain: MANIFEST_SHARED.ensDomain,
+        entryPoint: MANIFEST_SHARED.entryPoint,
+      },
+    ],
+  }
+
+  it("selects the entry by portal and reads chainId from it", async () => {
+    const { tuple, chainId } = await loadOxideManifest({
+      ...base,
+      manifestUrl: "https://manifest.example/staging.v4.json",
+      version: "v1",
+      portal: PORTAL.toLowerCase(),
+      fetchImpl: jsonFetch(v4),
+    })
+    expect(tuple.portal).toBe(PORTAL)
+    expect(tuple.version).toBe("v1")
+    expect(tuple.registry).toBe(MANIFEST_SHARED.accountRegistry)
+    expect(chainId).toBe(11155111n)
+  })
+
+  it("names the pinned portal when the manifest lacks it", async () => {
+    await expect(
+      loadOxideManifest({
+        ...base,
+        version: "v1",
+        portal: "0x" + "1".repeat(40),
+        fetchImpl: jsonFetch(v4),
+      }),
+    ).rejects.toThrow(/0x1111111111111111111111111111111111111111.*available/)
   })
 })

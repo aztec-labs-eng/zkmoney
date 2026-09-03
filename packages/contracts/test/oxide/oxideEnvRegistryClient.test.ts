@@ -22,11 +22,7 @@ import {
   OxideManifestValidationError,
   extractOxideEnvTuple,
 } from "../../src/services/OxideEnvRegistryClient.js"
-import type {
-  FetchFunction,
-  OxideEnvProfile,
-  OxideEnvTuple,
-} from "@obsidion/core/types"
+import type { FetchFunction, OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const FIXTURE_PATH = resolve(__dirname, "fixtures/manifest.json")
@@ -62,9 +58,7 @@ describe("extractOxideEnvTuple", () => {
     const { tuple, timestampMs } = extractOxideEnvTuple(fixture, "v4")
     // The enclaveUrl ↔ portal ↔ pcr0 attestation triple + l2Token come from current:
     expect(tuple.portal).toBe("0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1")
-    expect(tuple.l2Token).toBe(
-      "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
-    )
+    expect(tuple.l2Token).toBe("0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517")
     expect(tuple.enclaveUrl).toBe("http://54.235.34.228:8080/rpc")
     // token / certManager / nitroValidator come from the top-level shared block:
     expect(tuple.token).toBe("0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b")
@@ -481,5 +475,54 @@ describe("OxideEnvRegistryClient", () => {
     await client.refresh()
 
     expect(seen).toHaveLength(1)
+  })
+})
+
+describe("OxideEnvRegistryClient — v4 portal pin", () => {
+  const V4_PATH = resolve(__dirname, "fixtures/manifest.v4.json")
+  const v4 = JSON.parse(readFileSync(V4_PATH, "utf-8"))
+  const v1 = v4.deployments.find((d: { label: string }) => d.label === "v1")
+  const PIN: OxideEnvProfile = {
+    manifestUrl: "https://manifest.invalid/staging.v4.json",
+    version: "v1",
+    portal: v1.portal,
+  }
+
+  it("applies the pinned entry and reports its label as the version", async () => {
+    const client = new OxideEnvRegistryClient({ profile: PIN, fetchFunction: fetchReturning(v4) })
+    await client.refresh()
+    const tuple = client.getCurrentTuple()
+    expect(tuple?.portal).toBe(v1.portal)
+    expect(tuple?.version).toBe("v1")
+    expect(tuple?.registry).toBe(v1.nameRegistry)
+    expect(tuple?.timestamp).toBe(v1.updatedAt)
+    client.dispose()
+  })
+
+  it("discards an entry whose updatedAt is older than the applied one", async () => {
+    const older = clone(v4)
+    const entry = older.deployments.find((d: { label: string }) => d.label === "v1")
+    entry.updatedAt = "2026-01-01T00:00:00.000Z"
+    entry.enclaveUrl = "https://elsewhere.example.test/rpc"
+    const bodies = [v4, older]
+    const client = new OxideEnvRegistryClient({
+      profile: PIN,
+      fetchFunction: async () => jsonResponse(bodies.shift() ?? older),
+    })
+    await client.refresh()
+    await client.refresh()
+    expect(client.getCurrentTuple()?.enclaveUrl).toBe(v1.enclaveUrl)
+    client.dispose()
+  })
+
+  it("a v4 document under a version-only profile is manifest-incompatible", async () => {
+    const client = new OxideEnvRegistryClient({
+      profile: { manifestUrl: PIN.manifestUrl, version: "v1" },
+      fetchFunction: fetchReturning(v4),
+    })
+    await client.refresh()
+    expect(client.getCurrentTuple()).toBeNull()
+    expect(client.getResolutionState().failureMode).toBe("manifest-incompatible")
+    client.dispose()
   })
 })
