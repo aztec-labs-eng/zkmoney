@@ -24,7 +24,7 @@ import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
 import type { K1NoteSignature } from "@oxide/oxide-lib/types.js"
 
 import type { OxideTokenContract } from "../../src/index.js"
-import type { PaylinkService, PaylinkParams } from "../../src/services/PaylinkService.js"
+import type { PaylinkService, SettledPaylinkParams } from "../../src/services/PaylinkService.js"
 import type { TokenService } from "../../src/services/TokenService.js"
 import { reconstructPaylinkPublicKeys } from "../../src/services/paylink/paylinkKeys.js"
 import { makePaylinkSpendMetadataResolver } from "../../src/services/paylink/paylinkSpendMetadata.js"
@@ -38,7 +38,7 @@ export const ZERO_TIPS: L1ClaimTips = { processorTip: 0n, proverTip: 0n }
 export async function reconstructEscrowForClaim(
   paylinkService: PaylinkService,
   paylinkType: ContractName,
-  params: PaylinkParams,
+  params: SettledPaylinkParams,
 ) {
   const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
   const { contract, instance } = await paylinkService.reconstructPaylinkContract(

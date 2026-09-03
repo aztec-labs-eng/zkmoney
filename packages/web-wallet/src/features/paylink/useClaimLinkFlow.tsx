@@ -5,7 +5,6 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
-import { provingProgress } from "@obsidion/proving-progress"
 import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
@@ -37,7 +36,6 @@ import { usePaylinkDeps } from "./usePaylinkDeps"
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
-  /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
   modal: ReactNode
 }
 
@@ -61,13 +59,11 @@ export function resetRunningClaimsForTests(): void {
 }
 
 /** Resolves to the claim tx hash. */
-/** Resolves to the claim tx hash. */
 async function runClaim(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   link: PaymentLink,
   onStage: (stage: ClaimStage) => void,
-): Promise<string> {
 ): Promise<string> {
   try {
     let zkProof
@@ -80,9 +76,7 @@ async function runClaim(
       )
     }
     const txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof)
-    const txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof)
     clearClaimStash(fragment)
-    return txHash
     return txHash
   } catch (e) {
     if (!(e instanceof EmailMismatchError)) {
@@ -93,11 +87,6 @@ async function runClaim(
   } finally {
     running.delete(fragment)
   }
-}
-
-function claimFailureMessage(e: unknown): string {
-  if (isPaylinkWindowRevert(e)) return PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
-  return e instanceof Error ? e.message : "Something went wrong"
 }
 
 function claimFailureMessage(e: unknown): string {
@@ -152,34 +141,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       onDone()
       return
     }
-    // Already claiming: nothing to prompt for — the notification row owns it.
-    if (running.has(fragment)) {
-      setLink(null)
-      onDone()
-      return
-    }
     return () => {
       shown.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fragment])
-
-  // The passkey ceremony is the last beat the claim needs the user for, so the sheet leaves as soon
-  // as it ends and the panel opens on the live row.
-  useEffect(() => {
-    if (!claiming) return
-    const onSigning = () => setBeat("signing")
-    const handOff = () => {
-      openNotificationsPanel()
-      onDone()
-    }
-    provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", handOff)
-    return () => {
-      provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", handOff)
-    }
-  }, [claiming, onDone])
 
   // The passkey ceremony is the last beat the claim needs the user for, so the sheet leaves as soon
   // as it ends and the panel opens on the live row.

@@ -264,9 +264,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           ) : phase === "working" ? (
             <PayWorking
               beat={beat}
-              onCancel={() => {
-                cancelled.current = true
-              }}
+              onCancel={
+                stage === "resolving"
+                  ? () => {
+                      cancelled.current = true
+                    }
+                  : undefined
+              }
             />
           ) : (
             <>

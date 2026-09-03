@@ -156,6 +156,9 @@ export type PaylinkParams = {
   escrowTagSecret?: PublicKey
 }
 
+/** A link whose deposit has landed: what `createPaylinkContract` / `createSponsoredPaylink` return. */
+export type SettledPaylinkParams = PaylinkParams & { txHash: string }
+
 function depositTxHashOf(params: PaylinkParams): TxHash | undefined {
   return params.txHash ? TxHash.fromString(params.txHash) : undefined
 }
@@ -682,7 +685,7 @@ export class PaylinkService extends ServiceBase {
       "paylink key material lacks a tagging key — pass taggingPublicKey or taggingSecret",
     )
 
-    const paylinkParams: PaylinkParams = {
+    const paylinkParams: SettledPaylinkParams = {
       secret: secret,
       initHash: instance.initializationHash,
       txHash: txHash,
@@ -1120,7 +1123,7 @@ export class PaylinkService extends ServiceBase {
        */
       onPrepared?: (params: PaylinkParams) => void | Promise<void>
     },
-  ): Promise<PaylinkParams & { txHash: string }> {
+  ): Promise<SettledPaylinkParams> {
     assert(
       args.token.equals(this.tokenService.tokenAddress),
       `paylink token ${args.token.toString()} does not match the wallet's token ${this.tokenService.tokenAddress.toString()}`,

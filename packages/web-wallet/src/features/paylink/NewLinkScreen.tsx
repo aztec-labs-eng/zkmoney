@@ -178,9 +178,13 @@ export function NewLinkScreen() {
           {phase === "working" ? (
             <PayWorking
               beat={signing ? "signing" : "preparing"}
-              onCancel={() => {
-                cancelled.current = true
-              }}
+              onCancel={
+                stage === "building"
+                  ? () => {
+                      cancelled.current = true
+                    }
+                  : undefined
+              }
             />
           ) : (
             <>
