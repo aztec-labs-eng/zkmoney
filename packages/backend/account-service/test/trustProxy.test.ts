@@ -35,15 +35,18 @@ afterAll(async () => {
 // deliberately departs from the shared literal.
 const config = () => domainOnlyConfig({ IS_TEST_MODE: false, domainOwnerPrivateKey: KEY as Hex })
 
+/** A distinct name per request: the budget is charged per name, so a repeat would ride free. */
+const nameNo = (i: number): Hex => `0x${i.toString(16).padStart(64, "0")}`
+
 /** Credential-less /domain/sign — passes schema validation, so the limiter runs before the gate 401s. */
-function sign(base: string, forwardedFor?: string): Promise<Response> {
+function sign(base: string, forwardedFor?: string, nameHash: Hex = NAME): Promise<Response> {
   return fetch(`${base}/domain/sign`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}),
     },
-    body: JSON.stringify({ keyId: "k", nameHash: NAME, userAddress: ADDR }),
+    body: JSON.stringify({ keyId: "k", nameHash, userAddress: ADDR }),
   })
 }
 
@@ -53,11 +56,11 @@ describe("client IP resolution behind CloudFront → ALB", () => {
     try {
       await withServer(app, async (base) => {
         for (let i = 0; i < BUDGET; i++) {
-          expect((await sign(base, `${VIEWER_A}, ${EDGE}`)).status).toBe(401)
+          expect((await sign(base, `${VIEWER_A}, ${EDGE}`, nameNo(i))).status).toBe(401)
         }
-        expect((await sign(base, `${VIEWER_A}, ${EDGE}`)).status).toBe(429)
+        expect((await sign(base, `${VIEWER_A}, ${EDGE}`, nameNo(BUDGET))).status).toBe(429)
         // Same edge, different viewer: spending A's budget must not touch B's.
-        expect((await sign(base, `${VIEWER_B}, ${EDGE}`)).status).toBe(401)
+        expect((await sign(base, `${VIEWER_B}, ${EDGE}`, nameNo(0))).status).toBe(401)
       })
     } finally {
       await shutdown()

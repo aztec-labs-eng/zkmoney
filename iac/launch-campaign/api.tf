@@ -29,7 +29,7 @@ resource "aws_kms_alias" "api_crypto" {
 
 # Static production secrets as one JSON document (BETTER_AUTH_SECRET, X_CLIENT_ID/SECRET,
 # DATABASE_URL, BETTER_AUTH_URL, INVITE_LINK_BASE_URL, INVITE_COOKIE_DOMAIN, XAI_API_KEY,
-# VAPID_PUBLIC_KEY, BASIC_AUTH_*, ...). The Lambda merges it into process.env on cold start
+# VAPID_PUBLIC_KEY, BASIC_AUTH_*, CAMPAIGN_ORIGIN_SECRET, ...). The Lambda merges it into process.env on cold start
 # (src/api/aws/secrets.ts). The value is set out-of-band so no secret enters TF state:
 #   aws secretsmanager put-secret-value \
 #     --secret-id launch-campaign-api-<env> --secret-string file://secrets.json
@@ -175,7 +175,7 @@ resource "aws_apigatewayv2_stage" "api_default" {
   name        = "$default"
   auto_deploy = true
 
-  # Basic auth is checked inside the Lambda, so unthrottled floods still invoke and bill.
+  # The API is ungated (basic auth is Vercel-edge only), so unthrottled floods still invoke and bill.
   default_route_settings {
     throttling_burst_limit = 200
     throttling_rate_limit  = 100

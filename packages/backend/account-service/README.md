@@ -95,8 +95,30 @@ Load-bearing details:
 Counters live in Postgres (`rate_limit_counters`, migration 007), shared by every replica — so
 scaling the service out does not multiply the budget by the replica count.
 
-One namespace: `onboarding-gated` on `/domain/sign`, keyed on IP (pre-gate — the device keyId is
-caller-supplied and untrusted until the gate verifies it), 40 requests / 15min.
+Two ceilings on `/domain/sign`, both keyed on the viewer address (pre-gate — the device keyId is
+caller-supplied and untrusted until the gate verifies it): `onboarding-gated`, 2 names / 10min, and
+`onboarding-requests`, 40 requests / 10min.
+
+The name budget buys distinct names, not requests. A viewer coming back for a name it was already
+charged for — a re-issued claim, a reload, a resumed ceremony — is waved through, so no client can
+lock itself out of its own registration; the `onboarding-name-ip` namespace holds those markers,
+claimed atomically so two concurrent submissions of the same new name cannot each spend a slot, and
+given back when the limiter refuses. A body with no well-formed `nameHash` is charged every time, or
+a malformed flood would be free after its first request. Riding free is not unlimited: the request
+ceiling always applies, because every free retry still costs credential recovery, an L1 clock read,
+ledger work and a signature.
+
+### Naming the viewer behind a server-side caller
+
+The launch campaign calls `/domain/sign` from its own backend, so the address this service sees is
+the campaign's egress and every campaign visitor would share one budget. `ACCOUNT_TRUSTED_PROXY_TOKEN`
+lets it say who it is acting for: present the token in `x-obsidion-proxy-token` and the viewer in
+`x-obsidion-viewer-ip`, and the limiter keys on the latter. Without a matching token the headers are
+ignored — they are trivially forged otherwise. Set the same value on both services; unset disables
+the mechanism.
+
+`x-forwarded-for` cannot do this job. CloudFront and the ALB append to whatever the campaign writes,
+so `trust proxy` resolves the campaign's own Lambda rather than the address it meant to name.
 
 **Store failures pass the request through.** A limiter bounds load, so refusing everyone because a
 counter is unreadable causes a bigger outage than the load would.

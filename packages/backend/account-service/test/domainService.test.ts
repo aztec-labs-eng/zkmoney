@@ -401,13 +401,17 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
     await new Promise((r) => server.once("listening", r))
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     try {
-      const body = JSON.stringify({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+      // A distinct name per attempt: the budget is charged per name, so a repeat would ride free.
       let limited: Response | undefined
       for (let i = 0; i < ONBOARDING_GATED_MAX + 1 && !limited; i++) {
         const res = await fetch(`${base}/domain/sign`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body,
+          body: JSON.stringify({
+            keyId: "d",
+            nameHash: `0x${i.toString(16).padStart(64, "0")}`,
+            userAddress: USER,
+          }),
         })
         if (res.status === 429) limited = res
       }

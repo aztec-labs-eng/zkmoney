@@ -78,6 +78,13 @@ export interface AccountServiceConfig {
    */
   rateLimitPepper: string
 
+  /**
+   * Shared secret letting a server-side caller name the viewer it is proxying for, so its own
+   * egress address does not become one rate-limit budget for all of that caller's users. Empty
+   * disables the header entirely. Set identically here and on the campaign.
+   */
+  trustedProxyToken: string
+
   /** L1 JSON-RPC endpoint for the domain signer's chain-time clock (DomainService.chainNow). Falls back to wall time when unset. */
   l1RpcUrl?: string
   l1RpcSource?: "env" | "profile"
@@ -264,6 +271,9 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     // would silently un-share the counters. Only needed outside test mode, where the limiters
     // are pass-throughs and the store is never constructed.
     rateLimitPepper: IS_TEST_MODE ? "" : requireEnv("ACCOUNT_RATE_LIMIT_PEPPER"),
+    // Optional: unset simply means every caller is rate-limited on its own socket peer, which is
+    // right for browsers and wrong only for a server-side proxy fronting many viewers.
+    trustedProxyToken: process.env.ACCOUNT_TRUSTED_PROXY_TOKEN ?? "",
     l1RpcUrl,
     l1RpcSource: envL1RpcUrl ? "env" : "profile",
     acceptedCredentials,

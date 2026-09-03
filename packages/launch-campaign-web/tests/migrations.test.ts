@@ -26,6 +26,7 @@ const ALL_MIGRATIONS = [
   "0014_spec_reward_weights.sql",
   "0015_signup_source.sql",
   "0016_facts_forwarder.sql",
+  "0017_rate_limit.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
@@ -54,6 +55,7 @@ const APP_TABLES = [
   "invite_referral",
   "push_subscription",
   "push_notification",
+  "rate_limit_counters",
 ]
 
 async function expectAppSchema(db: Db) {
