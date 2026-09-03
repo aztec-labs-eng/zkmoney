@@ -12,7 +12,7 @@ export const networks = [mainnet]
 export const wagmiAdapter = new WagmiAdapter({
   // Persist wagmi state (which includes the connected address) in localStorage, NOT a cookie.
   // cookieStorage would attach the address to every same-origin request, including the API calls
-  // that also carry the auth session cookie, letting the server link the address to the X handle.
+  // that also carry the auth session cookie, letting the server link the address to the account.
   // That breaks the whole point of client-side proving. localStorage never leaves the browser.
   storage: createStorage({
     storage: typeof window !== "undefined" ? window.localStorage : noopStorage,

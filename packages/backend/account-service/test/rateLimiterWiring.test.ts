@@ -8,7 +8,11 @@ import express, { type RequestHandler } from "express"
 
 import { createPool, type Pool } from "../src/db/pool.js"
 import { PgRateLimitStore } from "../src/gating/PgRateLimitStore.js"
-import { ONBOARDING_GATED_MAX, createLimiters } from "../src/gating/rateLimiting.js"
+import {
+  ONBOARDING_GATED_MAX,
+  ONBOARDING_REQUEST_MAX,
+  createLimiters,
+} from "../src/gating/rateLimiting.js"
 import { liveLimiters, resetLimiterCounters } from "./harness/limiters.js"
 import { withServer } from "./harness/withServer.js"
 
@@ -42,6 +46,145 @@ describe("limiter namespaces", () => {
     await withServer(app, async (base) => {
       await hammer(`${base}/domain`, ONBOARDING_GATED_MAX)
       expect((await fetch(`${base}/other`)).status).toBe(429)
+    })
+  })
+})
+
+describe("onboarding budget", () => {
+  const name = (i: number) => `0x${i.toString(16).padStart(64, "0")}`
+
+  const signApp = () => {
+    const app = express()
+    app.use(express.json())
+    app.post("/sign", liveLimiters(pool).onboardingGated, ok)
+    return app
+  }
+
+  const post = (base: string, body: unknown): Promise<Response> =>
+    fetch(`${base}/sign`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+
+  it("charges per distinct name, so a retry of a charged name outlives the budget", async () => {
+    await withServer(signApp(), async (base) => {
+      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+        expect((await post(base, { nameHash: name(i) })).status).toBe(200)
+      }
+      expect((await post(base, { nameHash: name(ONBOARDING_GATED_MAX) })).status).toBe(429)
+      // The client re-issuing its own claim must not be locked out of the name it paid for.
+      expect((await post(base, { nameHash: name(0) })).status).toBe(200)
+    })
+  })
+
+  it("keeps refusing a name it refused, so a 429 cannot be replayed past the budget", async () => {
+    await withServer(signApp(), async (base) => {
+      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+        expect((await post(base, { nameHash: name(i) })).status).toBe(200)
+      }
+      const fresh = name(ONBOARDING_GATED_MAX)
+      expect((await post(base, { nameHash: fresh })).status).toBe(429)
+      expect((await post(base, { nameHash: fresh })).status).toBe(429)
+    })
+  })
+
+  it("charges every request that carries no name the limiter can recognise", async () => {
+    await withServer(signApp(), async (base) => {
+      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+        expect((await post(base, { nameHash: "not-a-hash" })).status).toBe(200)
+      }
+      expect((await post(base, { nameHash: "not-a-hash" })).status).toBe(429)
+    })
+  })
+})
+
+describe("onboarding request ceiling", () => {
+  // Names ride free once charged, so without a ceiling in front a single charged name could be
+  // retried without limit — and every retry still costs credential recovery, an L1 clock read,
+  // ledger work and a signature.
+  it("bounds free retries of an already charged name", async () => {
+    const app = express()
+    app.use(express.json())
+    app.post("/sign", liveLimiters(pool).onboardingGated, ok)
+    const nameHash = `0x${"aa".repeat(32)}`
+    const post = (base: string) =>
+      fetch(`${base}/sign`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ nameHash }),
+      })
+
+    await withServer(app, async (base) => {
+      for (let i = 0; i < ONBOARDING_REQUEST_MAX; i++) expect((await post(base)).status).toBe(200)
+      expect((await post(base)).status).toBe(429)
+    })
+  })
+})
+
+describe("trusted proxy viewer keying", () => {
+  const TOKEN = "shared-proxy-token"
+  const name = (i: number) => `0x${i.toString(16).padStart(64, "0")}`
+
+  const signApp = (token: string) => {
+    const app = express()
+    app.use(express.json())
+    app.post("/sign", liveLimiters(pool, token).onboardingGated, ok)
+    return app
+  }
+
+  const post = (
+    base: string,
+    headers: Record<string, string>,
+    nameHash: string,
+  ): Promise<Response> =>
+    fetch(`${base}/sign`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ nameHash }),
+    })
+
+  // Every campaign visitor arrives on the same socket, so without this one visitor's names would
+  // spend the budget for all of them.
+  it("budgets each named viewer separately when the token is presented", async () => {
+    await withServer(signApp(TOKEN), async (base) => {
+      const asViewer = (ip: string) => ({
+        "x-obsidion-proxy-token": TOKEN,
+        "x-obsidion-viewer-ip": ip,
+      })
+      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+        expect((await post(base, asViewer("198.51.100.1"), name(i))).status).toBe(200)
+      }
+      expect((await post(base, asViewer("198.51.100.1"), name(9))).status).toBe(429)
+      expect((await post(base, asViewer("198.51.100.2"), name(9))).status).toBe(200)
+    })
+  })
+
+  it("ignores a viewer address presented without the token, and one presented with a wrong token", async () => {
+    await withServer(signApp(TOKEN), async (base) => {
+      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+        expect(
+          (await post(base, { "x-obsidion-viewer-ip": `198.51.100.${i}` }, name(i))).status,
+        ).toBe(200)
+      }
+      expect((await post(base, { "x-obsidion-viewer-ip": "198.51.100.9" }, name(9))).status).toBe(
+        429,
+      )
+      const forged = { "x-obsidion-proxy-token": "wrong", "x-obsidion-viewer-ip": "198.51.100.9" }
+      expect((await post(base, forged, name(9))).status).toBe(429)
+    })
+  })
+
+  it("ignores the header entirely when no token is configured", async () => {
+    await withServer(signApp(""), async (base) => {
+      const asViewer = (ip: string) => ({
+        "x-obsidion-proxy-token": TOKEN,
+        "x-obsidion-viewer-ip": ip,
+      })
+      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+        expect((await post(base, asViewer(`198.51.100.${i}`), name(i))).status).toBe(200)
+      }
+      expect((await post(base, asViewer("198.51.100.9"), name(9))).status).toBe(429)
     })
   })
 })

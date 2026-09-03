@@ -2175,6 +2175,12 @@
   flex: 1;
   min-width: 0;
 }
+.ww-shell .ww-claim-modal__alt {
+  align-self: center;
+  font-size: 14px;
+  color: var(--text-secondary);
+  text-decoration: underline;
+}
 .ww-claim-modal__brand-actions {
   display: flex;
   flex-direction: column;

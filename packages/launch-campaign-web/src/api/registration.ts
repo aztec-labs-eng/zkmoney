@@ -10,6 +10,10 @@
  * rate limiter are the actual authority — this route only relays the body, the signature header, and
  * whatever status/body/Retry-After the service answers with.
  *
+ * Both forwards name the end user to account-service, which keys its `/domain/sign` rate limiter on
+ * the viewer address: a server-to-server hop otherwise presents this Lambda's egress address and
+ * collapses every campaign user into one budget. See `viewerHeaders`.
+ *
  * The forward uses Node's `http`/`https` directly, NOT `fetch`: undici enforces the same WHATWG
  * "bad ports" list the browser does, so `fetch` to :5060 throws `bad port` before it ever connects.
  */
@@ -24,8 +28,64 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const ACCOUNT_SERVICE_USER_AGENT = "obsidion-launch-campaign"
 export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 
+/**
+ * Retry policy for both account-service hops, mirroring account-service's own `retryingFetch`:
+ * three attempts, 250ms doubling. Two deliberate narrowings:
+ *
+ * 429 is never retried. The `/domain/sign` budget is two names per ten minutes, and an immediate
+ * retry cannot find room the refusal just proved is gone; the status and its Retry-After are
+ * relayed so the browser backs off with the real number.
+ *
+ * `/domain/sign` retries only when NO response arrived. Each call the service processes bumps a
+ * capped `attempts` counter on the claim row, so replaying one it already handled burns the
+ * caller's claim attempts. `/domain/available` reads nothing and retries a 5xx too.
+ */
+const MAX_ATTEMPTS = 3
+const BASE_DELAY_MS = 250
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** Runs `attempt` with exponential backoff. A rejection is always a transport failure (no response
+ * arrived); `retryResponse` decides whether a response that DID arrive is worth another go. */
+async function withBackoff<T>(
+  attempt: () => Promise<T>,
+  retryResponse: (result: T) => boolean,
+): Promise<T> {
+  let lastError: unknown
+  for (let n = 0; n < MAX_ATTEMPTS; n++) {
+    if (n > 0) await sleep(BASE_DELAY_MS * 2 ** (n - 1))
+    try {
+      const result = await attempt()
+      if (n === MAX_ATTEMPTS - 1 || !retryResponse(result)) return result
+    } catch (err) {
+      lastError = err
+    }
+  }
+  throw lastError ?? new Error("account-service did not answer")
+}
+
 export interface ReserveNameDeps {
   accountServiceUrl: string
+  /**
+   * Shared secret that lets these calls name the viewer they are made for. Without it
+   * account-service budgets every campaign visitor against this app's egress address, because
+   * that address is the socket peer it sees. Empty just falls back to that.
+   */
+  trustedProxyToken: string
+}
+
+/** Mirrors account-service's `gating/rateLimiting.ts`; kept literal, this app takes no workspace deps. */
+export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
+export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
+
+/**
+ * Names the viewer to account-service's limiter. `x-forwarded-for` cannot do this job: CloudFront
+ * and the ALB append to whatever we write, so account-service's `trust proxy` hop count resolves
+ * our own egress rather than the address we meant.
+ */
+function viewerHeaders(token: string, viewer: string | null): Record<string, string> {
+  if (!token || !viewer) return {}
+  return { [PROXY_TOKEN_HEADER]: token, [VIEWER_IP_HEADER]: viewer }
 }
 
 export interface ReserveNameRequest {
@@ -33,6 +93,8 @@ export interface ReserveNameRequest {
   nameHash: string
   userAddress: string
   signature: string | undefined
+  /** The end user's address, relayed so account-service's limiter budgets per viewer. */
+  viewerAddress: string | null
 }
 
 export interface ReserveNameResult {
@@ -99,7 +161,8 @@ export async function proxyReserveName(
   deps: ReserveNameDeps,
   req: ReserveNameRequest,
 ): Promise<ReserveNameResult> {
-  if (!req.signature) return badRequest(`missing ${BOOTSTRAP_SIGNATURE_HEADER} header`)
+  const signature = req.signature
+  if (!signature) return badRequest(`missing ${BOOTSTRAP_SIGNATURE_HEADER} header`)
   if (typeof req.keyId !== "string" || req.keyId.length === 0 || req.keyId.length > 64) {
     return badRequest("keyId is required")
   }
@@ -107,13 +170,22 @@ export async function proxyReserveName(
   if (!ADDRESS.test(req.userAddress)) return badRequest("userAddress must be a 0x 20-byte address")
 
   try {
-    return await postJson(
-      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/sign`,
-      {
-        "content-type": "application/json",
-        [BOOTSTRAP_SIGNATURE_HEADER]: req.signature,
-      },
-      JSON.stringify({ keyId: req.keyId, nameHash: req.nameHash, userAddress: req.userAddress }),
+    return await withBackoff(
+      () =>
+        postJson(
+          `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/sign`,
+          {
+            "content-type": "application/json",
+            [BOOTSTRAP_SIGNATURE_HEADER]: signature,
+            ...viewerHeaders(deps.trustedProxyToken, req.viewerAddress),
+          },
+          JSON.stringify({
+            keyId: req.keyId,
+            nameHash: req.nameHash,
+            userAddress: req.userAddress,
+          }),
+        ),
+      () => false,
     )
   } catch (err) {
     // Unreachable claim server: a typed 503 (not a bare 500) so the client's retry classifier
@@ -127,6 +199,8 @@ export interface CheckAvailabilityRequest {
   handle: string
   /** Wire domain the handle hashes against; mirrors the client's `VITE_ENS_DOMAIN`. */
   ensDomain: string
+  /** The end user's address, relayed so account-service's limiter budgets per viewer. */
+  viewerAddress: string | null
 }
 
 export interface CheckAvailabilityResult {
@@ -136,7 +210,10 @@ export interface CheckAvailabilityResult {
 
 /** GET JSON over Node http/https (same reason as `postJson`: undici's fetch refuses :5060/:8060 as
  * unsafe ports), relaying the raw status and parsed body. Rejects on a transport error. */
-function getJson(url: string): Promise<CheckAvailabilityResult> {
+function getJson(
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<CheckAvailabilityResult> {
   const u = new URL(url)
   const request = u.protocol === "https:" ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
@@ -147,7 +224,7 @@ function getJson(url: string): Promise<CheckAvailabilityResult> {
         port: u.port,
         path: `${u.pathname}${u.search}`,
         method: "GET",
-        headers: { "user-agent": ACCOUNT_SERVICE_USER_AGENT },
+        headers: { ...headers, "user-agent": ACCOUNT_SERVICE_USER_AGENT },
       },
       (res) => {
         const chunks: Buffer[] = []
@@ -193,8 +270,13 @@ export async function proxyCheckAvailability(
   if (!req.ensDomain) return { status: 400, body: { error: "ensDomain is not configured" } }
   const nameHash = namehash(`${req.handle}.${req.ensDomain}`)
   try {
-    const result = await getJson(
-      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/available?nameHash=${nameHash}`,
+    const result = await withBackoff(
+      () =>
+        getJson(
+          `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/available?nameHash=${nameHash}`,
+          viewerHeaders(deps.trustedProxyToken, req.viewerAddress),
+        ),
+      (r) => r.status >= 500,
     )
     return result.status === 404 ? AVAILABILITY_UNKNOWN : result
   } catch (err) {
@@ -218,7 +300,7 @@ const ACCOUNT_UNAVAILABLE: PredictAccountResult = {
 }
 
 export async function proxyPredictAccount(
-  deps: ReserveNameDeps,
+  deps: Pick<ReserveNameDeps, "accountServiceUrl">,
   req: PredictAccountRequest,
 ): Promise<PredictAccountResult> {
   if (!ADDRESS.test(req.bootstrap)) {
@@ -232,5 +314,45 @@ export async function proxyPredictAccount(
   } catch (err) {
     console.error("[registration] account-service unreachable:", err)
     return { status: 503, body: { error: "claim server unavailable" } }
+  }
+}
+
+export interface GrantEntitlementRequest {
+  subject: string
+  camp: string
+  /** Shared bearer token; both services must carry the same value. Empty skips the call, which is
+   * what an environment with no token configured wants — account-service does not mount the route
+   * there either. */
+  token: string
+}
+
+/**
+ * Tells account-service that `subject` earned their tag, so it quotes the reduced schedule when
+ * they register (`POST /domain/entitlements`). Server-to-server: the caller is this service, not a
+ * user, so it presents a shared bearer token rather than a bootstrap-key signature.
+ *
+ * Best-effort by design. The write is idempotent on the far side, and every path that can grant one
+ * runs again on the user's next action, so a failure here costs a retry rather than the tag. It is
+ * never allowed to fail the request that triggered it.
+ */
+export async function grantEntitlement(
+  deps: Pick<ReserveNameDeps, "accountServiceUrl">,
+  req: GrantEntitlementRequest,
+): Promise<boolean> {
+  if (!req.token) return false
+  try {
+    const result = await postJson(
+      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/entitlements`,
+      { "content-type": "application/json", authorization: `Bearer ${req.token}` },
+      JSON.stringify({ subject: req.subject, camp: req.camp }),
+    )
+    if (result.status >= 400) {
+      console.error("[entitlements] account-service refused the grant:", result.status, result.body)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.error("[entitlements] account-service unreachable:", err)
+    return false
   }
 }

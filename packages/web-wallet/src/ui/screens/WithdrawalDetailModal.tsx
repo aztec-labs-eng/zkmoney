@@ -69,7 +69,7 @@ export function WithdrawalDetailModal({
   return (
     <Modal
       variant="create"
-      label="Withdrawal details"
+      label={record.source === "paylink" ? "Paylink withdrawal details" : "Withdrawal details"}
       className="ww-sheet ww-sheet--detail"
       onClose={onClose}
     >
@@ -110,6 +110,11 @@ export function WithdrawalDetailModal({
         ) : (
           <DepositFact label="Tx Hash">
             <b>--</b>
+          </DepositFact>
+        )}
+        {record.source === "paylink" && (
+          <DepositFact label="From">
+            <b>Payment link</b>
           </DepositFact>
         )}
         <DepositFact label="Token">
