@@ -4,7 +4,7 @@
  */
 import { expect, type Page } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "./chain"
-import { bodyText, readAccountStorage } from "./browser"
+import { readAccountStorage } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
 
 // PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
@@ -37,12 +37,17 @@ export async function pendingRegistrationRecord(
  * ceremony + the NameClaim (and on PXE boot when it is still coming up), so the poll is generous.
  */
 export async function revealedDepositAddress(page: Page, timeoutMs = 300_000): Promise<string> {
-  await expect
-    .poll(async () => (await bodyText(page)).match(/0x[0-9a-fA-F]{40}/)?.[0] ?? "", {
-      timeout: timeoutMs,
-    })
-    .toMatch(/^0x/)
-  return (await bodyText(page)).match(/0x[0-9a-fA-F]{40}/)![0]
+  // The row shows the address abbreviated so it can be eyeballed against a wallet's own display,
+  // and carries the full 40 hex characters on the copy control instead. Read it there: the visible
+  // text has no complete address to scrape.
+  // Two waits, because they fail for different reasons. The row itself is a render, so a minute
+  // is generous; the address inside it waits on the ceremony, the PXE boot and the claim. Folding
+  // them into one long wait is what let a wrong locator take five minutes to report.
+  await expect(page.locator(".ww-send-to")).toBeVisible({ timeout: 60_000 })
+  const copy = page.getByRole("button", { name: /^Copy deposit address 0x[0-9a-fA-F]{40}$/ })
+  await expect(copy).toBeVisible({ timeout: timeoutMs })
+  const label = (await copy.getAttribute("aria-label")) ?? ""
+  return label.match(/0x[0-9a-fA-F]{40}/)![0]
 }
 
 /**
@@ -55,6 +60,24 @@ export async function revealedDepositAddress(page: Page, timeoutMs = 300_000): P
  *
  * Returns the account's L2 address from the persisted identity.
  */
+/**
+ * The registration sheet is open and showing this tag.
+ *
+ * The heading names the route the tag takes, waived or bought, and the tag sits beside it in its
+ * own pill rather than inside the heading. One string cannot cover both routes, so match the
+ * heading by either name and assert the tag separately.
+ */
+export async function expectRegistrationSheet(
+  page: Page,
+  handle: string,
+  timeoutMs = 30_000,
+): Promise<void> {
+  await expect(
+    page.getByRole("heading", { name: /^(Activate account|Get instant access)$/ }),
+  ).toBeVisible({ timeout: timeoutMs })
+  await expect(page.getByText(`@${handle}`, { exact: true })).toBeVisible()
+}
+
 export async function onboard(
   page: Page,
   handle: string,
@@ -66,9 +89,7 @@ export async function onboard(
   // The claim-link handle prefills the input; Unlock access adopts it directly and the claim
   // status is a real Registry read. It opens the register dialog with the deposit terms.
   await page.getByTestId("unlock-access").click()
-  await expect(page.getByRole("heading", { name: `Register @${handle}` })).toBeVisible({
-    timeout: 30_000,
-  })
+  await expectRegistrationSheet(page, handle)
   // Deposit: real passkey ceremony, then the claim chains automatically on the same spinner and
   // the pending step reveals the registration deposit address.
   await page.getByRole("button", { name: /^Deposit/ }).click()
