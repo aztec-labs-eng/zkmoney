@@ -38,7 +38,7 @@ export function registrationTagForSipa(sipaAddress: string): string | undefined 
  * confirmed one — unless the SIPA rail has taken the deposit over (its record has advanced past
  * `broadcast`; from `sweeping` on, the rail's own deposit row shows instead of a duplicate).
  */
-function registrationForFeed(): PendingRegistrationRecord | null {
+export function registrationForFeed(): PendingRegistrationRecord | null {
   const identity = loadWalletIdentity()
   if (!identity) return null
   const mine = (r: PendingRegistrationRecord) =>
