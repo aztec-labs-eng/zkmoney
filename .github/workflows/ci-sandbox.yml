@@ -50,7 +50,10 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
-    runs-on: ubuntu-latest
+    # Noir compilation is CPU-bound and nine jobs wait on it, so this is the one place in the
+    # workflow where cores buy wall clock. The e2e shards stay hosted: these AMIs carry Node 22
+    # and the bring-up needs 24.12.0.
+    runs-on: gantry-aztec-8cpu
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft # dependents skip via needs
 
     steps:
