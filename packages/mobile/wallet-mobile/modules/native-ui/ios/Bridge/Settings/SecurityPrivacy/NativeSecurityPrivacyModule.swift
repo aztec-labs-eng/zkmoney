@@ -30,18 +30,6 @@ public class NativeSecurityPrivacyModule: Module {
                     view.viewModel.backupItems = SecurityItemData.parse(itemsJson)
                 }
             }
-
-            Prop("isRecovering") { (view, isRecovering: Bool?) in
-                DispatchQueue.main.async {
-                    view.viewModel.isRecovering = isRecovering ?? false
-                }
-            }
-
-            Prop("recoveryStatus") { (view, recoveryStatus: String?) in
-                DispatchQueue.main.async {
-                    view.viewModel.recoveryStatus = recoveryStatus ?? ""
-                }
-            }
         }
     }
 }

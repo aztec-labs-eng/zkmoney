@@ -1,6 +1,7 @@
 /**
  * Builders for the `AztecPaymentRequestContent` payloads — one per lifecycle
- * kind (announce / fulfilled / declined).
+ * kind (announce / declined). Fulfilment has no payload: it rides the on-chain
+ * `Transfer.meta`.
  *
  * Pure functions — no side effects, no I/O — so they can be unit-tested in Node
  * without a running XMTP client. The validated content is handed to the XMTP
@@ -8,13 +9,10 @@
  * second Zod validation on encode.
  */
 
-import {
-  AztecPaymentRequestContentSchema,
-  type AztecPaymentRequestContent,
-} from "./types.js"
+import { AztecPaymentRequestContentSchema, type AztecPaymentRequestContent } from "./types.js"
 
 export interface BuildPaymentRequestArgs {
-  /** Join key minted by the requester; echoed back on fulfill/decline. */
+  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfilment. */
   requestId: string
   /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */
   requesterTag: string
@@ -58,24 +56,6 @@ export function buildPaymentRequest(args: BuildPaymentRequestArgs): AztecPayment
   if (args.expiresAt !== undefined) draft.expiresAt = args.expiresAt
 
   return AztecPaymentRequestContentSchema.parse(draft)
-}
-
-export interface BuildPaymentRequestFulfilledArgs {
-  requestId: string
-  fulfillmentTxHash: string
-  networkId: string
-}
-
-/** Build the `request-fulfilled` signal payload. */
-export function buildPaymentRequestFulfilled(
-  args: BuildPaymentRequestFulfilledArgs,
-): AztecPaymentRequestContent {
-  return AztecPaymentRequestContentSchema.parse({
-    kind: "request-fulfilled",
-    requestId: args.requestId,
-    fulfillmentTxHash: normalizeHex(args.fulfillmentTxHash),
-    networkId: args.networkId,
-  })
 }
 
 export interface BuildPaymentRequestDeclinedArgs {

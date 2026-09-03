@@ -1181,9 +1181,8 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     explorerUrl: tx.txHash ? l2ExplorerTxUrl(tx.txHash) : undefined,
     highLevelStatus: tx.highLevelStatus,
     paylink: tx.paylink,
-    // "Cancel link" CTA held — see activity.tsx's buildTxDetailDTO +
-    // PaylinkRefundController.tsx. The escrow only allows reclaim post-expiry,
-    // so the refund wiring stays dormant and the modal is view-only.
+    // Creator refunds ride the sheet's "Reclaim funds" CTA (`onRefund`), gated by
+    // `paylink.refundEligible`; `bottomAction: "cancelReclaim"` is unused.
   }
 }
 

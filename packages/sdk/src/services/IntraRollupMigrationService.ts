@@ -13,12 +13,14 @@ import {
 } from "@oxide/l1-contracts"
 import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractOxideEnvHistory, extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import { epochDay } from "../utils/helper.js"
+import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
+import type { ClaimSponsorContext } from "./claimSponsor.js"
 import { SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
 import type { TokenService } from "./TokenService.js"
 
@@ -42,7 +44,7 @@ export interface IntraRollupMigrationDeps {
   /** New deployment's SIPA wiring (the sweep itself is the relayer's job, so no subsidy manager). */
   to: {
     portal: Hex
-    accountRegistry: Hex
+    sipaFactory: Hex
     pool: Hex
     depositFeeStore: Hex
   }
@@ -133,6 +135,32 @@ export class IntraRollupMigrationService {
   constructor(private readonly deps: IntraRollupMigrationDeps) {}
 
   /**
+   * Fetch the oxide env manifest and return the pinned version's live deployment alongside its
+   * retired ones (`versions.<v>.history[]`). Every historic portal may still hold user funds —
+   * the historic tuples are the residual probe's inputs, and `historic.length === 0` is the
+   * steady state that costs nothing. No cache: unlike {@link detectMigration}, presence of
+   * history is a manifest fact, not a diff.
+   */
+  static async detectHistoricDeployments(args: {
+    manifestUrl: string
+    version: string
+    fetchImpl?: typeof fetch
+  }): Promise<{ current: OxideEnvTuple; historic: OxideEnvTuple[] }> {
+    const fetchImpl = args.fetchImpl ?? fetch
+    const res = await fetchImpl(args.manifestUrl)
+    if (!res.ok) {
+      throw new Error(
+        `detectHistoricDeployments: manifest fetch failed (${res.status}) at ${args.manifestUrl}`,
+      )
+    }
+    const manifest = await res.json()
+    return {
+      current: extractOxideEnvTuple(manifest, args.version).tuple,
+      historic: extractOxideEnvHistory(manifest, args.version),
+    }
+  }
+
+  /**
    * Fetch the oxide env manifest and report whether the pinned version's deployment rolled since
    * the last acknowledged look. A roll is a changed `portal` or `l2Token`. First run baselines
    * silently; a manifest older than the baseline (stale CDN read) is ignored rather than treated
@@ -197,6 +225,14 @@ export class IntraRollupMigrationService {
      */
     broadcastSipa: (sipa: SelfResolvedSipa) => Promise<void>
     /**
+     * ClaimFPC sponsorship for the burn — fronts with no fee service (web) pass a thunk selecting
+     * the RETIRED generation's FPC (the one whose policy pins the burning token). A thunk, built
+     * immediately before the burn: `broadcastSipa` may have just initialized the account in its
+     * own sponsored tx, and an eagerly built context would still carry the setup leg and revert
+     * the batch. Omitted: the self-paid `exitToL1Private` path (mobile, sdk harness).
+     */
+    sponsor?: () => Promise<ClaimSponsorContext>
+    /**
      * Test-only finalization stand-in, invoked once after the burn settles. Production OMITS
      * this: withdrawal finalization is oxide's relayer's job, and the service only detects the
      * escrow release. A sandbox vitest has no relayer, so its stand-in runs `withdrawPublished`
@@ -231,7 +267,7 @@ export class IntraRollupMigrationService {
       day,
       nonce: args.nonce,
       publicClient,
-      accountRegistry: to.accountRegistry as Address,
+      sipaFactory: to.sipaFactory as Address,
       depositPool: to.pool as Address,
       depositFeeStore: to.depositFeeStore as Address,
       rollupVersion: BigInt((await node.getNodeInfo()).rollupVersion),
@@ -244,17 +280,26 @@ export class IntraRollupMigrationService {
 
     // Burn on the retiring token, naming the SIPA. The token reads its own immutable portal
     // binding, so the burn can only message portal A. NOT idempotent — never retried.
-    const exit = await fromTokenService.exitToL1Private(
-      EthAddress.fromString(sipaAddress),
-      amount.toString(),
-      {
-        userAccount: args.account,
-        useRawAmount: true,
-        resolveSpendMetadata: args.resolveSpendMetadata,
-        resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
-      },
-    )
-    const settled = await exit.txPromise
+    const exitOptions = {
+      userAccount: args.account,
+      useRawAmount: true,
+      resolveSpendMetadata: args.resolveSpendMetadata,
+      resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
+    }
+    const settled = args.sponsor
+      ? await fromTokenService.exitToL1PrivateSponsored(
+          EthAddress.fromString(sipaAddress),
+          amount.toString(),
+          await args.sponsor(),
+          { ...exitOptions, userAccount: args.account as ObsidionAccount },
+        )
+      : await (
+          await fromTokenService.exitToL1Private(
+            EthAddress.fromString(sipaAddress),
+            amount.toString(),
+            exitOptions,
+          )
+        ).txPromise
     if (settled.l1Recipient.toLowerCase() !== sipaAddress.toLowerCase()) {
       throw new Error(
         `IntraRollupMigrationService: burn recipient ${settled.l1Recipient} != predicted SIPA ${sipaAddress}`,

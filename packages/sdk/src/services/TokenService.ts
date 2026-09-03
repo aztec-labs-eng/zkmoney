@@ -3,6 +3,7 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
+import type { FieldLike } from "@aztec/aztec.js/abi"
 import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
@@ -31,6 +32,7 @@ import {
 } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
+import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
   DepositSpendMetadataResolver,
   Operation,
@@ -68,6 +70,10 @@ export type VerifyTransferClaimsResult =
         to: AztecAddress
         amount: bigint
         blockNumber: number
+        /** Sender-asserted `meta` fields (request id, tag, memo), when set. */
+        requestId?: string
+        senderTag?: string
+        memo?: string
       }
     }
   | { ok: false; reason: "mismatch" | "not-yet-available" | "threw"; cause?: unknown }
@@ -294,7 +300,7 @@ export class TokenService extends ServiceContractBase {
           op.from,
           op.to,
           op.amount,
-          emptyTransferMeta(),
+          op.meta ?? emptyTransferMeta(),
           op.authwitNonce ?? 0,
         ).with({ capsules })
       case "withdraw":
@@ -394,6 +400,12 @@ export class TokenService extends ServiceContractBase {
       resolveSpendMetadata?: SpendMetadataResolver
       /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+      /** Payment request this send fulfils; rides the `Transfer` event meta as its reference entry. */
+      requestId?: string
+      /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
+      senderTag?: string
+      /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
+      memo?: string
     }>,
   ) {
     this.assertPositiveAmount(amount, "Send")
@@ -469,6 +481,7 @@ export class TokenService extends ServiceContractBase {
                 from: userAccount.getAddress(),
                 to: recipient,
                 amount: rawAmount,
+                meta: buildTransferMetaForSend(options ?? {}),
               },
             ],
             buildOperationCall: (op, capsules) =>
@@ -574,6 +587,7 @@ export class TokenService extends ServiceContractBase {
           to: AztecAddress.fromStringUnsafe(match.event.to.toString()),
           amount: BigInt(match.event.amount),
           blockNumber: match.metadata.l2BlockNumber,
+          ...decodeTransferMeta(match.event.meta),
         },
       }
     } catch (cause) {
@@ -762,6 +776,12 @@ export class TokenService extends ServiceContractBase {
       useRawAmount?: boolean
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+      /** Payment request this send fulfils; rides the `Transfer` event meta as its reference entry. */
+      requestId?: string
+      /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
+      senderTag?: string
+      /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
+      memo?: string
     }>,
   ): Promise<{
     txHash: string
@@ -804,6 +824,7 @@ export class TokenService extends ServiceContractBase {
       to: recipient,
       amount: rawAmount,
       authwitNonce,
+      meta: buildTransferMetaForSend(options ?? {}),
     }
     const transferInteraction = this.buildTokenOperationCall(tokenContract, transferOp, [])
     const intentHash = await computeAuthWitMessageHash(
@@ -875,9 +896,9 @@ export class TokenService extends ServiceContractBase {
    * {@link exitToL1Private} for fronts with no fee service (web). The burn is authorized BY the
    * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
    * an `authorize_intents` account call rides the batch:
-   * `[authorize_intents, withdraw, publish_da]` — inside the FPC's
-   * 4-call budget. The call matches the FPC's policy (the shipped `ByAny` entry matches any
-   * non-FPC private call).
+   * `[authorize_intents, withdraw, ...teeUnsignedInteractions, publish_da]` — the FPC's 4-call
+   * budget leaves one slot for a rider like the swap-on-withdraw broadcast. The calls match the
+   * FPC's policy (the shipped `ByAny` entry matches any non-FPC private call).
    *
    * The published withdrawal log and downstream finalization (oxide relayer, the client's
    * `WithdrawalTrackingService` watcher) are identical to the self-paid path.
@@ -891,6 +912,8 @@ export class TokenService extends ServiceContractBase {
       useRawAmount?: boolean
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+      /** Non-token calls riding the burn batch unsigned by the TEE (swap-on-withdraw broadcast). */
+      teeUnsignedInteractions?: ContractFunctionInteraction[]
     }>,
   ): Promise<{
     txHash: string
@@ -976,6 +999,7 @@ export class TokenService extends ServiceContractBase {
         // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
         accountCall,
+        teeUnsignedInteractions: options?.teeUnsignedInteractions,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
         claim: sponsor.subscribe?.claim,
@@ -1176,16 +1200,13 @@ export class TokenService extends ServiceContractBase {
     amount: bigint,
     sender: AztecAddress,
     contractAddress: AztecAddress,
+    meta: FieldLike[] = emptyTransferMeta(),
   ): Promise<AuthWitness> {
     const bridgeContract = await this.requireBridgeContract()
 
-    const transferCall = bridgeContract.methods.transfer(
-      sender,
-      contractAddress,
-      amount,
-      emptyTransferMeta(),
-      0,
-    )
+    // `meta` must be the exact fields the pulling contract passes to `transfer`; the intent hash
+    // covers every argument.
+    const transferCall = bridgeContract.methods.transfer(sender, contractAddress, amount, meta, 0)
 
     const authwit = await this.wallet.createAuthWit(sender, {
       caller: contractAddress,

@@ -1,0 +1,22 @@
+{
+  "$comment": [
+    "CI shard groups for the Playwright e2e. Each shard is a separate GitHub runner with its OWN",
+    "sandbox — its own anvil, chain clock and L1 nonces — which is why sharding is safe where",
+    "parallel workers against one chain are not.",
+    "",
+    "One group per folder, with migration/ riding along with bridge/ rather than paying a runner's",
+    "fixed cost (~6 min: setup + bring-up + app build) for one test. Measured on a warm local stack:",
+    "onboarding 2.6, payments 3.7, bridge + migration 5.1. Splitting further buys ~1 min of wall",
+    "clock for another 6 runner-minutes, so it waits until the slowest group dominates bring-up",
+    "again — balance by MEASURED duration, not by test count.",
+    "",
+    "`specs` are Playwright path filters; a folder name claims everything under it.",
+    "verify-shards.mjs fails the run if a spec file under e2e/ is missing from every group or",
+    "claimed by two, so a new spec cannot silently never run."
+  ],
+  "shards": [
+    { "name": "onboarding", "specs": "onboarding/" },
+    { "name": "payments", "specs": "payments/" },
+    { "name": "bridge + migration", "specs": "bridge/ migration/" }
+  ]
+}

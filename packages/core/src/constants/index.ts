@@ -169,6 +169,20 @@ export const DEFAULT_DECIMALS = 18
 export const SECONDS_IN_A_DAY = 86400n
 
 /**
+ * Seconds after deposit before a paylink becomes claimable. Create sites pass
+ * `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable immediately. The
+ * creator's refund window is independent of this and opens at creation.
+ */
+export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
+
+/**
+ * Seconds before `refundable_until` at which the wallet stops offering Cancel. The refund tx expires
+ * at `refundable_until`, so a cancel proven late is refused at send or never included. Roughly one
+ * web proof plus one slot; tune against measured prove time.
+ */
+export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
+
+/**
  * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
  * half of a deposit's cost — the relayer's L1 fee — is oxide's on-chain `DepositFeeStore` and is
  * read from there; this half has no on-chain counterpart, so it is set here.
@@ -193,11 +207,21 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
 /**
  * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
- * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's
- * `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
+ * wallet fills it with a versioned TLV byte stream (sdk `transferMeta.ts`); other sends are all-zero. The
+ * sdk's `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
  * the event capacity and the tokens must be recompiled.
  */
 export const TRANSFER_META_LEN = 7
+
+/**
+ * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
+ * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
+ * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would
+ * be silently dropped from the wire.
+ *
+ * X caps handles at 15 chars; the headroom is for tags claimed off the X rail.
+ */
+export const MAX_TAG_LENGTH = 32
 
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
@@ -209,6 +233,10 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 /** Fixed sandbox configure-password (sandbox chains are disposable; its hash is baked into the
  * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"
+
+/** Fixed sandbox PasswordFPC password, so the self-funded bootstrap can be exercised on a sandbox
+ * chain without an operator secret. Same disposable-chain reasoning as the ClaimFPC one above. */
+export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
 
 /**
  * ClaimFPC flat per-batch gas caps, per dimension — the budget an OPEN sponsorship policy runs on.
@@ -308,11 +336,11 @@ export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
  * Client-quote defaults for the registration floor + fee, in the fee token's base units. The
  * AUTHORITATIVE values are the claim server's signed terms, then the RegistrationController's
  * immutable schedule read on-chain; these constants only answer before those resolve or when they
- * fail. Held to the campaign spec: activation deposit $10 minimum plus a $5 tag fee — the $15
- * unearned activation total — with an earned tag signing the fee away (the $10 minimum stays).
+ * fail. Held to the campaign spec: activation deposit $5 minimum plus a $10 tag fee — the $15
+ * unearned activation total — with an earned tag signing the fee away (the $5 minimum stays).
  */
-export const REGISTRATION_MIN = 10n * 10n ** 18n
-export const REGISTRATION_FEE = 5n * 10n ** 18n
+export const REGISTRATION_MIN = 5n * 10n ** 18n
+export const REGISTRATION_FEE = 10n * 10n ** 18n
 
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
@@ -321,6 +349,27 @@ export const REGISTRATION_FEE = 5n * 10n ** 18n
  * consent signature, so it cannot be swapped by a relayer. Overridable per deployment.
  */
 export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
+
+/**
+ * What a swap-on-withdraw escrow offers whoever deploys it and runs the swap, in the 18-dec token
+ * above.
+ *
+ * This IS that relayer's whole payout: `SwapEscrowFactory.deploy` pays the tip to `msg.sender` and
+ * `OperationExecutor` sweeps its own post-call balance, so a zero tip is unprofitable under every
+ * policy and the swap never runs. It is an immutable clone arg in the escrow's CREATE2 address, so
+ * it is fixed per withdrawal at plan time and each record persists the value its escrow committed
+ * to — changing this constant cannot orphan escrows already in flight.
+ *
+ * A wallet constant, like WITHDRAW_PROCESSOR_TIP: both are flat amounts agreed with oxide out of
+ * band, and neither belongs in the deployment manifest. Under-pricing degrades rather than strands
+ * — `deploy` is permissionless and pays its caller, so the user can always self-execute and keep
+ * the tip.
+ *
+ * Sized for the sandbox, whose anvil break-even is a few DAI. Mainnet needs a value priced off L1
+ * gas for a deploy-and-swap; that calibration is due when oxide first publishes `swapEscrowFactory`
+ * in a mainnet manifest, which is the only thing that can offer the route there.
+ */
+export const SWAP_ON_WITHDRAW_RELAYER_TIP = 5_000_000_000_000_000_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 
@@ -351,7 +400,7 @@ export const L1_CHAIN_ID = {
   MAINNET: 1,
 }
 
-/** Network → L1 chain id. The only per-network PXE/L1 axis (DESIGN.md §5.7). */
+/** Network → L1 chain id. The only per-network PXE/L1 axis. */
 export const L1_CHAIN_ID_BY_NETWORK: Record<Network, number> = {
   [Network.SANDBOX]: L1_CHAIN_ID.LOCAL,
   [Network.TESTNET]: L1_CHAIN_ID.SEPOLIA,
@@ -417,16 +466,23 @@ export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 // runtime, fetched as one atomic tuple by OxideEnvRegistryClient in
 // @obsidion/contracts.
 //
-// "v5" is the canonical post-cutover stream (its tuple's rollupVersion matches
-// the canonical GENERATIONS entry); "v4" is the frozen band's stream, still
-// read by the migration exit. The manifest's other keys (vtest, mitch, alvaro)
-// are personal dev streams: never pin those, and never follow "latest".
+// "v1" is the prod stream deployed from oxide `main` (its tuple's rollupVersion
+// matches the canonical GENERATIONS entry); "v5" is the stream the wallet ran
+// before it; "v4" is the frozen band's stream, still read by the migration exit.
+// The manifest's other keys (vtest, mitch, alvaro) are personal dev streams:
+// never pin those, and never follow "latest".
+//
+// The `versions.*` stack key `deploySandboxOxide.ts` writes into the local sandbox.json —
+// oxide's stack name, unrelated to the wallet's rollup generation. Every sandbox consumer
+// (ClaimFPC deploy, fund/enclave/roll scripts, the relayer runner's OXIDE_VERSION default)
+// must look up the same key or fail with `no entry for pinned version`.
+export const OXIDE_SANDBOX_VERSION_KEY = "v4"
 //
 // dev.json must NEVER ship in a released binary — wallet-mobile's release
 // guard throws on it in non-dev builds. It is reachable only via the
 // EXPO_PUBLIC_OXIDE_ENV=dev selector plus the local-smoke escape hatch in
 // wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
-export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4", "v5"]
+export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v1", "v4", "v5"]
 
 // Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
 // design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on

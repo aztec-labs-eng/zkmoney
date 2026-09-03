@@ -47,11 +47,11 @@ import {
   chainEpochDay,
   claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
-  fetchSipaResolverRecords,
+  fetchSipaResolverOperators,
   getSipaBroadcasterArtifact,
   readDepositFee,
   resolverSelectionPolicy,
-  selectManifestSipaResolver,
+  selectManifestResolverOperator,
   SELF_BROADCAST_RESWEEPABLE,
   SipaSelfResolver,
   SIPABroadcasterContract,
@@ -59,7 +59,8 @@ import {
   type ClassWitnessInput,
   type ObsidionAccount,
   type ObsidionWallet,
-  type SipaResolverRecord,
+  type SelfResolvedSipa,
+  type SipaResolverOperatorRecord,
   type TokenService,
 } from "@obsidion/sdk"
 import {
@@ -280,6 +281,15 @@ export interface SipaDepositGateway {
   /** The current local deposit records (feed). */
   records(): SIPADepositRecord[]
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void
+  /**
+   * Publish a SIPA the caller already self-resolved (intra-rollup migrate). Same ClaimFPC-sponsored
+   * `broadcast_sipa` as Receive; re-derives from `(day, nonce)` and refuses if the address moved.
+   */
+  broadcastResolvedSipa(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    sipa: SelfResolvedSipa,
+  ): Promise<void>
 }
 
 let singleton: RealSipaDepositGateway | undefined
@@ -311,7 +321,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private broadcaster?: SIPABroadcasterContract
   // Wallet-independent caches (pure L1 reads).
   private meta?: { address: Address; symbol: string; decimals: number }
-  private resolverRecord?: SipaResolverRecord
+  private resolverRecord?: SipaResolverOperatorRecord
   private readonly publishing = new Map<string, Promise<void>>()
   /** Funding hashes whose record note discovery has not created yet. Drained by `sync`. */
   private readonly pendingFundingTx = new Map<string, FundingStamp>()
@@ -368,13 +378,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    * anti-squatter policy, so this agrees with the deploy — derive against a different resolver and
    * every proof fails the config check.
    */
-  private async getResolverRecord(tuple: OxideEnvTuple): Promise<SipaResolverRecord> {
+  private async getResolverRecord(tuple: OxideEnvTuple): Promise<SipaResolverOperatorRecord> {
     if (this.resolverRecord) return this.resolverRecord
-    const records = await fetchSipaResolverRecords(
+    const records = await fetchSipaResolverOperators(
       this.publicClient,
       requireTupleField(tuple, "registry") as Address,
     )
-    this.resolverRecord = selectManifestSipaResolver(records, {
+    this.resolverRecord = selectManifestResolverOperator(records, {
       pool: requireTupleField(tuple, "pool"),
       depositFeeStore: requireTupleField(tuple, "depositFeeStore"),
       resolverGatewayUrl: tuple.resolverGatewayUrl,
@@ -581,8 +591,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       day,
       nonce,
       publicClient: this.publicClient,
-      accountRegistry: requireTupleField(tuple, "registry") as Address,
-      depositPool: resolver.depositPool,
+      sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+      depositPool: resolver.oxidePortal,
       depositFeeStore: resolver.depositFeeStore,
       rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     })
@@ -702,7 +712,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         sharedSecretSalt: resolution.messageSecret,
         implementation: EthAddress.fromString(implementation),
         recoveryAddress: resolution.recoveryAddress,
-        depositPool: EthAddress.fromString(resolver.depositPool),
+        depositPool: EthAddress.fromString(resolver.oxidePortal),
         depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
         resweepable: SELF_BROADCAST_RESWEEPABLE,
         intent,
@@ -737,7 +747,24 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress)
-    maybeRefuelFpc({ wallet, contractService })
+    maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
+  }
+
+  async broadcastResolvedSipa(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    sipa: SelfResolvedSipa,
+  ): Promise<void> {
+    this.bind(wallet)
+    const tuple = await getOxideTuple(this.config)
+    const keys = await this.unlockedKeys(wallet)
+    if (!keys) throw new Error("no account for this session — enter with your passkey first")
+    await this.broadcastSipa(wallet, contractService, tuple, keys, {
+      address: sipa.sipaAddress,
+      day: sipa.resolution.day,
+      nonce: sipa.resolution.nonce,
+      published: false,
+    })
   }
 
   /**

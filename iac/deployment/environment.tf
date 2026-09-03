@@ -81,22 +81,22 @@ module "backend_tier" {
   # Preview hosts serve unreviewed PR bundles — never on prod.
   enable_web_wallet_previews = var.environment != "prod"
 
-  # Turning this on is what moves the three hand-seeded OXIDE_ACCOUNT_* addresses onto the document.
-  enable_account_service_profile = var.environment == "prod" ? false : true
+  # Both tiers feed account-service from the profile document: the image boots from
+  # CONFIG_PROFILE_URL and has no other address source.
+  enable_account_service_profile = true
 
-  oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
-  # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
-  # tiers until the first CI roll registers a revision; an operator can then opt into tracking.
-  oidc_jwk_cron_track_deployed_image = coalesce(var.oidc_jwk_cron_track_deployed_image, false)
+  oidc_jwk_cron_image_tag            = var.oidc_jwk_cron_image_tag
+  oidc_jwk_cron_track_deployed_image = var.oidc_jwk_cron_track_deployed_image
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
   # "domain" is the whole claim server; config.ts refuses any other sub-service name.
   account_service_enabled_services = coalesce(var.account_service_enabled_services, "domain")
-  # Sandbox-parity onboarding escape hatch (any tag, no bootstrap-key credential, no rate limits).
-  # Prod never — it is a full auth bypass on the registration signer (the module refuses it there
-  # too).
-  account_service_test_mode = var.environment == "prod" ? false : true
+  # Full auth bypass on the registration signer (any tag, no bootstrap-key credential, no rate
+  # limits) — sandbox/CI only, never a deployed tier: a test-mode wallet presents the placeholder
+  # keyId "test", which breaks the campaign<->wallet same-keyId hand-off. The module refuses it on
+  # prod outright.
+  account_service_test_mode = false
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
@@ -116,7 +116,9 @@ module "backend_tier" {
   # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
   # able to catch a tier pointed at the wrong profile. The id names the tier and its rollup
   # generation, so a rollup migration bumps it here — which is the deliberate redeploy.
-  config_expected_profile_id = var.environment == "prod" ? "mainnet-v5" : "staging-v5"
+  # The deploy publishes <target>-<MANIFEST_AZTEC_VERSION>.json, so both ids follow the target name.
+  config_profile_id          = var.environment == "prod" ? "prod-v5" : "staging-v5"
+  config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
 }
 
 # One-shot forgetting of the retired REPLACE shells (staging; prod never created any). The

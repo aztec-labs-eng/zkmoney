@@ -96,6 +96,10 @@ env:
   DEV_ALIAS_DOMAIN: launch.dev.zk.money
   # Staging deploys (push to next) are aliased here; "" disables.
   STAGING_ALIAS_DOMAIN: launch.staging.zk.money
+  # Baked into staging builds and grep-asserted into the bundle — never left to the Vercel
+  # dashboard env. The rpId must match the wallet deploy's WEB_WALLET_PASSKEY_RP_ID.
+  STAGING_WALLET_URL: https://wallet.staging.zk.money
+  STAGING_PASSKEY_RP_ID: staging.zk.money
   # Reporting toggles ("true"/"false").
   GITHUB_DEPLOYMENTS: "true" # record in the PR's deployed-environments section
   PR_DESCRIPTION_ALIAS: "true" # append the stable alias to the PR description once
@@ -442,13 +446,32 @@ jobs:
       # built by CI — Vercel Pages, which sets the flag directly.
       - name: Enable dev tools on non-production builds
         if: env.PREBUILT != 'true' && env.SLOT != 'production'
-        run: echo "VITE_ENABLE_DEV_TOOLS=true" > "$PKG_DIR/.env.production.local"
+        run: echo "VITE_ENABLE_DEV_TOOLS=true" >> "$PKG_DIR/.env.production.local"
+
+      # The wallet hand-off URL and the shared passkey rpId (campaignAccount.ts falls back to
+      # "localhost" without one, and WebAuthn then refuses to create on the staging origin).
+      # Same dotenv constraint as the dev-tools step; previews keep their localhost defaults.
+      - name: Bake wallet hand-off config into staging builds
+        if: env.PREBUILT != 'true' && env.SLOT == 'staging'
+        run: |
+          {
+            echo "VITE_WALLET_URL=$STAGING_WALLET_URL"
+            echo "VITE_PASSKEY_RP_ID=$STAGING_PASSKEY_RP_ID"
+          } >> "$PKG_DIR/.env.production.local"
 
       - name: Build and deploy
         run: |
           TARGET=""
           [ "$SLOT" != "preview" ] && TARGET="--target=$SLOT"
           vercel build $TARGET --token "$VC_TOKEN" --cwd "$PKG_DIR"
+          # A staging bundle missing the baked hand-off config (or carrying a stray dashboard
+          # value instead) must fail here, before anything deploys.
+          if [ "$SLOT" = "staging" ]; then
+            baked() { grep -rqE "$1" "$PKG_DIR/.vercel/output/static" \
+              || { echo "::error::$2 missing from the staging bundle"; exit 1; }; }
+            baked "$STAGING_WALLET_URL" "wallet URL ($STAGING_WALLET_URL)"
+            baked "[\"']$STAGING_PASSKEY_RP_ID[\"']" "passkey rpId ($STAGING_PASSKEY_RP_ID)"
+          fi
           # `vercel deploy` recompiles vercel.ts against the bare step env (only
           # `vercel build` composes the pulled project env); source the pulled
           # file so the CAMPAIGN_API_ORIGIN guard in vercel.ts passes.

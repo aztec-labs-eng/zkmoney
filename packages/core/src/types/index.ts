@@ -159,6 +159,8 @@ export interface OxideEnvTuple {
    * redeploy — and are read from `current` only.
    */
   sipaFactory?: string
+  /** The latest CCIP resolution module (`AccountRegistry.latestResolver`) — the `resolve` target. */
+  sipaResolver?: string
   depositFeeStore?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration
    *  schedule immutables and verifying SignedTerms; absent on pre-split pins, where the schedule
@@ -175,6 +177,9 @@ export interface OxideEnvTuple {
   unprocessedDepositRefundVerifier?: string
   frozenNotesRefundVkSha256?: string
   frozenDepositRefundVkSha256?: string
+  /** L1 SwapEscrowFactory for swap-on-withdraw. Deployment-coupled (`current` only); a swap
+   *  withdrawal fails loudly at submit where the manifest hasn't published one yet. */
+  swapEscrowFactory?: string
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */
@@ -399,6 +404,17 @@ export type EmailClaimInput = string | GoogleEmailClaimInput | AppleEmailClaimIn
 export interface DirectClaimInput extends BaseClaimInput {}
 
 /**
+ * Paylink timestamps (unix seconds) chosen at creation. The claim window is
+ * [fromClaimable, untilClaimable]; the creator refund window opens at creation and closes at
+ * refundableUntil, which may overlap the claim window but never exceeds untilClaimable.
+ */
+export interface PaylinkWindow {
+  fromClaimable: bigint
+  untilClaimable: bigint
+  refundableUntil: bigint
+}
+
+/**
  * Email paylink (ZK-JWT) — nested proof bundle verified in-contract via `verify_jwt`.
  */
 export interface ZkProofClaimInput {
@@ -432,7 +448,7 @@ export type {
 // Version-agnostic contract each generation's adapter implements.
 export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
 
-export type { RegistrationRecord, K1PointArg } from "./registration.js"
+export type { RegistrationIntent, UserRecord, K1PointArg } from "./registration.js"
 
 // ── Local config ─────────────────────────────────────────────────────
 // Declared next to LOCAL_CONFIG_DEFAULTS in ./constants; re-exported here so

@@ -99,7 +99,7 @@ export function PrivacyBanner() {
       <p className="lcw-privacy__text">
         Your wallet address remains only on your device.
         <br />
-        We cannot access it or connect it to your X handle.
+        We cannot access it or connect it to your tag.
       </p>
     </div>
   )

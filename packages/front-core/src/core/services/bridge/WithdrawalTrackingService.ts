@@ -44,7 +44,9 @@ import {
 import type { Hex } from "viem"
 
 import { WithdrawalStorage } from "./WithdrawalStorage"
-import type { WithdrawalPhase, WithdrawalRecord } from "./types"
+import { withdrawalAmounts } from "./withdrawalAmounts"
+import { withdrawalRecipients } from "./withdrawalRecipients"
+import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
 
 const DEFAULT_POLL_INTERVAL_MS = 20_000
@@ -131,6 +133,12 @@ export interface WithdrawalTrackingServiceOptions {
    * `l1ChainId`) — a wrong mapping yields a wrong id and `isSpent` never flips.
    */
   portalContext: WithdrawalPortalContext
+  /**
+   * Reader for a record stamped with a `deployment` other than the boot-time one (the live
+   * deployment rolled under an in-flight withdrawal). Without it every record reads the boot-time
+   * reader, which is wrong for retired portals.
+   */
+  readerForDeployment?: (deployment: WithdrawalDeployment) => WithdrawalFinalizationReader
   /** Poll cadence (ms). Defaults to 20s. */
   pollIntervalMs?: number
   /** Interval scheduler override for tests. Defaults to global setInterval. */
@@ -149,6 +157,9 @@ export class WithdrawalTrackingService {
   private node: WithdrawalTrackerNode
   private finalizationReader: WithdrawalFinalizationReader
   private portalContext: WithdrawalPortalContext
+  private readerForDeployment?: (deployment: WithdrawalDeployment) => WithdrawalFinalizationReader
+  /** Per-portal readers built from `readerForDeployment`. */
+  private deploymentReaders = new Map<string, WithdrawalFinalizationReader>()
   private pollIntervalMs: number
   private scheduler: NonNullable<WithdrawalTrackingServiceOptions["scheduler"]>
   private now: () => number
@@ -162,6 +173,7 @@ export class WithdrawalTrackingService {
     this.node = options.node
     this.finalizationReader = options.finalizationReader
     this.portalContext = options.portalContext
+    this.readerForDeployment = options.readerForDeployment
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
     this.scheduler = options.scheduler ?? {
       setInterval: (cb, ms) =>
@@ -336,15 +348,45 @@ export class WithdrawalTrackingService {
    * poll, and the tx is far too fresh to be proven anyway, so deferring the
    * whole tick is harmless and keeps the record cleanly parked at its phase.
    */
+  /** Reader + portal context for the deployment `record` burned on; boot-time pair when unstamped. */
+  private bindingsFor(record: WithdrawalRecord): {
+    reader: WithdrawalFinalizationReader
+    portalContext: WithdrawalPortalContext
+  } {
+    const deployment = record.deployment
+    if (
+      !deployment ||
+      !this.readerForDeployment ||
+      deployment.portal.toLowerCase() === this.portalContext.l1Portal.toLowerCase()
+    ) {
+      return { reader: this.finalizationReader, portalContext: this.portalContext }
+    }
+    const key = deployment.portal.toLowerCase()
+    let reader = this.deploymentReaders.get(key)
+    if (!reader) {
+      reader = this.readerForDeployment(deployment)
+      this.deploymentReaders.set(key, reader)
+    }
+    return {
+      reader,
+      portalContext: {
+        ...this.portalContext,
+        l1Portal: deployment.portal,
+        l2Portal: deployment.l2Token,
+      },
+    }
+  }
+
   private async step(mutableRecord: WithdrawalRecord): Promise<void> {
     let record = mutableRecord
     const l2TxHash = record.l2TxHash!
     const txHash = TxHash.fromString(l2TxHash)
+    const { reader, portalContext } = this.bindingsFor(record)
 
     if (!record.withdrawalId) {
       let derivedId: Hex | undefined
       try {
-        const { withdrawals } = await fetchWithdrawalsWithIds(this.node, txHash, this.portalContext)
+        const { withdrawals } = await fetchWithdrawalsWithIds(this.node, txHash, portalContext)
         derivedId = withdrawals[0]?.withdrawalId.toString() as Hex | undefined
       } catch (err) {
         // Burn effect not yet indexed (or transient RPC) — retryable. Surface
@@ -372,11 +414,15 @@ export class WithdrawalTrackingService {
 
     if (record.phase === "finalizing_l1") {
       const withdrawalId = record.withdrawalId!
-      const spent = await this.finalizationReader.isSpent(withdrawalId)
+      const spent = await reader.isSpent(withdrawalId)
       if (!spent) return
       // Best-effort explorer link — never blocks `done`, omitted when ambiguous.
-      const l1TxHash = await this.finalizationReader
-        .resolveL1TxHash(withdrawalId, record.recipient, this.recipientAmount(record))
+      const l1TxHash = await reader
+        .resolveL1TxHash(
+          withdrawalId,
+          withdrawalRecipients(record).release,
+          this.recipientAmount(record),
+        )
         .catch(() => undefined)
       await this.store.patch(l2TxHash, {
         phase: "done",
@@ -395,10 +441,13 @@ export class WithdrawalTrackingService {
     })
   }
 
-  /** Net recipient amount for the release-tx disambiguation (== rawAmount for zero-tip). */
+  /**
+   * The amount `WithdrawFromAztec` carries, for the release-tx disambiguation. The portal emits the
+   * NET figure and the reader matches on exact equality, so the gross burn never matches.
+   */
   private recipientAmount(record: WithdrawalRecord): bigint {
     try {
-      return BigInt(record.rawAmount ?? "0")
+      return withdrawalAmounts(record).netAtomic
     } catch {
       return 0n
     }

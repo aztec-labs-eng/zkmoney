@@ -27,7 +27,11 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-const EXPECTED_CLASS_ID = "0x1880067b74c4ef688c9e9f568569a2860471d837417f28a9d3c2240ef61dbb21"
+// Pinned at the namespaced-accounting-effects pin (oxide #619/#622): `effects.nr` prefixes every
+// effect with `ACCOUNTING_EFFECT_IDENTIFIER`, and that source change moves the class id.
+// VERIFY_ONCHAIN_CLASS_ID cannot confirm it yet — the staging cut predates the rework, so the
+// deployed token still runs the previous class.
+const EXPECTED_CLASS_ID = "0x2afdcb5de9a6405140132a57b08a205447cb5a8f69f69c0409112fd214e52f20"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

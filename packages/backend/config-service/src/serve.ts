@@ -1,7 +1,7 @@
 import express from "express"
 import cors from "cors"
 import { existsSync, readFileSync } from "fs"
-import { join, resolve } from "path"
+import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { isSupportedVersion } from "@obsidion/config-client"
@@ -17,6 +17,8 @@ import { isEntryTimestampSentinel } from "./oxideEntryPin.ts"
 export interface ConfigServiceOptions {
   profilesDir?: string
   oxideSandboxManifestPath?: string
+  /** Retired-deployment manifest a second relayer finalizes against after a sandbox portal roll. */
+  oxideSandboxHistoricManifestPath?: string
 }
 
 const PROFILE_FILE_RE = /^[a-z0-9][a-z0-9-]{0,63}\.json$/
@@ -97,6 +99,23 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
       }
     }
     res.type("application/json").send(raw)
+  })
+
+  app.get("/oxide/sandbox.historic.json", (_req, res) => {
+    // Defaults to the live manifest's sibling: rollSandboxPortal.ts writes both into one directory.
+    const livePath = options.oxideSandboxManifestPath ?? process.env.OXIDE_SANDBOX_MANIFEST_PATH
+    const historicPath =
+      options.oxideSandboxHistoricManifestPath ??
+      process.env.OXIDE_SANDBOX_HISTORIC_MANIFEST_PATH ??
+      (livePath ? join(dirname(livePath), "sandbox.historic.json") : undefined)
+    if (!historicPath || !existsSync(historicPath)) {
+      res.status(404).json({
+        ok: false,
+        error: `sandbox historic oxide manifest not found at ${historicPath ?? "(unset)"}`,
+      })
+      return
+    }
+    res.type("application/json").send(readFileSync(historicPath, "utf8"))
   })
 
   app.use((_req, res) => {

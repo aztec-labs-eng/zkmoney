@@ -37,6 +37,7 @@ import {
 } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import {
   canManualRegistrationSweep,
   registrationRecordForSipa,
@@ -145,7 +146,7 @@ function WithdrawalRow({
   return (
     <ActivityListRow
       counterparty={record.recipientAlias ?? shortAddr(record.recipient)}
-      counterpartyBadge="Withdrawal"
+      counterpartyBadge={record.source === "paylink" ? "Paylink → Ethereum" : "Withdrawal"}
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={`-${record.amount} ${record.tokenSymbol}`}
       statusLabel={statusLabel}
@@ -225,6 +226,7 @@ interface LinkRecovery {
   amount: string
   createdMs: number
   untilClaimableSec?: number
+  refundableUntilSec?: number
 }
 
 /** The one open exit sheet. Opening one from a detail replaces that detail rather than stacking. */
@@ -386,6 +388,9 @@ export function useActivityEntries(): ActivityEntriesState {
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
   const [linkRecovery, setLinkRecovery] = useState<LinkRecovery | null>(null)
+  // Rows offer Cancel during grace and Reclaim after expiry; a mounted list must flip as chain
+  // time crosses those boundaries, and offers neither until the tip has been read.
+  const chainNow = usePolledChainSeconds(paylinkDeps?.wallet.node)
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
@@ -465,9 +470,9 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const rows = useMemo(() => {
     const visible = withoutPaidLinkReceives(transactions, requests)
-    return buildActivityRows(visible, directory)
+    return buildActivityRows(visible, directory, chainNow)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
-  }, [transactions, requests, directory.contacts])
+  }, [transactions, requests, directory.contacts, chainNow])
   useEffect(() => {
     if (!openTxHash) return
     const row = rows.find((r) => r.txHash === openTxHash)
@@ -529,6 +534,7 @@ export function useActivityEntries(): ActivityEntriesState {
       amount: token ? `${token.amount} ${token.symbol}` : row.amount,
       createdMs: row.timestampMs,
       untilClaimableSec: row.paylinkRow.untilClaimable,
+      refundableUntilSec: row.paylinkRow.refundableUntil,
     })
   }
 
@@ -783,6 +789,7 @@ export function useActivityEntries(): ActivityEntriesState {
             amount={linkRecovery.amount}
             createdMs={linkRecovery.createdMs}
             untilClaimableSec={linkRecovery.untilClaimableSec}
+            refundableUntilSec={linkRecovery.refundableUntilSec}
             onClose={() => setLinkRecovery(null)}
           />
         )}

@@ -39,7 +39,6 @@ import { useUserProfile, computeSecurityHasIssues } from "../src/profile/useUser
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { INITIAL_PROFILE_STATE, profileReducer } from "../src/profile/profileReducer"
-import { sanitizeRecoveryStatus } from "../src/profile/sanitizeRecoveryStatus"
 import { maskedEmail } from "../src/profile/maskedEmail"
 import { PROFILE_EXTERNAL_URLS } from "../src/config"
 import { useBottomSheet } from "../src/contexts/BottomSheetContext"
@@ -58,7 +57,7 @@ function ProfileTabContent() {
   const [state, dispatch] = useReducer(profileReducer, INITIAL_PROFILE_STATE)
   const { profileSettings, loading, currentWalletIdentity, saveProfileSettings } = useUserProfile()
   const { setTabBarHidden } = useBottomSheet()
-  const { recoverSigningKey, obsidionAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const router = useRouter()
 
   /** Whether the user's QR-code sheet is currently presented. */
@@ -233,33 +232,9 @@ function ProfileTabContent() {
 
   // ─── Security item taps ────────────────────────────────────────────────────
 
-  const handleRecoverSigningKey = useCallback(async () => {
-    dispatch({ type: "RECOVER_KEY_START" })
-    try {
-      const success = await recoverSigningKey((status) => {
-        dispatch({ type: "RECOVER_KEY_STATUS", message: sanitizeRecoveryStatus(status) })
-      })
-      dispatch({ type: "RECOVER_KEY_DONE", success })
-      if (success) {
-        Alert.alert("Success", "Signing key recovery complete")
-      } else {
-        Alert.alert("Recovery failed", "Please try again.")
-      }
-    } catch (err) {
-      dispatch({ type: "RECOVER_KEY_DONE", success: false })
-      const msg = sanitizeRecoveryStatus(
-        `Recovery failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-      )
-      Alert.alert("Recovery failed", msg)
-    }
-  }, [recoverSigningKey])
-
   const handleSecurityItemTap = useCallback(
     (event: { nativeEvent: { key: SecurityItemKey } }) => {
       switch (event.nativeEvent.key) {
-        case "signing-key":
-          if (!state.recoveringSigningKey) void handleRecoverSigningKey()
-          return
         case "email":
           Alert.alert("Coming soon", "Email verification isn't available yet")
           return
@@ -274,7 +249,7 @@ function ProfileTabContent() {
           return
       }
     },
-    [handleRecoverSigningKey, state.recoveringSigningKey],
+    [],
   )
 
   const handleBiometricsToggle = useCallback(() => {
@@ -487,8 +462,6 @@ function ProfileTabContent() {
         level={securityLevel}
         authenticationItems={authenticationItemsJson}
         backupItems={backupItemsJson}
-        isRecovering={state.recoveringSigningKey}
-        recoveryStatus={state.recoveryStatus}
         onBack={handleBack}
         onItemTap={handleSecurityItemTap}
         onBiometricsToggle={handleBiometricsToggle}
@@ -658,10 +631,6 @@ function buildSecurityItems(profileSettings: UserProfileSettings | undefined): {
     {
       key: "secret-key",
       needsAttention: security.secretKeyBackup.needsAttention,
-    },
-    {
-      key: "signing-key",
-      needsAttention: security.signingKeyBackup.needsAttention,
     },
   ]
   return {

@@ -24,7 +24,7 @@ pub contract ObsidionAccountAlpha {
     use alpha_lib::utils::{
         compute_combined_payloads_and_intents_hash, compute_intents_hash,
         compute_intents_hash_from_inner_hash, compute_intents_only_signature_hash,
-        handle_recovery_fee, INTENT_HASHES_LEN, push_tx_nullifier_if_cancellable, set_as_fee_payer,
+        handle_cancel_fee, INTENT_HASHES_LEN, push_tx_nullifier_if_cancellable, set_as_fee_payer,
         verify_master_key_ownership,
     };
 
@@ -317,56 +317,14 @@ pub contract ObsidionAccountAlpha {
     }
 
     ////////////////////////////////////////////////////////////////
-    //////////////////////// Recovery methods ///////////////////////
-    ////////////////////////////////////////////////////////////////
-
-    /// Recover account access (account must already be initialized).
-    #[external("private")]
-    #[allow_phase_change]
-    fn recover_account(
-        fee_method: u8,
-        fee_call: FunctionCall,
-        ovsk_m_hi: Field,
-        ovsk_m_lo: Field,
-        tsk_m_hi: Field,
-        tsk_m_lo: Field,
-        new_pub_key_x: [u8; 32],
-        new_pub_key_y: [u8; 32],
-    ) {
-        assert_is_initialized_private(self.context);
-        handle_recovery_fee(self.context, self.address, fee_method, fee_call);
-        verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
-        _enable_key(self.storage, new_pub_key_x, new_pub_key_y);
-    }
-
-    /// Recover account access + initialize (for accounts that were never initialized).
-    #[external("private")]
-    #[allow_phase_change]
-    fn recover_account_setup(
-        fee_method: u8,
-        fee_call: FunctionCall,
-        ovsk_m_hi: Field,
-        ovsk_m_lo: Field,
-        tsk_m_hi: Field,
-        tsk_m_lo: Field,
-        new_pub_key_x: [u8; 32],
-        new_pub_key_y: [u8; 32],
-    ) {
-        mark_as_initialized_from_private_initializer(self.context, false);
-        handle_recovery_fee(self.context, self.address, fee_method, fee_call);
-        verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
-        _enable_key(self.storage, new_pub_key_x, new_pub_key_y);
-    }
-
-    ////////////////////////////////////////////////////////////////
     /////////////////////// Cancel methods /////////////////////////
     ////////////////////////////////////////////////////////////////
 
     /// Cancel an in-flight cancellable tx by burning its `tx_nonce`.
     ///
-    /// Authenticated by master-key knowledge (same canonical check as recovery)
-    /// rather than WebAuthn -- lets a user cancel from any client that holds
-    /// the master secret keys without requiring the original passkey.
+    /// Authenticated by master-key knowledge rather than WebAuthn -- lets a
+    /// user cancel from any client that holds the master secret keys without
+    /// requiring the original passkey.
     ///
     /// Emits the SAME nullifier as a regular `entrypoint{,_with_intent}` call
     /// with `cancellable=true`: `poseidon2_hash_with_separator([tx_nonce],
@@ -379,7 +337,6 @@ pub contract ObsidionAccountAlpha {
     #[external("private")]
     #[allow_phase_change]
     fn entrypoint_cancel(
-        fee_method: u8,
         fee_call: FunctionCall,
         tx_nonce: Field,
         ovsk_m_hi: Field,
@@ -388,7 +345,7 @@ pub contract ObsidionAccountAlpha {
         tsk_m_lo: Field,
     ) {
         assert_is_initialized_private(self.context);
-        handle_recovery_fee(self.context, self.address, fee_method, fee_call);
+        handle_cancel_fee(self.context, self.address, fee_call);
         verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
         push_tx_nullifier_if_cancellable(self.context, true, tx_nonce);
     }

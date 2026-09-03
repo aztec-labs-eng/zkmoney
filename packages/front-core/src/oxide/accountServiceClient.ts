@@ -158,6 +158,15 @@ export class AccountServiceError extends Error {
   }
 }
 
+/** How the global name gate sees a tag: blocklisted, held by a live reservation, or free. */
+export type AvailabilityStatus = "available" | "reserved" | "blocked"
+
+/** Reads retry a rejected fetch this many times before giving up. */
+const READ_ATTEMPTS = 3
+const READ_BACKOFF_MS = 250
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
 /** A gated route was called on a read-only (detection) client. */
 export class ReadOnlyClientError extends Error {
   constructor(path: string) {
@@ -185,14 +194,19 @@ export function isClaimAttemptsExhausted(err: unknown): boolean {
 }
 
 /**
- * The machine-readable refusal reason a /domain/sign 409 carries: `claim_inflight` (our own
- * reservation is mid-sign), `claim_conflict` (a still-live grant binds this device+name to a
- * different address), or `claim_superseded` (a concurrent request re-issued the reservation).
- * All three are wait-and-retry refusals, never "the name is taken".
+ * The machine-readable refusal reason a /domain/sign 409 carries. `claim_inflight` (our own
+ * reservation is mid-sign) and `claim_superseded` (a concurrent request re-issued the reservation)
+ * clear within seconds. `claim_conflict` (a still-live grant binds this device+name to a different
+ * address) clears only when that grant's deadline lapses: no retry inside the window can succeed.
+ * None of them means "the name is taken".
  */
 export function claimRefusalReason(err: unknown): string | undefined {
   if (!(err instanceof AccountServiceError) || err.status !== 409) return undefined
   return (err.body as { reason?: string } | undefined)?.reason
+}
+
+export function isClaimConflict(err: unknown): boolean {
+  return claimRefusalReason(err) === "claim_conflict"
 }
 
 /** The name-policy 409: the name is reserved by another user (registration-fee.md Campaign). */
@@ -309,6 +323,17 @@ export class AccountServiceClient {
     })
   }
 
+  /**
+   * GET /domain/available — open route, no credential, issues nothing. The pre-commit probe of
+   * the global blocklist and live reservations; `/domain/sign` still decides the claim.
+   */
+  async availableName(nameHash: Hex): Promise<AvailabilityStatus> {
+    const { status } = await this.get<{ status: AvailabilityStatus }>(
+      `/domain/available?nameHash=${nameHash}`,
+    )
+    return status
+  }
+
   /** POST /paymaster/sponsor — gated; returns the sponsored fields to adopt into the local op. */
   async sponsor(req: { keyId: string; userOp: UserOpJson }): Promise<SponsorResponse> {
     const preimage = PAYMASTER_SPONSOR_PREIMAGE(sponsorRequestFingerprint(req.userOp))
@@ -368,7 +393,28 @@ export class AccountServiceClient {
   }
 
   private async get<T>(path: string): Promise<T> {
-    return this.parse(await this.fetchWithTimeout(`${this.baseUrl}${path}`, { method: "GET" }))
+    return this.parse(await this.fetchRead(`${this.baseUrl}${path}`))
+  }
+
+  /**
+   * Reads retry a REJECTED fetch — no response arrived, so the service processed nothing. Two
+   * things are deliberately never retried. A response of any status, 429 included, is handed to
+   * `parse` to raise: the onboarding budget is small enough that retrying a 429 spends what is
+   * left of it instead of waiting out `Retry-After`. And writes do not come through here at all,
+   * because `/domain/sign` bumps a capped attempts counter for every call the service processes
+   * and a lost response is indistinguishable from an unsent request.
+   */
+  private async fetchRead(url: string): Promise<Response> {
+    let lastError: unknown
+    for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
+      try {
+        return await this.fetchWithTimeout(url, { method: "GET" })
+      } catch (err) {
+        lastError = err
+        if (attempt < READ_ATTEMPTS - 1) await sleep(READ_BACKOFF_MS * 2 ** attempt)
+      }
+    }
+    throw lastError
   }
 
   /** On abort the fetch rejects, and the caller treats it like any other transient network failure. */

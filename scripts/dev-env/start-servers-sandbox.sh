@@ -176,7 +176,7 @@ fi
 # manifest can point at a dead deployment. Probe the manifest's portal for L1 code and redeploy
 # when it's gone. Skipped when L1 isn't answering — the deploy itself will fail loudly then.
 if [ "$NEEDS_DEPLOY" = "0" ]; then
-  PORTAL=$(node -e "process.stdout.write(require('$MANIFEST_PATH').versions?.[process.env.OXIDE_VERSION || 'v4']?.current?.portal ?? '')" 2>/dev/null)
+  PORTAL=$(node -e "process.stdout.write(require('$MANIFEST_PATH').versions?.[process.env.OXIDE_VERSION || 'v5']?.current?.portal ?? '')" 2>/dev/null)
   if [ -n "$PORTAL" ]; then
     PORTAL_CODE=$(curl -s -m 3 -X POST http://localhost:8545 -H 'Content-Type: application/json' \
       -d "{\"jsonrpc\":\"2.0\",\"method\":\"eth_getCode\",\"params\":[\"$PORTAL\",\"latest\"],\"id\":1}" \
@@ -230,13 +230,11 @@ echo "Starting PostgreSQL + Redis..."
 (cd "$BACKEND_DIR" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
 
-# 2. Create tables if needed
-# account-service (App-Attest counters + claim ledgers) on the shared root-compose Postgres (:5432).
-# CREATE DATABASE covers volumes predating POSTGRES_DB=account_service; migrations are idempotent.
+# 2. Create the account-service database (App-Attest counters + claim ledgers) on the shared
+# root-compose Postgres (:5432). CREATE DATABASE covers volumes predating
+# POSTGRES_DB=account_service. The tables themselves are the migration step below.
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) \
   || echo "  account_service DB already exists"
-(cd "$BACKEND_DIR/account-service" && "${PNPM[@]}" db:migrate) \
-  || echo "  WARNING: account-service migrations failed — App-Attest endpoints will 500"
 
 # Per-generation port offset (frozen/non-canonical uses +100; canonical/base uses 0). Must match
 # GENERATIONS[<gen>].services (@obsidion/core) — the URLs the app routes each generation to.
@@ -251,15 +249,26 @@ ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
 
 # account-service tenant DB (domain_claims / app_attest_keys) —
 # its postgres came up with packages/backend/docker-compose.yml above. Apply migrations
-# (idempotent); retry until postgres is accepting connections. Without this the
-# domain-signer /sign 503s on the missing claims table (onboarding never lands the claim).
+# (idempotent); retry while postgres is not yet accepting connections, then give up. Without the
+# tables the domain signer's /sign 503s "name policy store unavailable" and onboarding never
+# lands a claim, so the wallet never reveals a deposit address.
 echo "Migrating account-service DB..."
-for _ in $(seq 1 15); do
+ACCOUNT_DB_MIGRATED=0
+for _ in $(seq 1 30); do
   (cd "$BACKEND_DIR/account-service" && \
     DATABASE_URL="postgresql://postgres:postgres@localhost:5432/account_service" \
-    pnpm db:migrate) && break
+    "${PNPM[@]}" db:migrate) && { ACCOUNT_DB_MIGRATED=1; break; }
   sleep 2
 done
+# account-service's /health does not read postgres, so the endpoint summary calls the stack up
+# either way and the break only shows as an e2e timeout twenty minutes downstream. Stop here.
+# `docker exec ens-gateway-db` reaching postgres while :5432 refuses means the container is
+# running without its host port published.
+if [ "$ACCOUNT_DB_MIGRATED" != 1 ]; then
+  echo "account-service migrations failed — postgres never accepted a connection on :5432." >&2
+  echo "  docker compose -f $BACKEND_DIR/docker-compose.yml ps" >&2
+  exit 1
+fi
 
 echo ""
 echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."
@@ -382,12 +391,16 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   fi
 fi
 
-# 6. Oxide relayer — deposits-only baseline; deposits+withdrawals once the enclave is registered.
-RELAYER_MODES="deposits"
+# 6. Oxide relayer — deposits + broadcast L1 operations (swap-on-withdraw escrow deploys)
+# baseline; withdrawals additionally need the registered enclave.
+RELAYER_MODES="deposits,l1-operations"
 if [ "$WITH_ENCLAVE" = "1" ]; then
-  RELAYER_MODES="deposits,withdrawals"
+  RELAYER_MODES="deposits,withdrawals,l1-operations"
 fi
-(cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" ./run.sh) &
+# Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits
+# against this number, and a wait tuned to a value nobody set silently changes on a vendor bump.
+(cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" \
+  OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-5000}" ./run.sh) &
 PID_RELAYER=$!
 
 # run.sh builds its runtime copy before the relayer process exists — minutes on a cold
@@ -416,4 +429,11 @@ echo ""
 echo "Press Ctrl+C to stop all services"
 
 trap "echo 'Stopping...'; kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+
+# Steady state: every service is started and no start-up path above can still tear them down. A
+# supervising sandbox-up.sh waits on this before it trusts the ports.
+if [ -n "${LAUNCHER_READY_FILE:-}" ]; then
+  : > "$LAUNCHER_READY_FILE"
+fi
+
 wait

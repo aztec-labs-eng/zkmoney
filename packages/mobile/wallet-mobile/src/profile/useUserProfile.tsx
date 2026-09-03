@@ -183,17 +183,8 @@ function buildProfileSettings(
     backed: p.secretKeyBackup,
     needsAttention: !p.secretKeyBackup,
   }
-  const signingKeyBackup: SecurityItemStatus = {
-    backed: p.signingKeyBackup,
-    needsAttention: !p.signingKeyBackup,
-  }
-
   const level = computeSecurityLevel(
-    {
-      passkeyEnrolled,
-      secretKeyBackup: p.secretKeyBackup,
-      signingKeyBackup: p.signingKeyBackup,
-    },
+    { passkeyEnrolled, secretKeyBackup: p.secretKeyBackup },
     override,
   )
 
@@ -209,7 +200,7 @@ function buildProfileSettings(
     },
     visibility: { discoverable: p.discoverable },
     notifications: { enabled: p.notificationsEnabled },
-    security: { level, passkey, email, biometrics, secretKeyBackup, signingKeyBackup },
+    security: { level, passkey, email, biometrics, secretKeyBackup },
     referral: PROFILE_REFERRAL,
     appInfo: {
       version: (Constants.expoConfig?.version as string | undefined) ?? "0.0.0",
@@ -224,7 +215,6 @@ export function computeSecurityHasIssues(profileSettings: UserProfileSettings): 
     security.passkey.needsAttention ||
     security.email.needsAttention ||
     security.biometrics.needsAttention ||
-    security.secretKeyBackup.needsAttention ||
-    security.signingKeyBackup.needsAttention
+    security.secretKeyBackup.needsAttention
   )
 }

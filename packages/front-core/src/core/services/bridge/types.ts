@@ -9,7 +9,7 @@
  */
 
 import type { WithdrawalPhase } from "@obsidion/core/types"
-import type { QueueStatus } from "@obsidion/sdk"
+import type { QueueStatus, SwapOnWithdrawOutput } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 
 /**
@@ -37,6 +37,14 @@ export type { WithdrawalPhase }
 export type WithdrawalProvenance =
   | "deposit-attested" // Recipient is a linked wallet the user proved control of by depositing from it.
   | "saved-recipient" // Recipient is an L1 address the user entered manually.
+
+/** The oxide deployment a burn targeted. Finalization lives on THIS portal even after the live
+ *  deployment rolls, so the tracker reads `$isWithdrawalSpent` here, not on the current tuple. */
+export interface WithdrawalDeployment {
+  portal: Hex
+  pool: Hex
+  l2Token: string
+}
 
 export interface WithdrawalRecord {
   /**
@@ -90,11 +98,33 @@ export interface WithdrawalRecord {
    */
   droppedBurn?: boolean
 
-  /** Destination L1 address (checksummed). */
+  /**
+   * Destination L1 address (checksummed). For a swap-on-withdraw this is where the SWAP OUTPUT
+   * lands; the burn itself pays `swapEscrow`.
+   */
   recipient: Address
+
+  /** Swap-on-withdraw output asset. Absent on direct withdrawals, where all `swap*` fields are unset. */
+  swapOutput?: SwapOnWithdrawOutput
+
+  /** The counterfactual SwapEscrow the burn pays into — the on-chain release recipient. */
+  swapEscrow?: Address
+
+  /**
+   * Wallet randomness the escrow address commits to. With `recipient`, `swapOutput` and
+   * `swapRelayerTip` it rebuilds the factory `deploy` args — the only recovery handle if the
+   * L1-operation broadcast has to be re-sent. Written BEFORE the burn signs.
+   */
+  swapNonce?: Hex
+
+  /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
+  swapRelayerTip?: string
 
   /** Optional user-provided label; becomes the linked-wallet display name when set. */
   recipientAlias?: string
+
+  /** The burn spent a paylink escrow (`claim_to_l1`), not the account balance. */
+  source?: "paylink"
 
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance
@@ -138,6 +168,9 @@ export interface WithdrawalRecord {
    * moves the record to `done`.
    */
   finalizeTxHash?: Hex
+
+  /** Stamped at create. Unset only on records written before deployments could roll. */
+  deployment?: WithdrawalDeployment
 
   /** Current phase (see WithdrawalPhase). */
   phase: WithdrawalPhase

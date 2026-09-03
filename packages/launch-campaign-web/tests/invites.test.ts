@@ -33,6 +33,16 @@ async function myLinks(backend: TestBackend, cookie: string): Promise<LinkInfo[]
   return links.map((link) => ({ ...link, code: link.url.split("/").pop() ?? "" }))
 }
 
+/** Whether a card may still arrive. The route answers the card's address from the handle before
+ * the bytes exist, so this flag, not the URL, is what says generation finished. */
+async function cardStillGenerating(backend: TestBackend, cookie: string): Promise<boolean> {
+  const res = await backend.handler(
+    new Request(`${backend.baseURL}/api/invites/mine`, { headers: { cookie } }),
+  )
+  const { ogImagePending } = (await res.json()) as { ogImagePending?: boolean }
+  return ogImagePending ?? true
+}
+
 /** Signs in a distinct campaign identity (a fresh key per call, like a different visitor) via
  * siwe, carrying `extraCookies` (the invite attribution cookie) on the sign-in request itself —
  * the sign-up hook reads it from there, the same way a browser's cookie jar would. */
@@ -344,6 +354,7 @@ describe("dev disk store", () => {
     await vi.waitFor(async () => {
       const links = await myLinks(backend, cookie)
       expect(links[0].ogImageUrl).toBe("/api/og-images/og/goosetavo.png")
+      expect(await cardStillGenerating(backend, cookie)).toBe(false)
     })
 
     const served = await backend.handler(

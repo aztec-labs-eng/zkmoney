@@ -42,20 +42,30 @@ mkdir -p "$LOG_DIR"
 
 # The config leaf, built before anything starts. Both the profile generator and the config server
 # import its compiled output, and its build wipes @obsidion/core's dist — harmless here, but not
-# once services are running off that dist. Unconditional: a stale dist would have the generator and
-# the app exercising code the checkout no longer contains.
-say "building @obsidion/config-client"
-(cd "$REPO_ROOT/packages/backend" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
-  echo "@obsidion/config-client build failed (see $LOG_DIR/config-build.log)"; exit 1; }
+# once services are running off that dist. Unconditional by default: a stale dist would have the
+# generator and the app exercising code the checkout no longer contains.
+# SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD=1 opts out, for a caller that just built the leaf itself and
+# knows the dist is current — CI's web-wallet-e2e job, which builds the chain two steps earlier.
+if [ "${SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD:-0}" = "1" ]; then
+  say "skipping @obsidion/config-client build (SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD=1)"
+else
+  say "building @obsidion/config-client"
+  (cd "$REPO_ROOT/packages/backend" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
+    echo "@obsidion/config-client build failed (see $LOG_DIR/config-build.log)"; exit 1; }
+fi
 
 # --no-ticker is consumed here; everything else is forwarded to the launcher.
 # Seed --with-enclave (web paylinks need the TEE co-signer) so the array is never
 # empty — "${arr[@]}" on an empty array trips `set -u` on macOS bash 3.2.
 TICKER=1
+FORCE_DEPLOY=0
 SERVER_ARGS=(--with-enclave)
 for arg in "$@"; do
   case "$arg" in
     --no-ticker) TICKER=0 ;;
+    # sandbox-up owns the deployment phase; consume this flag here so the
+    # backend launcher does not deploy the same deterministic accounts again.
+    --force-deploy) FORCE_DEPLOY=1 ;;
     *) SERVER_ARGS+=("$arg") ;;
   esac
 done
@@ -132,8 +142,25 @@ if [ -f "$MANIFEST" ]; then
   fi
 fi
 
+# A surviving manifest points at a live deployment. The oxide deploy is not safe to replay over it:
+# deterministic L2 accounts collide with their existing initialization nullifiers after the new L1
+# contracts have already been deployed, leaving the sandbox in a partially updated state.
+if [ "$FORCE_DEPLOY" = "1" ] && [ -f "$MANIFEST" ]; then
+  echo "Cannot --force-deploy over a live sandbox: deterministic L2 accounts would collide (Existing nullifier)."
+  echo "For a cold redeploy, run:"
+  echo ""
+  echo "  pnpm sandbox:down --wipe"
+  echo "  pnpm sandbox:up"
+  exit 1
+fi
+
 # ── 3. Vendored oxide packages + generated noir-contracts.js ────────────────
 say "building vendored @oxide/* (idempotent)"
+# The deploy scripts read their version pins from @obsidion/core's BUILT output; a stale dist
+# silently deploys under the previous keys.
+mkdir -p "$LOG_DIR"
+(cd "$REPO_ROOT/packages/core" && pnpm build) > "$LOG_DIR/core-build.log" 2>&1 || {
+  echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
 # Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/SIPABroadcaster THROUGH this
@@ -145,7 +172,8 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "
   say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
   (cd "$REPO_ROOT/vendor/oxide/noir-projects" && \
     PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract sipa_broadcaster_contract) \
-    > "$LOG_DIR/noir-contracts-compile.log" 2>&1
+    > "$LOG_DIR/noir-contracts-compile.log" 2>&1 || {
+    echo "oxide L2 compile failed (see $LOG_DIR/noir-contracts-compile.log)"; exit 1; }
   # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.
   # It's nobody's direct dependency (pnpm pulls it in under @aztec/pxe), so there's no hoisted copy
   # to resolve — reach into the store.
@@ -161,9 +189,14 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "
     [ -d "$candidate" ] && { builder_dir="$candidate"; break; }
   done
   [ -n "$builder_dir" ] || { echo "@aztec/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
+  # `ln -sfn TARGET DIR` when DIR already exists as a directory (oxide's own yarn-installed
+  # @aztec/builder) creates DIR/builder instead of replacing DIR. generate-types.sh then keeps
+  # running the vendor dest against current nargo artifacts and dies in getStorageLayout.
+  rm -rf "$VENDOR_YP/node_modules/@aztec/builder"
   ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec/builder"
   (cd "$VENDOR_YP/noir-contracts.js" && ./scripts/generate-types.sh && ./node_modules/.bin/tsc -p tsconfig.json) \
-    > "$LOG_DIR/noir-contracts-codegen.log" 2>&1
+    > "$LOG_DIR/noir-contracts-codegen.log" 2>&1 || {
+    echo "noir-contracts.js codegen failed (see $LOG_DIR/noir-contracts-codegen.log)"; exit 1; }
   echo "$VENDOR_SHA" > "$NC_STAMP"
 fi
 say "@oxide/noir-contracts.js OK"
@@ -171,7 +204,7 @@ say "@oxide/noir-contracts.js OK"
 # ── 3b. Oxide sandbox stack (Registry, portal, factories, manifest) ─────────
 # The service launcher would also do this, but the obsidion deploy below runs
 # first and the proven order is oxide-stack-first.
-if [ ! -f "$MANIFEST" ]; then
+if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   say "deploying oxide sandbox stack"
   (cd "$BACKEND_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
     echo "oxide sandbox deploy failed (see $LOG_DIR/oxide-deploy.log)"; exit 1; }
@@ -198,25 +231,59 @@ say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
   echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
 # The obsidion contracts come from the envelope the deploy just wrote; the oxide token is
 # oxide's, reached through its manifest (the envelope cannot express it by design).
-node -e "
-const env = require('$ENVELOPE_JSON')
-const missing = ['sponsorFPC','oidcKeyRegistry','claimFpc'].filter(k => !env?.contracts?.[k]?.address)
-if (env?.slot !== '$DEPLOY_VERSION') missing.push('envelope slot ' + env?.slot + ' != $DEPLOY_VERSION')
-const manifest = require('$MANIFEST')
+node -e '
+const [envelopePath, deployVersion, manifestPath] = process.argv.slice(1)
+const env = require(envelopePath)
+const missing = ["sponsorFPC", "oidcKeyRegistry", "claimFpc"].filter(key => !env?.contracts?.[key]?.address)
+if (env?.slot !== deployVersion) missing.push("envelope slot " + env?.slot + " != " + deployVersion)
+const manifest = require(manifestPath)
 const stack = Object.keys(manifest?.versions ?? {})[0]
-if (!manifest?.versions?.[stack]?.current?.l2Token) missing.push('oxideToken (manifest l2Token)')
-if (missing.length) { console.error('missing sandbox addresses: ' + missing.join(', ')); process.exit(1) }
-"
+if (!manifest?.versions?.[stack]?.current?.l2Token) missing.push("oxideToken (manifest l2Token)")
+if (missing.length) {
+  console.error("missing sandbox addresses: " + missing.join(", "))
+  process.exit(1)
+}
+' "$ENVELOPE_JSON" "$DEPLOY_VERSION" "$MANIFEST"
 say "obsidion contracts OK"
 
+# ── 4b. Resolver broadcaster fee juice ──────────────────────────────────────
+# resolver-service pays every broadcast_sipa from the resolver's own L2 account, so an empty
+# balance stalls the deposit rail silently — the SIPA is discovered, never broadcast, never swept.
+# Idempotent: a no-op once the account is above the floor.
+say "funding the resolver L2 account's fee juice"
+(cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
+  pnpm oxide:sandbox:fund-resolver) > "$LOG_DIR/fund-resolver.log" 2>&1 || {
+  echo "resolver fee-juice funding failed (see $LOG_DIR/fund-resolver.log)"; exit 1; }
+say "resolver fee juice OK"
+
 # ── 5. Backend services ─────────────────────────────────────────────────────
+LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
+LAUNCHER_PID=""
 if wait_http http://localhost:8083/health 1 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
 else
   say "starting backend services launcher (${SERVER_ARGS[*]})"
-  nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
-  wait_http http://localhost:8083/health 120 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  wait_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  rm -f "$LAUNCHER_READY_FILE"
+  LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
+  LAUNCHER_PID=$!
+  # The launcher exits on a failed precondition — account-service's postgres never accepting a
+  # connection, say — minutes before either port would bind. Give up the moment it dies rather
+  # than spending the whole budget and then blaming whichever service was waited on first.
+  wait_launcher_http() {
+    local url="$1" tries="$2"
+    for _ in $(seq 1 "$tries"); do
+      curl -sf -m 3 "$url" >/dev/null 2>&1 && return 0
+      if ! kill -0 "$LAUNCHER_PID" 2>/dev/null; then
+        echo "services launcher exited early — its last output:"
+        tail -20 "$LOG_DIR/servers.log"
+        return 1
+      fi
+      sleep 2
+    done
+    return 1
+  }
+  wait_launcher_http http://localhost:8083/health 120 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_launcher_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   # The launcher backgrounds the relayer behind a minutes-long runtime build. The deposit-flow
   # e2e needs a live sweeper, so block until its built binary is actually running.
   RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
@@ -305,15 +372,48 @@ wait_http http://localhost:8083/oxide/sandbox.json 10 1 || {
 say "config profile OK (http://localhost:8083/profiles/sandbox.json)"
 
 echo ""
+# The launcher keeps working long after the two health checks above — it still starts the resolver
+# and the relayer, and tears every service back down if enclave registration fails. Summarizing
+# before it reaches steady state reports ports that are killed seconds later.
+if [ -n "$LAUNCHER_PID" ]; then
+  say "waiting for the services launcher to reach steady state"
+  for _ in $(seq 1 150); do
+    [ -f "$LAUNCHER_READY_FILE" ] && break
+    kill -0 "$LAUNCHER_PID" 2>/dev/null || break
+    sleep 2
+  done
+  [ -f "$LAUNCHER_READY_FILE" ] || { echo "services launcher exited before steady state (see $LOG_DIR/servers.log)"; exit 1; }
+fi
+
+# resolver-service compiles its runtime on first launch, so give it a bounded wait rather than an
+# exemption below — a resolver that is merely slow and one that died both read as "000" otherwise.
+wait_http http://localhost:5070/health 60 >/dev/null 2>&1 || true
+
 say "endpoint summary"
+UNHEALTHY=""
 for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "5060/health" "5070/health" "5090/health"; do
-  printf "  %-30s %s\n" "$p" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p")"
+  code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p" || true)
+  printf "  %-30s %s\n" "$p" "$code"
+  [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
 done
+# The relayer has no HTTP surface, so its liveness is the process itself. Checked here too, not
+# just on the cold path above, so a warm re-run notices a relayer that died since.
+if pgrep -f "oxide-relayer/dest/bin/oxide-relayer.js" >/dev/null 2>&1; then
+  printf "  %-30s %s\n" "oxide-relayer (process)" "up"
+else
+  printf "  %-30s %s\n" "oxide-relayer (process)" "DOWN"
+  UNHEALTHY="$UNHEALTHY oxide-relayer"
+fi
 echo ""
+# Fail loudly. Every service here gates a flow that breaks far from its cause when the service is
+# missing — a SIPA that is discovered but never broadcast, a sweep that never lands on L1.
+if [ -n "$UNHEALTHY" ]; then
+  echo "Stack is NOT healthy —$UNHEALTHY"
+  echo "  grep -iE 'error|fatal' $LOG_DIR/servers.log"
+  exit 1
+fi
 echo "Stack is up. Next:"
 echo "  cd packages/web-wallet"
 echo "  VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \\"
 echo "    VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev   # app on :5173"
 echo "  pnpm test:e2e:onboarding   # or test:e2e:paylink / test:e2e"
-echo "  (resolver-service on 5070 builds once in the background; it gates SIPA"
-echo "   deposits only — watch $LOG_DIR/servers.log)"

@@ -4,7 +4,7 @@
  * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
-import type { Address, Hex, PublicClient } from "viem"
+import { zeroAddress, type Address, type Hex, type PublicClient } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   type R1PublicKeyArg,
@@ -17,22 +17,22 @@ import {
   predictSIPA,
   readUserAddress,
 } from "@oxide/l1-contracts"
-import type { OxideEnvTuple, RegistrationRecord } from "@obsidion/core/types"
+import type { OxideEnvTuple, RegistrationIntent } from "@obsidion/core/types"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import {
   MAX_NONCE,
   Network,
   SipaSelfResolver,
-  fetchSipaResolverRecords,
+  fetchSipaResolverOperators,
   readDepositFee,
   readFundingTransfers,
   readSipaFundingStatus,
   readRegistrationSIPAImplementation,
   readSweepEvents,
   resolverSelectionPolicy,
-  selectManifestSipaResolver,
-  type SipaResolverRecord,
+  selectManifestResolverOperator,
+  type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
@@ -44,17 +44,20 @@ import type {
   RegistrationSipaDeriver,
 } from "./oxideRegistration"
 import { deriveStealthKey } from "./oxideAccountKeys"
-import { encodeRegistrationData, registrationCommitment } from "./oxideRegistrationData"
+import {
+  encodeRegistrationData,
+  encodeUserRecord,
+  registrationCommitment,
+} from "./oxideRegistrationData"
 import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 
 /**
- * The resolver owner to record into `User.resolver` at signup, read from the live
- * Registry: `getResolvers()` → the record matching the manifest's pool + fee store
- * (+ gateway URL), preferring the known operator EOA among matches. Same selection
- * the SIPA discovery path uses, so signup and discovery always agree on the
- * resolver.
+ * The operator EOA to record into `User.resolverOperator` at signup, read from the live Registry:
+ * the `ResolverOperatorUpdated` history → the record matching the manifest's portal + fee store
+ * (+ gateway URL), preferring the known operator EOA among matches. Same selection the SIPA
+ * discovery path uses, so signup and discovery always agree on the operator.
  */
-export async function fetchSignupResolver(
+export async function fetchSignupResolverOperator(
   publicClient: PublicClient,
   tuple: OxideEnvTuple,
   network: Network,
@@ -63,20 +66,24 @@ export async function fetchSignupResolver(
   if (!registry || !pool || !depositFeeStore) {
     throw new Error(
       "oxide manifest lacks the resolver-selection surface (registry / pool / depositFeeStore) — " +
-        "signup needs it to record a live resolver",
+        "signup needs it to record a live resolver operator",
     )
   }
-  const records = await fetchSipaResolverRecords(
-    publicClient as Parameters<typeof fetchSipaResolverRecords>[0],
-    registry as Parameters<typeof fetchSipaResolverRecords>[1],
+  const records = await fetchSipaResolverOperators(
+    publicClient as Parameters<typeof fetchSipaResolverOperators>[0],
+    registry as Parameters<typeof fetchSipaResolverOperators>[1],
   )
-  const record = selectManifestSipaResolver(records, {
+  const record = selectManifestResolverOperator(records, {
     pool,
     depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...resolverSelectionPolicy(network),
   })
-  logger.info("[oxideRegistration] signup resolver:", record.owner, `(${records.length} records)`)
+  logger.info(
+    "[oxideRegistration] signup resolver operator:",
+    record.owner,
+    `(${records.length} records)`,
+  )
   return record.owner as Address
 }
 
@@ -98,7 +105,7 @@ export function resolveOxideAccountFactory(deps: { tuple: OxideEnvTuple }): Addr
  */
 export function oxideEnvFromTuple(
   tuple: OxideEnvTuple,
-  opts: { resolver: Address; l1ChainId: number; accountFactory: Address },
+  opts: { resolverOperator: Address; l1ChainId: number; accountFactory: Address },
 ): OxideRegistrationEnv {
   const { registry, entryPoint, ensDomain, token } = tuple
   if (!registry || !opts.accountFactory || !ensDomain || !token) {
@@ -121,7 +128,7 @@ export function oxideEnvFromTuple(
     // Retained for the minimal migration relay (updateUserL2Address); registration itself is bundler-free.
     entryPoint: entryPoint as Address | undefined,
     ensDomain,
-    resolver: opts.resolver,
+    resolverOperator: opts.resolverOperator,
     rollupVersion: BigInt(tuple.rollupVersion),
     l1ChainId: opts.l1ChainId,
     feeToken: token as Address,
@@ -153,62 +160,68 @@ export function createRegistrationSipaDeriver(deps: {
   if (!pool || !depositFeeStore) {
     throw new Error("oxide manifest lacks pool / depositFeeStore — registration SIPA derivation needs them")
   }
-  let resolverRecord: SipaResolverRecord | undefined
-  const getResolver = async (): Promise<SipaResolverRecord> => {
-    if (resolverRecord) return resolverRecord
-    const records = await fetchSipaResolverRecords(deps.publicClient, deps.env.registry)
-    resolverRecord = selectManifestSipaResolver(records, {
+  const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
+  let operatorRecord: SipaResolverOperatorRecord | undefined
+  const getResolverOperator = async (): Promise<SipaResolverOperatorRecord> => {
+    if (operatorRecord) return operatorRecord
+    const records = await fetchSipaResolverOperators(deps.publicClient, deps.env.registry)
+    operatorRecord = selectManifestResolverOperator(records, {
       pool,
       depositFeeStore,
       resolverGatewayUrl: deps.tuple.resolverGatewayUrl,
       ...resolverSelectionPolicy(deps.network),
     })
-    return resolverRecord
+    return operatorRecord
   }
 
   return async (input) => {
-    const resolver = await getResolver()
+    const operator = await getResolverOperator()
     const stealth = deriveStealthKey(input.masterSecret)
     const { day, nonce } = registrationDayNonce(input.nameHash)
-    const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
+    const selfResolver = new SipaSelfResolver(stealth.scalar, operator.resolverPublicKey)
     const resolution = await selfResolver.resolve(AztecAddress.fromStringUnsafe(input.l2Address), day, nonce)
-    const record: RegistrationRecord = {
-      nameHash: input.nameHash,
+    const intent: RegistrationIntent = {
       owner: input.owner,
-      publicKey: { x: stealth.publicKey.x, y: stealth.publicKey.y },
-      l2Address: input.l2Address,
-      resolver: resolver.owner as Hex,
-      rollupVersion: deps.env.rollupVersion,
+      user: {
+        nameHash: input.nameHash,
+        l2Address: input.l2Address,
+        rollupVersion: deps.env.rollupVersion,
+        publicKey: { x: stealth.publicKey.x, y: stealth.publicKey.y },
+        resolverOperator: operator.owner as Hex,
+        // The registry stamps `latestResolver`; a client-supplied value is ignored.
+        resolver: zeroAddress,
+      },
       beneficiaryId: BigInt(input.beneficiaryId),
       // The remainder recipient the SIPA base bridges the post-fee deposit to: the owner's stealth
       // recipient commitment, the same value the broadcast SIPANote commits to.
       recipientCommitment: resolution.recipientHash.toString() as Hex,
     }
-    const registrationData = encodeRegistrationData(record)
+    const registrationData = encodeRegistrationData(intent)
+    const recordData = encodeUserRecord(intent.owner, intent.user)
     // The registration SIPA is the registration intent: a RegistrationSIPA clone whose single
     // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
     // (predictSIPA), delegating to the registration implementation and non-resweepable.
-    const registration = registrationCommitment(record)
-    const implementation = await readRegistrationSIPAImplementation(deps.publicClient, deps.env.registry)
+    const registration = registrationCommitment(intent)
+    const implementation = await readRegistrationSIPAImplementation(deps.publicClient, sipaFactory)
     const recoveryAddress = resolution.recoveryAddress.toString() as Address
     const sipaArgs: SipaDeployArgs = {
       implementation,
       intentHash: registration,
       recoveryAddress,
       rollupVersion: deps.env.rollupVersion,
-      depositPool: resolver.depositPool,
-      depositFeeStore: resolver.depositFeeStore,
+      depositPool: operator.oxidePortal,
+      depositFeeStore: operator.depositFeeStore,
       resweepable: false,
     }
     const sipaAddress = await predictSIPA(
       deps.publicClient,
-      deps.env.registry,
+      sipaFactory,
       implementation,
       registration,
       recoveryAddress,
       deps.env.rollupVersion,
-      resolver.depositPool,
-      resolver.depositFeeStore,
+      operator.oxidePortal,
+      operator.depositFeeStore,
       false,
     )
     return {
@@ -216,6 +229,7 @@ export function createRegistrationSipaDeriver(deps: {
       recipientCommitment: resolution.recipientHash.toString() as Hex,
       sipaArgs,
       registrationData,
+      recordData,
       registration,
       stealthScalar: stealth.scalar,
       // The note-delivery pair the new broadcast passes so the contract recomputes this same

@@ -1,9 +1,10 @@
 import { useState } from "react"
-import envelope from "../assets/envelope.png"
+import envelope from "../assets/envelope.webp"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { BackButton, Modal } from "../components/Modal"
 import { saveContactEmail } from "../auth"
-import { enableWebPush, isWebPushSupported } from "../push"
+import { ReportErrorLink } from "../components/ReportError"
+import { enableWebPush, isWebPushSupported, lastPushFailure } from "../push"
 import { useApp } from "../state/app"
 import { useInvalidateAdmission } from "../state/useAdmission"
 
@@ -22,6 +23,7 @@ export function NotificationsFlow() {
   const [email, setEmail] = useState("")
   const [error, setError] = useState<EmailError>(null)
   const [pushState, setPushState] = useState<"idle" | "enabled" | "denied" | "retry">("idle")
+  const [emailFailure, setEmailFailure] = useState<unknown>(null)
   const [saving, setSaving] = useState(false)
   const invalidateAdmission = useInvalidateAdmission()
   // No push row where push can never work (iOS browser tabs, legacy browsers): prompting there
@@ -56,7 +58,8 @@ export function NotificationsFlow() {
       await saveContactEmail(email.trim())
       void invalidateAdmission()
       setStep("thanks")
-    } catch {
+    } catch (err) {
+      setEmailFailure(err)
       setError("failed")
     } finally {
       setSaving(false)
@@ -110,7 +113,14 @@ export function NotificationsFlow() {
               <p className="lcw-field__error">That email doesn&rsquo;t look right</p>
             )}
             {error === "failed" && (
-              <p className="lcw-field__error">We couldn&rsquo;t save your email. Try again.</p>
+              <>
+                <p className="lcw-field__error">We couldn&rsquo;t save your email. Try again.</p>
+                <ReportErrorLink
+                  context="campaign:queue"
+                  title="Saving contact email failed"
+                  error={emailFailure ?? "saving contact email failed"}
+                />
+              </>
             )}
           </div>
           <GradientButton onClick={() => void submitEmail()} disabled={saving}>
@@ -158,6 +168,13 @@ export function NotificationsFlow() {
                 : "Enable"}
             </GlassPill>
           </div>
+        )}
+        {pushState === "retry" && (
+          <ReportErrorLink
+            context="campaign:push"
+            title="Push subscription failed"
+            error={lastPushFailure() ?? "push subscription failed"}
+          />
         )}
         <div className="lcw-notif__option">
           <span className="lcw-notif__option-icon">

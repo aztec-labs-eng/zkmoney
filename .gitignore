@@ -108,3 +108,6 @@ ds-bundle/
 .design-sync/webds/node_modules/
 .design-sync/webds/dist/
 .design-sync/sb-reference/
+.noir-store/
+.pw-browsers/
+.nargo-home/

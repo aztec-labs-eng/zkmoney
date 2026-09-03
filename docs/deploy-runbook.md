@@ -95,9 +95,10 @@ The admin account is an initializerless Schnorr account — no deploy tx; its ad
 `ADMIN_SECRET_KEY` (salt 0, message-signing key).
 
 > **Your L1 account must already hold the fee-juice asset** (the L2 gas token) — not just ETH for
-> gas. The deploy bridges that balance to the admin so it can pay for its own deploys; it does
-> **not** mint fee juice (mainnet has no `FeeAssetHandler` faucet, so the framework's bridge route
-> transfers your own balance and throws on a shortfall). Hold it beforehand.
+> gas. The deploy bridges that balance to the `passwordFPC`, which pays for every deploy
+> transaction; the admin signs them and holds no fee juice at any point. It does **not** mint fee
+> juice (mainnet has no `FeeAssetHandler` faucet, so the bridge transfers your own balance and
+> throws on a shortfall). Hold it beforehand.
 
 ### 1.2 Preview (no transactions)
 
@@ -114,7 +115,7 @@ carries it yet, so the deploy starts fresh — no rotation semantics apply.
 
 ### 1.3 Deploy
 
-The run always walks the whole contract graph — `sponsorFPC`, `passwordFPC`, the `oidcKeyRegistry` (seeded with the allowed `aud`s and the
+The run always walks the whole contract graph — `sponsorFPC`, the `oidcKeyRegistry` (seeded with the allowed `aud`s and the
 current Google/Apple JWK sets), `claimFpc` plus its one-shot configure, the canonical
 `PublicChecks` class + instance, and the fee-juice funding steps. There is no per-contract scoping
 and no force flag — the on-chain inventory decides what actually deploys:
@@ -123,19 +124,29 @@ and no force flag — the on-chain inventory decides what actually deploys:
 pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc>
 ```
 
-The admin account self-bootstraps by bridging fee juice from L1; each step's deployed address is
+The run starts by bootstrapping the `passwordFPC`: it bridges fee juice from L1 to the FPC's
+counterfactual address and sends one batch that claims the juice and deploys the contract, paid for
+by the contract being deployed. Every later step pays through it. Each step's deployed address is
 printed in the run log (deterministic in artifact, config, and slot, so re-derivable). The L1
 token + portal are **oxide-deployed** — the deployer doesn't touch them; consumers read them from
 oxide's env-registry manifest at runtime.
 
 - **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and
-  nothing on device pays through it, so mainnet bridges no float into it. The admin pays every
-  deploy directly from its bridged fee juice. Mobile has no fee payer on a deployment cut from
-  this tree: `obsidionFPC` is not deployed.
-- **`passwordFPC`** funds the oidc-jwk-cron JWK sync; it deploys (and is funded) on testnet and
-  mainnet, so `FPC_PASSWORD` is required.
-- **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`);
-  re-enabling it means funding `sponsorFPC`.
+  nothing on device pays through it, so mainnet bridges no float into it. Mobile has no fee payer
+  on a deployment cut from this tree: `obsidionFPC` is not deployed.
+- **`passwordFPC`** pays for the deploy itself and funds the oidc-jwk-cron JWK sync. It is
+  bootstrapped before the step graph rather than deployed by it. Its bridge record
+  (`.deploy-state/<network>/passwordFpcBootstrap.json`, round-tripped through S3) is a marker
+  before the L1 send and the claim once it mines: a run that finds a marker refuses rather than
+  bridging again — check the funder's L1 history, then clear the record, writing the deposit off if
+  one was broadcast, since the marker holds no secret. A record whose claim is still unconsumed
+  refuses too: consume it (the operator `refuel` tool) or clear it deliberately. An instance whose
+  bootstrap claimed and then failed is left funded and unpublished; completing it needs that same
+  tool, and a fresh `--version` slot is the workaround. The deploy creates it but never
+  refills it — a dry reserve fails the run — so `FPC_PASSWORD` is required on testnet and mainnet,
+  and a job that only needs to cover fees can be handed `FPC_PASSWORD` and nothing else.
+- **There is no account recovery entrypoint.** The account contract has no path that enrolls a
+  signing key by master-key knowledge; nothing here depends on `sponsorFPC` for it.
 
 `GOOGLE_CLIENT_ID` (the mainnet OAuth client id) is required — `oidcKeyRegistry` bakes it as an
 allowed `aud` and fetches live Google/Apple JWKS at deploy, so the deploy host needs egress to
@@ -291,8 +302,7 @@ svc-proxy Lambda code, syncs assets in the load-bearing order (hashed immutable 
 
 Rollback: S3 versioning — restore the previous `index.html` (it pins the previous hashed assets,
 which the publish never deletes) + invalidate; or re-dispatch at the prior green SHA. CDN/origin
-incident: the desktop launcher (DESIGN.md §3.9) is the user-side escape hatch, independent of
-this hosting.
+incident: the desktop launcher is the user-side escape hatch, independent of this hosting.
 
 ---
 

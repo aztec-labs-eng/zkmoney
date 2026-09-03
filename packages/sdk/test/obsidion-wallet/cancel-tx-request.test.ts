@@ -374,7 +374,7 @@ describe("ObsidionWallet.proveCancel — feeSetupCall plumbing (cancel-during-MI
   // decoded from encrypted storage, `feeOptions.walletFeePaymentMethod`
   // is undefined. Without `record.feeSetupCall`, `buildCancelTxRequest`
   // falls into `EMPTY_ENCODED_CALL` and the cancel circuit's
-  // `handle_recovery_fee` → `AppPayload::execute_call` path asserts.
+  // `handle_cancel_fee` → `AppPayload::execute_call` path asserts.
   // With it, the request must carry a non-empty fee-call HashedValues
   // entry (the args of the FPC fee setup call).
   it("uses persisted feeSetupCall to populate non-empty fee-call args when walletFeePaymentMethod is absent", async () => {

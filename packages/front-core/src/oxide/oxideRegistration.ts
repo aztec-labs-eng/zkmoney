@@ -88,7 +88,8 @@ export interface OxideRegistrationEnv {
   registry: Address
   factory: Address
   ensDomain: string
-  resolver: Address
+  /** The gateway operator EOA recorded as `User.resolverOperator`. */
+  resolverOperator: Address
   rollupVersion: bigint
   l1ChainId: number
   /** The fee token registration deposits must be paid in (`AccountRegistry.FEE_TOKEN`). */
@@ -111,17 +112,19 @@ export interface RegistrationDerivation {
   sipaAddress: Address
   /** CREATE2 args (incl. the nonzero `registration`) a relayer deploys the clone with. */
   sipaArgs: SipaDeployArgs
-  /** ABI-encoded `RegistrationRecord` — the `registrationData` the sweep passes to `register`. */
+  /** ABI-encoded registration intent — the `registrationData` the sweep passes to `register`. */
   registrationData: Hex
+  /** The identity slice of `registrationData` — the bytes `consentSig` covers. */
+  recordData: Hex
   /** `keccak256(registrationData)` — the SIPA's `registration` arg. */
   registration: Hex
   /** The stealth scalar the SIPA recovery key derives from; persisted so SP-B can sweep. */
   stealthScalar: bigint
-  /** The L2 recipient the broadcast SIPANote is delivered to (`RegistrationRecord.l2Address`). */
+  /** The L2 recipient the broadcast SIPANote is delivered to (`User.l2Address`). */
   recipient: Hex
   /** The SIPANote `shared_secret_salt` (ECDH secret) the recipient commitment binds to. */
   sharedSecretSalt: Hex
-  /** The stealth recipient commitment the post-fee remainder bridges to (`RegistrationRecord.recipientCommitment`). */
+  /** The stealth recipient commitment the post-fee remainder bridges to (the intent's `recipientCommitment`). */
   recipientCommitment: Hex
 }
 
@@ -222,18 +225,13 @@ function assemblePayload(
   }
 }
 
-/** The consent signature over a derivation's record — deterministic in the master secret. */
+/** The consent signature over a derivation's identity record — deterministic in the master secret. */
 function consentFor(
   masterSecret: FieldLike,
   derivation: RegistrationDerivation,
   env: OxideRegistrationEnv,
 ): Promise<Hex> {
-  return signRegistrationConsent(
-    masterSecret,
-    derivation.registrationData,
-    env.l1ChainId,
-    env.registry,
-  )
+  return signRegistrationConsent(masterSecret, derivation.recordData, env.l1ChainId, env.registry)
 }
 
 // ── Store surface + detection collaborators ─────────────────────────────────────

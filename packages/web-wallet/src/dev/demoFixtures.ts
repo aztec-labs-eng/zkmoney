@@ -59,9 +59,10 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   enclaveUrl: "https://enclave.invalid",
   pcr0: "0".repeat(96),
   rollupVersion: "1",
+  // The self-sweep binds its CREATE2 args and its deploy call to the factory.
   sipaFactory: "0x5117a0000000000000000000000000000000fac7",
+  sipaResolver: "0x8e50100000000000000000000000000000005e12",
   pool: "0x9001000000000000000000000000000000000001",
-  // The self-sweep binds its CREATE2 args and its `SIPA.sweep` call to these.
   registry: "0x1e61000000000000000000000000000000015ada",
   depositFeeStore: "0xfee500000000000000000000000000000000f0ee",
   subsidyManager: "0x5ab500000000000000000000000000000000d1da",
@@ -253,10 +254,10 @@ const DEMO_PAYLINK = "https://zk.money/link#demo"
 
 /**
  * The creator "Sent via paylink" rows, one per state the detail modal's recovery gate separates: a
- * direct link still inside its claim window (offers Cancel link), an email link past its window
- * (offers Reclaim funds), and a claimed and a refunded row that offer neither. The settled two
- * carry no `paylink`: `markCreateRowClaimed` / `markCreateRowRefunded` scrub it as they set the
- * flag. Their status pill reads `paylinkStatusFor`, which never looks at the URL.
+ * link still in its grace window (offers Cancel link), an email link past its window (offers
+ * Reclaim funds), and a claimed and a refunded row that offer neither. The settled two carry no
+ * `paylink`: `markCreateRowClaimed` / `markCreateRowRefunded` scrub it as they set the flag. Their
+ * status pill reads `paylinkStatusFor`, which never looks at the URL.
  */
 function creatorLinkRows(now: number): PaylinkTransaction[] {
   const sec = (ms: number) => Math.floor(ms / 1000)
@@ -267,8 +268,6 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
     paylink: DEMO_PAYLINK,
     obsidionAccountAddress: DEMO_L2_ADDRESS,
     tokenAddress: DEMO_L2_TOKEN,
-    // Web deposits open immediately, so the only window boundary is `untilClaimable`.
-    fromClaimable: 0,
   }
   return [
     {
@@ -279,7 +278,9 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       txHash: hash("66"),
       payToEmailSecret: `0x${"71".repeat(32)}`,
       taggingSecret: `0x${"81".repeat(32)}`,
+      fromClaimable: sec(now + 5 * 60 * 1000),
       untilClaimable: sec(now + 7 * DAY),
+      refundableUntil: sec(now + 7 * DAY),
     },
     {
       ...base,
@@ -290,7 +291,9 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       txHash: hash("67"),
       payToEmailSecret: `0x${"72".repeat(32)}`,
       taggingSecret: `0x${"82".repeat(32)}`,
+      fromClaimable: 0,
       untilClaimable: sec(now - 10 * DAY),
+      refundableUntil: sec(now - 10 * DAY),
     },
     {
       ...base,
@@ -300,7 +303,9 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       txHash: hash("68"),
       payToEmailSecret: `0x${"73".repeat(32)}`,
       taggingSecret: `0x${"83".repeat(32)}`,
+      fromClaimable: 0,
       untilClaimable: sec(now + 17 * DAY),
+      refundableUntil: sec(now + 17 * DAY),
       isClaimed: true,
       paylink: undefined,
     },
@@ -313,7 +318,9 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       txHash: hash("69"),
       payToEmailSecret: `0x${"74".repeat(32)}`,
       taggingSecret: `0x${"84".repeat(32)}`,
+      fromClaimable: 0,
       untilClaimable: sec(now - 15 * DAY),
+      refundableUntil: sec(now - 15 * DAY),
       isRefunded: true,
       refundTxHash: hash("6a"),
       paylink: undefined,

@@ -14,8 +14,14 @@
     "sandbox:up": "../../scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "../../scripts/dev-env/sandbox-down.sh",
     "test:e2e": "playwright test",
-    "test:e2e:onboarding": "playwright test onboarding",
-    "test:e2e:paylink": "playwright test paylink"
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:debug": "PWDEBUG=1 playwright test",
+    "test:e2e:report": "playwright show-report",
+    "test:e2e:onboarding": "playwright test onboarding/",
+    "test:e2e:payments": "playwright test payments/",
+    "test:e2e:bridge": "playwright test bridge/",
+    "test:e2e:migration": "playwright test migration/"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",
@@ -26,6 +32,7 @@
     "@aztec/noir-noirc_abi": "v5.2.0",
     "@aztec/stdlib": "v5.2.0",
     "@noble/curves": "^1.7.0",
+    "@noble/hashes": "^1.7.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
@@ -54,7 +61,8 @@
     "typescript": "5.7.3",
     "vite": "^8.0.10",
     "vite-plugin-node-polyfills": "^0.28.0",
-    "vitest": "^2.1.5"
+    "vitest": "^2.1.5",
+    "zone.js": "^0.16.1"
   },
   "engines": {
     "node": ">=20.10.0"

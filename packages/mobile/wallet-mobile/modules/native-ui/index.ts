@@ -757,7 +757,7 @@ export interface NativeAccountPrivacyViewProps extends ViewProps {
 // ─── NativeSecurityPrivacyView ──────────────────────────────────────────────
 
 export type SecurityLevelProp = "low" | "medium" | "high"
-export type SecurityItemKey = "passkey" | "email" | "biometrics" | "secret-key" | "signing-key"
+export type SecurityItemKey = "passkey" | "email" | "biometrics" | "secret-key"
 
 export interface NativeSecurityPrivacyViewProps extends ViewProps {
   visible: boolean
@@ -769,8 +769,6 @@ export interface NativeSecurityPrivacyViewProps extends ViewProps {
    */
   authenticationItems: string
   backupItems: string
-  isRecovering: boolean
-  recoveryStatus: string
   onBack?: () => void
   onItemTap?: (event: { nativeEvent: { key: SecurityItemKey } }) => void
   onBiometricsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
@@ -943,6 +941,8 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
   parsedType: string
   /** Plaintext claim email from email-flavor links; empty for other flavors. */
   parsedEmail: string
+  /** Creator's memo from the escrow note; empty hides the row. */
+  parsedMemo: string
   provingStage: string
   provingElapsed: number
   /**

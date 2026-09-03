@@ -68,6 +68,8 @@ export type Operation =
       /** Salt for the `#[authorize_once]` authwit hash on delegated calls. Zero when
        *  `from` is the caller itself. */
       authwitNonce?: Fr
+      /** `transfer`'s passthrough blob (see `services/transferMeta.ts`). Zero-filled when absent. */
+      meta?: Fr[]
     }
   | {
       kind: "withdraw"
@@ -77,7 +79,7 @@ export type Operation =
       l1Recipient: EthAddress
       amount: bigint
       /** User-funded amount deducted from `amount` at L1 settlement to pay the withdrawal
-       *  processor. obsidion is compat-only — callers pass `0n`. */
+       *  processor. The wallet passes `WITHDRAW_PROCESSOR_TIP` from `@obsidion/core/constants`. */
       processorTip: bigint
       /** User-funded amount deducted from `amount` at L1 settlement to pay the prover whose proof
        *  first made the withdrawal consumable. obsidion is compat-only — callers pass `0n`. */
@@ -94,11 +96,12 @@ export type Operation =
        * strict-mode capsules, real / dummy signature capsules, `publish_da` with TEE-signed
        * required-nullifiers and notes.
        *
-       * The TEE only sees the offchain effects (insertions / nullifications) the nested token call
-       * emits; it neither knows nor cares about the outer contract. `args.tokenContract` is still the
-       * token contract — used by `collectTokenEffects` (filtering by token address) and by capsule
-       * slot derivation. The outer call DOES NOT contribute to `deposits` / `withdrawals`; if you need
-       * a bridge withdraw, use the dedicated `withdraw` operation kind.
+       * The TEE only sees the offchain effects (insertions / nullifications / withdrawals) the nested
+       * token call emits; it neither knows nor cares about the outer contract. `args.tokenContract` is
+       * still the token contract — used by `collectAccountingEffects` (filtering by token address) and
+       * by capsule slot derivation. A nested `withdraw` is collected and signed like a direct one
+       * (paylink `claim_to_l1` relies on this). Only `deposits` need explicit wiring, via
+       * `resolveDepositSpendMetadata`.
        *
        * This variant carries no `from` field — the kernel-level batch sender is the only
        * identity, and the nested token call enforces its own `from == msg_sender()` via authwit

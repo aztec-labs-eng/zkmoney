@@ -1,11 +1,11 @@
 /**
- * Routes one decoded payment-request message into `RequestStoreWrites`.
- * Optional tag-binding + verified-transfer gates skip mismatches and defer transport failures;
- * fulfilment is never trusted from the signal alone. `process` never throws — store errors
- * become `deferred` for retry. Idempotency lives in the store.
+ * Routes one decoded payment-request message (`request` / `request-declined`) into
+ * `RequestStoreWrites`. The optional tag-binding gate skips peer mismatches and defers transport
+ * failures. Fulfilment never arrives here — `requestFulfillmentReconciler` joins it from the
+ * on-chain `Transfer.meta`. `process` never throws — store errors become `deferred` for retry.
+ * Idempotency lives in the store.
  */
 
-import type { TransactionStorage } from "../core/storages/TransactionStorage.js"
 import type { TokenTransaction } from "../types/transactions.js"
 import type {
   RequestReceiveInput,
@@ -21,7 +21,7 @@ export type RequestReceiverLogger = {
 
 const noopLogger: RequestReceiverLogger = { warn: () => undefined }
 
-/** Verified receive satisfies a request: matching token (when both set) and amount within float epsilon. Requested `0`/unset = any amount. */
+/** Verified receive satisfies a request: matching token (when both set) and sufficient amount. Requested `0`/unset = any amount. */
 export function fulfillmentSatisfiesRequest(
   request: Pick<StoredRequestView, "amount" | "amountAtomic" | "tokenDecimals" | "tokenAddress">,
   tx: TokenTransaction,
@@ -33,10 +33,20 @@ export function fulfillmentSatisfiesRequest(
   ) {
     return false
   }
+  // Base-unit compare when both sides carry raw amounts. `tx.token.amount` is a display float
+  // scaled by the sender's wire-asserted decimals, so it must never decide fulfilment on its own —
+  // a payer asserting decimals:0 would let dust satisfy the request.
+  if (request.amountAtomic != null && tx.amountAtomic != null) {
+    try {
+      return BigInt(tx.amountAtomic) >= BigInt(request.amountAtomic)
+    } catch {
+      // Malformed raw amount: fall through to the display compare.
+    }
+  }
   const requested =
     request.amountAtomic != null && request.tokenDecimals != null
       ? Number(request.amountAtomic) / 10 ** request.tokenDecimals
-      : (request.amount ?? 0)
+      : request.amount ?? 0
   if (!(requested > 0)) return true
   return tx.token.amount >= requested - requested * 1e-9
 }
@@ -47,8 +57,6 @@ export class RequestReceiver {
     private readonly logger: RequestReceiverLogger = noopLogger,
     /** Optional: accept only if DM peer owns the Registry XMTP binding for the claimed tag. */
     private readonly binding?: RequestTagBindingResolver,
-    /** Optional: flip fulfilled only when the cited tx is a verified matching receive; else record claim. */
-    private readonly verifiedTransfers?: Pick<TransactionStorage, "findByTxHash">,
   ) {}
 
   async process(input: RequestReceiveInput): Promise<RequestReceiveStatus> {
@@ -83,8 +91,6 @@ export class RequestReceiver {
         })
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
       }
-      case "request-fulfilled":
-        return this.runFulfilled(content.requestId, content.fulfillmentTxHash, senderXmtpAddress)
       case "request-declined": {
         const gate = await this.flipGate(content.requestId, senderXmtpAddress)
         if (gate) return gate
@@ -93,68 +99,6 @@ export class RequestReceiver {
           ? { status: "accepted", kind: "request-declined" }
           : { status: "ignored", reason: "no-matching-request" }
       }
-    }
-  }
-
-  /** Fulfilled flip: binding-gated when `contactTag` set; verification-gated when wired (replaces binding for link rows). */
-  private async runFulfilled(
-    requestId: string,
-    fulfillmentTxHash: string,
-    peer: string | null | undefined,
-  ): Promise<RequestReceiveStatus> {
-    const row = this.store.findById ? await this.store.findById(requestId) : undefined
-    if (row === null) return { status: "ignored", reason: "no-matching-request" }
-
-    const canVerify =
-      row !== undefined && !!this.verifiedTransfers && !!this.store.recordFulfillmentClaim
-
-    if (this.binding && row !== undefined) {
-      if (row.contactTag) {
-        const gate = await this.bindingGate(row.contactTag, peer)
-        if (gate) return gate
-      } else if (!canVerify) {
-        return { status: "ignored", reason: "sender-binding-mismatch" }
-      }
-    }
-
-    if (canVerify) {
-      // Only the requester's own outgoing rows are remotely fulfillable — the
-      // payer flips their incoming row locally when they actually send.
-      if (row.direction !== "outgoing") {
-        return { status: "ignored", reason: "not-outgoing" }
-      }
-      const tx = await this.lookupVerifiedReceive(fulfillmentTxHash)
-      if (tx) {
-        if (!fulfillmentSatisfiesRequest(row, tx)) {
-          return { status: "ignored", reason: "fulfillment-mismatch" }
-        }
-        const { applied } = await this.store.applyStatus(requestId, "fulfilled", fulfillmentTxHash)
-        return applied
-          ? { status: "accepted", kind: "request-fulfilled" }
-          : { status: "ignored", reason: "no-matching-request" }
-      }
-      // Transfer not verified (yet). Record the claim; the reconciler flips the
-      // row when a verified receive with this hash lands.
-      await this.store.recordFulfillmentClaim!(requestId, fulfillmentTxHash)
-      return { status: "accepted", kind: "request-fulfilled" }
-    }
-
-    const { applied } = await this.store.applyStatus(requestId, "fulfilled", fulfillmentTxHash)
-    return applied
-      ? { status: "accepted", kind: "request-fulfilled" }
-      : { status: "ignored", reason: "no-matching-request" }
-  }
-
-  /** Lookup failures degrade to "not verified yet" — the claim path handles it. */
-  private async lookupVerifiedReceive(txHash: string): Promise<TokenTransaction | null> {
-    try {
-      const tx = await this.verifiedTransfers!.findByTxHash(txHash)
-      return tx?.action === "receive" ? tx : null
-    } catch (cause) {
-      this.logger.warn("[RequestReceiver] verified-receive lookup threw", {
-        cause: describeCause(cause),
-      })
-      return null
     }
   }
 

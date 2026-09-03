@@ -32,12 +32,11 @@ describe("matchLocalTag", () => {
     expect(matchLocalTag(hashOf("stranger"), ENS_DOMAIN, ["alice", "bob"])).toBeNull()
   })
 
-  it("matches a mixed-case registration when a source still holds the raw-cased tag", () => {
-    expect(matchLocalTag(hashOf("Bob"), ENS_DOMAIN, ["Bob"])).toBe("Bob")
-  })
-
-  it("tries case variants as distinct candidates within one list", () => {
-    expect(matchLocalTag(hashOf("Alice"), ENS_DOMAIN, ["alice", "Alice"])).toBe("Alice")
+  it("matches a raw-cased local tag, and answers in the form that keeps matching", () => {
+    // A registration cannot be mixed-case: composeWireNameHash folds, so a source still holding
+    // "Bob" reaches the same node as "bob" and the adopted identity is the folded form.
+    expect(hashOf("Bob")).toBe(hashOf("bob"))
+    expect(matchLocalTag(hashOf("bob"), ENS_DOMAIN, ["Bob"])).toBe("bob")
   })
 })
 

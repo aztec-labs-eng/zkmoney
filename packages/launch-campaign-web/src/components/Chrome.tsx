@@ -4,12 +4,22 @@ import bgGradient from "../assets/bg-gradient.svg"
 import { DEV_TOOLS_ENABLED, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 
+const DOCS_URL = "https://download.zk.money/docs"
+
 /** Purple/blue glow anchored to the bottom of the viewport, per the Figma gradient frame. */
 export function Backdrop({ dim = false }: { dim?: boolean }) {
   return (
     <div className={"lcw-bg" + (dim ? " lcw-bg--dim" : "")} aria-hidden>
       <img className="lcw-bg__glow" src={bgGradient} alt="" />
     </div>
+  )
+}
+
+export function DocsLink() {
+  return (
+    <a className="lcw-doclink" href={DOCS_URL} target="_blank" rel="noreferrer">
+      How it works
+    </a>
   )
 }
 
@@ -38,13 +48,16 @@ export function LandingHeader() {
           <span className="lcw-logo-text__by">BY AZTEC LABS</span>
         </div>
       </div>
-      <StatusBadge />
+      <div className="lcw-header__actions">
+        <DocsLink />
+        {status ?? <StatusBadge />}
+      </div>
     </header>
   )
 }
 
 /** Header once the user has joined: avatar + @handle + tag. Avatar toggles the dev window. */
-export function UserHeader({ user }: { user: WaitlistUser }) {
+export function UserHeader({ user, status }: { user: WaitlistUser; status?: ReactNode }) {
   const { toggleDevWindow } = useApp()
   return (
     <header className="lcw-header">
@@ -62,7 +75,10 @@ export function UserHeader({ user }: { user: WaitlistUser }) {
           <span className="lcw-logo-text__tag">.zk.money</span>
         </div>
       </div>
-      <StatusBadge />
+      <div className="lcw-header__actions">
+        <DocsLink />
+        <StatusBadge />
+      </div>
     </header>
   )
 }

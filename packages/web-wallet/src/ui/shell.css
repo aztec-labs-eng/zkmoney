@@ -472,6 +472,265 @@
 .ww-shell .ww-banner--row {
   padding: 24px 16px;
 }
+/* The one registration sheet (Figma 10788:26927 / 10788:27111). The sheet sizes to its content up
+   to the viewport, then clips while the card inside it scrolls, which keeps the close button in
+   its corner. The mock's 611px is a max over content that carries no actions block; honouring it
+   as a hard cap buried the CTA below the fold. */
+.ww-modal.ww-reg-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  overflow: hidden;
+}
+.ww-reg-sheet__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  min-height: 0;
+  padding: var(--modal-pad-y) var(--modal-pad-x);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Centering the column would otherwise shrink-wrap the actions, and the CTA inside them. */
+.ww-reg-sheet__card > * {
+  align-self: stretch;
+}
+.ww-reg-sheet__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.ww-reg-sheet__note {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-reg-sheet__summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-reg-sheet__summary svg {
+  flex: none;
+  margin-top: 1px;
+}
+.ww-reg-sheet__details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.ww-reg-sheet__amounts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+}
+/* The total is what a sender acts on; the split below it is the explanation. */
+.ww-reg-sheet__amounts .ww-deposit-terms > :first-child {
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.ww-reg-sheet__amounts .ww-deposit-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-reg-sheet__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-reg-sheet__warn svg {
+  flex: none;
+  margin-top: 1px;
+}
+/* Where to send: the one row a mistake is unrecoverable in, so the design rings it. */
+.ww-send-to {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 2px solid #9c04ff;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-send-to__copy {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 24px;
+}
+.ww-send-to__label {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-send-to__value {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: right;
+  color: var(--text-primary);
+}
+.ww-send-to__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.ww-send-to__status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.ww-send-to__note {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: -4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+/* The check and the retry sit together under the address: same job, one pushed harder. */
+.ww-send-to__link {
+  font: inherit;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ww-send-to__link:hover,
+.ww-send-to__link:focus-visible {
+  color: var(--accent-green);
+  outline: none;
+}
+.ww-send-to__link:disabled {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.ww-deposit-qr {
+  padding: 1px;
+  border-radius: 13px;
+  background: var(--gradient-brand);
+}
+.ww-deposit-qr__code {
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(253, 253, 253, 0.2);
+}
+.ww-deposit-qr__code svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* Show/Hide QR: the design keeps the code behind a pill rather than always on screen. */
+.ww-qr-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  align-self: center;
+  padding: 8px 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+/* Deposit sheet header: brand badge, @tag pill, reservation in mono green. */
+.ww-shell .ww-invite-modal-badge--brand {
+  width: 64px;
+  height: 64px;
+  background: var(--gradient-brand);
+  box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
+}
+.ww-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 24px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset -1px 0 21px 0 rgba(255, 255, 255, 0.25);
+  font-size: 16px;
+}
+.ww-tag-pill strong {
+  font-weight: 600;
+  color: #fff;
+}
+.ww-tag-pill span {
+  color: var(--text-secondary);
+}
+.ww-reserved-until {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  color: var(--accent-green);
+}
+/* Activation hero: the brand gradient at full content width, art bled off the right edge. */
+.ww-shell .ww-banner--activate {
+  background: linear-gradient(180deg, #9a05ff, #0496ff);
+  min-height: 92px;
+  padding-right: 268px;
+}
+.ww-shell .ww-banner--activate .ww-banner__title {
+  font-size: 20px;
+}
+.ww-shell .ww-banner--activate .ww-banner__body {
+  font-size: 14px;
+}
+.ww-shell .ww-banner--activate img {
+  position: absolute;
+  right: 44px;
+  top: -46px;
+  width: 250px;
+  transform: rotate(-9deg);
+  pointer-events: none;
+}
+/* The padding reserves a lane for the art that bleeds off the right; the chevron belongs to the
+   card's edge, not to that lane, so it is pinned rather than left at the padding edge. */
+.ww-shell .ww-banner--activate .ww-banner__chevron {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+}
+/* The art is decoration: below 640 the copy needs the whole width. */
+@media (max-width: 640px) {
+  .ww-shell .ww-banner--activate {
+    padding-right: 16px;
+  }
+  .ww-shell .ww-banner--activate img {
+    display: none;
+  }
+}
 .ww-shell .ww-banner--row img {
   width: 64px;
   height: 64px;
@@ -616,6 +875,14 @@
   }
 }
 
+/* Phone widths: the wallet card's 40px padding leaves its feed rows too little title room. */
+@media (max-width: 640px) {
+  .ww-home__wallet {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
 /* Routed flows (send, withdraw, receive…) render as a narrow column inside the content area. */
 .ww-flow {
   width: 100%;
@@ -750,8 +1017,13 @@
     width: 100%;
     max-height: 92dvh;
     border-radius: var(--radius-32) var(--radius-32) 0 0;
-    padding-bottom: calc(var(--space-24) + env(safe-area-inset-bottom));
     animation: ww-sheet-in 0.26s ease;
+  }
+  /* Doubled class: sheets that set their own padding (.ww-pay, .ww-txd, .ww-modal--create) are
+     declared later in the file and would silently drop the home-indicator inset. They opt into
+     their own base via --sheet-pad-bottom. */
+  .ww-modal.ww-modal {
+    padding-bottom: calc(var(--sheet-pad-bottom, var(--space-24)) + env(safe-area-inset-bottom));
   }
 }
 
@@ -850,7 +1122,20 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: #070707;
   font-family: var(--font-body);
+}
+
+/* The designed canvas: one blurred vector field over #070707, sized and offset to reproduce the
+   frame. The asset is authored upside-down relative to it, hence the flip. */
+.ww-invite__gradient {
+  position: absolute;
+  left: -40%;
+  top: -91%;
+  width: 188%;
+  height: 187%;
+  transform: scaleY(-1);
+  pointer-events: none;
 }
 
 .ww-invite__topbar {
@@ -970,6 +1255,19 @@
   color: var(--accent-pink);
   font-size: 13px;
 }
+.ww-invite__ok {
+  margin: 12px 0 0;
+  color: var(--accent-green);
+  font-size: 13px;
+}
+.ww-invite__checking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
 
 .ww-invite__footer {
   margin: 28px 0 0;
@@ -1076,6 +1374,7 @@
 .ww-modal--create {
   --modal-pad-y: 40px;
   --modal-pad-x: 64px;
+  --sheet-pad-bottom: var(--modal-pad-y);
   width: min(500px, calc(100vw - 32px));
   padding: var(--modal-pad-y) var(--modal-pad-x);
   overflow-x: hidden;
@@ -1234,38 +1533,7 @@
   font-size: 16px;
   font-weight: 700;
 }
-.ww-deposit-terms__benefit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 0 0 12px;
-  color: var(--accent-green);
-  font-size: 13px;
-  font-weight: 600;
-}
-.ww-deposit-address-block {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  align-self: stretch;
-}
-.ww-deposit-address-block__row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.ww-deposit-address-block__row .ww-deposit-panel__address {
-  flex: 1;
-  min-width: 0;
-  width: auto;
-}
-.ww-deposit-address-block__status {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-.ww-deposit-address-block__check {
+.ww-send-to__check {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1273,44 +1541,13 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
-/* Same press-scale escape as the copy rows (see the .ww-copy-value block). */
-.ww-deposit-address-block__check:active {
+/* Same press-scale escape as the wide copy rows below. */
+.ww-send-to__check:active {
   transform: none;
 }
 /* The arc runs only while a check is in flight; idle it holds still until the next auto-check. */
-.ww-deposit-address-block__check--idle .zkm-spinner-icon {
+.ww-send-to__check--idle .zkm-spinner-icon {
   animation-play-state: paused;
-}
-.ww-deposit-address-block__note {
-  margin-top: -10px;
-  text-align: right;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-.ww-deposit-panel__address {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  color: var(--text-primary);
-}
-.ww-deposit-panel__address-text {
-  flex: 1;
-  min-width: 0;
-  word-break: break-all;
-  line-height: 1.45;
-  text-align: left;
-  font-family: monospace;
-  font-size: 13px;
-}
-.ww-deposit-panel__copy {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--accent-green);
 }
 .ww-copy-value {
   display: inline-flex;
@@ -1322,7 +1559,7 @@
    over an edge icon lands outside the button and the click dies; wide copy rows keep the opacity
    feedback but not the scale. */
 .zkm-pressable.ww-copy-value:active,
-.zkm-pressable.ww-deposit-panel__address:active {
+.zkm-pressable.ww-send-to__copy:active {
   transform: none;
 }
 .ww-deposit-terms {
@@ -1366,6 +1603,69 @@
   font-size: 13px;
 }
 
+/* ── Paylink visitor landing (/link with no account) ───────────────────────── */
+
+/* Landing layout of the invitation step: the paylink summary stacked over the tag
+   field, in place of the capsule input row. */
+.ww-invite__content--landing {
+  gap: 24px;
+  width: min(402px, 100%);
+  padding: 24px;
+  box-sizing: border-box;
+}
+.ww-invite__content--landing > * {
+  width: 100%;
+}
+.ww-invite__content--landing .ww-invite-modal-badge {
+  width: 64px;
+  align-self: center;
+}
+.ww-invite__content--landing .ww-invite-field {
+  margin: 0;
+  text-align: left;
+}
+
+.ww-paylink-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 32px 24px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-paylink-summary__label {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.ww-paylink-summary__amount {
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.44px;
+}
+.ww-paylink-summary__note {
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ww-paylink-summary__caption {
+  width: 283px;
+  max-width: 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: center;
+}
+
 /* ── Onboarding carousel ───────────────────────────────────────────────────── */
 
 .ww-carousel {
@@ -1384,10 +1684,14 @@
 .ww-carousel__title {
   margin: 0 0 12px;
   font-family: var(--font-display);
-  font-size: 32px;
+  /* Slide 1 carries "You're <tag>.zk.money": step down at phone widths so a 12-char tag isn't
+     full-bleed, and break inside an extreme tag rather than overflowing. */
+  font-size: clamp(22px, 6.7vw, 32px);
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: 0.3px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
   background: var(--gradient-title);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1871,6 +2175,12 @@
   flex: 1;
   min-width: 0;
 }
+.ww-shell .ww-claim-modal__alt {
+  align-self: center;
+  font-size: 14px;
+  color: var(--text-secondary);
+  text-decoration: underline;
+}
 .ww-claim-modal__brand-actions {
   display: flex;
   flex-direction: column;
@@ -2194,7 +2504,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* "safe": content taller than the card top-aligns and scrolls instead of spilling out both
+     ways — over the header above and the connect row below. Plain center is the fallback. */
   justify-content: center;
+  justify-content: safe center;
+  overflow-y: auto;
   gap: 24px;
   padding: 24px;
   border-radius: 12px;
@@ -2356,12 +2670,16 @@
   line-height: 1;
   white-space: nowrap;
 }
+.ww-deposit__btn svg {
+  flex: none;
+}
 .zkm-btn-reset.ww-deposit__btn:disabled {
   opacity: 0.3;
   cursor: default;
 }
 .ww-deposit__note {
   width: 242px;
+  max-width: 100%;
   margin: 0;
   font-size: 11px;
   line-height: 1.3;
@@ -2561,6 +2879,95 @@
   outline: 2px solid var(--text-secondary);
   outline-offset: 2px;
 }
+/* ── Accountless payment request (/request with no account) ───────────────── */
+
+/* Pay-method rows, on the deposit connect row. Both selectors carry .ww-deposit__connect so the
+   fill and the border beat it wherever this block ends up in the sheet. */
+.ww-paymethods {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-deposit__connect.ww-paymethod {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 12px;
+}
+.ww-deposit__connect.ww-paymethod:disabled {
+  cursor: default;
+}
+.ww-deposit__connect.ww-paymethod:disabled .ww-deposit__connect-icon {
+  opacity: 0.5;
+}
+/* Gradient hairline over the row's own translucent fill: the gradient is masked down to the
+   1px ring so the aurora keeps showing through the middle. */
+.ww-paymethod--best::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--gradient-brand);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+/* Corner flag: a wedge cut off the top-right, its label lying along the cut. The label sits on
+   the wedge rather than inside it, so the clip never eats a glyph. */
+.ww-paymethod__flag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 62px;
+  height: 25px;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+}
+.ww-paymethod__flag::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  background: #0693ff;
+}
+.ww-paymethod__flag span {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  line-height: 1;
+  transform: rotate(18deg);
+  transform-origin: 100% 50%;
+}
+
+/* Pay sheet: the deposit sheet's stack, tightened. The sheet scrolls, so nothing in it may be
+   shrunk to fit, and the cards the deposit screen stretches have to be widened here. */
+.ww-deposit-warning.ww-reqpay {
+  gap: 24px;
+}
+.ww-reqpay > * {
+  flex: none;
+}
+.ww-reqpay .ww-deposit__stealth,
+.ww-reqpay .ww-paylink-summary,
+.ww-reqpay .ww-deposit__or {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ww-reqpay__heading {
+  width: 100%;
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+}
+
 .ww-deposit-disclaimer .ww-invite-modal-badge {
   color: #fff;
   font-family: var(--font-display);
@@ -2630,7 +3037,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 24px;
+  gap: 12px;
+  /* min-, not fixed: a long status value ("Waiting for Aztec confirmation") wraps at phone
+     widths and must grow the row, not paint over the label. */
+  min-height: 24px;
+}
+.ww-sheet__fact > span {
+  flex-shrink: 0;
 }
 .ww-sheet__fact b,
 .ww-sheet__fact a {
@@ -2640,6 +3053,7 @@
   font-weight: 600;
   color: #fdfdfd;
   text-decoration: none;
+  text-align: right;
 }
 .ww-sheet__fact b[data-tone="pending"] {
   color: #eed04e;
@@ -2728,6 +3142,8 @@
   font: inherit;
   font-size: 12px;
   color: var(--text-primary);
+  /* The Paste pill shares the row; a placeholder that outgrows the input must ellipsize, not clip. */
+  text-overflow: ellipsis;
 }
 .ww-withdraw__box input::placeholder {
   color: var(--text-primary);
@@ -2772,6 +3188,41 @@
   align-items: center;
   gap: 4px;
 }
+.ww-withdraw__warning {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ww-withdraw__estimate {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.ww-withdraw__estimate > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ww-withdraw__estimate b {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+}
+.ww-withdraw__estimate small {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
 .ww-withdraw__saved {
   display: flex;
   flex-direction: column;
@@ -2799,6 +3250,22 @@
 }
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
+}
+/* Phone widths: the stealth card's centered content is taller than the panel, so let the panel
+   scroll instead of spilling the title into the header and Continue over the connect row. */
+@media (max-width: 640px) {
+  .ww-panel.ww-withdraw {
+    overflow-y: auto;
+  }
+  .ww-withdraw .ww-deposit__stealth {
+    flex: none;
+    justify-content: flex-start;
+  }
+  .ww-withdraw .ww-deposit__or,
+  .ww-withdraw .ww-deposit__connect,
+  .ww-withdraw .ww-deposit__disconnect {
+    flex-shrink: 0;
+  }
 }
 .ww-logout {
   display: flex;
@@ -2848,6 +3315,18 @@
   padding: 16px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.03);
+}
+/* Phone widths: the 40px panel padding plus the list's own 16px leaves feed rows ~88px of title
+   room, which ellipsizes addresses to "0..". Reclaim the horizontal padding for the rows. */
+@media (max-width: 640px) {
+  .ww-panel__scroll {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .ww-activity__list {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
 }
 .ww-activity__group {
   display: flex;
@@ -2928,6 +3407,7 @@
   flex-direction: column;
   gap: 24px;
   padding: 32px;
+  --sheet-pad-bottom: 32px;
 }
 .ww-pay__close {
   position: absolute;
@@ -3085,6 +3565,7 @@
   flex-direction: column;
   gap: 24px;
   padding: 32px;
+  --sheet-pad-bottom: 32px;
 }
 .ww-txd__notice {
   margin: 0;
@@ -3457,4 +3938,28 @@
   color: var(--text-primary);
   font-size: 16px;
   font-weight: 500;
+}
+
+/* Support ID sheet. */
+.ww-supportid {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+.ww-supportid__note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ww-supportid__id {
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: all;
 }

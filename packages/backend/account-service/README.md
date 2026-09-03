@@ -5,8 +5,6 @@ Obsidion's **name-claim server** for deposit-gated registration
 to claim an oxide `Registry` name, plus the operator-signed `SignedTerms` issued beside it that set
 the registration fee and minimum deposit for that name.
 
-Design: DESIGN.md §3.5 (backend services).
-
 ## Status
 
 - ✅ **domain-signer** — the standalone EIP-712 `NameClaim` signer. Self-contained: needs only the
@@ -40,8 +38,8 @@ tables.
 
 ## Boot config
 
-The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names
-(DESIGN.md §5.3) — the only source, on every tier: the chain id from the document's `shared`
+The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names —
+the only source, on every tier: the chain id from the document's `shared`
 block, then the `Registry` and (when present) `RegistrationController` from the oxide manifest the
 resolved version points at. `src/profileBoot.ts` refuses a document whose `network` or `profileId`
 disagrees with `NETWORK` / `CONFIG_EXPECTED_PROFILE_ID`, and a manifest whose chain id disagrees
@@ -49,11 +47,46 @@ with the profile's. The L1 RPC is the one value the env wins on: a non-blank
 `OXIDE_ACCOUNT_L1_RPC_URL` overrides the profile's public node, because a keyed endpoint is a
 credential the public document cannot carry. Everything else (keys, schedules, limits) stays env.
 
+## Entitlements (who gets a free tag)
+
+`SignedTerms` quotes the reduced schedule only for a subject holding a row in `entitlements`, and
+the standard schedule for everyone else — so a free tag cannot be issued to someone who has not
+earned one. The row is keyed by the bootstrap address the credential gate recovers, so it follows
+the person rather than one name, and survives them picking a different tag. A standard quote
+upgrades to reduced once the row appears (nonce preserved, never the reverse), because the campaign
+reserves a name before anything is earned.
+
+**`POST /domain/entitlements` needs a bearer token, and is unmounted without one.** The campaign
+writes the row server-to-server when a user reaches a qualifying state; no user request reaches this
+route, so it is gated by a shared secret rather than the bootstrap-key credential:
+
+```shell
+ACCOUNT_ENTITLEMENTS_TOKEN=$(openssl rand -hex 32)
+```
+
+**One variable, the same name in both services**, because it is one secret — naming it twice only
+creates a way to set it on one side and forget the other. Set it in this service's env (the ECS task
+definition's secrets, not a plain env var — it grants the ability to hand out free tags) and to the
+identical value in the campaign's Secrets Manager document. Leaving `ACCOUNT_ENTITLEMENTS_TOKEN` unset does not open the route: it is
+never mounted, so an unconfigured deployment answers 404 and cannot be written to at all. Callers
+present it as `Authorization: Bearer <token>`; a mismatch is a 401, compared in constant time.
+
+```shell
+curl -X POST "$ACCOUNT_SERVICE_URL/domain/entitlements" \
+  -H "authorization: Bearer $ACCOUNT_ENTITLEMENTS_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"subject":"0x…","camp":"zkmoney"}'
+```
+
+The write is idempotent: the first camp recorded stands, so a re-send after a restart is a no-op.
+
 ## Flow
 
 Every mutating route is credential-gated: the request carries a bootstrap-key signature over that
 route's service-namespaced preimage, so a signature minted for one operation cannot be spent on
-another. `IS_TEST_MODE=true` makes the gate a pass-through for local dev.
+another. `IS_TEST_MODE=true` makes the gate a pass-through for local dev. The exception is
+`POST /domain/entitlements` above, whose caller is a service rather than a user: it carries a shared
+bearer token instead, and `IS_TEST_MODE` does not relax it.
 
 ```mermaid
 sequenceDiagram
@@ -97,8 +130,30 @@ Load-bearing details:
 Counters live in Postgres (`rate_limit_counters`, migration 007), shared by every replica — so
 scaling the service out does not multiply the budget by the replica count.
 
-One namespace: `onboarding-gated` on `/domain/sign`, keyed on IP (pre-gate — the device keyId is
-caller-supplied and untrusted until the gate verifies it), 40 requests / 15min.
+Two ceilings on `/domain/sign`, both keyed on the viewer address (pre-gate — the device keyId is
+caller-supplied and untrusted until the gate verifies it): `onboarding-gated`, 2 names / 10min, and
+`onboarding-requests`, 40 requests / 10min.
+
+The name budget buys distinct names, not requests. A viewer coming back for a name it was already
+charged for — a re-issued claim, a reload, a resumed ceremony — is waved through, so no client can
+lock itself out of its own registration; the `onboarding-name-ip` namespace holds those markers,
+claimed atomically so two concurrent submissions of the same new name cannot each spend a slot, and
+given back when the limiter refuses. A body with no well-formed `nameHash` is charged every time, or
+a malformed flood would be free after its first request. Riding free is not unlimited: the request
+ceiling always applies, because every free retry still costs credential recovery, an L1 clock read,
+ledger work and a signature.
+
+### Naming the viewer behind a server-side caller
+
+The launch campaign calls `/domain/sign` from its own backend, so the address this service sees is
+the campaign's egress and every campaign visitor would share one budget. `ACCOUNT_TRUSTED_PROXY_TOKEN`
+lets it say who it is acting for: present the token in `x-obsidion-proxy-token` and the viewer in
+`x-obsidion-viewer-ip`, and the limiter keys on the latter. Without a matching token the headers are
+ignored — they are trivially forged otherwise. Set the same value on both services; unset disables
+the mechanism.
+
+`x-forwarded-for` cannot do this job. CloudFront and the ALB append to whatever the campaign writes,
+so `trust proxy` resolves the campaign's own Lambda rather than the address it meant to name.
 
 **Store failures pass the request through.** A limiter bounds load, so refusing everyone because a
 counter is unreadable causes a bigger outage than the load would.

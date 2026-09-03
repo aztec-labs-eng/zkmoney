@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
 import { formatUnits } from "viem"
+import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
   GradientToggle,
@@ -46,6 +47,7 @@ export function NewLinkScreen() {
 
   const [phase, setPhase] = useState<Phase>("amount")
   const [amount, setAmount] = useState("")
+  const [note, setNote] = useState("")
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
@@ -101,7 +103,11 @@ export function NewLinkScreen() {
           if (s === "proving" && cancelled.current) throw new Error("Cancelled")
           setStage(STAGE_MAP[s])
         },
-        { email: emailLocked ? trimmedEmail : undefined, expiryDays },
+        {
+          email: emailLocked ? trimmedEmail : undefined,
+          expiryDays,
+          memo: note.trim() || undefined,
+        },
       )
       // The created link's detail sheet is the success screen.
       navigate("/activity", { replace: true, state: { openTxHash: link.txHash } })
@@ -182,6 +188,13 @@ export function NewLinkScreen() {
                       }
                     />
                   </div>
+                  <TextField
+                    label="Add note (optional)"
+                    placeholder="e.g. dinner"
+                    value={note}
+                    onChange={(v) => setNote(truncateUtf8(v, TRANSFER_MEMO_MAX_BYTES))}
+                    onSubmit={() => canNext && setPhase("options")}
+                  />
                   {feeRows}
                   <PrimaryGradientButton
                     title="Next"
@@ -266,12 +279,14 @@ export function NewLinkScreen() {
                     {emailLocked && (
                       <ConfirmationSheetDetailRow label="Validation" value={trimmedEmail} />
                     )}
+                    {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
                     <hr className="ww-divider" />
                     <ConfirmationSheetDetailRow label="Charged amount" value={usd(parsed)} />
                   </div>
                   {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
                   {overspent && <span className="ww-pay__error">Balance not enough</span>}
                   <PrimaryGradientButton
+                    testId="paylink-create"
                     title={ready ? "Create paylink" : "Connecting…"}
                     isDisabled={!ready || overspent}
                     onClick={create}

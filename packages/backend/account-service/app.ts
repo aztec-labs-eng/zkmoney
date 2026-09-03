@@ -1,5 +1,5 @@
 /**
- * account-service — the name-claim server (DESIGN.md §3.5).
+ * account-service — the name-claim server.
  *
  * Factory + guarded-main shape (mirrors ens-gateway): createApp(config) returns
  * the app + services + shutdown and never calls listen; main() listens only when
@@ -107,7 +107,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // Frozen means every retention sweep pauses, limiter counters included — the kill switch
   // preserves evidence, and a carve-out would make that claim false.
   if (!config.freeze) rateLimitStore?.startCleanup()
-  const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE)
+  const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE, config.trustedProxyToken)
   // Identity columns store keyed digests; test mode has no configured pepper, so a fixed one
   // keeps dev hashes stable across restarts (in-window replay depends on it).
   const identityHasher = new IdentityHasher(
@@ -146,7 +146,10 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       namePolicyStore,
       chainNow,
     )
-    app.use("/domain", createDomainRouter(domainService, gateDeps, limiters))
+    app.use(
+      "/domain",
+      createDomainRouter(domainService, gateDeps, limiters, config.entitlementsToken),
+    )
   }
 
   app.get("/health", (_req, res) => {
@@ -302,7 +305,7 @@ export function scrubUrls(text: string): string {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
-    const detail = error instanceof Error ? (error.stack ?? error.message) : String(error)
+    const detail = error instanceof Error ? error.stack ?? error.message : String(error)
     console.error("Failed to start account-service:", scrubUrls(detail))
     process.exit(1)
   })

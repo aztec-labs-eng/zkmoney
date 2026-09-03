@@ -1,67 +1,5 @@
 import { z } from "zod"
-
-/**
- * Aztec send-transfer content carried by the custom XMTP content type
- * `obsidion.xyz/aztec-send-transfer:2.0`.
- *
- * Emitted by the sender after a tag-to-tag transfer has been confirmed on
- * their PXE. The recipient discovers the corresponding `TransferEvent` via
- * normal PXE block sync (the contract emits it with
- * `MessageDelivery.ONCHAIN_UNCONSTRAINED`) and verifies it against the
- * payload's metadata using `TokenService.verifyTransferClaims`.
- *
- * The 2.0 wire shape carries `txHash` as a required top-level field so
- * the receiver can deterministically locate the on-chain `TransferEvent`
- * for verification. The legacy 1.1 `offchainEvent` field is removed.
- *
- * Paylink claims are delivered through a separate channel and do not flow
- * through this codec.
- */
-export const AztecSendTransferContentSchema = z.object({
-  /** Sender's Aztec tag (normalized form, e.g. `"alice"`) */
-  senderTag: z.string().min(1),
-
-  /** Token contract address (Aztec address, hex) */
-  token: z
-    .string()
-    .regex(/^0x[0-9a-fA-F]+$/)
-    .min(4),
-
-  /** Optional token symbol/ticker for UI convenience. */
-  tokenSymbol: z.string().max(16).optional(),
-
-  /**
-   * Raw amount as a stringified integer in the token's base units.
-   * Stringified to avoid JSON number precision loss for large bigints.
-   */
-  amount: z.string().regex(/^[0-9]+$/),
-
-  /** Decimals for the token (UI formatting only — authoritative source is on-chain metadata) */
-  decimals: z.number().int().min(0).max(36),
-
-  /** Optional short memo from the sender, capped to keep payloads small */
-  memo: z.string().max(500).optional(),
-
-  /**
-   * Identifier for the Aztec network the transfer happened on.
-   * Keeps messages from different networks unambiguous on the recipient side.
-   */
-  networkId: z.string().min(1),
-
-  /**
-   * Hash of the on-chain tx that emitted the `TransferEvent`. The recipient
-   * looks up the receipt via this hash to derive the block number, then
-   * runs `TokenService.verifyTransferClaims` (which scopes
-   * `getPrivateEvents` by `txHash`) to assert the on-chain event matches
-   * the wire-supplied claims. `TxHash.toString()` form.
-   */
-  txHash: z
-    .string()
-    .regex(/^0x[0-9a-fA-F]+$/)
-    .min(4),
-})
-
-export type AztecSendTransferContent = z.infer<typeof AztecSendTransferContentSchema>
+import { Fr } from "@aztec/aztec.js/fields"
 
 /**
  * Maximum accepted length of a connect-back `uuid` string, in characters.
@@ -91,7 +29,7 @@ export const CONNECT_BACK_TAG_REGEX = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
  * the sharer forward-resolves it and accepts it only when the registry XMTP
  * binding matches the authenticated sender.
  *
- * Payload encoding: UTF-8 JSON (mirrors `AztecSendTransferContentSchema`).
+ * Payload encoding: UTF-8 JSON.
  */
 export const ConnectBackContentSchema = z.object({
   /**
@@ -118,8 +56,18 @@ export const ConnectBackContentSchema = z.object({
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
-/** Max accepted length of a `requestId` join key on the wire. */
-export const PAYMENT_REQUEST_ID_MAX_LEN = 128
+/** Wire `requestId`: a `0x`-hex BN254 field, so it always fits `Transfer.meta`'s reference entry on a fulfilling send. */
+const PaymentRequestIdSchema = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]{1,64}$/)
+  .refine((id) => {
+    try {
+      Fr.fromHexString(id)
+      return true
+    } catch {
+      return false
+    }
+  }, "requestId must fit a BN254 field")
 
 /** Max accepted length of a request `note`, mirroring the send-transfer memo cap. */
 export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
@@ -131,22 +79,22 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
  * A payment request is the inverse of a paylink: the requester asks to be paid,
  * and the payer fulfills it with an ordinary L2 send. Nothing is escrowed. This
  * single content type covers the whole lifecycle via a `kind`-discriminated
- * union, all keyed on the `requestId` join key threaded creator → payer → back:
+ * union keyed on `requestId`:
  *
  *   - `request`           — the requester announces a bill to a contact.
- *   - `request-fulfilled` — the payer signals the fulfilling L2 tx back.
  *   - `request-declined`  — the payer signals a decline back.
  *
- * `requestId` is the join key that matches a fulfillment/decline to its
- * originating request across devices. Payloads carry no `Fr`/`Point` — only
+ * Fulfilment has no signal: the fulfilling send carries `requestId` in the on-chain
+ * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
+ * must fit one Field). Payloads carry no `Fr`/`Point` — only
  * strings/numbers — so the wire form is plain JSON (mirrors
  * `ConnectBackContentSchema`).
  */
 export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("request"),
-    /** Join key minted by the requester; echoed back on fulfill/decline. */
-    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    /** Join key minted by the requester (`Fr.random()` hex); echoed back on decline, rides `Transfer.meta` on fulfilment. */
+    requestId: PaymentRequestIdSchema,
     /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */
     requesterTag: z.string().min(1),
     /** Raw amount in the token's base units. `"0"` = "any amount". */
@@ -168,18 +116,8 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     expiresAt: z.number().int().nonnegative().optional(),
   }),
   z.object({
-    kind: z.literal("request-fulfilled"),
-    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
-    /** Hash of the L2 send that fulfilled the request. */
-    fulfillmentTxHash: z
-      .string()
-      .regex(/^0x[0-9a-fA-F]+$/)
-      .min(4),
-    networkId: z.string().min(1),
-  }),
-  z.object({
     kind: z.literal("request-declined"),
-    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    requestId: PaymentRequestIdSchema,
     networkId: z.string().min(1),
   }),
 ])

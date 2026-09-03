@@ -54,8 +54,7 @@ export const ALLOWLISTED_NAMES: ReadonlySet<string> = new Set([
   // Paylink contracts
   ...["PaylinkDirect", "PaylinkEmail"].flatMap((c) => [
     `${c}:claim`,
-    `${c}:refund_pre_claim`,
-    `${c}:refund_post_claim`,
+    `${c}:refund`,
     `${c}:deposit`,
   ]),
   // Fee-paying contracts

@@ -1,11 +1,12 @@
 # @obsidion/desktop-download-web
 
-The public download page for the desktop wallet, served at **download.zk.money**. React + Vite,
-static, styled from `@obsidion/web-ds` tokens (dark, Sen).
+The download page for the desktop wallet, served at **download.zk.money**. React + Vite, static,
+styled from `@obsidion/web-ds` tokens (dark, Sen).
 
 ```shell
 pnpm dev        # Vite dev server
 pnpm build      # Production build to dist/
+pnpm test       # vitest run
 pnpm typecheck  # tsc --noEmit
 ```
 
@@ -90,11 +91,56 @@ One-time setup:
   the deploy job, which is not a trade worth a display name on the Vercel dashboard. The GitHub
   Deployment record and the run link already identify who deployed.
 
-## Bundled docs (/guide, /how-it-works)
+## Routing and the sidebar
 
-The page also serves the desktop user docs: `src/docs.ts` imports
-`packages/web-wallet-desktop/USER-GUIDE.md` and `HOW-IT-WORKS.md` verbatim at build time (`?raw`)
-and renders them with `marked` on `/guide` and `/how-it-works` — those files stay canonical in the
-desktop package; there is no copy to keep in sync. Cross-links between the two `.md` files are
-rewritten to the page routes. `vercel.json` rewrites both paths to `index.html`, and the deploy
-workflow's path filter includes both files so editing a doc redeploys the page.
+`src/docs.ts` holds the whole route table. `resolveRoute` maps a pathname to one of three outcomes:
+the download page at `/`, a bundled doc at its own path, or not-found. `vercel.json` hands every
+path the filesystem does not answer — except `/assets/`, which keeps its own 404 so a missing hashed
+file cannot be cached as HTML for a year — to `index.html`, so the CDN decides nothing about routes
+and the table cannot drift out of step with the deployment.
+
+The sidebar comes from the same table. Every entry carries a required `nav` field with its group and
+its label, and `docNav()` derives the sidebar from those fields. A page therefore cannot exist
+unlisted, and the sidebar cannot list a page that does not resolve. Adding a page is one entry in
+`DOC_PAGES`. `test/routes.test.ts` pins the route list and the sidebar shape literally, so adding or
+removing a page is a deliberate edit rather than a silent one.
+
+The cost of that arrangement is a soft 404: an unknown path answers HTTP 200 with the not-found
+body, which sets `robots: noindex` on itself. A real 404 status would need either a per-route
+rewrite list in `vercel.json` — the second list this design exists to remove — or a serverless
+function. Neither is worth it at seven pages.
+
+## Docs content
+
+Product documentation lives in `content/` as plain markdown and is bundled at build time (`?raw`).
+`marked` runs with no sanitizer because every source document is committed to this repository.
+Anything bundled here must stay repository-committed for that to hold.
+
+`.github/scripts/detect-domains.mjs` names these paths in `BUNDLED_DOC_PATHS` so a content-only
+change still runs this package's checks; every other markdown path is stripped before CI computes
+its flags.
+
+## Bundled desktop docs (/guide, /how-it-works)
+
+`src/docs.ts` also imports `packages/web-wallet-desktop/USER-GUIDE.md` and `HOW-IT-WORKS.md`
+verbatim — those files stay canonical in the desktop package; there is no copy to keep in sync.
+Cross-links between the two `.md` files are rewritten to the page routes. The deploy workflow's path
+filter includes both files, so editing a doc redeploys the page.
+
+## Measuring readership
+
+There is no analytics code on these pages, and adding some is a deliberate no.
+
+The number the launch experiment needs is a daily count of visits to `/docs/*` — whether anybody
+reads the documentation at all. Vercel's own request analytics answers that for the deployed project
+with no code, no beacon and no cookie, which matters on pages whose subject is what the product can
+see about you.
+
+If that proves too coarse, the smallest next step is Vercel Web Analytics, which is one line in
+`index.html` (`<script defer src="/_vercel/insights/script.js"></script>`) plus a toggle on the
+project. It needs no dependency and no lockfile change. Take that step only when the dashboard
+number has actually failed to answer the question.
+
+What is NOT available at any price here is the _fraction_ of new accounts that read the docs. That
+needs an identifier that spans two origins and survives a tab close, which the wallet's analytics
+consent wording rules out.

@@ -105,14 +105,13 @@ variant on `ObsidionAccountAlpha`:
 ```noir
 // contracts/alpha/alpha_account/src/main.nr
 fn entrypoint_cancel(
-    fee_method: u8,
     fee_call: FunctionCall,
     tx_nonce: Field,
     ovsk_m_hi: Field, ovsk_m_lo: Field,
     tsk_m_hi: Field,  tsk_m_lo: Field,
 ) {
     assert_is_initialized_private(self.context);
-    handle_recovery_fee(self.context, self.address, fee_method, fee_call);
+    handle_cancel_fee(self.context, self.address, fee_call);
     verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
     push_tx_nullifier_if_cancellable(self.context, true, tx_nonce);
 }
@@ -122,13 +121,13 @@ Three properties make this cheap:
 
 - **No app payload.** The body emits the nullifier and pays the fee. No
   `execute_calls`.
-- **No Schnorr/WebAuthn.** Auth is master-key knowledge — the same canonical
-  check `recover_account` uses. The user can cancel from any client that
-  holds the master secret keys without the original passkey. (See the
-  [Recovery section of README.md](./README.md#recovery) for the
-  derivation and security argument; cancel reuses the same primitive.)
-- **FPC fee path only.** `handle_recovery_fee` covers fee setup; the rest
-  of the kernel work is just the nullifier push.
+- **No Schnorr/WebAuthn.** Auth is master-key knowledge. The user can cancel
+  from any client that holds the master secret keys without the original
+  passkey. (See the [Cancel section of README.md](./README.md#cancel-and-retry)
+  for the derivation and security argument.)
+- **FPC fee path only.** `handle_cancel_fee` executes the FPC call, which
+  must nominate the fee payer — the account never pays a cancel itself. The
+  rest of the kernel work is just the nullifier push.
 
 Speed Up does NOT use this entrypoint — it executes real work, so it goes
 through the regular `entrypoint` with the same payload + bumped fee.
@@ -374,5 +373,5 @@ re-renders) when auto-retry lands; the exhaustive switch branches over
 ## See also
 
 - [README.md](./README.md) — the unified Obsidion account reference:
-  `ObsidionAccountAlpha` contract, the secret-key/passkey model, and
-  master-key recovery (`entrypoint_cancel` reuses the same auth primitive).
+  `ObsidionAccountAlpha` contract, the secret-key/passkey model, and the
+  master-key check `entrypoint_cancel` authenticates with.

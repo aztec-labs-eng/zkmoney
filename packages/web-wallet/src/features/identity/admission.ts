@@ -3,11 +3,14 @@
 // derivation label, see launch-campaign-web/src/registration/campaignKeys.ts). The wallet proves
 // key possession with a personal-sign over a timestamped preimage and asks the campaign directly;
 // no session cookie crosses origins. A granted verdict is durable (grants are add-only), so it is
-// cached and never re-asked. Entry is allowed on granted OR a confirmed name registration — paying
-// the registration deposit is the documented queue-skip, so a registered name admits by itself.
+// cached — pinned to the identity it admitted, cleared with it — and never re-asked. Entry is
+// allowed on granted OR a confirmed name registration — paying the registration deposit is the
+// documented queue-skip, so a registered name admits by itself.
 
 import type { PrivateKeyAccount } from "viem/accounts"
 import { getConfig } from "../../config/env"
+import { fireEvent } from "../../lib/analytics"
+import { showReportableError } from "../../errors/errorModal"
 import { getPendingStore } from "../onboarding/webRegistration"
 import { loadWalletIdentity } from "./walletIdentity"
 
@@ -18,7 +21,7 @@ export function admissionVerifyPreimage(address: string, timestamp: number): str
 
 const STORAGE_KEY = "webwallet.admission"
 
-type AdmissionCache = { address: string; grantedAt: number }
+type AdmissionCache = { address: string; l2Address: string; grantedAt: number }
 
 export type AdmissionCheck =
   | { status: "granted" }
@@ -33,7 +36,9 @@ function loadCache(): AdmissionCache | null {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as AdmissionCache
-    return typeof parsed.address === "string" ? parsed : null
+    return typeof parsed.address === "string" && typeof parsed.l2Address === "string"
+      ? parsed
+      : null
   } catch {
     return null
   }
@@ -46,10 +51,19 @@ export function hasCachedAdmission(address?: string): boolean {
   return address === undefined || cache.address === address.toLowerCase()
 }
 
-export function cacheAdmission(address: string): void {
+/** A cached grant admits only the identity it was proved for. */
+function cacheAdmits(l2Address: string): boolean {
+  return loadCache()?.l2Address === l2Address
+}
+
+export function cacheAdmission(address: string, l2Address: string): void {
   localStorage.setItem(
     STORAGE_KEY,
-    JSON.stringify({ address: address.toLowerCase(), grantedAt: Date.now() } as AdmissionCache),
+    JSON.stringify({
+      address: address.toLowerCase(),
+      l2Address,
+      grantedAt: Date.now(),
+    } as AdmissionCache),
   )
 }
 
@@ -63,9 +77,24 @@ export function admissionGateEnabled(): boolean {
 }
 
 /**
+ * The deposit is the paid queue-skip, so it admits the moment L1 shows it at the SIPA. `fundedAt`
+ * is stamped by the L1 watcher; the `funded` phase only follows once a detection tick promotes the
+ * record, and waiting for that would hold a paying user outside their own wallet. Every one of the
+ * identity's registrations counts, not just the newest: an earlier funded attempt still bought entry.
+ */
+function depositAdmits(l2Address: string): boolean {
+  return getPendingStore()
+    .list()
+    .some(
+      (rec) =>
+        rec.l2Address === l2Address &&
+        (rec.fundedAt !== undefined || rec.phase === "funded" || rec.phase === "confirmed"),
+    )
+}
+
+/**
  * The synchronous entry decision (WalletGate renders on it): a cached grant, a confirmed name
- * registration, a funded one (the paid queue-skip admits the moment the deposit is seen, not
- * after the relayer sweep), or no gate configured. Queued users still reach onboarding — the
+ * registration, a funded one, or no gate configured. Queued users still reach onboarding — the
  * claim + deposit flow lives outside the wallet routes on purpose.
  */
 export function hasWalletEntry(): boolean {
@@ -73,56 +102,92 @@ export function hasWalletEntry(): boolean {
   const identity = loadWalletIdentity()
   if (identity === null) return false
   if (identity.handle && identity.pending !== true) return true
-  if (hasCachedAdmission()) return true
-  const rec = getPendingStore().current()
-  return (
-    rec !== null &&
-    rec.l2Address === identity.address &&
-    (rec.phase === "funded" || rec.phase === "confirmed")
-  )
+  if (cacheAdmits(identity.address)) return true
+  return depositAdmits(identity.address)
 }
 
 /** The record-only variant of the entry decision, for completion paths that run before the
- * identity record exists (a reloaded tab entering from its pending registration). */
-export function registrationAdmits(phase: string): boolean {
+ * identity record exists (a reloaded tab entering from its pending registration). `l2Address` is
+ * the account being entered — a cached grant only counts when it was proved for that account. */
+export function registrationAdmits(phase: string, l2Address: string): boolean {
   return (
-    !admissionGateEnabled() || hasCachedAdmission() || phase === "funded" || phase === "confirmed"
+    !admissionGateEnabled() ||
+    cacheAdmits(l2Address) ||
+    phase === "funded" ||
+    phase === "confirmed" ||
+    depositAdmits(l2Address)
   )
 }
 
+/** Where an admission answer was needed: the route gate, /enter, or onboarding completion. */
+export type AdmissionSurface = "gate" | "enter" | "onboarding"
+
+/** The event's closed outcome vocabulary ("unreachable" is the wire name for "unavailable"). */
+function admissionOutcome(status: AdmissionCheck["status"]): string {
+  return status === "unavailable" ? "unreachable" : status
+}
+
+let gateBounceReported = false
+
 /**
- * Asks the campaign for this key's admission and caches a grant. Call with the unlocked bootstrap
- * account wherever entry is about to be decided (onboarding completion, /enter).
+ * Counts a queued-or-unverified user bouncing off WalletGate — the gate itself runs no verify
+ * (hasWalletEntry is synchronous), so the outcome is honestly "unknown". Once per page load: the
+ * gate re-runs on every route render.
  */
-export async function checkAdmission(bootstrap: PrivateKeyAccount): Promise<AdmissionCheck> {
+export function reportGateBounce(): void {
+  if (gateBounceReported) return
+  gateBounceReported = true
+  fireEvent("admission_checked", { outcome: "unknown", surface: "gate" })
+}
+
+/**
+ * Asks the campaign for this key's admission and caches a grant against `l2Address`, the account
+ * the grant is admitting. Call with the unlocked bootstrap account wherever entry is about to be
+ * decided (onboarding completion, /enter). Every resolution of the network verify — and only the
+ * verify: the gate-off and cached fast paths answered without asking — emits one
+ * `admission_checked` with the caller's surface.
+ */
+export async function checkAdmission(
+  bootstrap: PrivateKeyAccount,
+  l2Address: string,
+  surface: AdmissionSurface,
+): Promise<AdmissionCheck> {
   if (!admissionGateEnabled()) return { status: "granted" }
-  if (hasCachedAdmission(bootstrap.address)) return { status: "granted" }
+  if (hasCachedAdmission(bootstrap.address) && cacheAdmits(l2Address)) return { status: "granted" }
 
   const timestamp = Math.floor(Date.now() / 1000)
   const signature = await bootstrap.signMessage({
     message: admissionVerifyPreimage(bootstrap.address, timestamp),
   })
+  const resolve = (check: AdmissionCheck): AdmissionCheck => {
+    fireEvent("admission_checked", { outcome: admissionOutcome(check.status), surface })
+    return check
+  }
   try {
     const res = await fetch(`${getConfig().campaignUrl.replace(/\/$/, "")}/api/admission/verify`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ address: bootstrap.address, timestamp, signature }),
     })
-    if (res.status === 404) return { status: "unknown" }
-    if (!res.ok) return { status: "unavailable" }
+    if (res.status === 404) return resolve({ status: "unknown" })
+    if (!res.ok) return resolve({ status: "unavailable" })
     const state = (await res.json()) as { status?: unknown; queuePosition?: unknown }
     if (state.status === "granted") {
-      cacheAdmission(bootstrap.address)
-      return { status: "granted" }
+      cacheAdmission(bootstrap.address, l2Address)
+      return resolve({ status: "granted" })
     }
     if (state.status === "queued") {
-      return {
+      return resolve({
         status: "queued",
         queuePosition: typeof state.queuePosition === "number" ? state.queuePosition : null,
-      }
+      })
     }
-    return { status: "unavailable" }
-  } catch {
-    return { status: "unavailable" }
+    return resolve({ status: "unavailable" })
+  } catch (err) {
+    // The flow still fails closed (queued-style copy), but a transport failure is an operational
+    // error, not a clean "queued" — reportable so launch-week triage can tell them apart.
+    fireEvent("action_failed", { action: "admission_check", code: "admission_unreachable" })
+    showReportableError(err, "admission:verify", { title: "Couldn't verify your waitlist status" })
+    return resolve({ status: "unavailable" })
   }
 }

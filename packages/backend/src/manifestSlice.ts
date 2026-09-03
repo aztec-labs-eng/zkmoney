@@ -80,6 +80,45 @@ export async function manifestClassIds(
 export interface ClaimFpcMeta {
   configHash?: string
   policyManifest?: unknown
+  /**
+   * Instances displaced by an oxide portal roll. Each still sponsors the calls its immutable
+   * policy pins (the retired generation's token/broadcaster), so clients keep them selectable
+   * for cross-generation flows like the intra-rollup migration.
+   */
+  retired?: RetiredClaimFpcGeneration[]
+}
+
+export interface RetiredClaimFpcGeneration {
+  address: string
+  policyManifest: unknown
+}
+
+/**
+ * The retired list a new envelope should carry, given the previous one at the same slice path:
+ * the previous retired entries plus the previous live claimFpc when the address moved. Deduped by
+ * address — a fresh sandbox chain reuses the canonical address with a different config, and the
+ * record being displaced is the live one, so a same-address hit replaces. Entries equal to the new
+ * live address are dropped (crash-after-retire leaves one behind).
+ */
+export function carryRetiredClaimFpc(
+  previous: ManifestEnvelope | undefined,
+  currentAddress: string,
+): RetiredClaimFpcGeneration[] {
+  const prevRecord = previous?.contracts?.claimFpc as
+    | { address?: string; meta?: { policyManifest?: unknown; retired?: unknown } }
+    | undefined
+  const carried = Array.isArray(prevRecord?.meta?.retired)
+    ? (prevRecord.meta.retired as RetiredClaimFpcGeneration[])
+    : []
+  const list = [...carried]
+  const prevAddress = prevRecord?.address
+  const prevManifest = prevRecord?.meta?.policyManifest
+  if (prevAddress && prevManifest && prevAddress.toLowerCase() !== currentAddress.toLowerCase()) {
+    const hit = list.findIndex((r) => r.address.toLowerCase() === prevAddress.toLowerCase())
+    if (hit >= 0) list[hit] = { address: prevAddress, policyManifest: prevManifest }
+    else list.push({ address: prevAddress, policyManifest: prevManifest })
+  }
+  return list.filter((r) => r.address.toLowerCase() !== currentAddress.toLowerCase())
 }
 
 export interface ManifestSliceInput {
@@ -192,5 +231,6 @@ function claimFpcMeta(meta: ClaimFpcMeta | undefined): Record<string, unknown> |
   const record: Record<string, unknown> = {}
   if (meta?.configHash) record.configHash = meta.configHash
   if (meta?.policyManifest) record.policyManifest = meta.policyManifest
+  if (meta?.retired?.length) record.retired = meta.retired
   return Object.keys(record).length > 0 ? record : undefined
 }

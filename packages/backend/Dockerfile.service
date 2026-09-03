@@ -22,9 +22,9 @@
 #   4. `runtime`  — minimal final image. tsx executes the service entry
 #                   point directly; no transpile step at container boot.
 #
-# Base: node:22-trixie-slim. Trixie ships GLIBCXX_3.4.32 (required by bb.js's
-# nodejs_module.node); Node 22 ships Set.prototype.intersection (required by
-# @aztec/pxe). Alpine is out — musl can't load the glibc-linked .node binary.
+# Base: node:22-trixie-slim. Node 22 ships Set.prototype.intersection (required
+# by @aztec/pxe). Alpine is out — musl can't load bb.js's glibc-linked
+# nodejs_module.node, which needs up to GLIBC_2.34 and statically links libstdc++.
 #
 # Requires BuildKit (default in Docker 20.10+).
 

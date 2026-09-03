@@ -9,8 +9,9 @@ import appleLogo from "../../assets/paylink/apple-logo.png"
 import googleLogo from "../../assets/paylink/google-logo.png"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
-import { shortAddr } from "../../ui/format"
+import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
+import { formatClaimCountdown } from "./claimWindow"
 import type { CreateStage, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
 
@@ -32,14 +33,20 @@ const STAGE_LABEL: Record<ClaimStage, string> = {
  */
 export function ClaimLinkModal({
   link,
+  claimableInSec,
   onClose,
   onClaim,
   onClaimApple,
+  onClaimToL1,
 }: {
   link: PaymentLink
+  /** Seconds of grace left; while set the claim buttons give way to a countdown. */
+  claimableInSec?: number
   onClose: () => void
   onClaim: () => void
   onClaimApple: () => void
+  /** Direct links only: open the withdraw-to-Ethereum prompt instead of claiming. */
+  onClaimToL1?: () => void
 }) {
   const config = getConfig()
   const claimed = link.status === "claimed"
@@ -65,7 +72,8 @@ export function ClaimLinkModal({
         </div>
 
         <div className="ww-review-card">
-          <ConfirmationSheetDetailRow label="Date" value="--" />
+          {link.memo && <ConfirmationSheetDetailRow label="Note" value={link.memo} />}
+          <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
           <ConfirmationSheetDetailRow
             label="Tx Hash"
             value={
@@ -91,6 +99,13 @@ export function ClaimLinkModal({
 
         {claimed ? (
           <PrimaryGradientButton title="Go to wallet" buttonStyle="dark" onClick={onClose} />
+        ) : claimableInSec != null ? (
+          <div className="ww-claim-modal__actions">
+            <span className="ww-claim-modal__sub">
+              {`Claim available in ${formatClaimCountdown(claimableInSec)}`}
+            </span>
+            <PrimaryGradientButton title="Close" buttonStyle="dark" onClick={onClose} />
+          </div>
         ) : link.flavor === "email" ? (
           <div className="ww-claim-modal__brand-actions">
             <button
@@ -112,10 +127,21 @@ export function ClaimLinkModal({
             </button>
           </div>
         ) : (
-          <div className="ww-claim-modal__actions">
-            <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onClose} />
-            <PrimaryGradientButton title="Accept" onClick={onClaim} />
-          </div>
+          <>
+            <div className="ww-claim-modal__actions">
+              <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onClose} />
+              <PrimaryGradientButton title="Accept" onClick={onClaim} />
+            </div>
+            {onClaimToL1 && (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-claim-modal__alt"
+                onClick={onClaimToL1}
+              >
+                Withdraw to Ethereum instead
+              </button>
+            )}
+          </>
         )}
       </div>
     </Modal>

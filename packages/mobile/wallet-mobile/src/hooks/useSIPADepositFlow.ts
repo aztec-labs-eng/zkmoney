@@ -360,11 +360,15 @@ export function useSIPADepositFlow({
   const resolveFreshAddress = useCallback(async (): Promise<Address> => {
     const tag = userTagRef.current
     if (!tag) throw new Error("Tag not ready yet")
-    if (!tuple?.registry || !tuple.ensDomain) {
+    if (!tuple?.sipaResolver || !tuple.ensDomain) {
       throw new Error("oxide manifest not resolved yet")
     }
     const name = `${tag}.${tuple.ensDomain}`
-    const address = await resolveSipaAddress(publicClient as never, tuple.registry as Address, name)
+    const address = await resolveSipaAddress(
+      publicClient as never,
+      tuple.sipaResolver as Address,
+      name,
+    )
     setSipaAddress(address)
     setResolvedName(name)
 

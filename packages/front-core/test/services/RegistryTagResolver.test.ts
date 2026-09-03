@@ -161,12 +161,21 @@ describe("RegistryTagResolver.resolveTag", () => {
     expect(calls).toHaveLength(0)
   })
 
-  it("reads the Registry for X-handle shapes (short, underscored) and hyphenated tags", async () => {
+  it("reads the Registry for short, leading-underscore and hyphenated tags", async () => {
     const { client, calls } = stubClient({ account: ZERO })
 
-    for (const tag of ["x", "honk_the_g00se", "honk-goose"]) {
+    for (const tag of ["x", "_alice", "honk-goose"]) {
       await resolver(client).resolveTag(tag, 4n)
     }
     expect(calls).toHaveLength(3)
+  })
+
+  it("refuses a tag ENSIP-15 would reject before it reads", async () => {
+    const { client, calls } = stubClient({ account: ZERO })
+
+    for (const tag of ["honk_the_g00se", "xn--foo"]) {
+      await expect(resolver(client).resolveTag(tag, 4n)).rejects.toBeInstanceOf(TagValidationError)
+    }
+    expect(calls).toHaveLength(0)
   })
 })

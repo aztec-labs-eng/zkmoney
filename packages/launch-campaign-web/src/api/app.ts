@@ -4,6 +4,7 @@
 // here; domain logic stays in the sibling modules. Runtime-specific wiring (KMS, Secrets Manager,
 // self-invocation) lives under src/api/aws/, never here.
 
+import { timingSafeEqual } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { Hono } from "hono"
@@ -25,11 +26,13 @@ import {
   INVITE_COOKIE_NAME,
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
+  ogImageKey,
 } from "../../lib/invite/constants"
+import { ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
 import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
 import { parseAdmissionVerifyRequest, verifyAdmissionByAddress } from "./admissionVerify"
 import type { Auth, CampaignContext } from "./auth"
-import { dbTransaction, type Db } from "./db"
+import { dbGet, dbRun, dbTransaction, type Db } from "./db"
 import {
   claimedCategories,
   claimExists,
@@ -51,10 +54,14 @@ import {
   savePushSubscription,
 } from "./push"
 import { setAccessGranted } from "./access"
+import { resolveCamp, subjectAddress } from "./campaignStatus"
+import { createRateLimiter } from "./rateLimit"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
+  grantEntitlement,
   proxyCheckAvailability,
+  proxyPredictAccount,
   proxyReserveName,
 } from "./registration"
 
@@ -76,13 +83,12 @@ const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
 
 const ELIGIBILITY_CATEGORIES: number[] = Object.values(ELIGIBLE_ADDRESS_CATEGORY_ID)
 
-/** Best client address available in the current runtime: proxy headers first, then the dev
- * server's Node socket or the API Gateway event, both duck-typed off c.env (no AWS imports). */
-function clientAddress(c: Context): string | null {
-  const real = c.req.header("x-real-ip")
-  if (real) return real
-  const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim()
-  if (forwarded) return forwarded
+const MINUTE = 60_000
+
+
+/** The transport peer: the dev server's Node socket or the API Gateway event, duck-typed off c.env
+ * (no AWS imports). Unspoofable, but behind the Vercel rewrite it is the edge, not the viewer. */
+function transportAddress(c: Context): string | null {
   const env = c.env as
     | {
         incoming?: { socket?: { remoteAddress?: string } }
@@ -90,6 +96,43 @@ function clientAddress(c: Context): string | null {
       }
     | undefined
   return env?.incoming?.socket?.remoteAddress ?? env?.event?.requestContext?.http?.sourceIp ?? null
+}
+
+let unstampedWarned = false
+
+/** A secret set here but not at the edge collapses every visitor onto the edge's own address, so
+ * say it once rather than letting the shared bucket look like ordinary rate limiting. */
+function warnOnceUnstamped(): void {
+  if (unstampedWarned) return
+  unstampedWarned = true
+  console.warn(
+    "[originTrust] request carried no edge stamp; using the transport peer. Edge traffic reaching " +
+      "here unstamped means CAMPAIGN_ORIGIN_SECRET differs between Vercel and the API.",
+  )
+}
+
+function stampMatches(header: string | undefined, secret: string): boolean {
+  if (!header || header.length !== secret.length) return false
+  return timingSafeEqual(Buffer.from(header), Buffer.from(secret))
+}
+
+/**
+ * Best client address available. Forwarded headers carry the real viewer behind the Vercel rewrite,
+ * where Vercel overwrites them and refuses external IPs — but the API origin is a public domain
+ * anything can dial directly and set its own, so they count only alongside the edge's stamp
+ * (lib/originTrust.ts). With no secret configured there is no stamp to check and they are read on
+ * their own.
+ */
+function clientAddress(c: Context, originSecret: string): string | null {
+  if (originSecret && !stampMatches(c.req.header(ORIGIN_VERIFY_HEADER), originSecret)) {
+    warnOnceUnstamped()
+    return transportAddress(c)
+  }
+  const real = c.req.header("x-real-ip")
+  if (real) return real
+  const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim()
+  if (forwarded) return forwarded
+  return transportAddress(c)
 }
 
 const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
@@ -102,6 +145,10 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   pushPublicKey: null,
   accountServiceUrl: "http://localhost:5060",
   ensDomain: "oxidestaging.eth",
+  originSecret: "",
+  trustedProxyToken: "",
+  rateLimitPepper: "launch-campaign-dev-pepper",
+  entitlementsToken: "",
 }
 
 export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignContext>): Hono {
@@ -122,11 +169,62 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     c.json({ statusCode: 404, statusMessage: `Cannot find any path matching ${c.req.path}.` }, 404),
   )
 
+  /**
+   * Per-IP ceilings on the public surface: every unauthenticated route, plus the authenticated
+   * ones whose work is worth flooding (the proof verification, the account-service hop). Sized for
+   * real use — a name pick types several characters, a share fires a few actions. Each bucket is
+   * counted separately, so a flood on one route never spends another's allowance.
+   */
+  const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) =>
+    clientAddress(c, ctx.originSecret),
+  )
+  app.use("/api/auth/*", limiter.limit("auth", { limit: 15, windowMs: MINUTE }))
+  app.use("/api/eligibility/tree", limiter.limit("tree", { limit: 5, windowMs: MINUTE }))
+  app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 3, windowMs: 60 * MINUTE }))
+  app.use(
+    "/api/registration/available",
+    limiter.limit("available", { limit: 15, windowMs: MINUTE }),
+  )
+  app.use("/api/actions/*", limiter.limit("actions", { limit: 5, windowMs: MINUTE }))
+  app.use("/api/push/*", limiter.limit("push", { limit: 30, windowMs: MINUTE }))
+  app.use("/invite/:code", limiter.limit("invite-visit", { limit: 30, windowMs: MINUTE }))
+  app.use("/api/invite-visit/:code", limiter.limit("invite-visit", { limit: 30, windowMs: MINUTE }))
+  app.use("/api/invites/mine", limiter.limit("invites", { limit: 10, windowMs: MINUTE }))
+  app.use("/api/admission", limiter.limit("admission", { limit: 10, windowMs: MINUTE }))
+  app.use("/api/eligibility/root", limiter.limit("root", { limit: 20, windowMs: MINUTE }))
+  app.use("/api/og-images/*", limiter.limit("og-images", { limit: 60, windowMs: MINUTE }))
+
   /** The signed-in user's id, or a 401. */
   async function requireUserId(c: Context): Promise<string> {
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
     if (!session) throw apiError(401, "Unauthorized")
     return session.user.id
+  }
+
+  /**
+   * Tells account-service what this user earned, so it prices their name accordingly. Called
+   * wherever a camp can be reached; idempotent on the far side, so a repeat is a no-op and a
+   * failure costs a retry on the user's next action rather than the tag.
+   */
+  async function syncEntitlement(userId: string): Promise<void> {
+    if (!ctx.entitlementsToken) return
+    const pushed = await dbGet<{ camp: string | null }>(
+      db,
+      `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
+      [userId],
+    )
+    if (pushed?.camp) return
+    const camp = await resolveCamp(db, userId)
+    if (camp === null) return
+    const subject = await subjectAddress(db, userId)
+    if (!subject) return
+    const granted = await grantEntitlement(
+      { accountServiceUrl: ctx.accountServiceUrl },
+      { subject, camp, token: ctx.entitlementsToken },
+    )
+    if (granted) {
+      await dbRun(db, `update "user" set "entitlement_camp" = ? where "id" = ?`, [camp, userId])
+    }
   }
 
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
@@ -141,17 +239,26 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       userAddress?: unknown
     } | null
     const result = await proxyReserveName(
-      { accountServiceUrl: ctx.accountServiceUrl },
+      { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
       {
         keyId: typeof body?.keyId === "string" ? body.keyId : "",
         nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
         userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
+        viewerAddress: clientAddress(c, ctx.originSecret),
       },
     )
     if (result.retryAfterSec !== undefined) {
       c.header("Retry-After", String(result.retryAfterSec))
     }
+    return c.json(result.body as object, result.status as ContentfulStatusCode)
+  })
+
+  app.get("/api/registration/account", async (c) => {
+    const result = await proxyPredictAccount(
+      { accountServiceUrl: ctx.accountServiceUrl },
+      { bootstrap: c.req.query("bootstrap") ?? "" },
+    )
     return c.json(result.body as object, result.status as ContentfulStatusCode)
   })
 
@@ -161,8 +268,12 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * answers `{ status: "unknown" }` and an unreachable one a 503, both "unknown" to the client. */
   app.get("/api/registration/available", async (c) => {
     const result = await proxyCheckAvailability(
-      { accountServiceUrl: ctx.accountServiceUrl },
-      { handle: c.req.query("handle") ?? "", ensDomain: ctx.ensDomain },
+      { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
+      {
+        handle: c.req.query("handle") ?? "",
+        ensDomain: ctx.ensDomain,
+        viewerAddress: clientAddress(c, ctx.originSecret),
+      },
     )
     return c.json(result.body as object, result.status as ContentfulStatusCode)
   })
@@ -276,6 +387,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       }
       return inserted
     })
+    if (awarded) await syncEntitlement(userId)
     return c.json({ awarded })
   })
 
@@ -285,16 +397,24 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
     if (!session) throw apiError(401, "Unauthorized")
     const links = await ensureInviteLinks(db, session.user.id)
+    await syncEntitlement(session.user.id)
+    const handle = (session.user as { handle?: string | null }).handle ?? null
     if (links.some((link) => !link.ogImageKey)) {
       // Card generation failed at sign-up (or predates configuration); retry off-request.
-      const handle = (session.user as { handle?: string | null }).handle ?? null
       await ctx.background.ensureOgImage({ id: session.user.id, handle })
+    }
+    // The key is derived from the handle, so the card's address is known before it exists. Serving
+    // it either way lets the client watch the image store itself rather than re-asking this route;
+    // `ogImagePending` below is what says whether the bytes are there yet.
+    const cardUrl = (key: string | null) => {
+      const resolved = key ?? (handle ? ogImageKey(handle) : null)
+      return resolved && ctx.og ? ctx.og.publicUrl(resolved) : null
     }
     return c.json({
       links: links.map((link) => ({
         sourceType: link.sourceType,
         url: `${ctx.inviteBaseUrl}/${link.code}`,
-        ogImageUrl: link.ogImageKey && ctx.og ? ctx.og.publicUrl(link.ogImageKey) : null,
+        ogImageUrl: cardUrl(link.ogImageKey),
       })),
       // Whether a card may still arrive; false with OG generation unconfigured, so the client
       // never waits on one.
@@ -305,6 +425,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   /** The signed-in user's admission state (src/api/rewards.ts). */
   app.get("/api/admission", async (c) => {
     const userId = await requireUserId(c)
+    await syncEntitlement(userId)
     const state = await admissionState(db, userId)
     // Sessions cascade away with their user row; reaching here without one is a delete race.
     if (!state) throw apiError(404, "Unknown user")
@@ -315,6 +436,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   /** Admission for the wallet (src/api/admissionVerify.ts): signature-authenticated and
    * cookie-free, so it is CORS-open for the wallet origin. */
   app.use("/api/admission/verify", cors())
+  app.use(
+    "/api/admission/verify",
+    limiter.limit("admission-verify", { limit: 10, windowMs: MINUTE }),
+  )
   app.post("/api/admission/verify", async (c) => {
     const req = parseAdmissionVerifyRequest(await c.req.json().catch(() => null))
     if (!req) throw apiError(400, "Invalid admission verify payload")
@@ -400,7 +525,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 
     const header = (name: string) => c.req.header(name) ?? null
     await recordInviteVisit(db, link.id, {
-      ip: clientAddress(c),
+      ip: clientAddress(c, ctx.originSecret),
       userAgent: header("user-agent"),
       referer: header("referer"),
       acceptLanguage: header("accept-language"),

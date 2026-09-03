@@ -25,7 +25,7 @@ reused on-device, see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
   delivery sender to the escrow lets a link holder discover it without knowing or registering the
   creator as a PXE sender.
 - Funds are escrowed at deposit and released to the claimer (or refunded to the sender) by a single
-  private token transfer.
+  private token transfer, or burned to an Ethereum address through the token's `withdraw` (§5b).
 
 | Flavour  | Contract        | Commitment in `note.hash`           | Claim proof            |
 | -------- | --------------- | ----------------------------------- | ---------------------- |
@@ -42,11 +42,20 @@ pub struct PaylinkNote {
     pub hash: Field,                       // recipient commitment (0 for direct)
     pub sender_hash: Field,                // Poseidon2::hash([sender], 1)
     pub data: Field,                       // packed amount and claim window
+    pub refundable_until: Field,           // end of the creator refund window
     pub oidc_key_registry: AztecAddress,   // zero for direct
     pub vkey_hash: Field,                  // zero for direct
     pub token_address: AztecAddress,       // per-link token
 }
 ```
+
+The creator's memo and tag are not in the note. They ride the funding transfer's `Transfer.meta`
+(the wallet's TLV format, sdk `transferMeta.ts`): `deposit` takes a caller-supplied
+`meta: [Field; TRANSFER_META_LEN]` and passes it into `transfer(sender -> escrow)`, so the escrow's
+own `Transfer` event carries it. A link holder decrypts that event with the link's keys
+(`PaylinkService.readDepositMeta`); its `from` is the creator, so the tag can be verified against
+the registry like any received transfer. Claim and refund take the same `meta` argument and forward
+whatever the caller read, so the payout event carries it too. The contract never parses meta.
 
 The email-only bindings are zeroed for a direct paylink. Each deposit supplies `token_address`, and
 the note stores it. Claim and refund therefore transfer the token selected for that link; there is
@@ -63,17 +72,24 @@ bytes 24..32  until_claimable (u64, unix seconds)
 `pack_data(amount, from, until)` / `unpack_data(field)` are the inverse pair;
 `test_pack_unpack_timestamp_like_values` pins the round-trip.
 
+`refundable_until` is a plain u64 stored as a Field: the creator refund window opens at creation and
+closes there. `assert_windows` pins the deposit-time invariants: `from_claimable < until_claimable`
+and `refundable_until <= until_claimable` — the refund window may overlap the claim window but never
+outlives it.
+
 ## 3. Shared lifecycle primitives
 
 Both contracts use these functions from `paylink_note`:
 
 | Function                   | What it does                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------ |
-| `transfer`                 | Calls the per-link `OxideToken::transfer(from, to, amount, 0)`.                                   |
+| `transfer`                 | Calls the per-link `OxideToken::transfer(from, to, amount, meta, 0)`.                             |
 | `_get_note`                | Reads the note **and pushes a nullifier** `Poseidon2([this_address, storage_slot], 2)`.            |
 | `get_note_and_unpack_data` | Reads/nullifies the note, checks the commitment, and unpacks amount plus claim-window timestamps. |
-| `execute_claim`            | Enforces the claim window and transfers the note's token to the authorized recipient.            |
-| `execute_refund`           | Checks `sender_hash`, transfers the note's token back, and returns the claim-window timestamps.   |
+| `enforce_window`           | Gates `[from, until]` from the tx's anchor block with no public call: asserts the anchor timestamp is at or past `from` and sets the tx expiry to `until`. |
+| `is_past`                  | True once the anchor block already lies past a timestamp.                                        |
+| `execute_claim`            | Enforces the claim window via `enforce_window` and pays the recipient with the caller's transfer meta. |
+| `execute_refund`           | Checks `sender_hash`, pays the sender back with the caller's meta, and expires the tx at `refundable_until` unless the claim window is already past. |
 
 Two consequences:
 
@@ -100,8 +116,10 @@ fn deposit(
     amount: u128,
     from_claimable: u64,
     until_claimable: u64,
+    refundable_until: u64,
     token_address: AztecAddress,
     sender: AztecAddress,
+    meta: [Field; TRANSFER_META_LEN],
 )
 
 // PaylinkEmail
@@ -112,14 +130,16 @@ fn deposit(
     emailhash: Field,
     from_claimable: u64,
     until_claimable: u64,
+    refundable_until: u64,
     token_address: AztecAddress,
     sender: AztecAddress,
+    meta: [Field; TRANSFER_META_LEN],
 )
 ```
 
-Both construct and deliver the six-field note with
+Both construct and deliver the seven-field note with
 `MessageDelivery::onchain_constrained().with_sender(self.address)`, call
-`transfer(sender, self.address, amount, token_address, self.context)`, and finally call
+`transfer(sender, self.address, amount, token_address, meta, self.context)`, and finally call
 `mark_as_initialized_from_private_initializer(self.context, false)`.
 
 Because the contract has no `#[initializer]` macro, claim/refund call
@@ -143,7 +163,7 @@ authorized `recipient`. The difference is **what they verify before releasing th
 
 ```noir
 #[authorize_once("recipient", "authwit_nonce")]
-fn claim(recipient: AztecAddress, authwit_nonce: Field) {
+fn claim(recipient: AztecAddress, authwit_nonce: Field, meta: [Field; TRANSFER_META_LEN]) {
     // read note and assert DIRECT_HASH, then transfer to recipient
 }
 ```
@@ -163,6 +183,7 @@ fn claim(
     email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss: Field,
     recipient: AztecAddress,
     authwit_nonce: Field,
+    meta: [Field; TRANSFER_META_LEN],
 ) {
     verify_proof_with_type(
         zkjwt_vkey, zkjwt_proof,
@@ -170,7 +191,7 @@ fn claim(
         note.vkey_hash, HONK_IDENTIFIER,
     );
 
-    execute_claim(recipient, self.address, from, until, note.token_address, amount, ctx);
+    execute_claim(recipient, self.address, from, until, note.token_address, amount, meta, ctx);
 
     OidcKeyRegistry::at(note.oidc_key_registry)
         .assert_valid(h_iss, aud_hash, jwk_id, iat as u64)
@@ -199,24 +220,65 @@ fn claim(
   allowlists before reuse — see
   [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
 
+## 5b. Claim to L1
+
+Both flavours also expose `claim_to_l1`, which releases the escrow straight to an Ethereum address
+instead of an L2 account. It reads and nullifies the note exactly as `claim` does and enforces the
+same claim window, then burns the full amount through the per-link token's `withdraw` with the
+escrow as `from` (no authwit is needed because the escrow calls the token on itself). The burn
+emits the L2→L1 portal message and the public withdrawal log that the ordinary
+[withdrawal flow](../bridge/withdrawals.md) finalizes.
+
+```noir
+// PaylinkDirect
+fn claim_to_l1(l1_recipient: EthAddress, processor_tip: u128, prover_tip: u128)
+
+// PaylinkEmail — same zkJWT inputs as claim, then
+fn claim_to_l1(..., l1_recipient: EthAddress, processor_tip: u128, prover_tip: u128)
+```
+
+- **No authwit gate on either flavour.** The direct link is a bearer credential and the payout
+  target is not an L2 identity, so there is nothing to authorize. For the email flavour the proof's
+  `caller` public input is verified as `l1_recipient.to_field()`, so possession of a valid proof is
+  the authorization and a proof cannot be redirected to another address. The circuit is unchanged;
+  the login nonce simply commits to the Ethereum address, which means the claimer picks the
+  destination before the OAuth round-trip and one login authorizes one destination.
+- **Same nullifier.** An L1 claim consumes the escrow nullifier from §3, so any later `claim`,
+  `claim_to_l1`, or refund fails, and `isPaylinkClaimed` reports it the same way.
+- **Tips are caller parameters.** The token asserts `processor_tip + prover_tip <= amount` and the
+  portal pays `amount - tips` to the recipient. The escrow enforces no floor or ceiling: the party
+  producing the call (the bearer, or the proof holder) is the party entitled to the payout. A
+  zero-tip burn may sit unfinalized on production and cannot be refunded, so wallet callers pass
+  `WITHDRAW_PROCESSOR_TIP`.
+- **An L1 claim is public.** The withdrawal log is unencrypted (recipient, amount, tips) and lands in
+  the same transaction as the deterministic escrow nullifier, so the creator or any other link
+  holder can learn the claimer's Ethereum address and the amount. Claiming on L2 stays private.
+- The escrow note can never exceed the token's per-transaction cap, because `deposit` funds it
+  through `transfer`, which enforces the same cap. `claim_to_l1` therefore needs no amount guard.
+
 ## 6. Refund
 
-Two refund paths, both sender-gated by `execute_refund` and both consuming the same note nullifier
-as a claim would:
+One entrypoint, `refund(sender, authwit_nonce)`, sender-gated by `execute_refund` and consuming the
+same note nullifier as a claim would. The branch is decided in-circuit from the tx's anchor block,
+with no public call:
 
-| Function            | Window enforced         | Use                                        |
-| ------------------- | ----------------------- | ------------------------------------------ |
-| `refund_pre_claim`  | `now < from_claimable`  | Reclaim before the claim window opens.     |
-| `refund_post_claim` | `now > until_claimable` | Reclaim after the claim window has closed. |
+| Anchor block                  | Gate                                   | Use                                                |
+| ----------------------------- | -------------------------------------- | -------------------------------------------------- |
+| at or before `until_claimable` | tx expires at `refundable_until`        | Cancel an unclaimed link inside its refund window. |
+| past `until_claimable`         | none                                    | Reclaim after the claim window has closed.         |
 
-During the claim window `[from_claimable, until_claimable]` neither refund path is callable, so the
-recipient has an uncontested window to claim.
+The refund window opens at creation and may overlap the claim window (the wallet defaults it to
+creation → expiry). Inside the overlap both `claim()` and `refund()` are valid; whichever lands first
+spends the nullifier and the other fails. Between `refundable_until` and `until_claimable` only the
+recipient can move the funds.
 
-`PaylinkEmail.refund_pre_claim(sender, authwit_nonce)` and `refund_post_claim(sender,
-authwit_nonce)` are both protected by `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
+Time gates never revert on-chain: a too-early claim fails in simulation (the anchor block is before
+`from_claimable`), and a too-late claim or refund carries an expiry the node refuses at send or the
+rollup never includes. No fee is paid in either case.
+
+Both flavors protect `refund(sender, authwit_nonce, meta)` with `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
 uses nonce `0`; a ClaimFPC-sponsored refund uses a fresh nonce and the sender's authwit. The shared
-`sender_hash` check verifies the refund recipient. Direct refunds are self-called and
-derive the sender from `msg_sender`.
+`sender_hash` check verifies the refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard, so both flavors ride the sponsored rail.
 
 ## 7. Replay protection & claim status
 

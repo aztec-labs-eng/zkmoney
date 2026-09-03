@@ -16,6 +16,7 @@ const RECORD_TOKEN = `0x${"33".repeat(20)}` as Address
 const WALLET = `0x${"44".repeat(20)}` as Address
 const TYPED = `0x${"55".repeat(20)}` as Address
 const REGISTRY = `0x${"66".repeat(20)}` as Address
+const SIPA_FACTORY = `0x${"77".repeat(20)}` as Address
 const POOL = `0x${"77".repeat(20)}` as Address
 const FEE_STORE = `0x${"88".repeat(20)}` as Address
 const SUBSIDY = `0x${"aa".repeat(20)}` as Address
@@ -74,7 +75,7 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
   } as SIPADepositRecord)
 
 const manifest = {
-  registry: REGISTRY,
+  sipaFactory: SIPA_FACTORY,
   pool: POOL,
   depositFeeStore: FEE_STORE,
   subsidyManager: SUBSIDY,
@@ -93,6 +94,7 @@ const tuple = {
   pcr0: "0".repeat(96),
   rollupVersion: "4127419662",
   registry: REGISTRY,
+  sipaFactory: SIPA_FACTORY,
   pool: POOL,
   depositFeeStore: FEE_STORE,
   subsidyManager: SUBSIDY,
@@ -258,7 +260,7 @@ describe("selfSweepDeposit", () => {
     expect(to).toBe(MULTICALL3_ADDRESS)
     const decoded = decodeFunctionData({ abi: multicall3Abi, data })
     const [calls] = decoded.args as unknown as [{ target: Address; callData: Hex }[]]
-    expect(calls.map((c) => c.target.toLowerCase())).toEqual([REGISTRY, SIPA])
+    expect(calls.map((c) => c.target.toLowerCase())).toEqual([SIPA_FACTORY, SIPA])
     // The tip returns to the submitter, not to a relayer.
     expect(calls[1]!.callData).toBe(sweepCalldata(RECORD_TOKEN, WALLET))
   })

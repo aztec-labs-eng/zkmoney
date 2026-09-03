@@ -5,9 +5,8 @@
  * `campaignAccount.ts`). Handing off is therefore just a deep link carrying the reserved name to the
  * wallet's signup wizard (`/claim/:handle`, `OnboardingScreen`). `entry=passkey` tells the wizard
  * the user already holds the shared passkey, so it leads with entering (the same passkey re-derives
- * the same account there) rather than creating; the wallet then makes its own `/domain/sign` call —
- * the campaign's reservation only holds the name for the short window
- * (`ACCOUNT_RESERVATION_LEASE_SECONDS`) it takes to get there.
+ * the same account there) rather than creating; the wallet then makes its own `/domain/sign` call on
+ * the same keyId and subject, which replays the campaign's claim while it is in window.
  */
 
 import type { SignedTermsResponse } from "./accountServiceClient"
@@ -34,9 +33,11 @@ export interface ReservationHint {
   terms?: SignedTermsResponse
 }
 
-/** Deposit within this many days of reserving and the tag costs nothing; after it, only the
- * standard schedule is offered. The claim server remains the authority on any single name. */
-export const FREE_TAG_WINDOW_DAYS = 3
+/** How long a reserved tag is held, matching the claim server's own hold
+ * (ACCOUNT_RESERVATION_HOLD_SECONDS). The landing page and the waitlist screen both quote it, so
+ * the number a user is shown is the number that is enforced. The claim server stays the authority
+ * on any single name. */
+export const FREE_TAG_WINDOW_DAYS = 7
 const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
 
 /** Public material of the passkey the campaign created, letting the wallet assert that one
@@ -67,20 +68,30 @@ function storedReservation(handle: string): ReservationHint | null {
 }
 
 /**
- * `/claim/<handle>?entry=passkey[&fee=waived&until=…&cred=…&pk=…&terms=…]` on the wallet's origin.
- * `entry` says the passkey exists; the rest are the hints above, each omitted when unknown.
+ * `/claim/<handle>?entry=passkey&src=campaign[&fee=waived&until=…&cred=…&pk=…&terms=…]` on the
+ * wallet's origin. `entry` says the passkey exists; `src` is a constant cohort label for the
+ * wallet's analytics entry breakdown (never a per-user id); the rest are the hints above, each
+ * omitted when unknown.
  * `terms` is the operator-signed SignedTerms struct, base64url JSON: the amounts the controller
  * verifies, so the wallet can quote this name without re-deriving them.
+ *
+ * `tagEarned` says which route the user took. The free-tag hints ride on it, so the paid route
+ * cannot hand the wallet a waiver: a reservation may carry a free quote from before the tag was
+ * gated on earning it, and passing that through is what made the paid button register for nothing.
  */
 export function buildWalletHandoffUrl(
   base: string,
   handle: string,
   reservation: ReservationHint | null,
   passkey: PasskeyHint | null,
+  tagEarned: boolean,
 ): string {
-  const params = new URLSearchParams({ entry: "passkey" })
-  if (reservation?.free) params.set("fee", "waived")
-  if (reservation?.terms) params.set("terms", encodeTerms(reservation.terms))
+  const params = new URLSearchParams({ entry: "passkey", src: "campaign" })
+  if (tagEarned && reservation?.free) params.set("fee", "waived")
+  const freeTerms = reservation?.terms?.fee === "0"
+  if (reservation?.terms && (tagEarned || !freeTerms)) {
+    params.set("terms", encodeTerms(reservation.terms))
+  }
   if (reservation?.deadline) params.set("until", reservation.deadline)
   if (passkey) {
     params.set("cred", passkey.credentialId)
@@ -116,11 +127,12 @@ function encodeTerms(terms: SignedTermsResponse): string {
   return btoa(JSON.stringify(terms)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
-export function walletHandoffUrl(handle: string): string {
+export function walletHandoffUrl(handle: string, tagEarned = false): string {
   return buildWalletHandoffUrl(
     walletBaseUrl(),
     handle,
     storedReservation(handle),
     passkeyHandoffHint(),
+    tagEarned,
   )
 }

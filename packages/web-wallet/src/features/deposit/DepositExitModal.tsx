@@ -159,9 +159,17 @@ export function DepositExitModal({
       setPhase("form")
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
-      showReportableError(e, next === "sweep" ? "deposit:sweep" : "deposit:recovery", {
-        title: next === "sweep" ? "Sweep failed" : "Recovery failed",
-      })
+      showReportableError(
+        e,
+        next === "sweep"
+          ? registration
+            ? "registration:sweep"
+            : "deposit:sweep"
+          : "deposit:recovery",
+        {
+          title: next === "sweep" ? "Sweep failed" : "Recovery failed",
+        },
+      )
     }
   }
 

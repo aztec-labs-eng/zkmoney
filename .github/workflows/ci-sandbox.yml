@@ -82,9 +82,9 @@ jobs:
       - name: Cache Noir package store
         uses: actions/cache@v4
         with:
-          path: ~/.cache/obsidion-noir
+          path: .noir-store
           key: ${{ steps.store-key.outputs.key }}
-          restore-keys: noir-store-v1-
+          restore-keys: noir-store-v2-
 
       - name: Restore compiled packages
         id: noir
@@ -177,7 +177,7 @@ jobs:
           # Seven suites over four runners, balanced by measured duration, so wall time is
           # the slowest group rather than the sum. Each `groups` token gates its step below
           # via contains(), so tokens have to stay collision-free substrings.
-          - { name: "alpha-account + xmtp", groups: "alpha-account xmtp" }
+          - { name: "alpha-account + handshake", groups: "alpha-account handshake" }
           - { name: "oidc + token", groups: "oidc token" }
           - { name: "paylink-email", groups: "paylink-email" }
           - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
@@ -217,44 +217,11 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
-      # the whole build step is skipped on a hit instead. Every job building this chain shares
-      # the key, so whichever runs first warms the rest.
-      - name: Cache sdk chain build output
-        id: cache-sdk-build
-        uses: actions/cache@v4
+      - name: Build SDK dist chain
+        uses: ./.github/actions/build-dist-chain
         with:
-          path: |
-            packages/core/dist
-            packages/contracts/dist
-            packages/proving-progress/dist
-            packages/sdk/dist
-            vendor/oxide/l1-contracts/node_modules
-            vendor/oxide/l1-contracts/out
-            vendor/oxide/l1-contracts/lib/nitro-validator/out
-            vendor/oxide/yarn-project/l1-contracts/src/abis
-            vendor/oxide/yarn-project/oxide-lib/dest
-            vendor/oxide/yarn-project/resolver-lib/dest
-            vendor/oxide/yarn-project/tee-enclave/dest
-            vendor/oxide/yarn-project/l1-contracts/dest
-            vendor/oxide/yarn-project/refund-proof/dest
-            vendor/oxide/yarn-project/oxide-client/dest
-            vendor/oxide/noir-projects/frozen_notes_refund/target
-            vendor/oxide/noir-projects/frozen_deposit_refund/target
-            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
-          key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/core/src/**',
-            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
-            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-            'packages/contracts/package.json', 'packages/proving-progress/src/**',
-            'packages/proving-progress/package.json', 'packages/sdk/src/**',
-            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
-
-      - name: Build SDK (cache miss only)
-        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
-        run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
@@ -269,7 +236,17 @@ jobs:
 
       - name: Run Token Service Tests
         if: contains(matrix.shard.groups, 'token')
-        run: cd packages/sdk && pnpm test -- token/
+        # transferMetaLen needs the downloaded contract artifacts, which ci-unit's codec lane lacks.
+        run: cd packages/sdk && pnpm test -- token/ transferMetaLen.test.ts
+
+      # The only gate that exercises the chain-native receive end to end: a real sandbox, a real
+      # PXE, and a first-contact transfer discovered with no offchain hint and no registerSender.
+      # ci-unit's codec lane covers the wire format but never touches a chain.
+      - name: Run Handshake Discovery Tests
+        if: contains(matrix.shard.groups, 'handshake')
+        # Scoped to this file, not the whole handshake/ dir: nonInteractiveHandshake.test.ts has
+        # never run in CI and is not known green, so widening the glob would gate on it blind.
+        run: cd packages/sdk && pnpm test -- handshake/pureSyncDiscovery.test.ts
 
       - name: Run Paylink Email Tests
         if: contains(matrix.shard.groups, 'paylink-email')
@@ -284,16 +261,6 @@ jobs:
       - name: Run Paylink Service Tests
         if: contains(matrix.shard.groups, 'paylink-service')
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
-
-      # Real XMTP `dev` env + real PXE. Gated behind RUN_INTEGRATION so it
-      # only runs where the env var is set (here); local full-suite runs skip
-      # it. Uses fresh random EOAs + an sentAtNs lower bound to tolerate the
-      # shared dev env. Reuses this job's sandbox + Anvil + forge artifacts.
-      - name: Run XMTP Transfer Lifecycle Integration Test
-        if: contains(matrix.shard.groups, 'xmtp')
-        env:
-          RUN_INTEGRATION: "1"
-        run: cd packages/sdk && pnpm test -- xmtp/transferLifecycle.integration.test.ts
 
       - name: Stop background processes
         if: always()
@@ -343,44 +310,11 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
-      # the whole build step is skipped on a hit instead. Every job building this chain shares
-      # the key, so whichever runs first warms the rest.
-      - name: Cache sdk chain build output
-        id: cache-sdk-build
-        uses: actions/cache@v4
+      - name: Build SDK dist chain
+        uses: ./.github/actions/build-dist-chain
         with:
-          path: |
-            packages/core/dist
-            packages/contracts/dist
-            packages/proving-progress/dist
-            packages/sdk/dist
-            vendor/oxide/l1-contracts/node_modules
-            vendor/oxide/l1-contracts/out
-            vendor/oxide/l1-contracts/lib/nitro-validator/out
-            vendor/oxide/yarn-project/l1-contracts/src/abis
-            vendor/oxide/yarn-project/oxide-lib/dest
-            vendor/oxide/yarn-project/resolver-lib/dest
-            vendor/oxide/yarn-project/tee-enclave/dest
-            vendor/oxide/yarn-project/l1-contracts/dest
-            vendor/oxide/yarn-project/refund-proof/dest
-            vendor/oxide/yarn-project/oxide-client/dest
-            vendor/oxide/noir-projects/frozen_notes_refund/target
-            vendor/oxide/noir-projects/frozen_deposit_refund/target
-            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
-          key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/core/src/**',
-            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
-            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-            'packages/contracts/package.json', 'packages/proving-progress/src/**',
-            'packages/proving-progress/package.json', 'packages/sdk/src/**',
-            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
-
-      - name: Build SDK (cache miss only)
-        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
-        run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
@@ -506,44 +440,11 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
-      # the whole build step is skipped on a hit instead. Every job building this chain shares
-      # the key, so whichever runs first warms the rest.
-      - name: Cache sdk chain build output
-        id: cache-sdk-build
-        uses: actions/cache@v4
+      - name: Build SDK dist chain
+        uses: ./.github/actions/build-dist-chain
         with:
-          path: |
-            packages/core/dist
-            packages/contracts/dist
-            packages/proving-progress/dist
-            packages/sdk/dist
-            vendor/oxide/l1-contracts/node_modules
-            vendor/oxide/l1-contracts/out
-            vendor/oxide/l1-contracts/lib/nitro-validator/out
-            vendor/oxide/yarn-project/l1-contracts/src/abis
-            vendor/oxide/yarn-project/oxide-lib/dest
-            vendor/oxide/yarn-project/resolver-lib/dest
-            vendor/oxide/yarn-project/tee-enclave/dest
-            vendor/oxide/yarn-project/l1-contracts/dest
-            vendor/oxide/yarn-project/refund-proof/dest
-            vendor/oxide/yarn-project/oxide-client/dest
-            vendor/oxide/noir-projects/frozen_notes_refund/target
-            vendor/oxide/noir-projects/frozen_deposit_refund/target
-            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
-          key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/core/src/**',
-            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
-            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-            'packages/contracts/package.json', 'packages/proving-progress/src/**',
-            'packages/proving-progress/package.json', 'packages/sdk/src/**',
-            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
-
-      - name: Build SDK (cache miss only)
-        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
-        run: cd packages/front-core && pnpm build:sdk
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Run front-core tests
         run: cd packages/front-core && pnpm test:skip-build-sdk
@@ -587,44 +488,11 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
-      # the whole build step is skipped on a hit instead. Every job building this chain shares
-      # the key, so whichever runs first warms the rest.
-      - name: Cache sdk chain build output
-        id: cache-sdk-build
-        uses: actions/cache@v4
+      - name: Build SDK dist chain
+        uses: ./.github/actions/build-dist-chain
         with:
-          path: |
-            packages/core/dist
-            packages/contracts/dist
-            packages/proving-progress/dist
-            packages/sdk/dist
-            vendor/oxide/l1-contracts/node_modules
-            vendor/oxide/l1-contracts/out
-            vendor/oxide/l1-contracts/lib/nitro-validator/out
-            vendor/oxide/yarn-project/l1-contracts/src/abis
-            vendor/oxide/yarn-project/oxide-lib/dest
-            vendor/oxide/yarn-project/resolver-lib/dest
-            vendor/oxide/yarn-project/tee-enclave/dest
-            vendor/oxide/yarn-project/l1-contracts/dest
-            vendor/oxide/yarn-project/refund-proof/dest
-            vendor/oxide/yarn-project/oxide-client/dest
-            vendor/oxide/noir-projects/frozen_notes_refund/target
-            vendor/oxide/noir-projects/frozen_deposit_refund/target
-            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
-          key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/core/src/**',
-            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
-            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-            'packages/contracts/package.json', 'packages/proving-progress/src/**',
-            'packages/proving-progress/package.json', 'packages/sdk/src/**',
-            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
-
-      - name: Build SDK (cache miss only)
-        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
-        run: cd packages/front-core && pnpm build:sdk
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       # front-core is not in the sdk chain cache above, and xmtp-bot imports it from dist/.
       - name: Build @obsidion/front-core
@@ -680,10 +548,14 @@ jobs:
       # — build:sdk pulls in contracts + the vendored @oxide/* via build-oxide-tee.
       # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then
       # consumes.
-      - name: Build @obsidion deps
-        run: |
-          pnpm --filter @obsidion/config-client build
-          cd packages/front-core && pnpm build:sdk && pnpm build
+      # Restored from cache when the sources are unchanged; see the action for why this is a
+      # cache and not a producer job, and why its key is load-bearing.
+      - name: Build @obsidion dist chain
+        uses: ./.github/actions/build-dist-chain
+        with:
+          scope: web
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Typecheck web-wallet
         run: cd packages/web-wallet && pnpm typecheck
@@ -691,15 +563,48 @@ jobs:
       - name: Run web-wallet unit tests
         run: cd packages/web-wallet && pnpm test
 
+  # Seconds-long gate that turns e2e/support/shards.json into the matrix below, failing if a spec
+  # file is in no shard (it would silently never run) or in two. Its own job because a matrix
+  # cannot be computed from a step inside the job it configures.
+  e2e-shards:
+    name: E2E Shard Map
+    runs-on: ubuntu-latest
+    if: >-
+      (github.event_name == 'workflow_dispatch' || inputs.run_e2e) && (github.event_name !=
+      'pull_request' || !github.event.pull_request.draft)
+    outputs:
+      matrix: ${{ steps.map.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: map
+        run: echo "matrix=$(node e2e/support/verify-shards.mjs)" >> "$GITHUB_OUTPUT"
+        working-directory: packages/web-wallet
+
   web-wallet-e2e:
-    name: Web Wallet E2E
-    needs: [build-contracts]
+    name: Web Wallet E2E (${{ matrix.shard.name }})
+    needs: [build-contracts, e2e-shards]
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
-    # the sandbox sequencer accepts unproven txs, so the specs run in seconds and real WASM
-    # proving stays a local exercise rather than a per-PR cost.
+    # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
+    # is upstream's to cover rather than a per-PR cost here.
+    #
+    # Sharded across runners rather than parallelised across workers: each shard gets its own
+    # sandbox, so there is no shared anvil nonce, chain clock or PXE store to race — the hazards
+    # that make `workers > 1` against a single chain a bad trade under a zero-retry policy. The
+    # price is that every shard repays the same ~6 min of setup + bring-up, so the group list in
+    # e2e/support/shards.json is balanced by measured duration and kept as short as the slowest
+    # group allows.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.e2e-shards.outputs.matrix) }}
     timeout-minutes: 75
+    env:
+      # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
+      # the archive's relative paths, and a restore onto a host whose home differs fails every
+      # mkdir and is reported as a plain miss — browsers then download on every run.
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
 
     steps:
       - uses: actions/checkout@v4
@@ -729,6 +634,41 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
+      # The relayer runtime is the slowest thing sandbox-up builds (~4m16s measured) and a pure
+      # function of the vendor pin: run.sh rsyncs, yarn-installs and builds a self-contained copy
+      # under runtime/, stamping runtime/.vendor-sha, and skips the whole thing when it matches.
+      # Caching that one directory is safe precisely because the stamp lives INSIDE it — restoring
+      # the tree restores the signal and the outputs together.
+      #
+      # The generated @oxide/noir-contracts.js (~1m18s) is deliberately NOT cached, though it looks
+      # like the same shape. Its materialization emits four things — artifacts/, dest/, src/ and a
+      # yarn node_modules/ — while the stamp sits in dest/. Caching dest/ alone restores the "already
+      # built" signal without artifacts/, and sandbox-up then skips the rebuild and the oxide deploy
+      # dies on a missing SIPABroadcaster.json. Caching all four would mean caching a package
+      # manager's symlink tree, which is not worth 1m18s.
+      #
+      # A cache only — bring-up still builds them inline on a miss. Starting the relayer build
+      # early in the background does not work: it needs vendor/oxide/.../l1-contracts/src/abis,
+      # which `Build @obsidion dist chain` generates, and it must finish before `sandbox:up` or the
+      # launcher's own run.sh races it. That leaves no window worth using, and a miss only happens
+      # when the vendor pin moves.
+      # The relayer's sqlite state is deployment-scoped and must NOT be cached: it is namespaced by
+      # the l2Token of a chain that no longer exists by the next run, and the relayer refuses to
+      # reuse it ("state database deployment mismatch").
+      - name: Cache oxide runtime builds
+        id: oxide-runtime-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/backend/oxide-relayer/runtime
+          # v2: the previous key's archive also carried noir-contracts.js/dest, and restoring that
+          # is the bug described above — a new key is what stops the old entry being served.
+          key: oxide-runtime-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
+
+      - name: Drop cached relayer state databases
+        if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
+        run: rm -f packages/backend/oxide-relayer/runtime/*.sqlite3*
+
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
@@ -738,10 +678,14 @@ jobs:
       # (Contract artifacts were downloaded above so the contracts tsc resolves them.)
       # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then
       # consumes.
-      - name: Build @obsidion packages
-        run: |
-          pnpm --filter @obsidion/config-client build
-          cd packages/front-core && pnpm build:sdk && pnpm build
+      # Restored from cache when the sources are unchanged; see the action for why this is a
+      # cache and not a producer job, and why its key is load-bearing.
+      - name: Build @obsidion dist chain
+        uses: ./.github/actions/build-dist-chain
+        with:
+          scope: web
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       # Playwright's own bundled Chromium (config uses devices["Desktop Chrome"], no
       # system-Chromium executablePath); browsers cached keyed on the resolved version.
@@ -756,37 +700,35 @@ jobs:
         with:
           version: playwright-deps-v1
           packages: >-
-            fonts-freefont-ttf fonts-ipafont-gothic fonts-liberation
-            fonts-noto-color-emoji fonts-tlwg-loma-otf fonts-unifont
-            fonts-wqy-zenhei gstreamer1.0-libav gstreamer1.0-plugins-bad
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good libasound2t64
-            libatk-bridge2.0-0t64 libatk1.0-0t64 libatomic1 libatspi2.0-0t64
-            libavcodec60 libavif16 libcairo-gobject2 libcairo2 libcups2t64
-            libdbus-1-3 libdrm2 libenchant-2-2 libepoxy0 libevent-2.1-7t64
-            libflite1 libfontconfig1 libfreetype6 libgbm1 libgdk-pixbuf-2.0-0
-            libgles2 libglib2.0-0t64 libgstreamer-gl1.0-0
-            libgstreamer-plugins-bad1.0-0 libgstreamer-plugins-base1.0-0
-            libgstreamer1.0-0 libgtk-3-0t64 libgtk-4-1 libharfbuzz-icu0
-            libharfbuzz0b libhyphen0 libicu74 libjpeg-turbo8 liblcms2-2
-            libmanette-0.2-0 libnspr4 libnss3 libopus0 libpango-1.0-0
-            libpangocairo-1.0-0 libpng16-16t64 libsecret-1-0 libvpx9
-            libwayland-client0 libwayland-egl1 libwayland-server0 libwebp7
-            libwebpdemux2 libwoff1 libx11-6 libx11-xcb1 libx264-164
-            libxcb-shm0 libxcb1 libxcomposite1 libxcursor1 libxdamage1
-            libxext6 libxfixes3 libxi6 libxkbcommon0 libxml2 libxrandr2
-            libxrender1 libxslt1.1 xfonts-cyrillic xfonts-scalable xvfb
+            fonts-freefont-ttf fonts-ipafont-gothic fonts-liberation fonts-noto-color-emoji
+            fonts-tlwg-loma-otf fonts-unifont fonts-wqy-zenhei gstreamer1.0-libav
+            gstreamer1.0-plugins-bad gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+            libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatomic1 libatspi2.0-0t64
+            libavcodec60 libavif16 libcairo-gobject2 libcairo2 libcups2t64 libdbus-1-3 libdrm2
+            libenchant-2-2 libepoxy0 libevent-2.1-7t64 libflite1 libfontconfig1 libfreetype6 libgbm1
+            libgdk-pixbuf-2.0-0 libgles2 libglib2.0-0t64 libgstreamer-gl1.0-0
+            libgstreamer-plugins-bad1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer1.0-0
+            libgtk-3-0t64 libgtk-4-1 libharfbuzz-icu0 libharfbuzz0b libhyphen0 libicu74
+            libjpeg-turbo8 liblcms2-2 libmanette-0.2-0 libnspr4 libnss3 libopus0 libpango-1.0-0
+            libpangocairo-1.0-0 libpng16-16t64 libsecret-1-0 libvpx9 libwayland-client0
+            libwayland-egl1 libwayland-server0 libwebp7 libwebpdemux2 libwoff1 libx11-6 libx11-xcb1
+            libx264-164 libxcb-shm0 libxcb1 libxcomposite1 libxcursor1 libxdamage1 libxext6
+            libxfixes3 libxi6 libxkbcommon0 libxml2 libxrandr2 libxrender1 libxslt1.1
+            xfonts-cyrillic xfonts-scalable xvfb
 
       - name: Resolve Playwright version
         id: pw
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> $GITHUB_OUTPUT
+        run:
+          echo "version=$(node -p "require('@playwright/test/package.json').version")" >>
+          $GITHUB_OUTPUT
         working-directory: packages/web-wallet
 
       - name: Cache Playwright browsers
         id: pw-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+          path: .pw-browsers
+          key: playwright-v2-${{ runner.os }}-${{ steps.pw.outputs.version }}
 
       - name: Install Playwright Chromium
         if: steps.pw-cache.outputs.cache-hit != 'true'
@@ -800,6 +742,10 @@ jobs:
       # Step-scoped timeout: a hang here must FAIL the step (flushing its log and reaching the
       # always() artifact upload) — a job-level cancel destroys both.
       - name: Bring up sandbox stack
+        env:
+          # "Build @obsidion packages" above already built the leaf; sandbox-up rebuilds it
+          # unconditionally (52s) because a local run cannot assume a fresh dist.
+          SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD: "1"
         run: pnpm sandbox:up --no-ticker
         working-directory: packages/web-wallet
         timeout-minutes: 60
@@ -808,14 +754,14 @@ jobs:
       - name: Run e2e (in-browser proving off)
         env:
           VITE_PROVER_ENABLED: "false"
-        run: pnpm test:e2e
+        run: pnpm test:e2e ${{ matrix.shard.specs }}
         working-directory: packages/web-wallet
 
       - name: Upload Playwright report + sandbox logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: web-wallet-e2e-report
+          name: web-wallet-e2e-report-${{ matrix.shard.name }}
           path: |
             packages/web-wallet/playwright-report/
             packages/web-wallet/test-results/

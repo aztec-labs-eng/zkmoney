@@ -16,22 +16,30 @@ const PORTAL_B = "0x" + "bb".repeat(20)
 const L2_TOKEN_A = "0x" + "01".repeat(32)
 const L2_TOKEN_B = "0x" + "02".repeat(32)
 
-function manifest(overrides: { portal: string; l2Token: string; timestamp: string }) {
+function entry(overrides: { portal: string; l2Token: string; timestamp: string }) {
+  return {
+    version: VERSION,
+    gitSha: "deadbeef",
+    timestamp: overrides.timestamp,
+    portal: overrides.portal,
+    l2Token: overrides.l2Token,
+    enclaveUrl: "https://tee.example.test/rpc",
+    pcr0: "0x" + "dd".repeat(48),
+    rollupVersion: "7",
+  }
+}
+
+function manifest(
+  overrides: { portal: string; l2Token: string; timestamp: string },
+  history?: Array<{ portal: string; l2Token: string; timestamp: string }>,
+) {
   return {
     schemaVersion: "3",
     shared: { token: "0x" + "cc".repeat(20) },
     versions: {
       [VERSION]: {
-        current: {
-          version: VERSION,
-          gitSha: "deadbeef",
-          timestamp: overrides.timestamp,
-          portal: overrides.portal,
-          l2Token: overrides.l2Token,
-          enclaveUrl: "https://tee.example.test/rpc",
-          pcr0: "0x" + "dd".repeat(48),
-          rollupVersion: "7",
-        },
+        current: entry(overrides),
+        ...(history ? { history: history.map(entry) } : {}),
       },
     },
   }
@@ -52,6 +60,11 @@ function mapCache() {
 
 const TUPLE_A = { portal: PORTAL_A, l2Token: L2_TOKEN_A, timestamp: "2026-08-01T00:00:00Z" }
 const TUPLE_B = { portal: PORTAL_B, l2Token: L2_TOKEN_B, timestamp: "2026-08-15T00:00:00Z" }
+const TUPLE_C = {
+  portal: "0x" + "ee".repeat(20),
+  l2Token: "0x" + "03".repeat(32),
+  timestamp: "2026-08-20T00:00:00Z",
+}
 
 describe("IntraRollupMigrationService.detectMigration", () => {
   it("baselines silently on first run", async () => {
@@ -140,5 +153,49 @@ describe("IntraRollupMigrationService.detectMigration", () => {
         fetchImpl,
       }),
     ).rejects.toThrow(/manifest fetch failed \(503\)/)
+  })
+})
+
+describe("IntraRollupMigrationService.detectHistoricDeployments", () => {
+  it("returns current plus the retired tuples, empty when history is absent", async () => {
+    const bare = await IntraRollupMigrationService.detectHistoricDeployments({
+      manifestUrl: MANIFEST_URL,
+      version: VERSION,
+      fetchImpl: fetchReturning(manifest(TUPLE_B)),
+    })
+    expect(bare.current.portal).toBe(PORTAL_B)
+    expect(bare.historic).toEqual([])
+
+    const rolled = await IntraRollupMigrationService.detectHistoricDeployments({
+      manifestUrl: MANIFEST_URL,
+      version: VERSION,
+      fetchImpl: fetchReturning(manifest(TUPLE_B, [TUPLE_A])),
+    })
+    expect(rolled.current.portal).toBe(PORTAL_B)
+    expect(rolled.historic).toHaveLength(1)
+    expect(rolled.historic[0]!.portal).toBe(PORTAL_A)
+    expect(rolled.historic[0]!.l2Token).toBe(L2_TOKEN_A)
+  })
+
+  it("keeps every retired deployment after two rolls (A → B → C)", async () => {
+    const twice = await IntraRollupMigrationService.detectHistoricDeployments({
+      manifestUrl: MANIFEST_URL,
+      version: VERSION,
+      fetchImpl: fetchReturning(manifest(TUPLE_C, [TUPLE_B, TUPLE_A])),
+    })
+    expect(twice.current.portal).toBe(TUPLE_C.portal)
+    // Funds stuck on A must still be probed once the app is on C.
+    expect(twice.historic.map((t) => t.portal)).toEqual([PORTAL_B, PORTAL_A])
+  })
+
+  it("throws on a failed fetch", async () => {
+    const fetchImpl = (async () => ({ ok: false, status: 500 } as Response)) as typeof fetch
+    await expect(
+      IntraRollupMigrationService.detectHistoricDeployments({
+        manifestUrl: MANIFEST_URL,
+        version: VERSION,
+        fetchImpl,
+      }),
+    ).rejects.toThrow(/manifest fetch failed \(500\)/)
   })
 })

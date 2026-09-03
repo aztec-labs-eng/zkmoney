@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { isValidTag } from "@obsidion/front-core"
-import { OnboardingModal } from "../OnboardingModal"
+import { normalizeTag } from "@obsidion/front-core"
+import { OnboardingCard } from "../OnboardingCard"
 
 /**
  * Login / Confirm tag: the passkey resolved an account whose claim the chain only stores by hash,
@@ -20,10 +20,10 @@ export function ConfirmTagModal({
   onShowPasskeys: () => void
   onClose: () => void
 }) {
-  const [typed, setTyped] = useState(initialHandle)
-  const valid = isValidTag(typed)
+  const [typed, setTyped] = useState(normalizeTag(initialHandle) ?? "")
+  const valid = normalizeTag(typed) !== null
   return (
-    <OnboardingModal onClose={onClose} className="ww-modal--create">
+    <OnboardingCard onClose={onClose} className="ww-modal--create">
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -70,6 +70,6 @@ export function ConfirmTagModal({
           </button>
         </p>
       </form>
-    </OnboardingModal>
+    </OnboardingCard>
   )
 }

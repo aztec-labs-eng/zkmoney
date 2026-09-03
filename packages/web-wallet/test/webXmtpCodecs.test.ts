@@ -1,6 +1,5 @@
 import {
   AztecPaymentRequestCodec,
-  AztecSendTransferCodec,
   ConnectBackCodec,
   buildConnectBack,
   buildPaymentRequest,
@@ -20,18 +19,16 @@ const typeString = (c: {
 }) => `${c.authorityId}/${c.typeId}:${c.versionMajor}.${c.versionMinor}`
 
 describe("web XMTP codec registration", () => {
-  it("registers the three shared content types under the ids the inbox driver matches on", () => {
+  it("registers the two shared content types under the ids the inbox driver matches on", () => {
     expect(webXmtpCodecs.map((c) => typeString(c.contentType))).toEqual([
-      "obsidion.xyz/aztec-send-transfer:2.0",
       "obsidion.xyz/connect-back:1.0",
       "obsidion.xyz/payment-request:1.0",
     ])
   })
 
   it("uses the shared @obsidion/sdk codec bodies directly (no wrapper re-implementation)", () => {
-    expect(webXmtpCodecs[0]).toBeInstanceOf(AztecSendTransferCodec)
-    expect(webXmtpCodecs[1]).toBeInstanceOf(ConnectBackCodec)
-    expect(webXmtpCodecs[2]).toBeInstanceOf(AztecPaymentRequestCodec)
+    expect(webXmtpCodecs[0]).toBeInstanceOf(ConnectBackCodec)
+    expect(webXmtpCodecs[1]).toBeInstanceOf(AztecPaymentRequestCodec)
   })
 
   it("encodes a connect-back byte-identically to the sdk codec and roundtrips it", () => {
@@ -44,7 +41,7 @@ describe("web XMTP codec registration", () => {
 
   it("round-trips a payment-request announce through the registered codec (U12)", () => {
     const content = buildPaymentRequest({
-      requestId: "req-1",
+      requestId: "0x" + "0c".repeat(32),
       requesterTag: "alice",
       amountAtomic: "25000000000",
       token: { address: "0x" + "1".repeat(64), symbol: "DAI", decimals: 9 },

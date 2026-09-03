@@ -1,6 +1,10 @@
 import { createServer, type IncomingMessage, type Server } from "node:http"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { proxyCheckAvailability, proxyReserveName } from "../src/api/registration"
+import {
+  proxyCheckAvailability,
+  proxyPredictAccount,
+  proxyReserveName,
+} from "../src/api/registration"
 import {
   AccountServiceError,
   isNameBlocked,
@@ -33,13 +37,34 @@ async function fakeClaimServer(
   return { url: `http://127.0.0.1:${port}`, server, seen }
 }
 
+/** Answers `statuses` in order (last one repeats), counting the calls the proxy actually made. */
+async function flakyClaimServer(
+  statuses: number[],
+  body: unknown,
+): Promise<{ url: string; server: Server; calls: () => number }> {
+  let n = 0
+  const server = createServer((req, res) => {
+    req.on("data", () => {})
+    req.on("end", () => {
+      const status = statuses[Math.min(n++, statuses.length - 1)]
+      res.writeHead(status, { "content-type": "application/json" })
+      res.end(JSON.stringify(body))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const { port } = server.address() as { port: number }
+  return { url: `http://127.0.0.1:${port}`, server, calls: () => n }
+}
+
 const VALID = {
   keyId: "0x1111111111111111111111111111111111111111",
   nameHash: `0x${"11".repeat(32)}`,
   userAddress: "0x1111111111111111111111111111111111111111",
   signature: "0xdeadbeef",
+  viewerAddress: "203.0.113.5",
 }
-const DEPS = { accountServiceUrl: "http://localhost:5060" }
+const PROXY_TOKEN = "shared-proxy-token"
+const DEPS = { accountServiceUrl: "http://localhost:5060", trustedProxyToken: PROXY_TOKEN }
 
 describe("proxyReserveName", () => {
   it("rejects a request with no bootstrap signature before ever dialing account-service", async () => {
@@ -47,8 +72,23 @@ describe("proxyReserveName", () => {
     vi.stubGlobal("fetch", fetchSpy)
     const result = await proxyReserveName(DEPS, { ...VALID, signature: undefined })
     expect(result.status).toBe(400)
-    expect(result.body).toMatchObject({ error: expect.stringContaining("x-obsidion-bootstrap-signature") })
+    expect(result.body).toMatchObject({
+      error: expect.stringContaining("x-obsidion-bootstrap-signature"),
+    })
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  // The address is only worth anything to account-service alongside the shared token; sending it
+  // bare would just be a forgeable header.
+  it("withholds the viewer address when no proxy token is configured", async () => {
+    const { url, server, seen } = await fakeClaimServer(200, {})
+    try {
+      await proxyReserveName({ accountServiceUrl: url, trustedProxyToken: "" }, VALID)
+      expect(seen.req?.headers["x-obsidion-viewer-ip"]).toBeUndefined()
+      expect(seen.req?.headers["x-obsidion-proxy-token"]).toBeUndefined()
+    } finally {
+      server.close()
+    }
   })
 
   it("rejects a malformed nameHash / userAddress before dialing account-service", async () => {
@@ -64,10 +104,15 @@ describe("proxyReserveName", () => {
     const claim = { signature: "0xclaim", nonce: "1", deadline: "999" }
     const { url, server, seen } = await fakeClaimServer(200, claim)
     try {
-      const result = await proxyReserveName({ accountServiceUrl: url }, VALID)
+      const result = await proxyReserveName({ ...DEPS, accountServiceUrl: url }, VALID)
       expect(seen.req?.method).toBe("POST")
       expect(seen.req?.url).toBe("/domain/sign")
       expect(seen.req?.headers["x-obsidion-bootstrap-signature"]).toBe(VALID.signature)
+      // account-service keys its /domain/sign limiter on this; without it every campaign user
+      // lands in one budget under this Lambda's egress address. It only believes the address when
+      // the shared token comes with it, so both headers travel together or neither does.
+      expect(seen.req?.headers["x-obsidion-viewer-ip"]).toBe(VALID.viewerAddress)
+      expect(seen.req?.headers["x-obsidion-proxy-token"]).toBe(PROXY_TOKEN)
       expect(JSON.parse(seen.body ?? "")).toEqual({
         keyId: VALID.keyId,
         nameHash: VALID.nameHash,
@@ -87,7 +132,7 @@ describe("proxyReserveName", () => {
       { "retry-after": "5" },
     )
     try {
-      const result = await proxyReserveName({ accountServiceUrl: url }, VALID)
+      const result = await proxyReserveName({ ...DEPS, accountServiceUrl: url }, VALID)
       expect(result.status).toBe(409)
       expect(result.body).toMatchObject({ reason: "name_reserved" })
       expect(result.retryAfterSec).toBe(5)
@@ -105,7 +150,7 @@ describe("proxyReserveName", () => {
       waiver,
     })
     try {
-      const result = await proxyReserveName({ accountServiceUrl: url }, VALID)
+      const result = await proxyReserveName({ ...DEPS, accountServiceUrl: url }, VALID)
       expect(result.status).toBe(200)
       // The waiver reaches the client verbatim: Register.tsx reads its presence as "free".
       expect(result.body).toMatchObject({ waiver })
@@ -119,7 +164,7 @@ describe("proxyReserveName", () => {
     // closed is guaranteed dead, unlike a fixed port a local sandbox stack may be listening on.
     const { url, server } = await fakeClaimServer(200, {})
     await new Promise((resolve) => server.close(resolve))
-    const result = await proxyReserveName({ accountServiceUrl: url }, VALID)
+    const result = await proxyReserveName({ ...DEPS, accountServiceUrl: url }, VALID)
     expect(result.status).toBe(503)
     expect(result.retryAfterSec).toBeGreaterThan(0)
   })
@@ -138,16 +183,109 @@ describe("refusal classifiers", () => {
 
   it("never mistakes a transient 409 for a taken name", () => {
     expect(isNameReserved(refusal(409, "claim_conflict"))).toBe(false)
-    expect(isNameReserved(new AccountServiceError(409, "refused", { error: "refused" }))).toBe(false)
+    expect(isNameReserved(new AccountServiceError(409, "refused", { error: "refused" }))).toBe(
+      false,
+    )
+  })
+})
+
+describe("proxyPredictAccount", () => {
+  const BOOTSTRAP = "0xABebE3ce3c1382633b13f0EE11e3E07CbA852C58"
+  const ACCOUNT = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
+
+  it("rejects a malformed bootstrap address before dialing the claim server", async () => {
+    const deps = { accountServiceUrl: "http://127.0.0.1:1" }
+    expect((await proxyPredictAccount(deps, { bootstrap: "0xshort" })).status).toBe(400)
+    expect((await proxyPredictAccount(deps, { bootstrap: "" })).status).toBe(400)
+  })
+
+  it("relays the account the claim server predicts for the bootstrap", async () => {
+    const { url, server, seen } = await fakeClaimServer(200, { account: ACCOUNT })
+    try {
+      const result = await proxyPredictAccount({ accountServiceUrl: url }, { bootstrap: BOOTSTRAP })
+      expect(seen.req?.method).toBe("GET")
+      expect(seen.req?.url).toBe(`/domain/account?bootstrap=${BOOTSTRAP}`)
+      expect(result).toEqual({ status: 200, body: { account: ACCOUNT } })
+    } finally {
+      server.close()
+    }
+  })
+
+  it("fails closed with a 503 when the claim server has no /domain/account", async () => {
+    const { url, server } = await fakeClaimServer(404, { error: "not found" })
+    try {
+      const result = await proxyPredictAccount({ accountServiceUrl: url }, { bootstrap: BOOTSTRAP })
+      expect(result.status).toBe(503)
+      expect(result.body).toMatchObject({ error: expect.stringContaining("cannot predict") })
+    } finally {
+      server.close()
+    }
+  })
+
+  it("answers a 503 when the claim server is unreachable", async () => {
+    const { url, server } = await fakeClaimServer(200, {})
+    await new Promise((resolve) => server.close(resolve))
+    const result = await proxyPredictAccount({ accountServiceUrl: url }, { bootstrap: BOOTSTRAP })
+    expect(result.status).toBe(503)
   })
 })
 
 describe("proxyCheckAvailability", () => {
   it("rejects names under 3 chars or mis-shaped before dialing the claim server", async () => {
-    const deps = { accountServiceUrl: "http://127.0.0.1:1" }
+    const deps = { ...DEPS, accountServiceUrl: "http://127.0.0.1:1" }
     for (const handle of ["a", "ab", "-abc", "abc-", "Abc", "a".repeat(31)]) {
-      const result = await proxyCheckAvailability(deps, { handle, ensDomain: "oxidestaging.eth" })
+      const result = await proxyCheckAvailability(deps, {
+        handle,
+        ensDomain: "oxidestaging.eth",
+        viewerAddress: null,
+      })
       expect(result.status, handle).toBe(400)
+    }
+  })
+})
+
+describe("account-service backoff", () => {
+  it("retries /domain/available past a 5xx and relays the eventual answer", async () => {
+    const { url, server, calls } = await flakyClaimServer([503, 200], { status: "available" })
+    try {
+      const result = await proxyCheckAvailability(
+        { ...DEPS, accountServiceUrl: url },
+        { handle: "joetest", ensDomain: "oxidestaging.eth", viewerAddress: null },
+      )
+      expect(result.status).toBe(200)
+      expect(result.body).toEqual({ status: "available" })
+      expect(calls()).toBe(2)
+    } finally {
+      server.close()
+    }
+  })
+
+  it("never replays /domain/sign the service already answered", async () => {
+    // Each processed call bumps a capped attempts counter on the claim row, so a retry here would
+    // spend the caller's claim attempts on a request the service has already seen.
+    const { url, server, calls } = await flakyClaimServer([503], { error: "unavailable" })
+    try {
+      const result = await proxyReserveName({ ...DEPS, accountServiceUrl: url }, VALID)
+      expect(result.status).toBe(503)
+      expect(calls()).toBe(1)
+    } finally {
+      server.close()
+    }
+  })
+
+  it("does not retry a 429, so a rate-limited caller keeps its remaining budget", async () => {
+    const { url, server, calls } = await flakyClaimServer([429], { error: "rate limited" })
+    try {
+      expect((await proxyReserveName({ ...DEPS, accountServiceUrl: url }, VALID)).status).toBe(429)
+      expect(calls()).toBe(1)
+      const availability = await proxyCheckAvailability(
+        { ...DEPS, accountServiceUrl: url },
+        { handle: "joetest", ensDomain: "oxidestaging.eth", viewerAddress: null },
+      )
+      expect(availability.status).toBe(429)
+      expect(calls()).toBe(2)
+    } finally {
+      server.close()
     }
   })
 })

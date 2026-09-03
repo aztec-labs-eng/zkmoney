@@ -11,7 +11,7 @@
  */
 
 import { randomBytes } from "crypto"
-import { buildNameClaimTypedData } from "@oxide/l1-contracts"
+import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 
 import { HttpError } from "../../httpError.js"
@@ -34,6 +34,9 @@ export interface SignNameInput {
   keyId: string
   nameHash: Hex
   userAddress: Address
+  /** The address the credential gate recovered. Entitlements are read against this, never the
+   * caller's self-declared keyId. */
+  credentialSubject?: Address
 }
 
 export interface SignNameOutput {
@@ -104,6 +107,13 @@ export class DomainService {
 
   get domainOwner(): Address {
     return this.signer.address
+  }
+
+  predictAccount(bootstrap: Address): Address {
+    if (!this.config.accountFactory) {
+      throw new HttpError(503, "no account factory is configured — cannot predict an OxideAccount")
+    }
+    return predictAccountAddressLocally(this.config.accountFactory, bootstrap)
   }
 
   /** Uncompressed key behind `domainOwner` — ClaimFPC pins it to verify NameClaims in-circuit. */
@@ -227,7 +237,13 @@ export class DomainService {
       claim = { signature, nonce: reservation.nonce, deadline: reservation.deadline }
     }
 
-    const terms = await this.maybeSignTerms(input.nameHash, input.userAddress, claim.deadline)
+    const earned = await this.earnedReducedTerms(input.credentialSubject)
+    const terms = await this.maybeSignTerms(
+      input.nameHash,
+      input.userAddress,
+      claim.deadline,
+      earned,
+    )
     return {
       signature: claim.signature,
       nonce: claim.nonce.toString(),
@@ -237,8 +253,32 @@ export class DomainService {
   }
 
   /**
-   * Signs the terms the store quotes for this name: the reduced schedule while the campaign cap
-   * has room, the standard one after. Degrades to "no terms" rather than failing the whole sign —
+   * Records that `subject` earned the reduced schedule. Idempotent, so the campaign may re-send
+   * without minting a second grant.
+   */
+  async grantEntitlement(subject: Address, camp: string): Promise<boolean> {
+    return this.policy.grantEntitlement(subject, camp)
+  }
+
+  /**
+   * Whether this request's subject holds an entitlement. Read against the address the credential
+   * gate recovered, so a caller cannot price someone else's name by naming their key. A store
+   * outage reads as "not earned": quoting the standard schedule is the safe side of that failure,
+   * since the alternative is handing out a free tag on a failed lookup.
+   */
+  private async earnedReducedTerms(subject: Address | undefined): Promise<boolean> {
+    if (!subject) return false
+    try {
+      return (await this.policy.entitlementFor(subject)) !== undefined
+    } catch (err) {
+      console.error("[domain] entitlement lookup failed, quoting the standard schedule:", err)
+      return false
+    }
+  }
+
+  /**
+   * Signs the terms the store quotes for this name: the reduced schedule when the subject holds an
+   * entitlement and the campaign cap has room, the standard one otherwise. Degrades to "no terms" rather than failing the whole sign —
    * the NameClaim above is the essential grant, and absent terms the contract's immutable schedule
    * still lets the caller register. The signature binds the persisted nonce and amounts, so a
    * re-sign after a config change re-quotes the ORIGINAL schedule with a fresh deadline.
@@ -247,6 +287,7 @@ export class DomainService {
     nameHash: Hex,
     owner: Address,
     deadline: bigint,
+    earned: boolean,
   ): Promise<SignNameOutput["terms"]> {
     const registrationController = this.config.registrationController
     if (!registrationController) return undefined
@@ -258,6 +299,7 @@ export class DomainService {
         { fee: this.config.registrationFee, minDeposit: this.config.registrationMin },
         { fee: this.config.waivedFee, minDeposit: this.config.waivedMin },
         this.config.reducedTermsMax,
+        earned,
       )
       const typedData = buildSignedTermsTypedData({
         chainId: this.config.chainId,

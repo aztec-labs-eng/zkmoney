@@ -77,8 +77,10 @@ before launch day.
 
 1. **No zk.money-scoped external audit** of the account/paylink/FPC circuits + sdk (ULT-513 is
    Medium). Near-term slice: a review of the new ClaimFPC, which its author has asked for.
-2. **`recoverSigningKey` disabled** — no sponsorFPC on mainnet, because its unconditional
-   sponsorship is drainable ([wallet-contracts Resilience](wallet-contracts-scorecard.md#resilience)).
+2. **Signing-key recovery disabled at launch** — its fee path needed sponsorFPC, which stays off
+   mainnet because its unconditional sponsorship is drainable
+   ([wallet-contracts Resilience](wallet-contracts-scorecard.md#resilience)). The on-chain recovery
+   entrypoint has since been removed from the account contract.
 3. **No recovery kit** — journey 11 (recover onto a new device) has no shipped path on either
    client ([user-journeys.md](user-journeys.md)).
 4. **Web local-state loss** — paylink secrets and escrow addresses are re-derivable from the

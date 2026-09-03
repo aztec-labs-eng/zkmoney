@@ -9,8 +9,7 @@ import { ShareTagFlow } from "./flows/ShareTagFlow"
 import { VerifyFlow } from "./flows/VerifyFlow"
 import { Granted } from "./screens/Granted"
 import { Landing, SigningIn } from "./screens/Landing"
-import { QueueActions } from "./screens/QueueActions"
-import { Verified } from "./screens/Verified"
+import { Waitlist } from "./screens/Waitlist"
 import { AppProvider, useApp } from "./state/app"
 
 /** Boot fallback for a restored session (this SPA's stand-in for a Suspense fallback): shown
@@ -32,8 +31,7 @@ function Shell() {
   return (
     <>
       {screen === "landing" && (completingSignIn ? <SigningIn /> : <Landing />)}
-      {screen === "verified" && <Verified />}
-      {screen === "queue" && (admissionStatus === "granted" ? <Granted /> : <QueueActions />)}
+      {screen === "queue" && (admissionStatus === "granted" ? <Granted /> : <Waitlist />)}
       {flow === "verify-zk" && <VerifyFlow flavor="zk" />}
       {flow === "verify-aztec" && <VerifyFlow flavor="aztec" />}
       {flow === "share-tag" && <ShareTagFlow />}
