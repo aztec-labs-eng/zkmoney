@@ -12,13 +12,6 @@ export function computeSecurityLevel(
 ): SecurityLevel {
   if (override) return override
 
-  const count =
-    (signals.passkeyEnrolled ? 1 : 0) +
-    (signals.secretKeyBackup ? 1 : 0) +
-    (signals.signingKeyBackup ? 1 : 0)
-
   if (!signals.passkeyEnrolled) return "low"
-  if (count === 3) return "high"
-  if (count === 2) return "medium"
-  return "low"
+  return signals.secretKeyBackup ? "high" : "medium"
 }

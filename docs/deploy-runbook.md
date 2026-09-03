@@ -145,8 +145,8 @@ oxide's env-registry manifest at runtime.
   tool, and a fresh `--version` slot is the workaround. The deploy creates it but never
   refills it — a dry reserve fails the run — so `FPC_PASSWORD` is required on testnet and mainnet,
   and a job that only needs to cover fees can be handed `FPC_PASSWORD` and nothing else.
-- **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`);
-  re-enabling it means funding `sponsorFPC`.
+- **There is no account recovery entrypoint.** The account contract has no path that enrolls a
+  signing key by master-key knowledge; nothing here depends on `sponsorFPC` for it.
 
 `GOOGLE_CLIENT_ID` (the mainnet OAuth client id) is required — `oidcKeyRegistry` bakes it as an
 allowed `aud` and fetches live Google/Apple JWKS at deploy, so the deploy host needs egress to

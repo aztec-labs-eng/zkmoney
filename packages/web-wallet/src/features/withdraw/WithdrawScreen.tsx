@@ -23,13 +23,13 @@ import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 
-interface SavedL1Wallet {
+export interface SavedL1Wallet {
   address: Address
   name: string
 }
 
 /** Most-recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
-function useSavedL1Wallets(): SavedL1Wallet[] {
+export function useSavedL1Wallets(): SavedL1Wallet[] {
   const [wallets, setWallets] = useState<SavedL1Wallet[]>([])
   useEffect(() => {
     ContactStorage.get()

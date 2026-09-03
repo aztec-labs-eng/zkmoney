@@ -17,12 +17,32 @@ export function openXCompose(inviteUrl: string): void {
   window.open(`https://x.com/intent/post?text=${encodeURIComponent(text)}`, "_blank", "noopener")
 }
 
-export type SharePlatform = "x" | "telegram" | "whatsapp" | "signal" | "discord" | "reddit"
+export type SharePlatform = "x" | "telegram" | "whatsapp" | "signal" | "discord"
 
 /**
- * Per-platform share behavior beyond WhatsApp is unspecified (ULT-566 out of scope); platforms
- * without a web share endpoint copy the message instead. Returns "copied" when that happened, or
- * "copy-failed" when clipboard access was denied or unavailable.
+ * Hands the message to the OS share sheet, which lists the apps actually installed. The only route
+ * to an app that publishes no share URL, and the reason tapping Signal or Discord on a phone can
+ * reach them at all. Absent on desktop browsers; a dismissed sheet rejects with AbortError, which
+ * is the user declining rather than a failure to report.
+ */
+async function shareViaSystem(text: string): Promise<boolean> {
+  if (!navigator.share) return false
+  try {
+    await navigator.share({ text })
+  } catch (err) {
+    if ((err as { name?: string } | null)?.name !== "AbortError") return false
+  }
+  return true
+}
+
+/**
+ * Opens the platform where it publishes a share URL, and those are universal links: a phone with
+ * the app installed hands them to it, a browser without one falls back to the web flow. Signal and
+ * Discord publish none, so they go through the system share sheet, and only copy the message where
+ * that is unavailable too.
+ *
+ * Returns "copied" when the clipboard was the fallback taken, or "copy-failed" when even that was
+ * denied.
  */
 export async function sharePlatform(
   platform: SharePlatform,
@@ -42,13 +62,9 @@ export async function sharePlatform(
     case "whatsapp":
       open(`https://wa.me/?text=${encodeURIComponent(text)}`)
       return "opened"
-    case "reddit":
-      open(
-        `https://www.reddit.com/submit?url=${encodeURIComponent(inviteUrl)}&title=${encodeURIComponent(text)}`,
-      )
-      return "opened"
     case "signal":
     case "discord":
+      if (await shareViaSystem(text)) return "opened"
       try {
         await navigator.clipboard.writeText(text)
         return "copied"

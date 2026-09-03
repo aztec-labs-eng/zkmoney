@@ -52,7 +52,7 @@ export interface AccountServiceConfig {
 
   /** Reservation lease (plan U5): re-drive allowed once a reserved row's lease lapses. */
   reservationLeaseSeconds: number
-  /** How long a reservation holds a name from its FIRST reserve (campaign spec: 15 days max);
+  /** How long a reservation holds a name from its FIRST reserve (campaign spec: 7 days);
    *  re-signs inside a live hold never extend it. */
   reservationHoldSeconds: number
   /** Max reserve attempts per (device, name) before giving up (plan U5). */
@@ -62,6 +62,9 @@ export interface AccountServiceConfig {
   registrationFee: bigint
   registrationMin: bigint
   /** Reduced schedule for the first `reducedTermsMax` names. Both default 0 — the grant waives fee AND minimum. */
+  /** Bearer token the campaign presents to write entitlements. Empty disables the route, so an
+   * unconfigured deployment cannot be written to. */
+  entitlementsToken: string
   waivedFee: bigint
   waivedMin: bigint
   /**
@@ -77,6 +80,13 @@ export interface AccountServiceConfig {
    * separately, which is the bug the shared store exists to fix.
    */
   rateLimitPepper: string
+
+  /**
+   * Shared secret letting a server-side caller name the viewer it is proxying for, so its own
+   * egress address does not become one rate-limit budget for all of that caller's users. Empty
+   * disables the header entirely. Set identically here and on the campaign.
+   */
+  trustedProxyToken: string
 
   /** L1 JSON-RPC endpoint for the domain signer's chain-time clock (DomainService.chainNow). Falls back to wall time when unset. */
   l1RpcUrl?: string
@@ -253,10 +263,11 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
       10,
     ),
     reservationLeaseSeconds: parseInt(process.env.ACCOUNT_RESERVATION_LEASE_SECONDS ?? "120", 10),
-    reservationHoldSeconds: parseInt(process.env.ACCOUNT_RESERVATION_HOLD_SECONDS ?? "1296000", 10),
+    reservationHoldSeconds: parseInt(process.env.ACCOUNT_RESERVATION_HOLD_SECONDS ?? "604800", 10),
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
     registrationFee: parseBigIntEnv("ACCOUNT_REGISTRATION_FEE", standardFallback),
     registrationMin: parseBigIntEnv("ACCOUNT_REGISTRATION_MIN", standardFallback),
+    entitlementsToken: process.env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? "",
     waivedFee: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_FEE", 0n),
     waivedMin: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_MIN", 0n),
     reducedTermsMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
@@ -264,6 +275,9 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     // would silently un-share the counters. Only needed outside test mode, where the limiters
     // are pass-throughs and the store is never constructed.
     rateLimitPepper: IS_TEST_MODE ? "" : requireEnv("ACCOUNT_RATE_LIMIT_PEPPER"),
+    // Optional: unset simply means every caller is rate-limited on its own socket peer, which is
+    // right for browsers and wrong only for a server-side proxy fronting many viewers.
+    trustedProxyToken: process.env.ACCOUNT_TRUSTED_PROXY_TOKEN ?? "",
     l1RpcUrl,
     l1RpcSource: envL1RpcUrl ? "env" : "profile",
     acceptedCredentials,

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react"
-import coinsHero from "../assets/coins-hero.png"
+import coinsHero from "../assets/coins-hero.webp"
 import iconFeatureAt from "../assets/icon-feature-at.svg"
-import iconFeatureLock from "../assets/icon-feature-lock.svg"
-import iconRowShare from "../assets/icon-row-share.svg"
+import iconUserShared from "../assets/icon-user-shared.svg"
+import iconWalletLine from "../assets/icon-wallet-line.svg"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { Spinner } from "../components/Modal"
 import { arrivedViaInvite } from "../invites"
+import { FREE_TAG_WINDOW_DAYS } from "../registration/handoff"
 import { pingOncePerVisit } from "../lib/metrics"
 import { trafficSource } from "../lib/trafficSource"
 import { Register } from "./Register"
@@ -62,55 +63,41 @@ export function Landing() {
       <LandingHeader />
       <main className="lcw-landing__content">
         <div className="lcw-landing__text">
-          <div className="lcw-landing__badge">
-            <span className="lcw-landing__badge-early">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="12"
-                height="12"
-                viewBox="0 0 12 12"
-                fill="none"
-                aria-hidden
-              >
-                <path
-                  d="M9.5 5H10C10.2761 5 10.5 5.22385 10.5 5.5V10.5C10.5 10.7761 10.2761 11 10 11H2C1.72386 11 1.5 10.7761 1.5 10.5V5.5C1.5 5.22385 1.72386 5 2 5H2.5V4.5C2.5 2.56701 4.06701 1 6 1C7.933 1 9.5 2.56701 9.5 4.5V5ZM2.5 6V10H9.5V6H2.5ZM5.5 7H6.5V9H5.5V7ZM8.5 5V4.5C8.5 3.11929 7.3807 2 6 2C4.61929 2 3.5 3.11929 3.5 4.5V5H8.5Z"
-                  fill="white"
-                />
-              </svg>
-              Early access
-            </span>
-            <span className="lcw-landing__badge-count">
-              ✓ {stats.joined24h.toLocaleString("en-US")} joined in the last 24 hours
-            </span>
-          </div>
-          <h1 className="lcw-landing__headline">Private payments on Ethereum</h1>
+          <p className="lcw-landing__badge">
+            ✓ {stats.joined24h.toLocaleString("en-US")} joined in the last 24 hours
+          </p>
+          <h1 className="lcw-landing__headline">Your money, private by default</h1>
           <p className="lcw-landing__subhead">
-            Send and receive funds onchain without getting exposed.
+            What you do with your money is your business.
           </p>
           <div className="lcw-landing__cta">
-            <GradientButton onClick={() => setPicking(true)}>Pick your name</GradientButton>
-            <p className="lcw-landing__microcopy">No email or social account needed</p>
+            <GradientButton onClick={() => setPicking(true)}>Reserve your tag</GradientButton>
+            <p className="lcw-landing__microcopy">Reserved for {FREE_TAG_WINDOW_DAYS} days.</p>
           </div>
         </div>
         <div className="lcw-landing__info">
           <FeatureCallout
             icon={<img src={iconFeatureAt} alt="" width={14} height={14} />}
-            title="Claim your @tag"
-            text="Pick any name for your payment address"
+            title="Pick your @tag"
+            text="Send and receive as name.zk.money, no 0x addresses."
           />
           <span className="lcw-landing__divider" />
           <FeatureCallout
-            icon={<img src={iconRowShare} alt="" width={14} height={14} />}
-            title="Jump the queue"
-            text="Share your tag or invite friends to move up the waitlist"
+            icon={<img src={iconUserShared} alt="" width={14} height={14} />}
+            title="Earn it free"
+            text="Invite 3 friends, or verify as a past zk.money user."
           />
           <span className="lcw-landing__divider" />
           <FeatureCallout
-            icon={<img src={iconFeatureLock} alt="" width={14} height={14} />}
-            title="Early access"
-            text="Verify as a past zk.money user to unlock free early access"
+            icon={<img src={iconWalletLine} alt="" width={14} height={14} />}
+            title="Instant access"
+            text="Get in today for $15. $5 of it stays in your wallet."
           />
         </div>
+        <p className="lcw-landing__terms">
+          <a href="/terms">TERMS AND CONDITIONS</a>
+          <a href="/privacy">PRIVACY POLICY</a>
+        </p>
       </main>
       {picking && <Register onClose={() => setPicking(false)} />}
     </div>

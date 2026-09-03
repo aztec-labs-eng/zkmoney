@@ -571,18 +571,18 @@ describe("MobileAlphaAuthService — createPasskey MSK gate", () => {
     expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
   })
 
-  it("warm cache (rotation): keeps the existing MSK, skips the store, ignores the credential PRF", async () => {
+  it("warm cache: createPasskey derives a fresh MSK from PRF, skips the store, leaves the cache alone", async () => {
     loadMasterSecretMock.mockResolvedValue(MSK_HEX_A)
     const svc = new MobileAlphaAuthService()
 
-    // Populate cache via getSecretKey (the recoverSigningKey precondition).
     await svc.getSecretKey()
     expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
 
     const result = await svc.createPasskey("Account 1")
 
     expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
-    expect(result.secretKey.toString()).toBe(MSK_HEX_A)
+    expect(result.secretKey.toString()).not.toBe(MSK_HEX_A)
+    expect(result.secretKey.toString()).toBe("0x" + "42".repeat(32))
     // No additional load either, and the cache still holds the original MSK.
     const fr = await svc.getSecretKey()
     expect(fr?.toString()).toBe(MSK_HEX_A)

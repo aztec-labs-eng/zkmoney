@@ -1,4 +1,4 @@
-import { isClaimConflict } from "@obsidion/front-core"
+import { isClaimAttemptsExhausted, isClaimConflict } from "@obsidion/front-core"
 
 const errorSummary = (err: unknown): string => {
   if (!(err instanceof Error)) return ""
@@ -32,14 +32,22 @@ const clearsAt = (untilSeconds: number | undefined, nowMs: number): string => {
   return `at ${new Date(untilMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
 }
 
+/** `tag` is the name the claim was for, `until` the reservation deadline in seconds. */
 export const claimErrorMessage = (
   err: unknown,
-  untilSeconds?: number,
-  nowMs: number = Date.now(),
-): string =>
-  isClaimConflict(err)
-    ? `Couldn't claim your tag. An earlier reservation for it is still active under a different account. It clears ${clearsAt(
-        untilSeconds,
-        nowMs,
-      )}. Try again after that.`
-    : withCause("Couldn't claim your tag", err)
+  hints: { tag?: string; until?: number; nowMs?: number } = {},
+): string => {
+  const { tag, until, nowMs = Date.now() } = hints
+  // The attempts budget is per (device, name) and outlives the reservation, so retrying is futile.
+  if (isClaimAttemptsExhausted(err)) {
+    const on = tag ? ` on @${tag}` : ""
+    return `This device has used up its claim attempts${on}. Pick a different tag to carry on.`
+  }
+  if (isClaimConflict(err)) {
+    return `Couldn't claim your tag. An earlier reservation for it is still active under a different account. It clears ${clearsAt(
+      until,
+      nowMs,
+    )}. Try again after that.`
+  }
+  return withCause("Couldn't claim your tag", err)
+}

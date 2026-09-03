@@ -116,13 +116,13 @@ describe("TestAlphaAuthService — MasterKeyVault wiring", () => {
     expect(await storage.getItem("test_master_secret_key")).toBeNull()
   })
 
-  it("createPasskey reuses an existing vault MSK (rotation parity)", async () => {
+  it("createPasskey with a populated vault mints a new MSK and leaves the vault alone", async () => {
     const { service, vault } = freshService()
     await vault.store(MSK_HEX)
 
     const created = await service.createPasskey("Alice")
 
-    expect(created.secretKey.toString()).toBe(MSK_HEX)
+    expect(created.secretKey.toString()).not.toBe(MSK_HEX)
     expect(vault.raw()).toBe(MSK_HEX)
   })
 

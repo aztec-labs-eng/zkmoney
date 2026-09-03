@@ -131,9 +131,9 @@ export interface FeePaymentOptions {
  * - `pendingTxStore`: defaults to a fresh `InMemoryPendingTxStore` if
  *   none is injected, so existing tests and web/Node consumers Just Work.
  * - `masterKeyProvider`: required ONLY for `proveCancel`. Mobile injects
- *   a concrete provider (e.g. `MobileAlphaAuthMasterKeyProvider`) that wraps
- *   the auth service's secret-key load and the `recovery.ts` ovsk/tsk
- *   derivations. Tests pass a fake provider with deterministic scalars.
+ *   a concrete provider (`MobileMasterKeyProvider`) that wraps the auth
+ *   service's secret-key load and derives ovsk/tsk from it. Tests pass a
+ *   fake provider with deterministic scalars.
  *   `proveCancel` rejects with a clear error if no provider was injected.
  */
 export interface ObsidionWalletOptions {
@@ -881,8 +881,8 @@ export class ObsidionWallet extends BaseWallet {
   //   - `simulateTx` (standalone), and the read-path entry points below:
   //     same per-operation freshness callers had under auto-sync — EXCEPT
   //     while a send is in flight (see the anchor pin below).
-  //   - prove paths outside `sendTx` (recovery, cancel, speed-up, test
-  //     wallets) opt in via `proveTxWithProgress`'s `sync` flag.
+  //   - prove paths outside `sendTx` (cancel, speed-up, test wallets) opt
+  //     in via `proveTxWithProgress`'s `sync` flag.
   // There is no boot-time sync. The one operation that can legitimately run
   // before any consumer-driven sync — `updateContract`'s anchor read during
   // contract registration — syncs internally in the PXE.
@@ -1792,8 +1792,8 @@ export class ObsidionWallet extends BaseWallet {
    *     The immediate-Cancel UX (`CANCEL_VISIBLE_THRESHOLD_MS = 0`) means
    *     the node may not yet have observed the original — those tx-not-found
    *     errors must NOT block the cancel.
-   *  3. Bump the original `feeOptions` by 2.5x (auto). Mirrors `recovery.ts`
-   *     and `ObsidionFeeJuicePaymentMethod` — clones gas + fees, scales,
+   *  3. Bump the original `feeOptions` by 2.5x (auto). Mirrors
+   *     `ObsidionFeeJuicePaymentMethod` — clones gas + fees, scales,
    *     ceiling-rounds via `GasFees.mul`.
    *  4. Resolve ovsk + tsk via the injected `MasterKeyProvider`.
    *  5. Build the `entrypoint_cancel` request via `buildCancelTxRequest`.

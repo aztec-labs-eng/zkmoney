@@ -37,7 +37,7 @@ export function deriveCurrentWalletIdentity(args: {
   l2Address?: string
   tag?: string | null
 }): CurrentWalletIdentity {
-  const tag = normalizeTag(args.tag ?? "")
+  const tag = normalizeTag(args.tag ?? "") ?? ""
   return {
     tag,
     handle: tag ? `@${tag}` : "",

@@ -293,6 +293,16 @@ export interface CampaignContext {
   accountServiceUrl: string
   /** Wire domain the `/api/registration/available` proxy hashes handles against (env.ts). */
   ensDomain: string
+  /** Edge-stamped secret (lib/originTrust.ts) proving a request came through Vercel rather than
+   * straight at the public API origin. Required in deployed environments; "" trusts forwarded
+   * addresses on their own, which only local dev may do. */
+  originSecret: string
+  /** Shared with account-service so proxied calls can name the viewer they are made for. */
+  trustedProxyToken: string
+  /** HMAC key for stored rate-limit keys, derived from the auth secret. */
+  rateLimitPepper: string
+  /** Shared bearer token for account-service's entitlements route; "" skips the write. */
+  entitlementsToken: string
   /** True only for the in-process vite dev server, which is what gates the dev-only routes. */
   localDev: boolean
 }
@@ -347,6 +357,10 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     background,
     accountServiceUrl: env.accountServiceUrl,
     ensDomain: env.ensDomain,
+    originSecret: env.originSecret,
+    trustedProxyToken: env.trustedProxyToken,
+    rateLimitPepper: env.authSecret,
+    entitlementsToken: env.entitlementsToken,
     localDev: !env.deployed,
   }
   return { auth, db, campaign }
