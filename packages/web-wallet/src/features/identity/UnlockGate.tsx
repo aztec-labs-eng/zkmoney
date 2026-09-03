@@ -1,6 +1,6 @@
 import { type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
-import { useAccountContext } from "@obsidion/front-core"
+import { useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { isDemoMode } from "../../dev/demoFlag"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -10,24 +10,30 @@ import { BootSplash } from "../../ui/PxeBoot"
 /**
  * Holds the wallet surface until the account is unlocked. The MSK lives in
  * memory only (`WebAlphaAuthService`), so a refreshed session lands here: one
- * passkey assertion re-derives it (`unlock`), then front-core's `retryUnlock`
- * installs the recovered account. A device whose AccountStorage record is gone
- * is routed to /enter, the full passkey re-entry flow.
+ * passkey assertion re-derives it, the candidate is verified against this
+ * browser's record through the wallet's pure address derivation (`unlock`),
+ * then front-core's `retryUnlock` installs the recovered account. A device
+ * whose AccountStorage record is gone is routed to /enter, the full passkey
+ * re-entry flow.
  */
 export function UnlockGate({ children }: { children: ReactNode }) {
   const { obsidionAccount, accountExists, unlockError, retryUnlock } = useAccountContext()
+  const { obsidionWallet } = useAztecContext()
   const { busy, run } = useAsyncAction()
 
   // Demo mode holds the master key in memory but builds no account contract — there is no PXE.
   if (obsidionAccount || isDemoMode()) return <>{children}</>
   if (accountExists === false) return <Navigate to="/enter" replace />
   // Storage probe / auto-restore still in flight — front-core's mount effect
-  // sets either obsidionAccount or unlockError when it lands.
-  if (!unlockError) return <BootSplash />
+  // sets either obsidionAccount or unlockError when it lands. The wallet is
+  // what verifies the recovered key, so no ceremony starts before it exists.
+  if (!unlockError || !obsidionWallet) return <BootSplash />
 
   const unlock = () =>
     run(async () => {
-      await getAuthService().unlock()
+      await getAuthService().unlock((msk) =>
+        obsidionWallet.deriveAccountAddress(msk).then((address) => address.toString()),
+      )
       await retryUnlock()
     }, "identity:unlock")
 
