@@ -106,8 +106,11 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 The URL fragment contains the reconstruction payload; there is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
-  `{secret, initHash, txHash, paylinkType, amount, commitment?, taggingPublicKey, email?}`,
-  base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). The link is a
+  `{secret, initHash, txHash?, paylinkType, amount, commitment?, taggingPublicKey, email?}`,
+  base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). `txHash` is
+  omitted on a link minted before its deposit was submitted — the web wallet shows the link before
+  the passkey prompt — and the claim then anchors on the escrow note's own creation tx; the memo
+  read is keyed by that tx, so the creator's stored row upgrades to the tx-bearing link once it lands. The link is a
   bearer secret, so an encryption layer added no protection. `taggingPublicKey` is written
   unconditionally and carries just the master tagging public key, since the other master public
   keys are reconstructed from `secret`. For an email link, `email` is also plaintext in the

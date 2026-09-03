@@ -136,7 +136,11 @@ export type PaylinkInitParams = {
 export type PaylinkParams = {
   secret: Fr
   initHash: Fr
-  txHash: string
+  /**
+   * The funding tx. Absent on a link minted before its deposit was submitted — the claim then
+   * anchors on the escrow note's own creation tx.
+   */
+  txHash?: string
   paylinkType: string
   amount: bigint
   commitment?: FieldLike
@@ -150,6 +154,10 @@ export type PaylinkParams = {
   // Sponsored creates only: the ECDH point behind the escrow note's `(creator -> escrow)` tag,
   // which is what lets a claimer find that note. See `computeEscrowTagSecret`.
   escrowTagSecret?: PublicKey
+}
+
+function depositTxHashOf(params: PaylinkParams): TxHash | undefined {
+  return params.txHash ? TxHash.fromString(params.txHash) : undefined
 }
 
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
@@ -203,7 +211,7 @@ export class PaylinkService extends ServiceBase {
   private buildClaimSubmitContext(args: {
     paylinkInstance: ContractInstanceWithAddress
     paylinkKeys: PaylinkKeyMaterial
-    depositTxHash: TxHash
+    depositTxHash?: TxHash
     feePaymentMethod?: FeePaymentMethod
     transferMeta: Fr[]
   }): ClaimSubmitContext {
@@ -396,7 +404,7 @@ export class PaylinkService extends ServiceBase {
     const submitContext = this.buildClaimSubmitContext({
       paylinkInstance: instance,
       paylinkKeys,
-      depositTxHash: new TxHash(Fr.fromString(claimParams.txHash)),
+      depositTxHash: depositTxHashOf(claimParams),
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
       transferMeta: await this.payoutMeta(paylinkType, claimParams),
     })
@@ -446,7 +454,7 @@ export class PaylinkService extends ServiceBase {
     secret: Fr,
     initHash: Fr,
     taggingSecret: Fr,
-    txHash: TxHash,
+    txHash: TxHash | undefined,
     options?: MethodOptions<{ memo?: string }>,
   ) {
     // Only the depositor holds the tagging secret — off the local paylink row, or re-derived from
@@ -955,12 +963,14 @@ export class PaylinkService extends ServiceBase {
   /**
    * The funding transfer's `Transfer` event, addressed to the escrow and decrypted with the link's
    * keys. Its `meta` is the creator's memo / tag; `from` is the creator, so a reader can verify the
-   * tag the way the transfer scanner does. Undefined when the event is not (yet) visible.
+   * tag the way the transfer scanner does. Undefined when the event is not (yet) visible, or when
+   * the link predates its deposit and so names no tx to read it from.
    */
   public async readDepositMeta(
     paylinkType: ContractName,
     params: PaylinkParams,
   ): Promise<DepositMeta | undefined> {
+    if (!params.txHash) return undefined
     const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
     const { instance } = await this.reconstructPaylinkContract(
       paylinkType,
@@ -1101,8 +1111,16 @@ export class PaylinkService extends ServiceBase {
       senderTag?: string
     },
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
-  ): Promise<PaylinkParams> {
+    options?: {
+      operationId?: string
+      /**
+       * Receives everything the link carries except the funding tx, before the passkey ceremony —
+       * the share URL can exist while the deposit is still proving. Awaited, so a caller can persist
+       * it before the tx moves on.
+       */
+      onPrepared?: (params: PaylinkParams) => void | Promise<void>
+    },
+  ): Promise<PaylinkParams & { txHash: string }> {
     assert(
       args.token.equals(this.tokenService.tokenAddress),
       `paylink token ${args.token.toString()} does not match the wallet's token ${this.tokenService.tokenAddress.toString()}`,
@@ -1151,6 +1169,23 @@ export class PaylinkService extends ServiceBase {
 
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
+
+    const prepared: PaylinkParams = {
+      secret: paylinkKeys.secretKey,
+      initHash: instance.initializationHash,
+      paylinkType,
+      amount: args.amount,
+      commitment,
+      email: args.email?.address,
+      taggingPublicKey: paylinkKeys.taggingPublicKey,
+      taggingSecret: paylinkKeys.taggingSecret,
+      escrowTagSecret: await computeEscrowTagSecret({
+        instance,
+        keyMaterial: paylinkKeys,
+        creator: user,
+      }),
+    }
+    await options?.onPrepared?.(prepared)
 
     // One passkey signature covers the funding-pull intent AND unlocks the session. The intent
     // hashes the deposit's own meta: the escrow forwards it into `transfer` unchanged.
@@ -1227,22 +1262,7 @@ export class PaylinkService extends ServiceBase {
     ).receipt?.txHash?.toString()
     if (!txHash) throw new Error("sponsored paylink create returned no tx hash")
 
-    return {
-      secret: paylinkKeys.secretKey,
-      initHash: instance.initializationHash,
-      txHash,
-      paylinkType,
-      amount: args.amount,
-      commitment,
-      email: args.email?.address,
-      taggingPublicKey: paylinkKeys.taggingPublicKey,
-      taggingSecret: paylinkKeys.taggingSecret,
-      escrowTagSecret: await computeEscrowTagSecret({
-        instance,
-        keyMaterial: paylinkKeys,
-        creator: user,
-      }),
-    }
+    return { ...prepared, txHash }
   }
 
   /**
@@ -1421,7 +1441,7 @@ export class PaylinkService extends ServiceBase {
         buildOperationCall,
         resolveSpendMetadata: makePaylinkSpendMetadataResolver(
           instance,
-          TxHash.fromString(claimParams.txHash),
+          depositTxHashOf(claimParams),
           {
             secretKey: claimParams.secret,
             publicKeys: instance.publicKeys,
@@ -1528,7 +1548,7 @@ export class PaylinkService extends ServiceBase {
         buildOperationCall,
         resolveSpendMetadata: makePaylinkSpendMetadataResolver(
           instance,
-          TxHash.fromString(claimParams.txHash),
+          depositTxHashOf(claimParams),
           {
             secretKey: claimParams.secret,
             publicKeys: instance.publicKeys,

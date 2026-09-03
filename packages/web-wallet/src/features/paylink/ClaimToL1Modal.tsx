@@ -90,11 +90,6 @@ export function ClaimToL1Modal({
     }
   }, [phase, handOff])
 
-  useEffect(() => {
-    if (stage === "proving") setBeat("proving")
-    if (stage === "submitting") setBeat("submitting")
-  }, [stage])
-
   const run = async () => {
     if (!ready) return
     setPhase("working")

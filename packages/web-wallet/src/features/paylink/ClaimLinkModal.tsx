@@ -17,16 +17,14 @@ import type { EmailClaimStage } from "./emailClaim"
 
 export type ClaimStage = CreateStage | EmailClaimStage
 
-/** What the claim sheet is waiting on: a claim stage, or the passkey ceremony inside one. */
-export type ClaimBeat = ClaimStage | "signing"
+/** The beats the claim sheet holds the user for; the sheet is gone before the claim proves. */
+export type ClaimBeat = EmailClaimStage | "building" | "signing"
 
 const BEAT_LABEL: Record<ClaimBeat, string> = {
   "signing-in": "Signing in with Google...",
   "proving-jwt": "Proving your email — this can take a minute",
   "building": "Preparing transaction...",
   "signing": "Confirm with passkey...",
-  "proving": "Proving — this can take a minute",
-  "submitting": "Submitting to the network",
 }
 
 /**

@@ -2676,9 +2676,7 @@
   padding: 1px;
   border-radius: inherit;
   background: var(--gradient-brand);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
@@ -3284,28 +3282,9 @@
   padding: 8px 0;
   text-align: center;
 }
-.ww-pay__percent {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
 .ww-pay__stage {
   font-size: 14px;
   color: var(--text-primary);
-}
-.ww-pay__bar {
-  width: 100%;
-  height: 12px;
-  border-radius: 999px;
-  background: var(--surface-strong);
-  overflow: hidden;
-}
-.ww-pay__bar > span {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #9c04ff, #0693ff);
-  transition: width 0.4s ease;
 }
 .ww-pay__cancel {
   width: 100%;

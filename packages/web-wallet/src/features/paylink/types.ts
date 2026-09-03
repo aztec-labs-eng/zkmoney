@@ -16,7 +16,7 @@ export interface PaymentLink {
   email?: string
   /** Unix seconds the claim window opens (`from_claimable`). From the escrow note or this device's create row. */
   claimableFrom?: number
-  /** L2 tx that funded the escrow — set on create, carried in the fragment. */
+  /** L2 tx that funded the escrow. Known once the create lands; a link minted before that carries none. */
   txHash?: string
   /** Creator's memo, read from the escrow note (signed-in view) or set on create. */
   memo?: string

@@ -69,8 +69,10 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
     timeout: 180_000,
   })
   await page.getByTestId("paylink-create").click()
-  // Success is the created link's own detail sheet over Activity.
+  // The link's own detail sheet opens over Activity as soon as the passkey ceremony ends; the
+  // deposit proves behind it and lands as a notification.
   await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Paylink created")
   // `sponsor` reverts without a subscription note, so the sponsored create + claim landing is what
   // proves the subscribe. The NameClaim artifacts are deliberately KEPT: the subscription
   // nullifier is siloed per FPC instance, so they subscribe again on the next one.
@@ -96,6 +98,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Paylink created")
   const linkUrl = await copyLink(page)
   // The recipient has no local row, so its view reads `from_claimable` off the escrow note.
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
@@ -143,6 +146,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Paylink created")
 
   const emailLinkUrl = await copyLink(page)
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)

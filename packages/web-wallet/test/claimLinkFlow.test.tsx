@@ -211,8 +211,10 @@ describe("useClaimLinkFlow", () => {
 
     await render()
     await act(async () => button("Accept")?.click())
-    // The sheet holds the user through the beats that need them; the row mirrors each stage.
-    expect(container.textContent).toContain("Proving — this can take a minute")
+    // The sheet holds the user through the beats that need them (never the proof); the row
+    // mirrors each stage.
+    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).not.toContain("Proving")
     expect(container.textContent).toContain("Don't close this screen")
     expect(container.textContent).not.toContain("Claim your payment")
     expect(trackClaimProgress).toHaveBeenCalledWith("$100 via paylink")

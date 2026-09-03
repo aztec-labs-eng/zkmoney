@@ -333,16 +333,30 @@ function emitPaylinkStage(
     .catch(() => {})
 }
 
+export type CreatedLink = PaymentLink & { txHash: string }
+
+export interface CreateLinkOptions {
+  email?: string
+  expiryDays?: number
+  memo?: string
+  /**
+   * The share link, as soon as it exists — before the passkey prompt, while the deposit has yet to
+   * prove. It opens the same escrow as the landed link, which additionally names the funding tx
+   * (the claim side reads the memo off that tx).
+   */
+  onLink?: (link: PaymentLink) => void
+}
+
 /**
  * Create a ClaimFPC-sponsored paylink (direct, or email-locked when `email` is
- * set); returns the self-contained share link.
+ * set); resolves once the funding tx lands.
  */
 export function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
-  opts: { email?: string; expiryDays?: number; memo?: string } = {},
-): Promise<PaymentLink> {
+  opts: CreateLinkOptions = {},
+): Promise<CreatedLink> {
   return runUserFlow(() => createSponsoredLinkFlow(deps, amountDisplay, onStage, opts))
 }
 
@@ -350,8 +364,8 @@ async function createSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
-  opts: { email?: string; expiryDays?: number; memo?: string } = {},
-): Promise<PaymentLink> {
+  opts: CreateLinkOptions = {},
+): Promise<CreatedLink> {
   const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo } = opts
   onStage?.("building")
   const svc = service(deps)
@@ -406,8 +420,17 @@ async function createSponsoredLinkFlow(
     to: email,
     memo,
   })
+  const rowFields = (p: { secret: Fr; initHash: Fr; taggingSecret?: Fr }, url: string) => ({
+    payToEmailSecret: p.secret.toString(),
+    partialAddress: p.initHash.toString(),
+    taggingSecret: p.taggingSecret?.toString(),
+    fromClaimable: Number(windows.fromClaimable),
+    untilClaimable: Number(windows.untilClaimable),
+    refundableUntil: Number(windows.refundableUntil),
+    paylink: url,
+  })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
-  let link: PaymentLink
+  let link: PaymentLink | undefined
   try {
     // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
     // proving marker around it (the fine-grained sheet is the passkey prompt itself).
@@ -425,29 +448,38 @@ async function createSponsoredLinkFlow(
         masterSecret,
       },
       sponsor,
-      // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
-      { operationId: nextOperationId("paylink-create") },
+      {
+        // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
+        operationId: nextOperationId("paylink-create"),
+        // The fragment needs nothing from the funding tx, so the link exists before the passkey
+        // prompt: the pending row carries it from here, and the caller can show it while the
+        // proof runs.
+        onPrepared: async (prepared) => {
+          link = {
+            ...linkShape(encodePaylinkInline(prepared), amount, decimals, flavor, email),
+            memo,
+          }
+          await TxLifecycleService.getInstance().patchPaylinkSynthRow(
+            queueId,
+            rowFields(prepared, link.url),
+          )
+          opts.onLink?.(link)
+        },
+      },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
-    const fragment = encodePaylinkInline(params)
-    link = { ...linkShape(fragment, amount, decimals, flavor, email, params.txHash), memo }
-    await finishPaylinkRow(queueId, params.txHash, {
-      payToEmailSecret: params.secret.toString(),
-      partialAddress: params.initHash.toString(),
-      taggingSecret: params.taggingSecret?.toString(),
-      fromClaimable: Number(windows.fromClaimable),
-      untilClaimable: Number(windows.untilClaimable),
-      refundableUntil: Number(windows.refundableUntil),
-      paylink: link.url,
-    })
+    if (!link) throw new Error("sponsored paylink create never prepared its link")
+    // The row now carries the tx-bearing link: later copies let a claimer read the memo.
+    link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
+    await finishPaylinkRow(queueId, params.txHash, rowFields(params, link.url))
   } catch (e) {
     failPaylinkRow(queueId, e)
     throw e
   }
   emitPaylinkStage("created", flavor, deps, params.taggingPublicKey, amount, decimals)
-  return link
+  return { ...link, txHash: params.txHash }
 }
 
 /**

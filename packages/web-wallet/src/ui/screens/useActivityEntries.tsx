@@ -398,6 +398,8 @@ export function useActivityEntries(): ActivityEntriesState {
   // open its detail once the row exists, then clear the state so a back/refresh doesn't reopen it.
   const routerState = useLocation().state as {
     openTxHash?: string
+    /** A creator paylink row by its claim URL — the key a row has before its tx hash. */
+    openPaylink?: string
     openWithdrawalId?: string
     openDepositAddress?: string
     /** Full text of the notification that opened the detail. */
@@ -407,6 +409,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // Set only when a notification opens a detail; every row tap clears it.
   const [notice, setNotice] = useState<string>()
   const openTxHash = routerState?.openTxHash
+  const openPaylink = routerState?.openPaylink
   const openWithdrawalId = routerState?.openWithdrawalId
   const openDepositAddress = routerState?.openDepositAddress
 
@@ -474,13 +477,25 @@ export function useActivityEntries(): ActivityEntriesState {
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
   }, [transactions, requests, directory.contacts, chainNow])
   useEffect(() => {
-    if (!openTxHash) return
-    const row = rows.find((r) => r.txHash === openTxHash)
+    if (!openTxHash && !openPaylink) return
+    const row = rows.find((r) =>
+      openTxHash ? r.txHash === openTxHash : !!r.paylink && r.paylink === openPaylink,
+    )
     if (!row) return
     setDetail(row)
     setNotice(routerNotice)
     navigate(".", { replace: true, state: null })
-  }, [openTxHash, routerNotice, rows, navigate])
+  }, [openTxHash, openPaylink, routerNotice, rows, navigate])
+  // The open sheet follows its row, so a pending create settles or fails under it. A row's id
+  // moves from queue id to tx hash when it lands, and a creator paylink row's URL gains the tx;
+  // the link's secret is what stays put.
+  const secretOf = (r: ActivityRowView) => r.paylinkRow?.payToEmailSecret
+  const liveDetail =
+    detail &&
+    (rows.find(
+      (r) => r.id === detail.id || (!!secretOf(detail) && secretOf(r) === secretOf(detail)),
+    ) ??
+      detail)
   useEffect(() => {
     const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress, openTxHash })
     if (!hit) return
@@ -728,10 +743,10 @@ export function useActivityEntries(): ActivityEntriesState {
     detailModals: (
       <>
         {registrationDeposit?.modal}
-        {detail && (
+        {liveDetail && (
           <TxDetailModal
-            row={detail}
-            note={txNoteFor(detail, requests)}
+            row={liveDetail}
+            note={txNoteFor(liveDetail, requests)}
             notice={notice}
             onClose={() => setDetail(null)}
           />

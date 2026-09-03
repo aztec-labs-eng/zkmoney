@@ -212,7 +212,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     setBeat(undefined)
     runClaim(claimDeps, owned, link, (s) => {
       progress.stage(s)
-      if (live()) setBeat(s)
+      // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
+      if (live() && s !== "proving" && s !== "submitting") setBeat(s)
     }).then(
       (txHash) => {
         progress.done(txHash)

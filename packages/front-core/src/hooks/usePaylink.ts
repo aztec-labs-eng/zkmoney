@@ -349,6 +349,7 @@ export const usePaylink = () => {
         )
 
         const txHash = paylinkParams.txHash
+        if (!txHash) throw new Error("paylink create returned no tx hash")
         // On-chain submit boundary crossed: anything that throws below has a
         // submitted deploy tx behind it (see the generic catch).
         submitted = true
@@ -800,7 +801,7 @@ export const usePaylink = () => {
           paylinkParams.secret,
           paylinkParams.initHash,
           paylinkParams.taggingSecret,
-          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          paylinkParams.txHash ? new TxHash(Fr.fromString(paylinkParams.txHash)) : undefined,
           {
             operationId,
             kind: "paylink-refund",
