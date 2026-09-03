@@ -51,7 +51,7 @@
     "id": "what-is-a-payment-link",
     "status": "draft",
     "question": "What is a payment link?",
-    "answer": "Money in a link: lock an amount, share it anywhere, and the recipient claims it with one passkey tap, no account needed in advance. An email link can only be claimed by someone who signs in with Google or Apple using the specified email address, verified with a zero-knowledge proof so the email itself never touches the chain.\n\nEach link has a claim window you set. If it isn't claimed by the time the window closes, you can refund it to yourself. During the window a direct link can be claimed by anyone who has it, so treat it like cash. A link can never be both claimed and refunded."
+    "answer": "Money in a link: lock an amount, share it anywhere, and the recipient claims it with one passkey tap, no account needed in advance. An email link can only be claimed by someone who signs in with Google or Apple using the specified email address, verified with a zero-knowledge proof so the email itself never touches the chain.\n\nEach link has a claim window and a refund window, set when you create it. If it isn't claimed, you can take the money back once the refund window opens. While a direct link is claimable, anyone who has it can claim it, so treat it like cash. A link can never be both claimed and refunded."
   },
   {
     "id": "paid-the-wrong-person",

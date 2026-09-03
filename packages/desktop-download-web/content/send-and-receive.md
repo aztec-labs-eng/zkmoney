@@ -82,7 +82,7 @@ Until somebody claims a link, you can take the money back. See Refunds below.
 
 - A balance.
 - The Google or Apple address of the other person, for an email link.
-- A claim window. The default is 30 days.
+- A claim window: 1, 7 or 30 days. The default is 30 days.
 
 ### What happens
 
@@ -102,13 +102,22 @@ slower.
 
 ### Refunds
 
-Both kinds of link work the same way.
+A link has two windows, and both kinds of link work the same way.
 
-- While the window is open: cancel the link from your activity list, and the money returns to you.
-  The holder can still claim while you do this, and the first transaction to land wins.
-- After the window closes: reclaim the link from your activity list. Nobody can claim it any more, so
-  there is nothing to race.
-- A link is never both claimed and refunded. Whichever lands first is the only one that counts.
+- **The claim window** is the one you choose: 1, 7 or 30 days, and 30 by default. It opens about two
+  minutes after you create the link, and it closes at the expiry you chose.
+- **The refund window** is yours. It opens the moment you create the link. The wallet closes it at
+  the same expiry as the claim window, and you cannot set it separately.
+
+While both windows are open, cancel the link from your activity list and the money returns to you.
+The holder can still claim during that time, and the first transaction to land wins. The wallet
+stops offering the cancel about half a minute before the windows close, so that your refund can
+still land in time.
+
+After the expiry, reclaim the link from your activity list. Nobody can claim it any more, so there
+is nothing to race, and there is no deadline.
+
+A link is never both claimed and refunded. The first of the two to land is the only one that counts.
 
 The wallet keeps what a refund needs in its activity list, on the browser that holds that list.
 <!-- NEW: the next sentence is my inference from the one above. --> Refund a link from the browser
