@@ -39,7 +39,9 @@ product limit.
 
 The contract on Ethereum stops you at a slightly higher number: 2,583 units of the token. The two
 numbers differ because a deposit of USDC or USDT is swapped first, and the contract must leave room
-for the price of that swap. Treat 2,500 as your limit. Do not plan on the gap.
+for the price of that swap. (DAI also trades a little either side of one dollar — 0.999, 1.001 — so
+a cap counted in DAI is not a fixed number of dollars, and the dollar figure it corresponds to
+moves slightly.) Treat 2,500 as your limit. Do not plan on the gap.
 
 The cap applies to each transaction, not to your balance. You can hold more than 2,500 US dollars.
 You move it in separate transactions.
@@ -90,7 +92,7 @@ a job yourself: "Sweep now" on a late deposit, the last transaction of a withdra
 finalises, or sending a failed deposit back to an address you control.
 
 **The tag.** Claiming a tag costs a one-time fee of 10 US dollars. It comes out of your first deposit,
-which must be at least 5 US dollars plus the fee. A launch promotion may waive the fee. See
+which must be at least 5 US dollars plus the fee. The sign-up flow can waive the fee: see
 [Get started](/docs/get-started).
 
 We have no charge beyond the amounts above.

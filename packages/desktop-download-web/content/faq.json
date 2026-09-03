@@ -3,7 +3,7 @@
     "id": "what-is-zk-money",
     "status": "draft",
     "question": "What is zk.money?",
-    "answer": "zk.money is a self-custodial wallet for private payments, available in your browser or as a desktop app, built by Aztec Labs. Your funds are held privately on Aztec, so balances, amounts and history aren't published on a public ledger. Deposit stablecoins from Ethereum, pay people by tag, share payment links, and withdraw back to Ethereum at any time. You hold your own keys; nobody else can move your funds."
+    "answer": "zk.money is an open source, self-custodial wallet that lets people send and receive crypto privately, available in your browser or as a desktop app, built by Aztec Labs. Your funds are held privately on Aztec, so balances, amounts and history aren't published on a public ledger. Deposit stablecoins from Ethereum, pay people by tag, share payment links, and withdraw back to Ethereum at any time. You hold your own keys; nobody else can move your funds."
   },
   {
     "id": "same-zk-money-as-before",
@@ -63,6 +63,6 @@
     "id": "fees",
     "status": "draft",
     "question": "Does zk.money charge fees?",
-    "answer": "Everyday transactions are sponsored: we cover the network fee for up to 100 transactions per day, enforced on-chain with no account data collected. Free transactions are a launch promotion; we plan a modest annual subscription afterwards that keeps your tag and includes fees. There's a small fee on deposits and withdrawals, deducted from the amount. Claiming a tag is a one-time $10 fee with a $5 minimum first deposit."
+    "answer": "Everyday transactions are sponsored: we cover the network fee for up to 100 transactions per day, enforced on-chain with no account data collected. Free transactions are a launch promotion; we plan a modest annual subscription afterwards that keeps your tag and includes fees. There's a small fee on deposits and withdrawals, deducted from the amount. Claiming a tag is a one-time $10 fee with a $5 minimum first deposit. The sign-up flow has two ways to waive the tag fee: prove that you own a wallet from the prior zk.money system that sunset in 2024, or get three people to claim zk.money tags through your share link. The minimum first deposit still applies."
   }
 ]
