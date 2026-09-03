@@ -263,9 +263,12 @@ ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
 # (idempotent); retry while postgres is not yet accepting connections, then give up. Without the
 # tables the domain signer's /sign 503s "name policy store unavailable" and onboarding never
 # lands a claim, so the wallet never reveals a deposit address.
+# The budget assumes postgres is the only thing starting. It is not: the deploys and the enclave's
+# Barretenberg init run alongside it now, and a container coming up under that load took longer
+# than a minute of retries allowed. Overridable for a slower box.
 echo "Migrating account-service DB..."
 ACCOUNT_DB_MIGRATED=0
-for _ in $(seq 1 30); do
+for _ in $(seq 1 "$(( ${ACCOUNT_DB_WAIT_SECS:-300} / 2 ))"); do
   (cd "$BACKEND_DIR/account-service" && \
     DATABASE_URL="postgresql://postgres:postgres@localhost:5432/account_service" \
     "${PNPM[@]}" db:migrate) && { ACCOUNT_DB_MIGRATED=1; break; }
@@ -276,7 +279,7 @@ done
 # `docker exec ens-gateway-db` reaching postgres while :5432 refuses means the container is
 # running without its host port published.
 if [ "$ACCOUNT_DB_MIGRATED" != 1 ]; then
-  echo "account-service migrations failed — postgres never accepted a connection on :5432." >&2
+  echo "account-service migrations failed — postgres never accepted a connection on :5432 within ${ACCOUNT_DB_WAIT_SECS:-300}s." >&2
   echo "  docker compose -f $BACKEND_DIR/docker-compose.yml ps" >&2
   exit 1
 fi
