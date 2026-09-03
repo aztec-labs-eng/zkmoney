@@ -74,6 +74,8 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
   // Refund reuses the claim budget (same escrow-note spend + payout, at most two timestamp
   // checks and no registry view).
   refund: "mPaylinkClaim",
+  // The direct flavor's bearer exit; the email flavor's shares the name and is not budgeted yet.
+  claim_to_l1: "mPaylinkClaimToL1",
 }
 
 const ZERO_MARGINAL_FUNCTIONS = new Set(["publish_da"])
@@ -102,11 +104,12 @@ export function claimFpcGateMarginal(name: string): ClaimFpcMeasuredTx | undefin
   return name in CLAIM_FPC_GATE_FUNCTIONS ? GATE_MARGINAL[name as ClaimFpcGateKind] : undefined
 }
 
-/** Both paylink flavors name their claim `claim` (separate ByClass entries); the email
- * flavor is recognizable by the zkJWT vkey+proof riding its flattened args. The deposit needs no
- * split — both flavors share one budget. */
-const isEmailClaim = (call: SponsorableCall): boolean =>
-  call.name === "claim" && (call.args?.length ?? 0) >= VKEY_FIELD_COUNT + PROOF_FIELD_COUNT
+/** Both paylink flavors name their claim `claim` and their exit `claim_to_l1` (separate ByClass
+ * entries); the email flavor is recognizable by the zkJWT vkey+proof riding its flattened args. The
+ * deposit needs no split — both flavors share one budget. */
+const carriesZkJwt = (call: SponsorableCall): boolean =>
+  (call.args?.length ?? 0) >= VKEY_FIELD_COUNT + PROOF_FIELD_COUNT
+const isEmailClaim = (call: SponsorableCall): boolean => call.name === "claim" && carriesZkJwt(call)
 
 /** Cached: the derivation runs every model-vs-measured cross-check, and the inputs are constants. */
 let cached: ReturnType<typeof deriveClaimFpcGasBudgets> | undefined
@@ -120,6 +123,12 @@ const budgets = () => (cached ??= deriveClaimFpcGasBudgets())
  */
 export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
   if (ZERO_MARGINAL_FUNCTIONS.has(call.name)) return { daGas: 0, l2Gas: 0 }
+  if (call.name === "claim_to_l1" && carriesZkJwt(call)) {
+    throw new Error(
+      "ClaimFPC has no per-call gas budget for the email flavor's claim_to_l1: its exit is not a " +
+        "sponsored shape yet",
+    )
+  }
   const key = isEmailClaim(call) ? "mPaylinkEmailClaim" : MARGINAL_BY_FUNCTION[call.name]
   if (!key) {
     throw new Error(

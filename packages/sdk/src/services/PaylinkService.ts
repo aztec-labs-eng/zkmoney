@@ -12,6 +12,7 @@ import {
   chainInfoFields,
   contractClassWitness,
   registerSponsorFpc,
+  giftVoucherInteraction,
 } from "./claimSponsor.js"
 import { buildOperationCall } from "./paylink/paylinkClaimSubmit.js"
 import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
@@ -1098,6 +1099,12 @@ export class PaylinkService extends ServiceBase {
       /** See `PaylinkInitParams.memo` / `senderTag`. */
       memo?: string
       senderTag?: string
+      /**
+       * Hand one use of the creator's allowance to the escrow as a single-use note on the named
+       * rail, so a link holder with no account can exit to Ethereum (`exitPaylinkWithVoucher`).
+       * Rides the create batch as `gift_voucher`, filling it to `MAX_SPONSORED_CALLS`.
+       */
+      voucher?: { railId: number }
     },
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string },
@@ -1200,6 +1207,20 @@ export class PaylinkService extends ServiceBase {
         resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
         operationClassWitnesses: [await contractClassWitness(instance)],
         ...authorized,
+        // The escrow is already in scope for its own notes, which the gift's tag also needs.
+        ...(args.voucher
+          ? {
+              teeUnsignedInteractions: [
+                giftVoucherInteraction(
+                  this.wallet,
+                  sponsor,
+                  user,
+                  instance.address,
+                  args.voucher.railId,
+                ),
+              ],
+            }
+          : {}),
         gate: sponsor.subscribe?.gate,
       },
     )

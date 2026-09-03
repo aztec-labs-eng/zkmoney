@@ -29,6 +29,7 @@ import {
   publishDaEffects,
   registrationGateEffects,
   worstPaylinkClaimMarginal,
+  worstPaylinkClaimToL1Marginal,
   worstPaylinkDepositMarginal,
   worstTransferMarginal,
   worstWithdrawMarginal,
@@ -156,6 +157,18 @@ export function deriveClaimFpcGasBudgets(
     mGift,
     gasSub(measuredTx("sponsor[claim_fpc.gift_voucher]"), base, "gift_voucher"),
   )
+  // The bearer exit rides the voucher rail with no account call, so its row is the base plus the
+  // call alone; the budget is the withdraw's worst case, one nullifier dearer.
+  const mPaylinkClaimToL1 = worstPaylinkClaimToL1Marginal()
+  assertBudgetCovers(
+    "paylink_direct.claim_to_l1",
+    mPaylinkClaimToL1,
+    gasSub(
+      measuredTx("sponsor[paylink_direct.claim_to_l1,oxide_token.publish_da]"),
+      base,
+      "claim_to_l1",
+    ),
+  )
 
   // publish_da chunking check: the two measured claim rows differ by exactly the smallest payload
   // (1 created note, 1 required nullifier, no withdrawals).
@@ -227,6 +240,7 @@ export function deriveClaimFpcGasBudgets(
     mWithdraw,
     mPaylinkDeposit,
     mPaylinkClaim,
+    mPaylinkClaimToL1,
     mPaylinkEmailClaim,
   }
 }
