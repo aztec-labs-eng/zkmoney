@@ -10,12 +10,14 @@ import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { usePolledChainSeconds } from "./chainTime"
 import { ClaimLinkModal, ClaimProvingModal, type ClaimStage } from "./ClaimLinkModal"
-import { ClaimToL1Modal } from "./ClaimToL1Modal"
+import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
+import type { WithdrawStage } from "../withdraw/withdrawGateway"
 import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { watchLink } from "./linkStatus"
 import {
+  claimLinkToL1,
   claimSponsoredLink,
   decodeLink,
   emitLinkOpened,
@@ -48,6 +50,8 @@ interface RunningClaim {
   startedTs: number
   stage?: ClaimStage
   listeners: Set<(stage: ClaimStage) => void>
+  /** The escrow burns to Ethereum: the toast and pending row read as a withdrawal. */
+  toL1?: boolean
 }
 
 /** Claims in flight, by fragment. Module-level so they outlive the mount that started them. */
@@ -110,6 +114,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const [failed, setFailed] = useState(false)
   const [startedTs, setStartedTs] = useState(0)
   const [l1Open, setL1Open] = useState(false)
+  const [toL1, setToL1] = useState(false)
   const autoCollapsed = useRef(false)
   // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
   const shown = useRef<string | null>(null)
@@ -133,6 +138,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     setFailed(false)
     autoCollapsed.current = !fresh
     setStartedTs(claim.startedTs)
+    setToL1(!!claim.toL1)
     const onStage = (s: ClaimStage) => live() && advance(s)
     claim.listeners.add(onStage)
     claim.promise
@@ -174,6 +180,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     setExpanded(true)
     setFailed(false)
     setL1Open(false)
+    setToL1(false)
     autoCollapsed.current = false
     if (!fragment) {
       setLink(null)
@@ -197,14 +204,16 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [fragment])
 
   // The account, when unlocked, lets `sync_note` run under a real scope so `claimableFrom` is
-  // read reliably; before that the placeholder sender serves.
+  // read reliably; before that the placeholder sender serves. The token service names the
+  // contract whose Transfer event carries the creator's memo — without it the memo read fails.
   const account = claimDeps?.account
+  const tokenService = claimDeps?.tokenService
   const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
       obsidionWallet && contractService
-        ? { wallet: obsidionWallet, contractService, account }
+        ? { wallet: obsidionWallet, contractService, account, tokenService }
         : undefined,
-    [obsidionWallet, contractService, account],
+    [obsidionWallet, contractService, account, tokenService],
   )
 
   // Grace window: the claim's timestamp check runs at inclusion, so offer nothing the chain would
@@ -250,6 +259,43 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     start()
   }
 
+  // Registered in `running` like an ordinary claim, so a remount mid-prove re-attaches to the
+  // collapsed toast instead of offering Accept again. The stash clears only once the burn mined.
+  const claimToL1 = (
+    { recipient, screener, walletName }: ClaimToL1Choice,
+    onStage: (stage: WithdrawStage) => void,
+  ): Promise<void> => {
+    if (!fragment || !link) return Promise.resolve()
+    const live = running.get(fragment)
+    if (live) return live.promise
+    if (!claimDeps) {
+      return Promise.reject(new Error("The wallet is still loading — try again in a moment"))
+    }
+    const owned = fragment
+    const entry: RunningClaim = {
+      promise: claimLinkToL1(
+        claimDeps,
+        owned,
+        recipient,
+        screener,
+        (s) => {
+          onStage(s)
+          entry.stage = s
+          entry.listeners.forEach((l) => l(s))
+        },
+        walletName,
+      )
+        .then(() => clearClaimStash(owned))
+        .finally(() => running.delete(owned)),
+      startedTs: Date.now(),
+      listeners: new Set(),
+      toL1: true,
+    }
+    running.set(owned, entry)
+    follow(owned, entry, true)
+    return entry.promise
+  }
+
   const claimWithApple = () => {
     showErrorModal({
       title: "Not available yet",
@@ -264,21 +310,21 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }
 
   const modal =
-    !fragment || !link ? null : phase === "claiming" && expanded ? (
-      <ClaimProvingModal stage={stage} onCancel={() => setExpanded(false)} />
-    ) : phase === "view" && expanded && l1Open ? (
+    !fragment || !link ? null : l1Open ? (
       <ClaimToL1Modal
         link={link}
-        fragment={fragment}
-        deps={claimDeps}
+        ready={!!claimDeps}
         onClose={() => setL1Open(false)}
-        // The prompt closes at the passkey; the stash clears only once the burn has mined.
-        onHandOff={onDone}
-        onDone={() => {
-          clearClaimStash(fragment)
-          onDone()
+        // At the passkey the modal gives way to the collapsed rail toast; the burn runs on.
+        onHandOff={() => {
+          setL1Open(false)
+          autoCollapsed.current = true
+          setExpanded(false)
         }}
+        onConfirm={claimToL1}
       />
+    ) : phase === "claiming" && expanded ? (
+      <ClaimProvingModal stage={stage} onCancel={() => setExpanded(false)} />
     ) : phase === "view" && expanded ? (
       <ClaimLinkModal
         link={link}
@@ -295,7 +341,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       <Toast
         className="ww-claim-toast"
         kind="progress"
-        message="Preparing..."
+        message={toL1 ? "Withdrawing to Ethereum..." : "Preparing..."}
         actionLabel="Open"
         onAction={() => setExpanded(true)}
       />
@@ -303,7 +349,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       <Toast
         className="ww-claim-toast"
         kind="success"
-        message="All set, receiving now."
+        message={
+          toL1 ? "Withdrawal started — track it in notifications." : "All set, receiving now."
+        }
         onDismiss={onDone}
       />
     ) : failed && fragment ? (
@@ -322,7 +370,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
           node: (
             <ActivityListRow
               key="claim-pending"
-              counterparty="Receiving via paylink"
+              counterparty={toL1 ? "Paylink → Ethereum" : "Receiving via paylink"}
               timestamp="Preparing..."
               amount={`+$${link.amount}`}
               avatarIcon="clock"

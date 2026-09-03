@@ -14,6 +14,7 @@
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { TxHash } from "@aztec/stdlib/tx"
 import type { Address, Hex } from "viem"
 import { createPublicClient, parseUnits } from "viem"
 import {
@@ -24,6 +25,7 @@ import {
 import {
   ContractService,
   ensureContractRegisteredInPXE,
+  fetchWithdrawalsWithIds,
   getSipaBroadcasterArtifact,
   L1WithdrawalFinalizationReader,
   nextOperationId,
@@ -69,11 +71,27 @@ function l1Client() {
 }
 
 /** The live deployment's withdrawal coordinates, stamped on every new record. */
-async function currentDeployment(): Promise<WithdrawalDeployment | undefined> {
+export async function currentDeployment(): Promise<WithdrawalDeployment | undefined> {
   const config = getConfig()
   const tuple = await getOxideTuple(config)
   const wiring = resolveWithdrawalWiring(tuple, BigInt(config.l1ChainId))
   return wiring ? { portal: wiring.portal, pool: wiring.pool, l2Token: tuple.l2Token } : undefined
+}
+
+/**
+ * The withdrawal a burn tx published, read from its tx effect — the authoritative amount and tip,
+ * as opposed to whatever the caller believed it was burning. Undefined off the oxide rails.
+ */
+export async function publishedBurn(node: ObsidionWallet["node"], l2TxHash: string) {
+  const config = getConfig()
+  const wiring = resolveWithdrawalWiring(await getOxideTuple(config), BigInt(config.l1ChainId))
+  if (!wiring) return undefined
+  const { withdrawals } = await fetchWithdrawalsWithIds(
+    node,
+    TxHash.fromString(l2TxHash),
+    wiring.portalContext,
+  )
+  return withdrawals[0]
 }
 
 /**

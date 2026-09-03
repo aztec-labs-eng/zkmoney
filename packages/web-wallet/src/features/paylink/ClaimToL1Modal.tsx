@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
+import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import type { AddressScreener } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -17,8 +18,14 @@ import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { WITHDRAW_TIP_DISPLAY } from "../withdraw/WithdrawToWalletModal"
 import type { WithdrawStage } from "../withdraw/withdrawGateway"
-import { claimLinkToL1, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { PaymentLink } from "./types"
+
+/** What the caller needs to run `claimLinkToL1` once the user confirms. */
+export interface ClaimToL1Choice {
+  recipient: Address
+  screener: AddressScreener
+  walletName?: string
+}
 
 /**
  * Withdraw a paylink straight to Ethereum: the withdraw screen's recipient form (typed, pasted,
@@ -29,23 +36,22 @@ import type { PaymentLink } from "./types"
  */
 export function ClaimToL1Modal({
   link,
-  fragment,
-  deps,
+  ready,
   onClose,
   onHandOff,
-  onDone,
+  onConfirm,
 }: {
   link: PaymentLink
-  fragment: string
-  deps: SponsoredPaylinkDeps | undefined
+  /** The wallet can sign — the confirm CTA waits on it. */
+  ready: boolean
   onClose: () => void
   /**
    * The passkey ceremony ended: the burn now runs with no UI attached and the notifications panel
    * carries it. The caller leaves this surface (transfers navigate away; the Home prompt closes).
    */
   onHandOff: () => void
-  /** The burn mined. Fires after a hand-off too, so the caller can settle the paylink. */
-  onDone: () => void
+  /** Run the burn; the caller owns the promise so it outlives this modal. Resolves once mined. */
+  onConfirm: (choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void) => Promise<unknown>
 }) {
   const config = getConfig()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -90,36 +96,22 @@ export function ClaimToL1Modal({
   }, [stage])
 
   const run = async () => {
-    if (!deps) {
-      showReportableError(
-        new Error("The wallet is still loading — try again in a moment"),
-        "paylink:claim-l1",
-      )
-      return
-    }
+    if (!ready) return
     setPhase("working")
     setStage("building")
     setBeat("preparing")
     cancelled.current = false
     handedOff.current = false
     try {
-      await claimLinkToL1(
-        deps,
-        fragment,
-        getAddress(recipient),
-        screener,
-        (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
-          setStage(s)
-        },
-        name,
-      )
-      onDone()
+      await onConfirm({ recipient: getAddress(recipient), screener, walletName: name }, (s) => {
+        if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+        setStage(s)
+      })
+      // Mined before it signed (already-authorized session): leave the way a hand-off would.
+      if (!handedOff.current) onClose()
     } catch (e) {
-      if (handedOff.current) {
-        showReportableError(e, "paylink:claim-l1")
-        return
-      }
+      // Past the hand-off the caller's own surface reports the failure.
+      if (handedOff.current) return
       if (cancelled.current) {
         setPhase("confirm")
         return
@@ -310,8 +302,8 @@ export function ClaimToL1Modal({
               </div>
             </div>
             <PrimaryGradientButton
-              title={deps ? "Confirm Withdrawal" : "Connecting…"}
-              isDisabled={!deps}
+              title={ready ? "Confirm Withdrawal" : "Connecting…"}
+              isDisabled={!ready}
               onClick={run}
               style={{ width: "100%", height: 48 }}
             />
