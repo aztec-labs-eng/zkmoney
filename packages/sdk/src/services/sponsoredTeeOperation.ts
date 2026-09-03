@@ -238,8 +238,9 @@ export async function buildSponsoredTeeOperation(
     if (args.expectedWithdrawalAmount !== undefined) {
       const burned = collected.withdrawals.reduce((sum, w) => sum + w.amount, 0n)
       if (burned !== args.expectedWithdrawalAmount) {
+        // No amounts in the message: the simulated burn is private and errors get reported.
         throw new Error(
-          `buildSponsoredTeeOperation: batch burns ${burned} but ${args.expectedWithdrawalAmount} was expected`,
+          "buildSponsoredTeeOperation: withdrawal amount does not match the expected amount",
         )
       }
     }

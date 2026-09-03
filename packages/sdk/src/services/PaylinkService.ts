@@ -469,6 +469,8 @@ export class PaylinkService extends ServiceBase {
       paylinkKeys: { secretKey: claimParams.secret, publicKeys },
       depositTxHash: TxHash.fromString(claimParams.txHash),
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
+      // The burn carries no Transfer, so nothing to forward.
+      transferMeta: emptyTransferMeta().map((n) => new Fr(n)),
     })
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
       wallet: this.wallet,

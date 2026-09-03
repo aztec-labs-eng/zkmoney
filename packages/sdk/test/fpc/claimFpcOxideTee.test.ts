@@ -875,7 +875,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             teeUnsignedInteractions: [broadcast],
           },
         ),
-      ).rejects.toThrow(/was expected/)
+      ).rejects.toThrow(/does not match the expected amount/)
 
       const txHash = TxHash.fromString(
         await paylinkService.claimSponsoredPaylinkToL1(params, sponsor, {
