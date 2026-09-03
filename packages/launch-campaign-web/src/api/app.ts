@@ -32,7 +32,7 @@ import { ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
 import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
 import { parseAdmissionVerifyRequest, verifyAdmissionByAddress } from "./admissionVerify"
 import type { Auth, CampaignContext } from "./auth"
-import { dbTransaction, type Db } from "./db"
+import { dbGet, dbRun, dbTransaction, type Db } from "./db"
 import {
   claimedCategories,
   claimExists,
@@ -54,10 +54,12 @@ import {
   savePushSubscription,
 } from "./push"
 import { setAccessGranted } from "./access"
+import { resolveCamp, subjectAddress } from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
+  grantEntitlement,
   proxyCheckAvailability,
   proxyPredictAccount,
   proxyReserveName,
@@ -82,6 +84,7 @@ const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
 const ELIGIBILITY_CATEGORIES: number[] = Object.values(ELIGIBLE_ADDRESS_CATEGORY_ID)
 
 const MINUTE = 60_000
+
 
 /** The transport peer: the dev server's Node socket or the API Gateway event, duck-typed off c.env
  * (no AWS imports). Unspoofable, but behind the Vercel rewrite it is the edge, not the viewer. */
@@ -145,6 +148,7 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   originSecret: "",
   trustedProxyToken: "",
   rateLimitPepper: "launch-campaign-dev-pepper",
+  entitlementsToken: "",
 }
 
 export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignContext>): Hono {
@@ -195,6 +199,32 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
     if (!session) throw apiError(401, "Unauthorized")
     return session.user.id
+  }
+
+  /**
+   * Tells account-service what this user earned, so it prices their name accordingly. Called
+   * wherever a camp can be reached; idempotent on the far side, so a repeat is a no-op and a
+   * failure costs a retry on the user's next action rather than the tag.
+   */
+  async function syncEntitlement(userId: string): Promise<void> {
+    if (!ctx.entitlementsToken) return
+    const pushed = await dbGet<{ camp: string | null }>(
+      db,
+      `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
+      [userId],
+    )
+    if (pushed?.camp) return
+    const camp = await resolveCamp(db, userId)
+    if (camp === null) return
+    const subject = await subjectAddress(db, userId)
+    if (!subject) return
+    const granted = await grantEntitlement(
+      { accountServiceUrl: ctx.accountServiceUrl },
+      { subject, camp, token: ctx.entitlementsToken },
+    )
+    if (granted) {
+      await dbRun(db, `update "user" set "entitlement_camp" = ? where "id" = ?`, [camp, userId])
+    }
   }
 
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
@@ -357,6 +387,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       }
       return inserted
     })
+    if (awarded) await syncEntitlement(userId)
     return c.json({ awarded })
   })
 
@@ -366,6 +397,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
     if (!session) throw apiError(401, "Unauthorized")
     const links = await ensureInviteLinks(db, session.user.id)
+    await syncEntitlement(session.user.id)
     const handle = (session.user as { handle?: string | null }).handle ?? null
     if (links.some((link) => !link.ogImageKey)) {
       // Card generation failed at sign-up (or predates configuration); retry off-request.
@@ -393,6 +425,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   /** The signed-in user's admission state (src/api/rewards.ts). */
   app.get("/api/admission", async (c) => {
     const userId = await requireUserId(c)
+    await syncEntitlement(userId)
     const state = await admissionState(db, userId)
     // Sessions cascade away with their user row; reaching here without one is a delete race.
     if (!state) throw apiError(404, "Unknown user")

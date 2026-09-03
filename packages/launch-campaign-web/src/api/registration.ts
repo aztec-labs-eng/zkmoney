@@ -318,3 +318,43 @@ export async function proxyPredictAccount(
     return { status: 503, body: { error: "claim server unavailable" } }
   }
 }
+
+export interface GrantEntitlementRequest {
+  subject: string
+  camp: string
+  /** Shared bearer token; both services must carry the same value. Empty skips the call, which is
+   * what an environment with no token configured wants — account-service does not mount the route
+   * there either. */
+  token: string
+}
+
+/**
+ * Tells account-service that `subject` earned their tag, so it quotes the reduced schedule when
+ * they register (`POST /domain/entitlements`). Server-to-server: the caller is this service, not a
+ * user, so it presents a shared bearer token rather than a bootstrap-key signature.
+ *
+ * Best-effort by design. The write is idempotent on the far side, and every path that can grant one
+ * runs again on the user's next action, so a failure here costs a retry rather than the tag. It is
+ * never allowed to fail the request that triggered it.
+ */
+export async function grantEntitlement(
+  deps: Pick<ReserveNameDeps, "accountServiceUrl">,
+  req: GrantEntitlementRequest,
+): Promise<boolean> {
+  if (!req.token) return false
+  try {
+    const result = await postJson(
+      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/entitlements`,
+      { "content-type": "application/json", authorization: `Bearer ${req.token}` },
+      JSON.stringify({ subject: req.subject, camp: req.camp }),
+    )
+    if (result.status >= 400) {
+      console.error("[entitlements] account-service refused the grant:", result.status, result.body)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.error("[entitlements] account-service unreachable:", err)
+    return false
+  }
+}

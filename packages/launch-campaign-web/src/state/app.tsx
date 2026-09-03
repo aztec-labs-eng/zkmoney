@@ -32,7 +32,7 @@ import {
 } from "../mocks"
 import { useAdmission } from "./useAdmission"
 
-export type Screen = "landing" | "verified" | "queue"
+export type Screen = "landing" | "queue"
 
 /** Sub-flows presented as modals over Queue Actions. */
 export type Flow = "verify-zk" | "verify-aztec" | "share-tag" | "invite" | "notifications" | null
@@ -45,6 +45,8 @@ interface AppState {
   flow: Flow
   /** True when the notifications modal was auto-opened on first arrival (vs the footer link). */
   notificationsAutoOpened: boolean
+  /** True only for the render right after joining, so the celebration does not repeat on return. */
+  justJoined: boolean
   /** True while a `?joined=1` page load waits for get-session before painting. */
   completingSignIn: boolean
   /** True until the session and admission are known; the shell shows the boot splash instead of
@@ -74,9 +76,7 @@ const AppContext = createContext<AppState | null>(null)
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const devScreen =
-    initialScreenParam === "landing" ||
-    initialScreenParam === "verified" ||
-    initialScreenParam === "queue"
+    initialScreenParam === "landing" || initialScreenParam === "queue"
       ? initialScreenParam
       : null
   // A joined user reloading resumes at Queue Actions; the one-time verified screen is not repeated.
@@ -93,6 +93,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tagShared, setShared] = useState<boolean>(isTagShared)
   const [flow, setFlow] = useState<Flow>(null)
   const [notificationsAutoOpened, setNotificationsAutoOpened] = useState(false)
+  // Confetti belongs to the moment of joining, not to every later visit.
+  const [justJoined, setJustJoined] = useState(false)
   const { admissionStatus, queuePosition, settled, setAdmissionStatus } = useAdmission(
     user !== null,
   )
@@ -101,7 +103,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const join = useCallback((joined: WaitlistUser) => {
     setJoined(true)
     setUser(joined)
-    setScreen("verified")
+    setJustJoined(true)
+    setScreen("queue")
+    if (!isNotificationsModalSeen()) {
+      setNotificationsModalSeen(true)
+      setNotificationsAutoOpened(true)
+      setFlow("notifications")
+    }
   }, [])
 
   const arriveAtQueue = useCallback((sharedTag: boolean) => {
@@ -240,6 +248,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tagShared,
       flow,
       notificationsAutoOpened,
+      justJoined,
       completingSignIn,
       booting: booting || (user !== null && !settled),
       admissionStatus,
@@ -264,6 +273,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tagShared,
       flow,
       notificationsAutoOpened,
+      justJoined,
       completingSignIn,
       booting,
       settled,

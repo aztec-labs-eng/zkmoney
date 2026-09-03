@@ -5,13 +5,17 @@
  *                             issues nothing — a pre-commit check before the passkey ceremony
  *   GET  /domain/account    - open; the OxideAccount predicted for a bootstrap EOA — the subject a
  *                             reservation must bind so the wallet's later sign replays it
- *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline} plus an
- *                             optional campaign fee waiver
+ *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
+ *                             against the subject's recorded entitlement
+ *   POST /domain/entitlements - shared-token; the campaign records that a subject earned their tag.
+ *                             Unmounted when no token is configured
  *
- * Middleware order matters: rate-limit (per IP, charged per distinct name) -> validate ->
+ * Middleware order matters: rate-limit (per viewer, charged per distinct name) -> validate ->
  * credential gate (bootstrap-key signature) -> handler (sign). The gate's clientDataHash binds the
  * signature to this exact (nameHash, userAddress).
  */
+
+import { timingSafeEqual } from "crypto"
 
 import { Router, type Request, type RequestHandler } from "express"
 import { z } from "zod"
@@ -50,12 +54,46 @@ const AccountSchema = z.object({
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
 
+/** Camps the campaign may record. Both earn the same schedule; the value is kept for operators
+ * reading the table, not to branch on. */
+const EntitlementSchema = z.object({
+  subject: z.string().regex(ADDRESS, "subject must be a 0x 20-byte address"),
+  camp: z.enum(["zkmoney", "invites"]),
+})
+
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   limiters: Pick<AccountServiceLimiters, "onboardingGated">,
+  entitlementsToken: string,
 ): Router {
   const router = Router()
+
+  /**
+   * Server-to-server write from the campaign: "this subject earned the tag". Gated by a shared
+   * bearer token, not the bootstrap-key credential — the caller is a service, and no user request
+   * may reach it. An unset token leaves the route unmounted, so a deployment that never configured
+   * one cannot be written to at all.
+   */
+  if (entitlementsToken) {
+    router.post("/entitlements", validateRequest(EntitlementSchema), async (req, res) => {
+      const presented = (req.header("authorization") ?? "").replace(/^Bearer /, "")
+      const expected = entitlementsToken
+      const ok =
+        presented.length === expected.length &&
+        timingSafeEqual(Buffer.from(presented), Buffer.from(expected))
+      if (!ok) {
+        res.status(401).json({ error: "unauthorized" })
+        return
+      }
+      try {
+        const created = await service.grantEntitlement(req.body.subject, req.body.camp)
+        res.json({ created })
+      } catch (err) {
+        respondHttpError(res, err, "domain/entitlements")
+      }
+    })
+  }
 
   router.get("/info", (_req, res) => {
     res.json({
@@ -109,6 +147,9 @@ export function createDomainRouter(
           keyId: `${ctx.credentialKind ?? "test"}:${req.body.keyId}`,
           nameHash: req.body.nameHash,
           userAddress: req.body.userAddress,
+          // Test mode runs the gate as a pass-through and stamps no subject; the caller's keyId
+          // stands in there, where nothing is a security property anyway.
+          credentialSubject: (ctx.credentialSubject ?? req.body.keyId) as `0x${string}`,
         })
         res.json(out)
       } catch (err) {

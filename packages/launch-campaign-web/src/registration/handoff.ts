@@ -33,9 +33,11 @@ export interface ReservationHint {
   terms?: SignedTermsResponse
 }
 
-/** Deposit within this many days of reserving and the tag costs nothing; after it, only the
- * standard schedule is offered. The claim server remains the authority on any single name. */
-export const FREE_TAG_WINDOW_DAYS = 3
+/** How long a reserved tag is held, matching the claim server's own hold
+ * (ACCOUNT_RESERVATION_HOLD_SECONDS). The landing page and the waitlist screen both quote it, so
+ * the number a user is shown is the number that is enforced. The claim server stays the authority
+ * on any single name. */
+export const FREE_TAG_WINDOW_DAYS = 7
 const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
 
 /** Public material of the passkey the campaign created, letting the wallet assert that one
@@ -72,16 +74,24 @@ function storedReservation(handle: string): ReservationHint | null {
  * omitted when unknown.
  * `terms` is the operator-signed SignedTerms struct, base64url JSON: the amounts the controller
  * verifies, so the wallet can quote this name without re-deriving them.
+ *
+ * `tagEarned` says which route the user took. The free-tag hints ride on it, so the paid route
+ * cannot hand the wallet a waiver: a reservation may carry a free quote from before the tag was
+ * gated on earning it, and passing that through is what made the paid button register for nothing.
  */
 export function buildWalletHandoffUrl(
   base: string,
   handle: string,
   reservation: ReservationHint | null,
   passkey: PasskeyHint | null,
+  tagEarned: boolean,
 ): string {
   const params = new URLSearchParams({ entry: "passkey", src: "campaign" })
-  if (reservation?.free) params.set("fee", "waived")
-  if (reservation?.terms) params.set("terms", encodeTerms(reservation.terms))
+  if (tagEarned && reservation?.free) params.set("fee", "waived")
+  const freeTerms = reservation?.terms?.fee === "0"
+  if (reservation?.terms && (tagEarned || !freeTerms)) {
+    params.set("terms", encodeTerms(reservation.terms))
+  }
   if (reservation?.deadline) params.set("until", reservation.deadline)
   if (passkey) {
     params.set("cred", passkey.credentialId)
@@ -117,11 +127,12 @@ function encodeTerms(terms: SignedTermsResponse): string {
   return btoa(JSON.stringify(terms)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
-export function walletHandoffUrl(handle: string): string {
+export function walletHandoffUrl(handle: string, tagEarned = false): string {
   return buildWalletHandoffUrl(
     walletBaseUrl(),
     handle,
     storedReservation(handle),
     passkeyHandoffHint(),
+    tagEarned,
   )
 }

@@ -146,7 +146,10 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       namePolicyStore,
       chainNow,
     )
-    app.use("/domain", createDomainRouter(domainService, gateDeps, limiters))
+    app.use(
+      "/domain",
+      createDomainRouter(domainService, gateDeps, limiters, config.entitlementsToken),
+    )
   }
 
   app.get("/health", (_req, res) => {

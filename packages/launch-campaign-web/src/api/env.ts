@@ -54,6 +54,8 @@ export interface ServerEnv {
   /** Shared with account-service, letting this app name the viewer a proxied call is made for so
    * its limiter budgets per visitor rather than per Lambda; "" leaves that keying to the peer. */
   trustedProxyToken: string
+  /** Shared bearer token for account-service's entitlements route; "" skips the write. */
+  entitlementsToken: string
   /** Wire domain the availability proxy hashes handles against (`/domain/available`). Read from the
    * SAME `VITE_ENS_DOMAIN` the client hashes with, so the checked name can never drift from the
    * reserved one. */
@@ -120,6 +122,11 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   // address. Must match ACCOUNT_TRUSTED_PROXY_TOKEN there.
   const trustedProxyToken = env.ACCOUNT_TRUSTED_PROXY_TOKEN?.trim() ?? ""
 
+  // The SAME variable account-service reads: one secret, one name, so it cannot be set on one
+  // side and forgotten on the other. Unset skips the write, and account-service leaves the route
+  // unmounted there too.
+  const entitlementsToken = env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? ""
+
   // The client's own `VITE_ENS_DOMAIN` (visible to the server via process.env), so one value feeds
   // both the reserve hash and the availability hash; same default as Register.tsx.
   const ensDomain = env.VITE_ENS_DOMAIN?.trim() || "oxidestaging.eth"
@@ -180,6 +187,7 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     accountServiceUrl,
     originSecret,
     trustedProxyToken,
+    entitlementsToken,
     ensDomain,
     db,
     inviteBaseUrl,

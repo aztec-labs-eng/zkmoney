@@ -52,7 +52,7 @@ export interface AccountServiceConfig {
 
   /** Reservation lease (plan U5): re-drive allowed once a reserved row's lease lapses. */
   reservationLeaseSeconds: number
-  /** How long a reservation holds a name from its FIRST reserve (campaign spec: 15 days max);
+  /** How long a reservation holds a name from its FIRST reserve (campaign spec: 7 days);
    *  re-signs inside a live hold never extend it. */
   reservationHoldSeconds: number
   /** Max reserve attempts per (device, name) before giving up (plan U5). */
@@ -62,6 +62,9 @@ export interface AccountServiceConfig {
   registrationFee: bigint
   registrationMin: bigint
   /** Reduced schedule for the first `reducedTermsMax` names. Both default 0 — the grant waives fee AND minimum. */
+  /** Bearer token the campaign presents to write entitlements. Empty disables the route, so an
+   * unconfigured deployment cannot be written to. */
+  entitlementsToken: string
   waivedFee: bigint
   waivedMin: bigint
   /**
@@ -260,10 +263,11 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
       10,
     ),
     reservationLeaseSeconds: parseInt(process.env.ACCOUNT_RESERVATION_LEASE_SECONDS ?? "120", 10),
-    reservationHoldSeconds: parseInt(process.env.ACCOUNT_RESERVATION_HOLD_SECONDS ?? "1296000", 10),
+    reservationHoldSeconds: parseInt(process.env.ACCOUNT_RESERVATION_HOLD_SECONDS ?? "604800", 10),
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
     registrationFee: parseBigIntEnv("ACCOUNT_REGISTRATION_FEE", standardFallback),
     registrationMin: parseBigIntEnv("ACCOUNT_REGISTRATION_MIN", standardFallback),
+    entitlementsToken: process.env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? "",
     waivedFee: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_FEE", 0n),
     waivedMin: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_MIN", 0n),
     reducedTermsMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),

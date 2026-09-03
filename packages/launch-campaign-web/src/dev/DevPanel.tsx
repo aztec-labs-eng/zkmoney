@@ -82,7 +82,7 @@ export function DevPanel() {
 
       <label>Screen</label>
       <div className="lcw-dev__row">
-        {(["landing", "verified", "queue"] as const).map((screen) => (
+        {(["landing", "queue"] as const).map((screen) => (
           <button
             key={screen}
             className={app.screen === screen ? "is-active" : ""}

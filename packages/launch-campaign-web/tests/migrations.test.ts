@@ -27,6 +27,7 @@ const ALL_MIGRATIONS = [
   "0015_signup_source.sql",
   "0016_facts_forwarder.sql",
   "0017_rate_limit.sql",
+  "0018_entitlement_sync.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
