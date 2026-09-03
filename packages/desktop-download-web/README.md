@@ -120,6 +120,14 @@ Anything bundled here must stay repository-committed for that to hold.
 change still runs this package's checks; every other markdown path is stripped before CI computes
 its flags.
 
+Review notes live in the content as HTML comments (`<!-- CONFLICT: ... -->`, `TODO`, `NAMING`, and
+so on). They do not show on the page but they ship in its source, so the production build refuses
+while any remain: the `docs-review-comment-guard` plugin in `vite.config.ts` fails `vite build` when
+`VERCEL_ENV=production` (set only by the `main` deploy's `vercel build --target=production`) and any
+file under `content/` contains `<!--`, listing every site. PR previews, the staging slot, CI's own
+build check and local builds are unaffected. `src/reviewComments.ts` holds the logic;
+`test/reviewComments.test.ts` pins it.
+
 The FAQ is the one page that is not a markdown file. `content/faq.json` is a list of
 `{ id, status, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list, kebab-case
 unique ids, `status` of `draft` or `published`, no blank question or answer) and renders the list as one markdown document, so the page goes
