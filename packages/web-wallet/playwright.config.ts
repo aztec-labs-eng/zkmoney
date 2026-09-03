@@ -23,6 +23,13 @@ export default defineConfig({
   // Pulls the sandbox chain clock up to wall time before anything runs — see the file.
   globalSetup: "./e2e/support/global-setup.ts",
   workers: 1,
+  // The preflight pins what Chromium's virtual authenticators report (attachment, backup flags,
+  // PRF) before any product spec depends on it. A project dependency is what orders it: with one
+  // worker Playwright otherwise runs files alphabetically, and "preflight" sorts after most of them.
+  projects: [
+    { name: "preflight", testMatch: /preflight\/.*\.spec\.ts/ },
+    { name: "wallet", testIgnore: /preflight\//, dependencies: ["preflight"] },
+  ],
   timeout: 600_000,
   expect: { timeout: 30_000 },
   // CI abandons the shard on the first failure. These specs are minutes long and share one
@@ -64,6 +71,9 @@ export default defineConfig({
     // (creation rejects otherwise). paylink.spec.ts mirrors both numbers.
     env: {
       VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
+      // Product specs drive Chromium's virtual authenticators, which the hybrid hint is for
+      // steering a real sheet away from; the preflight spec exercises the hint on its own.
+      VITE_E2E_SUPPRESS_PASSKEY_HINTS: "true",
       VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "1200",
       VITE_E2E_PAYLINK_GRACE_SECONDS: "600",
       ...bootModeEnv,
