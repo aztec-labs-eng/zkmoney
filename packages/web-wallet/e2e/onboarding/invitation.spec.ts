@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { expectRegistrationSheet } from "../support/onboarding"
 
 // Invitation-page states (ULT-667) that the full onboarding flow doesn't exercise:
 // validation gating, the error state, the log-in route, and the no-passkey branch.
@@ -55,9 +56,7 @@ test("a browser without passkey support is detected and explained", async ({ pag
   // Unlock access adopts the typed handle directly and opens the deposit terms, where the
   // ceremony would start — so that is where the capability check has to bite.
   await page.getByTestId("unlock-access").click()
-  await expect(page.getByRole("heading", { name: `Register @${handle}` })).toBeVisible({
-    timeout: 30_000,
-  })
+  await expectRegistrationSheet(page, handle)
   await expect(page.getByText(/This browser doesn't support passkeys/)).toBeVisible()
   await expect(page.getByRole("button", { name: /^Deposit/ })).toBeDisabled()
 })

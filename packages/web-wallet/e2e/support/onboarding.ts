@@ -55,6 +55,24 @@ export async function revealedDepositAddress(page: Page, timeoutMs = 300_000): P
  *
  * Returns the account's L2 address from the persisted identity.
  */
+/**
+ * The registration sheet is open and showing this tag.
+ *
+ * The heading names the route the tag takes, waived or bought, and the tag sits beside it in its
+ * own pill rather than inside the heading. One string cannot cover both routes, so match the
+ * heading by either name and assert the tag separately.
+ */
+export async function expectRegistrationSheet(
+  page: Page,
+  handle: string,
+  timeoutMs = 30_000,
+): Promise<void> {
+  await expect(
+    page.getByRole("heading", { name: /^(Activate account|Get instant access)$/ }),
+  ).toBeVisible({ timeout: timeoutMs })
+  await expect(page.getByText(`@${handle}`, { exact: true })).toBeVisible()
+}
+
 export async function onboard(
   page: Page,
   handle: string,
@@ -66,9 +84,7 @@ export async function onboard(
   // The claim-link handle prefills the input; Unlock access adopts it directly and the claim
   // status is a real Registry read. It opens the register dialog with the deposit terms.
   await page.getByTestId("unlock-access").click()
-  await expect(page.getByRole("heading", { name: `Register @${handle}` })).toBeVisible({
-    timeout: 30_000,
-  })
+  await expectRegistrationSheet(page, handle)
   // Deposit: real passkey ceremony, then the claim chains automatically on the same spinner and
   // the pending step reveals the registration deposit address.
   await page.getByRole("button", { name: /^Deposit/ }).click()
