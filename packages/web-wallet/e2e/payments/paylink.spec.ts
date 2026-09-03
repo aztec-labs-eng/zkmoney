@@ -14,12 +14,13 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 // stored-unclaimed-deposit rail (L1 portal deposit; the browser PXE stores the hint and the first
 // spend claims it lazily IN the same tx) → creates a DIRECT link (ClaimFPC-sponsored, TEE-attested
 // deposit on a counterfactual escrow, single sim, in-browser proof) and CANCELS it inside its
-// grace window (sponsored, sender-authorized refund) → creates a second direct link, which a
-// separately onboarded recipient opens, waits out the grace on, and claims (sponsored
-// claim(recipient), recipient-authorized) → creates an EMAIL-locked link on the same rail (escrow
-// bound to the recipient email's hash; web is create-only — claiming an email link is app-side, so
-// the link view shows the lock and no claim CTA) → waits out the e2e-shortened email claim window
-// and RECLAIMS the escrow (sponsored, sender-authorized refund). Requires the mock enclave
+// grace window (sponsored, sender-authorized refund) → creates a second direct link, which the
+// creator and a separately onboarded recipient both open into Home's claim modal; the recipient
+// waits out the grace and claims (sponsored claim(recipient), recipient-authorized) → creates an
+// EMAIL-locked link on the same rail (escrow bound to the recipient email's hash; the modal offers
+// the Google claim, which the e2e build cannot run) → waits out the e2e-shortened email claim
+// window and RECLAIMS the escrow from its detail sheet (sponsored, sender-authorized refund).
+// Requires the mock enclave
 // registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE txs mined and the
 // escrow paid.
 // Mirror VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS / VITE_E2E_PAYLINK_GRACE_SECONDS in
@@ -85,9 +86,9 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await page.getByRole("button", { name: "Done" }).click()
   await goHome(page)
 
-  // ── A second direct link, this time claimed by someone else. The creator's refund window runs
-  // to expiry, so their own link view offers Cancel (never Claim) for the whole claim window; the
-  // recipient sees a countdown during grace and Claim once the chain clock crosses `from_claimable`.
+  // ── A second direct link, this time claimed by someone else. /link hands every signed-in
+  // browser to Home's claim modal, the creator included: both see a countdown during grace and
+  // Accept once the chain clock crosses `from_claimable`.
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
@@ -100,34 +101,30 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
 
   // Creator's view: the link is self-contained in the fragment. Amounts render at the token's real
-  // decimals (formatUnits), so 5 tokens display as "$5".
+  // decimals (formatUnits), so 5 tokens display as "$5". The countdown state offers Close only.
   await openLink(page, linkUrl)
   await expect(page.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByText("not claimable yet")).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole("button", { name: "Cancel link" })).toBeVisible()
-  await expect(page.getByTestId("link-claim")).toHaveCount(0)
+  await expect(page.getByText("Claim available in")).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0)
+  await page.getByRole("button", { name: "Close" }).last().click()
 
-  // Recipient: /link hands a signed-in non-creator to Home's claim modal — a countdown and no
-  // Accept during grace. Its PXE reads the note when it catches up; the status check retries
-  // until then.
+  // Recipient: the same modal. Its PXE reads the note when it catches up; the status check
+  // retries until then.
   await openLink(recipient, linkUrl)
   await expect(recipient.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(recipient.getByText("Claim available in")).toBeVisible({ timeout: 180_000 })
   await expect(recipient.getByRole("button", { name: "Accept" })).toHaveCount(0)
 
-  // Warp the chain past the grace window; the 1s chain-time poll flips both views without a reload.
+  // Warp the chain past the grace window; the 1s chain-time poll flips the modal without a reload.
   await warpChainBy(GRACE_SECONDS + 5)
-  await expect(page.getByText("Nobody has claimed this link yet")).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole("button", { name: "Cancel link" })).toBeVisible()
   // Claim: sponsored, payout to the recipient's account; success is the rail toast.
   await recipient.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })
   await raceErrorModal(recipient, "All set, receiving now.")
   await recipientContext.close()
 
   // ── Email-locked create on the same sponsored rail. The escrow binds the
-  // recipient email's hash + the zkJWT vkey + the OidcKeyRegistry; web is
-  // create-only, so the link view must show the lock and offer NO claim CTA.
+  // recipient email's hash + the zkJWT vkey + the OidcKeyRegistry.
   await goHome(page)
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("3")
@@ -143,27 +140,36 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Additional information")
 
-  // View: flavor + email hint decode from the fragment alone; claiming is handed off to the app.
-  // Nothing has advanced the chain clock since the link was created, so the window is still open.
-  await openLink(page, await copyLink(page))
-  await expect(page.getByText("locked to friend@example.com")).toBeVisible({ timeout: 60_000 })
+  const emailLinkUrl = await copyLink(page)
+  await mineBlocks(PXE_NOTE_LAG_BLOCKS)
+
+  // View: the creator lands on Home's email claim modal; flavor decodes from the fragment alone.
+  // Past the grace it offers the Google claim, which the e2e build (no Google client) cannot run.
+  await warpChainBy(GRACE_SECONDS + 5)
+  await openLink(page, emailLinkUrl)
+  await expect(page.getByText("$3", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Unclaimed", { exact: true })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
-  await expect(page.getByTestId("link-copy")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Claim with Google" })).toBeVisible({
+    timeout: 60_000,
+  })
+  await page.getByRole("button", { name: "Close" }).click()
 
   // ── Drive the expiry by warping the chain exactly past the window, rather than mining blocks
   // and depending on how much clock each one happens to carry.
   await warpChainBy(EMAIL_CLAIM_WINDOW_SECONDS * 2)
-  // ── Reclaim: reload (the MSK is memory-lost, so the creator re-unlocks with the passkey) and
-  // reclaim the escrow — a ClaimFPC-sponsored, sender-authorized expired-branch refund.
+  // ── Reclaim from the link's own detail sheet: reload (the MSK is memory-lost, so the creator
+  // re-unlocks with the passkey), open the newest feed row, and reclaim the escrow — a
+  // ClaimFPC-sponsored, sender-authorized expired-branch refund.
   await page.reload()
-  await expect(page.getByText("expired unclaimed")).toBeVisible({ timeout: 60_000 })
-  await page.getByRole("button", { name: "Sign in with passkey" }).click()
-  await expect(page.getByRole("button", { name: "Reclaim funds" })).toBeVisible({
-    timeout: 120_000,
-  })
+  await page.getByRole("button", { name: "Unlock with passkey" }).click({ timeout: 60_000 })
+  await page
+    .getByRole("button", { name: "Open transaction details" })
+    .first()
+    .click({ timeout: 120_000 })
+  await page.getByRole("button", { name: "Reclaim funds" }).click({ timeout: 120_000 })
+  await expect(page.getByText("Reclaim these funds")).toBeVisible()
   await page.getByRole("button", { name: "Reclaim funds" }).click()
-  await raceErrorModal(page, "Refunded to your account")
+  await raceErrorModal(page, "Funds reclaimed")
 })
 
 /** In-app return to Home (no reload — a reload would memory-lose the MSK). */
