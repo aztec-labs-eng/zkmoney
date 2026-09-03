@@ -147,6 +147,8 @@ describe("claimSponsoredPaylinkToL1 wiring", () => {
     ])
     expect(args.accountCall).toBeUndefined()
     expect(args.intentHashes).toBeUndefined()
+    // The link's amount is untrusted; the finalizer must refuse a note that burns anything else.
+    expect(args.expectedWithdrawalAmount).toBe(linkParams.amount)
     const opts = sendTx.mock.calls[0]![1] as any
     expect(opts.sendMessagesAs).toBe(USER_ADDR)
     expect(opts.kind).toBe("paylink-claim")

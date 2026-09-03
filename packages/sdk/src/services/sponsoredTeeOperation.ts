@@ -99,6 +99,12 @@ export interface SponsoredTeeOperationArgs {
    * address, so they never reach the attestation. Matched by address or `ByAny` — no class witness.
    */
   teeUnsignedInteractions?: ContractFunctionInteraction[]
+  /**
+   * Abort before the enclave signs unless the batch burns exactly this much. Guards a
+   * caller-planned L1 leg (a swap escrow sized off a paylink's advertised amount) against a note
+   * that holds less than the link claims.
+   */
+  expectedWithdrawalAmount?: bigint
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
   /** First-tx subscribe: ride `subscribe_with_name_claim` instead of `sponsor`. */
@@ -146,9 +152,7 @@ export async function buildSponsoredTeeOperation(
   if (operations.length === 0) {
     throw new Error("buildSponsoredTeeOperation called with no operations")
   }
-  const teeUnsigned = await Promise.all(
-    (args.teeUnsignedInteractions ?? []).map(toCallAndCapsules),
-  )
+  const teeUnsigned = await Promise.all((args.teeUnsignedInteractions ?? []).map(toCallAndCapsules))
   const fixedCalls = (args.accountCall ? 1 : 0) + teeUnsigned.length + 1 // auth? + unsigned + publish_da
   if (operations.length + fixedCalls > MAX_SPONSORED_CALLS) {
     throw new Error(
@@ -230,6 +234,15 @@ export async function buildSponsoredTeeOperation(
     const anchorBlockHash = await anchorBlockHeader.hash()
 
     const collected = collectAccountingEffects(tokenContract.address, simResult.offchainEffects)
+
+    if (args.expectedWithdrawalAmount !== undefined) {
+      const burned = collected.withdrawals.reduce((sum, w) => sum + w.amount, 0n)
+      if (burned !== args.expectedWithdrawalAmount) {
+        throw new Error(
+          `buildSponsoredTeeOperation: batch burns ${burned} but ${args.expectedWithdrawalAmount} was expected`,
+        )
+      }
+    }
 
     const deposits: SpentDeposit[] = []
     if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {

@@ -766,6 +766,20 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       })
       const broadcast = swapBroadcastCall(broadcaster, plan, { swapEscrowFactory, dai })
 
+      // A link advertising more than its note holds is refused before the burn signs — the escrow
+      // was sized off the advertised amount and a smaller burn would strand in it.
+      await expect(
+        paylinkService.claimSponsoredPaylinkToL1(
+          { ...params, amount: PAYLINK_AMOUNT * 2n },
+          sponsor,
+          {
+            l1Recipient: EthAddress.fromString(plan.escrow),
+            ...tips,
+            teeUnsignedInteractions: [broadcast],
+          },
+        ),
+      ).rejects.toThrow(/was expected/)
+
       const txHash = TxHash.fromString(
         await paylinkService.claimSponsoredPaylinkToL1(params, sponsor, {
           l1Recipient: EthAddress.fromString(plan.escrow),

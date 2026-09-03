@@ -1489,6 +1489,9 @@ export class PaylinkService extends ServiceBase {
         ),
         operationClassWitnesses: [await contractClassWitness(instance)],
         teeUnsignedInteractions: args.teeUnsignedInteractions,
+        // The link's amount is plaintext in the URL and sizes any swap escrow the caller planned;
+        // a note holding less would strand the burn in an escrow that never executes.
+        expectedWithdrawalAmount: claimParams.amount,
         claim: sponsor.subscribe?.claim,
       },
     )
