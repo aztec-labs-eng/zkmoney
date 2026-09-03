@@ -57,7 +57,6 @@ export interface UserProfileSecurity {
   email: SecurityItemStatus
   biometrics: SecurityItemStatus
   secretKeyBackup: SecurityItemStatus
-  signingKeyBackup: SecurityItemStatus
 }
 
 export interface UserProfileReferral {
@@ -90,7 +89,6 @@ export interface UserProfileSettings {
 export interface SecurityLevelSignals {
   passkeyEnrolled: boolean
   secretKeyBackup: boolean
-  signingKeyBackup: boolean
 }
 
 /** Persisted shape of `UserProfileStorage`. Subset of `UserProfileSettings`. */
@@ -104,7 +102,6 @@ export interface PersistedUserProfile {
   discoverable: boolean
   notificationsEnabled: boolean
   secretKeyBackup: boolean
-  signingKeyBackup: boolean
 }
 
 export const DEFAULT_PERSISTED_USER_PROFILE: PersistedUserProfile = {
@@ -117,5 +114,4 @@ export const DEFAULT_PERSISTED_USER_PROFILE: PersistedUserProfile = {
   discoverable: false,
   notificationsEnabled: false,
   secretKeyBackup: false,
-  signingKeyBackup: false,
 }

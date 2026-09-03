@@ -16,14 +16,10 @@
  * without a sandbox. `ObsidionWallet.proveCancel` does the IO (read pending
  * record, receipt probe, run prove inside `withProvingScope`).
  *
- * Mirrors the ABI shape of `recover_account` from `recovery.ts` since both
- * use the same master-key-knowledge auth pattern + FPC-fee-only call shape.
- * The Noir variant ships in the contract changes (already merged); the
- * artifact at `packages/contracts/src/artifacts/ObsidionAccountAlpha.ts`
+ * The artifact at `packages/contracts/src/artifacts/ObsidionAccountAlpha.ts`
  * exposes:
- *   entrypoint_cancel(fee_method: u8, fee_call: FunctionCall, tx_nonce: Field,
- *                     ovsk_m_hi: Field, ovsk_m_lo: Field,
- *                     tsk_m_hi: Field, tsk_m_lo: Field)
+ *   entrypoint_cancel(fee_call: FunctionCall, tx_nonce: Field, ovsk_m_hi: Field,
+ *                     ovsk_m_lo: Field, tsk_m_hi: Field, tsk_m_lo: Field)
  */
 
 import { Fr } from "@aztec/aztec.js/fields"
@@ -42,14 +38,13 @@ import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
  * Master-key components needed by `entrypoint_cancel`'s
  * `verify_master_key_ownership(...)` check on-chain.
  *
- * Identical shape to the existing `recover_account` derivation: ovsk_m and
- * tsk_m are decomposed to `(hi, lo)` field pairs since the on-chain helper
- * takes them as 4 separate Field arguments rather than as Grumpkin scalars.
+ * ovsk_m and tsk_m are decomposed to `(hi, lo)` field pairs since the
+ * on-chain helper takes them as 4 separate Field arguments rather than as
+ * Grumpkin scalars.
  *
  * The only legitimate origin for these scalars is the wallet master secret
- * key passed through `deriveMasterOutgoingViewingSecretKey` and
- * `sha512ToGrumpkinScalar([msk, DomainSeparator.TSK_M])` respectively (see
- * `recovery.ts` for the canonical derivation).
+ * key: `ovsk = deriveMasterOutgoingViewingSecretKey(msk)` and
+ * `tsk = sha512ToGrumpkinScalar([msk, DomainSeparator.TSK_M])`.
  */
 export interface MasterKeyScalars {
   readonly ovsk: { hi: Fr; lo: Fr }
@@ -59,7 +54,7 @@ export interface MasterKeyScalars {
 /**
  * Provider abstraction for the master-key components. The SDK does NOT
  * import the mobile auth code; mobile wires up a concrete provider (e.g.
- * `MobileAlphaAuthMasterKeyProvider`) at wallet construction. Tests pass a
+ * `MobileMasterKeyProvider`) at wallet construction. Tests pass a
  * fake provider with deterministic scalars.
  *
  * Two methods, one each for ovsk and tsk, so an implementation may cache /
@@ -95,18 +90,15 @@ export interface BuildCancelTxRequestParams {
  * Build a `TxExecutionRequest` for `entrypoint_cancel`.
  *
  * Encodes the args in the order required by the Noir ABI:
- *   [fee_method, fee_call, tx_nonce, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo]
+ *   [fee_call, tx_nonce, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo]
  *
  * Implementation notes:
- *   - The `fee_method` arg is the integer `accountFeePaymentMethodOptions`
- *     enum from the merged FeeOptions (mirrors recover_account's fee_method).
  *   - The `fee_call` struct mirrors `authwit::entrypoint::function_call::FunctionCall`
  *     and is built from the FIRST call in the FPC payment method's
  *     `getExecutionPayload()` output. FPC payment methods always emit
  *     exactly one fee call (see `ObsidionFeeJuicePaymentMethod` etc.). When
- *     no `walletFeePaymentMethod` is set (e.g. tests), encodes the empty
- *     fee call sentinel — the on-chain entrypoint then expects the kernel-
- *     level fee path to handle payment.
+ *     no fee call is available, encodes the empty sentinel; the account
+ *     never nominates itself as fee payer, so that tx carries none.
  *   - No `cancellable` boolean — `entrypoint_cancel` IS the cancellation,
  *     so the `push_tx_nullifier_if_cancellable(true, ...)` is hard-coded
  *     in the Noir body.
@@ -117,7 +109,6 @@ export async function buildCancelTxRequest(
   const { from, txNonce, fee, masterKey, chainInfo } = params
 
   // 1) Resolve the FPC fee call (if any) to the encoded `FunctionCall` struct.
-  const feeMethodInt = fee.accountFeePaymentMethodOptions ?? 0
   let encodedFeeCall: EncodedFeeCall
   const extraHashedArgs: HashedValues[] = []
 
@@ -145,7 +136,6 @@ export async function buildCancelTxRequest(
   // 2) Encode the entrypoint args in order.
   const abi = ENTRYPOINT_CANCEL_ABI as unknown as FunctionAbi
   const args = [
-    feeMethodInt,
     encodedFeeCall,
     txNonce,
     masterKey.ovsk.hi,
@@ -176,7 +166,7 @@ export async function buildCancelTxRequest(
 }
 
 // ============================================================================
-// ABI types — mirrors `recovery.ts`'s shape, with a different parameter list.
+// ABI types
 // ============================================================================
 
 interface EncodedFeeCall {
@@ -198,12 +188,6 @@ const EMPTY_ENCODED_CALL: EncodedFeeCall = {
 }
 
 const FIELD_PARAM = { kind: "field" } as const
-
-const FEE_METHOD_PARAM = {
-  kind: "integer",
-  sign: "unsigned",
-  width: 8,
-} as const
 
 const FUNCTION_CALL_TYPE = {
   kind: "struct",
@@ -233,7 +217,6 @@ const FUNCTION_CALL_TYPE = {
 } as const
 
 const ENTRYPOINT_CANCEL_PARAMS = [
-  { name: "fee_method", type: FEE_METHOD_PARAM },
   { name: "fee_call", type: FUNCTION_CALL_TYPE },
   { name: "tx_nonce", type: FIELD_PARAM },
   { name: "ovsk_m_hi", type: FIELD_PARAM },

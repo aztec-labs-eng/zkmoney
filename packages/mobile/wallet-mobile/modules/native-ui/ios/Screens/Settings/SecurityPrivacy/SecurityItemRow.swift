@@ -34,7 +34,6 @@ struct SecurityItemData: Identifiable {
         case "email": return "envelope.fill"
         case "biometrics": return "touchid"
         case "secret-key": return "icloud.and.arrow.up.fill"
-        case "signing-key": return "key.fill"
         default: return "circle.fill"
         }
     }
@@ -46,7 +45,6 @@ struct SecurityItemData: Identifiable {
         case "email": return "Email address"
         case "biometrics": return "Biometrics"
         case "secret-key": return "Secret key"
-        case "signing-key": return "Signing Key"
         default: return key
         }
     }

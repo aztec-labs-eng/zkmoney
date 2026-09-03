@@ -46,26 +46,11 @@ describe("profileReducer", () => {
     expect(s2.editTagState.errorMessage).toBe("That tag is taken")
   })
 
-  it("RECOVER_KEY_START sets inflight; second START while inflight is a no-op", () => {
-    const s1 = apply(INITIAL_PROFILE_STATE, { type: "RECOVER_KEY_START" })
-    expect(s1.recoveringSigningKey).toBe(true)
-    const s2 = apply(s1, { type: "RECOVER_KEY_START" })
-    expect(s2).toBe(s1)
-  })
-
-  it("RECOVER_KEY_STATUS streams status; RECOVER_KEY_DONE clears inflight", () => {
-    const s1 = apply(INITIAL_PROFILE_STATE, { type: "RECOVER_KEY_START" })
-    const s2 = apply(s1, { type: "RECOVER_KEY_STATUS", message: "Generating passkey..." })
-    expect(s2.recoveryStatus).toBe("Generating passkey...")
-    const s3 = apply(s2, { type: "RECOVER_KEY_DONE", success: true })
-    expect(s3.recoveringSigningKey).toBe(false)
-  })
-
   it("RESET returns to initial state", () => {
     const s1 = apply(
       INITIAL_PROFILE_STATE,
       { type: "NAVIGATE", to: "security" },
-      { type: "RECOVER_KEY_START" },
+      { type: "TAG_SUBMIT_START" },
     )
     const s2 = apply(s1, { type: "RESET" })
     expect(s2).toEqual(INITIAL_PROFILE_STATE)

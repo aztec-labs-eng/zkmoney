@@ -42,7 +42,6 @@ than repeating them:
 - [A private contract: deployment and registration](#a-private-contract-deployment-and-registration)
 - [Fee payment (FPC)](#fee-payment-fpc)
 - [Authwit: the batched meta-hash model](#authwit-the-batched-meta-hash-model)
-- [Recovery](#recovery)
 - [Cancel (and retry)](#cancel-and-retry)
 - [Security model](#security-model)
 - [The "alpha" account](#the-alpha-account)
@@ -58,16 +57,19 @@ key material** that controls it. Two distinct keys do two different jobs:
 
 | Key | What it is | What it does | Where it lives |
 | --- | --- | --- | --- |
-| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys; derives the account address; decrypts/nullifies your notes; authenticates recovery & cancel | Derived from the passkey PRF; cached in the iOS Keychain ([`secret-key.md`](./secret-key.md)) |
+| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys; derives the account address; decrypts/nullifies your notes; authenticates cancel | Derived from the passkey PRF; cached in the iOS Keychain ([`secret-key.md`](./secret-key.md)) |
 | **Signing key (passkey)** | A WebAuthn P-256 credential | Authorizes transactions (signs each tx) | Secure Enclave / platform authenticator |
 
 The split matters: **the passkey signs transactions, the MSK *is* your identity and private
-state.** Losing the passkey is recoverable (prove MSK knowledge, enroll a new passkey). Losing the
-MSK is not — it is the root from which the address and all viewing/nullifying keys derive.
+state.** Losing the passkey means losing spend access unless another enabled key or a synced copy of
+the credential remains ([`secret-key.md`](./secret-key.md)); once the account is initialized there
+is no on-chain path to enroll a replacement key by MSK knowledge alone (before its first transaction,
+`entrypoint_setup` enrolls whatever key signs it). Losing the MSK is worse — it is the root from which
+the address and all viewing/nullifying keys derive.
 
 The contract verifies the passkey's P-256 signature **inline** (no external module call), stores
 enabled signing keys as private notes, and exposes a small set of entrypoints for normal
-transactions, first-tx setup, transaction authorization (authwit), recovery, and cancellation.
+transactions, first-tx setup, transaction authorization (authwit), and cancellation.
 
 ---
 
@@ -142,8 +144,8 @@ recovery and cross-device restore work: the same passkey re-derives the same MSK
 The full threat analysis (why "signing key only" can't construct proofs, why `nsk` is the real
 lock on funds) is in
 [`private-state-security.md`](./private-state-security.md#key-hierarchy-and-attack-surface).
-Recovery and cancel exploit the fact that `ovsk_m`/`tsk_m` can only be derived from the MSK — see
-[Recovery](#recovery).
+Cancel exploits the fact that `ovsk_m`/`tsk_m` can only be derived from the MSK — see
+[Cancel (and retry)](#cancel-and-retry).
 
 ---
 
@@ -274,7 +276,7 @@ base64url-encode the challenge and assert it appears in `clientDataJSON`, SHA-25
 concatenate with `authenticatorData`, SHA-256 again, then `std::ecdsa_secp256r1::verify_signature`
 against the witness pubkey.
 
-Keys are **append-only**: there is `enable_key` (and the setup/recovery paths that call it) but no
+Keys are **append-only**: there is `enable_key` (and the setup paths that call it) but no
 `disable_key`. That is a deliberate decision grounded in the limits of private-state verification —
 see [Security model](#security-model).
 
@@ -356,8 +358,6 @@ the shared SDK path is used as-is.
 Other functions:
 
 - `enable_key(pub_key_x, pub_key_y)` — enroll an additional passkey (self-call only; `main.nr:309-317`).
-- `recover_account(...)` / `recover_account_setup(...)` — enroll a key by proving MSK knowledge
-  (see [Recovery](#recovery)).
 - `verify_private_authwit(inner_hash)` — `#[view]`; authorizes an intent by note membership
   (see [Authwit](#authwit-the-batched-meta-hash-model)).
 - `get_key_status(key_id)` — `#[utility]` view.
@@ -411,9 +411,9 @@ Aztec transactions need a fee payer. The account integrates fee payment directly
   [`lib/src/utils.nr:34-44`](../../packages/contracts/contracts/alpha/lib/src/utils.nr)).
 - `entrypoint_setup_intents_only` and `authorize_intents` take no fee arguments and execute no app
   payload. A sponsoring FPC pays for and dispatches the whitelisted intents-only account call.
-- `recover_account`, `recover_account_setup`, and `entrypoint_cancel` route a `fee_call` through
-  `handle_recovery_fee` (`main.nr:337,356,391`; `lib/src/utils.nr:105-114`) — so recovery/cancel can
-  pay via an FPC without the passkey.
+- `entrypoint_cancel` routes a `fee_call` through `handle_cancel_fee` (`lib/src/utils.nr:105-111`)
+  — so cancel can pay via an FPC without the passkey. The account never nominates itself as fee
+  payer there; the callee must.
 - View / self-only utility methods (`verify_private_authwit`, `enable_key`, `get_key_status`) take
   no fee arg.
 
@@ -496,55 +496,6 @@ This invariant is documented in the contract source above `verify_private_authwi
 
 ---
 
-## Recovery
-
-Passkeys are domain-bound to the RP ID (`auth.zk.money`). If that domain becomes unreachable, or the
-device holding the passkey is lost, the user must be able to enroll a **new** passkey. Recovery
-authenticates not with a passkey but with **knowledge of the MSK**.
-
-### How `recover_account` works
-
-```noir
-fn recover_account(
-    fee_method: u8,
-    fee_call: FunctionCall,
-    ovsk_m_hi: Field, ovsk_m_lo: Field,   // outgoing viewing secret key
-    tsk_m_hi: Field,  tsk_m_lo: Field,    // tagging secret key
-    new_pub_key_x: [u8; 32],              // new passkey to enable
-    new_pub_key_y: [u8; 32],
-)
-```
-
-The check (`verify_master_key_ownership`, `lib/src/utils.nr:116-148`):
-
-1. Derive `ovpk_m` and `tpk_m` in-circuit from the provided `ovsk`/`tsk` scalars
-   (`fixed_base_scalar_mul`).
-2. Fetch `npk_m_hash`, `ivpk_m`, `mspk_m_hash`, `fbpk_m_hash`, and the partial address **from the PXE
-   oracle** (`get_public_keys_and_partial_address`) — these are public-key hints, not secrets.
-3. Assemble all six v5 `PublicKeys` entries — the four oracle values plus the in-circuit-derived
-   `ovpk_m_hash` and `tpk_m_hash` — then recompute the account address with the partial address and
-   assert it equals `self.address`.
-4. Enroll the new passkey (`_enable_key`).
-
-Because `ovsk`/`tsk` can only be derived from the MSK by one-way derivations (`ovsk` via
-`deriveMasterOutgoingViewingSecretKey`, `tsk` via `sha512ToGrumpkinScalar`; `recovery.ts:37-40`),
-reproducing the correct address proves MSK knowledge. There is **no `msg_sender` check** — authorization *is* the
-key knowledge, so anyone can submit the tx but only the MSK holder can produce valid inputs. The
-most sensitive secrets (`nsk`, `ivsk`) never enter the circuit.
-
-`recover_account_setup` is the same flow for an account that was never initialized (it calls
-`mark_as_initialized_from_private_initializer` first). The SDK builder is `buildRecoveryTxRequest`
-([`recovery.ts:25-55`](../../packages/sdk/src/obsidion/alpha/account/recovery.ts)), which derives
-`ovsk` via `deriveMasterOutgoingViewingSecretKey` and `tsk` via `sha512ToGrumpkinScalar`.
-
-> **Correction.** The old `alpha_account.md` documented a `recover_account` that took
-> `npk_m_x, npk_m_y, ivpk_m_x, ivpk_m_y, partial_address` as explicit arguments. That is **stale** —
-> those values are now fetched from the PXE oracle, and the signature instead takes `fee_method` +
-> `fee_call`. The old doc also listed WebAuthn PRF as a *rejected* recovery alternative; PRF is now
-> used to derive the MSK (see [`secret-key.md`](./secret-key.md)).
-
----
-
 ## Cancel (and retry)
 
 Aztec has no native "replace by nonce." Cancel is synthesized with a deterministic `tx_nonce`
@@ -553,10 +504,36 @@ nullifier collision: every cancellable tx pushes
 (`push_tx_nullifier_if_cancellable`, `lib/src/utils.nr:46-54`), so two txs sharing a `tx_nonce`
 emit a **bit-identical nullifier** and only one can mine.
 
-`entrypoint_cancel` (`main.nr:379-394`) is a purpose-built, cheap cancel: it authenticates by
-**master-key knowledge** (the same `verify_master_key_ownership` recovery uses — no passkey
-needed), pays the fee, and pushes the colliding nullifier. No app payload, no signature
-re-verification.
+`entrypoint_cancel` (`main.nr:339-351`) is a purpose-built, cheap cancel: it authenticates by
+**master-key knowledge** (`verify_master_key_ownership` — no passkey needed), pays the fee, and
+pushes the colliding nullifier. No app payload, no signature re-verification.
+
+The master-key check (`lib/src/utils.nr:113-145`):
+
+1. Derive `ovpk_m` and `tpk_m` in-circuit from the provided `ovsk`/`tsk` scalars
+   (`fixed_base_scalar_mul`).
+2. Fetch `npk_m_hash`, `ivpk_m`, `mspk_m_hash`, `fbpk_m_hash`, and the partial address **from the PXE
+   oracle** (`get_public_keys_and_partial_address`) — these are public-key hints, not secrets.
+3. Assemble all six v5 `PublicKeys` entries — the four oracle values plus the in-circuit-derived
+   `ovpk_m_hash` and `tpk_m_hash` — then recompute the account address with the partial address and
+   assert it equals `self.address`.
+
+Because `ovsk`/`tsk` can only be derived from the MSK by one-way derivations (`ovsk` via
+`deriveMasterOutgoingViewingSecretKey`, `tsk` via `sha512ToGrumpkinScalar`), reproducing the correct
+address proves MSK knowledge. There is **no `msg_sender` check** — authorization *is* the key
+knowledge, so anyone can submit the tx but only the MSK holder can produce valid inputs. The most
+sensitive secrets (`nsk`, `ivsk`) never enter the circuit. The fee call runs as the account, so
+`handle_cancel_fee` asserts it never targets the account itself: a self-call would satisfy
+`enable_key`'s sender check and let MSK knowledge enrol a key. The account also never nominates
+itself as fee payer in a cancel, so the fee call must nominate one; a call that merely spends as the
+account leaves the tx without a fee payer, which the private kernel refuses to prove. What MSK
+authority keeps is one call, made as the account, into a contract that nominates itself as fee payer.
+That exposes assets held in such a contract on `msg_sender` authority, and any standing authwit the
+passkey already authorized that such a callee consumes. MSK authority cannot create an authwit:
+`verify_private_authwit` needs an `intents_hashes` note that only a passkey-signed entrypoint writes.
+The wallet side is
+[`buildCancelTxRequest`](../../packages/sdk/src/obsidion/cancel/buildCancelTxRequest.ts), fed by a
+`MasterKeyProvider` that derives the scalars from the MSK.
 
 > **Retry is a future TODO, not shipped.** "Retry" here is what
 > [`cancel-retry.md`](./cancel-retry.md#speed-up-in-alpha) calls **Speed Up** / silent auto-retry.
@@ -577,10 +554,13 @@ Two facts shape the security model:
    private execution you cannot prove "this disable-nullifier does **not** exist," so a "disabled"
    key could be bypassed by an attacker with a stale PXE. Rather than ship a disable button that
    provides false assurance, the account omits it.
-2. **`nsk` is the real lock.** An attacker with only the signing key cannot construct proofs; with
-   `ivsk` they can read state but cannot spend; only with `nsk` (i.e. full MSK compromise) is the
-   account fully lost. On suspected compromise the remedy is **full account migration**, not
-   partial revocation.
+2. **`nsk` locks private state; the passkey locks spending.** An attacker with only the signing
+   key cannot construct proofs; with `ivsk` they can read state but cannot spend; with the whole
+   MSK they read everything and can cancel, but cannot run an app payload, spend account-held
+   notes, or enrol a key without a passkey; cancel keeps the fee-callee residual above
+   (the MSK row in [`private-state-security.md`](./private-state-security.md) lists the
+   residuals). On suspected compromise the remedy is still **full account migration**, not
+   partial revocation: privacy is gone for good.
 
 The complete analysis — stale-read attacks, the nullifier-query privacy leak, the per-key
 capability matrix — is in
@@ -674,19 +654,16 @@ exists to solve a problem that no longer exists, and the account could be simpli
   outright (no mutable key state to read stale), and removes the simulated-stub's
   [`verify_private_authwit` read-request caveat](#contract-variants).
 
-**Recovery consequence:**
+**Key-enrolment consequence:**
 
-Today, [`recover_account`](#recovery) recovers access by **enrolling a *new* signing key into
-`enabled_keys`** under master-key proof, **without changing the address**. If the pubkey is
-immutable and committed into the address, **that path is gone**: a new passkey ⇒ a new pubkey ⇒ a
-new address ⇒ a new account. Recovery would then mean *"you still hold the credential"* (the synced
-passkey / Apple account intact) rather than *"prove the MSK, enroll a new key."* Note that merely
-restoring the MSK is **not** sufficient here: `validate_normal` verifies against the committed
-pubkey, so without the credential's signing key you still cannot authorize a transaction — recovery
-is bound to the credential, not the secret. This also reshapes the
-[recovery second factor](#recovery-second-factor-todo) plan: an email/zkJWT factor could no longer
-gate "add a new signing key" (there are none to add). **This is the biggest open question and the
-strongest argument for not collapsing the model prematurely.**
+Today the only way to add a signing key is `enable_key`, a self-call an already-enabled key must
+sign; there is no path that enrolls a key by MSK knowledge alone. If the pubkey is immutable and
+committed into the address, even `enable_key` is gone: a new passkey ⇒ a new pubkey ⇒ a new
+address ⇒ a new account. Access then means *"you still hold the credential"* (the synced passkey /
+Apple account intact). Merely restoring the MSK is **not** sufficient: `validate_normal` verifies
+against the committed pubkey, so without the credential's signing key you still cannot authorize a
+transaction — access is bound to the credential, not the secret. **Whether multiple signing keys
+per account should survive is the open question here.**
 
 **UX is *not* a blocker.** A naïve PRF design would force a passkey ceremony at every app boot just
 to obtain the MSK — and that prompt looks identical to a signing prompt, which would confuse users.
@@ -697,11 +674,13 @@ the user's point of view nothing changes versus today. (Whether that Keychain en
 or local, and whether persisting a PRF output at rest warrants any different handling than today's
 MSK, are minor open details — the security posture is the same as the status quo.)
 
-### Recovery second factor (TODO)
+### Credential loss
 
-Today recovery requires only MSK knowledge ([Recovery](#recovery)). The plan is to add a **second
-factor**, likely **email ownership proven via zkJWT** — the same primitive used for paylink (see
-[`docs/paylink/`](../paylink/)). This is project direction, not yet built.
+Once an account is initialized there is no on-chain enrolment path that a master key alone can
+drive. Losing the last enabled spending credential — an unsynced passkey with no other enabled key —
+means no spend access, while a synced passkey or a security key that is still available keeps
+working. See
+[`secret-key.md` › Open risks and caveats](./secret-key.md#open-risks-and-caveats).
 
 ---
 
