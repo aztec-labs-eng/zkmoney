@@ -24,6 +24,7 @@ import {
   broadcastAvmExecutionGas,
   broadcastMarginal,
   firstDepositTxGas,
+  giftVoucherEffects,
   privateSideEffectGas,
   publishDaEffects,
   registrationGateEffects,
@@ -148,6 +149,13 @@ export function deriveClaimFpcGasBudgets(
     firstDeposit,
   )
   const mSipa = broadcastMarginal(bareBroadcast, firstDeposit, base, mRegistrationGate, mSetup)
+  // The gift is a fixed private shape; a batch made of it alone is the base plus this marginal.
+  const mGift = privateSideEffectGas(giftVoucherEffects())
+  assertModelExact(
+    "gift_voucher",
+    mGift,
+    gasSub(measuredTx("sponsor[claim_fpc.gift_voucher]"), base, "gift_voucher"),
+  )
 
   // publish_da chunking check: the two measured claim rows differ by exactly the smallest payload
   // (1 created note, 1 required nullifier, no withdrawals).
@@ -212,6 +220,7 @@ export function deriveClaimFpcGasBudgets(
   return {
     base,
     mAuth,
+    mGift,
     mSipa,
     mSetup,
     mTransfer,

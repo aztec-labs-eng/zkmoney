@@ -181,20 +181,26 @@ one-subscription-per-identity nullifier. See
 
 The shipped deployment configures two, in this order (the order IS the `rail_id`):
 
-| `rail_id` | name                     | gate         | policy          | allowance               |
-| --------- | ------------------------ | ------------ | --------------- | ----------------------- |
-| 0         | `registration-broadcast` | NameClaim    | open (`BY_ANY`) | 1 use, never refills    |
-| 1         | `registered`             | Registration | open (`BY_ANY`) | 100 uses, refills daily |
+| `rail_id` | name                     | gate         | policy                          | allowance                     |
+| --------- | ------------------------ | ------------ | ------------------------------- | ----------------------------- |
+| 0         | `registration-broadcast` | NameClaim    | open (`BY_ANY`) | 1 use, never refills          |
+| 1         | `registered`             | Registration | open (`BY_ANY`) | 100 uses, refills daily       |
+| 2         | `voucher`                | none         | open (`BY_ANY`) | 1 use per gift, never refills |
 
-The broadcast rail is bounded by its ALLOWANCE rather than by its call set. A NameClaim signature is
-cheap for the account-service to hand out and says nothing about whether the user paid for their
-tag, so it buys exactly one batch, ever, with no refill. What that batch carries is deliberately
-open: registration is an evolving flow, and one caps-bounded batch per L1 account is the whole
-exposure whether it dispatches one call or four. Everything the product sponsors afterwards rides
-the open rail, which refills and whose gate waits for the NamePortal's attestation that the registry
-actually holds a name for the account. See
+All three carry the same policy: the rails differ by WHO gets in and HOW MUCH, not by what a batch
+may carry. The broadcast rail is bounded by its allowance alone. A NameClaim signature is cheap for
+the account-service to hand out and says nothing about whether the user paid for their tag, so it
+buys exactly one batch, ever, with no refill. What that batch carries is deliberately open:
+registration is an evolving flow, and one caps-bounded batch per L1 account is the whole exposure
+whether it dispatches one call or four. Everything the product sponsors afterwards rides the open
+rail, which refills and whose gate waits for the NamePortal's attestation that the registry actually
+holds a name for the account. See
 [`CLAIM_FPC_RAILS`](../../packages/backend/src/claimFpcConfig.ts#L115) and
 [per-rail entry construction](../../packages/backend/src/claimFpcConfig.ts#L344).
+
+The voucher rail has no gate anyone can pass. An open-rail subscriber hands one use to another
+address with `gift_voucher`, and the single-use note lands here; whoever holds that address's keys
+spends it through `sponsor` like any subscriber (§2.10).
 
 Clients declare a rail by NAME, never by id. The deployment publishes its rails in the ClaimFPC
 record's policy manifest (version 2: one entry per rail, each with its name, gate kind, and policy),
@@ -311,8 +317,9 @@ and [first-use insertion](../../packages/contracts/contracts/fee_paying/claim_fp
 Notes live in the deployed contract's storage and name their rail, so a redeployed ClaimFPC leaves
 every account unsubscribed on every rail, and holding one rail's subscription says nothing about
 another's. `has_subscription(user, rail_id)` distinguishes an absent note from an exhausted one,
-while `get_subscription_uses(user, rail_id)` reports zero for either case; clients must not try to
-subscribe again merely because remaining uses are zero. See
+while `get_subscription_uses(user, rail_id)` sums every note the user holds on the rail (several on
+the voucher rail, §2.10) and reports zero for either case; clients must not try to subscribe again
+merely because remaining uses are zero. See
 [ClaimFPC subscription utilities](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L574).
 
 ### 2.7 Gas: the entrypoint overhead plus the gate that ran
@@ -397,6 +404,48 @@ deployment on the per-call shape cannot omit the broadcaster's policy entry: it 
 resolved SIPA pins, and a manifest missing them fails the deploy loudly. See
 [deployment-time SIPA policy construction](../../packages/backend/src/claimFpcConfig.ts#L344).
 
+### 2.10 Vouchers: a subscription minted by a gift
+
+A voucher is one sponsored transaction handed from a subscriber to another address. Physically it is
+a `SubscriptionNote` with one use on the `voucher` rail, owned by the recipient, and it is spent
+through `sponsor` like every other note: the holder builds a batch, names the voucher rail, and pops
+the note with the recipient's nullifier key. Nothing in the entrypoints tells a voucher from a
+subscription.
+
+What mints it is `gift_voucher(from, from_rail, recipient, to_rail)`, an `#[only_self]` private
+function of the FPC a subscriber's batch dispatches like any other call. It pops one use from the
+gifter's note on `from_rail` through the same `_consume_subscription` the entrypoints use, then
+inserts the recipient's single-use note on `to_rail`. Popping the gifter's note is the whole
+authorization: only the note owner's PXE can produce it, and `#[only_self]` keeps the function off
+every callstack but a dispatched batch. Every shipped rail is open, so every one of them reaches it
+through its `BY_ANY` leaf; a per-call policy commits a `BY_SELF` entry for it instead.
+
+The rail a gift lands on never refills: `gift_voucher` asserts `refill_period == 0` on `to_rail`,
+and the deploy refuses a gift-entered rail that refills. That guard is what the design rests on. The
+voucher rail carries the open policy, so a voucher pays for whatever its holder can prove, exactly
+as one of the gifter's own transactions would; with a refill it would be the registered rail without
+its gate. Uses are conserved instead: a gift costs one and mints one, and several gifts to one
+recipient are several notes, each one batch. A holder with two vouchers may spend one batch to hand
+the other on; a holder with one cannot mint anything, since the batch itself spends it.
+`get_subscription_uses` sums the notes. A batch made of the gift alone is metered as its own row
+(`sponsor[claim_fpc.gift_voucher]`), and the gift's marginal is a fixed shape the model pins to it
+exactly (`giftVoucherEffects` in `claimFpcGasModel.ts`).
+
+The rail names no gate. Its `gate_selector` is `GATE_NONE`, a nonzero sentinel that is no function's
+selector (the deploy checks the artifact), so the slot counts as configured and `subscribe` refuses
+the rail outright, before dispatching anything. The sdk's gate kind for it is `none`, priced at
+nothing.
+
+The note is delivered under the recipient's own tag (`with_sender(recipient)`), the way a paylink
+escrow tags its own note, so whoever holds the recipient's keys finds it without knowing the gifter.
+The gifting PXE therefore holds the recipient's keys at gift time and names the recipient among the
+send's scopes, which is the case for a paylink escrow its creator just built. That is the first
+consumer: the creator's batch gifts a use to the escrow, and a link holder with no account, passkey
+or registration later spends it on `claim_to_l1` with the escrow as `user`. See
+[`gift_voucher`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr),
+[the rail spec](../../packages/backend/src/claimFpcConfig.ts#L115), and the voucher cases in
+[`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts).
+
 ## 3. Other sponsorship mechanisms
 
 ### 3.1 L1 onboarding paymaster
@@ -440,3 +489,5 @@ is for development and sandbox use only, not as a production fallback. See
 | The `registration-broadcast` rail is bounded by its allowance, not its call set: `BY_ANY`, one use, no refill                                                   | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L115)                                                                                                                             | [`claimFpcPerCallPolicy.test.ts`](../../packages/backend/test/claimFpcPerCallPolicy.test.ts)                                                                                             |
 | The open rail admits only a NamePortal message about an OxideAccount the caller's bootstrap key derives, and only with that key's signature over the L2 address | [`registration.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/registration.nr#L14), [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L332)          | [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts), [`registrationMessage.test.ts`](../../packages/sdk/test/services/registrationMessage.test.ts)                        |
 | A subscription survives a lost device: the witness is public L1 data and the note re-syncs from chain                                                           | [`registrationMessage.ts`](../../packages/sdk/src/services/registrationMessage.ts)                                                                                                                   | [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts)                                                                                                                       |
+| A gift moves exactly one use: the gifter's note loses it, the recipient's single-use note gains it, and the target rail never refills                           | [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr)                                                                                                                     | [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts)                                                                                                                       |
+| The voucher rail carries the open rail's own policy, never refills and is never subscribed; every open policy commits the gift leaf at the caps                 | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L115)                                                                                                                             | [`claimFpcPerCallPolicy.test.ts`](../../packages/backend/test/claimFpcPerCallPolicy.test.ts)                                                                                             |

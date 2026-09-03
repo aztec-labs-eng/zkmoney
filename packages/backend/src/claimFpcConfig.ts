@@ -17,6 +17,9 @@
  *   - "per-call": the whitelist — one entry per sponsorable (target|class, selector), each budgeted
  *     from the sdk's measured gas inventory. Tighter, and coupled to both the product surface and
  *     the oxide deployment: every new sponsorable flow is a redeploy.
+ * Either shape lets a subscriber hand one use to another address with the FPC's own
+ * `gift_voucher`: "open" reaches it through its `BY_ANY` leaf, "per-call" through a `BY_SELF` entry.
+ * The rail a gift lands on (`gate: "none"`) never refills and is never subscribed.
  * Every rail is deploy-time immutable — changing one means a new FPC.
  */
 import { readFileSync } from "fs"
@@ -35,6 +38,8 @@ import {
   KIND_BY_ADDRESS,
   KIND_BY_ANY,
   KIND_BY_CLASS,
+  KIND_BY_SELF,
+  CLAIM_FPC_GATE_NONE,
   buildClaimFpcPolicy,
   bytes32ToFieldPair,
   gateSelector,
@@ -91,6 +96,7 @@ export const CLAIM_FPC_POLICY_MODE: ClaimFpcPolicyMode = "open"
 /** The rail names clients declare. A deployment and its clients agree on these, not on ids. */
 export const CLAIM_FPC_RAIL_REGISTRATION_BROADCAST = "registration-broadcast"
 export const CLAIM_FPC_RAIL_REGISTERED = "registered"
+export const CLAIM_FPC_RAIL_VOUCHER = "voucher"
 
 /** One rail of the deployment: what admits users, what their batches may carry, how often. */
 export interface RailSpec {
@@ -115,6 +121,11 @@ export interface RailSpec {
  * Everything the product sponsors after registration rides the open rail, which refills and is
  * gated on the L1 NamePortal's message — the portal reads the NameRegistry's `nameOf`, so the
  * message exists only for an account that actually holds a name (docs/fees/fpc.md §2.4).
+ *
+ * The voucher rail has no gate anyone can pass: an open-rail subscriber hands one use to another
+ * address with `gift_voucher`, and the single-use note lands here. It carries the open policy, so a
+ * voucher is one of the gifter's own transactions handed over, and it never refills, which is what
+ * keeps a gifted note from growing into an allowance (docs/fees/fpc.md §2.10).
  */
 export const CLAIM_FPC_RAILS: RailSpec[] = [
   {
@@ -130,6 +141,13 @@ export const CLAIM_FPC_RAILS: RailSpec[] = [
     policy: CLAIM_FPC_POLICY_MODE,
     maxTx: MAX_DAILY_TX,
     refillPeriod: REFILL_PERIOD_SECONDS,
+  },
+  {
+    name: CLAIM_FPC_RAIL_VOUCHER,
+    gate: "none",
+    policy: "open",
+    maxTx: 1,
+    refillPeriod: 0n,
   },
 ]
 
@@ -351,15 +369,50 @@ export async function buildClaimFpcPerCallEntries(
   ]
 }
 
-/** The entries one rail commits, given the deployment surface its policy shape names. */
+/**
+ * The entries one rail commits. An open rail is exactly one `BY_ANY` leaf: it already matches the
+ * FPC's own `gift_voucher`, so no separate `BY_SELF` leaf is needed. A per-call rail commits one,
+ * at the gift's measured marginal like every other entry there.
+ */
 export async function buildClaimFpcRailEntries(
   spec: RailSpec,
   surface: ClaimFpcPerCallPolicyInputs,
+  claimFpcArtifact: ContractArtifact,
 ): Promise<ClaimFpcWhitelistEntry[]> {
   if (spec.policy === "open") {
     return [{ kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: BATCH_CAPS_MAX_FEE }]
   }
-  return buildClaimFpcPerCallEntries(surface)
+  const entries = await buildClaimFpcPerCallEntries(surface)
+  const { mGift } = deriveClaimFpcGasBudgets(claimFpcOverheadGas())
+  entries.push({
+    kind: KIND_BY_SELF,
+    target: Fr.ZERO,
+    selector: await selectorField(claimFpcArtifact, "gift_voucher"),
+    max_fee: pricedFee(mGift),
+  })
+  return entries
+}
+
+/**
+ * A rail with no gate is entered by gift alone, handing the open policy to someone no gate admitted,
+ * so the deploy refuses the one configuration that would turn a gifted use into more than one tx: a
+ * refill. The contract refuses such a gift too, but a deploy should fail before it funds an FPC no
+ * gift can reach.
+ */
+function assertGiftRailSpec(spec: RailSpec): void {
+  if (spec.gate === "none" && spec.refillPeriod !== 0n) {
+    throw new Error(`ClaimFPC rail "${spec.name}" has no gate, so it must never refill`)
+  }
+}
+
+/** The closed-gate sentinel must stay no function's selector, or that function would become a gate. */
+async function assertGateNoneIsFree(artifact: ContractArtifact): Promise<void> {
+  for (const fn of artifact.functions) {
+    const selector = await FunctionSelector.fromNameAndParameters(fn.name, fn.parameters)
+    if (selector.toField().equals(new Fr(CLAIM_FPC_GATE_NONE))) {
+      throw new Error(`ClaimFPC function "${fn.name}" has the selector reserved for GATE_NONE`)
+    }
+  }
 }
 
 /**
@@ -391,10 +444,14 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const [sepHi, sepLo] = bytes32ToFieldPair(separator)
 
   const specs = inputs.rails ?? CLAIM_FPC_RAILS
+  await assertGateNoneIsFree(inputs.claimFpcArtifact)
   const configured: ClaimFpcRail[] = []
   const manifestRails: ClaimFpcRailPolicySpec[] = []
   for (const spec of specs) {
-    const policy = await buildClaimFpcPolicy(await buildClaimFpcRailEntries(spec, inputs.surface))
+    assertGiftRailSpec(spec)
+    const policy = await buildClaimFpcPolicy(
+      await buildClaimFpcRailEntries(spec, inputs.surface, inputs.claimFpcArtifact),
+    )
     configured.push({
       gate_selector: (await gateSelector(inputs.claimFpcArtifact, spec.gate)).toField(),
       policy_root: policy.root,

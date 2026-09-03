@@ -30,7 +30,8 @@ export const DOM_SEP_CLAIM_FPC_POLICY_NODE = 1240
 export const KIND_EMPTY = 0
 export const KIND_BY_ADDRESS = 1
 export const KIND_BY_CLASS = 2
-/** A leg back into the FPC itself (an `#[only_self]` function); `target` is unused and must be zero. */
+/** A call back into the FPC itself (an `#[only_self]` function); `target` is unused and must be
+ * zero. Only a per-call policy needs one — a BY_ANY leaf already matches those calls. */
 export const KIND_BY_SELF = 3
 /** Matches ANY dispatched call, the FPC's own `#[only_self]` functions included; `target` and
  * `selector` must be zero, and `max_fee` is a PER-BATCH budget the circuit counts at most once. A
@@ -63,12 +64,17 @@ export interface ClaimFpcPolicy {
 /**
  * The gates claim_fpc implements, keyed by the kind a client declares. The value is the contract
  * function the rail's `gate_selector` has to name, so `gateSelector` derives that selector from the
- * artifact instead of anyone transcribing it.
+ * artifact instead of anyone transcribing it. `none` is a rail entered by `gift_voucher` alone: its
+ * selector is the `CLAIM_FPC_GATE_NONE` sentinel, which `subscribe` refuses outright.
  */
 export const CLAIM_FPC_GATE_FUNCTIONS = {
   nameClaim: "_gate_name_claim",
   registration: "_gate_registration",
-} as const satisfies Record<string, string>
+  none: null,
+} as const satisfies Record<string, string | null>
+
+/** Mirrors claim_fpc's `GATE_NONE`: the configured-but-closed gate of a rail entered by gift. */
+export const CLAIM_FPC_GATE_NONE = 1
 
 export type ClaimFpcGateKind = keyof typeof CLAIM_FPC_GATE_FUNCTIONS
 
@@ -176,17 +182,23 @@ export async function gateSelector(
   artifact: ContractArtifact,
   kind: ClaimFpcGateKind,
 ): Promise<FunctionSelector> {
+  if (CLAIM_FPC_GATE_FUNCTIONS[kind] === null) {
+    return FunctionSelector.fromField(new Fr(CLAIM_FPC_GATE_NONE))
+  }
   const abi = gateFunctionAbi(artifact, kind)
   return FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
 }
 
-/** The witnesses one gate kind consumes. `subscribe` carries only their hash. */
+/** The witnesses one gate kind consumes. `subscribe` carries only their hash. A rail with no gate
+ * takes none: naming it builds a subscribe the rail refuses, which is what a test of that sends. */
 export type ClaimFpcGateWitness =
   | ({ kind: "nameClaim" } & NameClaimWitness)
   | ({ kind: "registration" } & RegistrationWitness)
+  | { kind: "none" }
 
 /** A gate's arguments, in its ABI's order. */
 export function gateArgs(user: AztecAddress, gate: ClaimFpcGateWitness): unknown[] {
+  if (gate.kind === "none") return []
   if (gate.kind === "registration") {
     return [
       user,
@@ -658,6 +670,8 @@ export async function buildClaimSubscribePayload(
     gate: ClaimFpcGateWitness
   },
 ): Promise<ExecutionPayload> {
+  // No gate runs on such a rail: `subscribe` refuses it before reading the hash, so any hash serves.
+  if (opts.gate.kind === "none") return buildPayload(opts, "subscribe", [Fr.ZERO])
   const abi = gateFunctionAbi(opts.fpcArtifact, opts.gate.kind)
   const gateArguments = await HashedValues.fromArgs(
     encodeArguments(abi, gateArgs(opts.user, opts.gate)),

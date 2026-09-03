@@ -66,6 +66,8 @@ function gasGlobal(tag: string, name?: string): ClaimFpcOverheadGas {
 export const CLAIM_FPC_GATE_GAS_GLOBALS = {
   nameClaim: "NAME_CLAIM_GATE_GAS",
   registration: "REGISTRATION_GATE_GAS",
+  /** A rail entered by gift alone runs no gate. */
+  none: null,
 } as const
 
 let cachedOverhead: ClaimFpcOverheadGas | undefined
@@ -89,5 +91,7 @@ export function claimFpcRefuelGas(): ClaimFpcOverheadGas {
 export function claimFpcGateGas(
   gate: keyof typeof CLAIM_FPC_GATE_GAS_GLOBALS,
 ): ClaimFpcOverheadGas {
-  return gasGlobal(FPC_GATE_GAS_TAG, CLAIM_FPC_GATE_GAS_GLOBALS[gate])
+  const global = CLAIM_FPC_GATE_GAS_GLOBALS[gate]
+  if (global === null) return { daGas: 0, l2Gas: 0 }
+  return gasGlobal(FPC_GATE_GAS_TAG, global)
 }

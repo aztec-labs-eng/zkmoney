@@ -251,6 +251,9 @@ async function gateWitness(
     if ("pending" in found) throw new RegistrationPendingError(found)
     return found.gate
   }
+  // A rail with no gate is never subscribed: its note arrives by `gift_voucher`, and every batch
+  // on it rides `sponsor`.
+  if (deps.rail.gate === "none") return undefined
 
   const address = deps.account.getAddress().toString()
   const record =

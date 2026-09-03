@@ -12,7 +12,7 @@ import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { FunctionSelector, loadContractArtifact } from "@aztec/stdlib/abi"
 import { InboxAbi } from "@aztec/l1-artifacts/InboxAbi"
 import { computeSecretHash } from "@aztec/stdlib/hash"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
@@ -97,6 +97,11 @@ export function byAnyEntry(maxFeePerGas: bigint = TEST_MAX_FEE_PER_GAS): ClaimFp
 /** A NameClaim witness as the gate-dispatch ABI takes it. */
 export function nameClaimGate(witness: NameClaimWitness): ClaimFpcGateWitness {
   return { kind: "nameClaim", ...witness }
+}
+
+/** The witness of a rail with no gate: none. A subscribe naming it is how a test shows the refusal. */
+export function noGate(): ClaimFpcGateWitness {
+  return { kind: "none" }
 }
 
 /**
@@ -358,6 +363,7 @@ export interface TestRailSpec {
 /** The rail names the fixtures deploy, matching the shipped deployment's (backend RailSpec[]). */
 export const TEST_RAIL_REGISTRATION_BROADCAST = "registration-broadcast"
 export const TEST_RAIL_REGISTERED = "registered"
+export const TEST_RAIL_VOUCHER = "voucher"
 
 export interface TestClaimFpcConfig {
   config: ClaimFpcConfig
@@ -418,7 +424,7 @@ export async function makeTestClaimFpcConfig(
   return { config, rails }
 }
 
-/** The production-shaped open rail: one `ByAny` leaf, refilling daily. */
+/** The production-shaped open rail: one `ByAny` leaf, refilling daily, plus any leaves a test adds. */
 export function openRailSpec(opts?: {
   name?: string
   gate?: ClaimFpcGateKind
@@ -432,6 +438,18 @@ export function openRailSpec(opts?: {
     entries: [byAnyEntry(opts?.maxFeePerGas)],
     maxTx: opts?.maxTx,
     refillPeriodSeconds: opts?.refillPeriodSeconds,
+  }
+}
+
+/** The shipped voucher rail: entered by gift alone, the open rail's own policy, single-use notes,
+ * no refill. */
+export function voucherRailSpec(opts?: { name?: string; maxFeePerGas?: bigint }): TestRailSpec {
+  return {
+    name: opts?.name ?? TEST_RAIL_VOUCHER,
+    gate: "none",
+    entries: [byAnyEntry(opts?.maxFeePerGas)],
+    maxTx: 1,
+    refillPeriodSeconds: 0n,
   }
 }
 

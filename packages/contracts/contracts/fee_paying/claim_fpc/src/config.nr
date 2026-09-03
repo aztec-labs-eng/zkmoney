@@ -52,13 +52,19 @@ pub struct WhitelistEntry {
 /// empty; the count is fixed because the config is one `PublicImmutable` of fixed layout.
 pub global MAX_RAILS: u32 = 4;
 
+/// The `gate_selector` of a rail no one can subscribe on: its notes arrive by `gift_voucher` alone.
+/// Nonzero, so the slot counts as configured, and no function's selector, so `subscribe` refuses
+/// the rail before calling anything. Mirrored by `CLAIM_FPC_GATE_NONE` in the sdk.
+pub global GATE_NONE: Field = 1;
+
 /// One sponsorship rail: the gate that admits a user, the policy that bounds what their batches may
 /// carry, and the allowance the subscription starts with. Rails are independent -- a user can hold
 /// a subscription on several at once, and each gate answers only for its own.
 ///
 /// `gate_selector` names an `#[only_self]` private function of this contract that returns a
-/// `GateReceipt` (gate.nr). Zero marks an empty slot, so no rail can be reached by accident.
-/// `refill_period` of zero never refills: that allowance is all the rail will ever grant (notes.nr).
+/// `GateReceipt` (gate.nr). Zero marks an empty slot, so no rail can be reached by accident;
+/// `GATE_NONE` marks a rail entered by gift alone. `refill_period` of zero never refills: that
+/// allowance is all the rail will ever grant (notes.nr).
 #[derive(Deserialize, Eq, Packable, Serialize)]
 pub struct Rail {
     pub gate_selector: Field,
