@@ -12,6 +12,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   AppNotificationStore,
+  type CheckSpent,
   deriveRefundableSipaSources,
   deriveStealthKey,
   PendingPaylinkMigrationService,
@@ -45,6 +46,8 @@ import {
 export async function probeAccountResiduals(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
+  /** Nullifier read consulted before a reclaim notice; unset when the session cannot build one. */
+  checkSpent?: CheckSpent,
 ): Promise<{
   current: OxideEnvTuple
   residuals: HistoricResidualSummary[]
@@ -57,6 +60,7 @@ export async function probeAccountResiduals(
     store: PendingPaylinkMigrationStore.get(webStorage),
     notificationStore: AppNotificationStore.get(webStorage),
     accountTransactions: () => transactions.getTransactions(),
+    checkSpent,
   })
   // Claim windows are chain timestamps. An unreadable tip leaves records waiting for the next boot
   // rather than judging them by a wall clock that can run ahead of L2 time.

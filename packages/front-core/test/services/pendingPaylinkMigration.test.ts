@@ -4,6 +4,7 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
 import { AppNotificationStore } from "../../src/core/services/notifications/AppNotificationStore"
 import { PendingPaylinkMigrationStore } from "../../src/core/services/paylink/PendingPaylinkMigrationStore"
 import { PendingPaylinkMigrationService } from "../../src/core/services/paylink/PendingPaylinkMigrationService"
+import type { CheckSpent } from "../../src/core/services/paylink/PaylinkClaimReconciler"
 import type { PaylinkTransaction, Transaction } from "../../src/types"
 
 const NOW_MS = 1_700_000_000_000
@@ -35,13 +36,14 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     ...overrides,
   } as PaylinkTransaction)
 
-function build(rows: Transaction[]) {
+function build(rows: Transaction[], checkSpent?: CheckSpent) {
   const store = new PendingPaylinkMigrationStore(new InMemoryStorageAdapter())
   const notifications = new AppNotificationStore(new InMemoryStorageAdapter())
   const service = new PendingPaylinkMigrationService({
     store,
     notificationStore: notifications,
     accountTransactions: async () => rows,
+    checkSpent,
     now: () => NOW_MS,
   })
   return { store, notifications, service, rows }
@@ -176,6 +178,33 @@ describe("PendingPaylinkMigrationService", () => {
     await service.reconcile(UNTIL + 1)
     expect(store.get("0xRow")!.status).toBe("claimable")
     expect(notifications.list()).toHaveLength(1)
+  })
+
+  it("resolves as claimed instead of notifying when the nullifier is already spent", async () => {
+    const { store, notifications, service } = build([row()], async () => new Map([["0xRow", true]]))
+    await service.recordLocked([row()])
+    await service.reconcile(UNTIL + 1)
+    expect(store.get("0xRow")).toMatchObject({ status: "resolved", resolvedReason: "claimed" })
+    expect(notifications.list()).toHaveLength(0)
+  })
+
+  it("defers the notice while the spent check fails, then mints once it reads unspent", async () => {
+    const checkSpent = vi
+      .fn<Parameters<CheckSpent>, ReturnType<CheckSpent>>()
+      .mockRejectedValueOnce(new Error("rpc"))
+      .mockResolvedValueOnce(new Map())
+      .mockResolvedValue(new Map([["0xRow", false]]))
+    const { store, notifications, service } = build([row()], checkSpent)
+    await service.recordLocked([row()])
+    await service.reconcile(UNTIL + 1)
+    await service.reconcile(UNTIL + 2)
+    expect(store.get("0xRow")!.status).toBe("claimable")
+    expect(notifications.list()).toHaveLength(0)
+    await service.reconcile(UNTIL + 3)
+    expect(notifications.list()).toHaveLength(1)
+    // The read happens once per notice: an existing entry short-circuits it.
+    await service.reconcile(UNTIL + 4)
+    expect(checkSpent).toHaveBeenCalledTimes(3)
   })
 
   it("survives a reload — records persist through the adapter", async () => {

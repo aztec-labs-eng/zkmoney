@@ -11,12 +11,16 @@ const h = vi.hoisted(() => ({
   latestChainSeconds: vi.fn(),
   probe: vi.fn(),
   detect: vi.fn(),
+  serviceDeps: [] as unknown[],
 }))
 
 vi.mock("@obsidion/front-core", () => ({
   PendingPaylinkMigrationService: class {
     reconcile = h.reconcile
     recordLocked = h.recordLocked
+    constructor(deps: unknown) {
+      h.serviceDeps.push(deps)
+    }
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
   AppNotificationStore: { get: () => ({}) },
@@ -99,12 +103,14 @@ describe("probeAccountResiduals — pending paylinks", () => {
     expect(result?.residuals).toEqual([lockedSummary])
   })
 
-  it("hands chain time to the probe and records its locked rows", async () => {
+  it("hands chain time to the probe, records its locked rows, and passes the spent check through", async () => {
     h.latestChainSeconds.mockResolvedValue(1_700_000_000)
     h.detect.mockResolvedValue({ current, historic: [tuple] })
     h.probe.mockResolvedValue([lockedSummary])
-    await probeAccountResiduals(wallet, account)
+    const checkSpent = vi.fn()
+    await probeAccountResiduals(wallet, account, checkSpent)
     expect(h.probe.mock.calls[0]![0].nowSec).toBe(1_700_000_000)
     expect(h.recordLocked).toHaveBeenCalledWith([lockedRow])
+    expect(h.serviceDeps.at(-1)).toMatchObject({ checkSpent })
   })
 })

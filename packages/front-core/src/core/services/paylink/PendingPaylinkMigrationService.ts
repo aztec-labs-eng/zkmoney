@@ -22,6 +22,7 @@ import {
   PendingPaylinkMigrationStore,
   type PendingPaylinkMigrationRecord,
 } from "./PendingPaylinkMigrationStore"
+import type { CheckSpent } from "./PaylinkClaimReconciler"
 import { paylinkRefundEligibility } from "./refundParamsFromRow"
 
 export const PAYLINK_MIGRATION_PRODUCER_ID = "paylinkMigration"
@@ -35,6 +36,11 @@ export interface PendingPaylinkMigrationServiceDeps {
   notificationStore: AppNotificationStore
   /** Active account's `transactions[]` — the rows the records re-derive from. */
   accountTransactions: () => Promise<Transaction[] | null>
+  /**
+   * On-chain nullifier read, consulted once before a reclaim notice: a claim that landed in the
+   * window but has not reached the row yet must not be announced as reclaimable. Unset skips it.
+   */
+  checkSpent?: CheckSpent
   /** Test seam; defaults to `Date.now`. */
   now?: () => number
 }
@@ -114,15 +120,38 @@ export class PendingPaylinkMigrationService {
       const next = row ? this.derive(record, row, nowSec) : this.resolved(record, "unavailable")
       if (next.status !== record.status) await store.set(next)
       // Minted from state, not from the transition, so a mint that failed or was cut off retries.
-      if (next.status === "claimable" && row) {
-        try {
-          await notificationStore.createIfAbsent(reclaimableNotification(row, this.now()))
-        } catch (err) {
-          logger.warn("[PendingPaylinkMigrationService] notification mint failed:", err)
-        }
-      }
+      if (next.status === "claimable" && row) await this.notify(next, row)
     }
     return store.list()
+  }
+
+  private async notify(
+    record: PendingPaylinkMigrationRecord,
+    row: PaylinkTransaction,
+  ): Promise<void> {
+    const { store, notificationStore } = this.deps
+    await notificationStore.load()
+    if (notificationStore.get(paylinkReclaimableNotificationId(row.txHash))) return
+    if (this.deps.checkSpent) {
+      let spent: boolean | undefined
+      try {
+        spent = (await this.deps.checkSpent([row])).get(row.txHash)
+      } catch (err) {
+        logger.warn("[PendingPaylinkMigrationService] spent check failed:", err)
+      }
+      // Unknown: no notice this run; the next reconcile asks again.
+      if (spent === undefined) return
+      // Every spend path consumes the same nullifier; with no local refund signal it was a claim.
+      if (spent) {
+        await store.set(this.resolved(record, "claimed"))
+        return
+      }
+    }
+    try {
+      await notificationStore.createIfAbsent(reclaimableNotification(row, this.now()))
+    } catch (err) {
+      logger.warn("[PendingPaylinkMigrationService] notification mint failed:", err)
+    }
   }
 
   private derive(
