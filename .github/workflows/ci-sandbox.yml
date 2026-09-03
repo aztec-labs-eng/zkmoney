@@ -600,6 +600,11 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.e2e-shards.outputs.matrix) }}
     timeout-minutes: 75
+    env:
+      # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
+      # the archive's relative paths, and a restore onto a host whose home differs fails every
+      # mkdir and is reported as a plain miss — browsers then download on every run.
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
 
     steps:
       - uses: actions/checkout@v4
@@ -722,8 +727,8 @@ jobs:
         id: pw-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+          path: .pw-browsers
+          key: playwright-v2-${{ runner.os }}-${{ steps.pw.outputs.version }}
 
       - name: Install Playwright Chromium
         if: steps.pw-cache.outputs.cache-hit != 'true'

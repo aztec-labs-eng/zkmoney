@@ -18,7 +18,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs
 import { homedir } from 'node:os';
 import path from 'node:path';
 
-const KEY_SCHEMA = 'v1';
+const KEY_SCHEMA = 'v2';
 
 // Every tree whose Nargo.toml files pin git dependencies. Kept in step with
 // scripts/build_contracts.sh SEARCH_ROOTS plus the libs they reach through.
@@ -234,7 +234,16 @@ function du(dir) {
 
 const [cmd, ...rest] = process.argv.slice(2);
 const destFlag = rest.indexOf('--dest');
-const dest = destFlag >= 0 ? path.resolve(rest[destFlag + 1]) : path.join(homedir(), 'nargo');
+// NARGO_HOME is where nargo itself looks for git dependencies, so the seed follows it rather
+// than assuming a home directory. On CI the workflow points it inside the checkout: anchored on
+// $HOME, actions/cache records the SAVING runner's home in the archive's relative paths, and a
+// restore onto a host whose home differs fails every mkdir and is reported as a plain miss.
+const dest =
+  destFlag >= 0
+    ? path.resolve(rest[destFlag + 1])
+    : process.env.NARGO_HOME
+      ? path.resolve(process.env.NARGO_HOME)
+      : path.join(homedir(), 'nargo');
 
 try {
   if (cmd === 'key') {

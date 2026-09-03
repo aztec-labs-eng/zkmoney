@@ -109,3 +109,5 @@ ds-bundle/
 .design-sync/webds/dist/
 .design-sync/sb-reference/
 .noir-store/
+.pw-browsers/
+.nargo-home/
