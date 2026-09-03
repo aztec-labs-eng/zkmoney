@@ -123,8 +123,10 @@ else
   # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
   # on a chain with no P256 precompile. ANVIL_PORT parks it out of the way.
   ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
-  for _ in $(seq 1 45); do aztec_up && break; sleep 2; done
-  aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
+  # Readiness is waited on below, after the oxide build. Nothing between here and there touches
+  # the node: the manifest guard probes L1, and building @oxide/* and generating
+  # noir-contracts.js are compile steps. So its startup runs underneath that work.
+  AZTEC_STARTING=1
 fi
 
 # ── 2b. Stale oxide manifest guard ──────────────────────────────────────────
@@ -200,6 +202,13 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "
   echo "$VENDOR_SHA" > "$NC_STAMP"
 fi
 say "@oxide/noir-contracts.js OK"
+
+# The node has been booting under the build above; everything past here needs it.
+if [ "${AZTEC_STARTING:-0}" = "1" ]; then
+  say "waiting for the aztec local network"
+  for _ in $(seq 1 45); do aztec_up && break; sleep 2; done
+  aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
+fi
 
 # ── 3b. Oxide sandbox stack (Registry, portal, factories, manifest) ─────────
 # The service launcher would also do this, but the obsidion deploy below runs
