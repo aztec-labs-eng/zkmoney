@@ -13,9 +13,11 @@
  * self-initialized through the sponsorFPC rail (contact send) needs only the subscription; an FPC
  * redeploy leaves long-initialized accounts needing only the subscription.
  *
- * The eligibility witness that mints a subscription is not a third fact — it derives from the L1
- * name claim plus the device master key, and `recoverNameClaim` rebuilds it from the Registry's
- * `NameClaimed` log whenever the local cache is missing.
+ * The eligibility witness that mints a subscription is not a third fact either — the rail's gate
+ * says which one it takes, and both are recoverable from public L1 data plus the device master key.
+ * A NameClaim gate takes the L1 claim, rebuilt from the Registry's `NameClaimed` log whenever the
+ * local cache is missing; a registration gate takes the NamePortal's L1->L2 message, found by
+ * scanning the Inbox (`registrationRail.ts`).
  */
 import type { Hex } from "viem"
 import {
@@ -48,8 +50,10 @@ import {
   buildClaimSubscribeWitness,
   collectOnboardingKeys,
   setupPubkeyHalves,
+  type OnboardingKeys,
 } from "./oxideOnboarding"
 import { railCarriesAccountSetup } from "./rails"
+import { registrationGateWitness, RegistrationPendingError } from "./registrationRail"
 import { cacheNameClaimFromLog } from "./webRegistration"
 
 export interface SponsorLegDeps {
@@ -58,7 +62,7 @@ export interface SponsorLegDeps {
   config: WebWalletConfig
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
-  /** The rail whose subscription this leg is about — its policy decides what the batch may carry. */
+  /** The rail whose subscription this leg is about — its gate decides the witness minted here. */
   rail: ClaimFpcRailPolicy
 }
 
@@ -213,17 +217,42 @@ async function recoverNameClaim(
 
 /**
  * The subscribe leg for this batch, or undefined when the account already holds this rail's
- * subscription (or never claimed a name). Requires the unlocked wallet: the witness carries a
- * binding signature derived from the MSK, minted fresh here — no extra user assertion, the flow's
- * own covers the batch.
+ * subscription (or holds no witness the rail's gate accepts). Requires the unlocked wallet: both
+ * gates' witnesses carry a binding signature derived from the MSK, minted fresh here — no extra
+ * user assertion, the flow's own covers the batch.
  */
 export async function subscribeContext(
   deps: SponsorLegDeps,
 ): Promise<ClaimSubscribeContext | undefined> {
   if (!(await needsSubscription(deps))) return undefined
 
-  const address = deps.account.getAddress().toString()
   const keys = await collectOnboardingKeys(deps.account)
+  const gate = await gateWitness(deps, keys)
+  if (!gate) return undefined
+
+  const setup = railCarriesAccountSetup(deps.rail.name) && (await accountNeedsInit(deps.account))
+  return {
+    gate,
+    ...(setup ? { setupPubkey: setupPubkeyHalves(keys.pubkeyHex) } : {}),
+  }
+}
+
+/**
+ * The witness this rail's gate consumes, or undefined when this device holds none. A registration
+ * gate whose message has not reached the rollup throws: the batch cannot be built yet, and riding
+ * `sponsor` without a note would only be refused on chain.
+ */
+async function gateWitness(
+  deps: SponsorLegDeps,
+  keys: OnboardingKeys,
+): Promise<ClaimFpcGateWitness | undefined> {
+  if (deps.rail.gate === "registration") {
+    const found = await registrationGateWitness(deps, keys)
+    if ("pending" in found) throw new RegistrationPendingError(found)
+    return found.gate
+  }
+
+  const address = deps.account.getAddress().toString()
   const record =
     (await NameClaimStore.get().get(address)) ??
     (await recoverNameClaim(keys.secretKey, address, deps.config))
@@ -236,7 +265,5 @@ export async function subscribeContext(
     deps.config,
     record.nameHash as Hex | undefined,
   )
-  const gate: ClaimFpcGateWitness = { kind: "nameClaim", ...claim }
-  const setup = railCarriesAccountSetup(deps.rail.name) && (await accountNeedsInit(deps.account))
-  return setup ? { gate, setupPubkey: setupPubkeyHalves(keys.pubkeyHex) } : { gate }
+  return { kind: "nameClaim", ...claim }
 }

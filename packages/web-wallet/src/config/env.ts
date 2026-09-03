@@ -35,6 +35,12 @@ export type WebWalletConfig = {
   l1RpcUrl: string
   /** ClaimFPC fee-juice balance (wei) under which the wallet attempts a post-tx `refuel`. */
   fpcRefuelThreshold: bigint
+  /**
+   * The deployment's ClaimFPC, off the profile snapshot. Registration names it as the L2 recipient
+   * oxide's NamePortal reports a claimed name to, which is what admits the account to the
+   * registration-gated rail. Absent only where no snapshot resolved (demo mode).
+   */
+  claimFpcAddress?: string
   accountServiceUrl: string
   /**
    * Launch-campaign API base for the admission check at wallet entry
@@ -345,6 +351,7 @@ function mergeProfileConfig(
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL || accountServiceFrom(boot, base),
     xmtpEnv: env.VITE_XMTP_ENV ? base.xmtpEnv : boot.profile.shared.xmtpEnv,
     oxideProfile,
+    claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
   }
 }
 
