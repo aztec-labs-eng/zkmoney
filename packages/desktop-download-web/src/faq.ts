@@ -4,9 +4,18 @@
  * list is rendered to markdown here so the page goes through the same pipeline, sidebar and link
  * check as every other doc.
  */
+export type FaqStatus = "draft" | "published"
+export const FAQ_STATUSES: readonly FaqStatus[] = ["draft", "published"]
+
 export type FaqEntry = {
   /** Stable key for the entry, kebab-case. Never shown; exists so an edit can name the entry. */
   id: string
+  /**
+   * Editorial state. `draft` is copy that has not had its final sign-off; `published` has. The
+   * page renders both today, so the field records where an entry is in review rather than hiding
+   * it from the preview. Gate rendering on it here if that changes.
+   */
+  status: FaqStatus
   /** Plain text, shown as the section heading. */
   question: string
   /** Markdown. Review flags live in it as HTML comments, as in the other pages. */
@@ -26,19 +35,22 @@ export function parseFaq(raw: string): FaqEntry[] {
     if (typeof item !== "object" || item === null || Array.isArray(item)) {
       throw new Error(`faq.json entry ${index} is not an object`)
     }
-    const { id, question, answer } = item as Record<string, unknown>
+    const { id, status, question, answer } = item as Record<string, unknown>
     if (typeof id !== "string" || !KEBAB_CASE.test(id)) {
       throw new Error(`faq.json entry ${index}: id must be a kebab-case string`)
     }
     if (seen.has(id)) throw new Error(`faq.json: duplicate id "${id}"`)
     seen.add(id)
+    if (typeof status !== "string" || !(FAQ_STATUSES as readonly string[]).includes(status)) {
+      throw new Error(`faq.json entry "${id}": status must be one of ${FAQ_STATUSES.join(", ")}`)
+    }
     if (typeof question !== "string" || question.trim() === "") {
       throw new Error(`faq.json entry "${id}": question must be a non-empty string`)
     }
     if (typeof answer !== "string" || answer.trim() === "") {
       throw new Error(`faq.json entry "${id}": answer must be a non-empty string`)
     }
-    return { id, question, answer }
+    return { id, status: status as FaqStatus, question, answer }
   })
 }
 

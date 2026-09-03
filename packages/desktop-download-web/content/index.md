@@ -27,8 +27,8 @@ you put money in.
 zk.money relative to one another. Wording is mine; confirm it. -->
 ## What the names mean
 
-**zk.money** is the wallet. It runs as a web wallet, as zk.money Desktop, and as an iOS app. The
-same passkey gives you the same wallet on a different computer.
+**zk.money** is the wallet. It runs as a web wallet and as zk.money Desktop. An iOS app is not yet
+released. The same passkey gives you the same wallet on a different computer.
 
 **Oxide** is the bridge underneath it: the portal on Ethereum that holds the real DAI, the enclave
 that co-signs every token operation, the relayer that moves deposits and finishes withdrawals, and

@@ -56,8 +56,8 @@ it.
 
 ## Cancel a payment that is stuck
 
-The iPhone app can cancel a transaction that takes too long. The browser wallet cannot do this
-today.
+The iPhone app, which is not yet released, can cancel a transaction that takes too long. The
+browser wallet cannot do this today.
 
 <!-- NAMING: guides.md says "iPhone app" and "browser wallet"; security-and-exit.md says "iOS app"
 and "web wallet". Pick one pair. Also confirm zk.money Desktop is covered by "the browser wallet". -->
@@ -70,21 +70,18 @@ the two only. The first can still land, and the app tells you which one did.
 A paylink is a web link that carries a payment.
 
 There are two kinds. An open link pays whoever opens it. An email link pays only the person who
-signs in to Google with the address you name. Their browser makes a zero-knowledge proof of that
+signs in to Google or Apple with the address you name. Their browser makes a zero-knowledge proof of that
 address, so the address stays off the chain.
 
 Whoever holds an open link holds the money. Treat an open link like cash, and send it over a channel
 you trust.
 
-<!-- MOVED UP from "Refunds" below, because it is the one thing on this page that loses money with
-no remedy. The sentences are unchanged and also remain in Refunds. -->
-An open link that passes the end of its window: the wallet cannot return the money. Cancel an open
-link before its window closes.
+Until somebody claims a link, you can take the money back. See Refunds below.
 
 ### What you need
 
 - A balance.
-- The Google address of the other person, for an email link.
+- The Google or Apple address of the other person, for an email link.
 - A claim window. The default is 30 days.
 
 ### What happens
@@ -93,7 +90,7 @@ link before its window closes.
 2. You confirm with your passkey. The money moves into an escrow on Aztec.
 3. The wallet shows the link after the transaction lands, and you send it.
 4. The other person opens it. They need a zk.money account to claim, so a new person makes one
-   first. An email link also asks them to sign in with Google.
+   first. An email link also asks them to sign in with Google or Apple.
 5. The money lands in their private balance.
 
 Everything the link carries sits after the `#` in the address, which a web server never receives. No
@@ -105,11 +102,13 @@ slower.
 
 ### Refunds
 
-- An open link that nobody claimed: cancel it from your activity list, and the money returns to you.
-  The holder can still claim while you do this, and the first transaction wins.
-- An email link that nobody claimed: reclaim it from your activity list after the window closes.
-- An open link that passes the end of its window: the wallet cannot return the money. Cancel an open
-  link before its window closes.
+Both kinds of link work the same way.
+
+- While the window is open: cancel the link from your activity list, and the money returns to you.
+  The holder can still claim while you do this, and the first transaction to land wins.
+- After the window closes: reclaim the link from your activity list. Nobody can claim it any more, so
+  there is nothing to race.
+- A link is never both claimed and refunded. Whichever lands first is the only one that counts.
 
 The wallet keeps what a refund needs in its activity list, on the browser that holds that list.
 <!-- NEW: the next sentence is my inference from the one above. --> Refund a link from the browser

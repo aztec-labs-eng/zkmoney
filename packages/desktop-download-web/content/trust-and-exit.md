@@ -62,13 +62,14 @@ the app. The desktop app then points the wallet at your own enclave. AWS must st
 <!-- FOLDED IN from security-and-exit.md "What we do not protect against": --> **Every exit from
 Layer 2 needs a signature from a live enclave that is registered on the bridge.** This is true for a
 normal withdrawal. It is also true for all three refund routes that exist after a freeze. If no
-registered enclave runs, nobody exits until one runs again. You can be that operator, but it costs
+registered enclave runs, nobody exits until one runs again. Anyone can run one, as long as its
+software image is on the list the portal already approves. You can be that operator, but it costs
 money and work.
 
 **The fee-paying contract, which we operate.** You do not pay network fees. A contract pays them,
 and we put money in it. If it runs empty, your transactions stop. You cannot pay your own fee from
-your balance. <!-- FOLDED IN from security-and-exit.md: --> On iOS there is one fee path and no
-fallback. If that service stops, you cannot send a Layer 2 transaction.
+your balance. <!-- FOLDED IN from security-and-exit.md: --> On iOS, which is not yet released,
+there is one fee path and no fallback. If that service stops, you cannot send a Layer 2 transaction.
 
 **The Oxide relayer.** It moves a deposit from its arrival address into the network, and finishes a
 withdrawal on Ethereum. It can only delay you. Both jobs are open to anyone, and the browser wallet
@@ -87,19 +88,27 @@ host. If it refuses, nothing moves. The desktop app lets you enter a different n
 X lets you sign in, and Pimlico pays the Ethereum gas." X removed. --> Two parties can stop a new
 account but not one you already have: our account-service signs your name claim, and Pimlico pays
 the Ethereum gas. Three more can stop
-money you already hold. A screening service checks the Ethereum address you withdraw to; the wallet
-stops the withdrawal before it starts if that address fails, or if the service is silent. The owner
-of the Oxide portal can freeze it at any time; a freeze is permanent, deposits then stop, and the
-refund routes still need an enclave. The service that publishes our contract addresses can point
-your wallet at the wrong contracts, and nothing signs that list today.
+money you already hold. A screening service checks the Ethereum address you withdraw to. The wallet
+runs that check before it submits anything, and stops the withdrawal if the address fails or the
+service is silent. Oxide's relayer applies the same policy when it finalises withdrawals. This is a
+check in the wallet and in the relayer's policy, not in the contracts: the portal holds no list of
+addresses, it accepts a signed withdrawal to any address, and anyone can send that last transaction.
+The owner of the Oxide portal can freeze it at any time. A freeze is permanent. It stops deposits and
+it stops the network from moving, but it does not take your balance: a withdrawal that was already
+in flight still finishes, and a balance left on Aztec comes back through the refund routes below.
+The service that publishes our contract addresses can point your wallet at the wrong contracts, and
+nothing signs that list today.
 
 <!-- MERGED: how-it-works.md says "The portal owner has two powers and no more: approve a new
 enclave software version, and freeze the portal once, permanently." security-and-exit.md says the
 paragraph below. Kept the longer one. -->
 The owner of the bridge contract keeps two powers. The owner can approve a new enclave software
 version, and the list of approved versions is add-only. The owner can also freeze the bridge. A
-freeze stops normal operation, and the refund routes that follow it need an enclave signature in the
-same way.
+freeze stops deposits and stops the network from moving. It does not stop money coming out: a
+withdrawal that left your balance before the freeze still finishes, and a balance still on Aztec
+comes back through three refund routes on the portal: one for your notes, one for a deposit that was
+swept but never claimed, and one for a deposit that never arrived. Each needs a proof from your
+wallet and an enclave signature, and anyone can send the bundle to Ethereum for you.
 
 <!-- NAMING: the two source pages call the same contract "the portal" and "the bridge", and the
 same thing "Layer 2" and "the Aztec network". Pick one of each. -->

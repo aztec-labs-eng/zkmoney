@@ -21,7 +21,7 @@ nothing about you, and each deposit uses a new one.
 
 **Oxide.** The portal, the enclave, the relayer and the resolver together. <!-- TODO: confirm. -->
 
-**zk.money.** The wallet: the web wallet, zk.money Desktop, and the iOS app.
+**zk.money.** The wallet: the web wallet, zk.money Desktop, and an iOS app that is not yet released.
 
 **Tag.** A name you choose. <!-- CHANGED from "Your tag is your X handle." --> Your tag and your account
 address are a public pair on Ethereum.
@@ -54,8 +54,9 @@ runs off the chain.
 
 **Curve.** Where the deposit contract swaps USDC or USDT to DAI.
 
-**Freeze.** The owner of the Oxide portal can freeze it at any time; a freeze is permanent, deposits
-then stop, and the refund routes still need an enclave.
+**Freeze.** The owner of the Oxide portal can freeze it at any time. A freeze is permanent. It stops
+deposits and stops the network from moving. Balances come back through the refund routes, which need
+a proof from your wallet and an enclave signature.
 
 **The recovery kit.** Finds your deposit addresses again from your key alone. It is not built. We
 give no date.

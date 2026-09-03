@@ -23,7 +23,7 @@ describe("content/faq.json", () => {
 })
 
 describe("parseFaq", () => {
-  const valid = { id: "a-b", question: "Q?", answer: "A." }
+  const valid = { id: "a-b", status: "draft", question: "Q?", answer: "A." }
 
   it("accepts a well-formed list", () => {
     expect(parseFaq(JSON.stringify([valid]))).toEqual([valid])
@@ -46,6 +46,17 @@ describe("parseFaq", () => {
     expect(() => parseFaq(JSON.stringify([{ ...valid, id: "-leading" }]))).toThrow(/kebab-case/)
   })
 
+  it("rejects a missing or unknown status", () => {
+    expect(() => parseFaq(JSON.stringify([{ ...valid, status: undefined }]))).toThrow(/status/)
+    expect(() => parseFaq(JSON.stringify([{ ...valid, status: "live" }]))).toThrow(/status/)
+  })
+
+  it("accepts both statuses", () => {
+    expect(parseFaq(JSON.stringify([{ ...valid, status: "published" }]))[0].status).toBe(
+      "published",
+    )
+  })
+
   it("rejects a duplicate id", () => {
     expect(() => parseFaq(JSON.stringify([valid, valid]))).toThrow(/duplicate id "a-b"/)
   })
@@ -64,8 +75,8 @@ describe("parseFaq", () => {
 describe("faqMarkdown", () => {
   it("starts with the page title and renders every question as a heading, in order", () => {
     const md = faqMarkdown([
-      { id: "one", question: "One?", answer: "First." },
-      { id: "two", question: "Two?", answer: "Second." },
+      { id: "one", status: "draft", question: "One?", answer: "First." },
+      { id: "two", status: "published", question: "Two?", answer: "Second." },
     ])
     expect(md).toBe("# FAQ\n\n## One?\n\nFirst.\n\n## Two?\n\nSecond.\n")
   })

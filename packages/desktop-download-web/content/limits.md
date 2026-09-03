@@ -74,8 +74,9 @@ pay the price of that swap. The swap sets no price floor. You take the market pr
 whatever it is. A deposit of 100 USDC does not become 100 DAI.
 
 **Network fees inside zk.money.** You pay none today. A contract that we fund pays them. You get
-**100 transactions per day**. The iOS app counts them per device. The web wallet counts them per
-account. The count fills again the next day.
+**100 transactions per day**. The web wallet keeps that count in a private note on the Aztec
+network, held by the fee-paying contract and tied to your account. No server keeps a record of it.
+The iOS app, which is not yet released, counts them per device. The count fills again the next day.
 <!-- MERGED from guides.md "What you pay": --> A payment, a withdrawal, a paylink and a cancel each
 use one. Sponsorship also stops while the Aztec network fee is above the price the contract will pay.
 
@@ -87,6 +88,10 @@ built from facts on the guides and security pages. -->
 **Ethereum gas.** You pay the gas on your own deposit transaction. You pay gas again only if you do
 a job yourself: "Sweep now" on a late deposit, the last transaction of a withdrawal that no relayer
 finalises, or sending a failed deposit back to an address you control.
+
+**The tag.** Claiming a tag costs a one-time fee of 10 US dollars. It comes out of your first deposit,
+which must be at least 5 US dollars plus the fee. A launch promotion may waive the fee. See
+[Get started](/docs/get-started).
 
 We have no charge beyond the amounts above.
 <!-- MERGED: the next three sentences combine limits.md and guides.md "What you pay", which say the

@@ -32,6 +32,7 @@ your account address are a public pair on Ethereum. Treat your tag as public. Se
 ## What you need
 
 - A passkey that supports the WebAuthn PRF extension.
+- A first deposit of at least 5 US dollars, plus a one-time tag fee of 10 US dollars.
 
 <!-- CUT: "An X account." -->
 
@@ -43,7 +44,10 @@ confirm what the account service actually checks now. -->
 1. You type the tag you want.
 2. We check that the tag is free and not reserved, and we sign a claim for that tag only.
 3. You create a passkey. You confirm with your face, your fingerprint, or your key.
-4. We pay to register the tag on Ethereum. You pay no Ethereum gas.
+4. You make a first deposit of at least 5 US dollars, plus a one-time tag fee of 10 US dollars. You
+   pay the Ethereum gas on that deposit. When the deposit is swept, the tag is registered on
+   Ethereum, the fee comes out of the deposit, and the rest becomes your balance. A launch promotion
+   may waive the fee. The minimum deposit still applies.
 5. Your tag becomes active.
 
 **How long it takes** — The claim usually settles in about one minute. The wallet tells you when it

@@ -45,7 +45,7 @@ takes longer than that.
   send that last transaction yourself, with your own gas, and you keep the tip. Step 4 fixes the
   address, so nobody can send the money elsewhere.
   <!-- ADDED from security-and-exit.md: --> This is in the web wallet and in zk.money Desktop. The
-  iOS app does not have it.
+  iOS app, which is not yet released, does not have it.
 - Your amount is at or below the deductions. The transaction fails, and the wallet does not stop it
   before it sends.
 - <!-- ADDED from limits.md: --> The amount is over the cap. The wallet does not warn you before a

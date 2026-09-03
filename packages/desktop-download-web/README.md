@@ -121,11 +121,12 @@ change still runs this package's checks; every other markdown path is stripped b
 its flags.
 
 The FAQ is the one page that is not a markdown file. `content/faq.json` is a list of
-`{ id, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list, kebab-case unique
-ids, no blank question or answer) and renders the list as one markdown document, so the page goes
+`{ id, status, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list, kebab-case
+unique ids, `status` of `draft` or `published`, no blank question or answer) and renders the list as one markdown document, so the page goes
 through the same pipeline, sidebar and link check as every other doc. Adding, removing or reordering
 a question is an edit to one entry. Answers are markdown, and review flags live in them as HTML
-comments, as in the other pages. `test/faq.test.ts` pins the shape check.
+comments, as in the other pages. `status` records where an entry is in review; the page renders
+both states today. `test/faq.test.ts` pins the shape check.
 
 ## Bundled desktop docs (/guide, /how-it-works)
 
