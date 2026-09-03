@@ -88,7 +88,10 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   //    alone and re-reveal the SAME deposit address, with the live status check armed.
   await page.reload()
   await expectRegistrationSheet(page, handle, 120_000)
-  await expect(page.getByText(cp1.sipaAddress)).toBeVisible({ timeout: 60_000 })
+  // Same address, read off the copy control: the row itself shows it abbreviated.
+  await expect(
+    page.getByRole("button", { name: `Copy deposit address ${cp1.sipaAddress}` }),
+  ).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole("button", { name: "Check again" })).toBeVisible()
 
   // ── Checkpoints 3→5: fund the deposit; no further user action, and no credentials — the
