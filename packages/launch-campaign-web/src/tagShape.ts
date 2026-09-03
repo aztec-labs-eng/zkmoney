@@ -27,3 +27,17 @@ export function isBareTag(value: string): boolean {
     return false
   }
 }
+
+/**
+ * Why a tag was refused, for the picker's inline error. One reason, not the rulebook: the field
+ * is checked on every keystroke, so a half-typed name should say it is short rather than recite
+ * every rule it has not broken yet.
+ */
+export function bareTagError(value: string): string | undefined {
+  if (isBareTag(value)) return undefined
+  if (value.length < 3) return "At least 3 characters"
+  if (value.length > 30) return "At most 30 characters"
+  if (!/^[a-z0-9-]+$/.test(value)) return "Letters, numbers and hyphens only"
+  if (value.startsWith("-") || value.endsWith("-")) return "No leading or trailing hyphen"
+  return "No double hyphen in the 3rd and 4th place"
+}

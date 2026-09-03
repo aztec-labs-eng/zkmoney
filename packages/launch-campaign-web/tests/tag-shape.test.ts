@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isBareTag } from "../src/tagShape"
+import { bareTagError, isBareTag } from "../src/tagShape"
 
 describe("isBareTag", () => {
   it("accepts ordinary picks", () => {
@@ -19,5 +19,21 @@ describe("isBareTag", () => {
     for (const tag of ["xn--foo", "ab--cd", "he--llo", "0x--ab"]) {
       expect(isBareTag(tag), tag).toBe(false)
     }
+  })
+})
+
+describe("bareTagError", () => {
+  it("says nothing about a tag that passes", () => {
+    expect(bareTagError("alice")).toBeUndefined()
+  })
+
+  it("gives the one reason, not the rulebook", () => {
+    expect(bareTagError("al")).toBe("At least 3 characters")
+    expect(bareTagError("a".repeat(31))).toBe("At most 30 characters")
+    expect(bareTagError("bob_smith")).toBe("Letters, numbers and hyphens only")
+    expect(bareTagError("al ice")).toBe("Letters, numbers and hyphens only")
+    expect(bareTagError("-alice")).toBe("No leading or trailing hyphen")
+    expect(bareTagError("alice-")).toBe("No leading or trailing hyphen")
+    expect(bareTagError("xn--foo")).toBe("No double hyphen in the 3rd and 4th place")
   })
 })
