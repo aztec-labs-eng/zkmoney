@@ -7,12 +7,7 @@
  * decides the claim and re-checks both gates itself.
  */
 import { useEffect, useState } from "react"
-import {
-  AccountServiceClient,
-  composeWireNameHash,
-  isValidTag,
-  normalizeTag,
-} from "@obsidion/front-core"
+import { AccountServiceClient, composeWireNameHash, normalizeTag } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 
@@ -38,12 +33,11 @@ const accountServiceReader = (config: ReturnType<typeof getConfig>) =>
  */
 export async function probeNameAvailability(handle: string): Promise<NameAvailability> {
   try {
+    const bare = normalizeTag(handle)
+    if (bare === null) return "unknown"
     const config = getConfig()
     const tuple = await getOxideTuple(config)
-    const nameHash = composeWireNameHash(
-      normalizeTag(handle),
-      requireTupleField(tuple, "ensDomain"),
-    )
+    const nameHash = composeWireNameHash(bare, requireTupleField(tuple, "ensDomain"))
     const status = await accountServiceReader(config).availableName(nameHash)
     return isStatus(status) ? status : "unknown"
   } catch {
@@ -63,7 +57,7 @@ export type NameCheck = { status: NameAvailability; checking: boolean }
 export function useNameAvailability(handle: string, enabled: boolean): NameCheck {
   const [check, setCheck] = useState<NameCheck>({ status: "unknown", checking: false })
   useEffect(() => {
-    if (!enabled || !isValidTag(handle)) {
+    if (!enabled || normalizeTag(handle) === null) {
       setCheck({ status: "unknown", checking: false })
       return
     }

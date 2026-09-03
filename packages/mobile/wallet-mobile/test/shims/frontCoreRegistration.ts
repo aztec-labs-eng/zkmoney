@@ -6,4 +6,4 @@
  */
 
 export * from "../../../../front-core/src/core/services/registration"
-export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
+export { normalizeTag } from "../../../../front-core/src/utils/normalizeTag"

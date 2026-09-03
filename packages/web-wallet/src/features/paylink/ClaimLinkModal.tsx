@@ -69,6 +69,7 @@ export function ClaimLinkModal({
         </div>
 
         <div className="ww-review-card">
+          {link.memo && <ConfirmationSheetDetailRow label="Note" value={link.memo} />}
           <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
           <ConfirmationSheetDetailRow
             label="Tx Hash"
