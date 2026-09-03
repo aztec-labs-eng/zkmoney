@@ -11,24 +11,35 @@ export const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 600_000)
 export const bodyText = async (page: Page) =>
   (await page.locator("body").innerText()).replace(/\s+/g, " ")
 
+/** Which side of the passkey policy a virtual authenticator plays. */
+export type AuthenticatorPosture = "laptop" | "phone"
+
 /**
- * PRF-capable virtual authenticator over CDP (roadmap U8: Chromium's
- * `hasPrf` works headless) — passkeys with real key derivation, no prompts.
+ * PRF-capable virtual authenticator over CDP (Chromium's `hasPrf` works headless) — passkeys with
+ * real key derivation, no prompts. A laptop asks a phone for its passkey, so the suite's default
+ * is a roaming (`usb`) authenticator, which Chromium reports as `cross-platform`; a phone keeps its
+ * own, so `internal`. Both are backup-eligible, which the wallet requires of every passkey.
  */
-export async function addVirtualAuthenticator(context: BrowserContext, page: Page): Promise<void> {
+export async function addVirtualAuthenticator(
+  context: BrowserContext,
+  page: Page,
+  posture: AuthenticatorPosture = "laptop",
+): Promise<void> {
   const cdp = await context.newCDPSession(page)
   await cdp.send("WebAuthn.enable")
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: {
       protocol: "ctap2",
       ctap2Version: "ctap2_1",
-      transport: "internal",
+      transport: posture === "laptop" ? "usb" : "internal",
       hasResidentKey: true,
       hasUserVerification: true,
       isUserVerified: true,
       hasPrf: true,
+      defaultBackupEligibility: true,
+      defaultBackupState: true,
       automaticPresenceSimulation: true,
-    } as never,
+    },
   })
 }
 
