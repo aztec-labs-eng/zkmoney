@@ -1,13 +1,16 @@
 import { Fr } from "@aztec/aztec.js/fields"
 // @vitest-environment node
 import { p256 } from "@noble/curves/p256"
+import { hmac } from "@noble/hashes/hmac"
+import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
 import type { IStorageAdapter } from "@obsidion/front-core"
-import { computeIntentsOnlySignatureHash, deriveMskFromPrfOutput } from "@obsidion/sdk"
+import { MSK_PRF_SALT, computeIntentsOnlySignatureHash, deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   bytesToBase64Url,
   type PasskeyAssertRequest,
   type PasskeyAssertResult,
+  type PasskeyAttachment,
   type PasskeyCeremony,
   type PasskeyCreateRequest,
   type PasskeyCreateResult,
@@ -35,37 +38,130 @@ async function sha256(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource))
 }
 
-/** Deterministic authenticator: real P-256 signatures, fixed PRF per credential. */
-class FakeCeremony implements PasskeyCeremony {
-  creds = new Map<string, { priv: Uint8Array; prf: Uint8Array }>()
-  constructor(private opts: { prfAtCreate: boolean; prfAtAssert: boolean }) {}
+/**
+ * Which PRF a fake provider returns, by manager and by the route the request took. Mirrors the
+ * measured table: the requesting browser applies K once; iCloud and GPM apply K again inside the
+ * provider on the local route (GPM also over cross-device), 1Password never does. K is computed
+ * here independently of the sdk's `contextualize` so a defect there cannot cancel out.
+ */
+export type FakeManager = "icloud" | "1password" | "gpm"
+export type FakeRoute = "local" | "cross-device"
 
-  async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
-    const priv = p256.utils.randomPrivateKey()
-    const credentialId = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)))
-    const prf = crypto.getRandomValues(new Uint8Array(32))
-    this.creds.set(credentialId, { priv, prf })
-    void request
-    return {
-      credentialId,
-      pubkey: p256.getPublicKey(priv, false).slice(1),
-      prfFirst: this.opts.prfAtCreate ? prf : undefined,
-      authenticatorAttachment: "platform",
+const K_PREFIX = new TextEncoder().encode("WebAuthn PRF")
+function contextualiseLocal(x: Uint8Array): Uint8Array {
+  const buf = new Uint8Array(K_PREFIX.length + 1 + x.length)
+  buf.set(K_PREFIX, 0)
+  buf[K_PREFIX.length] = 0
+  buf.set(x, K_PREFIX.length + 1)
+  return nobleSha256(buf)
+}
+
+/** How many times K is applied to the salt the wallet sent before the provider's HMAC sees it. */
+function hashesFor(manager: FakeManager, route: FakeRoute): number {
+  if (manager === "1password") return route === "local" ? 0 : 1
+  if (manager === "gpm") return route === "local" ? 1 : 2
+  return 1
+}
+
+export function fakePrf(secret: Uint8Array, salt: Uint8Array, manager: FakeManager, route: FakeRoute) {
+  let input = salt
+  for (let i = 0; i < hashesFor(manager, route); i++) input = contextualiseLocal(input)
+  return hmac(nobleSha256, secret, input)
+}
+
+export type FakeCeremonyOptions = {
+  prfAtCreate?: boolean
+  prfAtAssert?: boolean
+  manager?: FakeManager
+  route?: FakeRoute
+  /** Overrides the attachment the route implies; `null` reports none. */
+  attachment?: PasskeyAttachment | null
+  backupEligible?: boolean
+  /** When false the provider returns only `first`, as a one-salt provider would. */
+  secondSlot?: boolean
+  /** When false the create response carries no readable authenticator data. */
+  createAuthData?: boolean
+}
+
+/** Deterministic authenticator: real P-256 signatures, PRF from a per-credential secret. */
+class FakeCeremony implements PasskeyCeremony {
+  creds = new Map<string, { priv: Uint8Array; secret: Uint8Array }>()
+  creates: PasskeyCreateRequest[] = []
+  assertRequests: PasskeyAssertRequest[] = []
+  /** Every assertion's `credentialIds`, in order: what the browser would show a picker for. */
+  asserts: (string[] | undefined)[] = []
+  opts: Required<FakeCeremonyOptions>
+
+  constructor(opts: FakeCeremonyOptions = {}) {
+    this.opts = {
+      prfAtCreate: true,
+      prfAtAssert: true,
+      manager: "icloud",
+      route: "local",
+      attachment: undefined as unknown as PasskeyAttachment,
+      backupEligible: true,
+      secondSlot: true,
+      createAuthData: true,
+      ...opts,
     }
   }
 
-  /** Every assertion's `credentialIds`, in order: what the browser would show a picker for. */
-  asserts: (string[] | undefined)[] = []
+  private attachment(): PasskeyAttachment | undefined {
+    if (this.opts.attachment === null) return undefined
+    if (this.opts.attachment) return this.opts.attachment
+    return this.opts.route === "local" ? "platform" : "cross-platform"
+  }
+
+  /** The PRF this fake returns for `slot` on its current route (what the wallet's salt yields). */
+  prfFor(credentialId: string, slot: "first" | "second", route = this.opts.route): Uint8Array {
+    const cred = this.creds.get(credentialId)
+    if (!cred) throw new Error(`unknown credential ${credentialId}`)
+    const salt = slot === "first" ? MSK_PRF_SALT : contextualiseLocal(MSK_PRF_SALT)
+    return fakePrf(cred.secret, salt, this.opts.manager, route)
+  }
+
+  private prfOutputs(credentialId: string, request: { prfFirstSalt?: Uint8Array; prfSecondSalt?: Uint8Array }) {
+    const cred = this.creds.get(credentialId)!
+    const out: { prfFirst?: Uint8Array; prfSecond?: Uint8Array } = {}
+    if (request.prfFirstSalt) {
+      out.prfFirst = fakePrf(cred.secret, request.prfFirstSalt, this.opts.manager, this.opts.route)
+    }
+    if (request.prfSecondSalt && this.opts.secondSlot) {
+      out.prfSecond = fakePrf(cred.secret, request.prfSecondSalt, this.opts.manager, this.opts.route)
+    }
+    return out
+  }
+
+  private authData(): Uint8Array {
+    const buf = crypto.getRandomValues(new Uint8Array(37))
+    buf[32] = this.opts.backupEligible ? 0x1d : 0x05
+    return buf
+  }
+
+  async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
+    this.creates.push(request)
+    const priv = p256.utils.randomPrivateKey()
+    const credentialId = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)))
+    this.creds.set(credentialId, { priv, secret: crypto.getRandomValues(new Uint8Array(32)) })
+    return {
+      credentialId,
+      pubkey: p256.getPublicKey(priv, false).slice(1),
+      ...(this.opts.prfAtCreate ? this.prfOutputs(credentialId, request) : {}),
+      authenticatorAttachment: this.attachment(),
+      backupEligible: this.opts.createAuthData ? this.opts.backupEligible : undefined,
+    }
+  }
 
   async assert(request: PasskeyAssertRequest): Promise<PasskeyAssertResult> {
     this.asserts.push(request.credentialIds)
+    this.assertRequests.push(request)
     const credentialId = request.credentialIds?.[0] ?? [...this.creds.keys()][0]!
     const cred = this.creds.get(credentialId)
     if (!cred) throw new Error(`unknown credential ${credentialId}`)
     const clientDataJSON = new TextEncoder().encode(
       JSON.stringify({ type: "webauthn.get", challenge: bytesToBase64Url(request.challenge) }),
     )
-    const authenticatorData = crypto.getRandomValues(new Uint8Array(37))
+    const authenticatorData = this.authData()
     const cdjHash = await sha256(clientDataJSON)
     const payload = new Uint8Array(37 + 32)
     payload.set(authenticatorData, 0)
@@ -73,7 +169,9 @@ class FakeCeremony implements PasskeyCeremony {
     const signature = p256.sign(await sha256(payload), cred.priv)
     return {
       credentialId,
-      prfFirst: request.prfFirstSalt && this.opts.prfAtAssert ? cred.prf : undefined,
+      ...(this.opts.prfAtAssert ? this.prfOutputs(credentialId, request) : {}),
+      authenticatorAttachment: this.attachment(),
+      backupEligible: this.opts.backupEligible,
       signatureDer: signature.toDERRawBytes(),
       authenticatorData,
       clientDataJSON,
@@ -81,7 +179,7 @@ class FakeCeremony implements PasskeyCeremony {
   }
 }
 
-function makeService(opts = { prfAtCreate: true, prfAtAssert: true }) {
+function makeService(opts: FakeCeremonyOptions = {}) {
   const ceremony = new FakeCeremony(opts)
   const storage = new MemoryStorage()
   const service = new WebAlphaAuthService({ storage, rpId: "localhost", ceremony })
@@ -92,7 +190,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
   it("derives the MSK from the create-time PRF output (slot first)", async () => {
     const { service, ceremony } = makeService()
     const result = await service.createPasskey("@alice")
-    const prf = ceremony.creds.get(result.credentialId)!.prf
+    const prf = ceremony.prfFor(result.credentialId, "first")
     expect(result.secretKey.toString()).toBe(deriveMskFromPrfOutput(prf).toString())
     expect(result.prfSlot).toBe("first")
     expect(result.pubkey).toHaveLength(128)
@@ -102,7 +200,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
   it("falls back to a chained assertion when create returns no PRF (security-key pattern)", async () => {
     const { service, ceremony } = makeService({ prfAtCreate: false, prfAtAssert: true })
     const result = await service.createPasskey("@alice")
-    const prf = ceremony.creds.get(result.credentialId)!.prf
+    const prf = ceremony.prfFor(result.credentialId, "first")
     expect(result.secretKey.toString()).toBe(deriveMskFromPrfOutput(prf).toString())
   })
 
@@ -117,7 +215,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
     await service.commitSecret({ secretKey: first.secretKey, authProvider: first.authProvider })
     const second = await service.createPasskey("@alice")
     expect(second.credentialId).not.toBe(first.credentialId)
-    const prf = ceremony.creds.get(second.credentialId)!.prf
+    const prf = ceremony.prfFor(second.credentialId, "first")
     expect(second.secretKey.toString()).toBe(deriveMskFromPrfOutput(prf).toString())
     expect((await service.getSecretKey())?.toString()).toBe(first.secretKey.toString())
     expect(await service.getAuthProvider()).toBe(first.authProvider)

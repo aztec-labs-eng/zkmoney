@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { BrowserPasskeyCeremony, type CeremonyTiming } from "../src/platform/auth/passkeyCeremony"
+import {
+  BrowserPasskeyCeremony,
+  type CeremonyTiming,
+  decodePrfSlot,
+} from "../src/platform/auth/passkeyCeremony"
 
 function fakeAssertionCredential(id = "cred-1") {
   return {
@@ -123,5 +127,24 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
     window.dispatchEvent(new Event("focus"))
     expect((await pending).credentialId).toBe("cred-1")
+  })
+})
+
+describe("decodePrfSlot", () => {
+  const bytes = (n: number) => new Uint8Array(n).fill(7)
+
+  it("decodes each slot independently", () => {
+    const results = { first: bytes(32).buffer, second: bytes(32) }
+    expect(decodePrfSlot(results, "first")).toHaveLength(32)
+    expect(decodePrfSlot(results, "second")).toHaveLength(32)
+    expect(decodePrfSlot({ first: bytes(32) }, "second")).toBeUndefined()
+    expect(decodePrfSlot(undefined, "first")).toBeUndefined()
+  })
+
+  it("treats any length but 32 bytes as an absent slot", () => {
+    for (const n of [0, 1, 31, 33]) {
+      expect(decodePrfSlot({ first: bytes(n), second: bytes(n) }, "first")).toBeUndefined()
+      expect(decodePrfSlot({ first: bytes(n), second: bytes(n) }, "second")).toBeUndefined()
+    }
   })
 })
