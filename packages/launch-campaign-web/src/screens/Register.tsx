@@ -19,6 +19,7 @@ import { rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 import { bareTagError, isBareTag } from "../tagShape"
+import { useAdmissionPeek } from "../state/useAdmission"
 
 const ENS_DOMAIN = import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
 

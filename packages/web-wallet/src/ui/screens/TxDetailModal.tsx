@@ -5,8 +5,8 @@
  * the browser has no share sheet).
  *
  * On a creator paylink row the status is the link's own lifecycle, in the words the feed row uses.
- * It starts from the stored row (front-core's paylinkStatusFor) and refreshes against the chain on
- * open — web runs no claim reconciler, so the stored isClaimed flag only knows self-claims.
+ * It starts from the stored row (front-core's paylinkStatusFor); opening rechecks the chain through
+ * the shared claim reconciler, whose flip updates the feed row and this sheet together.
  *
  * A creator paylink row whose escrow is still spendable also carries its recovery: "Cancel paylink"
  * during the grace window, "Reclaim funds" once the claim window has closed (`creatorLinkActions.ts`).
@@ -15,7 +15,7 @@
  */
 import { useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { truncateMiddle, type PaylinkStatusKind } from "@obsidion/front-core"
+import { globalEventEmitter, truncateMiddle, type PaylinkStatusKind } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
@@ -36,16 +36,11 @@ import {
 } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { viewLink } from "../../features/paylink/sponsoredPaylink"
+import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { HashRow } from "../detailRows"
 import { useCopy } from "../hooks"
-import {
-  activityStatusLabel,
-  linkFragmentOf,
-  mergePaylinkLiveStatus,
-  type ActivityRowView,
-} from "./activityView"
+import { activityStatusLabel, linkFragmentOf, type ActivityRowView } from "./activityView"
 
 // Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
 const PAYLINK_BADGE_STYLE: Record<PaylinkStatusKind, StatusBadgeStyle> = {
@@ -92,19 +87,18 @@ export function TxDetailModal({
   const [recovering, setRecovering] = useState<CreatorLinkAction | null>(null)
 
   useEffect(() => {
-    const rowStatus = row.paylinkStatus
-    if (!deps || !fragment || !rowStatus) return
+    const { txHash } = row
+    if (!txHash || !row.paylinkStatus) return
     let cancelled = false
+    const onClaimed = (d: { txHash: string }) => d.txHash === txHash && setLinkStatus("claimed")
+    globalEventEmitter.onPaylinkClaimed(onClaimed)
     setChecking(true)
-    viewLink(deps, fragment)
-      .then((l) => !cancelled && setLinkStatus(mergePaylinkLiveStatus(rowStatus, l.status)))
-      // Transport failure — the row-derived status stands.
-      .catch(() => {})
-      .finally(() => !cancelled && setChecking(false))
+    void recheckPaylinkClaim(txHash).finally(() => !cancelled && setChecking(false))
     return () => {
       cancelled = true
+      globalEventEmitter.offPaylinkClaimed(onClaimed)
     }
-  }, [deps, fragment, row.paylinkStatus])
+  }, [row.txHash, row.paylinkStatus])
 
   const config = getConfig()
   const explorerUrl = row.txHash ? l2TxUrl(config.network, config.nodeUrl, row.txHash) : null

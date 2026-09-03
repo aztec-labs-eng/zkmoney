@@ -23,7 +23,11 @@ import {
   type ResumeOptions,
 } from "@obsidion/front-core"
 import { readNameClaimLog } from "@obsidion/sdk"
-import { loadRegistrationTerms, scheduleSource } from "./registrationTerms"
+import {
+  loadRegistrationTerms,
+  scheduleSource,
+  signedRegistrationAmounts,
+} from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
 import {
@@ -103,12 +107,13 @@ export async function buildWebDetectionDeps(
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
       registrationController: await scheduleSource(config, publicClient as never),
-      // The record holds no bearer material; the saved terms carry the signed amounts.
+      // The record holds no bearer material; the saved terms carry the signed amounts. The record
+      // names the tag those terms priced, which one device's shared account cannot.
       termsFor: (account: string) => {
-        const terms = loadRegistrationTerms(account)
-        return terms?.fee !== undefined && terms.minDeposit !== undefined
-          ? { fee: BigInt(terms.fee), minDeposit: BigInt(terms.minDeposit) }
-          : undefined
+        const amounts = signedRegistrationAmounts(
+          loadRegistrationTerms(account, getPendingStore().get(account)?.tag),
+        )
+        return amounts ? { fee: amounts.fee, minDeposit: amounts.minimum } : undefined
       },
     }),
     pendingStore: getPendingStore(),

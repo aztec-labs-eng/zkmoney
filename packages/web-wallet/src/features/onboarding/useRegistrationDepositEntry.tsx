@@ -4,13 +4,11 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal"
+import { useFundingTransfer } from "./registrationFunding"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import {
-  RegistrationDepositDetailModal,
-  useFundingTransfer,
-} from "./RegistrationDepositDetailModal"
 import {
   registrationDepositGross,
   useDepositSkim,
@@ -40,7 +38,7 @@ export function registrationTagForSipa(sipaAddress: string): string | undefined 
  * confirmed one — unless the SIPA rail has taken the deposit over (its record has advanced past
  * `broadcast`; from `sweeping` on, the rail's own deposit row shows instead of a duplicate).
  */
-function registrationForFeed(): PendingRegistrationRecord | null {
+export function registrationForFeed(): PendingRegistrationRecord | null {
   const identity = loadWalletIdentity()
   if (!identity) return null
   const mine = (r: PendingRegistrationRecord) =>
@@ -99,7 +97,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       )
     }
   }, [record])
-  const terms = useRegistrationTerms(record?.account)
+  const terms = useRegistrationTerms(record?.account, record?.tag)
   const amounts = useRegistrationAmounts(config, record !== null)
   // Before the sweep the address still holds the deposit; after it, the stamped terms or the
   // funding transfer do.
