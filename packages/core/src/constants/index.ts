@@ -468,7 +468,7 @@ export const OXIDE_SANDBOX_VERSION_KEY = "v4"
 // guard throws on it in non-dev builds. It is reachable only via the
 // EXPO_PUBLIC_OXIDE_ENV=dev selector plus the local-smoke escape hatch in
 // wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
-export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v1", "v4", "v5"]
+export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v1", "v2", "v4", "v5"]
 
 // Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
 // design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on

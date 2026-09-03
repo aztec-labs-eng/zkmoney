@@ -169,7 +169,7 @@ ARGS=(run
   --deposit-subsidy-manager "$SUBSIDY_MANAGER"
   --resolver-scope all
   --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
-  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3")
+  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.{portal}.sqlite3")
 if [[ "$MODES" == *withdrawals* ]]; then
   ARGS+=(--withdrawal-subsidy-manager "$WITHDRAWAL_SUBSIDY_MANAGER")
 fi

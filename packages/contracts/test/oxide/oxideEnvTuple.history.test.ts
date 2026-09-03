@@ -51,6 +51,36 @@ describe("extractOxideEnvHistory", () => {
     expect(tuple.portal).toBe(CURRENT.portal)
   })
 
+  it("drops an entry whose portal is the current portal — a same-portal republish is not a retirement", () => {
+    const republished = {
+      ...CURRENT,
+      portal: CURRENT.portal.toLowerCase(),
+      timestamp: "2026-08-14T08:00:00.000Z",
+    }
+    const historic = extractOxideEnvHistory(manifest([republished, HISTORIC]), "v5")
+    expect(historic.map((t) => t.portal)).toEqual([HISTORIC.portal])
+  })
+
+  it("drops a repeated portal and keeps distinct entries in published order", () => {
+    const older = {
+      ...HISTORIC,
+      portal: "0x0000000000000000000000000000000000000abc",
+      timestamp: "2026-08-13T09:00:00.000Z",
+    }
+    const repeat = { ...HISTORIC, portal: HISTORIC.portal.toUpperCase().replace("0X", "0x") }
+    const historic = extractOxideEnvHistory(manifest([HISTORIC, repeat, older]), "v5")
+    expect(historic.map((t) => t.portal)).toEqual([HISTORIC.portal, older.portal])
+  })
+
+  it("requires current once history has entries — the dedup key comes from it", () => {
+    const noCurrent = {
+      schemaVersion: "3",
+      shared: SHARED,
+      versions: { v5: { history: [HISTORIC] } },
+    }
+    expect(() => extractOxideEnvHistory(noCurrent, "v5")).toThrow(/current is missing/)
+  })
+
   it("returns [] when history is absent or empty", () => {
     expect(extractOxideEnvHistory(manifest(), "v5")).toEqual([])
     expect(extractOxideEnvHistory(manifest([]), "v5")).toEqual([])

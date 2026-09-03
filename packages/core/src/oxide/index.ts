@@ -226,8 +226,9 @@ export function extractOxideEnvTuple(
 /**
  * The retired deployments of a version stream (`versions.<v>.history[]`), newest-first as
  * published. Every historic portal may still hold user funds, so these tuples are the residual
- * probe's inputs. Absent or empty history → `[]`; a malformed entry throws — one validator, one
- * strictness (callers that want lenience catch).
+ * probe's inputs. An entry whose portal is `current`'s or an earlier entry's is a republish, not a
+ * retirement, and is dropped. Absent or empty history → `[]`; a malformed entry throws — one
+ * validator, one strictness (callers that want lenience catch).
  */
 export function extractOxideEnvHistory(manifest: unknown, version: string): OxideEnvTuple[] {
   const { versionBlock, shared } = requireVersionBlock(manifest, version)
@@ -238,13 +239,19 @@ export function extractOxideEnvHistory(manifest: unknown, version: string): Oxid
       `oxide env registry: versions.${version}.history is not an array`,
     )
   }
-  return history.map((entry, i) => {
+  if (history.length === 0) return []
+  const seen = new Set([extractOxideEnvTuple(manifest, version).tuple.portal.toLowerCase()])
+  return history.flatMap((entry, i) => {
     if (!isRecord(entry)) {
       throw new OxideManifestValidationError(
         `oxide env registry: versions.${version}.history[${i}] is not an object`,
       )
     }
-    return parseDeploymentEntry(entry, shared, version).tuple
+    const { tuple } = parseDeploymentEntry(entry, shared, version)
+    const portal = tuple.portal.toLowerCase()
+    if (seen.has(portal)) return []
+    seen.add(portal)
+    return [tuple]
   })
 }
 
