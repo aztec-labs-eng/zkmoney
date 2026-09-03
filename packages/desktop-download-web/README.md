@@ -125,9 +125,13 @@ The FAQ is the one page that is not a markdown file. `content/faq.json` is a lis
 unique ids, `status` of `draft` or `published`, no blank question or answer) and renders the list as one markdown document, so the page goes
 through the same pipeline, sidebar and link check as every other doc. Adding, removing or reordering
 a question is an edit to one entry. Answers are markdown, and review flags live in them as HTML
-comments, as in the other pages. Only `published` entries render, and the `/docs/faq` route and its sidebar
-link exist only while at least one entry is published; with none, the path is not-found, which keeps
-the rule that no page exists unlisted. `test/faq.test.ts` pins the shape check and the gate.
+comments, as in the other pages. A production build renders `published` entries only. A build with
+`VITE_DOCS_SHOW_DRAFTS=true` — the PR-preview build in `ci-vercel-pages.yml`, and `vite dev` — renders
+drafts too, each heading labelled "Draft" and the page opening with a note; production and staging
+build inside `vercel build`, which never sets the flag, so a missing flag hides drafts (`src/env.ts`).
+The `/docs/faq` route and its sidebar link exist only while at least one entry renders; with none, the
+path is not-found, which keeps the rule that no page exists unlisted. `test/faq.test.ts` and
+`test/routes.test.ts` pin the shape check and both sides of the gate.
 
 ## Bundled desktop docs (/guide, /how-it-works)
 

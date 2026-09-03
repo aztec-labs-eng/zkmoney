@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest"
 import faqJson from "../content/faq.json?raw"
 import { DOC_PAGES, buildDocPages, docNav, resolveRoute } from "../src/docs"
-import { type FaqEntry, parseFaq, publishedFaq } from "../src/faq"
+import { SHOW_DRAFTS } from "../src/env"
+import { type FaqEntry, parseFaq, visibleFaq } from "../src/faq"
 
-/** The FAQ route and its sidebar entry exist only while content/faq.json has a published entry. */
-const FAQ_LIVE = publishedFaq(parseFaq(faqJson)).length > 0
+/** The FAQ route and its sidebar entry exist only while this build renders at least one entry. */
+const FAQ_LIVE = visibleFaq(parseFaq(faqJson), { showDrafts: SHOW_DRAFTS }).length > 0
 
 const EXPECTED_ROUTES = [
   "/docs",
@@ -58,26 +59,49 @@ describe("the route table", () => {
   })
 })
 
-describe("the FAQ route", () => {
+const PRODUCTION = { showDrafts: false }
+const PREVIEW = { showDrafts: true }
+
+describe("the FAQ route on a production build", () => {
   it("does not exist while no entry is published", () => {
-    const pages = buildDocPages([DRAFT])
+    const pages = buildDocPages([DRAFT], PRODUCTION)
     expect(Object.keys(pages)).not.toContain("/docs/faq")
     expect(labels(pages)).not.toContain("FAQ")
   })
 
   it("appears after Glossary, with a sidebar link, once an entry is published", () => {
-    const pages = buildDocPages([DRAFT, PUBLISHED])
+    const pages = buildDocPages([DRAFT, PUBLISHED], PRODUCTION)
     const keys = Object.keys(pages)
     expect(keys.indexOf("/docs/faq")).toBe(keys.indexOf("/docs/glossary") + 1)
     expect(keys.indexOf("/docs/faq")).toBe(keys.indexOf("/guide") - 1)
     expect(labels(pages)).toContain("FAQ")
   })
 
-  it("renders only the published entries", () => {
-    const md = buildDocPages([DRAFT, PUBLISHED])["/docs/faq"].markdown
+  it("renders only the published entries, with no draft label", () => {
+    const md = buildDocPages([DRAFT, PUBLISHED], PRODUCTION)["/docs/faq"].markdown
     expect(md).toContain("## Live?")
     expect(md).not.toContain("Draft?")
     expect(md).not.toContain("Hidden.")
+    expect(md).not.toContain("dlw-doc-draft")
+  })
+})
+
+describe("the FAQ route on a preview build", () => {
+  it("exists with a sidebar link while any entry exists, even all drafts", () => {
+    const pages = buildDocPages([DRAFT], PREVIEW)
+    expect(Object.keys(pages)).toContain("/docs/faq")
+    expect(labels(pages)).toContain("FAQ")
+  })
+
+  it("renders drafts under a label and published entries without one", () => {
+    const md = buildDocPages([DRAFT, PUBLISHED], PREVIEW)["/docs/faq"].markdown
+    expect(md).toContain('## Draft? <span class="dlw-doc-draft">Draft</span>')
+    expect(md).toContain("Hidden.")
+    expect(md).toContain("## Live?\n")
+  })
+
+  it("does not exist when there are no entries at all", () => {
+    expect(Object.keys(buildDocPages([], PREVIEW))).not.toContain("/docs/faq")
   })
 })
 

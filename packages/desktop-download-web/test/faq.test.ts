@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 import faqJson from "../content/faq.json?raw"
-import { faqMarkdown, parseFaq, publishedFaq } from "../src/faq"
+import { faqMarkdown, parseFaq, publishedFaq, visibleFaq } from "../src/faq"
+
+const PRODUCTION = { showDrafts: false }
+const PREVIEW = { showDrafts: true }
 
 describe("content/faq.json", () => {
   const entries = parseFaq(faqJson)
@@ -83,33 +86,87 @@ describe("publishedFaq", () => {
   })
 })
 
-describe("faqMarkdown", () => {
+describe("visibleFaq", () => {
+  const entries = [
+    { id: "one", status: "draft", question: "One?", answer: "First." },
+    { id: "two", status: "published", question: "Two?", answer: "Second." },
+  ] as const
+
+  it("is the published subset on a production build", () => {
+    expect(visibleFaq([...entries], PRODUCTION).map((e) => e.id)).toEqual(["two"])
+  })
+
+  it("is every entry on a preview build", () => {
+    expect(visibleFaq([...entries], PREVIEW).map((e) => e.id)).toEqual(["one", "two"])
+  })
+})
+
+describe("faqMarkdown on a production build", () => {
   it("starts with the page title and renders every published question as a heading, in order", () => {
-    const md = faqMarkdown([
-      { id: "one", status: "published", question: "One?", answer: "First." },
-      { id: "two", status: "published", question: "Two?", answer: "Second." },
-    ])
+    const md = faqMarkdown(
+      [
+        { id: "one", status: "published", question: "One?", answer: "First." },
+        { id: "two", status: "published", question: "Two?", answer: "Second." },
+      ],
+      PRODUCTION,
+    )
     expect(md).toBe("# FAQ\n\n## One?\n\nFirst.\n\n## Two?\n\nSecond.\n")
   })
 
-  it("leaves drafts out", () => {
-    const md = faqMarkdown([
-      { id: "one", status: "draft", question: "One?", answer: "First." },
-      { id: "two", status: "published", question: "Two?", answer: "Second." },
-    ])
+  it("leaves drafts out, and carries no draft note", () => {
+    const md = faqMarkdown(
+      [
+        { id: "one", status: "draft", question: "One?", answer: "First." },
+        { id: "two", status: "published", question: "Two?", answer: "Second." },
+      ],
+      PRODUCTION,
+    )
     expect(md).toBe("# FAQ\n\n## Two?\n\nSecond.\n")
   })
 
   it("renders only the title when nothing is published", () => {
-    expect(faqMarkdown([{ id: "one", status: "draft", question: "One?", answer: "A." }])).toBe(
-      "# FAQ\n",
-    )
+    expect(
+      faqMarkdown([{ id: "one", status: "draft", question: "One?", answer: "A." }], PRODUCTION),
+    ).toBe("# FAQ\n")
   })
 
   it("renders the committed FAQ with one heading per published entry", () => {
     const entries = parseFaq(faqJson)
-    const md = faqMarkdown(entries)
+    const md = faqMarkdown(entries, PRODUCTION)
     const headings = [...md.matchAll(/^## (.+)$/gm)].map((m) => m[1])
     expect(headings).toEqual(publishedFaq(entries).map((e) => e.question))
+  })
+})
+
+describe("faqMarkdown on a preview build", () => {
+  it("labels each draft heading and opens with a note", () => {
+    const md = faqMarkdown(
+      [
+        { id: "one", status: "draft", question: "One?", answer: "First." },
+        { id: "two", status: "published", question: "Two?", answer: "Second." },
+      ],
+      PREVIEW,
+    )
+    expect(md).toBe(
+      "# FAQ\n\n" +
+        '_Entries marked "Draft" are not yet published and do not appear on the live site._\n\n' +
+        '## One? <span class="dlw-doc-draft">Draft</span>\n\nFirst.\n\n' +
+        "## Two?\n\nSecond.\n",
+    )
+  })
+
+  it("carries no note when nothing is a draft", () => {
+    const md = faqMarkdown(
+      [{ id: "two", status: "published", question: "Two?", answer: "Second." }],
+      PREVIEW,
+    )
+    expect(md).toBe("# FAQ\n\n## Two?\n\nSecond.\n")
+  })
+
+  it("renders the committed FAQ with one heading per entry", () => {
+    const entries = parseFaq(faqJson)
+    const md = faqMarkdown(entries, PREVIEW)
+    const headings = [...md.matchAll(/^## (.+?)(?: <span.*)?$/gm)].map((m) => m[1])
+    expect(headings).toEqual(entries.map((e) => e.question))
   })
 })

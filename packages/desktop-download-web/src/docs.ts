@@ -9,7 +9,8 @@ import docsTrustAndExitMd from "../content/trust-and-exit.md?raw"
 import docsWithdrawMd from "../content/withdraw.md?raw"
 import howItWorksMd from "../../web-wallet-desktop/HOW-IT-WORKS.md?raw"
 import userGuideMd from "../../web-wallet-desktop/USER-GUIDE.md?raw"
-import { type FaqEntry, faqMarkdown, parseFaq, publishedFaq } from "./faq"
+import { SHOW_DRAFTS } from "./env"
+import { type FaqEntry, type FaqRenderOptions, faqMarkdown, parseFaq, visibleFaq } from "./faq"
 
 export type DocPage = {
   /** Browser-tab title. */
@@ -41,10 +42,11 @@ function rewriteDocLinks(markdown: string): string {
  * build time from their canonical home in packages/web-wallet-desktop/.
  *
  * The FAQ is structured entries in content/faq.json, rendered to markdown by src/faq.ts. Its route
- * exists only while at least one entry is `published`: with none, the page is not-found and the
- * sidebar has no link, which keeps the rule that no page can exist unlisted.
+ * exists only while at least one entry renders — every entry on a preview build, `published` ones
+ * otherwise. With none, the page is not-found and the sidebar has no link, which keeps the rule
+ * that no page can exist unlisted.
  */
-export function buildDocPages(faq: FaqEntry[]): Record<string, DocPage> {
+export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Record<string, DocPage> {
   return {
     "/docs": {
       title: "zk.money documentation",
@@ -86,11 +88,11 @@ export function buildDocPages(faq: FaqEntry[]): Record<string, DocPage> {
       markdown: docsGlossaryMd,
       nav: { group: "zk.money", label: "Glossary" },
     },
-    ...(publishedFaq(faq).length > 0
+    ...(visibleFaq(faq, faqOptions).length > 0
       ? {
           "/docs/faq": {
             title: "FAQ — zk.money",
-            markdown: faqMarkdown(faq),
+            markdown: faqMarkdown(faq, faqOptions),
             nav: { group: "zk.money", label: "FAQ" },
           },
         }
@@ -108,7 +110,9 @@ export function buildDocPages(faq: FaqEntry[]): Record<string, DocPage> {
   }
 }
 
-export const DOC_PAGES: Record<string, DocPage> = buildDocPages(parseFaq(docsFaqJson))
+export const DOC_PAGES: Record<string, DocPage> = buildDocPages(parseFaq(docsFaqJson), {
+  showDrafts: SHOW_DRAFTS,
+})
 
 /**
  * The site's whole route table. `vercel.json` hands every unmatched path to index.html, so this

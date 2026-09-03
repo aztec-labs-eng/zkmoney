@@ -11,9 +11,9 @@ export type FaqEntry = {
   /** Stable key for the entry, kebab-case. Never shown; exists so an edit can name the entry. */
   id: string
   /**
-   * Editorial state. `draft` is copy that has not had its final sign-off; `published` has. Only
-   * `published` entries render, and the page and its sidebar link exist only while at least one
-   * entry is published.
+   * Editorial state. `draft` is copy that has not had its final sign-off; `published` has. A
+   * production build renders `published` only, and the page and its sidebar link exist only while
+   * something renders. A preview build (see src/env.ts) renders drafts too, each under a label.
    */
   status: FaqStatus
   /** Plain text, shown as the section heading. */
@@ -54,16 +54,37 @@ export function parseFaq(raw: string): FaqEntry[] {
   })
 }
 
+export type FaqRenderOptions = {
+  /** Render `draft` entries too, each labelled. Preview builds only; see src/env.ts. */
+  showDrafts: boolean
+}
+
 /** The entries that render: `published` only. */
 export function publishedFaq(entries: FaqEntry[]): FaqEntry[] {
   return entries.filter((entry) => entry.status === "published")
 }
 
+/** The entries a build renders: every entry on a preview, published ones otherwise. */
+export function visibleFaq(entries: FaqEntry[], { showDrafts }: FaqRenderOptions): FaqEntry[] {
+  return showDrafts ? entries : publishedFaq(entries)
+}
+
+/** Inline HTML: marked passes it through, and `.dlw-doc-draft` in app.css styles it. */
+const DRAFT_LABEL = '<span class="dlw-doc-draft">Draft</span>'
+const DRAFT_NOTE =
+  '_Entries marked "Draft" are not yet published and do not appear on the live site._'
+
 /**
- * One markdown document: the page title, then each published question as a section. Drafts are
- * dropped here, so no caller can render one by accident.
+ * One markdown document: the page title, then each visible question as a section. Drafts are
+ * filtered here, so no caller can render one on a production build by accident; on a preview each
+ * draft heading carries a label and the page opens with a note saying so.
  */
-export function faqMarkdown(entries: FaqEntry[]): string {
-  const sections = publishedFaq(entries).map((entry) => `## ${entry.question}\n\n${entry.answer}`)
-  return ["# FAQ", ...sections].join("\n\n") + "\n"
+export function faqMarkdown(entries: FaqEntry[], options: FaqRenderOptions): string {
+  const visible = visibleFaq(entries, options)
+  const sections = visible.map((entry) => {
+    const label = entry.status === "draft" ? ` ${DRAFT_LABEL}` : ""
+    return `## ${entry.question}${label}\n\n${entry.answer}`
+  })
+  const note = visible.some((entry) => entry.status === "draft") ? [DRAFT_NOTE] : []
+  return ["# FAQ", ...note, ...sections].join("\n\n") + "\n"
 }

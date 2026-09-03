@@ -398,6 +398,20 @@ body {
   margin-bottom: 0.4em;
 }
 
+.dlw-doc-draft {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 0.5em;
+  padding: 0.1em 0.5em;
+  border: 1px solid var(--text-tertiary, #8a8a8a);
+  border-radius: 999px;
+  color: var(--text-tertiary, #8a8a8a);
+  font-size: 0.55em;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .dlw-doc strong {
   color: var(--text-primary, #fdfdfd);
 }
