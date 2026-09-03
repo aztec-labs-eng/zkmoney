@@ -1,4 +1,40 @@
+import { execFileSync } from "node:child_process"
+import { existsSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { warpChainTo } from "./chain"
+
+const RELAYER_BIN = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js",
+)
+
+const running = (): boolean => {
+  try {
+    execFileSync("pgrep", ["-f", RELAYER_BIN], { stdio: "ignore" })
+    return true
+  } catch {
+    return false
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+/**
+ * The deposit flows need a live sweeper. sandbox-up hands the relayer off still starting, so the
+ * wait lands here, where it overlaps Playwright's own boot rather than the bring-up. Absent
+ * runtime means a stack that never intended to run one — a wallet pointed at a shared sandbox —
+ * so that is not this suite's failure to report.
+ */
+async function waitForRelayer(timeoutMs = 12 * 60 * 1000): Promise<void> {
+  if (!existsSync(RELAYER_BIN)) return
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (running()) return
+    await sleep(2000)
+  }
+  throw new Error(`oxide relayer never started (${RELAYER_BIN})`)
+}
 
 /**
  * A sandbox chain only moves its clock when a block is mined, so one that has been sitting idle is
@@ -11,4 +47,5 @@ import { warpChainTo } from "./chain"
  */
 export default async function globalSetup() {
   await warpChainTo(Math.floor(Date.now() / 1000))
+  await waitForRelayer()
 }

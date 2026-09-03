@@ -284,16 +284,16 @@ else
   }
   wait_launcher_http http://localhost:8083/health 120 || { echo "config-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   wait_launcher_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  # The launcher backgrounds the relayer behind a minutes-long runtime build. The deposit-flow
-  # e2e needs a live sweeper, so block until its built binary is actually running.
+  # The relayer needs no user before a deposit is funded, and the specs spend their first minute
+  # building the app and booting PXE — so its startup overlaps that instead of preceding it. The
+  # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
+  # runs. This short probe only catches a runner that died on the spot.
   RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
-  say "waiting for the oxide relayer (runtime build on first run)"
-  relayer_ok=0
-  for _ in $(seq 1 150); do
-    if pgrep -f "$RELAYER_BIN" > /dev/null 2>&1; then relayer_ok=1; break; fi
+  say "oxide relayer starting in the background (global-setup waits for the sweeper)"
+  for _ in $(seq 1 6); do
+    pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
     sleep 5
   done
-  [ "$relayer_ok" = 1 ] || { echo "oxide relayer did not start (see $LOG_DIR/servers.log)"; exit 1; }
 fi
 
 # ── 5a. Analytics ingest (zkmoney-api on 5090 + its dockerized postgres) ─────
