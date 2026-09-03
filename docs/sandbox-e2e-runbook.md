@@ -138,13 +138,13 @@ Sandbox rates, applied to the **swap input** — not the amount you typed:
 | ETH | swap input × 1/3000 |
 | DAI | 1:1, direct withdrawal, no escrow |
 
-The typed amount is not what gets swapped. The wallet burns the typed amount **plus** the 0.1 DAI processor tip, the portal takes that tip on release, and the escrow then holds back its 5 DAI relayer tip — so `swap input = amount − SWAP_ON_WITHDRAW_RELAYER_TIP (5 DAI)`, both tips being flat wallet constants in `packages/core/src/constants/index.ts`. A 100 DAI withdrawal therefore burns 100.1, funds the escrow with 100.0, swaps **95.0**, and quotes 94.05 USDC or 0.0316667 ETH. The estimate is already net of fees, which is why it looks about 5% light at this amount and proportionally less on larger ones. 5 DAI is also the route's minimum: below it there is nothing left to swap and the form refuses the amount.
+The typed amount is not what gets swapped. The wallet burns the typed amount **plus** the 0.1 DAI processor tip, the portal takes that tip on release, and the escrow then holds back its 1 DAI relayer tip — so `swap input = amount − SWAP_ON_WITHDRAW_RELAYER_TIP (1 DAI)`, both tips being flat wallet constants in `packages/core/src/constants/index.ts`. A 100 DAI withdrawal therefore burns 100.1, funds the escrow with 100.0, swaps **99.0**, and quotes 98.01 USDC or 0.033 ETH. The estimate is already net of fees, which is why it looks about 1% light at this amount and proportionally less on larger ones. 1 DAI is also the route's minimum: below it there is nothing left to swap and the form refuses the amount.
 
 The burn pays a counterfactual `SwapEscrow`; deploying that escrow is what runs the swap and pays out on L1.
 
 ### Finishing the swap by hand (fallback)
 
-Expect the relayer to complete the swap on its own: at the current pin it deployed and executed both escrows of a two-withdrawal run within a few L1 blocks of each release, taking the 5 DAI tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
+Expect the relayer to complete the swap on its own: at the current pin it deployed and executed both escrows of a two-withdrawal run within a few L1 blocks of each release, taking the 1 DAI tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
 
 The failure it guards against is real but was not observed. The sandbox relayer runs `--allow-unprofitable`, which removes the payout floor for `l1-operations` too, so its submitter can accept a zero-payout quote and fire `SwapEscrowFactory.deploy` while the escrow is still unfunded. That call is a balance-gated no-op that mines successfully, and the operation can then be marked `executed` for good, stranding the swap. Deferring a zero-payout operation under every policy would be an upstream oxide change (OX-1458, closed as accepted); until then the escape hatch below is how a stuck escrow gets finished.
 
@@ -182,7 +182,7 @@ cast logs --from-block 0 --address "$FACTORY" 'SwapEscrowExecuted(address,addres
 cast run <EXECUTION_TX> --rpc-url $RPC | grep -E 'fallback\{value|transfer\('
 ```
 
-The ETH route pays with a plain call, so it emits no log and shows up only in the trace, as `<RECIPIENT>::fallback{value: …}`. The stables show a `Transfer` to the recipient. Either way the DAI leg of the same trace tells you the swap input, which should be your typed amount minus the 5 DAI relayer tip.
+The ETH route pays with a plain call, so it emits no log and shows up only in the trace, as `<RECIPIENT>::fallback{value: …}`. The stables show a `Transfer` to the recipient. Either way the DAI leg of the same trace tells you the swap input, which should be your typed amount minus the 1 DAI relayer tip.
 
 With an idle recipient, the balance reads are then a valid cross-check:
 
