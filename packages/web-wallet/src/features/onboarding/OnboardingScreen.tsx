@@ -4,7 +4,6 @@ import type { Address, Hex } from "viem"
 import {
   deriveBootstrapKey,
   isRegistrationEscalated,
-  isValidTag,
   normalizeTag,
   useAccountContext,
   useAztecContext,
@@ -133,10 +132,7 @@ export function OnboardingScreen({
   // while every resolver folds first, then dropped if it still cannot be claimed, so the wizard
   // falls back to asking for one.
   const { handle: routeParam } = useParams()
-  const routeHandle = (() => {
-    const bare = routeParam === undefined ? undefined : normalizeTag(routeParam)
-    return bare && isValidTag(bare) ? bare : undefined
-  })()
+  const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
   const { pathname } = useLocation()
   const [params] = useSearchParams()
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
@@ -181,8 +177,9 @@ export function OnboardingScreen({
   const [step, setStep] = useState<Step>(
     () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "terms" : "invite"),
   )
+  // The field's text, so "" rather than null when nothing usable was handed in.
   const [handle, setHandle] = useState(
-    normalizeTag(mock?.handle ?? routeHandle ?? openRecord?.tag ?? ""),
+    normalizeTag(mock?.handle ?? routeHandle ?? openRecord?.tag ?? "") ?? "",
   )
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
@@ -294,7 +291,7 @@ export function OnboardingScreen({
   }
 
   const unlockAccess = async (typedHandle: string) => {
-    const chosenHandle = normalizeTag(typedHandle)
+    const chosenHandle = normalizeTag(typedHandle) ?? ""
     if (mock) {
       setHandle(chosenHandle)
       setStep("terms")

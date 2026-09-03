@@ -52,8 +52,10 @@ export function RequestLandingScreen() {
     try {
       const decoded = decodeRequestInline(fragment)
       // The link is untrusted input and its tag derives the payee's deposit address, which a
-      // different case resolves differently. Fold it once here so every consumer agrees.
-      return { ...decoded, requesterTag: normalizeTag(decoded.requesterTag) }
+      // different case resolves differently. Fold it once here so every consumer agrees; a tag
+      // that does not survive the fold is a link nothing can be paid to.
+      const requesterTag = normalizeTag(decoded.requesterTag)
+      return requesterTag === null ? null : { ...decoded, requesterTag }
     } catch {
       return null
     }

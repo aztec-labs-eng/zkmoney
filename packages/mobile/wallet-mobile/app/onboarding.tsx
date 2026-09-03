@@ -217,7 +217,10 @@ export default function OnboardingScreen() {
         // store and the synced Keychain identity map so own-tag recovery works
         // offline (the recovery affordance depends on both being written here).
         await recordCurrentWalletIdentityTag({ l2Address, tag: result.tag })
-        await recordPasskeyIdentityMapping({ l2Address, usertag: normalizeTag(result.tag) })
+        await recordPasskeyIdentityMapping({
+          l2Address,
+          usertag: normalizeTag(result.tag) ?? result.tag,
+        })
       } catch (err) {
         // Registration failures block onboarding with an actionable steer; the
         // passkey survives in accountRef so "Get started" resumes straight back
