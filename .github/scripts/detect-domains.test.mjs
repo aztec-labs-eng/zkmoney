@@ -72,6 +72,8 @@ test("the CI scripts with a node --test suite in ci-unit book that suite", () =>
     ".github/scripts/detect-domains.mjs",
     ".github/scripts/check-manifest-factory.sh",
     ".github/scripts/check-manifest-factory.test.mjs",
+    ".github/scripts/publish-manifest.sh",
+    ".github/scripts/publish-manifest.seed-envelope.test.mjs",
   ]) {
     assert.equal(computeFlags([f]).app, true, f)
   }

@@ -115,6 +115,8 @@ export function computeFlags(rawFiles) {
         ".github/scripts/detect-domains.test.mjs",
         ".github/scripts/check-manifest-factory.sh",
         ".github/scripts/check-manifest-factory.test.mjs",
+        ".github/scripts/publish-manifest.sh",
+        ".github/scripts/publish-manifest.seed-envelope.test.mjs",
       ),
 
     sdk:
