@@ -1,7 +1,7 @@
 # @obsidion/desktop-download-web
 
-The public download page for the desktop wallet, served at **download.zk.money**. React + Vite,
-static, styled from `@obsidion/web-ds` tokens (dark, Sen).
+The download page for the desktop wallet, served at **download.zk.money**. React + Vite, static,
+styled from `@obsidion/web-ds` tokens (dark, Sen).
 
 ```shell
 pnpm dev        # Vite dev server

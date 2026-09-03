@@ -55,7 +55,10 @@ describe("transferMeta", () => {
       const input = Object.fromEntries(keys.map((k) => [k, full[k]]))
       const meta = buildTransferMeta(input)
       expect(meta).toHaveLength(TRANSFER_META_LEN)
-      const expected = { ...input, ...(input.requestId ? { requestId: requestId.toLowerCase() } : {}) }
+      const expected = {
+        ...input,
+        ...(input.requestId ? { requestId: requestId.toLowerCase() } : {}),
+      }
       expect(decodeTransferMeta(meta)).toEqual(expected)
       expect(decodeTransferMeta(meta.map((f) => f.toBigInt()))).toEqual(expected)
     }
@@ -127,7 +130,9 @@ describe("transferMeta", () => {
     expect(decodeTransferMeta(new Array(TRANSFER_META_LEN - 1).fill(0n))).toEqual({})
     expect(decodeTransferMeta([])).toEqual({})
     // An out-of-range element fails toFr coercion; the whole decode returns {} rather than throwing.
-    expect(decodeTransferMeta([2n ** 255n, ...new Array(TRANSFER_META_LEN - 1).fill(0n)])).toEqual({})
+    expect(decodeTransferMeta([2n ** 255n, ...new Array(TRANSFER_META_LEN - 1).fill(0n)])).toEqual(
+      {},
+    )
   })
 
   it("treats an all-zero reference as absent on both sides", () => {
@@ -151,14 +156,16 @@ describe("transferMeta", () => {
   })
 
   it("send path lowercases and trims a tag before validating", () => {
-    expect(decodeTransferMeta(buildTransferMetaForSend({ senderTag: " Honk-Goose " })).senderTag).toBe(
-      "honk-goose",
-    )
+    expect(
+      decodeTransferMeta(buildTransferMetaForSend({ senderTag: " Honk-Goose " })).senderTag,
+    ).toBe("honk-goose")
   })
 
   it("strict builder throws on an oversize tag; a charset-invalid tag encodes and drops on decode", () => {
     expect(() => buildTransferMeta({ senderTag: "t".repeat(33) })).toThrow()
-    expect(decodeTransferMeta(buildTransferMeta({ senderTag: "Bad Tag" })).senderTag).toBeUndefined()
+    expect(
+      decodeTransferMeta(buildTransferMeta({ senderTag: "Bad Tag" })).senderTag,
+    ).toBeUndefined()
   })
 
   it("drops a legacy non-field request id on the send path only", () => {

@@ -1,14 +1,18 @@
 /**
- * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): reclaim an
- * expired email link, or cancel a direct one that is still claimable. Nothing to choose — the row
- * fixed the amount and the destination is the creator's own balance — so this is copy, three facts,
- * and a button.
+ * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): cancel an
+ * unclaimed link inside its refund window, or reclaim one whose claim window has closed. Nothing to choose — the
+ * row fixed the amount and the destination is the creator's own balance — so this is copy, three
+ * facts, and a button.
  *
  * A claim that lands first spends the escrow's nullifier and makes the submit revert; that revert is
  * the one mapped to friendly copy, everything else stays reportable.
  */
 import { useState } from "react"
-import { isPaylinkAlreadySpentRevert, PAYLINK_ALREADY_SPENT_MESSAGE } from "@obsidion/front-core"
+import {
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
+  PAYLINK_ALREADY_SPENT_MESSAGE,
+} from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -19,12 +23,9 @@ import {
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { whenLabel } from "../../ui/detailRows"
+import { PAYLINK_WINDOW_MESSAGE } from "./claimWindow"
 import type { CreatorLinkAction } from "./creatorLinkActions"
-import {
-  cancelSponsoredLink,
-  refundSponsoredLink,
-  type SponsoredPaylinkDeps,
-} from "./sponsoredPaylink"
+import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { CreateStage } from "./types"
 
 const STAGE_LABEL: Record<CreateStage, string> = {
@@ -51,9 +52,9 @@ const COPY: Record<
     title: "Cancel this link",
     doneTitle: "Link cancelled",
     explainer:
-      "Anyone holding this link can still claim it. Cancel it and the funds come back to your balance and the link stops working. If someone claims it first, this fails harmlessly and their claim stands.",
+      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance. If a claim lands first, this fails harmlessly and those funds stay with whoever claimed them.",
     cta: "Cancel link",
-    windowLabel: "Claimable until",
+    windowLabel: "Cancellable until",
   },
 }
 
@@ -69,6 +70,7 @@ export function LinkRecoverModal({
   amount,
   createdMs,
   untilClaimableSec,
+  refundableUntilSec,
   onClose,
 }: {
   action: CreatorLinkAction
@@ -79,9 +81,11 @@ export function LinkRecoverModal({
   amount: string
   createdMs: number
   untilClaimableSec?: number
+  refundableUntilSec?: number
   onClose: () => void
 }) {
   const copy = COPY[action]
+  const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const [stage, setStage] = useState<CreateStage>()
 
@@ -96,8 +100,7 @@ export function LinkRecoverModal({
     setPhase("working")
     setStage(undefined)
     try {
-      const run = action === "reclaim" ? refundSponsoredLink : cancelSponsoredLink
-      await run(deps, fragment, setStage)
+      await recoverSponsoredLink(deps, fragment, setStage)
       setPhase("done")
     } catch (e) {
       setPhase("form")
@@ -106,6 +109,12 @@ export function LinkRecoverModal({
         showErrorModal({
           title: ALREADY_SPENT_TITLE,
           message: PAYLINK_ALREADY_SPENT_MESSAGE,
+          context: ACTION_TAG[action],
+        })
+      } else if (isPaylinkWindowRevert(e)) {
+        showErrorModal({
+          title: "Window closed",
+          message: PAYLINK_WINDOW_MESSAGE,
           context: ACTION_TAG[action],
         })
       } else {
@@ -139,10 +148,10 @@ export function LinkRecoverModal({
             <div>
               <ConfirmationSheetDetailRow label="Amount" value={amount} />
               <ConfirmationSheetDetailRow label="Link created" value={whenLabel(createdMs)} />
-              {untilClaimableSec != null && (
+              {windowSec != null && (
                 <ConfirmationSheetDetailRow
                   label={copy.windowLabel}
-                  value={whenLabel(untilClaimableSec * 1000)}
+                  value={whenLabel(windowSec * 1000)}
                 />
               )}
             </div>

@@ -13,7 +13,7 @@ import {
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
@@ -47,7 +47,8 @@ import {
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
-import { OnboardingModal } from "./OnboardingModal"
+import { OnboardingCard } from "./OnboardingCard"
+import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
@@ -73,8 +74,7 @@ type Step = "invite" | "terms" | "create" | "claim" | "allset" | "carousel" | "p
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
 // is never "stuck": the user has to send it.
 const PENDING_URGENCY_MS = 5 * 60_000
-/** The pending step re-checks the claim on its own at this cadence; the address-side spinner
- *  wakes with each check and pauses in between (tap it to check now). */
+/** The pending step re-checks the claim on its own at this cadence; "Check again" checks now. */
 const AUTO_CHECK_MS = 24_000
 const URGENCY_TICK_MS = 30_000
 // A background confirm writes the identity moments after the record close — wait it out before
@@ -96,38 +96,6 @@ const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boole
   !record.broadcast ||
   isRegistrationEscalated(record, nowMs) ||
   (hasCustody(record) && nowMs - record.startTime > PENDING_URGENCY_MS)
-
-/**
- * One-line cause for the modal error. viem errors carry the whole call (args, docs link,
- * version) in `message`; `shortMessage` is the human line. Other errors keep their first line.
- */
-const errorSummary = (err: unknown): string => {
-  if (!(err instanceof Error)) return ""
-  const short = (err as { shortMessage?: unknown }).shortMessage
-  const line = (typeof short === "string" ? short : err.message).split("\n")[0].trim()
-  return line.replace(/\.$/, "")
-}
-
-const withCause = (lead: string, err: unknown): string => {
-  const cause = errorSummary(err)
-  return `${lead}${cause ? `. ${cause}` : ""}. Try again.`
-}
-
-const passkeyErrorMessage = (err: unknown): string => {
-  if (err instanceof Error && err.name === "NotAllowedError") {
-    return "The passkey prompt was closed before it finished. Nothing was created. Try again when you're ready."
-  }
-  return withCause("Couldn't create your passkey", err)
-}
-
-const enterErrorMessage = (err: unknown): string => {
-  if (err instanceof Error && err.name === "NotAllowedError") {
-    return "The passkey prompt was closed before it finished. Try again when you're ready."
-  }
-  return withCause("Couldn't enter with your passkey", err)
-}
-
-const claimErrorMessage = (err: unknown): string => withCause("Couldn't claim your tag", err)
 
 /**
  * Signup wizard (/claim/:handle?), ULT-667: a full-bleed invitation page with
@@ -387,7 +355,7 @@ export function OnboardingScreen({
       if (gen !== opGen.current) return
       if (keysRef.current) {
         fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
-        setModalError(claimErrorMessage(err))
+        setModalError(claimErrorMessage(err, untilHint))
         setStep("claim")
       } else {
         fireEvent("action_failed", {
@@ -697,7 +665,7 @@ export function OnboardingScreen({
     } catch (err) {
       fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
       if (gen !== opGen.current) return
-      setModalError(claimErrorMessage(err))
+      setModalError(claimErrorMessage(err, untilHint))
       setStep("claim")
     } finally {
       if (gen === opGen.current) setModalBusy(false)
@@ -1128,29 +1096,26 @@ export function OnboardingScreen({
     }
     return "Your claim is being confirmed. This can take a moment. Nothing is lost, and you can check again any time."
   })()
-  // The live check, beside the address: the spinner says the step is watching and tapping it
-  // checks now; the last check sits as small text under the address. No standalone button.
-  const checkStatus =
-    record === null ? undefined : (
-      <button
-        type="button"
-        className={`zkm-btn-reset zkm-pressable ww-deposit-address-block__check${
-          busy || broadcastInFlight ? "" : " ww-deposit-address-block__check--idle"
-        }`}
-        aria-label="Check again"
-        onClick={checkPendingStatus}
-        disabled={busy}
-      >
-        <Spinner size={12} />
-      </button>
-    )
   const checkNote = (() => {
     if (record === null) return undefined
     if (broadcastInFlight) return "Publishing your deposit address…"
-    if (busy) return "Checking…"
-    if (lastCheckedAt === undefined) return undefined
-    const minutes = Math.floor((nowMs - lastCheckedAt) / 60_000)
-    return `Checked ${minutes < 1 ? "just now" : `${minutes}m ago`}`
+    const minutes =
+      lastCheckedAt === undefined ? undefined : Math.floor((nowMs - lastCheckedAt) / 60_000)
+    return (
+      <>
+        {!busy &&
+          minutes !== undefined &&
+          `Checked ${minutes < 1 ? "just now" : `${minutes}m ago`} · `}
+        <button
+          type="button"
+          className="zkm-btn-reset ww-deposit-address-block__check"
+          onClick={checkPendingStatus}
+          disabled={busy}
+        >
+          {busy ? "Checking…" : "Check again"}
+        </button>
+      </>
+    )
   })()
   const enterDepositLater = () => {
     if (!record) return
@@ -1193,8 +1158,8 @@ export function OnboardingScreen({
     />
   ) : null
 
-  const modals = (
-    <>
+  const modals = step !== "invite" && (
+    <div className="ww-modal-overlay">
       {/* One frame from the terms through the ceremony + claim: the spinner sits under the terms. */}
       {(step === "terms" || step === "create") && (
         <DepositTermsModal
@@ -1233,7 +1198,7 @@ export function OnboardingScreen({
       )}
       {step === "allset" && <AllSetModal />}
       {step === "pending" && (
-        <OnboardingModal className="ww-modal--create">
+        <OnboardingCard className="ww-modal--create">
           <div className="ww-invite-modal-head">
             <span className="ww-invite-modal-badge">
               <Icon name="at" size={28} color="#fff" />
@@ -1256,7 +1221,6 @@ export function OnboardingScreen({
                 deadline={claimDeadline}
                 funded={record.phase === "funded"}
                 received={depositSeenAny ? depositSeen : undefined}
-                checkStatus={checkStatus}
                 checkNote={checkNote}
               />
             )}
@@ -1282,7 +1246,7 @@ export function OnboardingScreen({
                 )}
                 {/* Deliberately secondary: the deposit address stays valid across a failed
                     broadcast, and the retry costs a passkey prompt when no keys are in memory.
-                    The check lives beside the address as the clickable spinner. */}
+                    The check lives under the address as the "Check again" text button. */}
                 {!reservationExpired && showRetry && (
                   <button
                     type="button"
@@ -1316,9 +1280,9 @@ export function OnboardingScreen({
               </div>
             )}
           </div>
-        </OnboardingModal>
+        </OnboardingCard>
       )}
-    </>
+    </div>
   )
 
   // The invitation page stays as the backdrop behind every modal step.
@@ -1330,6 +1294,7 @@ export function OnboardingScreen({
         busy={inviteBusy}
         header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
+        checkAvailability={step === "invite"}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
         onCancelSignIn={cancelUnlock}

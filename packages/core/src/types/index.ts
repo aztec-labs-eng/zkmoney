@@ -404,6 +404,17 @@ export type EmailClaimInput = string | GoogleEmailClaimInput | AppleEmailClaimIn
 export interface DirectClaimInput extends BaseClaimInput {}
 
 /**
+ * Paylink timestamps (unix seconds) chosen at creation. The claim window is
+ * [fromClaimable, untilClaimable]; the creator refund window opens at creation and closes at
+ * refundableUntil, which may overlap the claim window but never exceeds untilClaimable.
+ */
+export interface PaylinkWindow {
+  fromClaimable: bigint
+  untilClaimable: bigint
+  refundableUntil: bigint
+}
+
+/**
  * Email paylink (ZK-JWT) — nested proof bundle verified in-contract via `verify_jwt`.
  */
 export interface ZkProofClaimInput {

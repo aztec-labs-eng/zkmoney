@@ -11,7 +11,7 @@ import { peekClaimStash } from "../paylink/claimStash"
 import { decodeLink } from "../paylink/sponsoredPaylink"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { InvitationChrome } from "./InvitationChrome"
-import { OnboardingSpinnerBody } from "./OnboardingModal"
+import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { ConfirmTagModal } from "./steps/ConfirmTagModal"
 import { InvitationStep } from "./steps/InvitationStep"
 
@@ -146,16 +146,18 @@ export function EnterAppScreen() {
         onUnlock={() => {}}
         onCancelSignIn={toClaim}
       />
-      <ConfirmTagModal
-        initialHandle={handle}
-        error={error}
-        onConfirm={confirm}
-        onShowPasskeys={() => {
-          setConfirming(false)
-          enter()
-        }}
-        onClose={toClaim}
-      />
+      <div className="ww-modal-overlay">
+        <ConfirmTagModal
+          initialHandle={handle}
+          error={error}
+          onConfirm={confirm}
+          onShowPasskeys={() => {
+            setConfirming(false)
+            enter()
+          }}
+          onClose={toClaim}
+        />
+      </div>
     </InvitationChrome>
   )
 }

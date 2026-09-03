@@ -32,8 +32,30 @@ async function manifestShared(): Promise<ManifestShared> {
   return ((await (await fetch(MANIFEST_URL)).json()) as { shared: ManifestShared }).shared
 }
 
+/**
+ * The mint key is also the sandbox relayer's sweep EOA, and the relayer sweeps every SIPA the
+ * browsers broadcast — a send that picks its nonce while a sweep is in flight loses. Only this
+ * side can yield, so a `send` retries on that collision.
+ */
+const NONCE_RACE = /nonce too low/i
+const SEND_ATTEMPTS = 5
+
 function cast(args: string[]): string {
-  return execFileSync("cast", [...args, "--rpc-url", L1_RPC], { encoding: "utf8" }).trim()
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return execFileSync("cast", [...args, "--rpc-url", L1_RPC], { encoding: "utf8" }).trim()
+    } catch (e) {
+      const err = e as { stderr?: string; message: string }
+      if (
+        args[0] !== "send" ||
+        attempt >= SEND_ATTEMPTS ||
+        !NONCE_RACE.test(err.stderr ?? err.message)
+      ) {
+        throw e
+      }
+      execSync("sleep 1")
+    }
+  }
 }
 
 /** `cast` annotates decimals ("10000000000000000000 [1e19]"); the first word is the value. */

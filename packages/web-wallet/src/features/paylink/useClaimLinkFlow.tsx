@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import {
+  isPaylinkWindowRevert,
+  useAztecContext,
+  useContractServiceContext,
+} from "@obsidion/front-core"
 import { ActivityListRow, Toast } from "@obsidion/web-ds"
 import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
+import { usePolledChainSeconds } from "./chainTime"
 import { ClaimLinkModal, ClaimProvingModal, type ClaimStage } from "./ClaimLinkModal"
+import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
+import { watchLink } from "./linkStatus"
 import {
   claimSponsoredLink,
   decodeLink,
   emitLinkOpened,
-  viewLink,
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
@@ -84,6 +90,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const { obsidionWallet, rollupAddress } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const claimDeps = usePaylinkDeps()
+  const chainNow = usePolledChainSeconds(obsidionWallet?.node)
 
   // Claim-funnel top for the Home handoff surface — /link redirects signed-in visitors here
   // without emitting. Once per fragment, as soon as the network identity (part of the join key)
@@ -143,6 +150,12 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
               message: e.message,
               context: "paylink:claim",
             })
+          } else if (isPaylinkWindowRevert(e)) {
+            showErrorModal({
+              title: "Not claimable yet",
+              message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
+              context: "paylink:claim",
+            })
           } else {
             // The rail toast is the failure surface; the reopened prompt is the retry.
             setFailed(true)
@@ -180,32 +193,35 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fragment])
 
+  // The account, when unlocked, lets `sync_note` run under a real scope so `claimableFrom` is
+  // read reliably; before that the placeholder sender serves.
+  const account = claimDeps?.account
   const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
-      obsidionWallet && contractService ? { wallet: obsidionWallet, contractService } : undefined,
-    [obsidionWallet, contractService],
+      obsidionWallet && contractService
+        ? { wallet: obsidionWallet, contractService, account }
+        : undefined,
+    [obsidionWallet, contractService, account],
   )
+
+  // Grace window: the claim's timestamp check runs at inclusion, so offer nothing the chain would
+  // reject. Unknown timing fails open — the contract still gates, and the revert has its own copy.
+  const claimableInSec =
+    link && isPaylinkNotYetClaimable(link.claimableFrom, chainNow)
+      ? link.claimableFrom! - chainNow!
+      : undefined
 
   useEffect(() => {
     if (!statusDeps || !fragment) return
-    let cancelled = false
-    viewLink(statusDeps, fragment)
-      .then((l) => !cancelled && setLink(l))
-      .catch((e: unknown) => {
-        if (cancelled) return
-        showReportableError(e, "paylink:status", {
-          message: `Could not check the link's status: ${
-            e instanceof Error ? e.message : String(e)
-          }`,
-        })
-      })
-    return () => {
-      cancelled = true
-    }
+    return watchLink(statusDeps, fragment, setLink, (e) =>
+      showReportableError(e, "paylink:status", {
+        message: `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
+      }),
+    )
   }, [statusDeps, fragment])
 
   const claim = () => {
-    if (!fragment || !link || running.has(fragment)) return
+    if (!fragment || !link || running.has(fragment) || claimableInSec != null) return
     if (!claimDeps) {
       showReportableError(
         new Error("The wallet is still loading — try again in a moment"),
@@ -248,7 +264,13 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     !fragment || !link ? null : phase === "claiming" && expanded ? (
       <ClaimProvingModal stage={stage} onCancel={() => setExpanded(false)} />
     ) : phase === "view" && expanded ? (
-      <ClaimLinkModal link={link} onClose={dismiss} onClaim={claim} onClaimApple={claimWithApple} />
+      <ClaimLinkModal
+        link={link}
+        claimableInSec={claimableInSec}
+        onClose={dismiss}
+        onClaim={claim}
+        onClaimApple={claimWithApple}
+      />
     ) : null
 
   const toast =

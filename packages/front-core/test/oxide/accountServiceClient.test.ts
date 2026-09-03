@@ -6,7 +6,9 @@ import {
   AccountServiceError,
   ATTEST_KEY_PREIMAGE,
   BUNDLER_BUNDLE_PREIMAGE,
+  claimRefusalReason,
   DOMAIN_SIGN_PREIMAGE,
+  isClaimConflict,
   PAYMASTER_SPONSOR_PREIMAGE,
   sponsorRequestFingerprint,
   type SponsorResponse,
@@ -61,6 +63,21 @@ describe("account-service preimage parity (pinned)", () => {
   it("the sponsor fingerprint ignores paymasterAndData + signature", () => {
     const withStuff: UserOpJson = { ...FIXED_OP, paymasterAndData: "0xabcd", signature: "0xdead" }
     expect(sponsorRequestFingerprint(withStuff)).toBe(sponsorRequestFingerprint(FIXED_OP))
+  })
+})
+
+describe("claim refusal classifiers", () => {
+  const refusal = (status: number, reason: string) =>
+    new AccountServiceError(status, "refused", { error: "refused", reason })
+
+  it("names the one 409 no in-window retry can clear", () => {
+    expect(claimRefusalReason(refusal(409, "claim_conflict"))).toBe("claim_conflict")
+    expect(isClaimConflict(refusal(409, "claim_conflict"))).toBe(true)
+    expect(isClaimConflict(refusal(409, "claim_inflight"))).toBe(false)
+    expect(isClaimConflict(refusal(409, "claim_superseded"))).toBe(false)
+    expect(isClaimConflict(refusal(409, "name_reserved"))).toBe(false)
+    expect(isClaimConflict(refusal(503, "claim_conflict"))).toBe(false)
+    expect(isClaimConflict(new Error("claim_conflict"))).toBe(false)
   })
 })
 

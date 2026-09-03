@@ -8,8 +8,8 @@
  * It starts from the stored row (front-core's paylinkStatusFor) and refreshes against the chain on
  * open — web runs no claim reconciler, so the stored isClaimed flag only knows self-claims.
  *
- * A creator row whose escrow is still spendable also carries its recovery: "Reclaim funds" for an
- * expired email link, "Cancel link" for a direct one inside its window (`creatorLinkActions.ts`).
+ * A creator paylink row whose escrow is still spendable also carries its recovery: "Cancel paylink"
+ * during the grace window, "Reclaim funds" once the claim window has closed (`creatorLinkActions.ts`).
  * The gate reads the refreshed status, so a link the refresh shows claimed offers neither, and stays
  * inert while that refresh is in flight.
  */
@@ -35,6 +35,7 @@ import {
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
+import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { viewLink } from "../../features/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { HashRow } from "../detailRows"
@@ -84,7 +85,9 @@ export function TxDetailModal({
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
   const [linkStatus, setLinkStatus] = useState(row.paylinkStatus)
   const [checking, setChecking] = useState(false)
-  const [chainNow, setChainNow] = useState<number>()
+  // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
+  // them while the sheet is open, and stays withheld until the tip has been read.
+  const chainNow = usePolledChainSeconds(deps?.wallet.node)
   // Captured at the tap, so the sheet survives the status refreshing under it.
   const [recovering, setRecovering] = useState<CreatorLinkAction | null>(null)
 
@@ -93,11 +96,6 @@ export function TxDetailModal({
     if (!deps || !fragment || !rowStatus) return
     let cancelled = false
     setChecking(true)
-    // The claim window is defined in chain time (the contract checks block time at inclusion), so
-    // the recovery gate prefers the tip and falls back to the wall clock only while it is unread.
-    void Promise.resolve(deps.wallet.node?.getBlock("latest" as never))
-      .then((b) => !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)))
-      .catch(() => {})
     viewLink(deps, fragment)
       .then((l) => !cancelled && setLinkStatus(mergePaylinkLiveStatus(rowStatus, l.status)))
       // Transport failure — the row-derived status stands.
@@ -128,9 +126,9 @@ export function TxDetailModal({
       : "awaitingClaim"
 
   const recovery =
-    row.paylinkRow && linkStatus
+    row.paylinkRow && linkStatus && chainNow != null
       ? creatorLinkAction(row.paylinkRow, {
-          nowSec: chainNow ?? Math.floor(Date.now() / 1000),
+          nowSec: chainNow,
           liveStatus: linkStatus,
           account: deps?.account.getAddress().toString(),
         })
@@ -146,6 +144,7 @@ export function TxDetailModal({
         amount={token ? `${token.amount} ${token.symbol}` : row.amount}
         createdMs={row.timestampMs}
         untilClaimableSec={row.paylinkRow.untilClaimable}
+        refundableUntilSec={row.paylinkRow.refundableUntil}
         onClose={onClose}
       />
     )

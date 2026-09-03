@@ -10,8 +10,6 @@ import {
 } from "./DepositTermsRows"
 
 export interface RegistrationDepositPanelProps extends DepositTerms {
-  /** Compact check control, shown beside the address. */
-  checkStatus?: ReactNode
   /** Small line under the address ("Checked just now"). */
   checkNote?: ReactNode
   /** The registration SIPA a sender funds to register the name. */
@@ -37,7 +35,7 @@ export interface RegistrationDepositPanelProps extends DepositTerms {
  */
 export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
   const { address, token, chainId, chainLabel, deadline, funded, received, tokenSymbol } = props
-  const { checkStatus, checkNote } = props
+  const { checkNote } = props
   const { tokenDecimals } = props
   const fmt = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
 
@@ -49,9 +47,7 @@ export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
     return (
       <div className="ww-deposit-panel ww-deposit-panel--funded">
         <Icon name="check-circle" size={20} color="var(--accent-green)" />
-        <span>
-          Deposit received{seen ? `: ${fmt(seen)}` : ""}. Confirming your name.
-        </span>
+        <span>Deposit received{seen ? `: ${fmt(seen)}` : ""}. Confirming your name.</span>
       </div>
     )
   }
@@ -83,7 +79,6 @@ export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
         chainId={chainId}
         total={remaining ?? total}
         tokenSymbol={tokenSymbol}
-        status={checkStatus}
         statusNote={checkNote}
       />
 

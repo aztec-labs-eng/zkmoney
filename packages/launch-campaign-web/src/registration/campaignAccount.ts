@@ -23,11 +23,11 @@ import {
 } from "./campaignKeys"
 import { buildSiweMessage, CAMPAIGN_SIWE_CHAIN_ID } from "./siweMessage"
 import {
+  fetchReservationOwner,
   isNameBlocked,
   isNameReserved,
   isRateLimited,
   isTransientConflict,
-  reservationOwnerAddress,
   reserveName as reserveNameOnAccountService,
   type NameClaimResponse,
 } from "./accountServiceClient"
@@ -205,9 +205,11 @@ export type ReserveOutcome =
 
 /**
  * Reserve `handle` (bare tag, e.g. "alice") through the claim server, signing in first if needed.
- * The `userAddress` bound to the claim is this app's own bootstrap EOA, not a predicted OxideAccount
- * — see `accountServiceClient.reservationOwnerAddress`. `ensDomain` is the wire domain the wallet
- * will register against (matches its own `oxideEnvTuple.ensDomain`).
+ * The `userAddress` bound to the claim is the OxideAccount the wallet will register with, predicted
+ * by the claim server from this identity's bootstrap EOA (`/api/registration/account`), so the
+ * wallet's own `/domain/sign` on the same keyId replays this claim instead of conflicting with it.
+ * `ensDomain` is the wire domain the wallet will register against (matches its own
+ * `oxideEnvTuple.ensDomain`).
  */
 export async function reserveName(
   handle: string,
@@ -216,8 +218,8 @@ export async function reserveName(
 ): Promise<ReserveOutcome> {
   const identity = await ensureSignedIn(entry, handle)
   const nameHash = composeWireNameHash(handle, ensDomain)
-  const userAddress = reservationOwnerAddress(identity.bootstrap)
   try {
+    const userAddress = await fetchReservationOwner(identity.bootstrap.address)
     const claim = await reserveNameOnAccountService(identity.bootstrap, nameHash, userAddress)
     return { kind: "reserved", claim }
   } catch (err) {

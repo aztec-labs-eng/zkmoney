@@ -31,8 +31,7 @@ vi.mock("../src/lib/explorer", () => ({
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "unknown" }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   viewLink: h.viewLink,
-  refundSponsoredLink: vi.fn(),
-  cancelSponsoredLink: vi.fn(),
+  recoverSponsoredLink: vi.fn(),
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: h.usePaylinkDeps }))
 vi.mock("react-router-dom", () => ({

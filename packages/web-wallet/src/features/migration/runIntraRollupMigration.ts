@@ -1,22 +1,19 @@
 /**
  * Drive `IntraRollupMigrationService.migrate` from the web wallet: burn notes on a historic
  * l2Token to a self-resolved deployment-B SIPA, wait for the relayers, claim on the live token.
- * Never signs L1 — sandbox injects only the L1→L2 wait.
+ * Never signs L1.
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import type { Fr } from "@aztec/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveStealthKey } from "@obsidion/front-core"
 import {
   fetchSipaResolverOperators,
   IntraRollupMigrationService,
   loadTeeSigner,
-  Network,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   SipaSelfResolver,
   TokenService,
-  waitForSandboxL1ToL2Message,
   type ContractService,
   type IntraRollupMigrationResult,
   type ObsidionAccount,
@@ -28,15 +25,25 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { claimSponsorContext } from "../onboarding/accountSetup"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
+import { runUserFlow } from "../provingGate"
 
-export async function runIntraRollupMigration(params: {
+interface MigrationParams {
   wallet: ObsidionWallet
   account: ObsidionAccount
   contractService: ContractService
   toTokenService: TokenService
   historic: OxideEnvTuple
   current: OxideEnvTuple
-}): Promise<IntraRollupMigrationResult> {
+}
+
+/** A user tx flow: the SIPA pool refill must not prove alongside the migration's broadcast. */
+export function runIntraRollupMigration(
+  params: MigrationParams,
+): Promise<IntraRollupMigrationResult> {
+  return runUserFlow(() => migrateFlow(params))
+}
+
+async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigrationResult> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
   const msk = await getAuthService().getSecretKey()
@@ -110,12 +117,6 @@ export async function runIntraRollupMigration(params: {
       ),
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
-    waitForL1ToL2Message:
-      config.network === Network.SANDBOX
-        ? (messageHash: Fr, timeoutSeconds: number) =>
-            waitForSandboxL1ToL2Message(params.wallet, params.account, messageHash, {
-              timeoutSeconds,
-            })
-        : undefined,
+    // Default readiness wait: the chain advances on its own (the e2e mines its own blocks).
   })
 }

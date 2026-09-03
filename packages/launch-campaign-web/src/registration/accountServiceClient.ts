@@ -13,7 +13,7 @@
  * call this app makes.
  */
 
-import { type Address, type Hex, toHex } from "viem"
+import { type Address, type Hex, isAddress, toHex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 
 export interface FeeWaiverResponse {
@@ -127,14 +127,33 @@ export async function reserveName(
     body: JSON.stringify({ keyId, nameHash, userAddress }),
   })
   const body = await res.json().catch(() => ({} as Record<string, unknown>))
-  if (!res.ok) {
-    const message = typeof body?.error === "string" ? body.error : res.statusText
-    const retryAfterRaw = res.headers.get("Retry-After")
-    const retryAfterSec =
-      retryAfterRaw !== null && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined
-    throw new AccountServiceError(res.status, message, body, retryAfterSec)
-  }
+  if (!res.ok) throw refusalFrom(res, body)
   return body as NameClaimResponse
+}
+
+function refusalFrom(res: Response, body: Record<string, unknown>): AccountServiceError {
+  const message = typeof body?.error === "string" ? body.error : res.statusText
+  const retryAfterRaw = res.headers.get("Retry-After")
+  const retryAfterSec =
+    retryAfterRaw !== null && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined
+  return new AccountServiceError(res.status, message, body, retryAfterSec)
+}
+
+export async function fetchReservationOwner(bootstrap: Address): Promise<Address> {
+  const res = await fetch(`/api/registration/account?bootstrap=${bootstrap}`, {
+    headers: { accept: "application/json" },
+  })
+  const body = await res.json().catch(() => ({} as Record<string, unknown>))
+  if (!res.ok) throw refusalFrom(res, body)
+  const account: unknown = body?.account
+  if (typeof account !== "string" || !isAddress(account)) {
+    throw new AccountServiceError(
+      502,
+      "claim server returned no account for this reservation",
+      body,
+    )
+  }
+  return account
 }
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "unknown"
@@ -159,12 +178,4 @@ export async function checkNameAvailability(handle: string): Promise<NameAvailab
   } catch {
     return "unknown"
   }
-}
-
-/** `predictAccountAddress`-free stand-in address: this app never deploys or owns the L1 account the
- * NameClaim names (the wallet does, with its own real bootstrap key at hand-off) — reserving only
- * needs SOME valid address bound to the claim, and the campaign's own bootstrap EOA is the honest
- * one to use, since nothing here claims it is the eventual OxideAccount. */
-export function reservationOwnerAddress(bootstrap: Pick<PrivateKeyAccount, "address">): Address {
-  return bootstrap.address
 }

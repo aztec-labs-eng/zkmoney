@@ -18,7 +18,7 @@ const slides = (handle: string) => [
   {
     img: slide3,
     title: "Early access means priority access to new features",
-    body: "Help us shape zk.money and payments private by default",
+    body: "Shape zk.money and make payments private the default",
   },
 ]
 

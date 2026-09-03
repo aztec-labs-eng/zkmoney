@@ -7,6 +7,8 @@ class ClaimPaylinkViewModel: ObservableObject {
     @Published var parsedType: String = ""
     /// Plaintext claim email from email-flavor links; empty for other flavors.
     @Published var parsedEmail: String = ""
+    /// Creator's memo from the escrow note; empty hides the row.
+    @Published var parsedMemo: String = ""
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
     /// True while a native passkey/WebAuthn signing modal is up during the claim

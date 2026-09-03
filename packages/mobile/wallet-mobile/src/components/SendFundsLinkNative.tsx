@@ -11,7 +11,6 @@ import {
   TxLifecycleService,
   TransactionStorage,
   refundParamsFromRow,
-  isPaylinkWithinGracePeriod,
   usePaylinkEmail,
   usePaylink,
   useAssetContext,
@@ -26,6 +25,8 @@ import {
   QueueStatus,
   type PaylinkParams,
   type PaylinkService,
+  TRANSFER_MEMO_MAX_BYTES,
+  truncateUtf8,
 } from "@obsidion/sdk"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
@@ -730,6 +731,8 @@ export function SendFundsLinkNative({
       paylinkIdsRef.current = { queueId, operationId }
 
       const lazyOpts = {
+        memo: note || undefined,
+        senderTag: senderHandle || undefined,
         confirmGate: gate.promise,
         isCancelled: () => confirmInFlightAttemptRef.current !== attemptId,
         // Pre-prove-scope cancel seam (where `onAbortDrained` never fires):
@@ -886,7 +889,8 @@ export function SendFundsLinkNative({
       // (resolveConfirm's eager path — no speculative prepare exists).
       pendingCreateDraftRef.current = {
         amount,
-        note,
+        // What the chain can hold is what the creator sees on the row and the success screen.
+        note: truncateUtf8((note ?? "").trim(), TRANSFER_MEMO_MAX_BYTES),
         expirationDays,
         protectionEnabled,
         validationType,
@@ -949,11 +953,6 @@ export function SendFundsLinkNative({
       onDone()
       return
     }
-
-    // Grace vs expired from the persisted window; default `true` (just-created,
-    // same-session) when the row/timestamp isn't available.
-    const nowSec = Math.floor(Date.now() / 1000)
-    const gracePeriod = backingRow ? isPaylinkWithinGracePeriod(backingRow, nowSec) : true
 
     // mint per-attempt Symbol synchronously at function entry; reset
     // ALL four refund-flow refs so a prior hung-attempt's lingering refs
@@ -1035,15 +1034,13 @@ export function SendFundsLinkNative({
     refundIdsRef.current = ids
 
     try {
-      // `gracePeriod` is derived from the row's persisted claim window
-      // (`now < fromClaimable`), so the hook picks `refund_pre_claim` vs
-      // `refund_post_claim` correctly after a restart. The hook owns
+      // The contract decides in-window vs expired from chain time. The hook owns
       // `kind: "paylink-refund"` internally; we forward the cancel predicate +
       // the pre-dispatch terminalize callback so an in-flow Cancel during the
       // SDK pre-leaf (`reconstructPaylinkContract`) window is observed at all
       // three layers.
       if (paylinkParams.paylinkType === "paylinkDirect") {
-        const result = await refundDirectPaylink(ids, paylinkParams, gracePeriod, {
+        const result = await refundDirectPaylink(ids, paylinkParams, {
           isCancelled: refundIsCancelled,
           onPreDispatchAbortTerminalized: onRefundPreDispatchAbortTerminalized,
         })
@@ -1084,7 +1081,7 @@ export function SendFundsLinkNative({
         Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
         return
       }
-      const result = await refundPayment(ids, paylinkParams, gracePeriod, {
+      const result = await refundPayment(ids, paylinkParams, {
         isCancelled: refundIsCancelled,
         onPreDispatchAbortTerminalized: onRefundPreDispatchAbortTerminalized,
       })

@@ -11,6 +11,7 @@ export {
   type EmailClaimInput,
   type DirectClaimInput,
   type ZkProofClaimInput,
+  type PaylinkWindow,
 } from "@obsidion/core/types"
 
 import { Account } from "@aztec/aztec.js/account"
@@ -72,6 +73,8 @@ export interface ClaimSubmitContext {
   paylinkKeys: PaylinkKeyMaterial
   depositTxHash: TxHash
   feePaymentMethod?: FeePaymentMethod
+  /** `Transfer.meta` the payout carries — what the claimer read off the escrow's deposit event. */
+  transferMeta: Fr[]
 }
 
 /**
