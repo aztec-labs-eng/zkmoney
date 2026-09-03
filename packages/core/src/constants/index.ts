@@ -336,11 +336,11 @@ export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
  * Client-quote defaults for the registration floor + fee, in the fee token's base units. The
  * AUTHORITATIVE values are the claim server's signed terms, then the RegistrationController's
  * immutable schedule read on-chain; these constants only answer before those resolve or when they
- * fail. Held to the campaign spec: activation deposit $10 minimum plus a $5 tag fee — the $15
- * unearned activation total — with an earned tag signing the fee away (the $10 minimum stays).
+ * fail. Held to the campaign spec: activation deposit $5 minimum plus a $10 tag fee — the $15
+ * unearned activation total — with an earned tag signing the fee away (the $5 minimum stays).
  */
-export const REGISTRATION_MIN = 10n * 10n ** 18n
-export const REGISTRATION_FEE = 5n * 10n ** 18n
+export const REGISTRATION_MIN = 5n * 10n ** 18n
+export const REGISTRATION_FEE = 10n * 10n ** 18n
 
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
