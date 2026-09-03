@@ -78,6 +78,9 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 const obtainEmailClaimProof = vi.fn(
   async (_account: unknown, _params: unknown, _s: Stage) => "proof",
 )
+// The withdraw-to-Ethereum modal pulls in the notifications panel and web storage; out of scope here.
+vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({ ClaimToL1Modal: () => null }))
+
 vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailClaimProof: (...a: Parameters<typeof obtainEmailClaimProof>) =>
     obtainEmailClaimProof(...a),
