@@ -6,14 +6,19 @@
  * The re-check and the manual finalize it offers are the row's own, handed back so one owner drives
  * the chain watcher and the exit handoff.
  */
-import { withdrawalAmounts, type WithdrawalRecord } from "@obsidion/front-core"
+import {
+  swapWithdrawalAmounts,
+  withdrawalAmounts,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
 import { waitingNote } from "../../features/withdraw/waitingNote"
+import { withdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
-import { shortAddr, usdFigure } from "../format"
+import { shortAddr, tokenAmount, usdFigure } from "../format"
 import { Modal } from "../Modal"
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
@@ -40,6 +45,15 @@ export function withdrawalStatus(record: Pick<WithdrawalRecord, "phase" | "final
     : status
 }
 
+/** Detail-sheet hero: a swap withdrawal leads with the dollar figure — its Token row names the output asset. */
+export function withdrawalHeroAmount(
+  record: Pick<WithdrawalRecord, "amount" | "tokenSymbol" | "swapOutput">,
+): string {
+  return record.swapOutput
+    ? `-${usdFigure(record.amount)}`
+    : `-${record.amount} ${record.tokenSymbol}`
+}
+
 export function WithdrawalDetailModal({
   record,
   amount,
@@ -62,8 +76,14 @@ export function WithdrawalDetailModal({
   const config = getConfig()
   const note = waitingNote(record)
   const amounts = withdrawalAmounts(record)
+  const swap = swapWithdrawalAmounts(record)
+  const swapOption = record.swapOutput ? withdrawalReceiveAsset(record.swapOutput) : undefined
   // A failed exit released nothing, so it names no fee or recipient figure.
-  const showBreakdown = amounts.tipKnown && amounts.netAtomic > 0n && record.phase !== "failed"
+  const showBreakdown =
+    !swap && amounts.tipKnown && amounts.netAtomic > 0n && record.phase !== "failed"
+  const showSwapFee =
+    swap && swap.feeKnown && swap.swapInputAtomic > 0n && record.phase !== "failed"
+  const estimate = record.phase !== "failed" ? swap?.estimate : undefined
   const recipientUrl = l1AddressUrl(record.recipient)
 
   return (
@@ -118,7 +138,10 @@ export function WithdrawalDetailModal({
           </DepositFact>
         )}
         <DepositFact label="Token">
-          <b>{record.tokenSymbol}</b>
+          <b>
+            {swapOption && <img src={swapOption.icon} alt="" width={16} height={16} />}
+            {swapOption ? swapOption.symbol : record.tokenSymbol}
+          </b>
         </DepositFact>
         <DepositFact label="Network">
           <b>
@@ -127,11 +150,21 @@ export function WithdrawalDetailModal({
           </b>
         </DepositFact>
         <DepositFact label="Sent">
-          <b>{usdFigure(amounts.grossDisplay)}</b>
+          <b>{estimate ? tokenAmount(estimate.outDisplay) : usdFigure(amounts.grossDisplay)}</b>
         </DepositFact>
+        {estimate && (
+          <DepositFact label="Exchange rate">
+            <b>$1 = {tokenAmount(String(estimate.rate))}</b>
+          </DepositFact>
+        )}
         {showBreakdown && (
           <DepositFact label="Fee">
             <b>-{usdFigure(amounts.tipDisplay)}</b>
+          </DepositFact>
+        )}
+        {showSwapFee && (
+          <DepositFact label="Fee">
+            <b>-{usdFigure(swap.feeDisplay)}</b>
           </DepositFact>
         )}
         {record.l1TxHash && (
@@ -149,6 +182,19 @@ export function WithdrawalDetailModal({
             <hr className="ww-divider" />
             <DepositFact label="Recipient receives">
               <b>{usdFigure(amounts.netDisplay)}</b>
+            </DepositFact>
+          </>
+        )}
+        {estimate && swapOption && (
+          <>
+            <hr className="ww-divider" />
+            {/* The whole burn at the quote rate — the fee gap to the row above is the fee in output units. */}
+            <DepositFact label="Sent">
+              <b>
+                {usdFigure(swap!.grossDisplay)} ={" "}
+                {tokenAmount(String(Number(swap!.grossDisplay) * estimate.rate))}{" "}
+                {swapOption.symbol}
+              </b>
             </DepositFact>
           </>
         )}

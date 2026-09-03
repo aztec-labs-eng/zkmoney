@@ -36,6 +36,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapOnWithdrawPlan,
+  type SwapOnWithdrawQuote,
   type TokenService,
 } from "@obsidion/sdk"
 import {
@@ -157,6 +158,7 @@ export function submitSponsoredWithdrawal(
   onStage: (stage: WithdrawStage) => void,
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
+  quote?: SwapOnWithdrawQuote,
 ): Promise<WithdrawalRecord> {
   return runUserFlow(() =>
     submitSponsoredWithdrawalFlow(
@@ -166,6 +168,7 @@ export function submitSponsoredWithdrawal(
       onStage,
       recipientAlias,
       receiveAsset,
+      quote,
     ),
   )
 }
@@ -184,6 +187,8 @@ async function submitSponsoredWithdrawalFlow(
   /** User label for the recipient; shown by the sheet and the activity row. */
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
+  /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
+  quote?: SwapOnWithdrawQuote,
 ): Promise<WithdrawalRecord> {
   const store = getWithdrawalStore()
   await store.load()
@@ -211,9 +216,14 @@ async function submitSponsoredWithdrawalFlow(
   // with nothing persisted and the escrow args land on the record pre-sign.
   const swapOutput = receiveAsset === "DAI" ? undefined : receiveAsset
   let swap: SwapLeg | undefined
+  let fpcFundingCut: bigint | undefined
   if (swapOutput) {
     const tuple = await getOxideTuple(getConfig())
     const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
+    fpcFundingCut = await readFpcFundingCut(
+      l1PublicClient(getConfig()),
+      requireTupleField(tuple, "portal") as Address,
+    )
     const plan = planSwapOnWithdraw({
       swapEscrowFactory,
       output: swapOutput,
@@ -221,10 +231,7 @@ async function submitSponsoredWithdrawalFlow(
       amount: parseUnits(amountDisplay, DEFAULT_DECIMALS),
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,
-      fpcFundingCut: await readFpcFundingCut(
-        l1PublicClient(getConfig()),
-        requireTupleField(tuple, "portal") as Address,
-      ),
+      fpcFundingCut,
       relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
     })
     swap = {
@@ -254,6 +261,9 @@ async function submitSponsoredWithdrawalFlow(
           swapEscrow: swap.plan.escrow,
           swapNonce: swap.plan.escrowArgs.nonce,
           swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
+          swapFpcFundingCut: fpcFundingCut?.toString(),
+          swapEstimatedOut: quote?.amountOut.toString(),
+          swapOutputDecimals: quote?.decimals,
         }
       : {}),
   })

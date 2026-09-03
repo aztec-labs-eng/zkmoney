@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { SWAP_ON_WITHDRAW_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { usdFigure } from "../src/ui/format"
 
 // The mocked portal reads FPC_FUNDING_CUT as 0, so the floor is the two tips.
 const FLOOR = WITHDRAW_PROCESSOR_TIP + SWAP_ON_WITHDRAW_RELAYER_TIP
@@ -144,5 +145,14 @@ describe("WithdrawToWalletModal — swap floor", () => {
   it("accepts an amount that leaves the escrow something to swap", async () => {
     await type(ABOVE_FLOOR)
     expect(button("Withdraw money")?.disabled).toBe(false)
+  })
+
+  // The floor doubles as the swap route's all-in fee; the row must show it whole, not the
+  // processor tip alone.
+  it("shows the all-in swap fee", async () => {
+    const fee = Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
+      (f) => f.querySelector("span")?.textContent === "Fee",
+    )
+    expect(fee?.querySelector("b")?.textContent).toBe(usdFigure(formatUnits(FLOOR, 18)))
   })
 })
