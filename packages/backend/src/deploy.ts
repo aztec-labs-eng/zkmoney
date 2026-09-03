@@ -86,12 +86,12 @@ import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
   carryRetiredClaimFpc,
+  readSeedEnvelope,
   manifestArtifacts,
   manifestClassIds,
   manifestOxideProvenance,
   resolveManifestHandoff,
   writeManifestEnvelope,
-  type ManifestEnvelope,
 } from "./manifestSlice.js"
 import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
@@ -689,14 +689,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       }
       const classIds = await manifestClassIds(manifestArtifacts(artifactByContract))
       // Displace the still-live previous-generation ClaimFPC before overwriting the envelope.
-      let previousEnvelope: ManifestEnvelope | undefined
-      try {
-        previousEnvelope = JSON.parse(readFileSync(manifestHandoff.slicePath, "utf8"))
-      } catch {
-        previousEnvelope = undefined
-      }
       const retired = carryRetiredClaimFpc(
-        previousEnvelope,
+        readSeedEnvelope(manifestHandoff.slicePath),
         ctx.contract(DEFAULT_CONTRACTS.claimFpc).toString(),
       )
       writeManifestEnvelope(manifestHandoff.slicePath, {
