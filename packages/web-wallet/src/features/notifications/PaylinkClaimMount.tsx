@@ -16,7 +16,6 @@ import {
 } from "@obsidion/front-core"
 import { PaylinkService } from "@obsidion/sdk"
 
-// ponytail: fixed cadence; drive it off new blocks if the RPC cost ever matters.
 const SWEEP_MS = 60_000
 
 let active: PaylinkClaimReconciler | undefined
