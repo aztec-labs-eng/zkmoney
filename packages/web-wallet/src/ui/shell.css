@@ -713,6 +713,15 @@
   transform: rotate(-9deg);
   pointer-events: none;
 }
+/* The padding reserves a lane for the art that bleeds off the right; the chevron belongs to the
+   card's edge, not to that lane, so it is pinned rather than left at the padding edge. */
+.ww-shell .ww-banner--activate .ww-banner__chevron {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+}
 /* The art is decoration: below 640 the copy needs the whole width. */
 @media (max-width: 640px) {
   .ww-shell .ww-banner--activate {
