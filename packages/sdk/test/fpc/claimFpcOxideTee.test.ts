@@ -821,7 +821,11 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         {
           amount: PAYLINK_AMOUNT,
           token: tokenContract.address,
-          until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+          window: {
+            fromClaimable: 0n,
+            untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+            refundableUntil: 0n,
+          },
           masterSecret: Fr.random(),
         },
         sponsor,
