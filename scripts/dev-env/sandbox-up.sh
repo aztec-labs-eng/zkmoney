@@ -80,11 +80,21 @@ done
 # browsers, the prod app build) exhausts the stock GitHub image mid-run — LMDB commits fail with
 # `mdb_txn_commit: 5`/ENOSPC. Drop the preinstalled toolchains this stack never touches (~25GB).
 if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-  say "CI: freeing runner disk"
+  say "CI: freeing runner disk (in the background)"
+  # Deleting 25GB is disk work, not CPU, so it is the one phase here that genuinely overlaps the
+  # builds rather than queueing behind them. The space is not wanted until the e2e run fills it
+  # minutes later, and nothing below reads these paths.
   sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
-    /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/powershell 2>/dev/null || true
+    /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/powershell 2>/dev/null &
+  DISK_FREE_PID=$!
+  # The prune stays in front: it drops every unused image, and docker compose pulls postgres and
+  # redis below. Racing those two would reclaim the images the stack is about to start.
   sudo docker image prune --all --force >/dev/null 2>&1 || true
-  df -h / || true
+  if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
+    wait "$DISK_FREE_PID" 2>/dev/null || true
+    df -h / || true
+    DISK_FREE_PID=""
+  fi
 fi
 
 # ── 1. Anvil (P256 precompile at 0x100) ─────────────────────────────────────
@@ -420,6 +430,13 @@ fi
 # under 4 minutes on a CI runner, against which 60s reported a healthy service as dead. A warm
 # runtime answers in seconds and never spends this.
 wait_http http://localhost:5070/health "${RESOLVER_BOOT_SECS:-420}" >/dev/null 2>&1 || true
+
+# The delete has had the whole bring-up to run; collect it before the e2e fills the disk it
+# frees, so a failure is reported here and `df` shows what the run actually starts from.
+if [ -n "${DISK_FREE_PID:-}" ]; then
+  wait "$DISK_FREE_PID" 2>/dev/null || true
+  df -h / || true
+fi
 
 say "endpoint summary"
 UNHEALTHY=""
