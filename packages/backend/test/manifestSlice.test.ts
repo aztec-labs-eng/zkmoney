@@ -4,7 +4,7 @@
  * forever in the document, so the mapping itself is asserted rather than the output it happens to
  * produce.
  */
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -18,6 +18,7 @@ import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
   carryRetiredClaimFpc,
+  readSeedEnvelope,
   manifestArtifacts,
   manifestClassIds,
   manifestOxideProvenance,
@@ -282,6 +283,22 @@ describe("oxide provenance", () => {
   })
 })
 
+describe("readSeedEnvelope", () => {
+  it("is undefined when no seed file exists", () => {
+    const dir = mkdtempSync(join(tmpdir(), "seed-"))
+    expect(readSeedEnvelope(join(dir, "missing.json"))).toBeUndefined()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it("throws on a seed file that does not parse", () => {
+    const dir = mkdtempSync(join(tmpdir(), "seed-"))
+    const path = join(dir, "contracts.json")
+    writeFileSync(path, "{ truncated")
+    expect(() => readSeedEnvelope(path)).toThrow(SyntaxError)
+    rmSync(dir, { recursive: true, force: true })
+  })
+})
+
 describe("carryRetiredClaimFpc", () => {
   const MANIFEST_A = { root: "0x0a" }
   const MANIFEST_B = { root: "0x0b" }
@@ -326,5 +343,19 @@ describe("carryRetiredClaimFpc", () => {
   it("is empty without a previous envelope or without an address/manifest pair", () => {
     expect(carryRetiredClaimFpc(undefined, "0x0bb")).toEqual([])
     expect(carryRetiredClaimFpc(envelope({ address: "0x0aa", meta: {} }), "0x0bb")).toEqual([])
+  })
+
+  it("carried retired entries precede the displaced live record", () => {
+    const prev = envelope({
+      address: "0x0aa",
+      meta: {
+        policyManifest: MANIFEST_A,
+        retired: [{ address: "0x099", policyManifest: MANIFEST_B }],
+      },
+    })
+    expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([
+      { address: "0x099", policyManifest: MANIFEST_B },
+      { address: "0x0aa", policyManifest: MANIFEST_A },
+    ])
   })
 })

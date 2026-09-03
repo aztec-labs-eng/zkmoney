@@ -72,6 +72,9 @@ jobs:
           - name: check-manifest-factory
             run: node --test .github/scripts/check-manifest-factory.test.mjs
 
+          - name: seed-envelope
+            run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
+
           # ── Mobile wallet ────────────────────────────────────────────────
           # Needs the oxide submodule + Foundry: vitest aliases @obsidion/sdk to source,
           # which reaches @oxide/oxide-client's compiled dest/ through its exports map.

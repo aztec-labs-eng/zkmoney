@@ -19,13 +19,17 @@
 #       asserted against the envelope's own provenance so the recorded stack can only come from
 #       the read the deploy bound itself to
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
+#   publish-manifest.sh seed-envelope <target>               the published profile's live contracts
+#       into $MANIFEST_SLICE_PATH so the deploy's ClaimFPC carry sees the previous generation;
+#       refuses a portal repoint unless both portals sit in the v4 document on one rollup, and
+#       refuses a repoint under a stack pin. Without it a redeploy publishes `retired=[]`.
 
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "${HERE}/../.."
 
-ACTION="${1:?action required (preflight|infra|contracts|finalize)}"
+ACTION="${1:?action required (preflight|infra|contracts|finalize|seed-envelope)}"
 TARGET="${2:?target required}"
 
 TARGET_FILE="targets/${TARGET}.json"
@@ -60,9 +64,11 @@ if [ "${ACTION}" = preflight ]; then
   exit 0
 fi
 
-[ "${ACTION}" = infra ] || [ "${ACTION}" = contracts ] || [ "${ACTION}" = finalize ] ||
-  { echo "unknown action '${ACTION}' (preflight|infra|contracts|finalize)" >&2; exit 1; }
-SHA="${3:?full commit sha required}"
+case "${ACTION}" in
+  infra|contracts|finalize|seed-envelope) ;;
+  *) echo "unknown action '${ACTION}' (preflight|infra|contracts|finalize|seed-envelope)" >&2; exit 1 ;;
+esac
+[ "${ACTION}" = seed-envelope ] || SHA="${3:?full commit sha required}"
 SLOT_ARG="${4:-}"
 
 READ_SSM_FACTS="${READ_SSM_FACTS_BIN:-${HERE}/read-ssm-facts.sh}"
@@ -101,6 +107,71 @@ env_or_ssm() {
   fi
   echo "${val}"
 }
+
+if [ "${ACTION}" = seed-envelope ]; then
+  lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+  SLICE_FILE="${MANIFEST_SLICE_PATH:?MANIFEST_SLICE_PATH unset — nothing to seed}"
+  MANIFEST_URL="${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset}"
+  PORTAL_PIN="${OXIDE_PORTAL:-}"
+  STACK_PIN="${OXIDE_STACK:-}"
+  [ -n "${PORTAL_PIN}" ] || [ -n "${STACK_PIN}" ] ||
+    { echo "seed-envelope: OXIDE_PORTAL or OXIDE_STACK unset" >&2; exit 1; }
+  if [ "${CS_BUCKET}" = NONE ]; then
+    echo "seed-envelope: config-service infra disabled for ${TARGET} — no previous generation to carry"
+    exit 0
+  fi
+  prev="$(mktemp)"
+  trap 'rm -f "${prev}"' EXIT
+  if ! fetch_store "${prev}"; then
+    echo "seed-envelope: no published profile ${PROFILE_ID} — nothing to carry"
+    exit 0
+  fi
+  entry="$(jq -c '.versions[.current] // empty' "${prev}")"
+  [ -n "${entry}" ] || { echo "seed-envelope: ${PROFILE_ID} promotes nothing yet — nothing to carry"; exit 0; }
+
+  prior_portal="$(jq -r '.oxide.portal // empty' <<< "${entry}")"
+  prior_stack="$(jq -r '.oxide.stack // empty' <<< "${entry}")"
+  claim_fpc="$(jq -r '.contracts.claimFpc | select(.meta.policyManifest != null) | .address // empty' <<< "${entry}")"
+
+  if [ -n "${PORTAL_PIN}" ]; then
+    if [ -z "${prior_portal}" ]; then
+      prior_url="$(jq -r '.oxide.manifestUrl // empty' <<< "${entry}")"
+      pinned_at="$(jq -r '.oxide.expectedEntryTimestamp // empty' <<< "${entry}")"
+      prior_manifest="$(curl -fsSL "${prior_url}")" ||
+        { echo "seed-envelope: cannot read the live entry's manifest ${prior_url}" >&2; exit 1; }
+      prior_portal="$(printf '%s' "${prior_manifest}" | jq -r --arg s "${prior_stack}" --arg at "${pinned_at}" '
+        [.versions[$s] | .current, .history[]?] | map(select(.timestamp == $at)) | first | .portal // empty')"
+      [ -n "${prior_portal}" ] ||
+        { echo "seed-envelope: ${prior_url} versions.${prior_stack:-<none>} has no entry published at ${pinned_at:-<unset>}" >&2; exit 1; }
+    fi
+    if [ "$(lower "${prior_portal}")" != "$(lower "${PORTAL_PIN}")" ]; then
+      [ -n "${claim_fpc}" ] ||
+        { echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN}, but ${PROFILE_ID}'s live entry carries no ClaimFPC policy to retire" >&2; exit 1; }
+      manifest="$(curl -fsSL "${MANIFEST_URL}")" ||
+        { echo "seed-envelope: cannot read ${MANIFEST_URL}" >&2; exit 1; }
+      verdict="$(printf '%s' "${manifest}" | jq -r --arg a "${prior_portal}" --arg b "${PORTAL_PIN}" '
+        def find($p): first(.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))) // null;
+        find($a) as $x | find($b) as $y
+        | if $x == null then "no entry for the live portal \($a)"
+          elif $y == null then "no entry for the pinned portal \($b)"
+          elif $x.rollupVersion != $y.rollupVersion then "rollup \($x.rollupVersion) (\($a)) != \($y.rollupVersion) (\($b))"
+          else "ok \($y.rollupVersion)" end')"
+      case "${verdict}" in
+        "ok "*) echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} on rollup ${verdict#ok }" ;;
+        *) echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} refused: ${verdict} in ${MANIFEST_URL}" >&2; exit 1 ;;
+      esac
+    fi
+  else
+    [ -z "${prior_portal}" ] ||
+      { echo "seed-envelope: ${PROFILE_ID}'s live entry pins portal ${prior_portal}; a stack pin (${STACK_PIN}) cannot follow it — set OXIDE_PORTAL" >&2; exit 1; }
+    [ "${prior_stack}" = "${STACK_PIN}" ] ||
+      { echo "seed-envelope: stack ${prior_stack:-<none>} → ${STACK_PIN} under a v3 pin is not supported — move ${PROFILE_ID} to a portal pin first" >&2; exit 1; }
+  fi
+
+  jq -n --argjson entry "${entry}" '{contracts: $entry.contracts}' > "${SLICE_FILE}"
+  echo "seed-envelope: ${SLICE_FILE} carries ${PROFILE_ID}'s live contracts (ClaimFPC ${claim_fpc:-absent})"
+  exit 0
+fi
 
 if [ "${ACTION}" = finalize ]; then
   [ -f "${OUT_FILE}" ] || { echo "nothing composed — no ${OUT_FILE}" >&2; exit 1; }

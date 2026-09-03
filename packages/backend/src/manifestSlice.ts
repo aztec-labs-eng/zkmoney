@@ -11,7 +11,7 @@
  * with no built packages and no compiled contract artifacts.
  */
 
-import { mkdirSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { SchnorrInitializerlessAccountContractArtifact } from "@aztec/accounts/schnorr"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
@@ -216,6 +216,11 @@ export function buildManifestSlice(input: ManifestSliceInput): ManifestSlice {
 }
 
 /** Atomic so the publisher can never read a torn envelope. */
+export function readSeedEnvelope(path: string): ManifestEnvelope | undefined {
+  if (!existsSync(path)) return undefined
+  return JSON.parse(readFileSync(path, "utf8")) as ManifestEnvelope
+}
+
 export function writeManifestEnvelope(path: string, envelope: ManifestEnvelope): void {
   mkdirSync(dirname(path), { recursive: true })
   const staging = `${path}.tmp`
