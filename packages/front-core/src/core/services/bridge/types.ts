@@ -115,6 +115,9 @@ export interface WithdrawalRecord {
   /** Optional user-provided label; becomes the linked-wallet display name when set. */
   recipientAlias?: string
 
+  /** The burn spent a paylink escrow (`claim_to_l1`), not the account balance. */
+  source?: "paylink"
+
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance
 

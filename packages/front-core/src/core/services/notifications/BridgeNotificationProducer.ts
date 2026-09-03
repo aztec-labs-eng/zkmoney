@@ -88,7 +88,11 @@ function inflightInput(item: BridgeActivityItem, label: string): CreateAppNotifi
     producer: "bridge",
     domain: "bridge",
     sourceId: id,
-    title: withdrawal ? "Withdrawal in progress" : "Deposit in progress",
+    title: withdrawal
+      ? item.record.source === "paylink"
+        ? "Paylink withdrawal in progress"
+        : "Withdrawal in progress"
+      : "Deposit in progress",
     description: `${amountLabel(item.record)} · ${label}`,
     timestampMs: item.record.startTime,
     systemIcon: withdrawal ? "arrow.up.right" : "arrow.down.left",
@@ -136,7 +140,8 @@ function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
 
 function titleForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
   if (item.kind === "bridge.withdrawal") {
-    return phase === "done" ? "Withdrawal complete" : "Withdrawal failed"
+    const what = item.record.source === "paylink" ? "Paylink withdrawal" : "Withdrawal"
+    return phase === "done" ? `${what} complete` : `${what} failed`
   }
   if (item.record.phase === "recovered") return "Deposit recovered"
   return phase === "done" ? "Deposit complete" : "Deposit failed"

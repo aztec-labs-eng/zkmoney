@@ -145,7 +145,7 @@ function WithdrawalRow({
   return (
     <ActivityListRow
       counterparty={record.recipientAlias ?? shortAddr(record.recipient)}
-      counterpartyBadge="Withdrawal"
+      counterpartyBadge={record.source === "paylink" ? "Paylink → Ethereum" : "Withdrawal"}
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={`-${record.amount} ${record.tokenSymbol}`}
       statusLabel={statusLabel}

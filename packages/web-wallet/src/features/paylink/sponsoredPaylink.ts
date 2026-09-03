@@ -533,6 +533,7 @@ async function claimLinkToL1Flow(
     recipient,
     recipientProvenance: "saved-recipient",
     recipientAlias: recipientAlias?.trim() || undefined,
+    source: "paylink",
     amount: formatUnits(params.amount, decimals),
     tokenSymbol: token.symbol,
     phase: "submitting",
