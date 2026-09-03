@@ -387,7 +387,10 @@ fi
 
 # resolver-service compiles its runtime on first launch, so give it a bounded wait rather than an
 # exemption below — a resolver that is merely slow and one that died both read as "000" otherwise.
-wait_http http://localhost:5070/health 60 >/dev/null 2>&1 || true
+# The budget covers a cold build: yarn install plus native bcrypto/lmdb/secp256k1 measured just
+# under 4 minutes on a CI runner, against which 60s reported a healthy service as dead. A warm
+# runtime answers in seconds and never spends this.
+wait_http http://localhost:5070/health "${RESOLVER_BOOT_SECS:-420}" >/dev/null 2>&1 || true
 
 say "endpoint summary"
 UNHEALTHY=""
