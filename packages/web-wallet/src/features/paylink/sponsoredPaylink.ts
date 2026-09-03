@@ -51,6 +51,11 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
+import {
+  findHistoricTuple,
+  historicSponsorTargets,
+  historicTokenContext,
+} from "../migration/historicTokenContext"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
@@ -664,14 +669,37 @@ export function recoverSponsoredLink(
   return runUserFlow(() => recoverSponsoredLinkFlow(deps, fragment, onStage))
 }
 
-async function recoverSponsoredLinkFlow(
+/**
+ * The escrow refunds the token baked into its note. For a link created on a retired deployment
+ * that is the historic l2Token, so the refund runs through that tuple's token service, TEE signer,
+ * and FPC; a row without a token, on the current token, or on a delisted one keeps the live deps.
+ */
+export async function refundDepsForRow(
   deps: SponsoredPaylinkDeps,
+  row: PaylinkTransaction | null,
+): Promise<{ deps: SponsoredPaylinkDeps; sponsorTargets?: AztecAddress[] }> {
+  const tokenAddress = row?.tokenAddress
+  const current = deps.tokenService.tokenAddressOrNull?.toString()
+  if (!tokenAddress || !current || tokenAddress.toLowerCase() === current.toLowerCase()) {
+    return { deps }
+  }
+  const historic = await findHistoricTuple(tokenAddress)
+  if (!historic) {
+    console.warn(
+      `[paylink] refund token ${tokenAddress} is not a listed deployment; using live deps`,
+    )
+    return { deps }
+  }
+  const context = await historicTokenContext(deps.wallet, deps.account, historic)
+  return { deps: { ...deps, ...context }, sponsorTargets: historicSponsorTargets(historic) }
+}
+
+async function recoverSponsoredLinkFlow(
+  liveDeps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
 ): Promise<void> {
   onStage?.("building")
-  const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
   const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
@@ -680,8 +708,11 @@ async function recoverSponsoredLinkFlow(
   // proven or recorded.
   const [row, now] = await Promise.all([
     creatorRowFor(fragment),
-    latestChainSeconds(deps.wallet.node),
+    latestChainSeconds(liveDeps.wallet.node),
   ])
+  const { deps, sponsorTargets } = await refundDepsForRow(liveDeps, row)
+  const svc = service(deps)
+  const sponsor = await claimSponsorContext(deps, { targets: sponsorTargets })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
     throw new PaylinkWindowClosedError()
