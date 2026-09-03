@@ -321,4 +321,18 @@ describe("carryRetiredClaimFpc", () => {
     expect(carryRetiredClaimFpc(undefined, "0x0bb")).toEqual([])
     expect(carryRetiredClaimFpc(envelope({ address: "0x0aa", meta: {} }), "0x0bb")).toEqual([])
   })
+
+  it("carried retired entries precede the displaced live record", () => {
+    const prev = envelope({
+      address: "0x0aa",
+      meta: {
+        policyManifest: MANIFEST_A,
+        retired: [{ address: "0x099", policyManifest: MANIFEST_B }],
+      },
+    })
+    expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([
+      { address: "0x099", policyManifest: MANIFEST_B },
+      { address: "0x0aa", policyManifest: MANIFEST_A },
+    ])
+  })
 })
