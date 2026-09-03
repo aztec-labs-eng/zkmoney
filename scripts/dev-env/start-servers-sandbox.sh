@@ -146,7 +146,7 @@ fi
 # this script — and nothing it does at boot touches the chain, so it warms up underneath the
 # deploys and every service below. Registration is what needs contracts, and that stays put.
 PID_ENCLAVE=""
-if [ "$WITH_ENCLAVE" = "1" ]; then
+if [ "$WITH_ENCLAVE" = "1" ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
   echo "Starting mock TEE/enclave (registers once the chain is ready)..."
   (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
   PID_ENCLAVE=$!
@@ -377,6 +377,12 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     return 1
   }
 
+  # Started at step 0 unless SANDBOX_UP_SERIAL=1 held it back to here.
+  if [ -z "$PID_ENCLAVE" ]; then
+    echo "Starting mock TEE/enclave..."
+    (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
+    PID_ENCLAVE=$!
+  fi
   wait_enclave || {
     kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
     exit 1

@@ -24,6 +24,11 @@
 #       UTC midnight mid-run and trips the FPC's day-freshness check.
 #   5c. A fresh sandbox config profile (the document expires 24h after
 #       generation; the server re-reads per request).
+#
+# SANDBOX_UP_SERIAL=1 restores the pre-overlap ordering: the aztec node, the relayer and the
+# enclave are each waited on where they start. Bring-up varies by more than a minute run to run,
+# which is wider than any single overlap, so this is how to A/B them on one machine instead of
+# across runs.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -126,7 +131,16 @@ else
   # Readiness is waited on below, after the oxide build. Nothing between here and there touches
   # the node: the manifest guard probes L1, and building @oxide/* and generating
   # noir-contracts.js are compile steps. So its startup runs underneath that work.
-  AZTEC_STARTING=1
+  #
+  # SANDBOX_UP_SERIAL=1 waits here instead. The overlaps in this script are unproven: bring-up
+  # varies by more than a minute run to run, which is wider than any of them, so the flag exists
+  # to A/B them on one machine rather than across runs.
+  if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
+    for _ in $(seq 1 45); do aztec_up && break; sleep 2; done
+    aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
+  else
+    AZTEC_STARTING=1
+  fi
 fi
 
 # ── 2b. Stale oxide manifest guard ──────────────────────────────────────────
@@ -298,8 +312,14 @@ else
   # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
   # runs. This short probe only catches a runner that died on the spot.
   RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
-  say "oxide relayer starting in the background (global-setup waits for the sweeper)"
-  for _ in $(seq 1 6); do
+  if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
+    say "waiting for the oxide relayer"
+    tries=$(( ${RELAYER_BOOT_SECS:-1200} / 5 ))
+  else
+    say "oxide relayer starting in the background (global-setup waits for the sweeper)"
+    tries=6
+  fi
+  for _ in $(seq 1 "$tries"); do
     pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
     sleep 5
   done
