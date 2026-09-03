@@ -408,10 +408,15 @@ for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "5
   printf "  %-30s %s\n" "$p" "$code"
   [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
 done
-# The relayer has no HTTP surface, so its liveness is the process itself. Checked here too, not
-# just on the cold path above, so a warm re-run notices a relayer that died since.
+# The relayer has no HTTP surface, so its liveness is the process itself. Three states, not two:
+# the sweeper is running, or its runner is still building the runtime copy — minutes on a cold
+# cache — or neither, which is the only one worth failing on. Nothing needs a sweeper before a
+# deposit is funded, and the e2e blocks on it in its own global setup, so "still building" is a
+# note here rather than an unhealthy stack.
 if pgrep -f "oxide-relayer/dest/bin/oxide-relayer.js" >/dev/null 2>&1; then
   printf "  %-30s %s\n" "oxide-relayer (process)" "up"
+elif pgrep -f "oxide-relayer/run.sh" >/dev/null 2>&1; then
+  printf "  %-30s %s\n" "oxide-relayer (process)" "starting (runtime build)"
 else
   printf "  %-30s %s\n" "oxide-relayer (process)" "DOWN"
   UNHEALTHY="$UNHEALTHY oxide-relayer"
