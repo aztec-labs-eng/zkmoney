@@ -17,7 +17,8 @@ test("invitation page gates Unlock access on a valid handle", async ({ page }) =
 
   // Invalid handle: inline error, no silent failure, still gated.
   await input.fill("not a handle!")
-  await expect(page.getByText(/That handle can't be used/)).toBeVisible()
+  // tagError names the one rule the tag broke; a space and a "!" break the charset rule.
+  await expect(page.getByText("Letters, numbers and hyphens only")).toBeVisible()
   await expect(unlock).toBeDisabled()
 
   // Valid handle: green check, enabled CTA, typed-state subhead.

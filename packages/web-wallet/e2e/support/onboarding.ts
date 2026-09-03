@@ -4,7 +4,7 @@
  */
 import { expect, type Page } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "./chain"
-import { bodyText, readAccountStorage } from "./browser"
+import { readAccountStorage } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
 
 // PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
@@ -37,12 +37,13 @@ export async function pendingRegistrationRecord(
  * ceremony + the NameClaim (and on PXE boot when it is still coming up), so the poll is generous.
  */
 export async function revealedDepositAddress(page: Page, timeoutMs = 300_000): Promise<string> {
-  await expect
-    .poll(async () => (await bodyText(page)).match(/0x[0-9a-fA-F]{40}/)?.[0] ?? "", {
-      timeout: timeoutMs,
-    })
-    .toMatch(/^0x/)
-  return (await bodyText(page)).match(/0x[0-9a-fA-F]{40}/)![0]
+  // The row shows the address abbreviated so it can be eyeballed against a wallet's own display,
+  // and carries the full 40 hex characters on the copy control instead. Read it there: the visible
+  // text has no complete address to scrape.
+  const copy = page.getByRole("button", { name: /^Copy deposit address 0x[0-9a-fA-F]{40}$/ })
+  await expect(copy).toBeVisible({ timeout: timeoutMs })
+  const label = (await copy.getAttribute("aria-label")) ?? ""
+  return label.match(/0x[0-9a-fA-F]{40}/)![0]
 }
 
 /**
