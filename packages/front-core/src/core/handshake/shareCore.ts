@@ -57,7 +57,7 @@ export async function mintQRHandshakeShare(deps: MintQRHandshakeShareDeps): Prom
   if (deps.l2Address) packet.l2Address = deps.l2Address
   if (deps.stealthAddress) packet.stealthAddress = deps.stealthAddress
   // `encodeInline` validates the tag against the registry charset and throws on anything else.
-  if (deps.tag) packet.tag = normalizeTag(deps.tag)
+  if (deps.tag) packet.tag = normalizeTag(deps.tag) ?? deps.tag
 
   const encoded = encodeInline(packet)
   // Record only AFTER a successful encode — a malformed packet throws above and

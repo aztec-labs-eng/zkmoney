@@ -52,7 +52,7 @@ export function useRegistrationBadgeTap(snapshot: RegistrationSnapshot) {
         await recordCurrentWalletIdentityTag({ l2Address: record.l2Address, tag: result.tag })
         await recordPasskeyIdentityMapping({
           l2Address: record.l2Address,
-          usertag: normalizeTag(result.tag),
+          usertag: normalizeTag(result.tag) ?? result.tag,
         })
       } catch (err) {
         logger.warn("[RegistrationBadge] re-claim failed:", err)

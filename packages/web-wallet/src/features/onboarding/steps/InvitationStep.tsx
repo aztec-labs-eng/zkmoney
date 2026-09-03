@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import { isValidTag, normalizeTag, TAG_FORMAT_HINT } from "@obsidion/front-core"
+import { normalizeTag } from "@obsidion/front-core"
+import { tagError } from "../tagError"
 import { useNameAvailability } from "../nameAvailability"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
@@ -38,8 +39,8 @@ export function InvitationStep({
   /** Abandons whatever made this step busy. */
   onCancelSignIn: () => void
 }) {
-  const [typed, setTyped] = useState(normalizeTag(initialHandle ?? ""))
-  const valid = isValidTag(typed)
+  const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
+  const valid = normalizeTag(typed) !== null
   const { status: availability, checking } = useNameAvailability(typed, checkAvailability)
   const taken = availability === "reserved" || availability === "blocked"
   const submittable = valid && !taken
@@ -51,7 +52,7 @@ export function InvitationStep({
     <>
       {typed && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
-          That handle can't be used — {TAG_FORMAT_HINT.toLowerCase()}.
+          {tagError(typed)}
         </p>
       )}
       {!notice && taken && (
