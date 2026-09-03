@@ -606,7 +606,10 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.e2e-shards.outputs.matrix) }}
-    timeout-minutes: 75
+    # Under the 8-core pool's own 15-minute ceiling, so an overrun is reported as a timeout on the
+    # step that ran long. Reclaimed by the pool instead, the job ends mid-step with every remaining
+    # step pending and no failing step to point at, which reads as a mystery rather than a limit.
+    timeout-minutes: 14
     env:
       # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
       # the archive's relative paths, and a restore onto a host whose home differs fails every
