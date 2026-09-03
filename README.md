@@ -42,7 +42,7 @@ pnpm build-contracts -c alpha_account  # Compile specific contract
 cd packages/sdk
 pnpm test                                          # All tests
 pnpm test test/alpha_account/alpha_account.test.ts  # Specific test
-pnpm test test/alpha_account/recovery.test.ts       # Recovery entrypoint
+pnpm test test/alpha_account/entrypoint-cancel.test.ts  # Cancel entrypoint (master-key check)
 ```
 
 Requires a running sandbox on `localhost:8080`.
@@ -102,10 +102,7 @@ Non-modular account contract with inline signature verification:
 | `entrypoint_with_intent` | Tx with authwit |
 | `entrypoint_setup` | First tx (initializes account) |
 | `entrypoint_setup_with_intent` | First tx with authwit |
-| `recover_account` | Self-service key recovery (initialized accounts) |
-| `recover_account_setup` | Self-service key recovery + initialization |
-
-Recovery proves master secret key knowledge via `ovsk`/`tsk` derivation — no signing key needed.
+| `entrypoint_cancel` | Cancel an in-flight tx by master-key knowledge — no signing key needed |
 
 ## Backend Services
 

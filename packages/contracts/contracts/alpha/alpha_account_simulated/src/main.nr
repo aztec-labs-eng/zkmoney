@@ -48,18 +48,11 @@ use aztec::macros::aztec;
 //       side effects beyond a single read request, same as entrypoint).
 //     - `intents_hashes` note write - KEPT (nullifier + note hash + log).
 //
-//   recover_account{,_setup}:
-//     - For setup variant: `mark_as_initialized_from_private_initializer`.
-//       For non-setup: `assert_is_initialized_private`.
-//     - `handle_recovery_fee(...)` - KEPT (sender + fee payer + fee call)
-//     - `verify_master_key_ownership(...)` - DROPPED (master-key check is
-//       oracle-only + ECC; no gas side-effects).
-//     - `_enable_key(...)` - KEPT (matches production's note write).
-//
 //   entrypoint_cancel:
 //     - `assert_is_initialized_private(...)` - KEPT
-//     - `handle_recovery_fee(...)` - KEPT
-//     - master-key check - DROPPED
+//     - `handle_cancel_fee(...)` - KEPT (sender + fee call)
+//     - `verify_master_key_ownership(...)` - DROPPED (master-key check is
+//       oracle-only + ECC; no gas side-effects).
 //     - `push_tx_nullifier_if_cancellable(...)` - KEPT
 //
 //   enable_key:
@@ -111,7 +104,7 @@ pub contract ObsidionAccountAlphaSimulated {
 
     use alpha_lib::utils::{
         compute_combined_payloads_and_intents_hash, compute_intents_hash,
-        compute_intents_hash_from_inner_hash, handle_recovery_fee, INTENT_HASHES_LEN,
+        compute_intents_hash_from_inner_hash, handle_cancel_fee, INTENT_HASHES_LEN,
         push_tx_nullifier_if_cancellable, set_as_fee_payer,
     };
 
@@ -327,61 +320,12 @@ pub contract ObsidionAccountAlphaSimulated {
     }
 
     ////////////////////////////////////////////////////////////////
-    //////////////////////// Recovery methods //////////////////////
-    ////////////////////////////////////////////////////////////////
-
-    #[external("private")]
-    #[allow_phase_change]
-    fn recover_account(
-        fee_method: u8,
-        fee_call: FunctionCall,
-        ovsk_m_hi: Field,
-        ovsk_m_lo: Field,
-        tsk_m_hi: Field,
-        tsk_m_lo: Field,
-        new_pub_key_x: [u8; 32],
-        new_pub_key_y: [u8; 32],
-    ) {
-        let _ = ovsk_m_hi;
-        let _ = ovsk_m_lo;
-        let _ = tsk_m_hi;
-        let _ = tsk_m_lo;
-        assert_is_initialized_private(self.context);
-        handle_recovery_fee(self.context, self.address, fee_method, fee_call);
-        // `verify_master_key_ownership` dropped -- pure ECC + oracle work,
-        // no gas-emitting side effects.
-        _enable_key(self.storage, new_pub_key_x, new_pub_key_y);
-    }
-
-    #[external("private")]
-    #[allow_phase_change]
-    fn recover_account_setup(
-        fee_method: u8,
-        fee_call: FunctionCall,
-        ovsk_m_hi: Field,
-        ovsk_m_lo: Field,
-        tsk_m_hi: Field,
-        tsk_m_lo: Field,
-        new_pub_key_x: [u8; 32],
-        new_pub_key_y: [u8; 32],
-    ) {
-        let _ = ovsk_m_hi;
-        let _ = ovsk_m_lo;
-        let _ = tsk_m_hi;
-        let _ = tsk_m_lo;
-        mark_as_initialized_from_private_initializer(self.context, false);
-        handle_recovery_fee(self.context, self.address, fee_method, fee_call);
-        _enable_key(self.storage, new_pub_key_x, new_pub_key_y);
-    }
-
-    ////////////////////////////////////////////////////////////////
     /////////////////////// Cancel methods /////////////////////////
     ////////////////////////////////////////////////////////////////
 
     #[external("private")]
     #[allow_phase_change]
     fn entrypoint_cancel(
-        fee_method: u8,
         fee_call: FunctionCall,
         tx_nonce: Field,
         ovsk_m_hi: Field,
@@ -394,7 +338,7 @@ pub contract ObsidionAccountAlphaSimulated {
         let _ = tsk_m_hi;
         let _ = tsk_m_lo;
         assert_is_initialized_private(self.context);
-        handle_recovery_fee(self.context, self.address, fee_method, fee_call);
+        handle_cancel_fee(self.context, self.address, fee_call);
         push_tx_nullifier_if_cancellable(self.context, true, tx_nonce);
     }
 

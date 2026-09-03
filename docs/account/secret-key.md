@@ -318,8 +318,7 @@ What's true about the security-key path:
   to the platform path, where iCloud sync **is** the backup). A pre-ceremony expectation line on
   "Let's go" sets this up front, and a hard acknowledgement gate fires **after** the credential is
   detected as a security key and **before** the on-chain deploy (decline → only an orphan passkey,
-  no committed wallet). (Whether `recover_account` / signing-key rotation should be removed now the
-  MSK Keychain item is device-local is an open question, deferred.)
+  no committed wallet).
 
 **Wallet status:** **wired end-to-end** — create + sign + recover, via a **single "Let's go"
 button**. On iOS 26.4+ it presents a **combined** sheet (platform passkey **and** security key in
@@ -362,8 +361,7 @@ client-side delete**.
   (`assertPlatformPrfSupported` in `src/platform/passkey/prfOsFloor.ts`, floor
   `MIN_IOS_MAJOR_FOR_PRF = 18`, `MIN_IOS_MINOR_FOR_PRF = 4`). An unknown or unparseable OS version
   is treated as supported; the later PRF-absent check is the fallback. Security keys use their own
-  higher native floor, iOS 26.4. Signing-key **rotation** also skips this check because it reuses the
-  existing MSK and ignores the new credential's PRF (`requirePlatformPrf:false`).
+  higher native floor, iOS 26.4.
 - The wallet **also fails fast** if PRF is somehow absent on a supported OS: it reads the PRF result
   right after create, chains one assertion as a fallback (some authenticators only return PRF on
   assertion), and throws `Passkey did not return a PRF output — cannot regenerate the wallet master
@@ -415,7 +413,7 @@ assertion has no AAGUID, and because Layer-2 divergence can yield a _wrong_ PRF,
 
 1. `recoverPasskey` returns **both** slot candidates + the stored `expectedAddress` (read from the
    synced map by the **resolved** credentialId) — **without** reseeding the Keychain. It refuses a
-   rotated, non-root credential (`isMskRoot:false`).
+   non-root credential (`isMskRoot:false`, a record whose PRF never derived the account MSK).
 2. The orchestrator derives the **account address** for the preferred-slot candidate (via a pure,
    side-effect-free `deriveAccountAddress`), compares it to `expectedAddress`, and falls back to the
    other slot on mismatch.
@@ -428,9 +426,9 @@ When the local device can't reproduce the PRF (no support there, or Layer-2 dive
 fallback is **QR → the user's phone** (hybrid), which re-derives the original, consistent PRF from
 the authenticator that holds `CredRandom`.
 
-> Note: this is distinct from the account contract's `recover_account` (enroll a _new signing key_
-> by proving MSK knowledge — see [`README.md` › Recovery](./README.md#recovery)). That recovers the
-> _signing_ key on-chain; this section is about regenerating the _secret_ key from the passkey.
+> Note: this section is about regenerating the _secret_ key from the passkey. Signing-key state on
+> the account contract is append-only through `enable_key`, which an already-enabled key must sign
+> (see [`README.md` › Entrypoints](./README.md#entrypoints)).
 
 ---
 
@@ -453,8 +451,8 @@ protects it with **biometry or the device passcode**:
 
 - **PRF is the solo root of recovery.** Lose every device/credential that can produce the canonical
   PRF → lose the wallet. There is no escrow today; verify-before-commit catches a _wrong_ PRF but
-  not a _lost_ one. A recovery second factor (email/zkJWT) is planned
-  ([`README.md`](./README.md#recovery-second-factor-todo)).
+  not a _lost_ one. There is no on-chain recovery entrypoint
+  ([`README.md` › Credential loss](./README.md#credential-loss)).
 - **Layer-2 cross-device divergence is outside our control** — an Apple sync bug, mitigated (not
   fixed) by QR-to-phone + an OS floor + verify-before-commit.
 - **Provider fail-closed is a UX cliff** for non-supported defaults (see the table callout) —
@@ -500,6 +498,6 @@ protects it with **biometry or the device passcode**:
   - `docs/fido2-security-key-devices.md` — YubiKey proof, the iOS 26.4 floor, the device catalog.
   - `docs/obsidion-wallet-prf-remediation.md` — the dual-salt + slot-pick remediation brief this
     implements.
-- **Account model:** [`README.md`](./README.md) (contract, signing key, recovery, security model).
+- **Account model:** [`README.md`](./README.md) (contract, signing key, cancel, security model).
 - **Spec:** [WebAuthn L3 §10.1.4 (PRF)](https://www.w3.org/TR/webauthn-3/), CTAP2 v2.1 §12.5
   (`hmac-secret`).

@@ -1,9 +1,9 @@
 /**
  * Which account's namespace `WebStorageAdapter` writes under. The id is
  * `sha256("zk.money/storage-id" || msk)`: a public identifier that follows the
- * master secret, so it is stable across rollup migration (new address) and
- * passkey rotation (new credential). Set when the MSK is committed, cleared on
- * logout. Global (unprefixed) keys by design. No-ops without `localStorage`.
+ * master secret, so it is stable across rollup migration (new address). Set
+ * when the MSK is committed, cleared on logout. Global (unprefixed) keys by
+ * design. No-ops without `localStorage`.
  */
 const ID_KEY = "webwallet.storageId"
 const CREDENTIAL_KEY = "webwallet.credentialId"

@@ -326,9 +326,8 @@ export default function OnboardingScreen() {
       setLoginUsertag(acct.usertag)
       setPhase("loggingIn")
       try {
-        // "@<tag>" as account name: no passkey is created on login, but the
-        // stored name is what a future signing-key rotation labels its
-        // replacement passkey with.
+        // "@<tag>" as account name: no passkey is created on login; the stored
+        // name is the wallet's display name.
         const account = await createAccount(
           true,
           AUTH_TYPE.WEB_AUTHN,
@@ -443,8 +442,8 @@ export default function OnboardingScreen() {
       if (usertag) {
         await recordCurrentWalletIdentityTag({ l2Address, tag: usertag })
         // createAccount stored a placeholder account name (the tag wasn't
-        // known before the user picked a credential). Patch it so a future
-        // signing-key rotation labels its replacement passkey "@<tag>".
+        // known before the user picked a credential). Patch it to "@<tag>",
+        // the wallet's display name.
         try {
           const storage = AccountStorage.get()
           const stored = await storage.getAccount()

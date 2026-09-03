@@ -343,8 +343,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // this same mode-resolved crypto provider.
           ZkJwtStorage.get(encryptedAdapter)
           // Build a MasterKeyProvider that derives ovsk + tsk from the
-          // unlocked MSK via the same recovery helpers used by
-          // `recover_account`.
+          // unlocked MSK for `entrypoint_cancel`.
           const masterKeyProvider = new MobileMasterKeyProvider(authService)
           setPxeStage("Setting up secure environment…")
           // Generation seam: a stack:"v4" canonical generation must build its

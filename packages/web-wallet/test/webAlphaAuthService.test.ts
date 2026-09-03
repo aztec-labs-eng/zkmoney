@@ -111,13 +111,16 @@ describe("WebAlphaAuthService.createPasskey", () => {
     await expect(service.createPasskey("@alice")).rejects.toThrow(/no PRF output/)
   })
 
-  it("rotation keeps the cached MSK and only swaps the signer", async () => {
-    const { service } = makeService()
+  it("createPasskey after commitSecret derives a fresh MSK and leaves the committed one untouched", async () => {
+    const { service, ceremony } = makeService()
     const first = await service.createPasskey("@alice")
     await service.commitSecret({ secretKey: first.secretKey, authProvider: first.authProvider })
-    const rotated = await service.createPasskey("@alice")
-    expect(rotated.secretKey.toString()).toBe(first.secretKey.toString())
-    expect(rotated.credentialId).not.toBe(first.credentialId)
+    const second = await service.createPasskey("@alice")
+    expect(second.credentialId).not.toBe(first.credentialId)
+    const prf = ceremony.creds.get(second.credentialId)!.prf
+    expect(second.secretKey.toString()).toBe(deriveMskFromPrfOutput(prf).toString())
+    expect((await service.getSecretKey())?.toString()).toBe(first.secretKey.toString())
+    expect(await service.getAuthProvider()).toBe(first.authProvider)
   })
 })
 
@@ -346,14 +349,14 @@ describe("WebAlphaAuthService active session (localStorage-backed)", () => {
       const a = await service.createPasskey("@alice")
       await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
       service.clear()
-      const rotated = await service.createPasskey("@alice")
+      const second = await service.createPasskey("@alice")
       await service.recordRecoveryMetadata({
-        credentialId: rotated.credentialId,
+        credentialId: second.credentialId,
         l2Address: "0xa",
-        pubkey: rotated.pubkey,
+        pubkey: second.pubkey,
         isMskRoot: false,
       })
-      await expect(service.recoverPasskey(rotated.credentialId)).rejects.toThrow(/rotated signing/)
+      await expect(service.recoverPasskey(second.credentialId)).rejects.toThrow(/rotated signing/)
       expect(getActiveCredentialId()).toBe(a.credentialId)
     } finally {
       restore()

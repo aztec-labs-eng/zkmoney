@@ -136,7 +136,7 @@ export interface IWebAuthnAPI {
    */
   createNewWebauthnCredential(
     name: string,
-    opts?: { mode?: CreateDispatchMode; requirePlatformPrf?: boolean },
+    opts?: { mode?: CreateDispatchMode },
   ): Promise<{
     userId: string
     credentialId: string
@@ -215,7 +215,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
    */
   async createNewWebauthnCredential(
     name: string,
-    opts?: { mode?: CreateDispatchMode; requirePlatformPrf?: boolean },
+    opts?: { mode?: CreateDispatchMode },
   ): Promise<{
     userId: string
     credentialId: string
@@ -235,12 +235,11 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     // with no derivable MSK and no client-side way to delete it (an orphan).
     //  - A forced security key needs iOS 26.4 (also enforced in the patch).
     //  - A platform create (explicit, OR combined degraded below 26.4) needs iOS
-    //    18; signing-key ROTATION passes requirePlatformPrf:false to mint a
-    //    replacement signer even below the floor (it reuses the existing MSK).
+    //    18.
     //  - A combined create on 26.4+ has both PRFs available → no floor assertion.
     if (mode === "security-key") {
       assertSecurityKeyPrfSupported()
-    } else if (!useCombined && opts?.requirePlatformPrf !== false) {
+    } else if (!useCombined) {
       assertPlatformPrfSupported()
     }
 
