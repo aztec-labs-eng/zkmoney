@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
   reconcile: vi.fn(),
-  recordLocked: vi.fn(),
+  recordPending: vi.fn(),
   latestChainSeconds: vi.fn(),
   probe: vi.fn(),
   detect: vi.fn(),
@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", () => ({
   PendingPaylinkMigrationService: class {
     reconcile = h.reconcile
-    recordLocked = h.recordLocked
+    recordPending = h.recordPending
     constructor(deps: unknown) {
       h.serviceDeps.push(deps)
     }
@@ -71,13 +71,14 @@ const lockedSummary = {
   inTransitDeposits: 0,
   paylinkEscrows: 0,
   lockedPaylinks: [lockedRow],
+  paylinkCandidates: [lockedRow],
   hasResiduals: true,
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   h.reconcile.mockResolvedValue([])
-  h.recordLocked.mockResolvedValue(undefined)
+  h.recordPending.mockResolvedValue(undefined)
 })
 
 describe("probeAccountResiduals — pending paylinks", () => {
@@ -90,7 +91,7 @@ describe("probeAccountResiduals — pending paylinks", () => {
       h.detect.mock.invocationCallOrder[0]!,
     )
     expect(h.probe).not.toHaveBeenCalled()
-    expect(h.recordLocked).not.toHaveBeenCalled()
+    expect(h.recordPending).not.toHaveBeenCalled()
   })
 
   it("skips reconcile when the tip is unreadable and lets the probe use its own default clock", async () => {
@@ -99,7 +100,7 @@ describe("probeAccountResiduals — pending paylinks", () => {
     h.probe.mockResolvedValue([lockedSummary])
     const result = await probeAccountResiduals(wallet, account)
     expect(h.reconcile).not.toHaveBeenCalled()
-    expect(h.probe.mock.calls[0]![0].nowSec).toBeUndefined()
+    expect(h.probe.mock.calls[0]![0].nowSec).toBeNull()
     expect(result?.residuals).toEqual([lockedSummary])
   })
 
@@ -110,7 +111,9 @@ describe("probeAccountResiduals — pending paylinks", () => {
     const checkSpent = vi.fn()
     await probeAccountResiduals(wallet, account, checkSpent)
     expect(h.probe.mock.calls[0]![0].nowSec).toBe(1_700_000_000)
-    expect(h.recordLocked).toHaveBeenCalledWith([lockedRow])
+    expect(h.recordPending).toHaveBeenCalledWith([lockedRow])
+    // Once before the manifest (delisted deployments), once after recording (links found expired).
+    expect(h.reconcile).toHaveBeenCalledTimes(2)
     expect(h.serviceDeps.at(-1)).toMatchObject({ checkSpent })
   })
 })

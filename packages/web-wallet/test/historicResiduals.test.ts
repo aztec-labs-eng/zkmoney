@@ -170,6 +170,20 @@ describe("probeHistoricResiduals — locked paylinks", () => {
     const [summary] = await probeHistoricResiduals(deps({ rows: [locked], nowSec }))
     expect(summary!.paylinkEscrows).toBe(0)
     expect(summary!.lockedPaylinks).toEqual([locked])
+    expect(summary!.paylinkCandidates).toEqual([locked])
+    expect(summary!.hasResiduals).toBe(true)
+  })
+
+  it("leaves paylinks unclassified but still recorded when chain time is unknown", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const escrowed = payRow({ tokenAddress: HISTORIC_L2_TOKEN, untilClaimable: 1 })
+    const claimed = payRow({ tokenAddress: HISTORIC_L2_TOKEN, isClaimed: true })
+    const [summary] = await probeHistoricResiduals(
+      deps({ rows: [escrowed, claimed], nowSec: null }),
+    )
+    expect(summary!.paylinkEscrows).toBe(0)
+    expect(summary!.lockedPaylinks).toEqual([])
+    expect(summary!.paylinkCandidates).toEqual([escrowed])
     expect(summary!.hasResiduals).toBe(true)
   })
 })

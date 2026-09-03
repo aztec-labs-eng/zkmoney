@@ -18,6 +18,8 @@ export interface PendingPaylinkMigrationRecord {
   untilClaimable: number
   /** Historic l2Token the escrow sits on, when the row carries it. */
   tokenAddress?: string
+  /** Network the escrow lives on (rollup L1 address); reconcile only judges records of the active one. */
+  networkId?: string
   flavor: PaylinkTransaction["flavor"]
   status: PendingPaylinkMigrationStatus
   /** Why the record settled without a reclaim: the escrow was spent, or the row lost its refund material. */

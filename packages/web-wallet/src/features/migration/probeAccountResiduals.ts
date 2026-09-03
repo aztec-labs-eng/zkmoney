@@ -3,9 +3,10 @@
  * unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`. Returns
  * null when there is no history or the wallet is locked.
  *
- * Also drives the pending-paylink lane: locked links the probe finds are recorded, and every call
- * first reconciles the stored ones against chain time — before the manifest is consulted, so a
- * reminder still fires once the retired deployment is delisted.
+ * Also drives the pending-paylink lane: every still-escrowed historic paylink the probe finds is
+ * recorded, and the stored records are reconciled against chain time — first before the manifest
+ * is consulted, so a reminder still fires once the retired deployment is delisted, and again after
+ * recording, so a link found already expired is announced this boot.
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -95,7 +96,7 @@ export async function probeAccountResiduals(
     current,
     historic,
     rows: await transactions.getTransactions(),
-    nowSec: chainSec ?? undefined,
+    nowSec: chainSec,
     sipaDiscovery: {
       scanRange: { fromBlock: 0n, toBlock: scanHead },
       sources: async (tuple) => {
@@ -146,7 +147,8 @@ export async function probeAccountResiduals(
         }),
     },
   })
-  await pendingPaylinks.recordLocked(found.flatMap((r) => r.lockedPaylinks))
+  await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
+  if (chainSec != null) await pendingPaylinks.reconcile(chainSec)
   const withdrawals = WithdrawalStorage.get(webStorage)
   await withdrawals.load()
   return {

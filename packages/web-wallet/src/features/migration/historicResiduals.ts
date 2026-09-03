@@ -43,6 +43,8 @@ export interface HistoricResidualSummary {
   paylinkEscrows: number
   /** Creator paylinks on the historic token still inside their claim window — not refundable yet. */
   lockedPaylinks: PaylinkTransaction[]
+  /** Every still-escrowed creator paylink on the historic token, window state aside — the pending lane's input. */
+  paylinkCandidates: PaylinkTransaction[]
   hasResiduals: boolean
 }
 
@@ -66,8 +68,11 @@ export interface HistoricResidualDeps {
       deposit: RefundableDeposit<{ toString(): string }>,
     ): Promise<boolean>
   }
-  /** Claim-window clock for paylink eligibility. Default: now. */
-  nowSec?: number
+  /**
+   * Chain-tip seconds for the claim window, or null when the tip was unreadable: paylinks are then
+   * left unclassified (still recorded as candidates) rather than judged by the wall clock.
+   */
+  nowSec: number | null
 }
 
 /** Rows attributable to a historic deployment: tokenAddress match, or (legacy rows without one)
@@ -84,7 +89,7 @@ function isHistoricPaylinkRow(
 export async function probeHistoricResiduals(
   deps: HistoricResidualDeps,
 ): Promise<HistoricResidualSummary[]> {
-  const nowSec = deps.nowSec ?? Math.floor(Date.now() / 1000)
+  const nowSec = deps.nowSec
   const currentTimestampMs = Date.parse(deps.current.timestamp)
 
   return Promise.all(
@@ -130,10 +135,16 @@ export async function probeHistoricResiduals(
 
       let paylinkEscrows = 0
       const lockedPaylinks: PaylinkTransaction[] = []
+      const paylinkCandidates: PaylinkTransaction[] = []
       try {
         for (const row of deps.rows) {
           const p = row as PaylinkTransaction
           if (!isHistoricPaylinkRow(p, tuple, currentTimestampMs)) continue
+          // Still escrowed: every rejection except the window itself means the escrow is gone.
+          const atZero = paylinkRefundEligibility(p, 0)
+          if (!atZero.eligible && atZero.reason !== "within-window") continue
+          paylinkCandidates.push(p)
+          if (nowSec === null) continue
           const { eligible, reason } = paylinkRefundEligibility(p, nowSec)
           if (eligible) paylinkEscrows++
           else if (reason === "within-window") lockedPaylinks.push(p)
@@ -157,12 +168,13 @@ export async function probeHistoricResiduals(
         inTransitDeposits,
         paylinkEscrows,
         lockedPaylinks,
+        paylinkCandidates,
         hasResiduals:
           balance > 0n ||
           sweptDeposits > 0 ||
           inTransitDeposits > 0 ||
           paylinkEscrows > 0 ||
-          lockedPaylinks.length > 0,
+          paylinkCandidates.length > 0,
       }
     }),
   )

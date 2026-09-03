@@ -1,8 +1,9 @@
 /**
  * PendingPaylinkMigrationService — the intra-rollup migration's deferred lane for paylinks it
  * cannot move. A creator paylink inside its claim window has no refund path (the contract asserts
- * chain time is past `until_claimable`), so the residual probe hands such rows to `recordLocked`
- * and `reconcile` re-derives each record from its row and chain time on every boot. A `claimable`
+ * chain time is past `until_claimable`), so the residual probe hands every still-escrowed historic
+ * paylink to `recordPending` and `reconcile` re-derives each record from its row and chain time on
+ * every boot. A `claimable`
  * record mints one "reclaim" notification (idempotent by id, so a failed mint retries next boot);
  * the reclaim itself is the ordinary post-expiry refund, after which the returned balance is a
  * plain residual for the migration.
@@ -22,6 +23,7 @@ import {
   PendingPaylinkMigrationStore,
   type PendingPaylinkMigrationRecord,
 } from "./PendingPaylinkMigrationStore"
+import { getActiveNetworkId } from "../../activeNetworkId"
 import type { CheckSpent } from "./PaylinkClaimReconciler"
 import { paylinkRefundEligibility } from "./refundParamsFromRow"
 
@@ -38,7 +40,8 @@ export interface PendingPaylinkMigrationServiceDeps {
   accountTransactions: () => Promise<Transaction[] | null>
   /**
    * On-chain nullifier read, consulted once before a reclaim notice: a claim that landed in the
-   * window but has not reached the row yet must not be announced as reclaimable. Unset skips it.
+   * window but has not reached the row yet must not be announced as reclaimable. Until it is
+   * available no notice is minted; records still advance.
    */
   checkSpent?: CheckSpent
   /** Test seam; defaults to `Date.now`. */
@@ -72,8 +75,8 @@ export class PendingPaylinkMigrationService {
     this.now = deps.now ?? Date.now
   }
 
-  /** Rows the residual probe attributed to a retired deployment and found inside their claim window. */
-  async recordLocked(rows: PaylinkTransaction[]): Promise<void> {
+  /** Still-escrowed rows the residual probe attributed to a retired deployment, whatever their window state. */
+  async recordPending(rows: PaylinkTransaction[]): Promise<void> {
     const { store } = this.deps
     await store.load()
     const nowMs = this.now()
@@ -87,6 +90,7 @@ export class PendingPaylinkMigrationService {
         txHash: row.txHash,
         untilClaimable: row.untilClaimable,
         tokenAddress: row.tokenAddress,
+        networkId: getActiveNetworkId(),
         flavor: row.flavor,
         status: "waiting",
         detectedAtMs: nowMs,
@@ -114,8 +118,17 @@ export class PendingPaylinkMigrationService {
       transactions.filter(isPaylinkTransaction).map((row) => [row.txHash?.toLowerCase(), row]),
     )
 
+    const activeNetworkId = getActiveNetworkId()
     for (const record of store.list()) {
       if (record.status === "resolved") continue
+      // Another network's escrow: this chain's clock and nullifier tree say nothing about it.
+      if (
+        activeNetworkId !== undefined &&
+        record.networkId !== undefined &&
+        record.networkId !== activeNetworkId
+      ) {
+        continue
+      }
       const row = rowsByHash.get(record.txHash.toLowerCase())
       const next = row ? this.derive(record, row, nowSec) : this.resolved(record, "unavailable")
       if (next.status !== record.status) await store.set(next)
@@ -129,23 +142,23 @@ export class PendingPaylinkMigrationService {
     record: PendingPaylinkMigrationRecord,
     row: PaylinkTransaction,
   ): Promise<void> {
-    const { store, notificationStore } = this.deps
+    const { store, notificationStore, checkSpent } = this.deps
     await notificationStore.load()
     if (notificationStore.get(paylinkReclaimableNotificationId(row.txHash))) return
-    if (this.deps.checkSpent) {
-      let spent: boolean | undefined
-      try {
-        spent = (await this.deps.checkSpent([row])).get(row.txHash)
-      } catch (err) {
-        logger.warn("[PendingPaylinkMigrationService] spent check failed:", err)
-      }
-      // Unknown: no notice this run; the next reconcile asks again.
-      if (spent === undefined) return
-      // Every spend path consumes the same nullifier; with no local refund signal it was a claim.
-      if (spent) {
-        await store.set(this.resolved(record, "claimed"))
-        return
-      }
+    // No check, no notice: the entry is fire-once, so it must never precede the nullifier read.
+    if (!checkSpent) return
+    let spent: boolean | undefined
+    try {
+      spent = (await checkSpent([row])).get(row.txHash)
+    } catch (err) {
+      logger.warn("[PendingPaylinkMigrationService] spent check failed:", err)
+    }
+    // Unknown: no notice this run; the next reconcile asks again.
+    if (spent === undefined) return
+    // Every spend path consumes the same nullifier; with no local refund signal it was a claim.
+    if (spent) {
+      await store.set(this.resolved(record, "claimed"))
+      return
     }
     try {
       await notificationStore.createIfAbsent(reclaimableNotification(row, this.now()))

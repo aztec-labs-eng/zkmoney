@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { AppNotificationStore } from "../../src/core/services/notifications/AppNotificationStore"
 import { PendingPaylinkMigrationStore } from "../../src/core/services/paylink/PendingPaylinkMigrationStore"
 import { PendingPaylinkMigrationService } from "../../src/core/services/paylink/PendingPaylinkMigrationService"
+import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import type { CheckSpent } from "../../src/core/services/paylink/PaylinkClaimReconciler"
 import type { PaylinkTransaction, Transaction } from "../../src/types"
 
@@ -36,14 +37,19 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     ...overrides,
   } as PaylinkTransaction)
 
-function build(rows: Transaction[], checkSpent?: CheckSpent) {
+const unspent: CheckSpent = async (rows) => new Map(rows.map((r) => [r.txHash, false]))
+
+afterEach(() => setActiveNetworkId(undefined))
+
+/** `checkSpent: null` builds a service that has no nullifier read yet. */
+function build(rows: Transaction[], checkSpent: CheckSpent | null = unspent) {
   const store = new PendingPaylinkMigrationStore(new InMemoryStorageAdapter())
   const notifications = new AppNotificationStore(new InMemoryStorageAdapter())
   const service = new PendingPaylinkMigrationService({
     store,
     notificationStore: notifications,
     accountTransactions: async () => rows,
-    checkSpent,
+    checkSpent: checkSpent ?? undefined,
     now: () => NOW_MS,
   })
   return { store, notifications, service, rows }
@@ -52,7 +58,7 @@ function build(rows: Transaction[], checkSpent?: CheckSpent) {
 describe("PendingPaylinkMigrationService", () => {
   it("records a locked row as waiting and skips rows without a claim window", async () => {
     const { store, service } = build([])
-    await service.recordLocked([row(), row({ txHash: "0xNoWindow", untilClaimable: undefined })])
+    await service.recordPending([row(), row({ txHash: "0xNoWindow", untilClaimable: undefined })])
     expect(store.list()).toEqual([
       expect.objectContaining({
         txHash: "0xRow",
@@ -65,7 +71,7 @@ describe("PendingPaylinkMigrationService", () => {
 
   it("stays waiting inside the window and mints nothing", async () => {
     const { store, notifications, service } = build([row()])
-    await service.recordLocked([row()])
+    await service.recordPending([row()])
     await service.reconcile(FROM + 10)
     expect(store.get("0xrow")!.status).toBe("waiting")
     expect(notifications.list()).toHaveLength(0)
@@ -73,7 +79,7 @@ describe("PendingPaylinkMigrationService", () => {
 
   it("flips to claimable past expiry and mints one reclaim notification, fire-once", async () => {
     const { store, notifications, service } = build([row()])
-    await service.recordLocked([row()])
+    await service.recordPending([row()])
     await service.reconcile(UNTIL + 1)
     await service.reconcile(UNTIL + 2)
     expect(store.get("0xRow")!.status).toBe("claimable")
@@ -86,16 +92,16 @@ describe("PendingPaylinkMigrationService", () => {
 
   it("a stale probe never pulls a claimable record back to waiting", async () => {
     const { store, service } = build([row()])
-    await service.recordLocked([row()])
+    await service.recordPending([row()])
     await service.reconcile(UNTIL + 1)
-    await service.recordLocked([row()])
+    await service.recordPending([row()])
     expect(store.get("0xRow")!.status).toBe("claimable")
   })
 
   it("resolves silently when the recipient claimed while it waited", async () => {
     const rows = [row()]
     const { store, notifications, service } = build(rows)
-    await service.recordLocked(rows as PaylinkTransaction[])
+    await service.recordPending(rows as PaylinkTransaction[])
     rows[0] = row({ isClaimed: true })
     await service.reconcile(UNTIL + 1)
     expect(store.get("0xRow")).toMatchObject({ status: "resolved", resolvedReason: "claimed" })
@@ -105,7 +111,7 @@ describe("PendingPaylinkMigrationService", () => {
   it("resolves a claimable record once its refund lands", async () => {
     const rows = [row()]
     const { store, service } = build(rows)
-    await service.recordLocked(rows as PaylinkTransaction[])
+    await service.recordPending(rows as PaylinkTransaction[])
     await service.reconcile(UNTIL + 1)
     rows[0] = row({ isRefunded: true })
     await service.reconcile(UNTIL + 2)
@@ -115,7 +121,7 @@ describe("PendingPaylinkMigrationService", () => {
   it("resolves as unavailable when the row is gone", async () => {
     const rows: Transaction[] = [row()]
     const { store, service } = build(rows)
-    await service.recordLocked(rows as PaylinkTransaction[])
+    await service.recordPending(rows as PaylinkTransaction[])
     rows.length = 0
     await service.reconcile(FROM + 10)
     expect(store.get("0xRow")).toMatchObject({ status: "resolved", resolvedReason: "unavailable" })
@@ -124,7 +130,7 @@ describe("PendingPaylinkMigrationService", () => {
   it("resolves as migrated when the escrow was exited by the frozen-generation path", async () => {
     const rows = [row()]
     const { store, service } = build(rows)
-    await service.recordLocked(rows as PaylinkTransaction[])
+    await service.recordPending(rows as PaylinkTransaction[])
     rows[0] = row({ isMigrated: true })
     await service.reconcile(UNTIL + 1)
     expect(store.get("0xRow")).toMatchObject({ status: "resolved", resolvedReason: "migrated" })
@@ -141,7 +147,7 @@ describe("PendingPaylinkMigrationService", () => {
       },
       now: () => NOW_MS,
     })
-    await throwing.recordLocked([row()])
+    await throwing.recordPending([row()])
     await expect(throwing.reconcile(UNTIL + 1)).resolves.toHaveLength(1)
     const empty = new PendingPaylinkMigrationService({
       store,
@@ -156,7 +162,7 @@ describe("PendingPaylinkMigrationService", () => {
 
   it("retries the reclaim notification on the next reconcile when the mint failed", async () => {
     const { store, notifications, service } = build([row()])
-    await service.recordLocked([row()])
+    await service.recordPending([row()])
     vi.spyOn(notifications, "createIfAbsent").mockRejectedValueOnce(new Error("disk"))
     await service.reconcile(UNTIL + 1)
     expect(store.get("0xRow")!.status).toBe("claimable")
@@ -168,11 +174,11 @@ describe("PendingPaylinkMigrationService", () => {
   it("re-opens a resolved record when the probe reports the escrow locked again", async () => {
     const rows = [row({ isClaimed: true })]
     const { store, notifications, service } = build(rows)
-    await service.recordLocked(rows as PaylinkTransaction[])
+    await service.recordPending(rows as PaylinkTransaction[])
     await service.reconcile(FROM + 10)
     expect(store.get("0xRow")!.status).toBe("resolved")
     rows[0] = row()
-    await service.recordLocked(rows as PaylinkTransaction[])
+    await service.recordPending(rows as PaylinkTransaction[])
     expect(store.get("0xRow")!.status).toBe("waiting")
     expect(store.get("0xRow")!.resolvedReason).toBeUndefined()
     await service.reconcile(UNTIL + 1)
@@ -182,7 +188,7 @@ describe("PendingPaylinkMigrationService", () => {
 
   it("resolves as claimed instead of notifying when the nullifier is already spent", async () => {
     const { store, notifications, service } = build([row()], async () => new Map([["0xRow", true]]))
-    await service.recordLocked([row()])
+    await service.recordPending([row()])
     await service.reconcile(UNTIL + 1)
     expect(store.get("0xRow")).toMatchObject({ status: "resolved", resolvedReason: "claimed" })
     expect(notifications.list()).toHaveLength(0)
@@ -195,7 +201,7 @@ describe("PendingPaylinkMigrationService", () => {
       .mockResolvedValueOnce(new Map())
       .mockResolvedValue(new Map([["0xRow", false]]))
     const { store, notifications, service } = build([row()], checkSpent)
-    await service.recordLocked([row()])
+    await service.recordPending([row()])
     await service.reconcile(UNTIL + 1)
     await service.reconcile(UNTIL + 2)
     expect(store.get("0xRow")!.status).toBe("claimable")
@@ -205,6 +211,29 @@ describe("PendingPaylinkMigrationService", () => {
     // The read happens once per notice: an existing entry short-circuits it.
     await service.reconcile(UNTIL + 4)
     expect(checkSpent).toHaveBeenCalledTimes(3)
+  })
+
+  it("advances records but mints nothing until a spent check exists", async () => {
+    const { store, notifications, service } = build([row()], null)
+    await service.recordPending([row()])
+    await service.reconcile(UNTIL + 1)
+    expect(store.get("0xRow")!.status).toBe("claimable")
+    expect(notifications.list()).toHaveLength(0)
+  })
+
+  it("stamps the active network and leaves other networks' records alone", async () => {
+    setActiveNetworkId("net-a")
+    const { store, notifications, service } = build([row()])
+    await service.recordPending([row()])
+    expect(store.get("0xRow")!.networkId).toBe("net-a")
+    setActiveNetworkId("net-b")
+    await service.reconcile(UNTIL + 1)
+    expect(store.get("0xRow")!.status).toBe("waiting")
+    expect(notifications.list()).toHaveLength(0)
+    setActiveNetworkId("net-a")
+    await service.reconcile(UNTIL + 1)
+    expect(store.get("0xRow")!.status).toBe("claimable")
+    expect(notifications.list()).toHaveLength(1)
   })
 
   it("survives a reload — records persist through the adapter", async () => {
