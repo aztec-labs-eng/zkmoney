@@ -98,19 +98,7 @@ export function HomeScreen() {
   const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
   const { entries, hydrated, detailModals } = useActivityEntries()
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
-  const txnEntries = entries.filter((entry) => !entry.incomingRequest)
-  const feedEntries: ActivityEntry[] = claim.pendingRow
-    ? [
-        {
-          id: "pending-paylink-claim",
-          ts: claim.pendingRow.ts,
-          direction: "in",
-          pending: true,
-          node: claim.pendingRow.node,
-        },
-        ...txnEntries,
-      ]
-    : txnEntries
+  const feedEntries = entries.filter((entry) => !entry.incomingRequest)
 
   // ponytail: placeholder until the referral programme ships its real link format
   const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
@@ -189,7 +177,6 @@ export function HomeScreen() {
         </section>
 
         <aside className="ww-home__rail">
-          {claim.toast}
           <button
             type="button"
             className="zkm-btn-reset ww-banner ww-banner--paylink"

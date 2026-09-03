@@ -460,16 +460,17 @@ export function claimSponsoredLink(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
-): Promise<void> {
+): Promise<string> {
   return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof))
 }
 
+/** Resolves to the claim tx hash. */
 async function claimSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
-): Promise<void> {
+): Promise<string> {
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps)
@@ -492,8 +493,9 @@ async function claimSponsoredLinkFlow(
     { flavor },
   )
   onStage?.("proving")
+  let txHash: string
   try {
-    const txHash = await svc.claimSponsoredPaylink(params, sponsor, {
+    txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
     })
@@ -512,6 +514,7 @@ async function claimSponsoredLinkFlow(
     throw e
   }
   emitPaylinkStage("claimed", flavor, deps, params.taggingPublicKey, params.amount, decimals)
+  return txHash
 }
 
 /** L1 claims in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */
