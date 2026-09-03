@@ -32,13 +32,19 @@ export function ClaimToL1Modal({
   fragment,
   deps,
   onClose,
+  onHandOff,
   onDone,
 }: {
   link: PaymentLink
   fragment: string
   deps: SponsoredPaylinkDeps | undefined
   onClose: () => void
-  /** The burn settled — the caller clears the claim stash. Also fires after a hand-off. */
+  /**
+   * The passkey ceremony ended: the burn now runs with no UI attached and the notifications panel
+   * carries it. The caller leaves this surface (transfers navigate away; the Home prompt closes).
+   */
+  onHandOff: () => void
+  /** The burn mined. Fires after a hand-off too, so the caller can settle the paylink. */
   onDone: () => void
 }) {
   const config = getConfig()
@@ -64,8 +70,8 @@ export function ClaimToL1Modal({
     if (handedOff.current) return
     handedOff.current = true
     openNotificationsPanel()
-    onClose()
-  }, [onClose])
+    onHandOff()
+  }, [onHandOff])
 
   useEffect(() => {
     if (phase !== "working") return
@@ -110,6 +116,10 @@ export function ClaimToL1Modal({
       )
       onDone()
     } catch (e) {
+      if (handedOff.current) {
+        showReportableError(e, "paylink:claim-l1")
+        return
+      }
       if (cancelled.current) {
         setPhase("confirm")
         return
@@ -118,7 +128,6 @@ export function ClaimToL1Modal({
       setPhase("confirm")
     }
   }
-
   // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
   const dismiss = () => {
     if (phase !== "working") onClose()

@@ -256,7 +256,12 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         fragment={fragment}
         deps={claimDeps}
         onClose={() => setL1Open(false)}
-        onDone={dismiss}
+        // The prompt closes at the passkey; the stash clears only once the burn has mined.
+        onHandOff={onDone}
+        onDone={() => {
+          clearClaimStash(fragment)
+          onDone()
+        }}
       />
     ) : phase === "view" && expanded ? (
       <ClaimLinkModal

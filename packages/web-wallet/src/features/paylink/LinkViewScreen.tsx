@@ -471,6 +471,9 @@ export function LinkViewScreen() {
           fragment={fragment}
           deps={claimDeps}
           onClose={() => setL1Open(false)}
+          // Like a transfer: leave for Home at the passkey, where the panel's live row carries the
+          // proof and the feed shows the paylink burn as a withdrawal.
+          onHandOff={() => navigate("/", { replace: true })}
           onDone={() => {
             setL1Open(false)
             setPhase("claimed")
