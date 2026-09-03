@@ -712,11 +712,15 @@ jobs:
       # restore in seconds. The list is playwright-core's registry/nativeDeps.js set for
       # ubuntu24.04-x64, full chromium+firefox+webkit so adding a browser later is a
       # one-line config change; bump `version` to bust the cache when the list changes.
+      #
+      # The key names the runner family. A .deb set captured on the hosted image and restored on
+      # a self-hosted one reports success and leaves chromium without libatk-1.0.so.0, which
+      # surfaces as "Target page, context or browser has been closed" rather than as a bad cache.
       - name: Install Playwright system deps
         uses: awalsh128/cache-apt-pkgs-action@0e3c11464a8cfae52ee6ceb2b33777bcc9187892 # v1
         timeout-minutes: 15
         with:
-          version: playwright-deps-v1
+          version: playwright-deps-v1-${{ runner.environment }}
           packages: >-
             fonts-freefont-ttf fonts-ipafont-gothic fonts-liberation fonts-noto-color-emoji
             fonts-tlwg-loma-otf fonts-unifont fonts-wqy-zenhei gstreamer1.0-libav
