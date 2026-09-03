@@ -24,7 +24,8 @@ const VIEW: Record<PayWorkingBeat, { label: string; percent?: number }> = {
   submitting: { label: "Submitting to the network…", percent: 90 },
 }
 
-export function PayWorking({ beat, onCancel }: { beat: PayWorkingBeat; onCancel: () => void }) {
+/** `onCancel` is present only while the flow still checks its cancel flag; past that the button would be a lie. */
+export function PayWorking({ beat, onCancel }: { beat: PayWorkingBeat; onCancel?: () => void }) {
   const view = VIEW[beat]
   return (
     <div className="ww-pay__working">
@@ -39,16 +40,11 @@ export function PayWorking({ beat, onCancel }: { beat: PayWorkingBeat; onCancel:
           <span style={{ width: `${view.percent}%` }} />
         </div>
       )}
-      {/* Only the first beat can still be called off — past it the rail has nothing left to check,
-          and the passkey sheet's own dismiss is the way out. */}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-pay__cancel"
-        disabled={beat !== "preparing"}
-        onClick={onCancel}
-      >
-        Cancel
-      </button>
+      {onCancel && beat === "preparing" && (
+        <button type="button" className="zkm-btn-reset ww-pay__cancel" onClick={onCancel}>
+          Cancel
+        </button>
+      )}
       <span className="ww-pay__warn">
         Don't close this screen,
         <br />

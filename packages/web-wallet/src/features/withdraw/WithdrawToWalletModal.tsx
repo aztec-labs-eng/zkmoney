@@ -323,9 +323,7 @@ export function WithdrawToWalletModal({
         {phase === "working" && (
           <PayWorking
             beat={beat}
-            onCancel={() => {
-              cancelled.current = true
-            }}
+            onCancel={stage === "building" ? () => (cancelled.current = true) : undefined}
           />
         )}
       </div>

@@ -3549,9 +3549,6 @@
   font-weight: 600;
   color: var(--text-primary);
 }
-.ww-pay__cancel:disabled {
-  opacity: 0.4;
-}
 .ww-pay__warn {
   font-size: 11px;
   line-height: 1.4;
