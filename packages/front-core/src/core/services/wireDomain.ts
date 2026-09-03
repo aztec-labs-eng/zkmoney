@@ -10,9 +10,15 @@ import type { Hex } from "viem"
  * `zk.money` on mainnet (app-overlaid there, since prod.json leaves it empty). Raw
  * `namehash` (no ENS normalize) to stay byte-identical with the oxide
  * `register_name` reference flow.
+ *
+ * The tag is case-folded first, so a name registers under the one node every resolver
+ * looks it up by. Without that a tag claimed as `Alice` lands on a node no payer reaches.
  */
 export function composeWireNameHash(bareTag: string, ensDomain: string): Hex {
-  const tag = bareTag.trim()
+  return wireNode(bareTag.trim().toLowerCase(), ensDomain)
+}
+
+function wireNode(tag: string, ensDomain: string): Hex {
   const domain = ensDomain.trim()
   if (!tag) throw new Error("composeWireNameHash: empty tag")
   if (!domain) throw new Error("composeWireNameHash: empty ensDomain")
@@ -23,10 +29,9 @@ export function composeWireNameHash(bareTag: string, ensDomain: string): Hex {
 
 /**
  * Match a candidate tag against a registered wire node. Structural decoration is canonicalized
- * away — whitespace, a leading `@`, a `.${ensDomain}` or display `.zk.money` suffix — but casing
- * is not: registration hashes the tag as typed, so the case-preserved bare form is tried first
- * and its lowercase form second. Returns the bare form that hashed, so callers persist a tag
- * that keeps matching; null when neither form does.
+ * away — whitespace, a leading `@`, a `.${ensDomain}` or display `.zk.money` suffix — and so is
+ * case, because a tag only ever registers folded. Returns the bare folded form, so callers
+ * persist a tag that keeps matching; null when it does not hash to the node.
  */
 export function matchWireNameHash(
   candidate: string | null | undefined,
@@ -40,11 +45,9 @@ export function matchWireNameHash(
   bare = stripSuffixFold(bare, ".zk.money")
   bare = bare.trim()
   if (!bare) return null
-  const needle = nameHash.toLowerCase()
-  if (composeWireNameHash(bare, ensDomain).toLowerCase() === needle) return bare
   const lower = bare.toLowerCase()
-  if (lower !== bare && composeWireNameHash(lower, ensDomain).toLowerCase() === needle) return lower
-  return null
+  if (composeWireNameHash(lower, ensDomain).toLowerCase() !== nameHash.toLowerCase()) return null
+  return lower
 }
 
 function stripSuffixFold(value: string, suffix: string): string {
