@@ -46,9 +46,10 @@ async function buildResolver(
       network: opts.network,
       expectedGitSha: opts.expectedGitSha,
     }))
-  if (!tuple.registry || !tuple.ensDomain) {
+  if (!tuple.registry || !tuple.accountMetadataRegistry || !tuple.ensDomain) {
     throw new Error(
-      "oxide manifest lacks the Registry surface (registry / ensDomain) — " +
+      "oxide manifest lacks the Registry surface " +
+        "(registry / accountMetadataRegistry / ensDomain) — " +
         "forward tag resolution requires a dev.json-shaped deployment",
     )
   }
@@ -63,6 +64,7 @@ async function buildResolver(
   const resolver = new RegistryTagResolver({
     client: opts.publicClient,
     registry: tuple.registry as Address,
+    accountMetadataRegistry: tuple.accountMetadataRegistry as Address,
     ensDomain: tuple.ensDomain,
     chainId: opts.chainId,
   })

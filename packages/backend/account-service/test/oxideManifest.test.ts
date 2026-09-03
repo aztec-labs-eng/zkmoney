@@ -11,10 +11,11 @@ const base = {
 }
 
 describe("loadOxideManifest", () => {
-  it("resolves the pinned version's tuple, with accountRegistry surfacing as registry", async () => {
+  it("resolves the pinned version's tuple, with nameRegistry surfacing as registry", async () => {
     const { tuple } = await loadOxideManifest({ ...base, fetchImpl: jsonFetch(oxideManifest()) })
 
-    expect(tuple.registry).toBe(MANIFEST_SHARED.accountRegistry)
+    expect(tuple.registry).toBe(MANIFEST_SHARED.nameRegistry)
+    expect(tuple.accountMetadataRegistry).toBe(MANIFEST_SHARED.accountMetadataRegistry)
     expect(tuple.accountFactory).toBe(MANIFEST_SHARED.accountFactory)
     expect(tuple.ensDomain).toBe(MANIFEST_SHARED.ensDomain)
   })
@@ -27,7 +28,7 @@ describe("loadOxideManifest", () => {
         v5: {
           current: {
             ...oxideManifest().versions.v5.current,
-            accountRegistry: MANIFEST_SHARED.accountRegistry,
+            nameRegistry: MANIFEST_SHARED.nameRegistry,
             ensDomain: MANIFEST_SHARED.ensDomain,
           },
         },
@@ -35,7 +36,7 @@ describe("loadOxideManifest", () => {
     }
     const { tuple } = await loadOxideManifest({ ...base, fetchImpl: jsonFetch(v2) })
 
-    expect(tuple.registry).toBe(MANIFEST_SHARED.accountRegistry)
+    expect(tuple.registry).toBe(MANIFEST_SHARED.nameRegistry)
     expect(tuple.ensDomain).toBe(MANIFEST_SHARED.ensDomain)
   })
 

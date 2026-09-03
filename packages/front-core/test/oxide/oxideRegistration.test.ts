@@ -6,7 +6,8 @@
  */
 
 import { describe, expect, it, vi } from "vitest"
-import { type Address, type Hex, keccak256, recoverAddress, zeroAddress } from "viem"
+import { type Address, type Hex, getAddress, keccak256, recoverAddress, zeroAddress } from "viem"
+import { decodeRegistrationIntentData } from "@oxide/l1-contracts"
 
 import {
   encodeRegistrationData,
@@ -33,28 +34,29 @@ import type { RegistrationIntent } from "@obsidion/core/types"
 
 const MSK = { toString: () => `0x${"ab".repeat(32)}` }
 const REGISTRY = "0x10ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
+const AMR = "0x22ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
 const FEE_TOKEN = "0x6504692a7e5535ba2786fe4575c2363f7e87b0a4" as Address
 const FACTORY = "0x00000000000000000000000000000000000000f0" as Address
 const RESOLVER = "0x00000000000000000000000000000000000000e0" as Address
 const OWNER = "0x00000000000000000000000000000000000000a1" as Address
 const SIPA = "0x00000000000000000000000000000000000000b2" as Address
 const L2 = `0x${"cd".repeat(32)}` as Hex
+const NO_NAME = `0x${"00".repeat(32)}` as Hex
 
 const RECORD: RegistrationIntent = {
   owner: OWNER,
-  user: {
-    nameHash: `0x${"11".repeat(32)}`,
+  nameHash: `0x${"11".repeat(32)}`,
+  record: {
     l2Address: L2,
     rollupVersion: 4127419662n,
     publicKey: { x: 5n, y: 7n },
     resolverOperator: RESOLVER,
-    resolver: zeroAddress,
   },
   beneficiaryId: 1n,
   recipientCommitment: `0x${"ef".repeat(32)}`,
 }
 
-const RECORD_DATA = encodeUserRecord(RECORD.owner, RECORD.user)
+const RECORD_DATA = encodeUserRecord(RECORD.owner, RECORD.nameHash, RECORD.record)
 
 const ENV: OxideRegistrationEnv = {
   registry: REGISTRY,
@@ -71,11 +73,22 @@ const ENV: OxideRegistrationEnv = {
 describe("registrationData encoding", () => {
   it("wraps the identity record with the routing and commits to their keccak256", () => {
     const data = encodeRegistrationData(RECORD)
-    // recordData is `owner` + the 7 static User words (publicKey is two) => 8 words.
-    expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 8)
+    // recordData is `owner` + `nameHash` + the 5 static UserRecord words (publicKey is two) => 7.
+    expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 7)
     // The intent is (bytes recordData, uint256, bytes32): 3 head words + a length word + payload.
-    expect(data).toHaveLength(2 + 2 * (32 * 4 + 32 * 8))
+    expect(data).toHaveLength(2 + 2 * (32 * 4 + 32 * 7))
     expect(registrationCommitment(RECORD)).toBe(keccak256(data))
+  })
+
+  it("round-trips through the contract's own decoder", () => {
+    // The sweep decodes with these bytes; a client-side encoding that drifts from oxide's derives a
+    // SIPA no relayer can sweep, so pin the codec against the decoder rather than a literal. The
+    // decoder returns checksummed addresses.
+    expect(decodeRegistrationIntentData(encodeRegistrationData(RECORD))).toEqual({
+      ...RECORD,
+      owner: getAddress(OWNER),
+      record: { ...RECORD.record, resolverOperator: getAddress(RESOLVER) },
+    })
   })
 
   it("changing the beneficiaryId changes the commitment (a different SIPA address)", () => {
@@ -83,18 +96,18 @@ describe("registrationData encoding", () => {
     expect(other).not.toBe(registrationCommitment(RECORD))
   })
 
-  it("consentDigest binds the chain and the registry", () => {
-    const base = consentDigest(RECORD_DATA, 31337, REGISTRY)
-    expect(consentDigest(RECORD_DATA, 31338, REGISTRY)).not.toBe(base)
-    expect(consentDigest(RECORD_DATA, 31337, FACTORY)).not.toBe(base)
+  it("consentDigest binds the chain and the AccountMetadataRegistry", () => {
+    const base = consentDigest(RECORD_DATA, 31337, AMR)
+    expect(consentDigest(RECORD_DATA, 31338, AMR)).not.toBe(base)
+    expect(consentDigest(RECORD_DATA, 31337, REGISTRY)).not.toBe(base)
   })
 })
 
 describe("signRegistrationConsent", () => {
   it("is a raw ECDSA over the consent digest, recovering to the bootstrap key", async () => {
-    const sig = await signRegistrationConsent(MSK, RECORD_DATA, 31337, REGISTRY)
+    const sig = await signRegistrationConsent(MSK, RECORD_DATA, 31337, AMR)
     const recovered = await recoverAddress({
-      hash: consentDigest(RECORD_DATA, 31337, REGISTRY),
+      hash: consentDigest(RECORD_DATA, 31337, AMR),
       signature: sig,
     })
     expect(recovered.toLowerCase()).toBe(deriveBootstrapKey(MSK).address.toLowerCase())
@@ -161,7 +174,9 @@ function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
   const l1 = {
     predictAccountAddress: vi.fn(async () => OWNER),
     readUserAddress: vi.fn(async () => zeroAddress as Address),
-    getUser: vi.fn(async () => ({ nameHash: `0x${"00".repeat(32)}` as Hex, l2Address: L2, rollupVersion: 0n })),
+    readNameOf: vi.fn(async () => NO_NAME),
+    readAccountMetadataRegistry: vi.fn(async () => AMR),
+    readUserRecord: vi.fn(async () => ({ ...RECORD.record, l2Address: L2 })),
   }
   const deps = {
     tag: "alice",
@@ -195,6 +210,27 @@ describe("startOxideRegistrationSession", () => {
     l1.readUserAddress.mockResolvedValue("0x00000000000000000000000000000000000000ff" as Address)
     const out = await startOxideRegistrationSession(deps)
     expect(out.status).toBe("taken")
+  })
+
+  it("adopts a different name the account already holds when the record still points at our L2", async () => {
+    const held = `0x${"99".repeat(32)}` as Hex
+    const { deps, l1 } = sessionDeps({ resolveLocalTag: async () => "bob" })
+    l1.readNameOf.mockResolvedValue(held)
+    const out = await startOxideRegistrationSession(deps)
+    expect(out).toMatchObject({
+      status: "already_registered",
+      name: "bob.zk.money",
+      nameHash: held,
+    })
+    expect(l1.readUserRecord).toHaveBeenCalledWith(AMR, OWNER)
+  })
+
+  it("will not adopt a held name whose metadata record is absent", async () => {
+    const { deps, l1 } = sessionDeps({ resolveLocalTag: async () => "bob" })
+    l1.readNameOf.mockResolvedValue(`0x${"99".repeat(32)}` as Hex)
+    l1.readUserRecord.mockResolvedValue(null as never)
+    const out = await startOxideRegistrationSession(deps)
+    expect(out).toMatchObject({ status: "already_registered", name: null })
   })
 
   it("derives the SIPA, claims, broadcasts, and returns the deposit address", async () => {
@@ -258,7 +294,10 @@ describe("startOxideRegistrationSession", () => {
 
 // ── Detection ───────────────────────────────────────────────────────────────
 
-function resumeDeps(record: Partial<PendingRegistrationRecord>, over: Partial<Record<string, unknown>> = {}) {
+function resumeDeps(
+  record: Partial<PendingRegistrationRecord>,
+  over: Partial<Record<string, unknown>> = {},
+) {
   const store = new FakeStore()
   const full: PendingRegistrationRecord = {
     account: OWNER,
@@ -285,7 +324,9 @@ function resumeDeps(record: Partial<PendingRegistrationRecord>, over: Partial<Re
   const l1 = {
     predictAccountAddress: vi.fn(async () => OWNER),
     readUserAddress: vi.fn(async () => zeroAddress as Address),
-    getUser: vi.fn(async () => ({ nameHash: `0x${"00".repeat(32)}` as Hex, l2Address: L2, rollupVersion: 0n })),
+    readNameOf: vi.fn(async () => NO_NAME),
+    readAccountMetadataRegistry: vi.fn(async () => AMR),
+    readUserRecord: vi.fn(async () => ({ ...RECORD.record, l2Address: L2 })),
   }
   const deps = { env: ENV, l1, deposits, pendingStore: store, now: () => 5_000, ...over }
   return { deps: deps as never, store, deposits, l1 }

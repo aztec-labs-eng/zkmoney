@@ -81,7 +81,8 @@ function manifestDoc(): any {
     shared: {
       chainId: "31337",
       token: "0x2222222222222222222222222222222222222222",
-      accountRegistry: "0x3333333333333333333333333333333333333333",
+      nameRegistry: "0x3333333333333333333333333333333333333333",
+      accountMetadataRegistry: "0x6666666666666666666666666666666666666666",
       accountFactory: ACCOUNT_FACTORY,
     },
     versions: {

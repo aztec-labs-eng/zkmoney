@@ -32,6 +32,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const FIXTURE_PATH = resolve(__dirname, "fixtures/manifest.json")
 const fixture = JSON.parse(readFileSync(FIXTURE_PATH, "utf-8"))
 
+const NAME_REGISTRY = "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2"
+const METADATA_REGISTRY = "0xb22f566d8dc7b00d26fe4269e671a4afddce4999"
+
 const PROFILE: OxideEnvProfile = {
   manifestUrl: "https://manifest.invalid/dev.json",
   version: "v4",
@@ -79,16 +82,27 @@ describe("extractOxideEnvTuple", () => {
     expect(() => extractOxideEnvTuple(bad, "v4")).toThrow(OxideManifestValidationError)
   })
 
-  it("accepts schema v3 and maps its renamed keys onto the tuple", () => {
+  // `shared.nameRegistry` + `shared.accountMetadataRegistry` are the registry keys, and v3 spells
+  // the per-version fee-subsidy contract `depositSubsidyManager`.
+  it("accepts schema v3 and maps its keys onto the tuple", () => {
     const v3 = clone(fixture)
     v3.schemaVersion = "3"
-    v3.shared.accountRegistry = v3.shared.registry
-    delete v3.shared.registry
+    v3.shared.nameRegistry = NAME_REGISTRY
+    v3.shared.accountMetadataRegistry = METADATA_REGISTRY
     v3.versions.v4.current.depositSubsidyManager = "0x00000000000000000000000000000000000000aa"
     delete v3.versions.v4.current.subsidyManager
     const { tuple } = extractOxideEnvTuple(v3, "v4")
-    expect(tuple.registry).toBe(fixture.shared.registry)
+    expect(tuple.registry).toBe(NAME_REGISTRY)
+    expect(tuple.accountMetadataRegistry).toBe(METADATA_REGISTRY)
     expect(tuple.subsidyManager).toBe("0x00000000000000000000000000000000000000aa")
+  })
+
+  it("falls back to current.accountMetadataRegistry on a flat manifest", () => {
+    const flat = clone(fixture)
+    flat.shared.nameRegistry = NAME_REGISTRY
+    flat.versions.v4.current.accountMetadataRegistry = METADATA_REGISTRY
+    const { tuple } = extractOxideEnvTuple(flat, "v4")
+    expect(tuple.accountMetadataRegistry).toBe(METADATA_REGISTRY)
   })
 
   it("rejects a missing pinned version key", () => {

@@ -20,7 +20,8 @@ export const MANIFEST_CURRENT = {
 export const MANIFEST_SHARED = {
   chainId: "11155111",
   token: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
-  accountRegistry: "0xf6f71b313ce6b2da11e17c8bd80fb11af9887cec",
+  nameRegistry: "0xf6f71b313ce6b2da11e17c8bd80fb11af9887cec",
+  accountMetadataRegistry: "0x6666666666666666666666666666666666666666",
   accountFactory: "0x345e6f6b7a07f3010a2c7056c8bf4e412ca2dfec",
   paymaster: "0xc7a7ced6f500ba064429ee2d592bde08ad500ff9",
   entryPoint: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",

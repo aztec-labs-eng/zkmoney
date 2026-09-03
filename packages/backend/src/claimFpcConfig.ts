@@ -314,7 +314,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 
   const separator = toBytes(
     domainSeparator({
-      domain: { name: "Oxide AccountRegistry", version: "1", chainId, verifyingContract: registry },
+      domain: { name: "Oxide NameRegistry", version: "1", chainId, verifyingContract: registry },
     }),
   )
   const ownerPub = toBytes(domainOwnerPubKey)

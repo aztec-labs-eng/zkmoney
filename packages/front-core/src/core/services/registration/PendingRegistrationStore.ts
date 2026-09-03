@@ -44,7 +44,7 @@ export interface PendingRegistrationRecord {
   tag: string
   /** Wire nameHash the Registry keys on. */
   nameHash: Hex
-  /** The L2 address recorded as User.l2Address — pinned so a resumed rebuild is identical. */
+  /** The L2 address recorded as UserRecord.l2Address — pinned so a resumed rebuild is identical. */
   l2Address: Hex
   /** Present when the batch installs an r1 key; its qx/qy is also the confirmation match target. */
   r1Key?: PendingRegistrationR1Key
@@ -56,7 +56,7 @@ export interface PendingRegistrationRecord {
   sipaAddress: string
   /** The allowlisted fee beneficiary committed into the SIPA address and the consent signature. */
   beneficiaryId: number
-  /** The fee token the deposit must be paid in (`AccountRegistry.FEE_TOKEN`). */
+  /** The fee token the deposit must be paid in (`RegistrationController.FEE_TOKEN`). */
   depositToken: Hex
   /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */
   broadcast: boolean

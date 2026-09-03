@@ -15,6 +15,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
+import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
   AccountServiceClient,
   AccountStorage,
@@ -432,7 +433,7 @@ export function setupPubkeyHalves(pubkeyHex: string): { x: number[]; y: number[]
 
 /**
  * Returning user, passkey-first: assert the passkey, re-derive the MSK, and
- * reverse-look the claim up on the L1 Registry (`users[predicted account]`).
+ * reverse-look the claim up on the L1 NameRegistry (`nameOf[predicted account]`).
  * A found claim re-registers the account and rebuilds the local records a
  * browser-data wipe destroyed. Only the tag's HASH lives on-chain, so the
  * plaintext still needs a source: a `handle` from the claim link
@@ -478,11 +479,11 @@ export async function enterWithPasskey(
   const remembered = usertagFor(config.rpId, recovered.credentialId)
 
   // Reverse lookup: the MSK's bootstrap key CREATE2-predicts the OxideAccount,
-  // and the Registry's `users[account]` record proves whether it claimed a tag —
+  // and the NameRegistry's `nameOf[account]` proves whether it claimed a tag —
   // ownership is by construction (only this passkey derives that account).
   const predicted = await l1.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
-  const user = await l1.getUser(registry, predicted)
-  if (/^0x0+$/.test(user.nameHash)) {
+  const nameHash = await l1.readNameOf(registry, predicted)
+  if (isAllZeroHex(nameHash)) {
     const unclaimed = await adoptRecoveredAccount(wallet, recovered, msk)
     return {
       entered: false,
@@ -494,7 +495,7 @@ export async function enterWithPasskey(
 
   const account = await adoptRecoveredAccount(wallet, recovered, msk)
   const claim: EnteredClaim = {
-    nameHash: user.nameHash.toLowerCase(),
+    nameHash: nameHash.toLowerCase(),
     address: account.getAddress().toString(),
     ensDomain,
   }

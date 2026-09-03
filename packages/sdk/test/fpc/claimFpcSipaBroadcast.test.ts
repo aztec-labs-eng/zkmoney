@@ -190,7 +190,7 @@ describe.skip("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     // rejected with `Pool__CallerNotSIPA`.
     const { publicClient, relayerWallet, l1Deployment } = sandbox.oxideStack
     const relayerAddress = relayerWallet.account!.address
-    registry = l1Deployment.accountRegistry
+    registry = l1Deployment.nameRegistry
     const extendedClient = createExtendedL1Client(
       [L1_RPC_URL.LOCAL],
       OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,

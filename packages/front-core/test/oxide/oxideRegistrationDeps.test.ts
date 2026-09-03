@@ -92,7 +92,7 @@ describe("fetchSignupResolverOperator", () => {
   afterEach(() => vi.resetAllMocks())
 
   const LIVE_TUPLE = {
-    registry: "0x0000000000000000000000000000000000000001",
+    accountMetadataRegistry: "0x0000000000000000000000000000000000000011",
     pool: "0x0000000000000000000000000000000000000002",
     depositFeeStore: "0x0000000000000000000000000000000000000003",
     resolverGatewayUrl: "https://gw.example",
@@ -106,7 +106,10 @@ describe("fetchSignupResolverOperator", () => {
     const owner = await fetchSignupResolverOperator({} as never, LIVE_TUPLE, Network.TESTNET)
 
     expect(owner).toBe(RESOLVER)
-    expect(sdkMocks.fetchSipaResolverOperators).toHaveBeenCalledWith({}, LIVE_TUPLE.registry)
+    expect(sdkMocks.fetchSipaResolverOperators).toHaveBeenCalledWith(
+      {},
+      LIVE_TUPLE.accountMetadataRegistry,
+    )
     expect(sdkMocks.selectManifestResolverOperator).toHaveBeenCalledWith(records, {
       pool: LIVE_TUPLE.pool,
       depositFeeStore: LIVE_TUPLE.depositFeeStore,

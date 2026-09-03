@@ -1,7 +1,7 @@
 /**
  * Recover a device's ClaimFPC eligibility witness from L1.
  *
- * `AccountRegistry._consumeDomainAuth` emits `NameClaimed(userAddress, nameHash, nonce, deadline,
+ * `NameRegistry._consumeDomainAuth` emits `NameClaimed(owner, nameHash, nonce, deadline,
  * signature)` on every name-hash claim, which is the whole durable half of the
  * `subscribe_with_name_claim` witness — the other half (bootstrap pubkey + L2 binding signature) is
  * derived from the device's master key on every call. So any client holding the MSK can rebuild the
@@ -14,13 +14,13 @@
  */
 
 import { getAbiItem, type Address, type Hex, type PublicClient } from "viem"
-import { AccountRegistryAbi, getUser } from "@oxide/l1-contracts"
+import { NameRegistryAbi, readNameOf } from "@oxide/l1-contracts"
 
-const NAME_CLAIMED_EVENT = getAbiItem({ abi: AccountRegistryAbi, name: "NameClaimed" })
+const NAME_CLAIMED_EVENT = getAbiItem({ abi: NameRegistryAbi, name: "NameClaimed" })
 
 /** The L1-sourced half of the eligibility witness. */
 export interface NameClaimLogRecord {
-  /** The Registry node the domain owner authorized — feeds the witness directly, no tag needed. */
+  /** The NameRegistry node the domain owner authorized — feeds the witness directly, no tag needed. */
   nameHash: Hex
   nonce: string
   deadline: string
@@ -40,8 +40,8 @@ export class NameClaimScanExhaustedError extends Error {
   constructor(oxideAccount: Address, scannedFrom: bigint) {
     super(
       `NameClaimed log for ${oxideAccount} not located within the scan budget ` +
-        `(scanned back to block ${scannedFrom}); the live Registry binding proves it exists — ` +
-        `pass fromBlock (the Registry deployment block) or raise the budget`,
+        `(scanned back to block ${scannedFrom}); the live NameRegistry binding proves it exists — ` +
+        `pass fromBlock (the NameRegistry deployment block) or raise the budget`,
     )
     this.name = "NameClaimScanExhaustedError"
   }
@@ -49,36 +49,37 @@ export class NameClaimScanExhaustedError extends Error {
 
 /**
  * The live `NameClaimed` record for `oxideAccount`, or `null` when the account never claimed a name
- * on this Registry.
+ * on this NameRegistry.
  *
  * `_consumeDomainAuth` also fires on name CHANGES, so an account can have several logs and only the
  * newest is the live binding. The result is cross-checked against the account's current `nameHash`
  * so a superseded claim can never be handed to `subscribe_with_name_claim` — its signature covers a
  * name the account no longer owns.
  *
- * `null` means exactly one thing: the live Registry binding is zero, i.e. the account never claimed.
+ * `null` means exactly one thing: the live NameRegistry binding is zero, i.e. the account never
+ * claimed.
  * Once the live binding is non-zero a matching log MUST exist, so every other shortfall THROWS —
  * a scan-budget or RPC failure must never masquerade as "never claimed", because callers treat null
  * as "no subscription possible, pay your own fees".
  *
- * `fromBlock` bounds the scan: pass the Registry's deployment block where it is known. Without it,
+ * `fromBlock` bounds the scan: pass the NameRegistry's deployment block where it is known. Without it,
  * the scan walks backward from the head in capped chunks and throws `NameClaimScanExhaustedError`
  * if the budget runs out first.
  */
 export async function readNameClaimLog(
   publicClient: PublicClient,
-  registry: Address,
+  nameRegistry: Address,
   oxideAccount: Address,
   fromBlock?: bigint,
 ): Promise<NameClaimLogRecord | null> {
-  const user = await getUser(publicClient, registry, oxideAccount)
-  if (!user.nameHash || /^0x0*$/.test(user.nameHash)) return null
+  const nameHash = await readNameOf(publicClient, nameRegistry, oxideAccount)
+  if (!nameHash || /^0x0*$/.test(nameHash)) return null
 
-  const args = { userAddress: oxideAccount, nameHash: user.nameHash }
+  const args = { owner: oxideAccount, nameHash }
 
   if (fromBlock !== undefined) {
     const logs = await publicClient.getLogs({
-      address: registry,
+      address: nameRegistry,
       event: NAME_CLAIMED_EVENT,
       args,
       fromBlock,
@@ -95,7 +96,7 @@ export async function readNameClaimLog(
   for (let i = 0; i < SCAN_CHUNK_BUDGET; i++) {
     const from = to >= SCAN_CHUNK_BLOCKS ? to - SCAN_CHUNK_BLOCKS + 1n : 0n
     const logs = await publicClient.getLogs({
-      address: registry,
+      address: nameRegistry,
       event: NAME_CLAIMED_EVENT,
       args,
       fromBlock: from,
@@ -111,10 +112,10 @@ export async function readNameClaimLog(
   }
   if (!reachedGenesis) throw new NameClaimScanExhaustedError(oxideAccount, to)
   // Scanned to genesis with a non-zero live binding and no log: the RPC's history is incomplete
-  // or the Registry invariant broke. Either way, not "never claimed".
+  // or the NameRegistry invariant broke. Either way, not "never claimed".
   throw new Error(
-    `Registry ${registry} maps ${oxideAccount} to a name but no NameClaimed log exists in the ` +
-      `scanned history — incomplete RPC log history?`,
+    `NameRegistry ${nameRegistry} maps ${oxideAccount} to a name but no NameClaimed log exists in ` +
+      `the scanned history — incomplete RPC log history?`,
   )
 }
 
