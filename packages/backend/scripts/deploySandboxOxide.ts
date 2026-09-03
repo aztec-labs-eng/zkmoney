@@ -212,6 +212,9 @@ export type OxideSandboxOutputs = {
   fpcFunder: string
   /** Absent only on a v4 adopt-shared band (deployed pre-controller). */
   registrationController?: string
+  /** The NamePortal ClaimFPC's registration rail accepts messages from. Deployed with the shared
+   *  registration stack; absent only on a band adopted from a pre-portal deploy. */
+  namePortal?: string
   swapEscrowFactory?: string
   l2Token: string
   l2SipaBroadcaster: string
@@ -373,6 +376,7 @@ function envOutputs(): OxideSandboxOutputs {
     swapEscrowFactory: optionalAddress("OXIDE_SANDBOX_SWAP_ESCROW_FACTORY"),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
+    namePortal: optionalAddress("OXIDE_SANDBOX_NAME_PORTAL"),
     nitroValidator: requiredNonZero(REQUIRED[13]),
     frozenNotesRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VERIFIER"),
     frozenDepositRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VERIFIER"),
@@ -1064,6 +1068,7 @@ export async function deployLocalOxideSandbox(params: {
     resolverProofVerifier: shared.resolverProofVerifier,
     zkTranscriptLib: shared.zkTranscriptLib,
     registrationController: shared.registrationController,
+    namePortal: shared.namePortal,
     certManager: certManager.toString(),
     nitroValidator: shared.nitroValidator,
     frozenNotesRefundVerifier: frozenNotesRefundVerifier.toString(),
@@ -1139,7 +1144,6 @@ export function atomicWrite(path: string, content: string): void {
     throw error
   }
 }
-
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -1230,6 +1234,7 @@ deployment and only writes config from those supplied addresses.`)
       ...(outputs.registrationController
         ? { registrationController: outputs.registrationController }
         : {}),
+      ...(outputs.namePortal ? { namePortal: outputs.namePortal } : {}),
     },
     versions: {
       [version]: {

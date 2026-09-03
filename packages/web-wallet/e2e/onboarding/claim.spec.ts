@@ -11,9 +11,11 @@ import { onboard } from "../support/onboarding"
 // passkey (PRF) → MSK → L2 account → NameClaim through account-service → the revealed
 // registration SIPA is funded on L1 (min deposit + fee) → instant access on the covered
 // quote → the relayer's sweep registers the name and the detection tick settles the
-// identity. The ClaimFPC subscribe + account setup ride the registration broadcast's
-// sponsored batch. account-service runs in test mode (sandbox); everything else is
-// live. The stage-by-stage on-chain assertions live in `onboard` (support/onboarding.ts).
+// identity. The broadcast rides the one-shot `registration-broadcast` rail, whose gate is
+// the NameClaim; the sponsored rail's subscribe and the account setup wait for the first
+// sponsored flow, which this spec never reaches. account-service runs in test mode
+// (sandbox); everything else is live. The stage-by-stage on-chain assertions live in
+// `onboard` (support/onboarding.ts).
 test("onboarding: passkey → deposit-funded claim → home", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)
   const handle = `pw${Date.now().toString(36)}`

@@ -62,6 +62,7 @@ async function baseConfig(
     registry_domain_separator_lo: new Fr(6n),
     factory_address: new Fr(0xfac0n),
     implementation_address: new Fr(0x11e0n),
+    name_portal_address: new Fr(0x9e61n),
     max_fee_per_da_gas: 10n ** 13n,
     max_fee_per_l2_gas: 10n ** 13n,
     rails: await rails(policyEntries),
@@ -100,6 +101,14 @@ describe("hashClaimFpcConfig", () => {
   it("moves when the registry EIP-712 domain separator moves (registry redeploy)", async () => {
     const rolled = await baseConfig({ registry_domain_separator_lo: new Fr(0x60n) })
     expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
+  })
+
+  it("moves when the name portal moves (the registration gate's accepted sender)", async () => {
+    // A stale sender makes the registration rail unreachable: no message from the live portal can
+    // ever be consumed, and the FPC still looks correct by address.
+    expect(hashClaimFpcConfig(await baseConfig({ name_portal_address: new Fr(0x9e62n) }))).not.toBe(
+      hashClaimFpcConfig(await baseConfig()),
+    )
   })
 
   it("moves when the account factory or its clone implementation moves", async () => {

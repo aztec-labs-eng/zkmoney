@@ -95,6 +95,11 @@ pub struct Config {
     /// L1 `OxideAccountFactory` address and its `implementation` (ERC-1167 clone target).
     pub factory_address: Field,
     pub implementation_address: Field,
+    /// L1 `NamePortal`: the ONLY sender whose name-ownership message the registration gate
+    /// consumes. The content is public and `notify` is permissionless, so any other L1 address
+    /// could emit the same bytes -- pinning the sender is what makes the message proof that the
+    /// NameRegistry holds the name rather than proof of someone's willingness to pay L1 gas.
+    pub name_portal_address: Field,
     /// The price this FPC sponsors at, per gas dimension -- the single fee decision a deploy makes.
     /// The circuit prices its own `CLAIM_FPC_OVERHEAD_GAS` (gas.nr) at these, and every entry's
     /// `max_fee` is gas priced the same way: a call's marginal gas, or the whole-batch gas caps
@@ -570,6 +575,7 @@ fn test_config(rails: [Rail; MAX_RAILS]) -> Config {
         registry_domain_separator_lo: 0,
         factory_address: 0,
         implementation_address: 0,
+        name_portal_address: 0,
         max_fee_per_da_gas: 0,
         max_fee_per_l2_gas: 0,
         rails,

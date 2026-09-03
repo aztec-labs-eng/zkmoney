@@ -10,6 +10,7 @@ import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
+import type { AuthWitness } from "@aztec/stdlib/auth-witness"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -17,7 +18,11 @@ import {
 } from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { padIntentHashes } from "../feePaymentMethod/sponsoredCall.js"
+import {
+  computeIntentsOnlySignatureHash,
+  padIntentHashes,
+} from "../feePaymentMethod/sponsoredCall.js"
+import type { AlphaAuthProvider } from "../obsidion/alpha/auth/AlphaAuthProvider.js"
 import {
   KIND_BY_ADDRESS,
   parseClaimFpcPolicyManifest,
@@ -100,7 +105,11 @@ export async function loadClaimFpcPolicy(
  * gets selected. A manifest without rails (an older version) never covers: its FPC class predates
  * rails, and this sdk cannot build batches for it.
  */
-function manifestCoversTargets(manifest: unknown, railName: string, targets: AztecAddress[]): boolean {
+function manifestCoversTargets(
+  manifest: unknown,
+  railName: string,
+  targets: AztecAddress[],
+): boolean {
   const rails = (manifest as Partial<ClaimFpcPolicyManifest> | undefined)?.rails
   const entries = Array.isArray(rails)
     ? rails.find((rail) => rail?.name === railName)?.policy?.entries
@@ -108,7 +117,8 @@ function manifestCoversTargets(manifest: unknown, railName: string, targets: Azt
   if (!Array.isArray(entries)) return false
   return targets.every((target) =>
     entries.some(
-      (e) => e.kind === KIND_BY_ADDRESS && e.target.toLowerCase() === target.toString().toLowerCase(),
+      (e) =>
+        e.kind === KIND_BY_ADDRESS && e.target.toLowerCase() === target.toString().toLowerCase(),
     ),
   )
 }
@@ -143,6 +153,41 @@ export async function loadClaimFpcPolicyForTargets(
     }
   }
   return current
+}
+
+/**
+ * The account's authorization of a sponsored batch: its account call, the operation's own intents
+ * that call authorizes, and the one signature over them. The account call is the setup variant
+ * while the subscribe context says the account is uninitialized. One intent list feeds the
+ * signature, the account call and the payload's capsule, since the account's intents note commits
+ * to exactly that list. Spread the result into `buildSponsoredTeeOperation`'s args or the payload
+ * builder's options.
+ */
+export async function authorizeSponsoredBatch(
+  wallet: ObsidionWallet,
+  contractService: ContractService,
+  sponsor: ClaimSponsorContext,
+  user: AztecAddress,
+  authProvider: Pick<AlphaAuthProvider, "createAuthWit">,
+  ownIntents: Fr[],
+): Promise<{
+  accountCall: { call: FunctionCall; classWitness: ClassWitnessInput }
+  intentHashes: Fr[]
+  combinedAuthWitness: AuthWitness
+}> {
+  // The signature first: on the web it is a passkey assertion that has to land inside the click's
+  // user-activation window, before anything slow.
+  const combinedAuthWitness = await authProvider.createAuthWit(
+    await computeIntentsOnlySignatureHash(ownIntents),
+  )
+  const accountCall = await buildAccountBatchCall(
+    wallet,
+    contractService,
+    user,
+    ownIntents,
+    sponsor.subscribe?.setupPubkey,
+  )
+  return { accountCall, intentHashes: ownIntents, combinedAuthWitness }
 }
 
 /** Register the on-chain ClaimFPC instance in this PXE; returns the artifact for call building. */

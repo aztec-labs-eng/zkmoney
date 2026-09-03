@@ -13,3 +13,12 @@ export const RAIL_REGISTRATION_BROADCAST = "registration-broadcast"
 
 /** Sponsors the product's flows: sends, paylinks, deposits, withdrawals. */
 export const RAIL_REGISTERED = "registered"
+
+/**
+ * Whether a batch on this rail may carry the account's own setup call. Both rails' policies permit
+ * it, so this is a client choice: an uninitialized account initializes on its first batch on the
+ * product rail, keeping the one-shot broadcast batch — the one registration depends on — small.
+ */
+export function railCarriesAccountSetup(railName: string): boolean {
+  return railName === RAIL_REGISTERED
+}

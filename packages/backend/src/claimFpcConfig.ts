@@ -110,8 +110,11 @@ export interface RailSpec {
  * cheap for us to hand out and says nothing about whether the user paid, so it buys exactly one
  * batch, ever, with no refill. The batch itself is open, because what a registration has to send
  * is not ours to freeze — the SIPA broadcast today, whatever the flow needs tomorrow — and one
- * caps-bounded batch per L1 account is the whole exposure either way. Everything the product
- * sponsors after registration rides the open rail, which refills.
+ * caps-bounded batch per L1 account is the whole exposure either way.
+ *
+ * Everything the product sponsors after registration rides the open rail, which refills and is
+ * gated on the L1 NamePortal's message — the portal reads the NameRegistry's `nameOf`, so the
+ * message exists only for an account that actually holds a name (docs/fees/fpc.md §2.4).
  */
 export const CLAIM_FPC_RAILS: RailSpec[] = [
   {
@@ -123,7 +126,7 @@ export const CLAIM_FPC_RAILS: RailSpec[] = [
   },
   {
     name: CLAIM_FPC_RAIL_REGISTERED,
-    gate: "nameClaim",
+    gate: "registration",
     policy: CLAIM_FPC_POLICY_MODE,
     maxTx: MAX_DAILY_TX,
     refillPeriod: REFILL_PERIOD_SECONDS,
@@ -205,6 +208,8 @@ export interface ClaimFpcConfigInputs {
   l1: PublicClient
   /** oxide Registry (EIP-712 verifying contract). */
   registry: Hex
+  /** oxide NamePortal — the only L1 sender the registration gate's message may come from. */
+  namePortal: Hex
   /** OxideAccountFactory — CREATE2 deployer for user accounts. */
   factory: Hex
   /** L1 chain id; part of the EIP-712 domain, so a wrong value silently rejects every claim. */
@@ -315,7 +320,7 @@ export async function buildClaimFpcPerCallEntries(
       kind: KIND_BY_CLASS,
       target: paylinkEmailClassId,
       // Own budget: same structural spend as the direct claim plus the OidcKeyRegistry
-      // `assert_valid` view (a third enqueued public call with its own AVM residual).
+      // `assert_valid` view (a third enqueued public call with its own execution gas).
       selector: await selectorField(artifacts.paylinkEmail, "claim"),
       max_fee: pricedFee(mPaylinkEmailClaim),
     },
@@ -362,7 +367,7 @@ export async function buildClaimFpcRailEntries(
  * one configured rail per `RailSpec` — plus the manifest clients resolve those rails by name from.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
-  const { l1, registry, factory, chainId, domainOwnerPubKey } = inputs
+  const { l1, registry, namePortal, factory, chainId, domainOwnerPubKey } = inputs
 
   const implementation = (await l1.readContract({
     address: factory,
@@ -408,6 +413,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     registry_domain_separator_lo: sepLo,
     factory_address: new Fr(BigInt(factory)),
     implementation_address: new Fr(BigInt(implementation)),
+    name_portal_address: new Fr(BigInt(namePortal)),
     max_fee_per_da_gas: MAX_FEE_PER_DA_GAS,
     max_fee_per_l2_gas: MAX_FEE_PER_L2_GAS,
     rails: padClaimFpcRails(configured),

@@ -59,10 +59,7 @@ export interface ContractServiceOptions {
    * compilation (the dual-stack mobile app supplies its vendored v4 set).
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
-  onL1AddressesLoaded?: (addresses: {
-    token: string
-    portal: string
-  }) => void
+  onL1AddressesLoaded?: (addresses: { token: string; portal: string }) => void
 }
 
 // ── Oxide env-registry ───────────────────────────────────────────────
@@ -170,6 +167,10 @@ export interface OxideEnvTuple {
    *  schedule immutables and verifying SignedTerms; absent on pre-split pins, where the schedule
    *  lives on the registry itself. */
   registrationController?: string
+  /** The NamePortal — sends the L1->L2 message attesting that an account holds a name. ClaimFPC's
+   *  registration rail pins it as the only sender it accepts; absent on pins that predate it, where
+   *  no such message is ever emitted. */
+  namePortal?: string
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
   pool?: string
@@ -190,7 +191,6 @@ export interface OxideEnvTuple {
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
 }
-
 
 /**
  * What a ContractService needs from storage in every mode: a per-process memo for artifact
@@ -214,7 +214,6 @@ export interface ILocalLedgerStorage extends IContractServiceStorage {
   getContractAddress(name: ContractName): Promise<AztecAddress | null>
   setContractAddress(name: ContractName, address: AztecAddress): Promise<void>
 }
-
 
 // ── Auth ─────────────────────────────────────────────────────────────
 

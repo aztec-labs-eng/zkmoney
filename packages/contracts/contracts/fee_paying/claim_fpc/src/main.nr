@@ -3,6 +3,7 @@ mod eligibility;
 mod gas;
 mod gate;
 mod notes;
+mod registration;
 
 use aztec::macros::aztec;
 
@@ -50,8 +51,9 @@ pub contract ClaimFPC {
         field_to_eth_address, fields_to_bytes32, name_claim_digest,
     };
     use crate::gas::{overhead_max_fee, OverheadGas};
-    use crate::gate::GateReceipt;
+    use crate::gate::{DOM_SEP__CLAIM_SUBSCRIPTION, GateReceipt};
     use crate::notes::{refresh_subscription_note, SubscriptionNote};
+    use crate::registration::name_ownership_content_hash;
 
     use aztec::{
         authwit::entrypoint::FunctionCall,
@@ -80,8 +82,6 @@ pub contract ClaimFPC {
 
     global MAX_SPONSORED_CALLS: u32 = 4;
 
-    global DOM_SEP__CLAIM_SUBSCRIPTION: u32 = 1236;
-
     /// What either entrypoint costs before any sponsored call -- protocol per-tx gas plus the fixed
     /// side effects both emit: the tx-request nullifier and the entrypoint's own (claim push here,
     /// note pop in `sponsor`), the SubscriptionNote's hash and delivery log, and the fee payer's
@@ -105,6 +105,13 @@ pub contract ClaimFPC {
     /// nonzero cost the same way, and `subscribe` prices whichever gate ran from the receipt.
     #[abi(fpc_gate_gas)]
     global NAME_CLAIM_GATE_GAS: OverheadGas = OverheadGas { da_gas: 0, l2_gas: 0 };
+
+    /// What a registration-gated subscribe costs on top of the entrypoint overhead: the consumed
+    /// message's nullifier, at L2_GAS_PER_NULLIFIER and one field of DA at DA_GAS_PER_FIELD. The two
+    /// signature checks the gate also runs emit nothing. Pinned against the kernel's metering
+    /// constants and the measured table by the sdk's `claimFpcGasInventory.test.ts`.
+    #[abi(fpc_gate_gas)]
+    global REGISTRATION_GATE_GAS: OverheadGas = OverheadGas { da_gas: 32, l2_gas: 16000 };
 
     /// What one `refuel` tx costs: its own circuit, the FeeJuice claim circuit (message-consumption
     /// nullifier + enqueued `_increase_public_balance`), and the public balance write. A fixed
@@ -233,8 +240,7 @@ pub contract ClaimFPC {
         self.internal._dispatch_calls(calls);
     }
 
-    /// The NameClaim gate: the domain owner's L1 claim plus the user's bootstrap-key signature
-    /// binding their L2 account. The bootstrap key CREATE2-derives the claimed OxideAccount, so the
+    /// The NameClaim gate: the bound OxideAccount plus the domain owner's L1 claim over it. The
     /// whole witness set is reconstructible from the master secret plus public L1 data, across
     /// rollup migrations. The identity it reports is that account.
     #[external("private")]
@@ -250,16 +256,15 @@ pub contract ClaimFPC {
         binding_sig: [u8; 64],
     ) -> GateReceipt {
         let config = self.storage.config.read();
-
-        // 1. Bootstrap key -> OxideAccount (CREATE2). The account is the claimed L1 identity.
-        let bootstrap_addr = eth_address_from_pubkey(bootstrap_pub_key_x, bootstrap_pub_key_y);
-        let oxide_account = derive_oxide_account(
-            field_to_eth_address(config.factory_address),
-            field_to_eth_address(config.implementation_address),
-            bootstrap_addr,
+        let oxide_account = bound_oxide_account(
+            config,
+            user,
+            bootstrap_pub_key_x,
+            bootstrap_pub_key_y,
+            binding_sig,
         );
 
-        // 2. Domain owner signed NameClaim{name_hash, oxide_account, nonce, deadline} -- verified
+        // Domain owner signed NameClaim{name_hash, oxide_account, nonce, deadline} -- verified
         // against the pubkey pinned in config. `deadline` is signed data only, NEVER enforced:
         // after a rollup migration every deadline is long expired and the witness set must still
         // reconstruct (replay is bounded by the nullifier, fresh per rollup version).
@@ -289,22 +294,54 @@ pub contract ClaimFPC {
             "invalid NameClaim signature",
         );
 
-        // 3. The bootstrap key binds THIS L2 account. Without it, anyone seeing the (public on
-        // L1) claim could subscribe their own L2 address against it.
-        assert(
-            std::ecdsa_secp256k1::verify_signature(
-                bootstrap_pub_key_x,
-                bootstrap_pub_key_y,
-                binding_sig,
-                binding_digest(user),
-            ),
-            "invalid L2 binding signature",
+        GateReceipt { user, identity: eth_address_to_field(oxide_account), gas: NAME_CLAIM_GATE_GAS }
+    }
+
+    /// The registration gate: oxide's NamePortal attested on L1 that an OxideAccount holds a name,
+    /// and the account's bootstrap key binds THIS L2 address to it. The message names an L1 address
+    /// and nothing else, so it admits nobody on its own -- the binding signature is what makes it
+    /// this user's, exactly as in the NameClaim gate. The identity it reports is that account.
+    ///
+    /// `notify` is permissionless and repeatable, so the message is not the limiter: a second one
+    /// for the same owner is consumable, and the rail's one-subscription-per-identity nullifier is
+    /// what bounds admission. That repeatability is also how the rail re-opens after an FPC roll or
+    /// a rollup migration, and how an already-registered account is back-filled.
+    ///
+    /// Every witness is public (the message secret by design, the leaf index from the Inbox's logs)
+    /// except the bootstrap signature, which the master secret re-derives -- so a wallet restored on
+    /// a fresh device rebuilds the whole set by scanning. See `registrationMessage.ts`.
+    #[external("private")]
+    #[only_self]
+    fn _gate_registration(
+        user: AztecAddress,
+        name_hash: [u8; 32],
+        bootstrap_pub_key_x: [u8; 32],
+        bootstrap_pub_key_y: [u8; 32],
+        binding_sig: [u8; 64],
+        secret: Field,
+        message_leaf_index: Field,
+    ) -> GateReceipt {
+        let config = self.storage.config.read();
+        let oxide_account = bound_oxide_account(
+            config,
+            user,
+            bootstrap_pub_key_x,
+            bootstrap_pub_key_y,
+            binding_sig,
+        );
+
+        // The portal attested that this account holds this name.
+        self.context.consume_l1_to_l2_message(
+            name_ownership_content_hash(oxide_account, name_hash),
+            [secret],
+            EthAddress::from_field(config.name_portal_address),
+            message_leaf_index,
         );
 
         GateReceipt {
             user,
             identity: eth_address_to_field(oxide_account),
-            gas: NAME_CLAIM_GATE_GAS,
+            gas: REGISTRATION_GATE_GAS,
         }
     }
 
@@ -371,7 +408,11 @@ pub contract ClaimFPC {
             config.max_fee_per_da_gas,
             config.max_fee_per_l2_gas,
         );
-        let cap = if overhead_cap <= amount { overhead_cap } else { amount };
+        let cap = if overhead_cap <= amount {
+            overhead_cap
+        } else {
+            amount
+        };
         self.internal._assert_fee_within_max(cap);
 
         // Races make stale proven refuels the common case; keep them out of the mempool.
@@ -518,6 +559,38 @@ pub contract ClaimFPC {
             * gas_settings.max_fees_per_gas.fee_per_da_gas
             + (total_gas.l2_gas as u128) * gas_settings.max_fees_per_gas.fee_per_l2_gas;
         assert(max_possible_fee <= max_fee, "Gas settings exceed whitelist max_fee");
+    }
+
+    /// The L1 OxideAccount a bootstrap key controls, bound to `user`: CREATE2-derive the account
+    /// from the key, then require that key's signature over the L2 address. Deriving the account
+    /// rather than taking it is what stops a caller naming somebody else's L1 identity; the
+    /// signature is what stops an observer of the (public) L1 data pointing that identity at an
+    /// address of their own. Both gates rest on this, and it is why both grant the same thing:
+    /// whoever holds a bootstrap key may subscribe an L2 address of their choosing, and the rail's
+    /// nullifier keys on the account, so doing it for a stranger spends the holder's own allowance.
+    #[contract_library_method]
+    fn bound_oxide_account(
+        config: Config,
+        user: AztecAddress,
+        bootstrap_pub_key_x: [u8; 32],
+        bootstrap_pub_key_y: [u8; 32],
+        binding_sig: [u8; 64],
+    ) -> [u8; 20] {
+        let oxide_account = derive_oxide_account(
+            field_to_eth_address(config.factory_address),
+            field_to_eth_address(config.implementation_address),
+            eth_address_from_pubkey(bootstrap_pub_key_x, bootstrap_pub_key_y),
+        );
+        assert(
+            std::ecdsa_secp256k1::verify_signature(
+                bootstrap_pub_key_x,
+                bootstrap_pub_key_y,
+                binding_sig,
+                binding_digest(user),
+            ),
+            "invalid L2 binding signature",
+        );
+        oxide_account
     }
 
     #[contract_library_method]

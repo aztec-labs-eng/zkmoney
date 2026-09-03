@@ -9,26 +9,60 @@
  */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { FunctionSelector } from "@aztec/stdlib/abi"
+import { FunctionSelector, loadContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { NoirCompiledContract } from "@aztec/stdlib/noir"
+import type { Hex, PublicClient } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_ANY,
   KIND_BY_CLASS,
   buildClaimFpcPolicy,
+  gateSelector,
   getSipaBroadcasterArtifact,
 } from "@obsidion/sdk"
 import {
   CLAIM_FPC_RAILS,
   CLAIM_FPC_RAIL_REGISTRATION_BROADCAST,
   CLAIM_FPC_RAIL_REGISTERED,
+  buildClaimFpcConfig,
   buildClaimFpcPerCallEntries,
   buildClaimFpcRailEntries,
 } from "../src/claimFpcConfig.js"
 
 const TOKEN = AztecAddress.fromFieldUnsafe(new Fr(0x7012n))
 const BROADCASTER = AztecAddress.fromFieldUnsafe(new Fr(0x51a0n))
+const REGISTRY = "0x00000000000000000000000000000000000eeee1" as Hex
+const NAME_PORTAL = "0x00000000000000000000000000000000000eeee4" as Hex
+const FACTORY = "0x00000000000000000000000000000000000eeee2" as Hex
+const IMPLEMENTATION = "0x00000000000000000000000000000000000eeee3" as Hex
+/** An uncompressed secp256k1 public key; the config only splits it into field halves. */
+const DOMAIN_OWNER_PUB_KEY =
+  ("0x04ba5734d8f7091719471e7f7ed6b9df170dc70cc661ca05e688601ad984f068b0" +
+    "d67351e5f06073092499336ab0839ef8a521afd334e53807205fa2f08eec74f4") as Hex
+
+async function claimFpcArtifact() {
+  const artifactJson = await import(
+    "../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json",
+    { with: { type: "json" } }
+  )
+  return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
+}
+
+/** The shipped rails built against synthetic L1 pins — only the factory read touches L1. */
+async function buildConfig() {
+  return buildClaimFpcConfig({
+    claimFpcArtifact: await claimFpcArtifact(),
+    surface: await surface(),
+    l1: { readContract: async () => IMPLEMENTATION } as unknown as PublicClient,
+    registry: REGISTRY,
+    namePortal: NAME_PORTAL,
+    factory: FACTORY,
+    chainId: 31337,
+    domainOwnerPubKey: DOMAIN_OWNER_PUB_KEY,
+  })
+}
 
 async function surface() {
   return {
@@ -99,10 +133,38 @@ describe("ClaimFPC shipped rails", () => {
     expect(entries[0]!.kind).toBe(KIND_BY_ANY)
   })
 
+  it("admits the open rail on the portal's message and the strict one on a NameClaim", () => {
+    // A NameClaim says nothing about whether the user paid for their tag, so it buys only the
+    // one-shot broadcast. Everything the product sponsors waits for the registration message.
+    expect(railSpec(CLAIM_FPC_RAIL_REGISTERED).gate).toBe("registration")
+    expect(railSpec(CLAIM_FPC_RAIL_REGISTRATION_BROADCAST).gate).toBe("nameClaim")
+  })
+
   it("orders the rails so a client resolving a name gets a stable id", () => {
     expect(CLAIM_FPC_RAILS.map((rail) => rail.name)).toEqual([
       CLAIM_FPC_RAIL_REGISTRATION_BROADCAST,
       CLAIM_FPC_RAIL_REGISTERED,
     ])
+  })
+})
+
+describe("ClaimFPC built config", () => {
+  it("pins the oxide name portal as the L1 sender the registration gate accepts", async () => {
+    const { config } = await buildConfig()
+    expect(config.name_portal_address.toString()).toBe(new Fr(BigInt(NAME_PORTAL)).toString())
+  })
+
+  it("points the open rail's gate selector at the contract's registration gate", async () => {
+    const { config, policyManifest } = await buildConfig()
+    const artifact = await claimFpcArtifact()
+    const railId = policyManifest.rails.findIndex((rail) => rail.name === CLAIM_FPC_RAIL_REGISTERED)
+    expect(policyManifest.rails[railId]!.gate).toBe("registration")
+    expect(config.rails[railId]!.gate_selector.toString()).toBe(
+      (await gateSelector(artifact, "registration")).toField().toString(),
+    )
+    // The two gates are different functions, so the two rails cannot be confused for each other.
+    expect(config.rails[0]!.gate_selector.toString()).toBe(
+      (await gateSelector(artifact, "nameClaim")).toField().toString(),
+    )
   })
 })

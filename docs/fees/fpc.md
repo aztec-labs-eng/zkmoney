@@ -166,7 +166,7 @@ ClaimFPC is the web wallet's FPC and transaction entrypoint. Transactions are se
 `from: NO_FROM`; ClaimFPC validates a batch, becomes the fee payer, and dispatches the allowed
 private calls. Its configuration is immutable, so changing the eligibility constants, the rails, the
 SIPA pins, or the fee prices requires deployment and funding of a new instance. See
-[ClaimFPC contract overview and storage](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L43)
+[ClaimFPC contract overview and storage](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L44)
 and [ClaimFPC config](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L83).
 
 ### 2.1 Rails
@@ -181,17 +181,18 @@ one-subscription-per-identity nullifier. See
 
 The shipped deployment configures two, in this order (the order IS the `rail_id`):
 
-| `rail_id` | name                     | gate      | policy          | allowance               |
-| --------- | ------------------------ | --------- | --------------- | ----------------------- |
-| 0         | `registration-broadcast` | NameClaim | open (`BY_ANY`) | 1 use, never refills    |
-| 1         | `registered`             | NameClaim | open (`BY_ANY`) | 100 uses, refills daily |
+| `rail_id` | name                     | gate         | policy          | allowance               |
+| --------- | ------------------------ | ------------ | --------------- | ----------------------- |
+| 0         | `registration-broadcast` | NameClaim    | open (`BY_ANY`) | 1 use, never refills    |
+| 1         | `registered`             | Registration | open (`BY_ANY`) | 100 uses, refills daily |
 
 The broadcast rail is bounded by its ALLOWANCE rather than by its call set. A NameClaim signature is
 cheap for the account-service to hand out and says nothing about whether the user paid for their
 tag, so it buys exactly one batch, ever, with no refill. What that batch carries is deliberately
 open: registration is an evolving flow, and one caps-bounded batch per L1 account is the whole
 exposure whether it dispatches one call or four. Everything the product sponsors afterwards rides
-the open rail, which refills. See
+the open rail, which refills and whose gate waits for the NamePortal's attestation that the registry
+actually holds a name for the account. See
 [`CLAIM_FPC_RAILS`](../../packages/backend/src/claimFpcConfig.ts#L115) and
 [per-rail entry construction](../../packages/backend/src/claimFpcConfig.ts#L344).
 
@@ -220,7 +221,7 @@ the note. A gate only attests; every state change stays in `subscribe`, so a gat
 anything by itself. Adding a rail is therefore a new gate function plus a config value, with no
 change to the entrypoint or its ABI. The gate's witnesses ride the transaction's hashed args and
 `subscribe` carries only their hash, which is what keeps one ABI for every gate. See
-[`subscribe`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L163),
+[`subscribe`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L172),
 [`GateReceipt`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/gate.nr#L17), and
 [`buildClaimSubscribePayload`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L619).
 
@@ -238,9 +239,50 @@ bootstrap key must not mint unlimited subscriptions across fresh L2 addresses) a
 digest (retries differ only in deadline). Because the whole witness set is reconstructible from the
 master secret plus public L1 data, it survives a rollup migration. ClaimFPC does not initialize the
 account itself; the client may include the account's whitelisted setup call in the same batch. See
-[`_gate_name_claim`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L242).
+[`_gate_name_claim`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L251).
 
-### 2.4 General `sponsor` batches
+### 2.4 The registration gate
+
+The open rail's gate is the NameClaim gate's structure over a different L1 fact. `NamePortal.notify`
+reads the `NameRegistry`'s `nameOf` and sends an L1→L2 message attesting that an L1 OxideAccount
+holds a name. That message names **no L2 address**, so consuming one admits nobody by itself; the
+gate derives the same OxideAccount from a bootstrap key by CREATE2, consumes the message for it, and
+then requires that key's signature over the L2 address being subscribed. Deriving the owner rather
+than taking it is what stops a caller pointing the content at somebody else's registration; the
+binding signature is what stops an observer of the (public) message subscribing an address of their
+own. The identity the receipt reports is the OxideAccount, so a holder's allowance is one
+subscription per rail however many L2 addresses they point it at.
+
+`config.name_portal_address` is the only sender the gate accepts — the content is public and
+`notify` is permissionless, so any other L1 address could emit the same bytes, and pinning the
+sender is the whole difference between that and the registry's own state.
+
+The message layout is
+`abi.encodeWithSignature("name_ownership_verified(address,bytes32)", owner, nameHash)`,
+sha256-compressed to a field, with the published zero secret. Noir and TypeScript pin the same
+cross-language vector.
+
+**The message is not the limiter.** `notify` is permissionless and repeatable, and an Inbox leaf
+commits its own index, so a second `notify` for the same owner mints a second consumable message.
+The rail's one-subscription-per-identity nullifier is what bounds admission. That repeatability is
+also load-bearing: it is how the rail re-opens after an FPC roll or a rollup migration, and how an
+already-registered account is back-filled.
+
+Every witness except the binding signature is public — the leaf index comes from the Inbox's
+`MessageSent` logs, the spending secret is a published constant, and the owner and name are read
+from L1 — and the signature re-derives from the master secret. So a wallet restored from the master
+secret alone rebuilds the whole set by scanning, and the gate needs no account call at all: a
+subscribe on this rail carries one only when the batch also initializes the account. See
+[`_gate_registration`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L332),
+[`name_ownership_content_hash`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/registration.nr#L14),
+and [`findRegistrationMessage`](../../packages/sdk/src/services/registrationMessage.ts).
+
+The sdk's sandbox suite covers the gate without a deployed portal: it sends the message itself from
+an anvil EOA pinned as `name_portal_address`, and since the gate checks only the sender, an EOA is a
+faithful portal for it. See
+[`sendRegistrationMessage`](../../packages/sdk/test/utils/claimFpcFixture.ts#L132).
+
+### 2.5 General `sponsor` batches
 
 After subscription, `sponsor` is the general fee-sponsorship entrypoint. It accepts up to four
 private calls, consumes one use of the named rail's subscription, applies the batch's policy-derived
@@ -248,10 +290,10 @@ fee ceiling, sets a one-hour expiration, becomes the fee payer, and dispatches t
 batch consumes one quota use regardless of how many allowed calls it carries. An empty primary call,
 a non-top-level invocation, an unconfigured `rail_id`, a missing subscription for that rail, an
 invalid policy witness, or an excessive declared fee are rejected. See
-[`sponsor`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L317) and
-[entrypoint preamble and dispatch](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L424).
+[`sponsor`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L357) and
+[entrypoint preamble and dispatch](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L464).
 
-### 2.5 Per-rail quota and refill
+### 2.6 Per-rail quota and refill
 
 Each rail carries its own `max_tx` and `refill_period`. The `subscribe` transaction consumes the
 first use, so the note it inserts starts with `max_tx - 1` remaining. Every later `sponsor` on that
@@ -263,16 +305,16 @@ A `refill_period` of **0 never refills**: that rail's first allowance is its onl
 exhausted note fails `allowance exhausted` at any anchor. That is what makes the
 `registration-broadcast` rail single-shot. See
 [`refresh_subscription_note`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/notes.nr#L19)
-and [first-use insertion](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L163).
+and [first-use insertion](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L172).
 
 Notes live in the deployed contract's storage and name their rail, so a redeployed ClaimFPC leaves
 every account unsubscribed on every rail, and holding one rail's subscription says nothing about
 another's. `has_subscription(user, rail_id)` distinguishes an absent note from an exhausted one,
 while `get_subscription_uses(user, rail_id)` reports zero for either case; clients must not try to
 subscribe again merely because remaining uses are zero. See
-[ClaimFPC subscription utilities](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L534).
+[ClaimFPC subscription utilities](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L574).
 
-### 2.6 Gas: the entrypoint overhead plus the gate that ran
+### 2.7 Gas: the entrypoint overhead plus the gate that ran
 
 The circuit charges its own `CLAIM_FPC_OVERHEAD_GAS` once per batch and, on `subscribe`, adds the
 gas the `GateReceipt` reports. Pricing the gate from the receipt is what lets rails with
@@ -280,10 +322,10 @@ differently-priced gates share one entrypoint: a batch pays for the gate that ac
 most expensive gate the contract could run. Each gate exports its own figure as an
 `#[abi(fpc_gate_gas)]` global, read back from the artifact by `claimFpcGateGas`. The NameClaim
 gate's is zero — gas is metered on side effects and that gate emits none. See
-[the gas globals](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L100) and
+[the gas globals](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L102) and
 [the artifact readers](../../packages/contracts/src/claimFpcGas.ts).
 
-### 2.7 Immutable 64-leaf sponsorable-call policy, per rail
+### 2.8 Immutable 64-leaf sponsorable-call policy, per rail
 
 Every non-empty call needs a six-sibling inclusion proof in a fixed depth-6, 64-leaf Poseidon2
 Merkle tree whose root is held by the RAIL the batch rides. A leaf of one rail proves nothing
@@ -323,7 +365,7 @@ inclusion proof must then match the rail's immutable root. Cross-language and ma
 tests are in
 [`claimFpcPolicy.test.ts`](../../packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts).
 
-### 2.8 Subscription-gated SIPA self-broadcast
+### 2.9 Subscription-gated SIPA self-broadcast
 
 ClaimFPC contains no SIPA code. The self-broadcast is a plain whitelisted call to the deployed
 `SIPABroadcaster` contract's `broadcast_sipa` — a `BY_ADDRESS` policy leaf targeting the broadcaster
@@ -333,6 +375,15 @@ ClaimFPC entrypoint only pays. A first web receive can include account setup, `s
 SIPA broadcast in one transaction; later broadcasts use `sponsor`. The web implementation is in
 [`sipaGateway.ts`](../../packages/web-wallet/src/features/deposit/sipaGateway.ts#L10); the call is
 built through the ordinary typed contract-call path.
+
+`broadcast_sipa` publishes the intent payload through an enqueued public call, so a broadcast tx is
+priced the way any tx with public calls is: the per-tx public overhead plus every side effect at the
+AVM's prices, unlike the other fixed-shape calls, which have no public calls. A per-call policy's
+`broadcast_sipa` leaf is therefore budgeted from the measured whole broadcast tx. The public call's
+own execution gas is read off that measurement, and the first-deposit shape (registration gate,
+account setup and broadcast in one tx) must reproduce it exactly — see `broadcastMarginal` in
+[`claimFpcGasModel.ts`](../../packages/sdk/src/feePaymentMethod/claimFpcGasModel.ts) and the rows
+`claimFpcSipaBroadcast.test.ts` records.
 
 No separate user signature authorizes the broadcast. Authorization comes from the policy witness and
 the dispatching entrypoint's gate: an existing subscription for `sponsor`, or the rail's gate for
@@ -374,15 +425,17 @@ is for development and sandbox use only, not as a production fallback. See
 
 ## 4. Verification map
 
-| Invariant                                                                                                                 | Authoritative implementation                                                                                                                                                                         | Existing coverage                                                                                                                                                                        |
-| ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ObsidionFPC has one 115-field-vkey/458-field-proof sponsor entrypoint                                                     | [`obsidion_fpc/src/main.nr`](../../packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr#L31)                                                                                             | [`sponsorZk.integration.test.ts`](../../packages/backend/test/fpc/ObsidionFPC/sponsorZk.integration.test.ts) (skipped; needs `pnpm build-contracts -c obsidion_fpc`)                     |
-| App Attest quota is 100 and date freshness allows the one-hour midnight skew                                              | [`libs/fpc/src/lib.nr`](../../packages/contracts/contracts/libs/fpc/src/lib.nr#L10)                                                                                                                  | [`happyPath.nr`](../../packages/contracts/contracts/libs/fpc/src/tests/happyPath.nr), [`freshness.nr`](../../packages/contracts/contracts/libs/fpc/src/tests/freshness.nr)               |
-| Mobile computes the bundled vkey hash and throws when sponsorship is unavailable                                          | [`appAttestCircuit.ts`](../../packages/mobile/wallet-mobile/src/platform/appAttest/appAttestCircuit.ts#L60), [`ClientFeeService.ts`](../../packages/sdk/src/services/ClientFeeService.ts#L19)        | Cache mismatch behavior is implemented in [`SponsorZkService.ts`](../../packages/mobile/wallet-mobile/src/platform/fees/SponsorZkService.ts#L212)                                        |
-| ClaimFPC subscription, sponsorship, quota consumption, and refill                                                         | [`claim_fpc/src/main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L163), [`notes.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/notes.nr)              | [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts)                                                                                                                       |
-| Rails are independent: own policy root, own allowance, own subscription nullifier, and a zero refill period never refills | [`config.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L62), [`notes.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/notes.nr#L19)                     | [`config.nr` / `notes.nr` unit tests](../../packages/contracts/contracts/fee_paying/claim_fpc/src/notes.nr#L34), [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts)      |
-| A gate is dispatched by the rail's configured selector and its receipt binds the subscribed address                       | [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L163), [`gate.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/gate.nr#L17)                          | [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts)                                                                                                                       |
-| A client resolves a declared rail NAME to its id, and an undeclared name fails loudly                                     | [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L418)                                                                                                        | [`claimFpcPolicy.test.ts`](../../packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts), [`claimSponsorContext.test.ts`](../../packages/web-wallet/test/claimSponsorContext.test.ts) |
-| ClaimFPC fixed depth-6/64-leaf policy                                                                                     | [`claim_fpc/src/config.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L10), [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L22) | [`claimFpcPolicy.test.ts`](../../packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts)                                                                                              |
-| Subscription-gated SIPA self-broadcast is a `BY_ADDRESS` call to the SIPABroadcaster that consumes one quota use          | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L344)                                                                                                                             | [`claimFpcSipaBroadcast.test.ts`](../../packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts) (skipped: pending the vendor SIPA-intent rework)                                            |
-| The `registration-broadcast` rail is bounded by its allowance, not its call set: `BY_ANY`, one use, no refill             | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L115)                                                                                                                             | [`claimFpcPerCallPolicy.test.ts`](../../packages/backend/test/claimFpcPerCallPolicy.test.ts)                                                                                             |
+| Invariant                                                                                                                                                       | Authoritative implementation                                                                                                                                                                         | Existing coverage                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ObsidionFPC has one 115-field-vkey/458-field-proof sponsor entrypoint                                                                                           | [`obsidion_fpc/src/main.nr`](../../packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr#L31)                                                                                             | [`sponsorZk.integration.test.ts`](../../packages/backend/test/fpc/ObsidionFPC/sponsorZk.integration.test.ts) (skipped; needs `pnpm build-contracts -c obsidion_fpc`)                     |
+| App Attest quota is 100 and date freshness allows the one-hour midnight skew                                                                                    | [`libs/fpc/src/lib.nr`](../../packages/contracts/contracts/libs/fpc/src/lib.nr#L10)                                                                                                                  | [`happyPath.nr`](../../packages/contracts/contracts/libs/fpc/src/tests/happyPath.nr), [`freshness.nr`](../../packages/contracts/contracts/libs/fpc/src/tests/freshness.nr)               |
+| Mobile computes the bundled vkey hash and throws when sponsorship is unavailable                                                                                | [`appAttestCircuit.ts`](../../packages/mobile/wallet-mobile/src/platform/appAttest/appAttestCircuit.ts#L60), [`ClientFeeService.ts`](../../packages/sdk/src/services/ClientFeeService.ts#L19)        | Cache mismatch behavior is implemented in [`SponsorZkService.ts`](../../packages/mobile/wallet-mobile/src/platform/fees/SponsorZkService.ts#L212)                                        |
+| ClaimFPC subscription, sponsorship, quota consumption, and refill                                                                                               | [`claim_fpc/src/main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L163), [`notes.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/notes.nr)              | [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts)                                                                                                                       |
+| Rails are independent: own policy root, own allowance, own subscription nullifier, and a zero refill period never refills                                       | [`config.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L62), [`notes.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/notes.nr#L19)                     | [`config.nr` / `notes.nr` unit tests](../../packages/contracts/contracts/fee_paying/claim_fpc/src/notes.nr#L34), [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts)      |
+| A gate is dispatched by the rail's configured selector and its receipt binds the subscribed address                                                             | [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L163), [`gate.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/gate.nr#L17)                          | [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts)                                                                                                                       |
+| A client resolves a declared rail NAME to its id, and an undeclared name fails loudly                                                                           | [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L418)                                                                                                        | [`claimFpcPolicy.test.ts`](../../packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts), [`claimSponsorContext.test.ts`](../../packages/web-wallet/test/claimSponsorContext.test.ts) |
+| ClaimFPC fixed depth-6/64-leaf policy                                                                                                                           | [`claim_fpc/src/config.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L10), [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L22) | [`claimFpcPolicy.test.ts`](../../packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts)                                                                                              |
+| Subscription-gated SIPA self-broadcast is a `BY_ADDRESS` call to the SIPABroadcaster that consumes one quota use                                                | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L344)                                                                                                                             | [`claimFpcSipaBroadcast.test.ts`](../../packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts) (skipped: pending the vendor SIPA-intent rework)                                            |
+| The `registration-broadcast` rail is bounded by its allowance, not its call set: `BY_ANY`, one use, no refill                                                   | [`claimFpcConfig.ts`](../../packages/backend/src/claimFpcConfig.ts#L115)                                                                                                                             | [`claimFpcPerCallPolicy.test.ts`](../../packages/backend/test/claimFpcPerCallPolicy.test.ts)                                                                                             |
+| The open rail admits only a NamePortal message about an OxideAccount the caller's bootstrap key derives, and only with that key's signature over the L2 address | [`registration.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/registration.nr#L14), [`main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L332)          | [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts), [`registrationMessage.test.ts`](../../packages/sdk/test/services/registrationMessage.test.ts)                        |
+| A subscription survives a lost device: the witness is public L1 data and the note re-syncs from chain                                                           | [`registrationMessage.ts`](../../packages/sdk/src/services/registrationMessage.ts)                                                                                                                   | [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts)                                                                                                                       |

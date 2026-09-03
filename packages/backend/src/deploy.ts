@@ -382,13 +382,19 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     manifestUrl: oxideManifestUrl,
     stack: oxideStack,
   } = await loadOxideTupleForDeploy(network, SANDBOX_OXIDE_MANIFEST_PATH)
-  const { registry: oxideRegistry } = oxideTuple
+  const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
   // Oxide owns the account factory on every network and their manifest is the only source.
   // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
   // so mainnet deploys refuse here until they do. ClaimFPC binds the value immutably.
   if (!oxideRegistry) {
     throw new Error(
       "oxide manifest lacks registry — ClaimFPC cannot bind its eligibility constants without it",
+    )
+  }
+  // Without the portal the registration rail has no sender to accept, so it would sponsor nobody.
+  if (!oxideNamePortal) {
+    throw new Error(
+      "oxide manifest lacks namePortal — ClaimFPC's registration rail would admit no one",
     )
   }
   const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
@@ -414,6 +420,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       surface: claimFpcSurface,
       l1: l1Client,
       registry: oxideRegistry as Hex,
+      namePortal: oxideNamePortal as Hex,
       factory: accountFactory as Hex,
       chainId: env.l1ChainId,
       domainOwnerPubKey: await resolveDomainOwnerPubKey({

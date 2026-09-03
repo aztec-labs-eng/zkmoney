@@ -37,8 +37,14 @@ import {
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,
 } from "@obsidion/core/constants"
-import { claimFpcPolicySponsorsAnyCall, type ClaimFpcPolicy } from "./claimSponsoredCall.js"
+import {
+  CLAIM_FPC_GATE_FUNCTIONS,
+  claimFpcPolicySponsorsAnyCall,
+  type ClaimFpcGateKind,
+  type ClaimFpcPolicy,
+} from "./claimSponsoredCall.js"
 import { deriveClaimFpcGasBudgets } from "./claimFpcGasBudgets.js"
+import { privateSideEffectGas, registrationGateEffects } from "./claimFpcGasModel.js"
 import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
 
 /** A batched call as the gas inventory sees it: the policy-matched name plus the flattened
@@ -71,6 +77,28 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
 
 const ZERO_MARGINAL_FUNCTIONS = new Set(["publish_da"])
 
+/**
+ * What each gate's self-call adds to a `subscribe`, on top of the entrypoint overhead — the
+ * contract's `#[abi(fpc_gate_gas)]` globals, metered here from the kernel's constants so a wallet
+ * pricing a batch needs no contract artifact. `claimFpcGasInventory.test.ts` pins them against the
+ * artifact and the measured table.
+ *
+ * A subscribe's shape names its gate as its first leg (`subscribe[registration,account_setup]`),
+ * which is how the declaration prices the gate that actually runs.
+ */
+const GATE_MARGINAL: Record<ClaimFpcGateKind, ClaimFpcMeasuredTx> = {
+  // Two signature checks and a CREATE2 derivation, all in-circuit: no side effects, no gas.
+  nameClaim: { daGas: 0, l2Gas: 0 },
+  // The consumed L1->L2 message's nullifier and the account authwit's the gate makes `subscribe`
+  // collect.
+  registration: privateSideEffectGas(registrationGateEffects()),
+}
+
+/** The gate leg `name` stands for, or undefined when it names a batched call instead. */
+export function claimFpcGateMarginal(name: string): ClaimFpcMeasuredTx | undefined {
+  return name in CLAIM_FPC_GATE_FUNCTIONS ? GATE_MARGINAL[name as ClaimFpcGateKind] : undefined
+}
+
 /** Both paylink flavors name their claim `claim` (separate ByClass entries); the email
  * flavor is recognizable by the zkJWT vkey+proof riding its flattened args. The deposit needs no
  * split — both flavors share one budget. */
@@ -101,14 +129,14 @@ export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
 }
 
 /**
- * Whole-batch inventory gas: the entrypoint overhead charged once, plus every call's marginal.
- * Mirrors `_entrypoint_preamble`'s `batch_max_fee` in gas terms, so pricing this at the config's
- * fee-per-gas reproduces a per-call policy's batch budget exactly.
+ * Whole-batch inventory gas: the entrypoint overhead charged once, plus the gate's own cost when
+ * the shape names one, plus every call's marginal. Mirrors `subscribe`/`sponsor`'s fee cap in gas
+ * terms, so pricing this at the config's fee-per-gas reproduces a per-call policy's budget exactly.
  */
 export function claimFpcBatchGas(calls: SponsorableCall[]): ClaimFpcMeasuredTx {
   return calls.reduce<ClaimFpcMeasuredTx>(
     (total, call) => {
-      const marginal = claimFpcCallGas(call)
+      const marginal = claimFpcGateMarginal(call.name) ?? claimFpcCallGas(call)
       return { daGas: total.daGas + marginal.daGas, l2Gas: total.l2Gas + marginal.l2Gas }
     },
     { ...budgets().base },

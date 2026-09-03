@@ -65,6 +65,7 @@ function gasGlobal(tag: string, name?: string): ClaimFpcOverheadGas {
 /** The gate globals, by the contract's name for each. */
 export const CLAIM_FPC_GATE_GAS_GLOBALS = {
   nameClaim: "NAME_CLAIM_GATE_GAS",
+  registration: "REGISTRATION_GATE_GAS",
 } as const
 
 let cachedOverhead: ClaimFpcOverheadGas | undefined
