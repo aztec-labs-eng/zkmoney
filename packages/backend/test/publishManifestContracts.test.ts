@@ -27,6 +27,7 @@ const SLOT = "0.0.3"
 const SHA = "a".repeat(40)
 const MANIFEST_URL = "https://env-registry.example/staging.json"
 const STACK = "v5"
+const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
 
@@ -34,7 +35,7 @@ const envelope = (overrides: Record<string, unknown> = {}) => ({
   network: NETWORK,
   slot: SLOT,
   gitSha: SHA,
-  oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP },
+  oxide: { manifestUrl: MANIFEST_URL, stack: STACK, portal: PORTAL, timestamp: TIMESTAMP },
   contracts: {
     accountFactory: { address: "0x" + "f1".repeat(20) },
     claimFpc: {
@@ -201,11 +202,15 @@ describe("contracts publish: the envelope must describe this deployment", () => 
         oxide: {
           manifestUrl: "https://elsewhere.example/x.json",
           stack: STACK,
+          portal: PORTAL,
           timestamp: TIMESTAMP,
         },
       },
     ],
-    ["oxide.stack", { oxide: { manifestUrl: MANIFEST_URL, stack: "v4", timestamp: TIMESTAMP } }],
+    [
+      "oxide.stack",
+      { oxide: { manifestUrl: MANIFEST_URL, stack: "v4", portal: PORTAL, timestamp: TIMESTAMP } },
+    ],
   ]
 
   for (const [field, override] of foreign) {
@@ -240,7 +245,13 @@ describe("contracts publish: composition", () => {
     const oxideSha = "b".repeat(40)
     write(
       envelope({
-        oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP, gitSha: oxideSha },
+        oxide: {
+          manifestUrl: MANIFEST_URL,
+          stack: STACK,
+          portal: PORTAL,
+          timestamp: TIMESTAMP,
+          gitSha: oxideSha,
+        },
       }),
     )
     const { status, stderr } = runPublish()
@@ -339,5 +350,47 @@ describe("the handoff the deploy and the publish share", () => {
 
     expect(deployctl.indexOf("mkdir -p")).toBeLessThan(deployctl.indexOf("mktemp -d"))
     expect(deployctl).toContain("trap 'rm -rf \"${run_dir}\"' EXIT")
+  })
+})
+
+describe("contracts publish: portal pin (v4)", () => {
+  it("records oxide.portal and the entry's label as stack", () => {
+    write(envelope())
+    const { status, stderr } = runPublish({
+      OXIDE_STACK: undefined,
+      OXIDE_PORTAL: PORTAL.toLowerCase(),
+    })
+    expect(status, stderr).toBe(0)
+    expect(composed().versions["0.1.0"].oxide).toEqual({
+      manifestUrl: MANIFEST_URL,
+      stack: STACK,
+      portal: PORTAL,
+      expectedEntryTimestamp: TIMESTAMP,
+    })
+  })
+
+  it("aborts when the envelope's portal is not the pinned one", () => {
+    write(envelope())
+    const { status, stderr } = runPublish({
+      OXIDE_STACK: undefined,
+      OXIDE_PORTAL: "0x" + "1".repeat(40),
+    })
+    expect(status).toBe(1)
+    expect(stderr).toContain("oxide.portal")
+  })
+
+  it("aborts when the envelope carries no portal", () => {
+    const { oxide, ...rest } = envelope()
+    write({ ...rest, oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP } })
+    const { status, stderr } = runPublish()
+    expect(status).toBe(1)
+    expect(stderr).toContain("malformed contracts envelope")
+  })
+
+  it("refuses to run with neither OXIDE_PORTAL nor OXIDE_STACK", () => {
+    write(envelope())
+    const { status, stderr } = runPublish({ OXIDE_STACK: undefined })
+    expect(status).toBe(1)
+    expect(stderr).toContain("OXIDE_PORTAL or OXIDE_STACK")
   })
 })

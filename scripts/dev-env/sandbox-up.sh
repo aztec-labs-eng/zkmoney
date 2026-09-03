@@ -408,6 +408,8 @@ wait_http http://localhost:8083/profiles/sandbox.json 10 1 || {
   echo "(scripts/start-servers-testnet.sh also binds it) and rerun."; exit 1; }
 wait_http http://localhost:8083/oxide/sandbox.json 10 1 || {
   echo "8083 is not serving the sandbox oxide manifest (see $LOG_DIR/config-service.log)"; exit 1; }
+wait_http http://localhost:8083/oxide/sandbox.v4.json 10 1 || {
+  echo "8083 is not serving the sandbox oxide v4 manifest (see $LOG_DIR/config-service.log)"; exit 1; }
 say "config profile OK (http://localhost:8083/profiles/sandbox.json)"
 
 echo ""

@@ -22,6 +22,7 @@
  * Run from packages/backend:
  *   pnpm exec tsx scripts/check-paylink-freshness.ts [--oxide-manifest]
  */
+import { extractPinnedOxideEnvTuple } from "../../core/src/oxide/index.js"
 import { readFileSync, existsSync } from "fs"
 import { resolve } from "path"
 import { fileURLToPath, pathToFileURL } from "url"
@@ -143,7 +144,8 @@ export async function checkVkeyHash(args: {
 export function resolveStagingOxidePointer(profileDoc: any): {
   liveId: string
   manifestUrl: string
-  stack: string
+  stack?: string
+  portal?: string
   expectedEntryTimestamp?: string
 } {
   const versions = profileDoc?.versions
@@ -180,17 +182,22 @@ export function resolveStagingOxidePointer(profileDoc: any): {
         `but this checker reads "1" — update the checker before trusting Check E`,
     )
   }
-  const { manifestUrl, stack, expectedEntryTimestamp } = version.oxide ?? {}
+  const { manifestUrl, stack, portal, expectedEntryTimestamp } = version.oxide ?? {}
   if (typeof manifestUrl !== "string" || manifestUrl.length === 0) {
-    throw new DriftError(`staging profile versions["${liveId}"].oxide.manifestUrl is missing or empty`)
+    throw new DriftError(
+      `staging profile versions["${liveId}"].oxide.manifestUrl is missing or empty`,
+    )
   }
-  if (typeof stack !== "string" || stack.length === 0) {
-    throw new DriftError(`staging profile versions["${liveId}"].oxide.stack is missing or empty`)
+  const hasStack = typeof stack === "string" && stack.length > 0
+  const hasPortal = typeof portal === "string" && portal.length > 0
+  if (!hasStack && !hasPortal) {
+    throw new DriftError(`staging profile versions["${liveId}"].oxide has neither stack nor portal`)
   }
   return {
     liveId,
     manifestUrl,
-    stack,
+    ...(hasStack ? { stack } : {}),
+    ...(hasPortal ? { portal } : {}),
     ...(typeof expectedEntryTimestamp === "string" && expectedEntryTimestamp.length > 0
       ? { expectedEntryTimestamp }
       : {}),
@@ -202,20 +209,20 @@ export function resolveStagingOxidePointer(profileDoc: any): {
  *  is printed for an operator to adopt rather than turned into a red. */
 export function checkOxideEntryTimestamp(args: {
   manifest: any
-  stream: string
+  stream?: string
+  portal?: string
   expected: string | undefined
   liveId: string
 }): Drift[] {
-  const current = args.manifest?.versions?.[args.stream]?.current
-  if (!current || typeof current !== "object") {
-    throw new DriftError(`Oxide manifest has no versions["${args.stream}"].current entry`)
-  }
-  const live = (current as Record<string, unknown>).timestamp
-  if (typeof live !== "string" || Number.isNaN(Date.parse(live))) {
-    throw new DriftError(
-      `Oxide manifest versions["${args.stream}"].current carries no parseable timestamp ` +
-        `(got ${JSON.stringify(live)})`,
-    )
+  const pin = args.portal ? `portal ${args.portal}` : `${args.stream}.current`
+  let live: string
+  try {
+    live = extractPinnedOxideEnvTuple(args.manifest, {
+      version: args.stream ?? "",
+      portal: args.portal,
+    }).tuple.timestamp
+  } catch (error) {
+    throw new DriftError(`Oxide manifest has no usable ${pin} entry: ${(error as Error).message}`)
   }
   const expected = args.expected
   if (typeof expected !== "string" || expected.length === 0) {
@@ -235,7 +242,7 @@ export function checkOxideEntryTimestamp(args: {
   if (isEntryTimestampSentinel(expected)) {
     console.log(
       `ℹ️  versions["${args.liveId}"].oxide.expectedEntryTimestamp is the unrecorded sentinel — ` +
-        `the live ${args.stream}.current entry was published ${live}`,
+        `the live ${pin} entry was published ${live}`,
     )
     return []
   }
@@ -244,7 +251,7 @@ export function checkOxideEntryTimestamp(args: {
     {
       check: "E",
       message:
-        `oxide ${args.stream}.current has been published since version "${args.liveId}" pinned ` +
+        `oxide ${pin} has been published since version "${args.liveId}" pinned ` +
         `it: recorded ${expected}, live ${live}`,
       fix: ENTRY_PIN_FIX,
     },
@@ -326,6 +333,7 @@ async function main(): Promise<void> {
       ...checkOxideEntryTimestamp({
         manifest,
         stream: pointer.stack,
+        portal: pointer.portal,
         expected: pointer.expectedEntryTimestamp,
         liveId: pointer.liveId,
       }),

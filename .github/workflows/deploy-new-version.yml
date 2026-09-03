@@ -118,6 +118,7 @@ jobs:
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_STACK: ${{ vars.OXIDE_STACK }}
+          OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/deploy-gates.sh "${{ inputs.target }}"
 
       - uses: hashicorp/setup-terraform@v3
@@ -318,6 +319,7 @@ jobs:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_STACK: ${{ vars.OXIDE_STACK }}
+          OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/contracts-stage.sh "${{ inputs.target }}"
 
       - uses: actions/upload-artifact@v4

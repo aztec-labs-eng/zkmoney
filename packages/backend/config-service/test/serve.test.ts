@@ -3,7 +3,13 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { afterEach, describe, expect, it } from "vitest"
 import { createConfigServiceApp } from "../src/serve.ts"
-import { STAGING_PROFILE_ID, stagingDoc, writeProfilesDir, listen, type RunningApp } from "./helpers.ts"
+import {
+  STAGING_PROFILE_ID,
+  stagingDoc,
+  writeProfilesDir,
+  listen,
+  type RunningApp,
+} from "./helpers.ts"
 
 const PROFILE_FILE = `${STAGING_PROFILE_ID}.json`
 
@@ -71,19 +77,11 @@ describe("config-service dev server", () => {
     const entry = { version: "v5", portal: "0xabc", timestamp: "2026-08-14T00:00:00Z" }
     const manifest = { schemaVersion: "3", versions: { v5: { current: entry } } }
 
-    const profile = stagingDoc()
-    profile.profileId = "sandbox"
-    profile.network = "sandbox"
-    profile.shared.l1ChainId = 31337
-    const version = profile.versions[profile.current]
-    for (const field of ["nodeUrl", "l1RpcUrl", "accountServiceUrl", "zkmoneyApiUrl", "paylinkDomain"]) {
-      version[field] = "http://localhost:1"
-    }
-    version.oxide = {
+    const profile = sandboxProfile({
       manifestUrl: "http://localhost:8083/oxide/sandbox.json",
       stack: "v5",
       expectedEntryTimestamp: entry.timestamp,
-    }
+    })
 
     const dir = writeProfilesDir([profile])
     // Outside the profiles dir: the boot scan parses every .json there as a profile.
@@ -108,3 +106,66 @@ describe("config-service dev server", () => {
     expect(((await stale.json()) as { error: string }).error).toContain("regenerate")
   })
 })
+
+describe("/oxide/sandbox.v4.json", () => {
+  it("serves the v4 document beside the v3 one and refuses it when the pinned entry moved", async () => {
+    const PORTAL = "0x4444444444444444444444444444444444444444"
+    const entry = {
+      schemaVersion: "1",
+      label: "v5",
+      portal: PORTAL,
+      updatedAt: "2026-08-14T00:00:00Z",
+    }
+    const v4 = { schemaVersion: "4", deployments: [entry] }
+
+    const profile = sandboxProfile({
+      manifestUrl: "http://localhost:8083/oxide/sandbox.v4.json",
+      stack: "v5",
+      portal: PORTAL,
+      expectedEntryTimestamp: entry.updatedAt,
+    })
+
+    const dir = writeProfilesDir([profile])
+    const manifestDir = mkdtempSync(join(tmpdir(), "oxide-manifest-"))
+    const manifestPath = join(manifestDir, "sandbox.json")
+    writeFileSync(manifestPath, JSON.stringify({ schemaVersion: "3", versions: {} }))
+    writeFileSync(join(manifestDir, "sandbox.v4.json"), JSON.stringify(v4))
+    running = await listen(
+      createConfigServiceApp({ profilesDir: dir, oxideSandboxManifestPath: manifestPath }),
+    )
+
+    const served = await fetch(`${running.baseUrl}/oxide/sandbox.v4.json`)
+    expect(served.status).toBe(200)
+    expect((await served.json()).deployments[0].portal).toBe(PORTAL)
+
+    writeFileSync(
+      join(manifestDir, "sandbox.v4.json"),
+      JSON.stringify({
+        schemaVersion: "4",
+        deployments: [{ ...entry, updatedAt: "2026-08-15T00:00:00Z" }],
+      }),
+    )
+    const stale = await fetch(`${running.baseUrl}/oxide/sandbox.v4.json`)
+    expect(stale.status).toBe(500)
+    expect(((await stale.json()) as { error: string }).error).toContain(PORTAL)
+  })
+})
+
+function sandboxProfile(oxide: Record<string, unknown>) {
+  const profile = stagingDoc()
+  profile.profileId = "sandbox"
+  profile.network = "sandbox"
+  profile.shared.l1ChainId = 31337
+  const version = profile.versions[profile.current]
+  for (const field of [
+    "nodeUrl",
+    "l1RpcUrl",
+    "accountServiceUrl",
+    "zkmoneyApiUrl",
+    "paylinkDomain",
+  ]) {
+    version[field] = "http://localhost:1"
+  }
+  version.oxide = oxide
+  return profile
+}

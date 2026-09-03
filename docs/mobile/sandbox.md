@@ -51,7 +51,7 @@ pnpm --prefix packages/backend oxide:sandbox:deploy
 
 This writes:
 
-- `packages/backend/config-service/generated/oxide/sandbox.json` for `/oxide/sandbox.json`.
+- `packages/backend/config-service/generated/oxide/sandbox.json` for `/oxide/sandbox.json` (schema 3, read by the sandbox relayers) and `sandbox.v4.json` beside it for `/oxide/sandbox.v4.json` (schema 4, one entry per portal; the sandbox profile pins the wallet to the newest portal there).
 - `packages/backend/*/.env.sandbox` files consumed by local services.
 - Local registry fallback slots for older readers.
 - A local Oxide `Registry` resolver record owned by the relayer key, matching the manifest pool, deposit fee store, resolver gateway URL, and deterministic resolver-service L2 sender account.

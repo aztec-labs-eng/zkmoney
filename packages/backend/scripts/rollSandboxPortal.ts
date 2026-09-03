@@ -31,6 +31,7 @@ import {
   sandboxCurrentFromOutputs,
 } from "./deploySandboxOxide.js"
 import { registerSandboxEnclaveFromManifest } from "./registerSandboxEnclave.js"
+import { manifestV4PathFor, sandboxV4FromV3 } from "./sandboxV4.js"
 
 const DEFAULT_HISTORIC_PATH = "config-service/generated/oxide/sandbox.historic.json"
 
@@ -170,6 +171,10 @@ Wait until Home shows the notes, then run this.`)
   }
   extractOxideEnvTuple(rolled, version)
   atomicWrite(manifestPath, `${JSON.stringify(rolled, null, 2)}\n`)
+  atomicWrite(
+    manifestV4PathFor(manifestPath),
+    `${JSON.stringify(sandboxV4FromV3(rolled, version), null, 2)}\n`,
+  )
   console.log(`Wrote rolled sandbox manifest: ${manifestPath}`)
   console.log(`  current portal ${newCurrent.portal}`)
   console.log(`  historic portal ${oldCurrent.portal} (history[${oldHistory.length}])`)
@@ -232,7 +237,9 @@ Wait until Home shows the notes, then run this.`)
   })
 
   const portOffset = Number(env("PORT_OFFSET", "0"))
-  const configServiceUrl = `${env("OXIDE_SANDBOX_HOST_URL", "http://localhost")}:${SERVICE_PORTS.configService + portOffset}`
+  const configServiceUrl = `${env("OXIDE_SANDBOX_HOST_URL", "http://localhost")}:${
+    SERVICE_PORTS.configService + portOffset
+  }`
   if (values.relayers) {
     restartRelayers(configServiceUrl)
   } else {

@@ -111,6 +111,10 @@ export function computeFlags(rawFiles) {
         "packages/mobile/package.json",
         "packages/mobile/pnpm-lock.yaml",
         "packages/mobile/pnpm-workspace.yaml",
+        ".github/scripts/detect-domains.mjs",
+        ".github/scripts/detect-domains.test.mjs",
+        ".github/scripts/check-manifest-factory.sh",
+        ".github/scripts/check-manifest-factory.test.mjs",
       ),
 
     sdk:

@@ -317,7 +317,8 @@ echo "Generating sandbox config profile..."
 PID_CONFIG=$!
 config_service_ready() {
   curl -sf "http://localhost:$CONFIG_PORT/profiles/sandbox.json" >/dev/null 2>&1 \
-    && curl -sf "http://localhost:$CONFIG_PORT/oxide/sandbox.json" >/dev/null 2>&1
+    && curl -sf "http://localhost:$CONFIG_PORT/oxide/sandbox.json" >/dev/null 2>&1 \
+    && curl -sf "http://localhost:$CONFIG_PORT/oxide/sandbox.v4.json" >/dev/null 2>&1
 }
 for _ in $(seq 1 30); do
   config_service_ready && break
@@ -325,7 +326,7 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 if ! config_service_ready; then
-  echo "config-service is not serving BOTH /profiles/sandbox.json and /oxide/sandbox.json on :$CONFIG_PORT"
+  echo "config-service is not serving /profiles/sandbox.json, /oxide/sandbox.json and /oxide/sandbox.v4.json on :$CONFIG_PORT"
   kill $PID_CONFIG 2>/dev/null || true
   exit 1
 fi

@@ -45,6 +45,7 @@ const LOG_DIR = resolve(REPO_ROOT, "packages/web-wallet/test-results/migration-r
 const FUND_AMOUNT = 100n * 10n ** 18n
 const REGISTRY_URL = "http://localhost:8083"
 const MANIFEST_URL = `${REGISTRY_URL}/oxide/sandbox.json`
+const MANIFEST_V4_URL = `${REGISTRY_URL}/oxide/sandbox.v4.json`
 const L1_RPC_URL = "http://localhost:8545"
 /** Unrelated EOA receiving the pre-roll withdrawal; fresh per run so a reused chain cannot leak
  *  an earlier run's release into the balance checks. */
@@ -144,9 +145,10 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
         { timeout: 300_000, intervals: [5_000] },
       )
       .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
-    const manifestA = await manifest(page)
-    const token = manifestA.shared.token
-    const portalA = manifestA.versions[OXIDE_SANDBOX_VERSION_KEY].current.portal as string
+    const manifestA = await manifestV4(page)
+    expect(manifestA.deployments).toHaveLength(1)
+    const token = manifestA.deployments[0].token as string
+    const portalA = manifestA.deployments[0].portal as string
 
     // Steady state: history is empty — no modal.
     await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
@@ -175,15 +177,16 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
       if (id) localStorage.removeItem(`obsidion.${id}.@obsidion/sipa-deposits/records`)
     })
     const manifestB = await rollPortal(page, "a-to-b")
-    const portalB = manifestB.versions[OXIDE_SANDBOX_VERSION_KEY].current.portal as string
+    const portalB = manifestB.deployments.at(-1).portal as string
     relayers.push(startRelayer("historic-a", `${REGISTRY_URL}/oxide/sandbox.historic.json`))
     const manifestC = await rollPortal(page, "b-to-c")
-    const current = manifestC.versions[OXIDE_SANDBOX_VERSION_KEY]
-    expect(current.history.map((h: { portal: string }) => h.portal.toLowerCase())).toEqual([
+    const portalC = manifestC.deployments.at(-1).portal as string
+    expect(manifestC.deployments.map((d: { portal: string }) => d.portal.toLowerCase())).toEqual([
       portalA.toLowerCase(),
       portalB.toLowerCase(),
+      portalC.toLowerCase(),
     ])
-    expect(current.current.portal.toLowerCase()).not.toBe(portalA.toLowerCase())
+    expect(portalC.toLowerCase()).not.toBe(portalA.toLowerCase())
     relayers.push(
       startRelayer("historic-b", `${REGISTRY_URL}/oxide/sandbox.historic.json`),
       startRelayer("current", MANIFEST_URL),
@@ -236,7 +239,11 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     })
     expect(sweeps).toHaveLength(1)
     const forwarded = sweeps[0]!.args.amount!
-    const depositFee = await readDepositFee(page, manifestC.shared.depositFeeStore, token)
+    const depositFee = await readDepositFee(
+      page,
+      manifestC.deployments.at(-1).depositFeeStore,
+      token,
+    )
     expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
     // The reload restored the Withdraw route the pre-roll burn left the app on.
     await navigateTo(page, "Home")
@@ -295,7 +302,7 @@ async function rollPortal(page: import("@playwright/test").Page, name: string) {
     const tail = readFileSync(path, "utf8").split("\n").slice(-60).join("\n")
     throw new Error(`roll-portal ${name} failed: ${(error as Error).message}\n${tail}`)
   }
-  return manifest(page)
+  return manifestV4(page)
 }
 
 function logPath(name: string): string {
@@ -320,8 +327,8 @@ function startRelayer(name: string, manifestUrl: string): ChildProcess {
   })
 }
 
-async function manifest(page: import("@playwright/test").Page) {
-  return (await page.request.get(MANIFEST_URL)).json()
+async function manifestV4(page: import("@playwright/test").Page) {
+  return (await page.request.get(MANIFEST_V4_URL)).json()
 }
 
 /** Home balance formatting: two decimals, truncated. */

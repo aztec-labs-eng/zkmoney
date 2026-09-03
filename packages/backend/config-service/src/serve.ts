@@ -57,7 +57,7 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
     }
   })
 
-  app.get("/oxide/sandbox.json", (req, res) => {
+  app.get("/oxide/sandbox.json", (_req, res) => {
     const manifestPath = options.oxideSandboxManifestPath ?? process.env.OXIDE_SANDBOX_MANIFEST_PATH
     if (!manifestPath || !existsSync(manifestPath)) {
       res.status(404).json({
@@ -67,40 +67,50 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
       return
     }
     const raw = readFileSync(manifestPath, "utf8")
-    // A profile that pins this manifest must still match it: a redeploy after profile generation
-    // would otherwise serve a coherent-looking pair whose contracts belong to the old stack. The
-    // launcher regenerates manifest and profile in one run, so their stamps agree; anything
-    // published since is a mismatch. Checked here, where both sides are in hand; the sentinel and
-    // any state this route cannot read skip the check — each side already fails loudly on its own
-    // surface.
-    const sandboxProfilePath = join(profilesDir, "sandbox.json")
-    if (existsSync(sandboxProfilePath)) {
-      try {
-        const { profile } = loadProfileFile(sandboxProfilePath)
-        const entry = profile.versions[profile.current]
-        const oxide = entry && isSupportedVersion(entry) ? entry.oxide : undefined
-        const recorded = oxide?.expectedEntryTimestamp
-        if (
-          oxide &&
-          recorded &&
-          !isEntryTimestampSentinel(recorded) &&
-          oxide.stack !== undefined &&
-          oxide.manifestUrl.endsWith("/oxide/sandbox.json")
-        ) {
-          const live = JSON.parse(raw)?.versions?.[oxide.stack]?.current?.timestamp
-          if (typeof live === "string" && Date.parse(live) !== Date.parse(recorded)) {
-            res.status(500).json({
-              ok: false,
-              error:
-                `the sandbox profile pins the oxide entry published ${recorded} but the served ` +
-                `manifest carries ${live} — regenerate the sandbox profile`,
-            })
-            return
-          }
-        }
-      } catch {
-        // An unreadable profile or manifest is its own loud failure on its own route.
-      }
+    const drift = pinnedEntryDrift(profilesDir, "/oxide/sandbox.json", (oxide) =>
+      oxide.stack === undefined
+        ? undefined
+        : { pin: oxide.stack, live: JSON.parse(raw)?.versions?.[oxide.stack]?.current?.timestamp },
+    )
+    if (drift) {
+      res.status(500).json({ ok: false, error: drift })
+      return
+    }
+    res.type("application/json").send(raw)
+  })
+
+  app.get("/oxide/sandbox.v4.json", (_req, res) => {
+    const livePath = options.oxideSandboxManifestPath ?? process.env.OXIDE_SANDBOX_MANIFEST_PATH
+    const v4Path = livePath ? livePath.replace(/\.json$/, ".v4.json") : undefined
+    if (!v4Path || !existsSync(v4Path)) {
+      res.status(404).json({
+        ok: false,
+        error: `sandbox oxide v4 manifest not found at ${v4Path ?? "(unset)"}`,
+      })
+      return
+    }
+    const raw = readFileSync(v4Path, "utf8")
+    let deployments: { portal?: unknown; updatedAt?: unknown }[]
+    try {
+      deployments = JSON.parse(raw)?.deployments ?? []
+    } catch (error) {
+      res.status(500).json({
+        ok: false,
+        error: `sandbox oxide v4 manifest is not JSON: ${(error as Error).message}`,
+      })
+      return
+    }
+    const drift = pinnedEntryDrift(profilesDir, "/oxide/sandbox.v4.json", (oxide) => {
+      if (!oxide.portal) return undefined
+      const pinned = oxide.portal.toLowerCase()
+      const live = deployments.find(
+        (d) => typeof d.portal === "string" && d.portal.toLowerCase() === pinned,
+      )?.updatedAt
+      return { pin: `deployment ${oxide.portal}`, live }
+    })
+    if (drift) {
+      res.status(500).json({ ok: false, error: drift })
+      return
     }
     res.type("application/json").send(raw)
   })
@@ -140,4 +150,42 @@ function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main()
+}
+
+/**
+ * The served manifest must still be the one the sandbox profile pinned: a redeploy after profile
+ * generation leaves a pair that describes two stacks. The launcher regenerates both in one run.
+ */
+function pinnedEntryDrift(
+  profilesDir: string,
+  urlSuffix: string,
+  liveStamp: (oxide: {
+    stack?: string
+    portal?: string
+  }) => { pin: string; live: unknown } | undefined,
+): string | undefined {
+  const sandboxProfilePath = join(profilesDir, "sandbox.json")
+  if (!existsSync(sandboxProfilePath)) return undefined
+  try {
+    const { profile } = loadProfileFile(sandboxProfilePath)
+    const entry = profile.versions[profile.current]
+    const oxide = entry && isSupportedVersion(entry) ? entry.oxide : undefined
+    const recorded = oxide?.expectedEntryTimestamp
+    if (!oxide || !recorded || isEntryTimestampSentinel(recorded)) return undefined
+    if (!oxide.manifestUrl.endsWith(urlSuffix)) return undefined
+    const stamp = liveStamp(oxide)
+    if (
+      stamp &&
+      typeof stamp.live === "string" &&
+      Date.parse(stamp.live) !== Date.parse(recorded)
+    ) {
+      return (
+        `the sandbox profile pins ${stamp.pin} published ${recorded} but the served manifest ` +
+        `carries ${stamp.live} — regenerate the sandbox profile`
+      )
+    }
+  } catch {
+    // An unreadable profile or manifest is its own loud failure on its own route.
+  }
+  return undefined
 }
