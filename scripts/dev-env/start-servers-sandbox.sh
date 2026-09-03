@@ -410,13 +410,16 @@ PID_RELAYER=$!
 # run.sh builds its runtime copy before the relayer process exists — minutes on a cold
 # checkout. The deposit-flow e2e needs a live sweeper, so block until the built binary runs.
 RELAYER_BIN="$BACKEND_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
+# The budget covers a cold runtime build. A vendor bump makes the relayer's and the resolver's
+# runtimes cold at once, and two yarn installs with native builds on one runner is what pushed
+# this past twelve minutes. A warm runtime starts in seconds and never spends it.
 echo "Waiting for the oxide relayer (runtime build on first run)..."
-for _ in $(seq 1 150); do
+for _ in $(seq 1 "$(( ${RELAYER_BOOT_SECS:-1200} / 5 ))"); do
   pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
   kill -0 "$PID_RELAYER" 2>/dev/null || { echo "oxide-relayer runner exited during startup" >&2; exit 1; }
   sleep 5
 done
-pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 || { echo "oxide-relayer did not start within 12m" >&2; exit 1; }
+pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 || { echo "oxide-relayer did not start within ${RELAYER_BOOT_SECS:-1200}s" >&2; exit 1; }
 
 echo ""
 echo "All services started ($NETWORK)"

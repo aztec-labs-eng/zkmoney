@@ -659,15 +659,22 @@ jobs:
         id: oxide-runtime-cache
         uses: actions/cache@v4
         with:
-          path: |
-            packages/backend/oxide-relayer/runtime
-            packages/backend/resolver-service/runtime
+          path: packages/backend/oxide-relayer/runtime
           # v3: the archive gained the resolver's runtime. Both are self-contained copies of the
           # vendored yarn-project, built from the same pin, and each run.sh rebuilds when its own
           # .vendor-sha disagrees — so a restore is validated the way a warm local run is. Neither
           # carries deployment state: the relayer's sqlite is dropped below and the resolver keeps
           # its data under data/, outside this path.
-          key: oxide-runtime-v3-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
+          key: oxide-runtime-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
+
+      # Its own entry, not folded in with the relayer's: they are built by different services and
+      # bumping one key must not cost the other its cache. Both cold on one runner is what blew
+      # past the relayer's twelve-minute start budget.
+      - name: Cache the resolver runtime
+        uses: actions/cache@v4
+        with:
+          path: packages/backend/resolver-service/runtime
+          key: resolver-runtime-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
