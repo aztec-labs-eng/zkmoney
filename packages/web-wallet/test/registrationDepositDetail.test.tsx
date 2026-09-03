@@ -1,0 +1,191 @@
+import React, { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  passThroughScreener,
+  ScreeningProvider,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
+import type { Hex } from "viem"
+
+const h = vi.hoisted(() => ({
+  copied: [] as string[],
+}))
+
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" }, l1ChainId: 11155111 }),
+}))
+vi.mock("../src/config/oxideTuple", () => ({
+  l1PublicClient: () => ({ readContract: async () => 0n, getLogs: async () => [] }),
+}))
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readFundingTransfers: async () => [],
+  readSweepEvents: async () => [],
+}))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  // The modal reads the Aztec context at render (manual-sweep action).
+  useAztecContext: () => ({ obsidionWallet: {} }),
+}))
+vi.mock("../src/ui/hooks", () => ({
+  useCopy: () => ({
+    copied: false,
+    copy: (text: string) => h.copied.push(text),
+  }),
+}))
+vi.mock("@obsidion/web-ds", () => ({
+  Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  Icon: ({ name }: { name: string }) => <span data-icon={name} />,
+  StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
+  TopNavIconButton: ({ onClick }: { onClick?: () => void }) => <button onClick={onClick}>x</button>,
+  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value?: React.ReactNode }) => (
+    <div>
+      <span>{label}</span>
+      <span>{value}</span>
+    </div>
+  ),
+}))
+
+const { RegistrationDepositDetailModal } = await import(
+  "../src/features/onboarding/RegistrationDepositDetailModal"
+)
+const { DepositAddressRow } = await import("../src/features/onboarding/steps/DepositAddress")
+const { registrationDepositGross } = await import("../src/features/onboarding/registrationTerms")
+
+const SIPA = "0x00000000000000000000000000000000000000c3"
+const TOKEN = "0x00000000000000000000000000000000000000d4"
+
+const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrationRecord =>
+  ({
+    account: "0x00000000000000000000000000000000000000f1",
+    tag: "taga",
+    nameHash: `0x${"11".repeat(32)}` as Hex,
+    l2Address: `0x${"22".repeat(32)}` as Hex,
+    l1ChainId: 11155111,
+    sipaAddress: SIPA,
+    beneficiaryId: 1,
+    depositToken: TOKEN as Hex,
+    broadcast: true,
+    phase: "awaiting_deposit",
+    startTime: Date.now() - 60_000,
+    ...over,
+  } as PendingRegistrationRecord)
+
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  h.copied.length = 0
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+})
+
+const render = (node: React.ReactElement) =>
+  act(() =>
+    root.render(<ScreeningProvider screener={passThroughScreener}>{node}</ScreeningProvider>),
+  )
+const buttons = () => Array.from(container.querySelectorAll("button"))
+
+describe("DepositAddressRow", () => {
+  it("copies the address untruncated, and keeps it whole for a reader", () => {
+    render(<DepositAddressRow address={SIPA as never} />)
+    const btn = buttons().find((b) => b.getAttribute("aria-label")?.startsWith("Copy deposit"))!
+    // The design shortens what is drawn; a mistyped deposit is unrecoverable, so the whole
+    // address stays reachable and is what the button puts on the clipboard.
+    expect(btn.getAttribute("aria-label")).toContain(SIPA)
+    expect(btn.getAttribute("title")).toBe(SIPA)
+    act(() => btn.click())
+    expect(h.copied).toEqual([SIPA])
+  })
+})
+
+describe("registrationDepositGross", () => {
+  const dai = (n: bigint) => n * 10n ** 18n
+
+  it("credits the summed funding of a topped-up deposit, not the first tranche", () => {
+    // Case B: 5 DAI then +6 top-up = 11 deposited. The address is swept (live 0) and the stamped
+    // terms are stuck at the shortfall-time first tranche; the summed on-chain funding wins.
+    expect(registrationDepositGross(0n, dai(11n), dai(5n))).toBe(dai(11n))
+  })
+
+  it("matches a single-tranche deposit (Case A)", () => {
+    expect(registrationDepositGross(0n, dai(11n), dai(11n))).toBe(dai(11n))
+  })
+
+  it("prefers the live balance while the address still holds it", () => {
+    expect(registrationDepositGross(dai(11n), 0n, 0n)).toBe(dai(11n))
+  })
+
+  it("falls back to the stamped terms before the funding read lands", () => {
+    expect(registrationDepositGross(0n, 0n, dai(5n))).toBe(dai(5n))
+  })
+
+  it("leaves a genuinely short deposit short", () => {
+    expect(registrationDepositGross(0n, dai(5n), dai(5n))).toBe(dai(5n))
+  })
+})
+
+describe("RegistrationDepositDetailModal", () => {
+  const base = {
+    terms: null,
+    amount: "+11 DAI",
+    feeLabel: "1 DAI",
+    onClose: () => {},
+  }
+
+  it("renders the pay QR and address inline while the address still needs funds", () => {
+    render(
+      <RegistrationDepositDetailModal
+        record={record()}
+        {...base}
+        pay={{
+          token: TOKEN as never,
+          chainId: 11155111,
+          total: 11n * 10n ** 18n,
+          tokenSymbol: "DAI",
+        }}
+      />,
+    )
+    expect(container.querySelector(".ww-deposit-address-block svg")).toBeTruthy()
+    // Both the inline block and the detail row copy the full address.
+    const copies = buttons().filter((b) => b.getAttribute("aria-label") === "Copy deposit address")
+    expect(copies.length).toBe(2)
+    act(() => copies.forEach((b) => b.click()))
+    expect(h.copied).toEqual([SIPA, SIPA])
+  })
+
+  it("itemizes gross, registration fee, and skim against the credited headline", () => {
+    render(
+      <RegistrationDepositDetailModal
+        record={record({ fundedAt: Date.now() })}
+        {...base}
+        amount="+9.75 DAI"
+        deposited="11 DAI"
+        skimLabel="0.25 DAI"
+      />,
+    )
+    const rows = Array.from(container.querySelectorAll("div"))
+    const rowText = (label: string) =>
+      rows.find((r) => r.firstChild?.textContent === label)?.textContent
+    expect(rowText("Deposited")).toContain("11 DAI")
+    expect(rowText("Registration fee")).toContain("1 DAI")
+    expect(rowText("Deposit fee")).toContain("0.25 DAI")
+    expect(container.textContent).toContain("+9.75 DAI")
+  })
+
+  it("keeps the copyable address row but no QR once the deposit is in", () => {
+    render(<RegistrationDepositDetailModal record={record({ fundedAt: Date.now() })} {...base} />)
+    expect(container.querySelector(".ww-deposit-address-block")).toBeNull()
+    const copies = buttons().filter((b) => b.getAttribute("aria-label") === "Copy deposit address")
+    expect(copies.length).toBe(1)
+    act(() => copies[0].click())
+    expect(h.copied).toEqual([SIPA])
+  })
+})
