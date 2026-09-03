@@ -11,6 +11,11 @@ use aztec::{
 };
 use poseidon::poseidon2::Poseidon2;
 
+/// `Transfer.meta` width. Every paylink transfer takes a caller-supplied meta: the deposit's carries
+/// the creator's memo and tag to the escrow's `Transfer` event, where a link holder reads it; the
+/// claim and refund legs forward whatever the caller read there, so the payout event carries it too.
+pub global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
+
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
@@ -122,12 +127,13 @@ pub fn is_past(until: u64, context: &PrivateContext) -> bool {
 // TRANSFER HELPER
 // =============================================
 
-/// Calls OxideToken::transfer.
+/// Calls OxideToken::transfer. `meta` lands unparsed in the recipient's `Transfer` event.
 pub fn transfer(
     from: AztecAddress,
     to: AztecAddress,
     amount: u128,
     token_address: AztecAddress,
+    meta: [Field; TRANSFER_META_LEN],
     context: &mut PrivateContext,
 ) {
     debug_log_format(
@@ -139,10 +145,7 @@ pub fn transfer(
         [amount as Field, token_address.to_field()],
     );
     debug_log_format("[PAYLINK_TRANSFER] nonce=0 (hardcoded)", []);
-    // Empty meta: paylinks carry their context in the note, not the transfer passthrough.
-    OxideToken::at(token_address)
-        .transfer(from, to, amount, [0; OxideToken::TRANSFER_META_LEN], 0)
-        .call(context);
+    OxideToken::at(token_address).transfer(from, to, amount, meta, 0).call(context);
     debug_log_format("[PAYLINK_TRANSFER] transfer call complete", []);
 }
 
@@ -158,11 +161,19 @@ pub fn execute_claim(
     until_claimable_val: u64,
     token_address: AztecAddress,
     amount_val: u128,
+    meta: [Field; TRANSFER_META_LEN],
     context: &mut PrivateContext,
 ) {
     enforce_window(from_claimable_val, until_claimable_val, context);
 
-    transfer(contract_address, sender, amount_val, token_address, context);
+    transfer(
+        contract_address,
+        sender,
+        amount_val,
+        token_address,
+        meta,
+        context,
+    );
 }
 
 /// Shared L1 claim: enforces the claim window, then burns the escrow's note to `l1_recipient`
@@ -210,6 +221,7 @@ pub fn execute_refund(
     sender: AztecAddress,
     contract_address: AztecAddress,
     storage_slot: Field,
+    meta: [Field; TRANSFER_META_LEN],
     context: &mut PrivateContext,
 ) {
     let sender_hash = Poseidon2::hash([sender.to_field()], 1);
@@ -223,6 +235,7 @@ pub fn execute_refund(
         sender,
         amount_val,
         note.token_address,
+        meta,
         context,
     );
 

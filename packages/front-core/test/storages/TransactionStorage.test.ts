@@ -777,6 +777,7 @@ describe("TransactionStorage", () => {
         paylink: "https://paylink.example",
         fromClaimable: 1000,
         untilClaimable: 2000,
+        memo: "for the tickets",
         refundableUntil: 2000,
       })
 
@@ -786,6 +787,7 @@ describe("TransactionStorage", () => {
         paylink: "https://paylink.example",
         fromClaimable: 1000,
         untilClaimable: 2000,
+        memo: "for the tickets",
         refundableUntil: 2000,
       })
     })

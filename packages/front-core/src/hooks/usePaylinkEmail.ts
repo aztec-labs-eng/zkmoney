@@ -24,6 +24,7 @@ import {
   paylinkWindows,
 } from "src/core"
 import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
+import { patchClaimRowMemo } from "./readPaylinkMemo"
 import {
   useAccountContext,
   useAssetContext,
@@ -217,6 +218,10 @@ export const usePaylinkEmail = () => {
          * the run parks on `confirmGate`).
          */
         onRowPersisted?: () => void
+        /** Free-text memo the claimer sees; rides the funding `Transfer.meta` and both activity rows. */
+        memo?: string
+        /** The creator's tag, for the claimer to verify against the funding transfer's sender. */
+        senderTag?: string
       },
       /**
        * Explicit claim-window length in seconds. Mirrors
@@ -285,6 +290,8 @@ export const usePaylinkEmail = () => {
           // Binds the paylink's secrets to the creator, so every escrow is recoverable from the
           // passkey alone. Undefined falls back to random secrets that live only on the local row.
           masterSecret: await getSecretKey(),
+          memo: opts?.memo,
+          senderTag: opts?.senderTag,
         }
 
         const usedToken = {
@@ -305,6 +312,7 @@ export const usePaylinkEmail = () => {
           to: email,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: selectedAsset.address,
+          memo: opts?.memo,
         })
         // Lazy-start: the synth row now exists — let a speculative caller
         // anchor its cancel-ownership on this boundary (fires before the run
@@ -559,6 +567,7 @@ export const usePaylinkEmail = () => {
         )
 
         const txHash = (await result.txHash).toString()
+        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkEmail, paylinkParams, queueId)
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
 
         const txResult = await result.txPromise
@@ -709,6 +718,7 @@ export const usePaylinkEmail = () => {
         )
 
         const txHash = (await result.txHash).toString()
+        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkEmail, paylinkParams, queueId)
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
 
         const txResult = await result.txPromise
@@ -800,6 +810,8 @@ export const usePaylinkEmail = () => {
       opts: {
         isCancelled: () => boolean
         onPreDispatchAbortTerminalized?: () => void
+        /** The creator's own memo, so the refund `Transfer` carries it back. */
+        memo?: string
       },
     ): Promise<EmailRefundResult> => {
       if (!paylinkService || !obsidionWallet || !obsidionAccount) {
@@ -885,6 +897,7 @@ export const usePaylinkEmail = () => {
             operationId,
             kind: "paylink-refund",
             isCancelled: opts.isCancelled,
+            memo: opts.memo,
           },
         )
 

@@ -25,7 +25,7 @@ pub contract PaylinkEmail {
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
         assert_windows, execute_claim, execute_claim_to_l1, execute_refund,
-        get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
+        get_note_and_unpack_data, pack_data, PaylinkNote, transfer, TRANSFER_META_LEN,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -55,6 +55,7 @@ pub contract PaylinkEmail {
         refundable_until: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
+        meta: [Field; TRANSFER_META_LEN],
     ) {
         assert(!sender.is_zero(), "sender required");
         assert_windows(from_claimable, until_claimable, refundable_until);
@@ -77,7 +78,15 @@ pub contract PaylinkEmail {
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
-        transfer(sender, self.address, amount, token_address, self.context);
+        // The creator's memo and tag ride the escrow's `Transfer` event; a link holder reads them there.
+        transfer(
+            sender,
+            self.address,
+            amount,
+            token_address,
+            meta,
+            self.context,
+        );
 
         mark_as_initialized_from_private_initializer(self.context, false);
     }
@@ -113,6 +122,7 @@ pub contract PaylinkEmail {
         h_iss: Field,
         recipient: AztecAddress,
         authwit_nonce: Field,
+        meta: [Field; TRANSFER_META_LEN],
     ) {
         assert_is_initialized_private(self.context);
         assert(!recipient.is_zero(), "recipient required");
@@ -139,6 +149,7 @@ pub contract PaylinkEmail {
             until_claimable_val,
             note.token_address,
             amount,
+            meta,
             self.context,
         );
 
@@ -214,13 +225,14 @@ pub contract PaylinkEmail {
     /// expired; the branch is decided from the anchor block, not by the caller.
     #[authorize_once("sender", "authwit_nonce")]
     #[external("private")]
-    fn refund(sender: AztecAddress, authwit_nonce: Field) {
+    fn refund(sender: AztecAddress, authwit_nonce: Field, meta: [Field; TRANSFER_META_LEN]) {
         assert_is_initialized_private(self.context);
         assert(!sender.is_zero(), "sender required");
         execute_refund(
             sender,
             self.address,
             self.storage.paylink_email_note.get_storage_slot(),
+            meta,
             self.context,
         );
     }

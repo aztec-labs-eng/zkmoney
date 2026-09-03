@@ -355,6 +355,11 @@ export function LinkViewScreen() {
                   : "This link holds"}
               </div>
               <div style={{ fontSize: 40, fontWeight: 700 }}>${link.amount}</div>
+              {link.memo && (
+                <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 6 }}>
+                  “{link.memo}”
+                </div>
+              )}
               <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
                 <StatusBadge
                   label={

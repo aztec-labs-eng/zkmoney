@@ -62,6 +62,7 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
       hIss,
       recipient.getAddress(),
       new Fr(0),
+      submitContext.transferMeta,
     )
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({

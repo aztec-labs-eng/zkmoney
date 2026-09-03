@@ -18,6 +18,7 @@
  * dispatch wiring is under test.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
@@ -118,7 +119,7 @@ function makeService() {
     }),
   })
 
-  return { service, sendAndWaitSpy }
+  return { service, sendAndWaitSpy, tokenService }
 }
 
 const emailInitParams = {
@@ -177,6 +178,7 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.window.refundableUntil,
       emailInitParams.token,
       SENDER_ADDR,
+      buildTransferMetaForSend({}),
     )
 
     // txHash is read off the `sentTx` result, not txPromise.
@@ -186,11 +188,9 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
   it("passes direct-paylink deposit values as private calldata in ABI order", async () => {
     const { service } = makeService()
 
-    await service.createPaylinkContract(
-      emailInitParams,
-      DEFAULT_CONTRACTS.paylinkDirect,
-      { resolveSpendMetadata: async () => ({} as any) },
-    )
+    await service.createPaylinkContract(emailInitParams, DEFAULT_CONTRACTS.paylinkDirect, {
+      resolveSpendMetadata: async () => ({} as any),
+    })
 
     expect(depositSpy).toHaveBeenCalledWith(
       emailInitParams.amount,
@@ -199,6 +199,28 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.window.refundableUntil,
       emailInitParams.token,
       SENDER_ADDR,
+      buildTransferMetaForSend({}),
+    )
+  })
+
+  it("passes the memo as the trailing deposit meta and hashes the pull authwit over it", async () => {
+    const { service, tokenService } = makeService()
+
+    await service.createPaylinkContract(
+      { ...emailInitParams, memo: "coffee" },
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { resolveSpendMetadata: async () => ({} as any) },
+    )
+
+    const meta = buildTransferMetaForSend({ memo: "coffee" })
+    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(meta)
+    // The escrow forwards the deposit meta into `transfer`; an authwit over any other meta is
+    // rejected by the sender's account.
+    expect(tokenService.constructTransferCallAuthwit).toHaveBeenCalledWith(
+      emailInitParams.amount,
+      SENDER_ADDR,
+      INSTANCE_ADDR,
+      meta,
     )
   })
 })

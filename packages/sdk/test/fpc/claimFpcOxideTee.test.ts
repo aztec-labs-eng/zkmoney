@@ -174,6 +174,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         untilClaimable,
         tokenContract.address,
         userAddr,
+        emptyTransferMeta(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
@@ -257,7 +258,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const balanceBefore = (
         await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
       ).result
-      const claimInteraction = escrow.methods.claim!(userAddr, Fr.random())
+      const claimInteraction = escrow.methods.claim!(userAddr, Fr.random(), emptyTransferMeta())
       const claimIntent = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },
         { chainId: user.getChainId(), version: user.getVersion() },
@@ -366,6 +367,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         untilClaimable,
         tokenContract.address,
         userAddr,
+        emptyTransferMeta(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
         salt: new Fr(0n),
@@ -457,6 +459,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         hIss,
         userAddr,
         Fr.random(),
+        emptyTransferMeta(),
       )
       const claimIntent = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },

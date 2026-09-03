@@ -25,6 +25,8 @@ import {
   QueueStatus,
   type PaylinkParams,
   type PaylinkService,
+  TRANSFER_MEMO_MAX_BYTES,
+  truncateUtf8,
 } from "@obsidion/sdk"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
@@ -729,6 +731,8 @@ export function SendFundsLinkNative({
       paylinkIdsRef.current = { queueId, operationId }
 
       const lazyOpts = {
+        memo: note || undefined,
+        senderTag: senderHandle || undefined,
         confirmGate: gate.promise,
         isCancelled: () => confirmInFlightAttemptRef.current !== attemptId,
         // Pre-prove-scope cancel seam (where `onAbortDrained` never fires):
@@ -885,7 +889,8 @@ export function SendFundsLinkNative({
       // (resolveConfirm's eager path — no speculative prepare exists).
       pendingCreateDraftRef.current = {
         amount,
-        note,
+        // What the chain can hold is what the creator sees on the row and the success screen.
+        note: truncateUtf8((note ?? "").trim(), TRANSFER_MEMO_MAX_BYTES),
         expirationDays,
         protectionEnabled,
         validationType,

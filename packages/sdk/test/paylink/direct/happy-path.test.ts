@@ -45,6 +45,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { inspectTransaction } from "../../utils/txInspector.js"
+import { createTransferEventSource } from "../../../src/services/transferEventSource.js"
 import { expectRejects } from "../../utils/expectRejects.js"
 import {
   writeBenchmarkReport,
@@ -53,6 +54,8 @@ import {
 } from "../../utils/benchmarkReporter.js"
 
 const profile = shouldProfile()
+
+const REFUND_MEMO = "rent, refunded"
 
 describe("PaylinkDirect: deposit flows", () => {
   const benchmarkResults: BenchmarkEntry[] = []
@@ -157,6 +160,7 @@ describe("PaylinkDirect: deposit flows", () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
     expect(commitment).toBe(0n)
 
+    const memo = "for the tickets ✓"
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
@@ -168,6 +172,8 @@ describe("PaylinkDirect: deposit flows", () => {
           refundableUntil: 0n,
         },
         masterSecret: Fr.random(),
+        memo,
+        senderTag: "creator-tag",
       },
       DEFAULT_CONTRACTS.paylinkDirect,
       { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
@@ -190,6 +196,16 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.taggingPublicKey,
     )
     expect(isClaimed).toBe(false)
+
+    // The claimer reads the memo and the creator's tag off the escrow's funding Transfer event,
+    // whose `from` is the creator.
+    const deposit = await receiverPaylinkService.readDepositMeta(
+      DEFAULT_CONTRACTS.paylinkDirect,
+      paylinkParams,
+    )
+    expect(deposit?.memo).toBe(memo)
+    expect(deposit?.senderTag).toBe("creator-tag")
+    expect(deposit?.from.toLowerCase()).toBe(senderAccount.getAddress().toString().toLowerCase())
 
     // Claim — no proof needed
     const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
@@ -215,6 +231,17 @@ describe("PaylinkDirect: deposit flows", () => {
 
     const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
+
+    // The claim `Transfer` carries the memo in its meta, so a wallet rebuilt from chain events
+    // alone (the scanner's restore path) still sees it.
+    const claimTxHash = (await claimResult.txPromise).txHash.toString()
+    const events = await createTransferEventSource({
+      wallet: receiverWallet,
+      tokenAddress: token.toString(),
+      accountAddress: recipientAccount.getAddress().toString(),
+    }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
+    const claimEvent = events.find((e) => e.txHash === claimTxHash)
+    expect(claimEvent?.memo).toBe(memo)
 
     // Verify claimed
     const isClaimedAfter = await receiverPaylinkService.isPaylinkClaimed(
@@ -246,6 +273,7 @@ describe("PaylinkDirect: deposit flows", () => {
           refundableUntil: until,
         },
         masterSecret: Fr.random(),
+        memo: REFUND_MEMO,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
       { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
@@ -268,7 +296,7 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.initHash,
       paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
-      { profile },
+      { profile, memo: REFUND_MEMO },
     )
     await refundResult.txHash
     await refundResult.txPromise
@@ -286,6 +314,14 @@ describe("PaylinkDirect: deposit flows", () => {
     const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
+    // The refund `Transfer` returns the creator's memo in its meta.
+    const refundTxHash = (await refundResult.txPromise).txHash.toString()
+    const refundEvents = await createTransferEventSource({
+      wallet,
+      tokenAddress: token.toString(),
+      accountAddress: senderAccount.getAddress().toString(),
+    }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
+    expect(refundEvents.find((e) => e.txHash === refundTxHash)?.memo).toBe(REFUND_MEMO)
     // The refund spent the escrow's single nullifier; a claim now fails.
     await expectRejects(() =>
       receiverPaylinkService.claimPaylink(
@@ -397,6 +433,7 @@ describe("PaylinkDirect: deposit flows", () => {
           refundableUntil: 0n,
         },
         masterSecret: Fr.random(),
+        memo: REFUND_MEMO,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
       { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
@@ -419,7 +456,7 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.initHash,
       paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
-      { profile },
+      { profile, memo: REFUND_MEMO },
     )
     await refundResult.txHash
     await refundResult.txPromise
@@ -436,5 +473,14 @@ describe("PaylinkDirect: deposit flows", () => {
 
     const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
+
+    // The refund `Transfer` returns the creator's memo in its meta.
+    const refundTxHash = (await refundResult.txPromise).txHash.toString()
+    const refundEvents = await createTransferEventSource({
+      wallet,
+      tokenAddress: token.toString(),
+      accountAddress: senderAccount.getAddress().toString(),
+    }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
+    expect(refundEvents.find((e) => e.txHash === refundTxHash)?.memo).toBe(REFUND_MEMO)
   })
 })

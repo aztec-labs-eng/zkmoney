@@ -37,6 +37,7 @@ import {
   TransactionStorage,
   TxLifecycleService,
   type PaylinkTransaction,
+  patchClaimRowMemo,
   paylinkWindows,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -166,7 +167,7 @@ export async function startPaylinkRow(
   kind: "paylink-create" | "paylink-claim" | "paylink-refund",
   action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM | PaylinkActionEnum.CLAIM_BACK,
   amountHuman: number,
-  opts?: { flavor?: LinkFlavor; to?: string },
+  opts?: { flavor?: LinkFlavor; to?: string; memo?: string },
 ): Promise<string> {
   TransactionStorage.get(webStorage)
   const lifecycle = TxLifecycleService.getInstance()
@@ -177,6 +178,7 @@ export async function startPaylinkRow(
     flavor: opts?.flavor ?? "direct",
     kind,
     ...(opts?.to !== undefined ? { to: opts.to } : {}),
+    ...(opts?.memo !== undefined ? { memo: opts.memo } : {}),
     token: {
       symbol: token.symbol,
       name: token.name,
@@ -326,7 +328,7 @@ export function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
-  opts: { email?: string; expiryDays?: number } = {},
+  opts: { email?: string; expiryDays?: number; memo?: string } = {},
 ): Promise<PaymentLink> {
   return runUserFlow(() => createSponsoredLinkFlow(deps, amountDisplay, onStage, opts))
 }
@@ -335,9 +337,9 @@ async function createSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
-  opts: { email?: string; expiryDays?: number } = {},
+  opts: { email?: string; expiryDays?: number; memo?: string } = {},
 ): Promise<PaymentLink> {
-  const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS } = opts
+  const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo } = opts
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps)
@@ -389,6 +391,7 @@ async function createSponsoredLinkFlow(
   const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human, {
     flavor,
     to: email,
+    memo,
   })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink
@@ -403,6 +406,7 @@ async function createSponsoredLinkFlow(
         token: deps.tokenService.tokenAddress,
         window: windows,
         email: emailInit,
+        memo,
         // Binds the paylink's secrets to the creator, so a refund needs only the link and the
         // passkey.
         masterSecret,
@@ -415,7 +419,7 @@ async function createSponsoredLinkFlow(
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
-    link = linkShape(fragment, amount, decimals, flavor, email, params.txHash)
+    link = { ...linkShape(fragment, amount, decimals, flavor, email, params.txHash), memo }
     await finishPaylinkRow(queueId, params.txHash, {
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
@@ -480,6 +484,7 @@ async function claimSponsoredLinkFlow(
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
     })
+    patchClaimRowMemo(svc, params.paylinkType as never, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
@@ -671,11 +676,16 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       NOTE_READ_TIMEOUT_MS,
     )
     const decimals = tokenDecimalsForNetwork(getConfig().network)
+    const memo = await svc
+      .readDepositMeta(params.paylinkType as never, params)
+      .then((d) => d?.memo)
+      .catch(() => undefined)
     return {
       ...link,
       status: "unclaimed",
       amount: formatUnits(note.amount, decimals),
       claimableFrom: note.claimableFrom,
+      memo,
     }
   } catch {
     // Note sync failed but nullifier says unclaimed — keep the decoded amount.

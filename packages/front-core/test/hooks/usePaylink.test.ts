@@ -131,6 +131,7 @@ const {
   paylinkServiceCreate,
   paylinkServiceComputeHash,
   paylinkServiceGenerateLink,
+  paylinkServiceSyncNote,
   PaylinkServiceCtor,
 } = vi.hoisted(() => {
   const claim = vi.fn()
@@ -138,18 +139,21 @@ const {
   const create = vi.fn()
   const computeHash = vi.fn()
   const generateLink = vi.fn()
+  const syncNote = vi.fn()
   return {
     paylinkServiceClaim: claim,
     paylinkServiceRefund: refund,
     paylinkServiceCreate: create,
     paylinkServiceComputeHash: computeHash,
     paylinkServiceGenerateLink: generateLink,
+    paylinkServiceSyncNote: syncNote,
     PaylinkServiceCtor: vi.fn(() => ({
       claimPaylink: claim,
       refundPaylink: refund,
       createPaylinkContract: create,
       computeCommitmentHash: computeHash,
       generatePaymentLink: generateLink,
+      readDepositMeta: syncNote,
       // U2b: usePaylink calls paylinkService.setTeeSigner reactively to
       // fan the AssetContext signer through. Stub a no-op here so the
       // existing tests still pass without exercising the fan-in path
@@ -353,6 +357,43 @@ describe("usePaylink.claimDirectPaylink", () => {
       QueueStatus.SUCCESS,
       expect.anything(),
     )
+    unmount()
+  })
+
+  it("patches the escrowed memo onto the claim row after the row; a failed note read patches nothing", async () => {
+    paylinkServiceClaim.mockResolvedValue(buildClaimResult("0xtx1"))
+    const { result, unmount } = renderUsePaylink()
+    await waitForServiceReady(result)
+
+    paylinkServiceSyncNote.mockResolvedValueOnce({ memo: "for the tickets", from: "0x1", meta: [] })
+    await act(async () => {
+      await result.current.claimDirectPaylink(
+        { queueId: "q-1", operationId: "op-1" },
+        stubPaylinkParams() as never,
+        { isCancelled: () => false },
+      )
+    })
+    expect(recordPreSubmitPaylinkRow).toHaveBeenLastCalledWith(
+      "q-1",
+      "op-1",
+      expect.not.objectContaining({ memo: expect.anything() }),
+    )
+    await vi.waitFor(() =>
+      expect(patchPaylinkSynthRow).toHaveBeenCalledWith("q-1", { memo: "for the tickets" }),
+    )
+
+    paylinkServiceSyncNote.mockRejectedValueOnce(new Error("note not synced"))
+    await act(async () => {
+      await result.current.claimDirectPaylink(
+        { queueId: "q-2", operationId: "op-2" },
+        stubPaylinkParams() as never,
+        { isCancelled: () => false },
+      )
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(patchPaylinkSynthRow).not.toHaveBeenCalledWith("q-2", expect.anything())
     unmount()
   })
 

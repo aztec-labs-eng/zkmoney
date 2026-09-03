@@ -2,6 +2,7 @@ import type { PaylinkWindow } from "@obsidion/core/types"
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
+import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import { readFileSync } from "fs"
@@ -222,7 +223,16 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.window.refundableUntil,
         mockEmailInput.token,
         senderAddress,
+        buildTransferMetaForSend({}),
       ])
+    })
+
+    it("passes the memo as the trailing deposit meta", async () => {
+      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
+        ...mockEmailInput,
+        memo: "hi",
+      })
+      expect(args.at(-1)).toEqual(buildTransferMetaForSend({ memo: "hi" }))
     })
 
     it("should reject a missing sender for email paylink", () => {

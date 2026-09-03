@@ -118,7 +118,7 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
   try {
     buf = Buffer.concat(
       meta.slice(0, TRANSFER_META_LEN).map((f) =>
-        toFr(f)
+        fieldLikeToFr(f)
           .toBuffer()
           .subarray(Fr.SIZE_IN_BYTES - BYTES_PER_FIELD),
       ),
@@ -178,7 +178,7 @@ function decodeText(bytes: Buffer): string | undefined {
   }
 }
 
-function toFr(v: FieldLike): Fr {
+export function fieldLikeToFr(v: FieldLike): Fr {
   if (v instanceof Fr) return v
   if (Buffer.isBuffer(v)) return Fr.fromBuffer(v)
   if (typeof v === "object") return v.toField()

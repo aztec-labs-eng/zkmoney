@@ -3,6 +3,7 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
+import type { FieldLike } from "@aztec/aztec.js/abi"
 import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
@@ -1199,16 +1200,13 @@ export class TokenService extends ServiceContractBase {
     amount: bigint,
     sender: AztecAddress,
     contractAddress: AztecAddress,
+    meta: FieldLike[] = emptyTransferMeta(),
   ): Promise<AuthWitness> {
     const bridgeContract = await this.requireBridgeContract()
 
-    const transferCall = bridgeContract.methods.transfer(
-      sender,
-      contractAddress,
-      amount,
-      emptyTransferMeta(),
-      0,
-    )
+    // `meta` must be the exact fields the pulling contract passes to `transfer`; the intent hash
+    // covers every argument.
+    const transferCall = bridgeContract.methods.transfer(sender, contractAddress, amount, meta, 0)
 
     const authwit = await this.wallet.createAuthWit(sender, {
       caller: contractAddress,
