@@ -320,6 +320,9 @@ fi
 # The profile triple is passed explicitly, like PORT: the values are static, and a warm sandbox's
 # generated .env.sandbox can predate profile-only boot — sourcing it must not decide whether the
 # service can boot at all.
+# The claim validity window is widened to 24h of chain time: deadlines are signed against the chain
+# clock, which the block ticker warps ~7x wall speed — at the 1h default a registration SIPA funded
+# more than ~8 wall-minutes after its claim sweeps into RegistrationController__TermsExpired forever.
 (cd "$BACKEND_DIR/account-service" && \
   if [ -f .env.sandbox ]; then set -a; . ./.env.sandbox; set +a; fi; \
   PORT="$ACCOUNT_PORT" \
@@ -327,6 +330,7 @@ fi
   CONFIG_EXPECTED_PROFILE_ID="sandbox" \
   NETWORK="sandbox" \
   OXIDE_ACCOUNT_L1_RPC_URL="${OXIDE_ACCOUNT_L1_RPC_URL:-http://localhost:8545}" \
+  OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS="${OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS:-86400}" \
   "${PNPM[@]}" exec tsx app.ts) &
 PID_ACCOUNT=$!
 
