@@ -12,7 +12,10 @@ const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 
 function fetchDoc(doc: unknown): typeof fetch {
   return async () =>
-    new Response(JSON.stringify(doc), { status: 200, headers: { "content-type": "application/json" } })
+    new Response(JSON.stringify(doc), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })
 }
 
 async function errorCode(promise: Promise<unknown>): Promise<string> {
@@ -65,7 +68,10 @@ describe("fetchConfigProfile", () => {
     doc.expiresAt = "2030-01-01T00:00:00Z"
     expect(
       await errorCode(
-        fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc), now: () => new Date("2031-01-01T00:00:00Z") }),
+        fetchConfigProfile(PROFILE_URL, {
+          fetchImpl: fetchDoc(doc),
+          now: () => new Date("2031-01-01T00:00:00Z"),
+        }),
       ),
     ).toBe("EXPIRED")
   })
@@ -201,7 +207,11 @@ describe("checkOxideEntryPin — every consumer's free advisory", () => {
     }) as unknown as typeof fetch
     await checkOxideEntryPin(parseConfigProfile(stagingDoc()), down, warn)
     await checkOxideEntryPin(parseConfigProfile(stagingDoc()), routed({ nonsense: true }), warn)
-    await checkOxideEntryPin(parseConfigProfile(stagingDoc()), routed(manifestWith(undefined)), warn)
+    await checkOxideEntryPin(
+      parseConfigProfile(stagingDoc()),
+      routed(manifestWith(undefined)),
+      warn,
+    )
     expect(warn).not.toHaveBeenCalled()
   })
 
@@ -272,9 +282,9 @@ describe("fetchConfigProfile timeout", () => {
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))
       })
 
-    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 }))).toBe(
-      "HTTP_ERROR",
-    )
+    expect(
+      await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 })),
+    ).toBe("HTTP_ERROR")
   })
 
   it("names the timeout so the retry screen says why", async () => {
@@ -298,7 +308,9 @@ describe("an entry schema this build does not speak", () => {
   }
 
   it("refuses resolution with the typed app-update code, naming both schemas", async () => {
-    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(withFutureCurrent()) })
+    const profile = await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: fetchDoc(withFutureCurrent()),
+    })
     try {
       resolveVersion(profile)
       throw new Error("expected rejection")
@@ -312,7 +324,9 @@ describe("an entry schema this build does not speak", () => {
   })
 
   it("keeps a pinned older entry resolvable after current moves past this build", async () => {
-    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(withFutureCurrent()) })
+    const profile = await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: fetchDoc(withFutureCurrent()),
+    })
     const pinned = resolveVersion(profile, "0.0.2")
     expect(pinned.versionId).toBe("0.0.2")
     expect(pinned.version.nodeUrl).toBe("https://node.example")
@@ -342,7 +356,9 @@ describe("an entry schema this build does not speak", () => {
         throw new Error(`expected rejection for slot ${JSON.stringify(junk)}`)
       } catch (e) {
         expect(e).toBeInstanceOf(ConfigProfileError)
-        expect((e as ConfigProfileError).code, `slot ${JSON.stringify(junk)}`).toBe("INVALID_PROFILE")
+        expect((e as ConfigProfileError).code, `slot ${JSON.stringify(junk)}`).toBe(
+          "INVALID_PROFILE",
+        )
       }
       expect(isSupportedVersion(junk)).toBe(false)
     }
@@ -411,6 +427,45 @@ describe("an entry schema this build does not speak", () => {
     }
     await checkOxideEntryPin(forged, fetchImpl as never, warn)
     expect(fetchImpl).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+describe("checkOxideEntryPin — v4 portal pin", () => {
+  const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
+  const V4_URL = "https://manifest.example/staging.v4.json"
+  const PINNED = "2026-08-10T09:00:00.000Z"
+  function v4Profile() {
+    const doc = stagingDoc()
+    const oxide = doc.versions["0.0.2"].oxide as Record<string, unknown>
+    delete oxide.stack
+    oxide.portal = PORTAL
+    oxide.manifestUrl = V4_URL
+    return parseConfigProfile(doc)
+  }
+  function routedV4(updatedAt: string): typeof fetch {
+    return (async (url: RequestInfo | URL) =>
+      String(url) === V4_URL
+        ? new Response(
+            JSON.stringify({
+              schemaVersion: "4",
+              deployments: [{ portal: PORTAL.toLowerCase(), updatedAt }],
+            }),
+            { status: 200 },
+          )
+        : new Response("not found", { status: 404 })) as unknown as typeof fetch
+  }
+
+  it("warns when the pinned entry's updatedAt moved", async () => {
+    const warn = vi.fn()
+    await checkOxideEntryPin(v4Profile(), routedV4("2026-08-11T09:00:00.000Z"), warn)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]![0]).toMatch(new RegExp(PORTAL))
+  })
+
+  it("stays silent when updatedAt equals the pin", async () => {
+    const warn = vi.fn()
+    await checkOxideEntryPin(v4Profile(), routedV4(PINNED), warn)
     expect(warn).not.toHaveBeenCalled()
   })
 })

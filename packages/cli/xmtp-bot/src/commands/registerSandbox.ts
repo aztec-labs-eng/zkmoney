@@ -110,6 +110,7 @@ export async function runRegisterSandbox(opts: RegisterSandboxOptions): Promise<
   const tuple = await loadOxideManifestTuple({
     manifestUrl: opts.config.oxidePointer.manifestUrl,
     version: opts.config.oxidePointer.version,
+    portal: opts.config.oxidePointer.portal,
     expectedGitSha: opts.config.oxidePointer.expectedGitSha,
     network: opts.config.network as Network,
   })

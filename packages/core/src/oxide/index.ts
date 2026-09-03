@@ -1,5 +1,6 @@
 // Pure validation + extraction for oxide's hosted env-registry manifest
-// (schema v2 or v3). Lives in the leaf package so every consumer shares ONE
+// (schema v2 or v3 under a version pin; schema v4 under a portal pin, see
+// `extractPinnedOxideEnvTuple`). Lives in the leaf package so every consumer shares ONE
 // canonical validator with zero `@aztec/*` runtime weight:
 //   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
 //   - front-core's loadOxideManifestTuple (wallet-side fetch seam)
@@ -310,4 +311,156 @@ function parseDeploymentEntry(
     fpcBeneficiarySalt: optionalString(current.fpcBeneficiarySalt),
   }
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+const DEPLOYMENT_SCHEMA_VERSION = "1"
+
+/** Manifest v4: `{ schemaVersion: "4", deployments: [Deployment…] }`, one self-contained entry per portal. */
+function requireDeployments(manifest: unknown): Record<string, unknown>[] {
+  if (!isRecord(manifest)) {
+    throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
+  }
+  if (manifest.schemaVersion !== "4") {
+    throw new OxideManifestValidationError(
+      `oxide env registry: unsupported schemaVersion ${JSON.stringify(
+        manifest.schemaVersion,
+      )} (expected "4")`,
+    )
+  }
+  if (!Array.isArray(manifest.deployments)) {
+    throw new OxideManifestValidationError("oxide env registry: missing deployments array")
+  }
+  return manifest.deployments.map((entry, i) => {
+    if (!isRecord(entry)) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: deployments[${i}] is not an object`,
+      )
+    }
+    return entry
+  })
+}
+
+function requireEntrySchema(entry: Record<string, unknown>): void {
+  if (entry.schemaVersion !== DEPLOYMENT_SCHEMA_VERSION) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: deployment ${JSON.stringify(entry.portal)} has schemaVersion ` +
+        `${JSON.stringify(entry.schemaVersion)} (expected "${DEPLOYMENT_SCHEMA_VERSION}")`,
+    )
+  }
+}
+
+function samePortal(entry: Record<string, unknown>, portal: string): boolean {
+  return typeof entry.portal === "string" && entry.portal.toLowerCase() === portal.toLowerCase()
+}
+
+/** The v4 entry pinned by portal. Absent ⇒ throws naming the pin and every available portal. */
+export function selectDeployment(
+  manifest: unknown,
+  pin: { portal: string },
+): Record<string, unknown> {
+  const deployments = requireDeployments(manifest)
+  const hit = deployments.find((entry) => samePortal(entry, pin.portal))
+  if (!hit) {
+    const available = deployments.map((entry) => String(entry.portal)).join(", ") || "none"
+    throw new OxideManifestValidationError(
+      `oxide env registry: no deployment for pinned portal ${pin.portal} (available: ${available}) ` +
+        "— profile fix or app update may be required",
+    )
+  }
+  requireEntrySchema(hit)
+  return hit
+}
+
+/** One v4 entry → OxideEnvTuple, field for field; `timestamp` is the entry's `updatedAt`. */
+export function parseDeployment(entry: Record<string, unknown>): {
+  tuple: OxideEnvTuple
+  timestampMs: number
+} {
+  requireEntrySchema(entry)
+  const updatedAt = requirePattern(entry.updatedAt, /^\d{4}-\d{2}-\d{2}T/, "updatedAt")
+  const timestampMs = Date.parse(updatedAt)
+  if (Number.isNaN(timestampMs)) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: updatedAt is not parseable (got ${JSON.stringify(updatedAt)})`,
+    )
+  }
+  const tuple: OxideEnvTuple = {
+    version: requirePattern(entry.label, /\S/, "label"),
+    gitSha: optionalString(entry.gitSha) ?? "",
+    timestamp: updatedAt,
+    portal: requirePattern(entry.portal, L1_ADDRESS, "portal"),
+    token: requirePattern(entry.token, L1_ADDRESS, "token"),
+    l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),
+    enclaveUrl: requireHttpUrl(entry.enclaveUrl, "enclaveUrl"),
+    pcr0: optionalString(entry.pcr0) ?? "",
+    rollupVersion: requirePattern(entry.rollupVersion, /^\d+$/, "rollupVersion"),
+    chainId: requirePattern(entry.chainId, /^[1-9]\d*$/, "chainId"),
+    certManager: optionalString(entry.certManager),
+    nitroValidator: optionalString(entry.nitroValidator),
+    registry: optionalString(entry.nameRegistry),
+    accountMetadataRegistry: optionalString(entry.accountMetadataRegistry),
+    accountFactory: optionalString(entry.accountFactory),
+    registrationController: optionalString(entry.registrationController),
+    paymaster: optionalString(entry.paymaster),
+    entryPoint: optionalString(entry.entryPoint),
+    ensDomain: optionalString(entry.ensDomain),
+    sipaFactory: optionalString(entry.sipaFactory),
+    sipaResolver: optionalString(entry.sipaResolver),
+    depositFeeStore: optionalString(entry.depositFeeStore),
+    resolverProofVerifier: optionalString(entry.resolverProofVerifier),
+    resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
+    pool: optionalString(entry.pool),
+    subsidyManager: optionalString(entry.depositSubsidyManager),
+    withdrawalSubsidyManager: optionalString(entry.withdrawalSubsidyManager),
+    l2SipaBroadcaster: optionalString(entry.l2SipaBroadcaster),
+    frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
+    frozenDepositRefundVerifier: optionalString(entry.frozenDepositRefundVerifier),
+    unprocessedDepositRefundVerifier: optionalString(entry.unprocessedDepositRefundVerifier),
+    frozenNotesRefundVkSha256: optionalString(entry.frozenNotesRefundVkSha256),
+    frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
+    swapEscrowFactory: optionalString(entry.swapEscrowFactory),
+    fpcBeneficiary: optionalString(entry.fpcBeneficiary),
+    fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
+  }
+  return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+/**
+ * Every other entry on the pinned deployment's rollup: the deployments a user of the pin may
+ * still hold funds on. An entry of an unknown schema is skipped with its reason; a malformed
+ * known-schema entry throws.
+ */
+export function migrationSources(
+  manifest: unknown,
+  pinned: OxideEnvTuple,
+): { sources: OxideEnvTuple[]; skipped: { portal: string; reason: string }[] } {
+  const sources: OxideEnvTuple[] = []
+  const skipped: { portal: string; reason: string }[] = []
+  for (const entry of requireDeployments(manifest)) {
+    if (samePortal(entry, pinned.portal)) continue
+    if (entry.schemaVersion !== DEPLOYMENT_SCHEMA_VERSION) {
+      skipped.push({
+        portal: String(entry.portal),
+        reason: `schemaVersion ${JSON.stringify(
+          entry.schemaVersion,
+        )} (expected "${DEPLOYMENT_SCHEMA_VERSION}")`,
+      })
+      continue
+    }
+    const { tuple } = parseDeployment(entry)
+    if (tuple.rollupVersion === pinned.rollupVersion) sources.push(tuple)
+  }
+  return { sources, skipped }
+}
+
+/** The one dispatcher: a profile with `portal` reads v4; without it, the v3 path. */
+export function extractPinnedOxideEnvTuple(
+  manifest: unknown,
+  profile: Pick<OxideEnvProfile, "version" | "portal">,
+  opts?: ExtractOxideEnvTupleOptions,
+): { tuple: OxideEnvTuple; timestampMs: number } {
+  if (!profile.portal) return extractOxideEnvTuple(manifest, profile.version, opts)
+  const parsed = parseDeployment(selectDeployment(manifest, { portal: profile.portal }))
+  if (opts) assertProdOxideTuple(parsed.tuple, opts)
+  return parsed
 }

@@ -1,8 +1,4 @@
-import type {
-  FetchFunction,
-  OxideEnvProfile,
-  OxideEnvTuple,
-} from "@obsidion/core/types"
+import type { FetchFunction, OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 
 // The canonical manifest validator + extractor live in the leaf package
 // (@obsidion/core/oxide), which carries zero @aztec/* weight, so strict
@@ -11,6 +7,7 @@ import type {
 import {
   OxideManifestValidationError,
   extractOxideEnvTuple,
+  extractPinnedOxideEnvTuple,
 } from "@obsidion/core/oxide"
 
 export { OxideManifestValidationError, extractOxideEnvTuple }
@@ -181,9 +178,9 @@ export class OxideEnvRegistryClient {
           throw new Error(`oxide env registry: HTTP ${response.status}`)
         }
         const manifest: unknown = await response.json()
-        const { tuple, timestampMs } = extractOxideEnvTuple(
+        const { tuple, timestampMs } = extractPinnedOxideEnvTuple(
           manifest,
-          this.profile.version,
+          this.profile,
           this.requireProdSchema
             ? { requireProdSchema: true, expectedGitSha: this.profile.expectedGitSha }
             : undefined,
@@ -197,7 +194,7 @@ export class OxideEnvRegistryClient {
           this.failureMode = "manifest-incompatible"
           console.error(
             `[OxideEnvRegistryClient] manifest at ${this.profile.manifestUrl} is incompatible ` +
-              `(pinned version "${this.profile.version}") — app update may be required: ${error.message}`,
+              `(pinned ${this.pinLabel()}) — app update may be required: ${error.message}`,
           )
         } else {
           // A transient fetch failure must not mask a manifest already proven
@@ -207,7 +204,9 @@ export class OxideEnvRegistryClient {
           // instead of failing loud. Keep the actionable classification. Scoped to
           // the prod gate so testnet/sandbox failure classification is unchanged.
           const keepIncompatible =
-            this.requireProdSchema && this.failureMode === "manifest-incompatible" && !this.appliedTuple
+            this.requireProdSchema &&
+            this.failureMode === "manifest-incompatible" &&
+            !this.appliedTuple
           if (!keepIncompatible) {
             this.failureMode = "fetch-failed"
           }
@@ -238,6 +237,12 @@ export class OxideEnvRegistryClient {
     this.subscribers.clear()
   }
 
+  private pinLabel(): string {
+    return this.profile.portal
+      ? `portal ${this.profile.portal}`
+      : `version "${this.profile.version}"`
+  }
+
   private applyLive(tuple: OxideEnvTuple, timestampMs: number): void {
     // Monotonic apply (R13): a tuple older than the applied one is stale-edge
     // noise (CloudFront edges can briefly disagree post-roll) — never applied,
@@ -262,7 +267,7 @@ export class OxideEnvRegistryClient {
     if (this.appliedTuple) this.warnOnGitShaDrift(this.appliedTuple)
     if (changed && this.appliedTuple) {
       console.log(
-        `[OxideEnvRegistryClient] applied tuple for "${this.profile.version}": ` +
+        `[OxideEnvRegistryClient] applied tuple for ${this.pinLabel()}: ` +
           `gitSha=${this.appliedTuple.gitSha} rollupVersion=${this.appliedTuple.rollupVersion} ` +
           `portal=${this.appliedTuple.portal} enclaveUrl=${this.appliedTuple.enclaveUrl}`,
       )
@@ -306,10 +311,7 @@ export class OxideEnvRegistryClient {
 
   private scheduleRetry(): void {
     if (this.disposed || this.retryTimer) return
-    const base = Math.min(
-      RETRY_INITIAL_DELAY_MS * 2 ** this.retryAttempt,
-      RETRY_MAX_DELAY_MS,
-    )
+    const base = Math.min(RETRY_INITIAL_DELAY_MS * 2 ** this.retryAttempt, RETRY_MAX_DELAY_MS)
     const jitter = base * RETRY_JITTER_RATIO * (Math.random() * 2 - 1)
     const delay = Math.max(0, Math.round(base + jitter))
     this.retryAttempt += 1

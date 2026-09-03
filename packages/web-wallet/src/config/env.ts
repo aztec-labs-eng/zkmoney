@@ -174,7 +174,9 @@ function resolvePredicateConfig(
   // runs unscreened, so an explicit disable there is a misconfiguration, not a choice.
   if (env.VITE_PREDICATE_DISABLED === "true") {
     if (network === Network.MAINNET) {
-      throw new Error("VITE_PREDICATE_DISABLED=true turns off L1 address screening — not valid on mainnet")
+      throw new Error(
+        "VITE_PREDICATE_DISABLED=true turns off L1 address screening — not valid on mainnet",
+      )
     }
     return undefined
   }
@@ -379,10 +381,12 @@ function assertPointerUsable(
         " — the manifest gate would degrade to schema-only and accept a different deploy cut.",
     )
   }
-  if (!OXIDE_VERSION_ALLOWLIST.includes(oxide.version)) {
+  if (!oxide.portal && !OXIDE_VERSION_ALLOWLIST.includes(oxide.version)) {
     throw new Error(
       `profile "${boot.profile.profileId}" version "${boot.versionId}" pins oxide stream ` +
-        `"${oxide.version}", which is not parity-verified (${OXIDE_VERSION_ALLOWLIST.join(", ")}) — ` +
+        `"${oxide.version}", which is not parity-verified (${OXIDE_VERSION_ALLOWLIST.join(
+          ", ",
+        )}) — ` +
         "its deployed bytecode would not match this build's class ids.",
     )
   }

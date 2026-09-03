@@ -13,7 +13,14 @@ import {
 } from "@oxide/l1-contracts"
 import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { extractOxideEnvHistory, extractOxideEnvTuple } from "@obsidion/core/oxide"
+import {
+  extractOxideEnvHistory,
+  extractOxideEnvTuple,
+  extractPinnedOxideEnvTuple,
+  migrationSources,
+  parseDeployment,
+  selectDeployment,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 
@@ -144,6 +151,7 @@ export class IntraRollupMigrationService {
   static async detectHistoricDeployments(args: {
     manifestUrl: string
     version: string
+    portal?: string
     fetchImpl?: typeof fetch
   }): Promise<{ current: OxideEnvTuple; historic: OxideEnvTuple[] }> {
     const fetchImpl = args.fetchImpl ?? fetch
@@ -154,10 +162,18 @@ export class IntraRollupMigrationService {
       )
     }
     const manifest = await res.json()
-    return {
-      current: extractOxideEnvTuple(manifest, args.version).tuple,
-      historic: extractOxideEnvHistory(manifest, args.version),
+    if (!args.portal) {
+      return {
+        current: extractOxideEnvTuple(manifest, args.version).tuple,
+        historic: extractOxideEnvHistory(manifest, args.version),
+      }
     }
+    const current = parseDeployment(selectDeployment(manifest, { portal: args.portal })).tuple
+    const { sources, skipped } = migrationSources(manifest, current)
+    for (const { portal, reason } of skipped) {
+      console.warn(`[migration] skipping deployment ${portal}: ${reason}`)
+    }
+    return { current, historic: sources }
   }
 
   /**
@@ -169,6 +185,7 @@ export class IntraRollupMigrationService {
   static async detectMigration(args: {
     manifestUrl: string
     version: string
+    portal?: string
     cache: MigrationDetectionCache
     fetchImpl?: typeof fetch
   }): Promise<MigrationDetection> {
@@ -179,9 +196,11 @@ export class IntraRollupMigrationService {
         `detectMigration: manifest fetch failed (${res.status}) at ${args.manifestUrl}`,
       )
     }
-    const { tuple: current, timestampMs } = extractOxideEnvTuple(await res.json(), args.version)
+    const { tuple: current, timestampMs } = extractPinnedOxideEnvTuple(await res.json(), args)
 
-    const key = `intra-rollup-migration/last-tuple/${args.version}@${args.manifestUrl}`
+    const key = `intra-rollup-migration/last-tuple/${args.portal ?? args.version}@${
+      args.manifestUrl
+    }`
     const acknowledge = async () => {
       await args.cache.set(key, JSON.stringify(current))
     }

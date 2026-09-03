@@ -12,7 +12,7 @@ import { l1Transport, type WebWalletConfig } from "./env"
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
 
 const cacheKey = (config: WebWalletConfig) =>
-  `${config.oxideProfile.manifestUrl}|${config.oxideProfile.version}`
+  `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal ?? config.oxideProfile.version}`
 
 /** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
 export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {

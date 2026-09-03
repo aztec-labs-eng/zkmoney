@@ -125,7 +125,9 @@ ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written 
 # stable across redeploys at the same URL (always "sandbox" locally), and the portal is
 # no better (CREATE-deterministic on a fresh anvil: same deployer key and nonces
 # reproduce the same address). l2Token is the key the relayer's own
-# "state database deployment mismatch" guard compares, and it varies per deployment.
+# "state database deployment mismatch" guard compares, and it varies per deployment. The
+# `{portal}` placeholder in the path is the relayer's own: it substitutes each deployment's
+# portal when a rolled manifest holds several, one DB per portal.
 read -r SUBSIDY_MANAGER WITHDRAWAL_SUBSIDY_MANAGER L2_TOKEN <<<"$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
   const c = m.versions?.[process.argv[2]]?.current
@@ -134,7 +136,7 @@ fetch(process.argv[1]).then(r => r.json()).then(m => {
   if (!c.l2Token) throw new Error("no versions." + process.argv[2] + ".current.l2Token in the manifest")
   console.log(c.depositSubsidyManager, c.withdrawalSubsidyManager, c.l2Token)
 })' "$ENV_REGISTRY_URL" "$OXIDE_VERSION")"
-# Tag on l2Token alone: keying on the manifest basename would fork the DB when the same
+# Tag on l2Token (the relayer adds the portal): keying on the manifest basename would fork the DB when the same
 # deployment is later served from a different file (e.g. a roll moves it into the historic
 # manifest), losing the relayer's prior discoveries for that deployment.
 DEPLOYMENT_TAG="$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"

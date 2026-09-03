@@ -58,7 +58,8 @@ function isDevBuild(): boolean {
 function compiledRollupVersion(): string | undefined {
   if (NETWORK === Network.MAINNET) return undefined
   const canonical = GENERATIONS.find((g) => g.status === "canonical")
-  if (!canonical) throw new Error("No canonical generation is compiled in — cannot verify a version.")
+  if (!canonical)
+    throw new Error("No canonical generation is compiled in — cannot verify a version.")
   return String(canonical.version)
 }
 
@@ -79,7 +80,7 @@ function versionOxidePointer(boot: WalletProfileBoot): OxideEnvProfile {
  * manifest in release, same-sha pin on mainnet.
  */
 function assertPointerUsable(oxide: OxideEnvProfile, isDev: boolean): void {
-  if (!OXIDE_VERSION_ALLOWLIST.includes(oxide.version)) {
+  if (!oxide.portal && !OXIDE_VERSION_ALLOWLIST.includes(oxide.version)) {
     throw new Error(
       `The config profile selects oxide stream "${oxide.version}", which is not a parity-verified ` +
         `oxide stream (${OXIDE_VERSION_ALLOWLIST.join(", ")}). Its deployed bytecode is not what ` +
