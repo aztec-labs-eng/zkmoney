@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import coinsHero from "../assets/coins-hero.png"
+import coinsHero from "../assets/coins-hero.webp"
 import iconFeatureAt from "../assets/icon-feature-at.svg"
 import iconUserShared from "../assets/icon-user-shared.svg"
 import iconWalletLine from "../assets/icon-wallet-line.svg"

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import badgeSuccess from "../assets/badge-success.png"
+import badgeSuccess from "../assets/badge-success.webp"
 import confettiPng from "../assets/confetti.png"
 import { GradientButton, GlassPill, XGlyph } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"

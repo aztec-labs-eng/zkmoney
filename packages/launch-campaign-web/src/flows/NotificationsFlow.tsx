@@ -1,5 +1,5 @@
 import { useState } from "react"
-import envelope from "../assets/envelope.png"
+import envelope from "../assets/envelope.webp"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { BackButton, Modal } from "../components/Modal"
 import { saveContactEmail } from "../auth"
