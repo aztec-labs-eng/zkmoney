@@ -11,12 +11,14 @@ import {
   deriveStealthKey,
   setupSipaDiscovery,
   TransactionStorage,
+  WithdrawalStorage,
 } from "@obsidion/front-core"
 import {
   fetchSipaNotes,
   getSipaBroadcasterArtifact,
   IntraRollupMigrationService,
   isSipaDepositClaimed,
+  readDepositSIPAImplementation,
   SIPABroadcasterContract,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -26,12 +28,21 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { probeHistoricResiduals, type HistoricResidualSummary } from "./historicResiduals"
+import {
+  countPendingWithdrawals,
+  probeHistoricResiduals,
+  type HistoricResidualSummary,
+} from "./historicResiduals"
 
 export async function probeAccountResiduals(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
-): Promise<{ current: OxideEnvTuple; residuals: HistoricResidualSummary[] } | null> {
+): Promise<{
+  current: OxideEnvTuple
+  residuals: HistoricResidualSummary[]
+  /** Non-terminal withdrawals, surfaced so the user knows they are untouched. */
+  pendingWithdrawals: number
+} | null> {
   const config = getConfig()
   const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments(
     config.oxideProfile,
@@ -70,6 +81,7 @@ export async function probeAccountResiduals(
           publicClient,
           tuple,
           network: config.network,
+          resolverFallbackTuple: current,
         })
         const contract = SIPABroadcasterContract.at(
           broadcaster,
@@ -85,20 +97,8 @@ export async function probeAccountResiduals(
           recipientL2Address: recipient.toString(),
           stealthPublicKey,
           tuple,
-          readSipaImplementation: (registry) =>
-            publicClient.readContract({
-              address: registry as Address,
-              abi: [
-                {
-                  type: "function",
-                  name: "sipaImplementation",
-                  stateMutability: "view",
-                  inputs: [],
-                  outputs: [{ type: "address" }],
-                },
-              ] as const,
-              functionName: "sipaImplementation",
-            }),
+          readSipaImplementation: (factory) =>
+            readDepositSIPAImplementation(publicClient, factory as Address),
         })
       },
       balance: (tuple, sipaAddress) =>
@@ -122,5 +122,11 @@ export async function probeAccountResiduals(
         }),
     },
   })
-  return { current, residuals: found.filter((r) => r.hasResiduals) }
+  const withdrawals = WithdrawalStorage.get(webStorage)
+  await withdrawals.load()
+  return {
+    current,
+    residuals: found.filter((r) => r.hasResiduals),
+    pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
+  }
 }

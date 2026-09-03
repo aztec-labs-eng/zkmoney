@@ -204,3 +204,35 @@ export async function proxyCheckAvailability(
     return { status: 503, body: { error: "claim server unavailable" } }
   }
 }
+
+export interface PredictAccountRequest {
+  bootstrap: string
+}
+
+export interface PredictAccountResult {
+  status: number
+  body: unknown
+}
+
+const ACCOUNT_UNAVAILABLE: PredictAccountResult = {
+  status: 503,
+  body: { error: "claim server cannot predict the account for this reservation" },
+}
+
+export async function proxyPredictAccount(
+  deps: ReserveNameDeps,
+  req: PredictAccountRequest,
+): Promise<PredictAccountResult> {
+  if (!ADDRESS.test(req.bootstrap)) {
+    return { status: 400, body: { error: "bootstrap must be a 0x 20-byte address" } }
+  }
+  try {
+    const result = await getJson(
+      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/account?bootstrap=${req.bootstrap}`,
+    )
+    return result.status === 404 ? ACCOUNT_UNAVAILABLE : result
+  } catch (err) {
+    console.error("[registration] account-service unreachable:", err)
+    return { status: 503, body: { error: "claim server unavailable" } }
+  }
+}

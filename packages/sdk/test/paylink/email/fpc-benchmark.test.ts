@@ -284,8 +284,11 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           token: token,
           registry_address: oidcKeyRegistryAddress,
           vkey_hash: fixtureVkeyHash(fixture),
-          from_claimable: 0n,
-          until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+          window: {
+            fromClaimable: 0n,
+            untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+            refundableUntil: 0n,
+          },
         masterSecret: Fr.random(),
       },
         DEFAULT_CONTRACTS.paylinkEmail,
@@ -385,7 +388,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         { email: recipientEmail },
       )
 
-      // Set claim window far in the future so we're in the grace period
+      // Claim window opens later; the refund window is open now
       const paylinkParams = await paylinkService.createPaylinkContract(
         {
           amount: 1000000n,
@@ -393,8 +396,11 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           token: token,
           registry_address: oidcKeyRegistryAddress,
           vkey_hash: fixtureVkeyHash(fixture),
-          from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-          until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
+          window: {
+            fromClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+            untilClaimable: BigInt((await getChainTimestamp(node)) + 86500),
+            refundableUntil: BigInt((await getChainTimestamp(node)) + 86400),
+          },
         masterSecret: Fr.random(),
       },
         DEFAULT_CONTRACTS.paylinkEmail,
@@ -405,7 +411,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
-        functionName: "deposit (refund_pre_claim)",
+        functionName: "deposit (refund in window)",
         txInspection: await inspectTransaction(
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           node,
@@ -415,7 +421,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
       const balanceBefore = await tokenService.getBalance(senderAccount)
 
-      // Refund during grace period with sponsor_zk FPC
+      // Refund inside the refund window with sponsor_zk FPC
       const refundPaymentMethod = await buildZkPaymentMethod(
         fpcFixture,
         gasSettings,
@@ -428,7 +434,6 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         paylinkParams.initHash,
         paylinkParams.taggingSecret!,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
-        true, // grace period
         {
           sendOptions: {
             from: senderAccount.getAddress(),
@@ -442,7 +447,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
-        functionName: "refund_pre_claim",
+        functionName: "refund (in window)",
         txInspection: await inspectTransaction(
           new TxHash(Fr.fromString((await refundResult.txPromise).txHash)),
           node,

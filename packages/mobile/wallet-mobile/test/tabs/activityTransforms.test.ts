@@ -81,15 +81,15 @@ vi.mock("@obsidion/front-core", async () => {
     // past-threshold test assertion. Pin to a small positive value so
     // threshold-crossing scenarios are actually exercised.
     CANCEL_VISIBLE_THRESHOLD_MS: 5_000,
-    // Reason-precedence stub of the real eligibility check — enough for the
-    // migrated-row projection test (buildPaylinkHistoryDetail calls it). Mirrors the real
-    // precedence in refundParamsFromRow.ts: the "Pay To Email" gate is FIRST, then
-    // refunded > claimed > migrated.
+    // Reason-precedence stub of the real eligibility check (buildPaylinkHistoryDetail calls it).
+    // Mirrors the real precedence in refundParamsFromRow.ts: the "Pay To Email" gate is FIRST,
+    // then refunded > claimed > migrated; a row carrying a refund window is eligible.
     paylinkRefundEligibility: (row: {
       emailPaymentAction?: string
       isRefunded?: boolean
       isClaimed?: boolean
       isMigrated?: boolean
+      refundableUntil?: number
     }) =>
       row.emailPaymentAction !== "Pay To Email"
         ? { eligible: false, reason: "unavailable" }
@@ -99,6 +99,8 @@ vi.mock("@obsidion/front-core", async () => {
         ? { eligible: false, reason: "claimed" }
         : row.isMigrated
         ? { eligible: false, reason: "migrated" }
+        : row.refundableUntil != null
+        ? { eligible: true }
         : { eligible: false, reason: "unavailable" },
     // Hooks / classes that `app/(tabs)/activity.tsx` imports at module load
     // time. None of them are invoked by the pure transform functions
@@ -400,9 +402,28 @@ describe("transformTransactions — migrated paylink row", () => {
     expect(dto).toBeDefined()
     expect(dto!.paylink?.paylinkStatus).toBe("migrated")
     expect(dto!.phaseLabel).toBe("Migrated")
-    // The string-matched row actions key off "Expired"/"Awaiting claim" — a migrated
-    // row deliberately gets neither Cancel nor Share.
+    // Cancel keys off `refundEligible` and Share off "Expired"/"Awaiting claim" — a migrated
+    // row deliberately gets neither.
     expect(dto!.actions ?? []).toEqual([])
+  })
+
+  it("an unclaimed paylink-create row inside its refund window offers Cancel", () => {
+    const [dto] = transformTransactions(
+      [
+        paylinkCreate({
+          status: "success",
+          paylink: "https://x/#frag",
+          taggingSecret: "0xtag",
+          fromClaimable: 1000,
+          untilClaimable: NOW / 1000 + 86_400,
+          refundableUntil: NOW / 1000 + 86_400,
+        }),
+      ],
+      undefined,
+      DEFAULT_OPTS,
+    )
+    expect(dto!.paylink?.refundEligible).toBe(true)
+    expect(dto!.actions).toContainEqual({ id: "refund", title: "Cancel", style: "neutral" })
   })
 })
 

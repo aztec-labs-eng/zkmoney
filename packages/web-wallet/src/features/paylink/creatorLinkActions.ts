@@ -2,16 +2,18 @@
  * Which recovery a creator's own paylink row offers in the activity detail modal.
  *
  * Both recoveries spend the escrow's single nullifier, so at most one is ever on offer and neither
- * survives a claim: `reclaim` returns an email link's escrow once its claim window has closed
- * (`refund_post_claim`), `cancel` takes a direct link's escrow back while the window is still open
- * (a claim paid to the creator's own account). A direct link past its window has no recovery at all
- * — its refund is bound to `msg_sender` and so cannot ride the sponsored rail.
+ * survives a claim: `cancel` is the in-window refund (`now <= refundableUntil`, a window that opens
+ * at creation and may overlap the claim window; offered only while `canCancelAt` says a proof can
+ * still land before it closes), `reclaim` is the post-expiry refund (`now > untilClaimable`). The
+ * contract decides the branch itself; this only picks the copy. Between the refund window closing
+ * and expiry only the recipient can move the funds.
  *
  * The window arithmetic and every material/lifecycle guard come from front-core's shared
- * `paylinkRefundEligibility`, whose `within-window` verdict is exactly the cancel window.
+ * `isPaylinkInRefundWindow` / `paylinkRefundEligibility`.
  */
-import { paylinkRefundEligibility } from "@obsidion/front-core"
+import { isPaylinkInRefundWindow, paylinkRefundEligibility } from "@obsidion/front-core"
 import type { PaylinkStatusKind, PaylinkTransaction } from "@obsidion/front-core"
+import { canCancelAt } from "./claimWindow"
 
 export type CreatorLinkAction = "reclaim" | "cancel"
 
@@ -37,9 +39,10 @@ export function creatorLinkAction(
   if (opts.account && row.obsidionAccountAddress && row.obsidionAccountAddress !== opts.account) {
     return null
   }
-  const { eligible, reason } = paylinkRefundEligibility(row, opts.nowSec)
-  // Web deposits open immediately (`fromClaimable: 0`), so "outside the window" means expired.
-  if (row.flavor === "email") return eligible ? "reclaim" : null
-  if (row.flavor === "direct") return reason === "within-window" ? "cancel" : null
-  return null
+  if (row.flavor !== "email" && row.flavor !== "direct") return null
+  if (!paylinkRefundEligibility(row, opts.nowSec).eligible) return null
+  if (isPaylinkInRefundWindow(row, opts.nowSec)) {
+    return canCancelAt(row.refundableUntil!, opts.nowSec) ? "cancel" : null
+  }
+  return "reclaim"
 }

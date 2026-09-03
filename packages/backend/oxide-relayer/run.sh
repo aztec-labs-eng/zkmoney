@@ -115,13 +115,16 @@ if [[ "$BUILD_ONLY" == "1" ]]; then
   exit 0
 fi
 
+# Manifest version key: the wallet's pin unless overridden (deploySandboxOxide writes it to .env.sandbox).
+OXIDE_VERSION="${OXIDE_VERSION:-$(cd "$REPO_ROOT/packages/backend" && node -e 'import("@obsidion/core/constants").then(m => console.log(m.OXIDE_SANDBOX_VERSION_KEY))')}"
+
 # Required to run (not to --build-only); a missing manifest fails loudly here, not mid-run.
 ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
 # The relayer's state DB is deployment-scoped: it refuses to reuse one deployment's
-# DB for another. Namespace the sqlite file by manifest name AND l2Token fingerprint —
-# the name alone is stable across redeploys at the same URL (always "sandbox" locally),
-# and the portal is no better (CREATE-deterministic on a fresh anvil: same deployer key
-# and nonces reproduce the same address). l2Token is the key the relayer's own
+# DB for another. Namespace the sqlite file by l2Token fingerprint — the manifest name is
+# stable across redeploys at the same URL (always "sandbox" locally), and the portal is
+# no better (CREATE-deterministic on a fresh anvil: same deployer key and nonces
+# reproduce the same address). l2Token is the key the relayer's own
 # "state database deployment mismatch" guard compares, and it varies per deployment.
 read -r SUBSIDY_MANAGER WITHDRAWAL_SUBSIDY_MANAGER L2_TOKEN <<<"$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
@@ -130,8 +133,11 @@ fetch(process.argv[1]).then(r => r.json()).then(m => {
   if (!c.withdrawalSubsidyManager) throw new Error("no versions." + process.argv[2] + ".current.withdrawalSubsidyManager in the manifest")
   if (!c.l2Token) throw new Error("no versions." + process.argv[2] + ".current.l2Token in the manifest")
   console.log(c.depositSubsidyManager, c.withdrawalSubsidyManager, c.l2Token)
-})' "$ENV_REGISTRY_URL" "${OXIDE_VERSION:-v4}")"
-DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
+})' "$ENV_REGISTRY_URL" "$OXIDE_VERSION")"
+# Tag on l2Token alone: keying on the manifest basename would fork the DB when the same
+# deployment is later served from a different file (e.g. a roll moves it into the historic
+# manifest), losing the relayer's prior discoveries for that deployment.
+DEPLOYMENT_TAG="$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
 echo "== manifest: $ENV_REGISTRY_URL =="
 echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
 echo "== withdrawalSubsidyManager (live manifest): $WITHDRAWAL_SUBSIDY_MANAGER =="
@@ -155,7 +161,7 @@ echo "== state db tag: $DEPLOYMENT_TAG =="
 # enclave. --resolver-scope all is the relayer's own CLI default, stated explicitly.
 MODES="${OXIDE_RELAYER_MODES:-deposits}"
 ARGS=(run
-  --deployment-env-manifest "$ENV_REGISTRY_URL" --version "${OXIDE_VERSION:-v4}"
+  --deployment-env-manifest "$ENV_REGISTRY_URL" --version "$OXIDE_VERSION"
   --read-l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
   --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}"
   --modes "$MODES"

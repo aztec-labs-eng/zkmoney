@@ -74,6 +74,12 @@ export async function setupSipaDiscovery(deps: {
   publicClient: PublicClient
   tuple: OxideEnvTuple
   network: Network
+  /**
+   * Deployment whose resolver record to use when none matches `tuple` — a same-rollup roll
+   * re-points the shared resolver at the new pool, but the sender identity discovery needs is
+   * unchanged. Pass the live tuple when `tuple` is a retired one.
+   */
+  resolverFallbackTuple?: OxideEnvTuple
 }): Promise<SipaDiscoverySetup> {
   const { pxe, node, publicClient, tuple, network } = deps
   const { registry, pool, depositFeeStore, l2SipaBroadcaster } = tuple
@@ -94,12 +100,20 @@ export async function setupSipaDiscovery(deps: {
   // shared per-network anti-squatter policy — a squatter can copy every record
   // field except the owner key (testnet prefers the known operator; mainnet
   // fails closed on ambiguity).
-  const resolver = selectManifestResolverOperator(records, {
-    pool,
-    depositFeeStore,
-    resolverGatewayUrl: tuple.resolverGatewayUrl,
-    ...resolverSelectionPolicy(network),
-  })
+  const select = (t: OxideEnvTuple) =>
+    selectManifestResolverOperator(records, {
+      pool: t.pool!,
+      depositFeeStore: t.depositFeeStore!,
+      resolverGatewayUrl: t.resolverGatewayUrl,
+      ...resolverSelectionPolicy(network),
+    })
+  let resolver: SipaResolverOperatorRecord
+  try {
+    resolver = select(tuple)
+  } catch (error) {
+    if (!deps.resolverFallbackTuple) throw error
+    resolver = select(deps.resolverFallbackTuple)
+  }
   // Duck-typed like registerContractInPXE: the v5 PXE registers senders via
   // registerTaggingSecretSource; the 4.3.0 PXE via registerSender.
   const resolverAddress = AztecAddress.fromStringUnsafe(resolver.l2Address)
@@ -108,7 +122,9 @@ export async function setupSipaDiscovery(deps: {
   } else if (typeof pxe.registerSender === "function") {
     await pxe.registerSender(resolverAddress)
   } else {
-    throw new Error("SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender")
+    throw new Error(
+      "SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender",
+    )
   }
 
   const broadcaster = AztecAddress.fromStringUnsafe(l2SipaBroadcaster)

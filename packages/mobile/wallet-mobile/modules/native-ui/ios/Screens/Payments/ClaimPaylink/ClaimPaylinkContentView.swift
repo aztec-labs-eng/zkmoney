@@ -264,6 +264,9 @@ struct ClaimPaylinkContentView: View {
             }
 
             sentFromCard
+            if !viewModel.parsedMemo.isEmpty {
+                memoCard
+            }
             detailsCard
 
             if showingProviders {
@@ -346,6 +349,24 @@ struct ClaimPaylinkContentView: View {
         .padding(.vertical, 2)
         .background(Capsule().fill(AppTheme.accentGold.opacity(0.03)))
         .shadow(color: .black.opacity(0.1), radius: 5)
+    }
+
+    private var memoCard: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("Note")
+                .font(.scaledSen(14, weight: .bold))
+                .foregroundColor(AppTheme.primaryText)
+            Spacer(minLength: 8)
+            Text(viewModel.parsedMemo)
+                .font(.scaledSen(14, weight: .medium))
+                .foregroundColor(AppTheme.primaryText)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(3)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
     private var sentFromCard: some View {
@@ -589,6 +610,7 @@ struct ClaimPaylinkContentView: View {
     vm.visible = true
     vm.step = "confirm"
     vm.parsedAmount = "50.25"
+    vm.parsedMemo = "for the tickets"
     vm.parsedType = "Direct"
     vm.counterparty = "@cyphergirl"
     return ZStack {

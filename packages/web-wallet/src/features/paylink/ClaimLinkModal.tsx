@@ -11,6 +11,7 @@ import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
+import { formatClaimCountdown } from "./claimWindow"
 import type { CreateStage, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
 
@@ -32,12 +33,15 @@ const STAGE_LABEL: Record<ClaimStage, string> = {
  */
 export function ClaimLinkModal({
   link,
+  claimableInSec,
   onClose,
   onClaim,
   onClaimApple,
   onClaimToL1,
 }: {
   link: PaymentLink
+  /** Seconds of grace left; while set the claim buttons give way to a countdown. */
+  claimableInSec?: number
   onClose: () => void
   onClaim: () => void
   onClaimApple: () => void
@@ -94,6 +98,13 @@ export function ClaimLinkModal({
 
         {claimed ? (
           <PrimaryGradientButton title="Go to wallet" buttonStyle="dark" onClick={onClose} />
+        ) : claimableInSec != null ? (
+          <div className="ww-claim-modal__actions">
+            <span className="ww-claim-modal__sub">
+              {`Claim available in ${formatClaimCountdown(claimableInSec)}`}
+            </span>
+            <PrimaryGradientButton title="Close" buttonStyle="dark" onClick={onClose} />
+          </div>
         ) : link.flavor === "email" ? (
           <div className="ww-claim-modal__brand-actions">
             <button

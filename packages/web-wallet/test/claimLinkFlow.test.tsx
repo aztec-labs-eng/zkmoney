@@ -57,6 +57,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
+  isPaylinkWindowRevert: () => false,
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
   formatDateLabel: () => "Today",
@@ -83,6 +84,10 @@ vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({ ClaimToL1Modal: () =>
 vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailClaimProof: (...a: Parameters<typeof obtainEmailClaimProof>) =>
     obtainEmailClaimProof(...a),
+}))
+const chainNowRef: { now: number | undefined } = { now: undefined }
+vi.mock("../src/features/paylink/chainTime", () => ({
+  usePolledChainSeconds: () => chainNowRef.now,
 }))
 let paylinkDeps: unknown
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
@@ -151,6 +156,7 @@ describe("useClaimLinkFlow", () => {
     root = createRoot(container)
     decodeLink.mockReturnValue(directLink)
     paylinkDeps = undefined
+    chainNowRef.now = undefined
     resetRunningClaimsForTests()
   })
 
@@ -181,6 +187,25 @@ describe("useClaimLinkFlow", () => {
     expect(container.textContent).toContain("Today, 14:32")
     const link = container.querySelector<HTMLAnchorElement>("a.ww-request-detail__hash")
     expect(link?.href).toBe("https://explorer/0x0093c3aabbccddee")
+  })
+
+  it("shows a countdown instead of Accept while the grace window is open", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    chainNowRef.now = 1_800_000_000
+    decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
+    await render()
+    expect(container.textContent).toContain("Claim available in 1:40")
+    expect(button("Accept")).toBeUndefined()
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
+  })
+
+  it("offers Accept once chain time reaches from_claimable", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    chainNowRef.now = 1_800_000_100
+    decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
+    await render()
+    expect(button("Accept")).toBeDefined()
+    expect(container.textContent).not.toContain("Claim available in")
   })
 
   it("Decline clears the stash and hands control back without claiming", async () => {

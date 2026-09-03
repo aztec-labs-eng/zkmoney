@@ -55,6 +55,7 @@ import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
   proxyCheckAvailability,
+  proxyPredictAccount,
   proxyReserveName,
 } from "./registration"
 
@@ -152,6 +153,14 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     if (result.retryAfterSec !== undefined) {
       c.header("Retry-After", String(result.retryAfterSec))
     }
+    return c.json(result.body as object, result.status as ContentfulStatusCode)
+  })
+
+  app.get("/api/registration/account", async (c) => {
+    const result = await proxyPredictAccount(
+      { accountServiceUrl: ctx.accountServiceUrl },
+      { bootstrap: c.req.query("bootstrap") ?? "" },
+    )
     return c.json(result.body as object, result.status as ContentfulStatusCode)
   })
 

@@ -239,6 +239,73 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
     })
   })
 
+  describe("per-deployment bindings", () => {
+    it("a record stamped with a retired portal derives and polls against that portal, not the live one", async () => {
+      const store = await seedStore()
+      const retired = {
+        portal: ("0x" + "cc".repeat(20)) as Hex,
+        pool: ("0x" + "dd".repeat(20)) as Hex,
+        l2Token: "0x" + "ee".repeat(32),
+      }
+      await store.create({ ...submittingRecord("w1"), deployment: retired })
+      await store.markMined("w1", L2TX_1, 100, "1000000")
+
+      const liveReader = makeReader()
+      const retiredReader = makeReader({ isSpent: vi.fn(async () => true) })
+      const readerForDeployment = vi.fn(() => retiredReader)
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: liveReader,
+        portalContext: PORTAL_CONTEXT,
+        readerForDeployment,
+        scheduler: NOOP_SCHEDULER,
+      })
+
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+
+      expect(store.get("w1")?.phase).toBe("done")
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ l1Portal: retired.portal, l2Portal: retired.l2Token }),
+      )
+      expect(readerForDeployment).toHaveBeenCalledWith(retired)
+      expect(retiredReader.isSpent).toHaveBeenCalled()
+      expect(liveReader.isSpent).not.toHaveBeenCalled()
+    })
+
+    it("a record stamped with the live portal keeps the boot-time reader", async () => {
+      const store = await seedStore()
+      await store.create({
+        ...submittingRecord("w1"),
+        deployment: {
+          portal: PORTAL_CONTEXT.l1Portal,
+          pool: ("0x" + "dd".repeat(20)) as Hex,
+          l2Token: PORTAL_CONTEXT.l2Portal,
+        },
+      })
+      await store.markMined("w1", L2TX_1, 100, "1000000")
+      const liveReader = makeReader({ isSpent: vi.fn(async () => true) })
+      const readerForDeployment = vi.fn(() => makeReader())
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: liveReader,
+        portalContext: PORTAL_CONTEXT,
+        readerForDeployment,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("done")
+      expect(readerForDeployment).not.toHaveBeenCalled()
+    })
+  })
+
   describe("lazy withdrawalId derivation", () => {
     it("a missing-effect throw leaves the record armed at l2_mined; a later tick derives and completes", async () => {
       const store = await seedStore()

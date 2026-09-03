@@ -4,7 +4,8 @@ import { Point } from "@aztec/foundation/curves/grumpkin"
 import { PaylinkService, type PaylinkParams } from "@obsidion/sdk"
 import {
   refundParamsFromRow,
-  isPaylinkWithinGracePeriod,
+  isPaylinkInRefundWindow,
+  paylinkWindows,
   eligibleEscrowRows,
 } from "../../src/core/services/paylink/refundParamsFromRow"
 import {
@@ -161,19 +162,30 @@ describe("eligibleEscrowRows", () => {
   })
 })
 
-describe("isPaylinkWithinGracePeriod", () => {
-  it("true before the claim window opens", () => {
-    const row = baseRow({ fromClaimable: 1000 })
-    expect(isPaylinkWithinGracePeriod(row, 500)).toBe(true)
+describe("isPaylinkInRefundWindow", () => {
+  const row = baseRow({ refundableUntil: 1500 })
+
+  it("true from creation until refundableUntil, boundary inclusive", () => {
+    expect(isPaylinkInRefundWindow(row, 0)).toBe(true)
+    expect(isPaylinkInRefundWindow(row, 1200)).toBe(true)
+    expect(isPaylinkInRefundWindow(row, 1500)).toBe(true)
   })
 
-  it("false once the claim window has opened", () => {
-    const row = baseRow({ fromClaimable: 1000 })
-    expect(isPaylinkWithinGracePeriod(row, 1500)).toBe(false)
+  it("false once the window has closed", () => {
+    expect(isPaylinkInRefundWindow(row, 1501)).toBe(false)
   })
 
-  it("false for a legacy row missing fromClaimable", () => {
-    const row = baseRow({ fromClaimable: undefined })
-    expect(isPaylinkWithinGracePeriod(row, 1500)).toBe(false)
+  it("false for a row without a persisted refund window", () => {
+    expect(isPaylinkInRefundWindow(baseRow({ refundableUntil: undefined }), 1200)).toBe(false)
+  })
+})
+
+describe("paylinkWindows", () => {
+  it("claims open after the grace, refund spans creation to expiry", () => {
+    expect(paylinkWindows(1000n, 500n, 100n)).toEqual({
+      fromClaimable: 1100n,
+      untilClaimable: 1500n,
+      refundableUntil: 1500n,
+    })
   })
 })
