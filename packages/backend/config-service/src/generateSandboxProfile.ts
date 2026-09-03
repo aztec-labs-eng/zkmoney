@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { z } from "zod"
 import { CONTRACT_SERVICE_VERSION, Network, SERVICE_PORTS } from "@obsidion/core/constants"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -23,7 +23,7 @@ const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const BACKEND_DIR = resolve(PACKAGE_ROOT, "..")
 
 export const DEFAULT_ENVELOPE_PATH = join(BACKEND_DIR, ".deploy-state/sandbox/manifest-slice.json")
-export const DEFAULT_MANIFEST_PATH = join(PACKAGE_ROOT, "generated/oxide/sandbox.json")
+export const DEFAULT_MANIFEST_PATH = join(PACKAGE_ROOT, "generated/oxide/sandbox.v4.json")
 export const DEFAULT_ACCOUNT_SERVICE_ENV = join(BACKEND_DIR, "account-service/.env.sandbox")
 export const DEFAULT_OUTPUT_DIR = join(PACKAGE_ROOT, "generated")
 
@@ -102,30 +102,13 @@ export function sandboxEndpoints(
     accountServiceUrl: `http://localhost:${port ?? SANDBOX_ACCOUNT_SERVICE_PORT}`,
     zkmoneyApiUrl: "http://localhost:5090",
     paylinkDomain: env.PAYLINK_DOMAIN || "https://paylink.zk.money",
-    oxideManifestUrl: `http://localhost:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
+    oxideManifestUrl: `http://localhost:${SERVICE_PORTS.configService}/oxide/sandbox.v4.json`,
   }
-}
-
-/** The manifest's `versions` key — oxide's stack name, unrelated to the wallet version above it. */
-function manifestStack(manifest: unknown): string {
-  const versions =
-    isRecord(manifest) && isRecord(manifest.versions) ? Object.keys(manifest.versions) : []
-  if (versions.length !== 1) {
-    throw new Error(
-      `sandbox oxide manifest must carry exactly one versions entry (found ` +
-        `${versions.length > 0 ? versions.join(", ") : "none"})`,
-    )
-  }
-  return versions[0]
 }
 
 /** claimFpc's config is load-bearing (sponsorship dies without it) — never half-populated. */
 function requireClaimFpcMeta(meta: unknown): Record<string, unknown> {
-  if (
-    !isRecord(meta) ||
-    typeof meta.configHash !== "string" ||
-    meta.policyManifest === undefined
-  ) {
+  if (!isRecord(meta) || typeof meta.configHash !== "string" || meta.policyManifest === undefined) {
     throw new Error(
       "envelope claimFpc entry carries no configHash/policyManifest meta — the deploy that " +
         "wrote this envelope did not bind a ClaimFPC config; re-run the deploy",
@@ -148,42 +131,29 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )
   }
 
-  const stack = manifestStack(input.manifest)
-  const { tuple } = extractOxideEnvTuple(input.manifest, stack)
-  // Record the entry's real publish-stamp, not the hand-authored sentinel.
-  const manifestVersions = isRecord(input.manifest) ? input.manifest.versions : undefined
-  const stackEntry = isRecord(manifestVersions) ? manifestVersions[stack] : undefined
-  const currentEntry = isRecord(stackEntry) ? stackEntry.current : undefined
-  if (!isRecord(currentEntry)) {
-    throw new Error(`sandbox oxide manifest has no versions["${stack}"].current entry to pin`)
-  }
-  const expectedEntryTimestamp = currentEntry.timestamp
-  if (typeof expectedEntryTimestamp !== "string" || Number.isNaN(Date.parse(expectedEntryTimestamp))) {
-    throw new Error(
-      `sandbox oxide manifest versions["${stack}"].current carries no parseable timestamp to pin ` +
-        `(got ${JSON.stringify(expectedEntryTimestamp)})`,
-    )
-  }
-  // A local oxide build publishes a placeholder sha; only a real commit is a pin.
-  const entryGitSha = currentEntry.gitSha
+  const stack = envelope.oxide.stack
+  const portal = envelope.oxide.portal
+  const { tuple } = extractPinnedOxideEnvTuple(input.manifest, { version: stack, portal })
+  const expectedEntryTimestamp = tuple.timestamp
   const expectedGitSha =
-    typeof entryGitSha === "string" && /^[0-9a-f]{40}$/.test(entryGitSha) ? entryGitSha : undefined
-  if (expectedEntryTimestamp !== envelope.oxide.timestamp) {
-    warn(
-      `sandbox profile: the oxide manifest was published ${expectedEntryTimestamp}, after the ` +
-        `deploy read ${envelope.oxide.timestamp} — the served pair may describe two stacks; ` +
-        `re-run the deploy if the oxide stack moved`,
-    )
-  }
-  // Informational in the tuple (absent becomes ""), load-bearing here — it names the rollup the
-  // document is scoped to; blame the manifest rather than let the schema reject its own output.
-  if (!/^\d+$/.test(tuple.rollupVersion)) {
+    /^[0-9a-f]{40}$/.test(tuple.gitSha) && !/^0{40}$/.test(tuple.gitSha) ? tuple.gitSha : undefined
+  const newest = (input.manifest as { deployments?: { portal?: unknown }[] }).deployments?.at(
+    -1,
+  )?.portal
+  if (typeof newest !== "string" || newest.toLowerCase() !== portal.toLowerCase()) {
     throw new Error(
-      `sandbox oxide manifest has no numeric rollupVersion (stack "${stack}", got ` +
-        `${JSON.stringify(tuple.rollupVersion)})`,
+      `sandbox profile: the deploy envelope describes ${portal} but the newest sandbox deployment is ` +
+        `${String(
+          newest,
+        )} — the contract deploy after the roll did not complete; re-run the deploy`,
     )
   }
-
+  if (expectedEntryTimestamp !== envelope.oxide.timestamp) {
+    throw new Error(
+      `sandbox profile: deployment ${portal} is published ${expectedEntryTimestamp} but the deploy ` +
+        `read ${envelope.oxide.timestamp} — the served pair would describe two stacks; re-run the deploy`,
+    )
+  }
   const contracts: Record<string, ConfigContractEntry> = {}
   for (const [name, spec] of Object.entries(CONTRACTS)) {
     const entry = envelope.contracts[name]
@@ -250,6 +220,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         oxide: {
           manifestUrl: input.endpoints.oxideManifestUrl,
           stack,
+          portal,
           ...(expectedGitSha ? { expectedGitSha } : {}),
           expectedEntryTimestamp,
         },

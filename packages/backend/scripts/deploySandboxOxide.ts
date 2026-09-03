@@ -4,6 +4,7 @@ import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
+import { manifestV4PathFor, sandboxV4FromV3 } from "./sandboxV4.js"
 import { accountServiceSandboxEnv, envFile } from "./sandboxEnvFiles.js"
 import { getSchnorrAccountContractAddress } from "@aztec/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -1105,7 +1106,6 @@ export function atomicWrite(path: string, content: string): void {
   }
 }
 
-
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
@@ -1205,6 +1205,10 @@ deployment and only writes config from those supplied addresses.`)
 
   extractOxideEnvTuple(manifest, version)
   atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+  atomicWrite(
+    manifestV4PathFor(manifestPath),
+    `${JSON.stringify(sandboxV4FromV3(manifest, version), null, 2)}\n`,
+  )
 
   if (values.writeEnv) {
     atomicWrite(

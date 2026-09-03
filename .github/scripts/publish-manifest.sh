@@ -14,7 +14,8 @@
 #   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
 #       $NODE_URL (SSM fallback); targets/<tier>.json's public l1RpcUrl; $PAYLINK_DOMAIN
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
-#       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL/$OXIDE_STACK,
+#       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL plus
+#       $OXIDE_PORTAL (v4 pin) or $OXIDE_STACK (v3 pin),
 #       asserted against the envelope's own provenance so the recorded stack can only come from
 #       the read the deploy bound itself to
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
@@ -49,7 +50,8 @@ if [ "${ACTION}" = preflight ]; then
       infra) : "${PAYLINK_DOMAIN:?PAYLINK_DOMAIN unset — the infra publish will fail}" ;;
       contracts)
         : "${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset — the contracts publish will fail}"
-        : "${OXIDE_STACK:?OXIDE_STACK unset — the contracts publish will fail}"
+        [ -n "${OXIDE_PORTAL:-}" ] ||
+          : "${OXIDE_STACK:?OXIDE_STACK or OXIDE_PORTAL unset — the contracts publish will fail}"
         ;;
       *) echo "unknown layer '${layer}' (infra|contracts)" >&2; exit 1 ;;
     esac
@@ -213,7 +215,10 @@ case "${ACTION}" in
   contracts)
     SLOT="$("${HERE}/resolve-contract-slot.sh" "${SLOT_ARG}")"
     OXIDE_MANIFEST="${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset — cannot publish}"
-    OXIDE_STACK_VAL="${OXIDE_STACK:?OXIDE_STACK unset — cannot publish}"
+    OXIDE_PORTAL_VAL="${OXIDE_PORTAL:-}"
+    OXIDE_STACK_VAL="${OXIDE_STACK:-}"
+    [ -n "${OXIDE_PORTAL_VAL}" ] || [ -n "${OXIDE_STACK_VAL}" ] ||
+      { echo "OXIDE_PORTAL or OXIDE_STACK unset — cannot publish" >&2; exit 1; }
     SLICE_FILE="${MANIFEST_SLICE_PATH:?MANIFEST_SLICE_PATH unset — the deploy writes the envelope this action merges}"
     [ -f "${SLICE_FILE}" ] ||
       { echo "no contracts envelope at ${SLICE_FILE} — did the contract deploy run?" >&2; exit 1; }
@@ -230,6 +235,7 @@ case "${ACTION}" in
         and (.gitSha | type == "string" and length > 0)
         and (.oxide.manifestUrl | type == "string" and length > 0)
         and (.oxide.stack | type == "string" and length > 0)
+        and (.oxide.portal | type == "string" and test("^0x[0-9a-fA-F]{40}\\z"))
         and (.oxide.timestamp | type == "string" and length > 0)
         and ((.oxide.gitSha // null) == null
              or (.oxide.gitSha | type == "string" and test("^[0-9a-f]{40}\\z")))
@@ -245,21 +251,26 @@ case "${ACTION}" in
     # The envelope must describe THIS deployment, and the oxide entry it pins is the one the
     # deploy actually read — not a separately configured expectation nobody compared to anything.
     drift="$(jq -rs --arg n "${NETWORK}" --arg s "${SLOT}" --arg sha "${SHA}" \
-      --arg url "${OXIDE_MANIFEST}" --arg stack "${OXIDE_STACK_VAL}" '.[0] |
+      --arg url "${OXIDE_MANIFEST}" --arg stack "${OXIDE_STACK_VAL}" --arg portal "${OXIDE_PORTAL_VAL}" '.[0] |
       [ if .network != $n then "network \(.network) != \($n)" else empty end,
         if .slot != $s then "slot \(.slot) != \($s)" else empty end,
         if .gitSha != $sha then "gitSha \(.gitSha) != \($sha)" else empty end,
         if .oxide.manifestUrl != $url then "oxide.manifestUrl \(.oxide.manifestUrl) != \($url)" else empty end,
-        if .oxide.stack != $stack then "oxide.stack \(.oxide.stack) != \($stack)" else empty end
+        if $portal != "" then
+          (if (.oxide.portal | ascii_downcase) != ($portal | ascii_downcase) then "oxide.portal \(.oxide.portal) != \($portal)" else empty end)
+        else
+          (if .oxide.stack != $stack then "oxide.stack \(.oxide.stack) != \($stack)" else empty end)
+        end
       ] | join("; ")' "${SLICE_FILE}")"
     [ -z "${drift}" ] ||
       { echo "contracts envelope at ${SLICE_FILE} describes another deployment: ${drift}" >&2; exit 1; }
 
     doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}" \
-      --arg omanifest "${OXIDE_MANIFEST}" --arg ostack "${OXIDE_STACK_VAL}" '
+      --arg omanifest "${OXIDE_MANIFEST}" --arg portal "${OXIDE_PORTAL_VAL}" '
       .versions[$ver] += ({
-        oxide: ({manifestUrl: $omanifest, stack: $ostack,
+        oxide: ({manifestUrl: $omanifest, stack: $envelope[0].oxide.stack,
                  expectedEntryTimestamp: $envelope[0].oxide.timestamp}
+                + (if $portal != "" then {portal: $envelope[0].oxide.portal} else {} end)
                 + (if $envelope[0].oxide.gitSha then {expectedGitSha: $envelope[0].oxide.gitSha}
                    else {} end))}
         + {contracts: $envelope[0].contracts, vkeys: $envelope[0].vkeys})')"
