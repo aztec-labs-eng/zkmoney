@@ -5,6 +5,8 @@
  * inject a fake and Playwright exercises the real one.
  */
 
+import { parseAuthenticatorDataFlags } from "@obsidion/front-core"
+
 /** WebAuthn present at all — absent on old or locked-down browsers. */
 export const passkeysSupported = () =>
   typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined"
@@ -24,19 +26,33 @@ export function base64UrlToBytes(value: string): Uint8Array {
   return out
 }
 
+/** The authenticator class the browser reports on a completed ceremony. */
+export type PasskeyAttachment = "platform" | "cross-platform"
+
+/** WebAuthn Level 3 UI hints — advisory steering for the browser sheet, never enforcement. */
+export type PasskeyHint = "hybrid" | "client-device" | "security-key"
+
 export type PasskeyCreateRequest = {
   rpId: string
   rpName: string
   userName: string
-  /** PRF `eval.first` salt — the browser applies K(·) itself, yielding the canonical value. */
+  /** Which authenticator class to ask for; the response's attachment is what the caller checks. */
+  authenticatorAttachment?: PasskeyAttachment
+  hints?: readonly PasskeyHint[]
+  /** PRF `eval.first` salt — the browser applies K(·) itself before the authenticator sees it. */
   prfFirstSalt: Uint8Array
+  /** PRF `eval.second` salt, evaluated in the same ceremony. */
+  prfSecondSalt?: Uint8Array
 }
 
 export type PasskeyCreateResult = {
   credentialId: string // base64url
   pubkey: Uint8Array // 64 bytes, x||y
   prfFirst?: Uint8Array
-  authenticatorAttachment?: "platform" | "cross-platform"
+  prfSecond?: Uint8Array
+  authenticatorAttachment?: PasskeyAttachment
+  /** Undefined when the response carried no readable authenticator data. */
+  backupEligible?: boolean
 }
 
 export type PasskeyAssertRequest = {
@@ -44,12 +60,18 @@ export type PasskeyAssertRequest = {
   challenge: Uint8Array
   /** Constrain the OS sheet to these credentials (base64url ids). */
   credentialIds?: string[]
+  hints?: readonly PasskeyHint[]
   prfFirstSalt?: Uint8Array
+  prfSecondSalt?: Uint8Array
 }
 
 export type PasskeyAssertResult = {
   credentialId: string
   prfFirst?: Uint8Array
+  prfSecond?: Uint8Array
+  authenticatorAttachment?: PasskeyAttachment
+  /** Undefined when the authenticator data did not parse. */
+  backupEligible?: boolean
   /** ASN.1 DER ECDSA signature as returned by WebAuthn. */
   signatureDer: Uint8Array
   authenticatorData: Uint8Array
@@ -220,12 +242,48 @@ async function withTabSlot<T>(
   }
 }
 
-function decodePrf(results: unknown): Uint8Array | undefined {
-  const first = (results as { first?: ArrayBuffer | Uint8Array } | undefined)?.first
-  if (!first) return undefined
-  const bytes = first instanceof Uint8Array ? first : new Uint8Array(first)
-  return bytes.length ? bytes : undefined
+/**
+ * One PRF slot from `clientExtensionResults.prf.results`. Anything but exactly 32 bytes is
+ * treated as "this slot returned nothing": the derivation would throw on another length, which
+ * would look like a crash instead of a missing result and skip the chained-assertion fallback.
+ */
+export function decodePrfSlot(results: unknown, slot: "first" | "second"): Uint8Array | undefined {
+  const value = (results as Record<string, ArrayBuffer | Uint8Array | undefined> | undefined)?.[
+    slot
+  ]
+  if (!value) return undefined
+  const bytes = value instanceof Uint8Array ? value : new Uint8Array(value)
+  return bytes.length === 32 ? bytes : undefined
 }
+
+function toAttachment(value: string | null | undefined): PasskeyAttachment | undefined {
+  return value === "platform" || value === "cross-platform" ? value : undefined
+}
+
+function readBackupEligible(authenticatorData: Uint8Array | undefined): boolean | undefined {
+  if (!authenticatorData) return undefined
+  try {
+    return parseAuthenticatorDataFlags(authenticatorData).backupEligible
+  } catch {
+    return undefined
+  }
+}
+
+function prfInputs(first?: Uint8Array, second?: Uint8Array) {
+  if (!first && !second) return undefined
+  return {
+    prf: {
+      eval: {
+        ...(first ? { first: first as BufferSource } : {}),
+        ...(second ? { second: second as BufferSource } : {}),
+      },
+    },
+  } as AuthenticationExtensionsClientInputs
+}
+
+// The DOM lib does not yet declare WebAuthn Level 3 `hints` on the raw option types.
+type CreationOptionsL3 = PublicKeyCredentialCreationOptions & { hints?: readonly PasskeyHint[] }
+type RequestOptionsL3 = PublicKeyCredentialRequestOptions & { hints?: readonly PasskeyHint[] }
 
 /** SPKI (from `getPublicKey()`) → 64-byte x||y. P-256 SPKI ends with the 65-byte uncompressed point. */
 function spkiToRawP256(spki: Uint8Array): Uint8Array {
@@ -240,34 +298,33 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
   constructor(private readonly timing: CeremonyTiming = DEFAULT_CEREMONY_TIMING) {}
 
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
+    const publicKey: CreationOptionsL3 = {
+      rp: { id: request.rpId, name: request.rpName },
+      // Random stable identifier; carries NO secret (the PRF only exists after create).
+      user: {
+        id: crypto.getRandomValues(new Uint8Array(32)),
+        name: request.userName,
+        displayName: request.userName,
+      },
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      pubKeyCredParams: [
+        { type: "public-key", alg: -7 }, // ES256 — the only alg the account contract verifies
+        { type: "public-key", alg: -257 },
+      ],
+      authenticatorSelection: {
+        residentKey: "required",
+        requireResidentKey: true,
+        userVerification: "required", // load-bearing: hmac-secret/PRF keys on UV
+        ...(request.authenticatorAttachment
+          ? { authenticatorAttachment: request.authenticatorAttachment }
+          : {}),
+      },
+      ...(request.hints ? { hints: request.hints } : {}),
+      attestation: "none",
+      extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),
+    }
     const credential = (await withTabSlot(
-      (signal) =>
-        navigator.credentials.create({
-          signal,
-          publicKey: {
-            rp: { id: request.rpId, name: request.rpName },
-            // Random stable identifier; carries NO secret (the PRF only exists after create).
-            user: {
-              id: crypto.getRandomValues(new Uint8Array(32)),
-              name: request.userName,
-              displayName: request.userName,
-            },
-            challenge: crypto.getRandomValues(new Uint8Array(32)),
-            pubKeyCredParams: [
-              { type: "public-key", alg: -7 }, // ES256 — the only alg the account contract verifies
-              { type: "public-key", alg: -257 },
-            ],
-            authenticatorSelection: {
-              residentKey: "required",
-              requireResidentKey: true,
-              userVerification: "required", // load-bearing: hmac-secret/PRF keys on UV
-            },
-            attestation: "none",
-            extensions: {
-              prf: { eval: { first: request.prfFirstSalt as BufferSource } },
-            } as AuthenticationExtensionsClientInputs,
-          },
-        }),
+      (signal) => navigator.credentials.create({ signal, publicKey }),
       this.timing,
     )) as PublicKeyCredential | null
     if (!credential) throw new Error("Passkey creation returned no credential")
@@ -282,37 +339,34 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     if (!spki) throw new Error("Authenticator returned no public key")
 
     const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
+    const authData =
+      typeof response.getAuthenticatorData === "function"
+        ? new Uint8Array(response.getAuthenticatorData())
+        : undefined
     return {
       credentialId: credential.id,
       pubkey: spkiToRawP256(new Uint8Array(spki)),
-      prfFirst: decodePrf(extensions.prf?.results),
-      authenticatorAttachment:
-        (credential.authenticatorAttachment as "platform" | "cross-platform" | null) ?? undefined,
+      prfFirst: decodePrfSlot(extensions.prf?.results, "first"),
+      prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
+      authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
+      backupEligible: readBackupEligible(authData),
     }
   }
 
   async assert(request: PasskeyAssertRequest): Promise<PasskeyAssertResult> {
-    const extensionInputs: Record<string, unknown> = {}
-    if (request.prfFirstSalt) {
-      extensionInputs.prf = { eval: { first: request.prfFirstSalt as BufferSource } }
+    const publicKey: RequestOptionsL3 = {
+      rpId: request.rpId,
+      challenge: request.challenge as BufferSource,
+      userVerification: "required",
+      allowCredentials: request.credentialIds?.map((id) => ({
+        id: base64UrlToBytes(id) as BufferSource,
+        type: "public-key" as const,
+      })),
+      ...(request.hints ? { hints: request.hints } : {}),
+      extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),
     }
     const credential = (await withTabSlot(
-      (signal) =>
-        navigator.credentials.get({
-          signal,
-          publicKey: {
-            rpId: request.rpId,
-            challenge: request.challenge as BufferSource,
-            userVerification: "required",
-            allowCredentials: request.credentialIds?.map((id) => ({
-              id: base64UrlToBytes(id) as BufferSource,
-              type: "public-key" as const,
-            })),
-            extensions: Object.keys(extensionInputs).length
-              ? (extensionInputs as AuthenticationExtensionsClientInputs)
-              : undefined,
-          },
-        }),
+      (signal) => navigator.credentials.get({ signal, publicKey }),
       this.timing,
     )) as PublicKeyCredential | null
     if (!credential) throw new Error("Passkey assertion returned no credential")
@@ -321,11 +375,15 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     const extensions = credential.getClientExtensionResults() as {
       prf?: { results?: unknown }
     }
+    const authenticatorData = new Uint8Array(response.authenticatorData)
     return {
       credentialId: credential.id,
-      prfFirst: decodePrf(extensions.prf?.results),
+      prfFirst: decodePrfSlot(extensions.prf?.results, "first"),
+      prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
+      authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
+      backupEligible: readBackupEligible(authenticatorData),
       signatureDer: new Uint8Array(response.signature),
-      authenticatorData: new Uint8Array(response.authenticatorData),
+      authenticatorData,
       clientDataJSON: new Uint8Array(response.clientDataJSON),
     }
   }
