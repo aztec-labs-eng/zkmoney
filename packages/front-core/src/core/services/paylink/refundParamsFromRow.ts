@@ -1,4 +1,4 @@
-import { PaylinkService, type PaylinkParams } from "@obsidion/sdk"
+import { PaylinkService, type PaylinkParams, type PaylinkWindow } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { PaylinkTransaction, Transaction } from "src/types"
 import { isRefundInFlight } from "./refundInFlight"
@@ -35,13 +35,22 @@ export async function refundParamsFromRow(row: PaylinkTransaction): Promise<Payl
 }
 
 /**
- * True when `nowSec` is before the row's claim window opens — the contract's
- * `refund_pre_claim` boundary. Rows missing `fromClaimable` (legacy) are treated
- * as already past the grace window (`false`). Pure and time-injected for
- * deterministic use.
+ * The deposit window every create site passes, from one clock reading. Claims open after
+ * `graceSec`; the creator can refund from creation until expiry, so an unclaimed link is always
+ * recoverable. Past `untilClaimable` the contract's expired refund branch takes over.
  */
-export function isPaylinkWithinGracePeriod(row: PaylinkTransaction, nowSec: number): boolean {
-  return nowSec < (row.fromClaimable ?? -Infinity)
+export function paylinkWindows(nowSec: bigint, expirySec: bigint, graceSec: bigint): PaylinkWindow {
+  const untilClaimable = nowSec + expirySec
+  return { fromClaimable: nowSec + graceSec, untilClaimable, refundableUntil: untilClaimable }
+}
+
+/**
+ * True while the row's creator refund window (which opens at creation) is still open. Display
+ * only: the contract decides the branch itself from chain time. Rows without a persisted window
+ * are never in it. Pure and time-injected for deterministic use.
+ */
+export function isPaylinkInRefundWindow(row: PaylinkTransaction, nowSec: number): boolean {
+  return row.refundableUntil != null && nowSec <= row.refundableUntil
 }
 
 export type PaylinkRefundIneligibleReason =
@@ -59,11 +68,12 @@ export type PaylinkRefundEligibility = {
 /**
  * Synchronous, cheap-field eligibility check for the creator-side refund CTA.
  * No link decode happens here — the async `refundParamsFromRow` decode runs only
- * when the user taps the CTA. Refund is eligible outside the claim window (grace
- * before it opens, or expired after it closes) for an unclaimed, unrefunded PAY
- * row that still carries the refund material (`paylink` + `taggingSecret` +
- * timestamps). CLAIM_BACK/REFUNDED rows and legacy rows missing material are
- * never eligible.
+ * when the user taps the CTA. Refund is eligible inside the refund window or
+ * after the claim window expires, for an unclaimed, unrefunded PAY row that
+ * still carries the refund material (`paylink` + `taggingSecret` + expiry).
+ * CLAIM_BACK/REFUNDED rows and rows missing material are never eligible;
+ * `"within-window"` means the recipient can still claim and the creator cannot
+ * refund.
  */
 export function paylinkRefundEligibility(
   row: PaylinkTransaction,
@@ -75,18 +85,11 @@ export function paylinkRefundEligibility(
   if (row.isRefunded) return { eligible: false, reason: "refunded" }
   if (row.isClaimed) return { eligible: false, reason: "claimed" }
   if (row.isMigrated) return { eligible: false, reason: "migrated" }
-  if (
-    !row.paylink ||
-    !row.taggingSecret ||
-    row.untilClaimable == null ||
-    row.fromClaimable == null
-  ) {
+  if (!row.paylink || !row.taggingSecret || row.untilClaimable == null) {
     return { eligible: false, reason: "unavailable" }
   }
-  if (row.fromClaimable <= nowSec && nowSec <= row.untilClaimable) {
-    return { eligible: false, reason: "within-window" }
-  }
-  return { eligible: true }
+  if (isPaylinkInRefundWindow(row, nowSec) || nowSec > row.untilClaimable) return { eligible: true }
+  return { eligible: false, reason: "within-window" }
 }
 
 /**

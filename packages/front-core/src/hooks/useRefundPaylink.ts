@@ -4,7 +4,6 @@ import {
   TxLifecycleService,
   TransactionStorage,
   refundParamsFromRow,
-  isPaylinkWithinGracePeriod,
   isPaylinkAlreadySpentRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
 } from "src/core"
@@ -68,8 +67,6 @@ export const useRefundPaylink = () => {
           return { success: false, error: "This paylink can no longer be refunded." }
         }
 
-        const gracePeriod = isPaylinkWithinGracePeriod(row, Math.floor(Date.now() / 1000))
-
         if (!paylinkService) {
           return { success: false, error: "Payment service not initialized" }
         }
@@ -100,8 +97,8 @@ export const useRefundPaylink = () => {
 
         const result =
           params.paylinkType === "paylinkDirect"
-            ? await refundPaylink(ids, params, gracePeriod, forwarded)
-            : await refundPayment(ids, params, gracePeriod, forwarded)
+            ? await refundPaylink(ids, params, forwarded)
+            : await refundPayment(ids, params, forwarded)
 
         return {
           success: result.success,

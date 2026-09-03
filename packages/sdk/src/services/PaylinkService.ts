@@ -47,6 +47,7 @@ import {
   type ClaimService,
   type ClaimSubmitContext,
   type ZkProofClaimInput,
+  PaylinkWindow,
 } from "./paylink/types.js"
 import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
 import { encodePaylinkInline, decodePaylinkInline } from "./paylink/paylinkInlineCodec.js"
@@ -82,6 +83,19 @@ export type { PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 // backend's ALLOWED_PAYLINK_DOMAINS env pattern.
 const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
 
+/** Client-side mirror of the contract's `assert_windows`, so a bad window fails before proving. */
+export function assertPaylinkWindow(window: PaylinkWindow): void {
+  const { fromClaimable, untilClaimable, refundableUntil } = window
+  assert(typeof fromClaimable === "bigint", "fromClaimable must be a bigint")
+  assert(fromClaimable >= 0n, "fromClaimable must be non-negative")
+  assert(typeof untilClaimable === "bigint", "untilClaimable must be a bigint")
+  assert(untilClaimable >= 0n, "untilClaimable must be non-negative")
+  assert(untilClaimable > fromClaimable, "untilClaimable must be greater than fromClaimable")
+  assert(typeof refundableUntil === "bigint", "refundableUntil must be a bigint")
+  assert(refundableUntil >= 0n, "refundableUntil must be non-negative")
+  assert(refundableUntil <= untilClaimable, "refundableUntil must not exceed untilClaimable")
+}
+
 export type PaylinkInitParams = {
   // the amount of the paylink
   amount: bigint
@@ -92,10 +106,8 @@ export type PaylinkInitParams = {
   // Optional zk proof verifying-key hash. Email paylinks require this and bind
   // it into the PaylinkNote; other flavours leave the note field as zero.
   vkey_hash?: FieldLike
-  // these are the timestamps that the claimer has the claim the paylink
-  // within, this also defines the rules on refunds and cancelling the paylink
-  from_claimable: bigint
-  until_claimable: bigint
+  // Claim window plus the end of the creator refund window; see PaylinkWindow.
+  window: PaylinkWindow
   // There may be occassions where the is a paylink where there is not an asssoicated registry
   // contract that is needed to verify some of the data in the proof provided by the claimer.
   registry_address?: AztecAddress
@@ -232,14 +244,7 @@ export class PaylinkService extends ServiceBase {
     assert(args.amount > 0n, "amount must be greater than 0")
     assert(args.hash !== undefined && args.hash !== null, "hash must be provided")
     assert(args.token !== undefined && args.token !== null, "token must be provided")
-    assert(typeof args.from_claimable === "bigint", "from_claimable must be a bigint")
-    assert(args.from_claimable >= 0n, "from_claimable must be non-negative")
-    assert(typeof args.until_claimable === "bigint", "until_claimable must be a bigint")
-    assert(args.until_claimable >= 0n, "until_claimable must be non-negative")
-    assert(
-      args.until_claimable > args.from_claimable,
-      "until_claimable must be greater than from_claimable",
-    )
+    assertPaylinkWindow(args.window)
 
     const processor = PaylinkProcessorFactory.create(paylinkType)
     // Both flavors assert sender is present (refund rights bind to it); pass it through
@@ -394,9 +399,9 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Refund a paylink — pre-claim (during the grace period) or post-claim
-   * (after the claim window closes). Both flavours mint a destination note
-   * back to the depositor via the oxide-token
+   * Refund a paylink. The contract gates on time from its anchor block: valid
+   * until `refundable_until`, and again once the claim window has expired.
+   * Both flavours mint a destination note back to the depositor via the oxide-token
    * `transfer(paylink, depositor, amount)` invoked inside
    * `execute_refund`.
    *
@@ -410,7 +415,6 @@ export class PaylinkService extends ServiceBase {
     initHash: Fr,
     taggingSecret: Fr,
     txHash: TxHash,
-    gracePeriod: boolean,
     options?: MethodOptions,
   ) {
     // Only the depositor holds the tagging secret — off the local paylink row, or re-derived from
@@ -432,13 +436,9 @@ export class PaylinkService extends ServiceBase {
     // terminalize through the hook-owned path.
     assertNotCancelled(options)
 
-    // Email refunds take an explicit sender + authwit nonce (sponsorable treatment);
+    // Both flavors take an explicit sender + authwit nonce (sponsorable treatment);
     // a self-refund on the fee-paying path authorizes itself, so the nonce is 0.
-    const refundArgs =
-      paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? [this.sender.getAddress(), 0] : []
-    const interaction = gracePeriod
-      ? contractInstance.methods.refund_pre_claim!(...refundArgs)
-      : contractInstance.methods.refund_post_claim!(...refundArgs)
+    const interaction = contractInstance.methods.refund!(this.sender.getAddress(), 0)
 
     const submitContext = this.buildClaimSubmitContext({
       paylinkInstance: instance,
@@ -1001,9 +1001,7 @@ export class PaylinkService extends ServiceBase {
     args: {
       amount: bigint
       token: AztecAddress
-      until_claimable: bigint
-      /** Claims open at this timestamp; before it only the grace refund can spend. Default 0 = claimable immediately. */
-      from_claimable?: bigint
+      window: PaylinkWindow
       /** Lock the claim to this email (zkJWT-gated at claim). Absent = direct flavor. */
       email?: { address: string; registryAddress: AztecAddress; vkeyHash: FieldLike }
       masterSecret: Fr
@@ -1032,8 +1030,7 @@ export class PaylinkService extends ServiceBase {
       amount: args.amount,
       hash: commitment ?? 0n,
       token: args.token,
-      from_claimable: args.from_claimable ?? 0n,
-      until_claimable: args.until_claimable,
+      window: args.window,
       ...(args.email
         ? { registry_address: args.email.registryAddress, vkey_hash: args.email.vkeyHash }
         : {}),
@@ -1201,7 +1198,10 @@ export class PaylinkService extends ServiceBase {
         secret: claimParams.escrowTagSecret,
       })
     }
-    const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
+    const artifact = await this.contractService.getArtifactForContract(
+      paylinkType,
+      instance.address,
+    )
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()
@@ -1307,26 +1307,17 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * ClaimFPC-sponsored, TEE-attested EMAIL paylink refund. The refund is
+   * ClaimFPC-sponsored, TEE-attested paylink refund (both flavors). The refund is
    * authorized BY the original sender (msg_sender is the FPC), so the escrow
    * consumes the sender's authwit over the fresh-nonce'd refund intent;
-   * `execute_refund` still binds the payout to the note's sender_hash.
-   * `gracePeriod` selects refund_pre_claim (before from_claimable) vs
-   * refund_post_claim (after until_claimable). Returns the refund tx hash.
+   * `execute_refund` still binds the payout to the note's sender_hash and
+   * gates on time from the anchor block. Returns the refund tx hash.
    */
   public async refundSponsoredPaylink(
     claimParams: PaylinkParams,
-    gracePeriod: boolean,
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string },
   ): Promise<string> {
-    // Direct links don't need a sponsored refund (anyone with the link — the
-    // creator included — can sponsored-claim it back), and their refund fns
-    // are still msg_sender-gated and outside the sponsorship policy.
-    assert(
-      claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail,
-      `sponsored refund supports only email paylinks, got ${claimParams.paylinkType}`,
-    )
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
@@ -1343,15 +1334,16 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
     )
     await this.wallet.registerSender(instance.address)
-    const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
+    const artifact = await this.contractService.getArtifactForContract(
+      paylinkType,
+      instance.address,
+    )
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
-    const refundInteraction = gracePeriod
-      ? escrow.methods.refund_pre_claim!(user, Fr.random())
-      : escrow.methods.refund_post_claim!(user, Fr.random())
+    const refundInteraction = escrow.methods.refund!(user, Fr.random())
     const refundIntentHash = await computeAuthWitMessageHash(
       { caller: sponsor.fpcAddress, action: refundInteraction },
       { chainId, version },

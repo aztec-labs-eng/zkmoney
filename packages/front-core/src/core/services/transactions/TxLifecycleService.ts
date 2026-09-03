@@ -919,6 +919,7 @@ export class TxLifecycleService {
       taggingSecret?: string
       fromClaimable?: number
       untilClaimable?: number
+      refundableUntil?: number
     },
   ): Promise<void> {
     await TransactionStorage.get().patchPaylinkSynthRow(queueId, fields)
