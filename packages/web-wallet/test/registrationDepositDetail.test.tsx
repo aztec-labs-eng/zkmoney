@@ -153,9 +153,18 @@ describe("RegistrationDepositDetailModal", () => {
         }}
       />,
     )
-    expect(container.querySelector(".ww-deposit-address-block svg")).toBeTruthy()
-    // Both the inline block and the detail row copy the full address.
-    const copies = buttons().filter((b) => b.getAttribute("aria-label") === "Copy deposit address")
+    // The design keeps the code behind its pill; the address row is on screen either way.
+    expect(container.querySelector(".ww-deposit-qr svg")).toBeNull()
+    act(() =>
+      buttons()
+        .find((b) => b.textContent?.includes("Show QR"))!
+        .click(),
+    )
+    expect(container.querySelector(".ww-deposit-qr svg")).toBeTruthy()
+    // Both the inline row and the detail row copy the full address.
+    const copies = buttons().filter((b) =>
+      b.getAttribute("aria-label")?.startsWith("Copy deposit address"),
+    )
     expect(copies.length).toBe(2)
     act(() => copies.forEach((b) => b.click()))
     expect(h.copied).toEqual([SIPA, SIPA])
