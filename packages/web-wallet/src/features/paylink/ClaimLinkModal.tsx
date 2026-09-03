@@ -56,7 +56,6 @@ export function ClaimLinkModal({
             badgeStyle={claimed ? "pending" : "awaitingClaim"}
           />
           <span className="ww-claim-modal__amount">${link.amount}</span>
-          {link.memo && <span className="ww-claim-modal__sub">“{link.memo}”</span>}
           <div className="ww-claim-modal__copy">
             <span className="ww-claim-modal__title">Claim your payment</span>
             <span className="ww-claim-modal__sub">
@@ -70,6 +69,7 @@ export function ClaimLinkModal({
         </div>
 
         <div className="ww-review-card">
+          {link.memo && <ConfirmationSheetDetailRow label="Note" value={link.memo} />}
           <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
           <ConfirmationSheetDetailRow
             label="Tx Hash"

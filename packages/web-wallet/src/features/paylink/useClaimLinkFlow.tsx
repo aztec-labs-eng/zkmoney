@@ -194,14 +194,16 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [fragment])
 
   // The account, when unlocked, lets `sync_note` run under a real scope so `claimableFrom` is
-  // read reliably; before that the placeholder sender serves.
+  // read reliably; before that the placeholder sender serves. The token service names the
+  // contract whose Transfer event carries the creator's memo — without it the memo read fails.
   const account = claimDeps?.account
+  const tokenService = claimDeps?.tokenService
   const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
       obsidionWallet && contractService
-        ? { wallet: obsidionWallet, contractService, account }
+        ? { wallet: obsidionWallet, contractService, account, tokenService }
         : undefined,
-    [obsidionWallet, contractService, account],
+    [obsidionWallet, contractService, account, tokenService],
   )
 
   // Grace window: the claim's timestamp check runs at inclusion, so offer nothing the chain would
