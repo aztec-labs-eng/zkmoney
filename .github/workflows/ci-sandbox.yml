@@ -661,9 +661,13 @@ jobs:
         with:
           path: |
             packages/backend/oxide-relayer/runtime
-          # v2: the previous key's archive also carried noir-contracts.js/dest, and restoring that
-          # is the bug described above — a new key is what stops the old entry being served.
-          key: oxide-runtime-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
+            packages/backend/resolver-service/runtime
+          # v3: the archive gained the resolver's runtime. Both are self-contained copies of the
+          # vendored yarn-project, built from the same pin, and each run.sh rebuilds when its own
+          # .vendor-sha disagrees — so a restore is validated the way a warm local run is. Neither
+          # carries deployment state: the relayer's sqlite is dropped below and the resolver keeps
+          # its data under data/, outside this path.
+          key: oxide-runtime-v3-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
