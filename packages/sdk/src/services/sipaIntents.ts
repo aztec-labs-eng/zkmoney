@@ -123,7 +123,8 @@ export interface SipaBroadcastParams {
  *
  * The payload picks the tier: `packIntentPayload` zero-pads to the smallest `intent_payload`
  * capacity that fits and names the entrypoint to call (a deposit takes the small tier,
- * registration the large one). Both tiers enqueue the same `sipa_broadcast_event()`.
+ * registration the large one). Every tier enqueues the same `sipa_broadcast_event()`, so a
+ * relayer matches one selector whichever the client picked.
  */
 export function buildSipaBroadcast(
   broadcaster: SIPABroadcasterContract,
