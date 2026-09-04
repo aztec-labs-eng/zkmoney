@@ -151,7 +151,7 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   const token = record.tokenAddress ?? deps.token
 
   const digest = buildRecoverErc20Digest({
-    sipa: EthAddress.fromString(record.sipaAddress),
+    contract: EthAddress.fromString(record.sipaAddress),
     chainId: BigInt(deps.chainId),
     target: EthAddress.fromString(deps.target),
     token: EthAddress.fromString(token),

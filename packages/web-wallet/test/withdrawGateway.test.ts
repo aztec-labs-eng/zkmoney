@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import { SWAP_ON_WITHDRAW_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { deriveSwapEscrowRecoveryKey } from "@obsidion/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -38,6 +39,12 @@ vi.mock("../src/features/onboarding/accountSetup", () => ({
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
+// The escrow's recovery signer derives from the passkey secret; an unlocked session answers it.
+const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
+const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ getSecretKey: mockSecretKey }),
+}))
 
 // The swap leg's sdk seams: PXE registration is side-effectful against a real PXE, so it is
 // stubbed; planSwapOnWithdraw / swapBroadcastCall stay real, which is what makes the
@@ -161,6 +168,13 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect(record.swapRelayerTip).toBe(SWAP_ON_WITHDRAW_RELAYER_TIP.toString())
     expect(record.phase).toBe("l2_mined")
 
+    // The escrow commits to a recovery signer only this wallet can re-derive, and to the factory
+    // its address came from — both stored, so a later recovery targets the same escrow.
+    expect(record.swapRecoveryAddress).toBe(
+      deriveSwapEscrowRecoveryKey(MASTER_SECRET, record.swapNonce!).address,
+    )
+    expect(record.swapEscrowFactory).toBe(SWAP_TUPLE.swapEscrowFactory)
+
     // ONE sponsored tx: the escrow deploy fits the smallest broadcast tier and the interaction is
     // handed to the burn as a TEE-unsigned batch member — a mined burn implies a mined broadcast.
     expect(broadcastTier).toHaveBeenCalledTimes(1)
@@ -210,6 +224,14 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "ETH"),
     ).rejects.toThrow(/swapEscrowFactory/)
+    expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+
+  it("fails before any record exists while the wallet is locked — no signer, no escrow", async () => {
+    mockSecretKey.mockResolvedValueOnce(undefined as never)
+    await expect(
+      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDC"),
+    ).rejects.toThrow(/Unlock your wallet/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
