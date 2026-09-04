@@ -19,6 +19,8 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({ network: "sandbox" }),
 }))
+const { registrationGateWitness } = vi.hoisted(() => ({ registrationGateWitness: vi.fn() }))
+vi.mock("../src/features/onboarding/registrationRail", () => ({ registrationGateWitness }))
 const { collectOnboardingKeys, buildClaimSubscribeWitness, setupPubkeyHalves } = vi.hoisted(() => ({
   collectOnboardingKeys: vi.fn(),
   buildClaimSubscribeWitness: vi.fn(),
@@ -123,8 +125,9 @@ const DEPLOYED_RAILS = [
 
 const NAME_CLAIM = { nameHash: new Uint8Array(32) }
 const SETUP_PUBKEY = { x: [1], y: [2] }
+const REGISTRATION_GATE = { kind: "registration", secret: "0x0", leafIndex: "0x9" }
 
-function manifestDeps(fpc: string, account: string) {
+function manifestDeps(fpc: string, account: string, initialized = false) {
   vi.clearAllMocks()
   loadClaimFpcPolicy.mockImplementation(async (_service: unknown, name: string) => ({
     rail: railByName(DEPLOYED_RAILS as never, name),
@@ -142,15 +145,16 @@ function manifestDeps(fpc: string, account: string) {
   collectOnboardingKeys.mockResolvedValue({ secretKey: "0xmsk", pubkeyHex: "0xpub" })
   buildClaimSubscribeWitness.mockResolvedValue(NAME_CLAIM)
   setupPubkeyHalves.mockReturnValue(SETUP_PUBKEY)
+  registrationGateWitness.mockResolvedValue({ gate: REGISTRATION_GATE })
   return {
     wallet: { pxe: {}, node: {} },
-    account: { getAddress: () => address(account), getIsInitialized: async () => false },
+    account: { getAddress: () => address(account), getIsInitialized: async () => initialized },
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue(BUNDLED) },
   } as never
 }
 
 describe("the rail a flow declares decides what its subscribe leg carries", () => {
-  it("keeps the account setup call off the broadcast rail", async () => {
+  it("mints a NameClaim witness on the broadcast rail, and keeps the account setup call off it", async () => {
     const sponsor = await claimSponsorContext(
       manifestDeps("0xfpc4", "0xacc4"),
       RAIL_REGISTRATION_BROADCAST,
@@ -162,13 +166,27 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
     // Not a policy limit — `railCarriesAccountSetup` keeps setup off this rail even though the
     // account is not initialized yet. It initializes on its first sponsored batch instead.
     expect(sponsor.subscribe?.setupPubkey).toBeUndefined()
+    expect(registrationGateWitness).not.toHaveBeenCalled()
   })
 
-  it("folds the account setup into the first batch on the sponsored rail", async () => {
+  it("takes the registration message on the sponsored rail, and folds account setup in", async () => {
     const sponsor = await claimSponsorContext(manifestDeps("0xfpc5", "0xacc5"), RAIL_REGISTERED)
 
     expect(sponsor.railId).toBe(1)
+    expect(sponsor.subscribe?.gate).toBe(REGISTRATION_GATE)
     expect(sponsor.subscribe?.setupPubkey).toBe(SETUP_PUBKEY)
+    // The registration gate builds its own binding, so nothing reads the name-claim store for it.
+    expect(buildClaimSubscribeWitness).not.toHaveBeenCalled()
+  })
+
+  it("leaves an initialized account's batch without a setup call", async () => {
+    const sponsor = await claimSponsorContext(
+      manifestDeps("0xfpc6", "0xacc6", true),
+      RAIL_REGISTERED,
+    )
+
+    expect(sponsor.subscribe?.gate).toBe(REGISTRATION_GATE)
+    expect(sponsor.subscribe?.setupPubkey).toBeUndefined()
   })
 
   it("fails naming the offered rails when the deployment has none under the declared name", async () => {

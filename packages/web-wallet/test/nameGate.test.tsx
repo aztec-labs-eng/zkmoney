@@ -5,12 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const loadWalletIdentity = vi.fn()
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity }))
+const useSponsoredRailPending = vi.fn()
+vi.mock("../src/features/onboarding/registrationRail", () => ({ useSponsoredRailPending }))
 
 const { NameGate } = await import("../src/App")
 
 /**
- * Sponsored rails bill through ClaimFPC, whose eligibility witness is the NameClaim. A nameless
- * account has none, so the attempt is stopped here with the reason rather than at the fee.
+ * Sponsored rails bill through ClaimFPC. The open rail admits an account the L1 registry
+ * registered, and the registry's proof is a name plus the L1->L2 message it emits. A nameless
+ * account never gets one, and a just-registered account gets one a few L1 blocks later, so the
+ * attempt is stopped here with the reason rather than at the fee.
  */
 describe("name gate on the sponsored routes", () => {
   let host: HTMLDivElement
@@ -18,6 +22,7 @@ describe("name gate on the sponsored routes", () => {
 
   beforeEach(() => {
     loadWalletIdentity.mockReset()
+    useSponsoredRailPending.mockReturnValue(false)
     host = document.createElement("div")
     document.body.appendChild(host)
     root = createRoot(host)
@@ -59,5 +64,22 @@ describe("name gate on the sponsored routes", () => {
     loadWalletIdentity.mockReturnValue(null)
     mount()
     expect(host.textContent).toContain("send screen")
+  })
+
+  it("holds a named account while its registration message is still in flight", () => {
+    loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+    useSponsoredRailPending.mockReturnValue(true)
+    mount()
+    expect(host.querySelector('[data-testid="registration-pending"]')).toBeTruthy()
+    expect(host.textContent).toContain("Finishing your registration")
+    expect(host.textContent).not.toContain("send screen")
+  })
+
+  it("opens the flow once the message lands", () => {
+    loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+    useSponsoredRailPending.mockReturnValue(false)
+    mount()
+    expect(host.textContent).toContain("send screen")
+    expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
   })
 })

@@ -29,6 +29,7 @@ import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
+import { useSponsoredRailPending } from "./features/onboarding/registrationRail"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
@@ -251,13 +252,16 @@ function WalletGate() {
 }
 
 /**
- * Routes whose only rail is ClaimFPC-sponsored. Eligibility comes from the NameClaim, so a nameless
- * account cannot pay for any of them. The block lands here, on the attempt, and says why — rather
- * than hiding the action up front or letting the flow fail at the fee once it is filled in.
+ * Routes whose only rail is ClaimFPC-sponsored. That rail admits an account the L1 registry
+ * registered, so a nameless account cannot pay for any of them, and a just-registered one cannot
+ * until the NamePortal's L1->L2 message reaches the rollup. Both blocks land here, on the attempt,
+ * and say why — rather than hiding the action up front or letting the flow fail at the fee.
  */
 export function NameGate() {
   const identity = loadWalletIdentity()
+  const registrationPending = useSponsoredRailPending()
   if (identity && !identity.handle) return <NameRequiredScreen />
+  if (registrationPending) return <NameRequiredScreen pending />
   return <Outlet />
 }
 
