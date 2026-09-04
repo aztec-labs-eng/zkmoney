@@ -255,19 +255,21 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
           onChange={(e) => setDestination(e.target.value)}
         />
       )}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-deposit-actions__link"
-        data-testid="manual-sweep"
-        onClick={() => void run()}
-        disabled={busy || (stage === "destination" && !destination)}
-      >
-        {busy
-          ? stage === "passkey"
-            ? notice ?? "Confirm your passkey…"
-            : SWEEP_STAGE_LABELS[stage as L1ExitStage]
-          : "Sweep manually"}
-      </button>
+      {!refusal && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-deposit-actions__link"
+          data-testid="manual-sweep"
+          onClick={() => void run()}
+          disabled={busy || (stage === "destination" && !destination)}
+        >
+          {busy
+            ? stage === "passkey"
+              ? (notice ?? "Confirm your passkey…")
+              : SWEEP_STAGE_LABELS[stage as L1ExitStage]
+            : "Sweep manually"}
+        </button>
+      )}
       {refusal && (
         <PasskeyRefusal
           error={refusal}

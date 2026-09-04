@@ -128,11 +128,19 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   const home = page.getByText("Balance", { exact: true })
   const accountFound = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByRole("button", { name: "Unlock with passkey" })
-  await expect(home.or(accountFound).or(unlock).first()).toBeVisible({ timeout: 180_000 })
+  // The /enter lane holds at the phone steps before it can ask for the tag.
+  const phoneSteps = page.getByTestId("phone-steps-continue")
+  await expect(home.or(accountFound).or(unlock).or(phoneSteps).first()).toBeVisible({
+    timeout: 180_000,
+  })
   if (await unlock.isVisible()) {
     await unlock.click()
     await continuePastPhoneSteps(page)
-  } else if (await accountFound.isVisible()) {
+  } else if (await phoneSteps.isVisible()) {
+    await phoneSteps.click()
+  }
+  await expect(home.or(accountFound).first()).toBeVisible({ timeout: 180_000 })
+  if (await accountFound.isVisible()) {
     await accountFound.fill(handle)
     await page.getByRole("button", { name: "Login" }).click()
   }
