@@ -17,6 +17,8 @@ const { getActiveCredentialId, getActiveStorageId, setActiveCredentialId, setAct
   await import("../src/platform/storage/activeStorage")
 const { hasRecordFor } = await import("../src/platform/auth/WebPasskeyIdentityMap")
 const { peekClaimStash, stashClaimLink } = await import("../src/features/paylink/claimStash")
+const { CONNECT_STASH_KEY } = await import("../src/features/contacts/connectReceive")
+const { WebPasskeyIdentityMap } = await import("../src/platform/auth/WebPasskeyIdentityMap")
 
 describe("forgetThisBrowser", () => {
   const assign = vi.fn()
@@ -40,8 +42,15 @@ describe("forgetThisBrowser", () => {
         entries: { "cred-a": { credentialId: "cred-a", rpId: "localhost", l2Address: "0xa" } },
       }),
     )
-    localStorage.setItem("obsidion.network", "testnet")
+    localStorage.setItem("webwallet.registration.terms", "{}")
+    localStorage.setItem("webwallet.admission", "{}")
+    localStorage.setItem("webwallet.hide-balances", "true")
+    localStorage.setItem("webwallet.passkeyEnv", "{}")
+    localStorage.setItem("obsidion.obsidion_network", "testnet")
+    localStorage.setItem("obsidion.obsidion_config:analytics.consent", "granted")
+    localStorage.setItem("zkm_bid", "b1")
     stashClaimLink("link")
+    sessionStorage.setItem(CONNECT_STASH_KEY, "{}")
 
     await forgetThisBrowser()
 
@@ -52,8 +61,38 @@ describe("forgetThisBrowser", () => {
     expect(localStorage.getItem("obsidion.bbb.obsidion_contacts")).toBeNull()
     expect(hasRecordFor("localhost", "cred-a")).toBe(false)
     expect(peekClaimStash()).toBeNull()
+    expect(sessionStorage.getItem(CONNECT_STASH_KEY)).toBeNull()
+    expect(localStorage.getItem("webwallet.registration.terms")).toBeNull()
+    expect(localStorage.getItem("webwallet.admission")).toBeNull()
+    expect(localStorage.getItem("webwallet.hide-balances")).toBeNull()
     // Per-device keys survive: they were written before any account existed.
-    expect(localStorage.getItem("obsidion.network")).toBe("testnet")
+    expect(Object.keys(localStorage).sort()).toEqual([
+      "obsidion.obsidion_config:analytics.consent",
+      "obsidion.obsidion_network",
+      "webwallet.passkeyEnv",
+      "zkm_bid",
+    ])
     expect(assign).toHaveBeenCalledWith("/claim")
+  })
+
+  it("with no active account still wipes every namespace and reloads", async () => {
+    localStorage.setItem("obsidion.aaa.obsidion_contacts", "a")
+    localStorage.setItem("obsidion.bbb.obsidion_contacts", "b")
+    await forgetThisBrowser()
+    expect(Object.keys(localStorage)).toEqual([])
+    expect(assign).toHaveBeenCalledWith("/claim")
+  })
+
+  it("still reloads when the breadcrumb wipe fails", async () => {
+    setActiveStorageId("aaa")
+    localStorage.setItem("obsidion.aaa.obsidion_contacts", "a")
+    const clear = vi
+      .spyOn(WebPasskeyIdentityMap.prototype, "clear")
+      .mockRejectedValueOnce(new Error("blocked"))
+    await expect(forgetThisBrowser()).rejects.toThrow("blocked")
+    expect(localStorage.getItem("obsidion.aaa.obsidion_contacts")).toBeNull()
+    expect(getActiveStorageId()).toBeNull()
+    expect(assign).toHaveBeenCalledWith("/claim")
+    clear.mockRestore()
   })
 })
