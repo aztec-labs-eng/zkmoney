@@ -22,9 +22,6 @@ address.
 4. **Your balance goes up once Ethereum's message settles on Aztec.** zk.money records the deposit
    before then, but you cannot spend it until it settles.
 
-<!-- CHECK: "should take a few minutes" is supplied copy and is a new claim. guides.md said "We do
-not publish a figure yet", and it is the only timing figure on the page. Confirm it before this
-publishes, because a reader will time their deposit against it. -->
 Deposits should take a few minutes. After 30 minutes without a transaction confirmation, zk.money
 treats the deposit as late and offers you the exits in Troubleshooting below.
 
