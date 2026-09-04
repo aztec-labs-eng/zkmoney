@@ -79,8 +79,11 @@ One-time setup:
 - Vercel dashboard: create the `desktop-download-web` project with Root Directory empty (the CLI
   runs with `--cwd packages/desktop-download-web`) and no connected Git repository (deploys come
   only from the workflow).
-- Vercel dashboard: attach `download.zk.money` and `docs.zk.money` to the production slot. DNS alone
-  serves nothing: Vercel issues the certificate only once the domain is attached on its side too.
+- Vercel dashboard: attach `download.zk.money` and `docs.zk.money` to the production slot. The
+  `docs` CNAME lives in `iac/accounts/prod/dns.tf` (`cname_records`, the project-specific target
+  from the Domains tab), applied from a workstation; the live `download` record was created by hand
+  and is not managed there. DNS alone serves nothing: Vercel issues the certificate only once the
+  domain is attached on its side too.
 - Vercel dashboard: a custom environment named `staging` (Project Settings > Environments). The
   `next` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
 - GitHub secrets: `VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
