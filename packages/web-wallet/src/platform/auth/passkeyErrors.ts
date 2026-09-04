@@ -77,6 +77,28 @@ export class NoWalletForPasskeyError extends PasskeyPolicyError {
   }
 }
 
+/** This browser reports no way to reach a phone, or is too old to have one. */
+export class PhoneUnreachableError extends PasskeyPolicyError {
+  constructor() {
+    super(
+      "This browser can't reach your phone to unlock the wallet. Update it, or open zk.money in a " +
+        "current version of Chrome or Safari.",
+    )
+    this.name = "PhoneUnreachableError"
+  }
+}
+
+/** This browser's record says the credential's key was rotated: its PRF never reproduces the account key. */
+export class RotatedCredentialError extends PasskeyPolicyError {
+  constructor() {
+    super(
+      "This passkey's key changed, so it no longer opens the wallet. Sign in with the passkey you " +
+        "created the wallet with.",
+    )
+    this.name = "RotatedCredentialError"
+  }
+}
+
 /** More than one candidate key was anchored: nothing was written. */
 export class AmbiguousPasskeyError extends PasskeyPolicyError {
   constructor() {
@@ -87,4 +109,12 @@ export class AmbiguousPasskeyError extends PasskeyPolicyError {
 
 export function isPasskeyPolicyError(err: unknown): err is PasskeyPolicyError {
   return err instanceof PasskeyPolicyError
+}
+
+/** No passkey session on this device: not a refusal, the screen re-enters through `/enter`. */
+export class NoPasskeySessionError extends Error {
+  constructor() {
+    super("no passkey session on this device — enter with your passkey first")
+    this.name = "NoPasskeySessionError"
+  }
 }
