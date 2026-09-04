@@ -35,6 +35,7 @@ import {
   swapBroadcastCall,
   type ObsidionAccount,
   type ObsidionWallet,
+  type SwapOnWithdrawOutput,
   type SwapOnWithdrawPlan,
   type SwapOnWithdrawQuote,
   type TokenService,
@@ -173,10 +174,68 @@ export function submitSponsoredWithdrawal(
   )
 }
 
-/** The swap leg, fully built during planning: the plan the record persists and the broadcast riding the burn tx. */
-interface SwapLeg {
+/** The swap leg, fully built during planning: the plan the record persists, the broadcast riding
+ *  the burn tx, and the portal cut the record persists beside the tips. */
+export interface SwapLeg {
+  output: SwapOnWithdrawOutput
   plan: SwapOnWithdrawPlan
   broadcast: ContractFunctionInteraction
+  fpcFundingCut: bigint
+}
+
+/**
+ * Plan the swap leg of a burn. A non-DAI output burns to oxide's counterfactual SwapEscrow instead
+ * of the recipient, and the SIPABroadcaster L1-operation broadcast that tells relayers to deploy it
+ * rides the SAME sponsored tx as the burn (`teeUnsignedInteractions`, oxide's own seam) — a mined
+ * burn implies a mined broadcast. Call it before the record exists, so a bad manifest aborts with
+ * nothing persisted and the escrow args land on the record pre-sign. Undefined for DAI.
+ */
+export async function planSwapLeg(
+  wallet: ObsidionWallet,
+  receiveAsset: WithdrawalReceiveAsset,
+  recipient: Address,
+  amount: bigint,
+): Promise<SwapLeg | undefined> {
+  if (receiveAsset === "DAI") return undefined
+  const tuple = await getOxideTuple(getConfig())
+  const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
+  const fpcFundingCut = await readFpcFundingCut(
+    l1PublicClient(getConfig()),
+    requireTupleField(tuple, "portal") as Address,
+  )
+  const plan = planSwapOnWithdraw({
+    swapEscrowFactory,
+    output: receiveAsset,
+    l1Recipient: recipient,
+    amount,
+    processorTip: WITHDRAW_PROCESSOR_TIP,
+    proverTip: 0n,
+    fpcFundingCut,
+    relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
+  })
+  const broadcast = await buildSwapBroadcast(wallet, plan, {
+    swapEscrowFactory,
+    dai: requireTupleField(tuple, "token") as Address,
+    broadcaster: requireTupleField(tuple, "l2SipaBroadcaster"),
+  })
+  return { output: receiveAsset, plan, broadcast, fpcFundingCut }
+}
+
+/** What a swap leg writes on the record pre-sign, plus the confirm-time quote for the detail sheet. */
+export function swapRecordFields(
+  swap: SwapLeg | undefined,
+  quote?: SwapOnWithdrawQuote,
+): Partial<WithdrawalRecord> {
+  if (!swap) return {}
+  return {
+    swapOutput: swap.output,
+    swapEscrow: swap.plan.escrow,
+    swapNonce: swap.plan.escrowArgs.nonce,
+    swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
+    swapFpcFundingCut: swap.fpcFundingCut.toString(),
+    swapEstimatedOut: quote?.amountOut.toString(),
+    swapOutputDecimals: quote?.decimals,
+  }
 }
 
 async function submitSponsoredWithdrawalFlow(
@@ -209,40 +268,12 @@ async function submitSponsoredWithdrawalFlow(
   const operationId = nextOperationId("withdraw")
   const localId = newWithdrawalLocalId()
 
-  // A non-DAI output burns to oxide's counterfactual SwapEscrow instead of the recipient, and the
-  // SIPABroadcaster L1-operation broadcast that tells relayers to deploy it rides the SAME
-  // sponsored tx as the burn (`teeUnsignedInteractions`, oxide's own seam) — a mined burn implies
-  // a mined broadcast. Plan + broadcast are built before the record, so a bad manifest aborts
-  // with nothing persisted and the escrow args land on the record pre-sign.
-  const swapOutput = receiveAsset === "DAI" ? undefined : receiveAsset
-  let swap: SwapLeg | undefined
-  let fpcFundingCut: bigint | undefined
-  if (swapOutput) {
-    const tuple = await getOxideTuple(getConfig())
-    const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
-    fpcFundingCut = await readFpcFundingCut(
-      l1PublicClient(getConfig()),
-      requireTupleField(tuple, "portal") as Address,
-    )
-    const plan = planSwapOnWithdraw({
-      swapEscrowFactory,
-      output: swapOutput,
-      l1Recipient: recipient,
-      amount: parseUnits(amountDisplay, DEFAULT_DECIMALS),
-      processorTip: WITHDRAW_PROCESSOR_TIP,
-      proverTip: 0n,
-      fpcFundingCut,
-      relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
-    })
-    swap = {
-      plan,
-      broadcast: await buildSwapBroadcast(deps.wallet, plan, {
-        swapEscrowFactory,
-        dai: requireTupleField(tuple, "token") as Address,
-        broadcaster: requireTupleField(tuple, "l2SipaBroadcaster"),
-      }),
-    }
-  }
+  const swap = await planSwapLeg(
+    deps.wallet,
+    receiveAsset,
+    recipient,
+    parseUnits(amountDisplay, DEFAULT_DECIMALS),
+  )
 
   const record = await store.create({
     localId,
@@ -255,17 +286,7 @@ async function submitSponsoredWithdrawalFlow(
     phase: "submitting",
     startTime: Date.now(),
     deployment: await currentDeployment(),
-    ...(swap
-      ? {
-          swapOutput,
-          swapEscrow: swap.plan.escrow,
-          swapNonce: swap.plan.escrowArgs.nonce,
-          swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
-          swapFpcFundingCut: fpcFundingCut?.toString(),
-          swapEstimatedOut: quote?.amountOut.toString(),
-          swapOutputDecimals: quote?.decimals,
-        }
-      : {}),
+    ...swapRecordFields(swap, quote),
   })
 
   try {

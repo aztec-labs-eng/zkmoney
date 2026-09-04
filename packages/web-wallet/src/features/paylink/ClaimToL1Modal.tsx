@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import type { AddressScreener } from "@obsidion/front-core"
+import type { SwapOnWithdrawQuote } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -17,7 +18,14 @@ import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { WITHDRAW_TIP_DISPLAY } from "../withdraw/WithdrawToWalletModal"
+import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
+import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import type { WithdrawStage } from "../withdraw/withdrawGateway"
+import {
+  useSwapMinimumAtomic,
+  useWithdrawalQuote,
+  WithdrawalEstimate,
+} from "../withdraw/withdrawQuote"
 import type { PaymentLink } from "./types"
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
@@ -25,12 +33,16 @@ export interface ClaimToL1Choice {
   recipient: Address
   screener: AddressScreener
   walletName?: string
+  /** DAI burns straight to the recipient; anything else routes through oxide's swap escrow. */
+  receiveAsset: WithdrawalReceiveAsset
+  /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
+  quote?: SwapOnWithdrawQuote
 }
 
 /**
  * Withdraw a paylink straight to Ethereum: the withdraw screen's recipient form (typed, pasted,
- * saved, or the connected wallet), a confirmation, then the burn. The amount is the whole escrow,
- * so there is no amount step; the processor tip comes out of it. The passkey ceremony is the last
+ * saved, or the connected wallet), a confirmation with the output asset, then the burn. The amount
+ * is the whole escrow, so there is no amount step; the fees come out of it. The passkey ceremony is the last
  * beat needing the user: past it the modal closes and pops the notification panel, where the
  * withdrawal record's live row carries the proof (mirrors `WithdrawToWalletModal`).
  */
@@ -58,6 +70,7 @@ export function ClaimToL1Modal({
   const saved = useSavedL1Wallets()
   const [recipient, setRecipient] = useState("")
   const [walletName, setWalletName] = useState("")
+  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
   const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
   const [stage, setStage] = useState<WithdrawStage>("building")
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
@@ -71,6 +84,21 @@ export function ClaimToL1Modal({
   )
 
   useProvingOutcome(phase === "working", "paylink-claim-l1", stage)
+
+  const amountAtomic = parseUnits(link.amount, DEFAULT_DECIMALS)
+  const receiveOption = withdrawalReceiveAsset(receiveAsset)
+  // A swap route must leave the escrow something to swap once the tips and the portal's FPC cut
+  // come out, or the plan throws at submit. The floor is per-deployment, so it comes off the manifest.
+  const swapMinimumAtomic = useSwapMinimumAtomic(receiveAsset)
+  const belowSwapFloor = !receiveOption.direct && amountAtomic <= swapMinimumAtomic
+  // The burn is the whole escrow; the quote nets the tips off its own input.
+  const quote = useWithdrawalQuote({
+    receiveAsset,
+    amountDisplay: link.amount,
+    amountInDecimals: DEFAULT_DECIMALS,
+    enabled: !belowSwapFloor,
+    network: config.network,
+  })
 
   const handOff = useCallback(() => {
     if (handedOff.current) return
@@ -96,17 +124,30 @@ export function ClaimToL1Modal({
   }, [stage])
 
   const run = async () => {
-    if (!ready) return
+    if (!ready || belowSwapFloor) return
     setPhase("working")
     setStage("building")
     setBeat("preparing")
     cancelled.current = false
     handedOff.current = false
     try {
-      await onConfirm({ recipient: getAddress(recipient), screener, walletName: name }, (s) => {
-        if (s === "proving" && cancelled.current) throw new Error("Cancelled")
-        setStage(s)
-      })
+      await onConfirm(
+        {
+          recipient: getAddress(recipient),
+          screener,
+          walletName: name,
+          receiveAsset,
+          // Only a real swap quote is worth persisting — the direct route's "quote" is the input.
+          quote:
+            !receiveOption.direct && quote.status === "ready"
+              ? { amountOut: quote.amountOut, decimals: quote.decimals }
+              : undefined,
+        },
+        (s) => {
+          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          setStage(s)
+        },
+      )
       // Mined before it signed (already-authorized session): leave the way a hand-off would.
       if (!handedOff.current) onClose()
     } catch (e) {
@@ -141,7 +182,6 @@ export function ClaimToL1Modal({
       ? `${name} · ${shortAddr(recipient)}`
       : shortAddr(recipient)
     : ""
-  const amountAtomic = parseUnits(link.amount, DEFAULT_DECIMALS)
   const received =
     amountAtomic > WITHDRAW_PROCESSOR_TIP ? amountAtomic - WITHDRAW_PROCESSOR_TIP : 0n
 
@@ -286,24 +326,42 @@ export function ClaimToL1Modal({
                     Ethereum (ERC20)
                   </b>
                 </div>
+                <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
                 <div className="ww-deposit__fact">
                   <span>Paylink amount</span>
                   <b>{usdFigure(link.amount)}</b>
                 </div>
+                {/* The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip); the
+                    direct route pays the processor tip alone. */}
                 <div className="ww-deposit__fact">
                   <span>Fee</span>
-                  <b>-{usdFigure(WITHDRAW_TIP_DISPLAY)}</b>
+                  <b>
+                    {receiveOption.direct
+                      ? `-${usdFigure(WITHDRAW_TIP_DISPLAY)}`
+                      : swapMinimumAtomic > 0n
+                      ? `-${usdFigure(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS))}`
+                      : "$--"}
+                  </b>
                 </div>
                 <hr className="ww-divider" />
-                <div className="ww-deposit__fact">
-                  <span>You receive</span>
-                  <b>{usdFigure(formatUnits(received, DEFAULT_DECIMALS))}</b>
-                </div>
+                {receiveOption.direct ? (
+                  <div className="ww-deposit__fact">
+                    <span>You receive</span>
+                    <b>{usdFigure(formatUnits(received, DEFAULT_DECIMALS))}</b>
+                  </div>
+                ) : (
+                  <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
+                )}
               </div>
+              {belowSwapFloor && (
+                <span className="ww-pay__error">
+                  This link holds too little to cover the swap fees
+                </span>
+              )}
             </div>
             <PrimaryGradientButton
               title={ready ? "Confirm Withdrawal" : "Connecting…"}
-              isDisabled={!ready}
+              isDisabled={!ready || belowSwapFloor}
               onClick={run}
               style={{ width: "100%", height: 48 }}
             />

@@ -262,7 +262,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // Registered in `running` like an ordinary claim, so a remount mid-prove re-attaches to the
   // collapsed toast instead of offering Accept again. The stash clears only once the burn mined.
   const claimToL1 = (
-    { recipient, screener, walletName }: ClaimToL1Choice,
+    { recipient, screener, walletName, receiveAsset, quote }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link) return Promise.resolve()
@@ -284,6 +284,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
           entry.listeners.forEach((l) => l(s))
         },
         walletName,
+        receiveAsset,
+        quote,
       )
         .then(() => clearClaimStash(owned))
         .finally(() => running.delete(owned)),
