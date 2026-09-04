@@ -255,7 +255,9 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
       pubkey: created.pubkey,
       isMskRoot: false,
     })
-    await expect(service.recoverPasskey(created.credentialId)).rejects.toThrow(/rotated signing/)
+    await expect(service.recoverPasskey(created.credentialId)).rejects.toMatchObject({
+      name: "RotatedCredentialError",
+    })
   })
 
   it("fresh browser (no record): two assertions recover the key, both candidates come back", async () => {
@@ -428,7 +430,9 @@ describe("WebAlphaAuthService.unlock", () => {
         pubkey: second.pubkey,
         isMskRoot: false,
       })
-      await expect(service.recoverPasskey(second.credentialId)).rejects.toThrow(/rotated signing/)
+      await expect(service.recoverPasskey(second.credentialId)).rejects.toMatchObject({
+        name: "RotatedCredentialError",
+      })
       expect(getActiveCredentialId()).toBe(a.credentialId)
     } finally {
       restore()
@@ -565,6 +569,8 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
       pubkey: created.pubkey,
       isMskRoot: false,
     })
-    await expect(service.adoptKnownPasskey(hint)).rejects.toThrow(/rotated/)
+    await expect(service.adoptKnownPasskey(hint)).rejects.toMatchObject({
+      name: "RotatedCredentialError",
+    })
   })
 })
