@@ -1,17 +1,33 @@
 import { describe, expect, it } from "vitest"
-import { bytesToHex, concat, keccak256, toBytes, type Hex } from "viem"
-import { privateKeyToAccount } from "viem/accounts"
+import { bytesToHex, concat, keccak256, toBytes, toHex, type Hex } from "viem"
+import { privateKeyToAccount, publicKeyToAddress } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
+import { deriveXmtpSigner } from "@obsidion/sdk"
 
 import {
   deriveBootstrapKey,
   deriveStealthKey,
+  deriveXmtpPublicKey,
   type FieldLike,
 } from "../../src/oxide/oxideAccountKeys"
 
 // Fixed wallet secret — mimics Aztec `Fr.toString()` (0x + 64 hex).
 const SECRET: FieldLike = { toString: () => `0x${"11".repeat(32)}` }
 const SECRET_2: FieldLike = { toString: () => `0x${"22".repeat(32)}` }
+
+describe("oxideAccountKeys — deriveXmtpPublicKey", () => {
+  it.each([1n, BigInt(SECRET.toString()), BigInt(SECRET_2.toString())])(
+    "matches the wallet's XMTP identity for secret %s",
+    (secret) => {
+      const masterSecret = { toString: () => toHex(secret, { size: 32 }) }
+      const key = deriveXmtpPublicKey(masterSecret)
+      const publicKey = concat(["0x04", toHex(key.x, { size: 32 }), toHex(key.y, { size: 32 })])
+
+      expect(publicKeyToAddress(publicKey)).toBe(deriveXmtpSigner(secret).address)
+      expect(deriveXmtpPublicKey(masterSecret)).toEqual(key)
+    },
+  )
+})
 
 // Independent reconstruction of oxide's `deriveScalar` (account_keys.ts) — the test
 // asserts byte-for-byte parity with oxide's formula, not merely internal determinism.
