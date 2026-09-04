@@ -28,11 +28,7 @@ export const DOC_PREFIXES = ["docs/"]
  * download page imports it with `?raw`, and its route/link tests read it. Editing one changes what
  * ships, so it must not be stripped before the flags are computed.
  */
-export const BUNDLED_DOC_PATHS = [
-  "packages/desktop-download-web/content/",
-  "packages/web-wallet-desktop/USER-GUIDE.md",
-  "packages/web-wallet-desktop/HOW-IT-WORKS.md",
-]
+export const BUNDLED_DOC_PATHS = ["packages/desktop-download-web/content/"]
 
 export const isBundledDoc = (f) => BUNDLED_DOC_PATHS.some((p) => f.startsWith(p))
 

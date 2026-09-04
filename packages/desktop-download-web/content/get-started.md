@@ -9,11 +9,11 @@ be given out.** You can unlock your passkey with your face, your fingerprint, a 
 key.
 
 zk.money computes your master secret key from your passkey at each sign-in and holds it in device
-memory only. This key controls your money. No one in the system ever receives your passkey or your
+memory only. This key controls your funds. No one in the system ever receives your passkey or your
 master secret key, and no one in the system can reset either.
 
 If you lose every device and credential that can produce your passkey, you lose the wallet. There is
-no escrow and no reset. Read [Trust and exit](/docs/trust-and-exit) before you put funds into
+no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into
 zk.money.
 
 Your passkey provider must support the WebAuthn PRF extension. These credential providers support
@@ -24,24 +24,23 @@ the WebAuthn PRF extension: iCloud Keychain, Google Password Manager, 1Password,
 Your tag is a name you choose for your wallet. Some tags are reserved, so zk.money will refuse them
 if you attempt to claim them. Your tag and your account address are a public pair on Ethereum. Treat
 your tag as public, although no one can see the transfers, amounts, or participants in the zk.money
-transactions that occur on the Aztec Network. See [Trust and exit](/docs/trust-and-exit).
+transactions that occur on the Aztec Network. See [Privacy](/docs/privacy).
 
 ## What you need to get started
 
 - A passkey that supports the WebAuthn PRF extension.
-- A first deposit of at least 5 US dollars, plus a one-time tag fee of 10 US dollars.
+- A first deposit of at least $5, plus a one-time tag fee of $10.
   - Note: the sign-up flow has two ways to avoid the one-time tag fee. (1) Prove that you own a
     wallet from the prior zk.money system that sunset in 2024. (2) Get three people to claim
     zk.money tags through your share link. Either one claims your tag for free. The first deposit of
-    at least 5 US dollars is still required.
+    at least $5 is still required.
 
 ## How to get started
 
-<!-- TODO: link "the sign-up flow" in step 1. No URL yet. -->
 1. Navigate to the sign-up flow.
 2. You type the tag you want.
 3. You create a passkey. You confirm with your face, your fingerprint, or your key.
-4. You make a first deposit of at least 5 US dollars, plus the one-time tag fee of 10 US dollars,
+4. You make a first deposit of at least $5, plus the one-time tag fee of $10,
    unless it has been waived by proving ownership of a wallet from the prior zk.money system or by
    three people claiming tags through your share link. You pay the Ethereum gas on that deposit.
    The fee comes out of the deposit, and the rest becomes your balance.

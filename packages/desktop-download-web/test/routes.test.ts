@@ -9,34 +9,34 @@ const FAQ_LIVE = visibleFaq(parseFaq(faqJson), { showDrafts: SHOW_DRAFTS }).leng
 
 const EXPECTED_ROUTES = [
   "/docs",
+  ...(FAQ_LIVE ? ["/docs/faq"] : []),
   "/docs/get-started",
   "/docs/deposit",
   "/docs/send-and-receive",
   "/docs/withdraw",
   "/docs/limits",
-  "/docs/trust-and-exit",
+  "/docs/trust",
+  "/docs/privacy",
+  "/docs/exit",
   "/docs/glossary",
-  ...(FAQ_LIVE ? ["/docs/faq"] : []),
-  "/guide",
-  "/how-it-works",
+  "/docs/desktop",
+  "/docs/how-it-works",
 ]
 
 const EXPECTED_NAV = [
+  { group: "Overview", labels: ["Overview", ...(FAQ_LIVE ? ["FAQ"] : [])] },
   {
-    group: "zk.money",
-    labels: [
-      "Overview",
-      "Get started",
-      "Put money in",
-      "Receive and send money",
-      "Take money out",
-      "Limits and availability",
-      "Trust and exit",
-      "Glossary",
-      ...(FAQ_LIVE ? ["FAQ"] : []),
-    ],
+    group: "Using zk.money",
+    labels: ["Get started", "Deposit", "Receive and send", "Withdraw"],
   },
-  { group: "Desktop app", labels: ["User guide", "How the desktop app works"] },
+  {
+    group: "About the system",
+    labels: ["Limits and availability", "Trust model", "Privacy", "Exiting zk.money", "Glossary"],
+  },
+  {
+    group: "Run zk.money locally",
+    labels: ["Using the desktop app", "How the local app works"],
+  },
 ]
 
 const DRAFT: FaqEntry = { id: "a", status: "draft", question: "Draft?", answer: "Hidden." }
@@ -69,11 +69,11 @@ describe("the FAQ route on a production build", () => {
     expect(labels(pages)).not.toContain("FAQ")
   })
 
-  it("appears after Glossary, with a sidebar link, once an entry is published", () => {
+  it("appears under Overview, with a sidebar link, once an entry is published", () => {
     const pages = buildDocPages([DRAFT, PUBLISHED], PRODUCTION)
     const keys = Object.keys(pages)
-    expect(keys.indexOf("/docs/faq")).toBe(keys.indexOf("/docs/glossary") + 1)
-    expect(keys.indexOf("/docs/faq")).toBe(keys.indexOf("/guide") - 1)
+    expect(keys.indexOf("/docs/faq")).toBe(keys.indexOf("/docs") + 1)
+    expect(pages["/docs/faq"].nav.group).toBe(pages["/docs"].nav.group)
     expect(labels(pages)).toContain("FAQ")
   })
 
@@ -121,10 +121,10 @@ describe("resolveRoute", () => {
   })
 
   it("ignores trailing slashes", () => {
-    expect(resolveRoute("/guide/")).toEqual({
+    expect(resolveRoute("/docs/desktop/")).toEqual({
       kind: "doc",
-      path: "/guide",
-      page: DOC_PAGES["/guide"],
+      path: "/docs/desktop",
+      page: DOC_PAGES["/docs/desktop"],
     })
     expect(resolveRoute("///")).toEqual({ kind: "download" })
   })

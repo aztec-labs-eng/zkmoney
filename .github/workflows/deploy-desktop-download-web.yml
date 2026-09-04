@@ -49,8 +49,6 @@ on:
       # src/main.tsx bundles the design-system CSS + Sen font via relative imports.
       - "packages/design-system/**"
       # src/docs.ts bundles the desktop user docs; editing them must redeploy the page.
-      - "packages/web-wallet-desktop/USER-GUIDE.md"
-      - "packages/web-wallet-desktop/HOW-IT-WORKS.md"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"
@@ -142,8 +140,6 @@ jobs:
             const RELEVANT = [
               'packages/desktop-download-web/',
               'packages/design-system/',
-              'packages/web-wallet-desktop/USER-GUIDE.md',
-              'packages/web-wallet-desktop/HOW-IT-WORKS.md',
               'pnpm-lock.yaml',
               'pnpm-workspace.yaml',
               'package.json',

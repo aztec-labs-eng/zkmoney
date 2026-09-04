@@ -2,7 +2,7 @@
 
 ## Where you can use zk.money
 
-Our terms do not permit use of zk.money from these places.
+The terms of use do not permit use of zk.money from these places.
 
 - Iran
 - North Korea
@@ -25,25 +25,25 @@ Deposits come from Ethereum only. A token on any other chain cannot reach a depo
 
 ## How much you can move
 
-Every deposit, every payment and every withdrawal must stay below **2,500 US dollars**. The cap is
+Every deposit, every payment and every withdrawal must stay below **$2,500**. The cap is
 on each transaction, not on your balance: you can hold more than that, and move it in separate
 transactions. Only deposits warn you first — zk.money stops a deposit that is over the cap before
 you send it, while a payment or a withdrawal over the cap fails when you make it.
 
-Deposits also share one limit of **50,000 US dollars per day, across all users**. Every deposit
+Deposits also share one limit of **$50,000 per day, across all users**. Every deposit
 draws from the same bucket, and it fills again as time passes: there is no daily reset, and no share
 reserved for you. If a deposit is larger than the space left, zk.money does not check before it
 tries and the Ethereum transaction fails. Your funds stay at the deposit address and are not lost.
 Try again later, or send them back to an Ethereum address you control from your activity list.
 
 The caps exist for two reasons. They hold down the loss in the failure described on
-[Trust and exit](/docs/trust-and-exit). They are also a launch safeguard, while the system is new.
+[Trust model](/docs/trust). They are also a launch safeguard, while the system is new.
 
 ## What it costs
 
 **Funds in.** Two fixed amounts come out of a deposit. The first pays the relayer that moves your
 deposit from its arrival address into the network. The second funds the contract that pays your
-network fees. Each one is 0.25 in the deposited token, so about 0.50 US dollars leaves a deposit
+network fees. Each one is 0.25 in the deposited token, so about $0.50 leaves a deposit
 before it reaches your balance.
 
 **Funds out.** A withdrawal pays 0.10 to whoever sends the last Ethereum transaction, and
@@ -55,7 +55,7 @@ whatever it is. A deposit of 100 USDC does not become 100 DAI.
 
 **Network fees inside zk.money.** No network fees are paid in zk.money today. You get **100 free
 transactions per day**.
-A payment, a withdrawal, a paylink and a cancel each use one.
+A payment, a withdrawal, a payment link and a cancel each use one.
 
 Sponsorship is not guaranteed. It stops while the contract that funds it is empty, and while the
 Aztec Network's fee is higher than that contract will pay. You cannot pay a network fee out of your
@@ -65,26 +65,22 @@ balance instead, so your transactions wait until sponsorship resumes.
 a job yourself: "Sweep now" on a late deposit, the last transaction of a withdrawal that no relayer
 finalises, or sending a failed deposit back to an address you control.
 
-**The tag.** Claiming a tag costs a one-time fee of 10 US dollars. It comes out of your first deposit,
-which must be at least 5 US dollars plus the fee. The sign-up flow can waive the fee: see
+**The tag.** Claiming a tag costs a one-time fee of $10. It comes out of your first deposit,
+which must be at least $5 plus the fee. The sign-up flow can waive the fee: see
 [Get started](/docs/get-started).
 
 There is no charge beyond the amounts above.
 
 The free fee cover is subject to change in the future. There is no date for when it ends.
 
-<!-- QUESTION (Harry): do the docs need to describe address screening at all, or does that belong in
-the terms of service? Also mentioned on Take money out (the screening step) and Trust and exit (who
-can stop your funds); the three would go together. Possibly a legal question. -->
 ## Address screening
 
-Ethereum addresses are screened against a sanctions policy using Predicate. The check runs off the
-chain.
+Ethereum addresses are screened against a sanctions policy using Predicate. The check runs offchain.
 
 The wallet you deposit from and the address you withdraw to are both screened.
 
-The check runs as you type an address, and again when you confirm, before anything is spent. A blocked
-address stops you there.
+The check runs as you type an address, and again when you confirm, before anything is spent. A
+blocked address stops you there.
 
 - A blocked deposit wallet reads: "This wallet can't be used to deposit. Connect a different one."
 - A blocked withdrawal address reads: "This address can't receive withdrawals."

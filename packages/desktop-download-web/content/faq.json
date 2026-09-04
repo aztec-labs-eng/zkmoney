@@ -3,37 +3,37 @@
     "id": "what-is-zk-money",
     "status": "draft",
     "question": "What is zk.money?",
-    "answer": "zk.money is an open source, self-custodial wallet that lets people send and receive crypto privately, available in your browser or as a desktop app, built by Aztec Labs. Your funds are held privately on Aztec, so balances, amounts and history aren't published on a public ledger. Deposit stablecoins from Ethereum, pay people by tag, share payment links, and withdraw back to Ethereum at any time. You hold your own keys; nobody else can move your funds."
+    "answer": "zk.money is an open source, self-custodial wallet that lets people send and receive crypto privately, available in your browser or as a locally-run desktop app. Your funds are held privately on the Aztec Network, so balances, amounts and history are not published on a public chain.\n\nUsers can deposit from Ethereum, pay people via their tags, share payment links, and withdraw back to Ethereum at any time. You hold your own keys; nobody else can move your funds."
   },
   {
     "id": "same-zk-money-as-before",
     "status": "draft",
     "question": "Is this the same zk.money as before?",
-    "answer": "Same name, new product. The original zk.money was Aztec's private DeFi app on Aztec Connect, which stopped accepting deposits in 2023 and shut down in March 2024. Accounts and funds don't carry over."
+    "answer": "Same name, but a new product on a new architecture. The original zk.money was a private DeFi app on Aztec Connect, which stopped accepting deposits in 2023 and shut down in March 2024. Accounts and funds do not carry over.\n\nThe first zk.money proved demand, with 75,000+ unique wallets and $100M+ in volume within the first year. Then, we spent three years building and launching the Aztec Network, the decentralized privacy layer that lets systems like zk.money scale to mainstream use."
   },
   {
     "id": "network-and-tokens",
     "status": "draft",
     "question": "What network is zk.money built on, and which tokens can I use?",
-    "answer": "zk.money runs on the Aztec Network, a privacy-focused Layer 2 on Ethereum. Transactions are proven on your device before they're sent, so your keys and balances never leave it. At launch your balance is held in DAI, with more tokens added over time. You can deposit DAI directly, or send USDC or USDT and they're swapped to DAI as they come in. Withdrawals go back to Ethereum mainnet."
+    "answer": "zk.money runs on the Aztec Network, a privacy-focused Layer 2 on Ethereum. Transactions are proven on your device before they are sent, so your keys and balances never leave it. At launch your balance is held in DAI, with more tokens added over time. You can deposit DAI directly, or send USDC or USDT and they are swapped to DAI as they come in. Withdrawals go back to Ethereum mainnet."
   },
   {
     "id": "who-can-see-my-payments",
     "status": "draft",
     "question": "Who can see my payments?",
-    "answer": "No one. Amounts, sender, recipient and balances are private on the Aztec Network, and that includes zk.money itself; its services only see operational metadata like deposit-address requests, and no operator can redirect your funds. Two things are public by design: your tag, so people can pay you by name, and the Ethereum side of deposits and withdrawals. Ethereum itself is a public chain, so anything that crosses into or out of it is visible there, as it would be for any Ethereum transaction."
+    "answer": "Deposits and withdrawals to Ethereum are public by design, as they would be for any Ethereum transaction. Within the zk.money system, no one can see your transactions.\n\nAmounts, sender, recipient and balances are private on the Aztec Network, and that includes zk.money itself: its services see only operational metadata, such as deposit-address requests, and no operator can redirect your funds. The one other thing that is public by design is your tag, so people can pay you by name."
   },
   {
     "id": "is-my-tag-private",
     "status": "draft",
     "question": "Is my tag private?",
-    "answer": "No. Your tag (`alice.zk.money`) is a public handle so people can pay you by name. Tags are first come, first served: pick any name that isn't taken (a small number of well-known names are reserved). What stays private is what you do with your funds: amounts, balances, payment history, and who you transact with."
+    "answer": "Your tag is a public handle, so people can pay you by name. Everything you do with it stays private: your amounts, your balance, your payment history, and who you transact with.\n\nTags are first come, first served. Pick any name that is not taken; a small number of well-known names are reserved."
   },
   {
     "id": "can-zk-money-freeze-my-account",
     "status": "draft",
     "question": "Can zk.money freeze my account or block my funds?",
-    "answer": "No. Nobody can spend or take your funds; only you control them. zk.money's services can pause or refuse service, and a portal freeze stops the network, but even then your existing balance can still be withdrawn."
+    "answer": "No. Nobody can spend or take your funds; only you control them. Individual operating roles within zk.money can go down or refuse service, and a portal freeze can stop the Aztec Network, but even then your existing balance can still be withdrawn."
   },
   {
     "id": "seed-phrase-and-lost-passkey",
@@ -44,25 +44,25 @@
   {
     "id": "receive-from-non-users",
     "status": "draft",
-    "question": "Can I receive money from someone who doesn't use zk.money?",
-    "answer": "Yes. Anyone can send DAI, USDC or USDT to your Ethereum deposit address from any wallet or exchange, like a normal transfer. They don't need an account, and the deposit is swept into your private balance automatically. Each deposit address is single-use, so get a fresh one for every payment. Only the Ethereum side is public."
+    "question": "Can I receive funds from someone who does not use zk.money?",
+    "answer": "Yes. Anyone can send DAI, USDC or USDT to your Ethereum deposit address from any wallet or exchange, like a normal transfer. They do not need a zk.money account, and the deposit is swept into your private balance automatically. Each deposit address is single-use, so get a fresh one for every payment. Only transactions originating from, or withdrawing to, Ethereum are public."
   },
   {
     "id": "what-is-a-payment-link",
     "status": "draft",
     "question": "What is a payment link?",
-    "answer": "A payment link holds funds: you lock an amount, share the link, and whoever you send it to claims it with their passkey. They do not need an account beforehand. An email link can only be claimed by someone who signs in with Google or Apple using the specified email address, verified with a zero-knowledge proof so the email itself never touches the chain.\n\nEach link has a claim window you choose (1, 7 or 30 days) and a refund window that opens the moment you create it. If it isn't claimed, you can take the money back at any time. While a direct link is claimable, anyone who has it can claim it, so treat it like cash. A link can never be both claimed and refunded.\n\nA request link is the reverse: it asks someone to pay you and gives them a deposit address, so it holds no money until they send."
+    "answer": "A payment link holds funds: you lock an amount, share the link, and whoever you send it to claims it with their passkey. They do not need a zk.money account beforehand. An email link can only be claimed by someone who signs in with Google or Apple using the specified email address, verified with a zero-knowledge proof so the email itself never touches the chain.\n\nEach link has a claim window you choose (1, 7 or 30 days) and a refund window that opens the moment you create it. If it is not claimed, you can take the funds back at any time. While a direct link is claimable, anyone who has it can claim it, so treat it like cash. A link can never be both claimed and refunded.\n\nA request link is the reverse: it asks someone to pay you and gives them a deposit address, so it holds no funds until they send."
   },
   {
     "id": "paid-the-wrong-person",
     "status": "draft",
     "question": "What if I pay the wrong person?",
-    "answer": "Payments are final. zk.money shows you the resolved recipient before you confirm, so check it. To pay someone you don't fully trust, send a payment link instead: if they never claim it, you get the funds back."
+    "answer": "Payments are final. zk.money shows you the resolved recipient before you confirm, so check carefully. To pay someone you do not fully trust, send a payment link instead. If they never claim the payment link, you get the funds back."
   },
   {
     "id": "fees",
     "status": "draft",
     "question": "Does zk.money charge fees?",
-    "answer": "Everyday transactions are sponsored: the network fee is covered for up to 100 free transactions per day, enforced on-chain with no account data collected. The free fee cover is subject to change in the future. There's a small fee on deposits and withdrawals, deducted from the amount. Claiming a tag is a one-time $10 fee with a $5 minimum first deposit. The sign-up flow has two ways to waive the tag fee: prove that you own a wallet from the prior zk.money system that sunset in 2024, or get three people to claim zk.money tags through your share link. The minimum first deposit still applies."
+    "answer": "Everyday transactions are sponsored: the network fee is covered for up to 100 free transactions per day, enforced by the contract that pays them, with no account data collected. The free fee cover is subject to change in the future.\n\nThere is a small fee on deposits and withdrawals, deducted from the amount. Claiming a tag is a one-time $10 fee. The sign-up flow has two ways to waive the tag fee: prove that you own a wallet from the prior zk.money system that sunset in 2024, or get three people to claim zk.money tags through your share link. The minimum first deposit of $5 still applies."
   }
 ]

@@ -2,6 +2,7 @@ import react from "@vitejs/plugin-react-swc"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { defineConfig, type Plugin } from "vite"
+import { prerender } from "./src/prerenderPlugin"
 import { findReviewComments, reviewGuardApplies, reviewGuardMessage } from "./src/reviewComments"
 
 /**
@@ -26,5 +27,5 @@ function reviewCommentGuard(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), reviewCommentGuard()],
+  plugins: [react(), reviewCommentGuard(), prerender()],
 })

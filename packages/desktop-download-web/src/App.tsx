@@ -21,8 +21,12 @@ function DownloadPage() {
   )
 }
 
-export function App() {
-  const route = useMemo(() => resolveRoute(window.location.pathname), [])
+/**
+ * `path` is passed only by the prerender step, which has no `window`. In the browser the prop is
+ * omitted and the route comes from the address bar, exactly as before.
+ */
+export function App({ path }: { path?: string } = {}) {
+  const route = useMemo(() => resolveRoute(path ?? window.location.pathname), [path])
 
   return (
     <div className="dlw-page">
