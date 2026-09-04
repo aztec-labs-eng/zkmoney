@@ -23,11 +23,15 @@ import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
-import { useSwapMinimumAtomic, useWithdrawalQuote, WithdrawalEstimate } from "./withdrawQuote"
+import {
+  useSwapMinimumAtomic,
+  useWithdrawalQuote,
+  WithdrawalEstimate,
+  withdrawalFeeDisplay,
+  WITHDRAW_TIP_DISPLAY,
+} from "./withdrawQuote"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-
-export const WITHDRAW_TIP_DISPLAY = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
 
 const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
@@ -128,6 +132,7 @@ export function WithdrawToWalletModal({
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
+  const feeDisplay = withdrawalFeeDisplay(receiveAsset, swapMinimumAtomic)
 
   const run = async () => {
     if (!valid) return
@@ -223,17 +228,14 @@ export function WithdrawToWalletModal({
           <b>{valid ? usd(parsed) : "$--"}</b>
         </div>
       )}
-      {/* The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip), so the swap
-          route shows it whole; only the processor tip is added on top of the typed amount, the
-          rest comes out of it before the swap. */}
+      {/* Only the processor tip is added on top of the typed amount; a swap route's remaining fees
+          come out of the burn, so its figure carries no leading plus. */}
       <div className="ww-deposit__fact">
         <span>Fee</span>
         <b>
-          {receiveOption.direct
-            ? `+${usdFigure(WITHDRAW_TIP_DISPLAY)}`
-            : swapMinimumAtomic > 0n
-            ? usdFigure(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS))
-            : "$--"}
+          {feeDisplay === undefined
+            ? "$--"
+            : `${receiveOption.direct ? "+" : ""}${usdFigure(feeDisplay)}`}
         </b>
       </div>
       <hr className="ww-divider" />
