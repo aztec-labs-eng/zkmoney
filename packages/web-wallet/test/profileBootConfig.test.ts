@@ -8,50 +8,12 @@ import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getConfig, resolveBootConfig } from "../src/config/env"
 import { analyticsUrl } from "../src/lib/analytics"
+import { F32, sandboxProfile } from "./fixtures/sandboxProfile"
 
 const PROFILE_URL = "http://localhost:8083/profiles/sandbox.json"
 const PROFILE_ENV = {
   VITE_CONFIG_PROFILE_URL: PROFILE_URL,
   VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
-}
-
-const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
-
-function sandboxProfile() {
-  return {
-    profileId: "sandbox",
-    network: "sandbox",
-    publishedAt: "2026-08-12T00:00:00.000Z",
-    expiresAt: "2099-01-01T00:00:00.000Z",
-    shared: {
-      l1ChainId: 31337,
-      xmtpEnv: "local",
-      rollupVersion: "1821665230",
-    },
-    current: "0.0.1",
-    versions: {
-      "0.0.1": {
-        schemaVersion: "1",
-        deployedAt: "2026-08-12T00:00:00.000Z",
-        nodeUrl: "http://profile-node.test",
-        l1RpcUrl: "http://profile-l1.test",
-        accountServiceUrl: "http://profile-account.test",
-        zkmoneyApiUrl: "http://profile-analytics.test",
-        paylinkDomain: "http://profile-paylink.test",
-        oxide: {
-          manifestUrl: "http://profile-oxide.test/sandbox.json",
-          stack: "v5",
-          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
-        },
-        contracts: {
-          accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
-          obsidionAccountAlpha: { classId: F32(102) },
-          paylinkDirect: { classId: F32(106) },
-        },
-        vkeys: { zkJwtVkeyHash: ZKJWT_VKEY_HASH },
-      },
-    },
-  }
 }
 
 function mainnetProfile() {
@@ -278,6 +240,80 @@ describe("a deployed bundle's empty-string env", () => {
     )
 
     expect(result.config.nodeUrl).toBe("http://operator-node.test")
+  })
+})
+
+/**
+ * The document baked into the bundle answers exactly one failure: the config service never
+ * answered. Everything the server says — a 404 above all — stays fatal.
+ */
+describe("the baked profile", () => {
+  const unreachable = vi.fn(async () => {
+    throw new TypeError("fetch failed")
+  }) as unknown as typeof fetch
+
+  function bakedDoc() {
+    const doc = sandboxProfile()
+    doc.publishedAt = "2026-08-01T00:00:00.000Z"
+    doc.versions["0.0.1"].nodeUrl = "http://baked-node.test"
+    return doc
+  }
+
+  it("is ignored while the live document resolves", async () => {
+    const result = await resolveBootConfig({
+      env: PROFILE_ENV,
+      fetchImpl: serve(sandboxProfile()),
+      bakedProfile: bakedDoc(),
+    })
+    expect(result.config.nodeUrl).toBe("http://profile-node.test")
+    expect(result.bootedFromBakedProfile).toBe(false)
+    expect(result.bakedProfile).toBeUndefined()
+  })
+
+  it("boots the wallet when the service is unreachable, and says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const result = await resolveBootConfig({
+      env: PROFILE_ENV,
+      fetchImpl: unreachable,
+      bakedProfile: bakedDoc(),
+    })
+
+    expect(result.config.nodeUrl).toBe("http://baked-node.test")
+    expect(result.contractServiceOptions.source).toBe("profile")
+    expect(result.bootedFromBakedProfile).toBe(true)
+    expect(result.bakedProfile).toEqual({
+      publishedAt: "2026-08-01T00:00:00.000Z",
+      current: "0.0.1",
+      liveFailure: { code: "UNREACHABLE", message: expect.stringContaining("fetch failed") },
+    })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("fetch failed"))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("2026-08-01T00:00:00.000Z"))
+  })
+
+  it("a host-injected endpoint still outranks the snapshot's", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const result = await resolveBootConfig({
+      env: PROFILE_ENV,
+      fetchImpl: unreachable,
+      bakedProfile: bakedDoc(),
+      runtime: { nodeUrl: "http://desktop-node.test" },
+    })
+    expect(result.config.nodeUrl).toBe("http://desktop-node.test")
+  })
+
+  it("a 404 stays fatal — the server answered", async () => {
+    await expect(
+      resolveBootConfig({ env: PROFILE_ENV, fetchImpl: serve({}, 404), bakedProfile: bakedDoc() }),
+    ).rejects.toThrow(/profile not found/)
+  })
+
+  it("a snapshot the wallet's own policy refuses is fatal", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const doc = bakedDoc()
+    doc.versions["0.0.1"].oxide.stack = "vtest"
+    await expect(
+      resolveBootConfig({ env: PROFILE_ENV, fetchImpl: unreachable, bakedProfile: doc }),
+    ).rejects.toThrow(/not parity-verified/)
   })
 })
 
