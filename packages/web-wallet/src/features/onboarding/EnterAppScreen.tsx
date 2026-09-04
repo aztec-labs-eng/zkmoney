@@ -9,6 +9,7 @@ import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission } from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal } from "../identity/PasskeyRefusal"
 import { PhoneSteps } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
@@ -198,6 +199,7 @@ export function EnterAppScreen() {
     return (
       <InvitationChrome>
         <div className="ww-invite-spinner" data-testid="enter-passkey">
+          <IosFloorNotice />
           {claimAmount && (
             <p className="ww-paylink-summary__caption">${claimAmount} is waiting to be claimed.</p>
           )}

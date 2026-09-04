@@ -136,3 +136,13 @@ export function versionBelow(reported: string, floor: string): boolean {
   }
   return false
 }
+
+/** iOS before this release had a cross-device passkey bug the phone flow trips on. */
+export const IOS_PASSKEY_FLOOR = "18.4"
+
+/** Whether the browser claims an iOS below the floor; a frozen or missing version claims nothing. */
+export function iosBelowFloor(
+  info: Pick<UserAgentInfo, "osFamily" | "osVersionReported">,
+): boolean {
+  return info.osFamily === "ios" && versionBelow(info.osVersionReported, IOS_PASSKEY_FLOOR)
+}
