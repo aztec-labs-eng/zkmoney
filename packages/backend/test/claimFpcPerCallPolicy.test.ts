@@ -15,9 +15,11 @@ import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import type { Hex, PublicClient } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
+  CLAIM_FPC_GATE_NONE,
   KIND_BY_ADDRESS,
   KIND_BY_ANY,
   KIND_BY_CLASS,
+  KIND_BY_SELF,
   buildClaimFpcPolicy,
   gateSelector,
   getSipaBroadcasterArtifact,
@@ -26,6 +28,8 @@ import {
   CLAIM_FPC_RAILS,
   CLAIM_FPC_RAIL_REGISTRATION_BROADCAST,
   CLAIM_FPC_RAIL_REGISTERED,
+  CLAIM_FPC_RAIL_VOUCHER,
+  type RailSpec,
   buildClaimFpcConfig,
   buildClaimFpcPerCallEntries,
   buildClaimFpcRailEntries,
@@ -50,9 +54,10 @@ async function claimFpcArtifact() {
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
 }
 
-/** The shipped rails built against synthetic L1 pins — only the factory read touches L1. */
-async function buildConfig() {
+/** The shipped rails (or `rails`) built against synthetic L1 pins — only the factory read touches L1. */
+async function buildConfig(rails?: RailSpec[]) {
   return buildClaimFpcConfig({
+    ...(rails ? { rails } : {}),
     claimFpcArtifact: await claimFpcArtifact(),
     surface: await surface(),
     l1: { readContract: async () => IMPLEMENTATION } as unknown as PublicClient,
@@ -117,9 +122,9 @@ describe("ClaimFPC shipped rails", () => {
     expect(spec.maxTx).toBe(1)
     expect(spec.refillPeriod).toBe(0n)
 
-    const entries = await buildClaimFpcRailEntries(spec, await surface())
-    expect(entries).toHaveLength(1)
-    expect(entries[0]!.kind).toBe(KIND_BY_ANY)
+    // Same single leaf as every other shipped rail; only the allowance separates them.
+    const entries = await buildClaimFpcRailEntries(spec, await surface(), await claimFpcArtifact())
+    expect(entries.map((e) => e.kind)).toEqual([KIND_BY_ANY])
     expect(entries[0]!.max_fee).toBeGreaterThan(0n)
   })
 
@@ -128,9 +133,44 @@ describe("ClaimFPC shipped rails", () => {
     expect(spec.refillPeriod).toBe(86400n)
     expect(spec.maxTx).toBeGreaterThan(1)
 
-    const entries = await buildClaimFpcRailEntries(spec, await surface())
-    expect(entries).toHaveLength(1)
-    expect(entries[0]!.kind).toBe(KIND_BY_ANY)
+    // One leaf, and it already reaches `gift_voucher`: BY_ANY does not exempt the FPC's own calls.
+    const artifact = await claimFpcArtifact()
+    const entries = await buildClaimFpcRailEntries(spec, await surface(), artifact)
+    expect(entries.map((e) => e.kind)).toEqual([KIND_BY_ANY])
+
+    // A per-call deployment has no BY_ANY leaf, so it commits the gift explicitly, at the gift's
+    // own measured marginal rather than the flat per-batch caps.
+    const perCall = await buildClaimFpcRailEntries(
+      { ...spec, policy: "per-call" },
+      await surface(),
+      artifact,
+    )
+    const gift = artifact.functions.find((f) => f.name === "gift_voucher")!
+    expect(perCall[perCall.length - 1]).toEqual({
+      kind: KIND_BY_SELF,
+      target: Fr.ZERO,
+      selector: (
+        await FunctionSelector.fromNameAndParameters(gift.name, gift.parameters)
+      ).toField(),
+      max_fee: expect.any(BigInt),
+    })
+    expect(perCall[perCall.length - 1]!.max_fee).toBeLessThan(entries[0]!.max_fee)
+  })
+
+  it("enters the voucher rail by gift alone, with the open rail's own policy and no refill", async () => {
+    const spec = railSpec(CLAIM_FPC_RAIL_VOUCHER)
+    expect(spec.gate).toBe("none")
+    expect(spec.refillPeriod).toBe(0n)
+    expect(spec.maxTx).toBe(1)
+
+    // A voucher is one of the gifter's own transactions handed over: same leaves, same budgets.
+    const entries = await buildClaimFpcRailEntries(spec, await surface(), await claimFpcArtifact())
+    const open = await buildClaimFpcRailEntries(
+      railSpec(CLAIM_FPC_RAIL_REGISTERED),
+      await surface(),
+      await claimFpcArtifact(),
+    )
+    expect(entries).toEqual(open)
   })
 
   it("admits the open rail on the portal's message and the strict one on a NameClaim", () => {
@@ -144,6 +184,7 @@ describe("ClaimFPC shipped rails", () => {
     expect(CLAIM_FPC_RAILS.map((rail) => rail.name)).toEqual([
       CLAIM_FPC_RAIL_REGISTRATION_BROADCAST,
       CLAIM_FPC_RAIL_REGISTERED,
+      CLAIM_FPC_RAIL_VOUCHER,
     ])
   })
 })
@@ -166,5 +207,30 @@ describe("ClaimFPC built config", () => {
     expect(config.rails[0]!.gate_selector.toString()).toBe(
       (await gateSelector(artifact, "nameClaim")).toField().toString(),
     )
+  })
+
+  it("gives the voucher rail the closed-gate sentinel, which no function's selector is", async () => {
+    const { config, policyManifest } = await buildConfig()
+    const railId = policyManifest.rails.findIndex((rail) => rail.name === CLAIM_FPC_RAIL_VOUCHER)
+    expect(policyManifest.rails[railId]!.gate).toBe("none")
+    expect(config.rails[railId]!.gate_selector.toString()).toBe(
+      new Fr(CLAIM_FPC_GATE_NONE).toString(),
+    )
+    expect(config.rails[railId]!.refill_period).toBe(0n)
+
+    const artifact = await claimFpcArtifact()
+    for (const fn of artifact.functions) {
+      const selector = await FunctionSelector.fromNameAndParameters(fn.name, fn.parameters)
+      expect(selector.toField().toString(), fn.name).not.toBe(
+        new Fr(CLAIM_FPC_GATE_NONE).toString(),
+      )
+    }
+  })
+
+  it("refuses a rail with no gate that refills", async () => {
+    // A refill would grow one gifted note into the rail's whole allowance in a stranger's hands.
+    const voucher = railSpec(CLAIM_FPC_RAIL_VOUCHER)
+    await expect(buildConfig([{ ...voucher, refillPeriod: 86400n }])).rejects.toThrow(/no gate/)
+    await expect(buildConfig([voucher])).resolves.toBeDefined()
   })
 })

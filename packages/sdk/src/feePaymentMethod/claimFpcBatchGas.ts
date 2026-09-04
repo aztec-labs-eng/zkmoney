@@ -65,6 +65,7 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
   entrypoint_setup_intents_only: "mSetup",
   authorize_intents: "mAuth",
+  gift_voucher: "mGift",
   broadcast_sipa: "mSipa",
   transfer: "mTransfer",
   withdraw: "mWithdraw",
@@ -92,6 +93,8 @@ const GATE_MARGINAL: Record<ClaimFpcGateKind, ClaimFpcMeasuredTx> = {
   // The consumed L1->L2 message's nullifier and the account authwit's the gate makes `subscribe`
   // collect.
   registration: privateSideEffectGas(registrationGateEffects()),
+  // No gate runs: a rail entered by gift alone refuses every subscribe.
+  none: { daGas: 0, l2Gas: 0 },
 }
 
 /** The gate leg `name` stands for, or undefined when it names a batched call instead. */

@@ -25,6 +25,11 @@ use aztec::macros::aztec;
 /// call in it. Capability therefore composes through rails and policies rather than through new
 /// entrypoints, and each batched call is its own circuit, so a batch pays only for what it carries.
 ///
+/// A third way onto a rail is a GIFT: a subscriber's batch may carry `gift_voucher`, which hands one
+/// use of their allowance to another address as a single-use note on a rail that never refills. The
+/// holder spends it through `sponsor` like any subscriber -- a paylink escrow, say, whose holder has
+/// no account of their own.
+///
 /// ALL configuration is fixed at `configure` time (one PublicImmutable read per entrypoint). No
 /// admin, no setters: the FPC self-limits by its fee-juice funding, and constants change by
 /// deploying a new FPC.
@@ -43,7 +48,7 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract ClaimFPC {
     use crate::config::{
-        add_entry_budget, assert_call_whitelisted, bound_selector, ClassWitness, Config,
+        add_entry_budget, assert_call_whitelisted, bound_selector, ClassWitness, Config, GATE_NONE,
         MAX_PUBLIC_CALLDATA_FIELDS, PolicyMerkleProof, Rail, rail_at,
     };
     use crate::eligibility::{
@@ -185,6 +190,8 @@ pub contract ClaimFPC {
             public_calldata,
             public_calldata_lens,
         );
+        // A rail entered by gift alone names no gate; its notes come from `gift_voucher`.
+        assert(rail.gate_selector != GATE_NONE, "rail admits no subscriptions");
 
         let receipt: GateReceipt = self
             .context
@@ -381,6 +388,33 @@ pub contract ClaimFPC {
         self.context.end_setup();
 
         self.internal._dispatch_calls(calls);
+    }
+
+    /// Hand one use of `from`'s allowance on `from_rail` to `recipient`, as a single-use note on
+    /// `to_rail`. Reached only as a whitelisted BY_SELF call inside the gifter's own sponsored
+    /// batch, and popping the gifter's note is the authorization: only its owner's PXE can. The
+    /// note is delivered under the recipient's own tag, so whoever holds the recipient's keys finds
+    /// it without knowing the gifter; the gifting PXE must hold those keys too, in scope.
+    ///
+    /// `to_rail` must never refill: with a refill the note would grow into that rail's whole
+    /// allowance in a stranger's hands. What the note may pay for is `to_rail`'s policy; how many
+    /// times, exactly once. Several gifts to one recipient are several notes.
+    #[external("private")]
+    #[only_self]
+    fn gift_voucher(from: AztecAddress, from_rail: u8, recipient: AztecAddress, to_rail: u8) {
+        let config = self.storage.config.read();
+        let source = rail_at(config, from_rail);
+        let target = rail_at(config, to_rail);
+        assert(target.refill_period == 0, "gifted rail must not refill");
+
+        let anchor_ts = self.context.get_anchor_block_header().timestamp();
+        self.internal._consume_subscription(from, from_rail, source, anchor_ts);
+        self
+            .storage
+            .subscriptions
+            .at(recipient)
+            .insert(SubscriptionNote { rail: to_rail, uses: 1, refilled_at: anchor_ts })
+            .deliver(MessageDelivery::onchain_unconstrained().with_sender(recipient));
     }
 
     /// Permissionless top-up: consume one skim-funding L1->L2 message (public secret, oxide's
@@ -611,18 +645,21 @@ pub contract ClaimFPC {
         self.storage.subscriptions.at(user).view_notes(options).len() > 0
     }
 
-    /// Remaining sponsored txs for `user` on `rail_id`; 0 when no subscription exists.
+    /// Remaining sponsored txs for `user` on `rail_id`, summed over every note it holds there (a
+    /// gifted rail may hold several); 0 when no subscription exists.
     #[external("utility")]
     unconstrained fn get_subscription_uses(user: AztecAddress, rail_id: u8) -> pub u32 {
-        let options = NoteViewerOptions::new()
-            .select(SubscriptionNote::properties().rail, Comparator.EQ, rail_id)
-            .set_limit(1);
+        let options = NoteViewerOptions::new().select(
+            SubscriptionNote::properties().rail,
+            Comparator.EQ,
+            rail_id,
+        );
         let notes = self.storage.subscriptions.at(user).view_notes(options);
-        if notes.len() > 0 {
-            notes.get_unchecked(0).uses
-        } else {
-            0
+        let mut uses: u32 = 0;
+        for i in 0..notes.len() {
+            uses += notes.get_unchecked(i).uses;
         }
+        uses
     }
 
     #[external("utility")]

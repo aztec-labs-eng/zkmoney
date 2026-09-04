@@ -205,6 +205,16 @@ export const accountSetupEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
+/** gift_voucher: the gifter's note, re-inserted by the entrypoint during setup, is popped again in the
+ * app phase (a note from an earlier phase is not squashed, so its nullifier stands), then two notes
+ * are inserted, the gifter's refreshed one and the recipient's voucher, each with its delivery log. */
+export const giftVoucherEffects = (): SideEffects => ({
+  nullifiers: 1,
+  noteHashes: 2,
+  privateLogEmittedLengths: [DELIVERY_LOG_LENGTH, DELIVERY_LOG_LENGTH],
+  l2ToL1Msgs: 0,
+})
+
 /** broadcast_sipa's private part: the SIPANote and its delivery log. The intent payload rides the
  * public `sipa_broadcast_event` call it enqueues (sipa_broadcaster main.nr). */
 export const sipaBroadcastEffects = (): SideEffects => ({

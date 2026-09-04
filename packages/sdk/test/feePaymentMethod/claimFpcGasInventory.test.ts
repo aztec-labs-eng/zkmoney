@@ -132,6 +132,13 @@ describe("ClaimFPC gas derivation", () => {
     expect(() => claimFpcCallGas({ name: "registration" })).toThrow(/no per-call gas budget/)
   })
 
+  it("prices a rail without a gate at nothing", () => {
+    // A rail entered by gift refuses every subscribe before any gate runs, so nothing is ever
+    // priced through it; the artifact reader and the client mirror both say zero.
+    expect(claimFpcGateGas("none")).toEqual({ daGas: 0, l2Gas: 0 })
+    expect(claimFpcGateMarginal("none")).toEqual({ daGas: 0, l2Gas: 0 })
+  })
+
   it("derives budgets with every model-vs-measured cross-check passing", () => {
     const budgets = deriveClaimFpcGasBudgets()
     for (const [name, gas] of Object.entries(budgets)) {
@@ -170,6 +177,7 @@ describe("ClaimFPC per-call inventory", () => {
     expect(claimFpcCallGas({ name: "entrypoint_setup_intents_only" })).toEqual(budgets.mSetup)
     expect(claimFpcCallGas({ name: "authorize_intents" })).toEqual(budgets.mAuth)
     expect(claimFpcCallGas({ name: "broadcast_sipa" })).toEqual(budgets.mSipa)
+    expect(claimFpcCallGas({ name: "gift_voucher" })).toEqual(budgets.mGift)
     expect(claimFpcCallGas({ name: "transfer" })).toEqual(budgets.mTransfer)
     expect(claimFpcCallGas({ name: "withdraw" })).toEqual(budgets.mWithdraw)
     expect(claimFpcCallGas({ name: "deposit" })).toEqual(budgets.mPaylinkDeposit)
