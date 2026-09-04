@@ -16,7 +16,9 @@ about you, and each deposit uses a new one.
 
 **The fee-paying contract.** Pays your network fees, so you never need to hold gas.
 
-**Oxide.** The portal, the enclaves, the relayer and the resolver together. <!-- TODO: confirm. -->
+**Oxide.** A permissionless, non-custodial protocol that zk.money is built on, and separate from it: the
+portal on Ethereum, the token contract on the Aztec Network, and the enclaves that co-sign every token
+operation, with the relayer and resolver roles around them. Anyone can run any of these roles.
 
 **The Oxide relayer.** Moves a deposit from its arrival address into the network, and finishes a
 withdrawal on Ethereum. Both jobs are open to anyone.

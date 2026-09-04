@@ -40,8 +40,9 @@ operation; (3) the relayer that moves deposits and finishes withdrawals; and (4)
 derives a deposit address for a person that transacts with your tag from outside of the zk.money
 system.
 
-<!-- TODO: still unstated — who operates Oxide, and whether "we" on these pages means zk.money,
-Oxide, or one company running both. The source uses "we" for both. -->
+Oxide is a separate protocol from zk.money, and every role in it is permissionless. zk.money runs the
+default enclave, relayer and resolver, and anyone, including you, can run their own and point the
+wallet at it.
 
 **Aztec Network** is the decentralized and private network on which your notes and zk.money balance
 ultimately live.
