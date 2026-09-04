@@ -73,7 +73,6 @@ export interface SweepManifest {
   sipaFactory: Address
   pool: Address
   depositFeeStore: Address
-  subsidyManager: Address
   rollupVersion: bigint
   token: Address
 }
@@ -175,7 +174,6 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     sweepArgs: {
       token,
       relayer: deps.channel.target,
-      subsidyManager: manifest.subsidyManager,
       intentData: intent.intentData,
       proofs: intent.proofs,
     },
@@ -209,7 +207,6 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
     sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
     pool: requireTupleField(tuple, "pool") as Address,
     depositFeeStore: requireTupleField(tuple, "depositFeeStore") as Address,
-    subsidyManager: requireTupleField(tuple, "subsidyManager") as Address,
     rollupVersion: BigInt(rollupVersion),
     token: requireTupleField(tuple, "token") as Address,
   }

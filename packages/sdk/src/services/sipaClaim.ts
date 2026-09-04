@@ -469,7 +469,6 @@ export function buildRegistrationSweepCall(params: {
   token: Address
   /** Credited the pool tip — the user's own L1 address for a self-sweep. */
   relayer: Address
-  subsidyManager: Address
   multicall3?: Address
 }): SipaSweepCall {
   return buildSipaSweepCall({
@@ -480,7 +479,6 @@ export function buildRegistrationSweepCall(params: {
     sweepArgs: {
       token: params.token,
       relayer: params.relayer,
-      subsidyManager: params.subsidyManager,
       intentData: params.registrationData,
       proofs: encodeRegistrationProofs({
         consentSig: params.consentSig,

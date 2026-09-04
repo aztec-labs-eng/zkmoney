@@ -190,7 +190,6 @@ export async function manualRegistrationSweep(
       manifest: {
         sipaFactory: manifest.sipaFactory,
         token: record.depositToken as Address,
-        subsidyManager: manifest.subsidyManager,
       },
     },
   )

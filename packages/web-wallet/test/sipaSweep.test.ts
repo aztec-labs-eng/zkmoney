@@ -34,8 +34,13 @@ const bridge = vi.hoisted(() => ({
 vi.mock("../src/features/deposit/l1Wallet", () => l1Clients)
 vi.mock("../src/platform/desktopBridge", () => bridge)
 
-const { SELF_BROADCAST_RESWEEPABLE, TX_AMOUNT_CAP, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
-  await import("@obsidion/sdk")
+const {
+  SELF_BROADCAST_RESWEEPABLE,
+  TX_AMOUNT_CAP,
+  buildDepositIntent,
+  encodeSweep,
+  MULTICALL3_ADDRESS,
+} = await import("@obsidion/sdk")
 const { canSelfSweep, selfSweepDeposit, sweepChannel, sweepDeployArgs, sweepManifestFrom } =
   await import("../src/features/deposit/sipaSweep")
 const { STUCK_SWEEP_MS } = await import("../src/features/deposit/sipaRecovery")
@@ -52,7 +57,6 @@ const sweepCalldata = (token: Address, relayer: Address): Hex =>
   encodeSweep({
     token,
     relayer,
-    subsidyManager: SUBSIDY,
     intentData: depositIntent.intentData,
     proofs: depositIntent.proofs,
   })
@@ -78,7 +82,6 @@ const manifest = {
   sipaFactory: SIPA_FACTORY,
   pool: POOL,
   depositFeeStore: FEE_STORE,
-  subsidyManager: SUBSIDY,
   rollupVersion: 4127419662n,
   token: TUPLE_TOKEN,
 }
@@ -147,13 +150,20 @@ describe("canSelfSweep", () => {
 })
 
 describe("sweepManifestFrom", () => {
-  it("reads the six fields the derivation and the sweep bind to", () => {
+  it("reads the five fields the derivation and the sweep bind to", () => {
     expect(sweepManifestFrom(tuple)).toEqual(manifest)
   })
 
   it("names the manifest field a thin deployment is missing", () => {
+    const { depositFeeStore: _dropped, ...thin } = tuple
+    expect(() => sweepManifestFrom(thin)).toThrow(/depositFeeStore/)
+  })
+
+  // The sweep no longer takes the subsidy manager — the subsidy is claimed by the manager itself
+  // through `sweepForSubsidy`. A deployment that omits it still sweeps.
+  it("builds without the subsidy manager", () => {
     const { subsidyManager: _dropped, ...thin } = tuple
-    expect(() => sweepManifestFrom(thin)).toThrow(/subsidyManager/)
+    expect(sweepManifestFrom(thin)).toEqual(manifest)
   })
 
   it("refuses a non-numeric rollupVersion the CREATE2 derivation binds to", () => {
