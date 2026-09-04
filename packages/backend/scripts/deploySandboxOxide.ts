@@ -45,6 +45,8 @@ import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
   MockV3AggregatorAbi,
+  MockCurve3PoolAbi,
+  MockCurve3PoolBytecode,
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
   MockV3AggregatorBytecode,
@@ -389,7 +391,8 @@ async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<Et
 const MAINNET_ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" as Address
 
 /**
- * Etch the Mock Chainlink ETH/USD feed at the mainnet address - it's used by swap on withdraw.
+ * Etch a $1 ETH/USD feed at the mainnet Chainlink address: the relayer's ChainlinkPriceOracle prices
+ * every devnet with it, and at that answer the 5 DAI swap tip clears its USD gas floor.
  */
 async function etchRelayerPriceFeed(
   publicClient: ReturnType<typeof createPublicClient>,
@@ -414,26 +417,30 @@ async function etchRelayerPriceFeed(
   }
 }
 
-// Mock output per 1e18 DAI in: 0.99 tokens (off parity so a rate mixup shows in amounts) and
-// 1/3000 ETH (the price-feed stub's $3,000).
+// Mock output per 1e18 in: the 3pool pays 0.99 stable per DAI (off parity so a rate mixup shows in
+// amounts, and inside the escrow's 100 bps parity floor), the router 1/3000 ETH per USDC (the
+// price-feed stub's $3,000). The ETH route chains both, 0.99/3000 ETH per DAI, which clears the
+// escrow's 200 bps feed floor.
 const SWAP_STABLE_RATE = 99n * 10n ** 16n
 const SWAP_ETH_RATE = 10n ** 18n / 3000n
-const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
+const SWAP_POOL_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
 // Sized off the deployment's own ceiling: 100 ETH covered only 300k DAI of cumulative ETH-route
 // volume, below CAPS_GLOBAL_LIMIT, so the router ran dry before the portal ever refused a deposit.
 const SWAP_ROUTER_ETH_LIQUIDITY = (CAPS_GLOBAL_LIMIT * SWAP_ETH_RATE) / ONE_TOKEN
 
 /**
- * Swap-on-withdraw stack: mock output tokens + a pre-funded MockUniversalRouter stand in for
- * Uniswap, so every escrow route executes on sandbox — USDC/USDT pay 18-dp mock ERC20s, the ETH
- * route pays raw anvil ETH through the router's UNWRAP_WETH branch. WETH only marks the route's
- * last hop, so a plain marker address serves. The factory's CREATE2 escrows commit to these exact
- * addresses.
+ * Swap-on-withdraw stack: mock output tokens, a pre-funded MockCurve3Pool for the DAI hop of every
+ * route and a pre-funded MockUniversalRouter for the ETH route's USDC -> WETH leg, so every escrow
+ * route executes on sandbox — USDC/USDT pay 18-dp mock ERC20s, the ETH route pays raw anvil ETH
+ * through the router's UNWRAP_WETH branch. WETH only marks that route's last hop, so a plain marker
+ * address serves. The escrow prices its ETH min-out with `ethUsdFeed`. The factory's CREATE2
+ * escrows commit to these exact addresses.
  */
 async function deploySwapOnWithdrawStack(
   client: ExtendedViemWalletClient,
   publicClient: ReturnType<typeof createPublicClient>,
   dai: Address,
+  ethUsdFeed: EthAddress,
 ): Promise<string> {
   const owner = client.account.address
   const deployToken = async (name: string, symbol: string): Promise<Address> => {
@@ -447,6 +454,13 @@ async function deploySwapOnWithdrawStack(
   const usdc = await deployToken("Mock USDC", "mUSDC")
   const usdt = await deployToken("Mock USDT", "mUSDT")
   const weth = `0x${"ee".repeat(20)}` as Address
+  const { address: poolAddress } = await deployL1Contract(
+    client,
+    MockCurve3PoolAbi,
+    MockCurve3PoolBytecode,
+    [],
+  )
+  const threePool = poolAddress.toString() as Address
   const { address: routerAddress } = await deployL1Contract(
     client,
     MockUniversalRouterAbi,
@@ -459,37 +473,47 @@ async function deploySwapOnWithdrawStack(
     const receipt = await publicClient.waitForTransactionReceipt({ hash })
     if (receipt.status !== "success") throw new Error(`swap stack setup tx ${hash} reverted`)
   }
+  await waitFor(
+    await client.writeContract({
+      address: threePool,
+      abi: MockCurve3PoolAbi,
+      functionName: "setCoins",
+      args: [dai, usdc, usdt],
+    }),
+  )
   for (const token of [usdc, usdt]) {
     await waitFor(
       await client.writeContract({
         address: token,
         abi: TestERC20Abi,
         functionName: "mint",
-        args: [router, SWAP_ROUTER_TOKEN_LIQUIDITY],
+        args: [threePool, SWAP_POOL_TOKEN_LIQUIDITY],
       }),
     )
-  }
-  for (const [tokenOut, rate] of [
-    [usdc, SWAP_STABLE_RATE],
-    [usdt, SWAP_STABLE_RATE],
-    [weth, SWAP_ETH_RATE],
-  ] as const) {
     await waitFor(
       await client.writeContract({
-        address: router,
-        abi: MockUniversalRouterAbi,
+        address: threePool,
+        abi: MockCurve3PoolAbi,
         functionName: "setRate",
-        args: [tokenOut, rate],
+        args: [token, SWAP_STABLE_RATE],
       }),
     )
   }
+  await waitFor(
+    await client.writeContract({
+      address: router,
+      abi: MockUniversalRouterAbi,
+      functionName: "setRate",
+      args: [weth, SWAP_ETH_RATE],
+    }),
+  )
   await waitFor(await client.sendTransaction({ to: router, value: SWAP_ROUTER_ETH_LIQUIDITY }))
 
   // The vendored viem's PublicClient is structurally incompatible with the workspace one.
   return await deploySwapEscrowFactory(
     client,
     publicClient as Parameters<typeof deploySwapEscrowFactory>[1],
-    { dai, usdc, usdt, weth, router },
+    { dai, usdc, usdt, weth, router, threePool, ethUsdFeed: ethUsdFeed.toString() as Address },
   )
 }
 
@@ -994,6 +1018,7 @@ export async function deployLocalOxideSandbox(params: {
     extendedClient,
     publicClient,
     token as Address,
+    priceFeed,
   )
 
   console.log("Deploying L2 OxideToken and SIPABroadcaster...")

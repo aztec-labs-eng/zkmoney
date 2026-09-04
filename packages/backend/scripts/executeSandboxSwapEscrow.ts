@@ -10,8 +10,8 @@
  * (https://linear.app/aztec-labs/issue/OX-905) that has a fix in review (oxide#418) but not yet at
  * the vendor pin; once it lands, this script should be revisited.
  *
- * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRelayerTip> <swapNonce>
- * The four arguments are named after the WithdrawalRecord fields they come from, so a record read
+ * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>
+ * The five arguments are named after the WithdrawalRecord fields they come from, so a record read
  * out of local storage transcribes straight onto the command line.
  * Output line to parse: `SWAP_OUTPUT_DELTA: <raw units>`
  */
@@ -49,10 +49,10 @@ const OUTPUT_TOKEN_GETTER: Record<SwapOnWithdrawOutput, "USDC" | "USDT" | "WETH"
 const erc20Abi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
 
 async function main(): Promise<void> {
-  const [outputArg, recipientArg, tipArg, nonceArg] = process.argv.slice(2)
-  if (!outputArg || !recipientArg || tipArg === undefined || !nonceArg) {
+  const [outputArg, recipientArg, recoveryArg, tipArg, nonceArg] = process.argv.slice(2)
+  if (!outputArg || !recipientArg || !recoveryArg || tipArg === undefined || !nonceArg) {
     throw new Error(
-      "usage: executeSandboxSwapEscrow.ts <swapOutput USDC|USDT|ETH> <recipient> <swapRelayerTip> <swapNonce>",
+      "usage: executeSandboxSwapEscrow.ts <swapOutput USDC|USDT|ETH> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>",
     )
   }
   const output = outputArg.toUpperCase() as SwapOnWithdrawOutput
@@ -66,6 +66,7 @@ async function main(): Promise<void> {
   const args = {
     route: swapRouteForOutput(output),
     recipient,
+    recoveryAddress: recoveryArg as Address,
     relayerTip: BigInt(tipArg),
     nonce: nonceArg as Hex,
   }
