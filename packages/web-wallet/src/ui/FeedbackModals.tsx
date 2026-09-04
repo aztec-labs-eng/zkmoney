@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 
-// ponytail: UI-only placeholders — submit shows thanks, no backend. Wire to zkmoney-api when it lands.
+import { sendFeedback } from "../lib/feedback"
 
 function Sheet({
   title,
@@ -39,6 +39,23 @@ function Thanks({ onClose }: { onClose: () => void }) {
   )
 }
 
+function useSubmit(send: () => Promise<boolean>) {
+  const [status, setStatus] = useState<"idle" | "sending" | "failed" | "sent">("idle")
+  const submit = async () => {
+    setStatus("sending")
+    setStatus((await send()) ? "sent" : "failed")
+  }
+  return { status, submit }
+}
+
+function SendFailed() {
+  return (
+    <p className="ww-feedback__error" role="alert">
+      Couldn't send — please try again.
+    </p>
+  )
+}
+
 // `as="div"` for groups of buttons: a <label> would forward clicks to the first one.
 function Field({
   label,
@@ -60,11 +77,11 @@ function Field({
 export function FeedbackModal({ onClose }: { onClose: () => void }) {
   const [rating, setRating] = useState<"good" | "bad">()
   const [text, setText] = useState("")
-  const [submitted, setSubmitted] = useState(false)
+  const { status, submit } = useSubmit(() => sendFeedback({ kind: "feedback", rating, text }))
 
   return (
     <Sheet title="Help us improve zk.money" onClose={onClose}>
-      {submitted ? (
+      {status === "sent" ? (
         <Thanks onClose={onClose} />
       ) : (
         <>
@@ -95,7 +112,13 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
               />
             </Field>
           </div>
-          <PrimaryGradientButton title="Send feedback" onClick={() => setSubmitted(true)} />
+          {status === "failed" && <SendFailed />}
+          <PrimaryGradientButton
+            title="Send feedback"
+            isLoading={status === "sending"}
+            isDisabled={!rating && !text.trim()}
+            onClick={submit}
+          />
         </>
       )}
     </Sheet>
@@ -104,12 +127,11 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
 
 export function BugReportModal({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("")
-  const [file, setFile] = useState<File>()
-  const [submitted, setSubmitted] = useState(false)
+  const { status, submit } = useSubmit(() => sendFeedback({ kind: "bug", text }))
 
   return (
     <Sheet title="Report a bug" onClose={onClose}>
-      {submitted ? (
+      {status === "sent" ? (
         <Thanks onClose={onClose} />
       ) : (
         <>
@@ -122,6 +144,7 @@ export function BugReportModal({ onClose }: { onClose: () => void }) {
                 onChange={(e) => setText(e.target.value)}
               />
             </Field>
+            {/* Screenshot attachment needs multipart through the svc proxy + Mailgun — ULT-778.
             <Field label="Attach file">
               <span className="ww-feedback__file">
                 <Icon name="image-upload" size={16} />
@@ -134,8 +157,15 @@ export function BugReportModal({ onClose }: { onClose: () => void }) {
                 onChange={(e) => setFile(e.target.files?.[0])}
               />
             </Field>
+            */}
           </div>
-          <PrimaryGradientButton title="Submit" onClick={() => setSubmitted(true)} />
+          {status === "failed" && <SendFailed />}
+          <PrimaryGradientButton
+            title="Submit"
+            isLoading={status === "sending"}
+            isDisabled={!text.trim()}
+            onClick={submit}
+          />
         </>
       )}
     </Sheet>
