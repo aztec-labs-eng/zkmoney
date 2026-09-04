@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "../support/chain"
-import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
+import {
+  addVirtualAuthenticator,
+  continuePastPhoneSteps,
+  FLOW_TIMEOUT,
+  forwardBrowserProblems,
+} from "../support/browser"
 import { fundRegistrationDeposit } from "../support/l1"
 import {
   expectRegistrationSheet,
@@ -57,6 +62,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   // Real passkey ceremony + PXE boot; the chained claim fails against the blocked route, but the
   // record (and the SIPA address inside it) is checkpointed first.
   await page.getByRole("button", { name: /^Deposit/ }).click()
+  await continuePastPhoneSteps(page)
   await expect
     .poll(async () => (await pendingRecord(page))?.phase, { timeout: 180_000 })
     .toBe("awaiting_deposit")
@@ -125,6 +131,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await expect(home.or(accountFound).or(unlock).first()).toBeVisible({ timeout: 180_000 })
   if (await unlock.isVisible()) {
     await unlock.click()
+    await continuePastPhoneSteps(page)
   } else if (await accountFound.isVisible()) {
     await accountFound.fill(handle)
     await page.getByRole("button", { name: "Login" }).click()

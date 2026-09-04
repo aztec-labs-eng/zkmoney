@@ -11,6 +11,14 @@ export const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 600_000)
 export const bodyText = async (page: Page) =>
   (await page.locator("body").innerText()).replace(/\s+/g, " ")
 
+/**
+ * A laptop holds every passkey ceremony at the phone steps until the user presses on; the suite's
+ * default posture is a laptop, so every ceremony trigger is followed by this.
+ */
+export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Promise<void> {
+  await page.getByTestId("phone-steps-continue").click({ timeout })
+}
+
 /** Which side of the passkey policy a virtual authenticator plays. */
 export type AuthenticatorPosture = "laptop" | "phone"
 
