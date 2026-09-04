@@ -42,7 +42,7 @@ export function isPaylinkTransaction(tx: Transaction): tx is PaylinkTransaction 
   return (tx as PaylinkTransaction).emailPaymentAction !== undefined
 }
 
-function amountLabel(tx: PaylinkTransaction): string {
+export function paylinkAmountLabel(tx: PaylinkTransaction): string {
   return tx.token ? `${tx.token.amount} ${tx.token.symbol} ` : ""
 }
 
@@ -65,7 +65,7 @@ function notificationInputForPaylinkClaim(
     domain: "paylink",
     sourceId: tx.txHash.toLowerCase(),
     title: "Paylink claimed",
-    description: `Your ${amountLabel(tx)}paylink${recipientSuffix(tx)} was claimed`,
+    description: `Your ${paylinkAmountLabel(tx)}paylink${recipientSuffix(tx)} was claimed`,
     timestampMs,
     systemIcon: "checkmark.circle",
     severity: "success",
