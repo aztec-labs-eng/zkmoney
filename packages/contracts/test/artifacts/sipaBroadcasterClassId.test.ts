@@ -25,11 +25,12 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Pinned at oxide #627, which raised `SIPA_INTENT_PAYLOAD_FIELDS` 40 -> 44 so the restructured
-// registration intent fits. That constant is the length of `broadcast_sipa`'s `intent_payload`
-// array, so the id moves with it. VERIFY_ONCHAIN_CLASS_ID can't confirm here yet: the intent-shape
-// instance isn't deployed to staging.
-const EXPECTED_CLASS_ID = "0x1b30d12f7efad3110effba6a034e430756463aed1d46c24aeae95c735333f38c"
+// Pinned at vendor/oxide afefa559, which sizes the intent broadcast in tiers: `broadcast_sipa`
+// became `broadcast_sipa_small` (8 payload fields) and `broadcast_sipa_large` (80), so a broadcast
+// only proves the capacity it needs. The class id commits to the private function set, so the split
+// moves it. VERIFY_ONCHAIN_CLASS_ID can't confirm here yet: the tiered broadcaster isn't deployed
+// to staging.
+const EXPECTED_CLASS_ID = "0x18ff412ae911658587ce0edec582da90a466d63f22704290b8c25c1a7bfa78ef"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 
