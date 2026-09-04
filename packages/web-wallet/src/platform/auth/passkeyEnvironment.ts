@@ -22,7 +22,8 @@ export type PasskeyEnvironmentEvidence = {
   userAgent: UserAgentInfo
 }
 
-const STORAGE_KEY = "webwallet.passkeyEnv"
+export const PASSKEY_ENVIRONMENT_KEY = "webwallet.passkeyEnv"
+const STORAGE_KEY = PASSKEY_ENVIRONMENT_KEY
 
 const store = () => (typeof localStorage === "undefined" ? undefined : localStorage)
 
