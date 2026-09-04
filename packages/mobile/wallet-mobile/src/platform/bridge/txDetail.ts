@@ -3,7 +3,6 @@ import {
   depositAmounts,
   isWithdrawalDelayed,
   WITHDRAWAL_STEPS,
-  WITHDRAWAL_TERMINAL_PHASES,
   withdrawalStepIndex,
 } from "@obsidion/front-core"
 import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
@@ -265,9 +264,9 @@ function withdrawalExplorerUrl(record: WithdrawalRecord): string | undefined {
 }
 
 function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
-  const isPending = !WITHDRAWAL_TERMINAL_PHASES.has(record.phase)
   // A swap withdrawal whose DAI the user signed back out: settled, but nothing was paid.
   const isRecovered = record.phase === "recovered"
+  const isPending = record.phase !== "done" && record.phase !== "failed" && !isRecovered
   // A post-mine, non-terminal record that has sat in its phase past the
   // delayed threshold shows a "taking longer than usual" sub-label on its
   // current rung — NOT an error and NOT a distinct phase (`isWithdrawalDelayed`
