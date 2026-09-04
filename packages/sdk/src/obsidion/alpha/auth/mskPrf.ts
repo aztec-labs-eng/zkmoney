@@ -1,9 +1,17 @@
 import { Fr } from "@aztec/aztec.js/fields"
+import {
+  APPLE_ICLOUD_AAGUID,
+  GPM_AAGUID,
+  ONEPASSWORD_AAGUID,
+  SECURITY_KEY_AAGUIDS,
+  ZERO_AAGUID,
+} from "@obsidion/core/constants"
 import type { PrfSlot } from "@obsidion/core/types"
 
 export type { PrfSlot }
 
 export { MSK_PRF_SALT, MSK_PRF_SALT_LABEL } from "@obsidion/core/constants"
+export { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ONEPASSWORD_AAGUID, SECURITY_KEY_AAGUIDS, ZERO_AAGUID }
 
 /**
  * Derive the MSK from a PRF output. The PRF output is 32 uniformly random
@@ -43,53 +51,20 @@ export async function contextualize(canonical: Uint8Array): Promise<Uint8Array> 
 
 // ── AAGUID → PRF slot (the unrecoverable-wallet decision; fail closed) ──────
 //
-// Empirically verified (prf-compat): iCloud Keychain and Apple's security-key
-// path (2026-06-10), and 1Password (live telemetry 2026-06-16), land the
-// browser-reproducible value in `first`; Google Password Manager lands it in
-// `second`. 1Password contextualizes `K` internally on iOS native like iCloud,
-// and our recovery is iOS-native-only, so the cross-platform `second` case never
-// applies to us. Every other provider's contextualization behavior is UNMEASURED,
-// so it must fail closed — binding an MSK to an unverified slot risks a wallet no
-// browser can ever recover.
-
-/** All-zeros AAGUID — iCloud Keychain reports this on iOS native. */
-export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
-/** Apple iCloud Keychain (when a non-zero AAGUID is surfaced). */
-export const APPLE_ICLOUD_AAGUID = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
-/** Google Password Manager — does NOT contextualize → slot `second`. */
-export const GPM_AAGUID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
-
-/**
- * 1Password — contextualizes `K` internally on iOS native (like iCloud), so the
- * browser-reproducible value lands in slot `first`. Verified via prf-compat live
- * telemetry 2026-06-16 (all 7 testers, native recovery → `first`, 0 exceptions).
- * Recovery is iOS-native-only; the cross-platform path (→ `second`) is unsupported.
- */
-export const ONEPASSWORD_AAGUID = "bada5566-a7aa-401f-bd96-45619a55120d"
-
+// The accepted providers are the AAGUID constants in @obsidion/core. Empirically verified
+// (prf-compat): iCloud Keychain and Apple's security-key path (2026-06-10), and 1Password (live
+// telemetry 2026-06-16), land the browser-reproducible value in `first`; Google Password Manager
+// lands it in `second`. 1Password contextualizes `K` internally on iOS native like iCloud, and our
+// recovery is iOS-native-only, so the cross-platform `second` case never applies to us. Every
+// recognized security key maps to `first` here, and the mobile ceremony also fixes a detected
+// security-key class to `first` on its own, since `attestation: "none"` may zero the AAGUID. Every
+// other provider's contextualization behavior is UNMEASURED, so it must fail closed — binding an
+// MSK to an unverified slot risks a wallet no browser can ever recover.
+//
 // NOTE: Apple "managed" AAGUID dd4ec289-e01d-41c9-bb89-70fa845d4bf2 is
 // deliberately NOT trusted here. Its contextualization is unverified, so it
 // must fall through to the fail-closed throw until measured. Do not add it to
 // the trusted set without empirical confirmation.
-
-/**
- * Recognized YubiKey 5–family security keys (FIDO MDS `hmac-secret`). Apple's
- * security-key path contextualizes `K` internally like iCloud, so the
- * browser-reproducible value lands in slot `first`. Only `d7781e5d…` is
- * iOS-measured (prf-compat loud-ember 2026-06-10); the rest are FIDO-MDS family
- * (the slot is uniform via Apple's OS layer, and R10 verify-before-commit
- * catches a mismatch at recovery). This is a device-ACCEPTANCE set: the
- * security-key slot is ultimately fixed by the authenticator TYPE (we dispatched
- * `createSecurityKey`), not by this AAGUID, which `attestation:"none"` may zero.
- * Other FIDO2 devices are a separate workstream — each needs its own measurement.
- */
-export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
-  "d7781e5d-e353-46aa-afe2-3ca49f13332a", // YubiKey 5 Series with NFC — empirically proven (prf-compat 2026-06-10)
-  "cb69481e-8ff7-4039-93ec-0a2729a154a8", // YubiKey 5 USB-A (FIDO2)
-  "ee882879-721c-4913-9775-3dfcce97072a", // YubiKey 5 USB-C (FIDO2)
-  "2fc0579f-8113-47ea-b116-bb5a8db9202a", // YubiKey 5 NFC
-  "fa2b99dc-9e39-4257-8f92-4a30d23c4118", // YubiKey 5 series (newer)
-])
 
 /**
  * Normalize an AAGUID to its canonical lowercase `8-4-4-4-12` form. Accepts

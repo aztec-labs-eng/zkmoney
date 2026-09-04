@@ -10,6 +10,12 @@
  * drift-guard test asserts every accepted AAGUID has a label here).
  */
 
+import {
+  YUBIKEY_5_NFC_AAGUID,
+  YUBIKEY_5_SERIES_AAGUID,
+  YUBIKEY_5_USB_A_AAGUID,
+  YUBIKEY_5_USB_C_AAGUID,
+} from "@obsidion/core/constants"
 import type { PasskeyCreateError } from "./passkeyCreateError"
 import {
   APPLE_ICLOUD_AAGUID,
@@ -30,20 +36,20 @@ import {
 // LastPass is not yet measured / not in this map → it falls to the generic path.
 const PROVIDER_NAMES: Record<string, string> = {
   "adce0002-35bc-c60a-648b-0b25f1f05503": "Chrome",
-  "fbfc3007-154e-4ecc-8c0b-6e020557d7bd": "iCloud Keychain",
+  [APPLE_ICLOUD_AAGUID]: "iCloud Keychain",
   "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": "iCloud Keychain (managed)",
-  "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4": "Google Password Manager",
+  [GPM_AAGUID]: "Google Password Manager",
   "08987058-cadc-4b81-b6e1-30de50dcbe96": "Windows Hello",
   "9ddd1817-af5a-4672-a2b9-3e3dd95000a9": "Windows Hello",
   "6028b017-b1d4-4c02-b4b3-afcdafc96bb2": "Windows Hello",
-  "bada5566-a7aa-401f-bd96-45619a55120d": "1Password",
+  [ONEPASSWORD_AAGUID]: "1Password",
   "d548826e-79b4-db40-a3d8-11116f7e8349": "Bitwarden",
   "b84e4048-15dc-4dd0-8640-f4f60813c8af": "NordPass",
-  "cb69481e-8ff7-4039-93ec-0a2729a154a8": "YubiKey 5 USB-A",
-  "ee882879-721c-4913-9775-3dfcce97072a": "YubiKey 5 USB-C",
-  "2fc0579f-8113-47ea-b116-bb5a8db9202a": "YubiKey 5 NFC",
+  [YUBIKEY_5_USB_A_AAGUID]: "YubiKey 5 USB-A",
+  [YUBIKEY_5_USB_C_AAGUID]: "YubiKey 5 USB-C",
+  [YUBIKEY_5_NFC_AAGUID]: "YubiKey 5 NFC",
   "f8a011f3-8c0a-4d15-8006-17111f9edc7d": "Security Key by Yubico",
-  "fa2b99dc-9e39-4257-8f92-4a30d23c4118": "YubiKey 5 series",
+  [YUBIKEY_5_SERIES_AAGUID]: "YubiKey 5 series",
   "531126d6-e717-415c-9320-3d9aa6981239": "Dashlane",
   "50726f74-6f6e-5061-7373-50726f746f6e": "Proton Pass",
   "53414d53-554e-4700-0000-000000000000": "Samsung Pass",

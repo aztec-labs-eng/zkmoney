@@ -15,6 +15,7 @@
  * DIFFERENT account and breaks the hand-off.
  */
 
+import { OXIDE_L1_BOOTSTRAP_KEY_LABEL } from "@obsidion/core/constants"
 import { concatHex, type Hex, keccak256, namehash, stringToHex, toHex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 
@@ -63,7 +64,9 @@ function deriveScalar(secretHex: Hex, label: string, order: bigint): bigint {
  * reserved name's owner nor pass the reservation lock. Never change it.
  */
 export function deriveCampaignBootstrapKey(msk: Hex) {
-  return privateKeyToAccount(bytes32(deriveScalar(msk, "oxide:l1-bootstrap", SECP256K1_ORDER)))
+  return privateKeyToAccount(
+    bytes32(deriveScalar(msk, OXIDE_L1_BOOTSTRAP_KEY_LABEL, SECP256K1_ORDER)),
+  )
 }
 
 /**

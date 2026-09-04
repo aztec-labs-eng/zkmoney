@@ -129,10 +129,10 @@ MSK = Fr.fromBufferReduce( PRF(credential, C) )            // reduce 32 PRF byte
   cryptographically negligible. The MSK path requires **exactly 32 bytes** — a shorter or malformed
   value is rejected rather than silently reduced.
 
-The wallet defines the label and the salt bytes once, in
-[`packages/core/src/constants/index.ts`](../../packages/core/src/constants/index.ts), pinned by
-core's own test. The functions around them (`contextualize`, `pickPrfSlot`, the AAGUID tables, the
-MSK derivation) live in
+The wallet defines the label, the salt bytes, and the accepted-provider AAGUIDs once, in
+[`packages/core/src/constants/index.ts`](../../packages/core/src/constants/index.ts), with the salt
+pinned by core's own test. The functions around them (`contextualize`, `pickPrfSlot`, the MSK
+derivation) live in
 [`packages/sdk/src/obsidion/alpha/auth/mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts),
 and the mobile app keeps a byte-identical copy of that module at
 [`packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts)
@@ -225,7 +225,7 @@ slot = pickPrfSlot(aaguid):
   iCloud-synced passkey-identity map (`PasskeyIdentityMapStore`), keyed by credentialId, so recovery
   on a fresh device can read them back.
 
-The decision lives in `mskPrf.ts` (`pickPrfSlot`, `SECURITY_KEY_AAGUIDS`); the dual-salt request and
+The decision lives in `mskPrf.ts` (`pickPrfSlot`, over core's `SECURITY_KEY_AAGUIDS`); the dual-salt request and
 AAGUID parsing live in
 [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts).
 
@@ -551,7 +551,7 @@ protects it with **biometry or the device passcode**:
 
 | Concern                                                                                        | File                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Canonical salt, `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation        | Salt label and bytes: [`core/constants`](../../packages/core/src/constants/index.ts), pinned by core's test. `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation: SDK [`mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts); byte-identical mobile copy [`mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts), both checked against [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json). The campaign re-exports the core constant from [`campaignKeys.ts`](../../packages/launch-campaign-web/src/registration/campaignKeys.ts) |
+| Canonical salt, `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation        | Salt label and bytes, accepted-provider AAGUIDs, RP name: [`core/constants`](../../packages/core/src/constants/index.ts), the salt pinned by core's test. `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation: SDK [`mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts); byte-identical mobile copy [`mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts), both checked against [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json). The campaign re-exports the core constant from [`campaignKeys.ts`](../../packages/launch-campaign-web/src/registration/campaignKeys.ts) |
 | `PrfSlot` shared type                                                                          | [`@obsidion/core` types](../../packages/core/src/types/index.ts)                                                                                                                                                                                                                                                      |
 | Dual-salt request, AAGUID parse, slot pick at create, both-slot returns, security-key dispatch | [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)                                                                                                                                                                                                                 |
 | Create/recover orchestration, commit-after-verify, MSK cache                                   | [`MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)                                                                                                                                                                                                     |
