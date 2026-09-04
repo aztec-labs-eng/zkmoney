@@ -4,7 +4,7 @@
  * OxideAccountFactory shapes) plus deploy-and-fund of the FPC itself.
  */
 
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -13,6 +13,8 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { InboxAbi } from "@aztec/l1-artifacts/InboxAbi"
+import { computeSecretHash } from "@aztec/stdlib/hash"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { computeSaltedInitializationHash, type ContractInstance } from "@aztec/stdlib/contract"
 import { createLogger } from "@aztec/foundation/log"
@@ -26,7 +28,7 @@ import {
   toHex,
   type Hex,
 } from "viem"
-import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
+import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
@@ -48,12 +50,17 @@ import {
   type ClaimFpcWhitelistEntry,
   type ClassWitnessInput,
   type NameClaimWitness,
+  type OxideAccountBinding,
   bytes32ToFieldPair,
   buildClaimFpcPolicy,
   gateSelector,
   padClaimFpcRails,
   railByName,
 } from "../../src/feePaymentMethod/claimSponsoredCall.js"
+import {
+  REGISTRATION_MESSAGE_SECRET,
+  nameOwnershipMessageContent,
+} from "../../src/services/registrationMessage.js"
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 
@@ -90,6 +97,103 @@ export function byAnyEntry(maxFeePerGas: bigint = TEST_MAX_FEE_PER_GAS): ClaimFp
 /** A NameClaim witness as the gate-dispatch ABI takes it. */
 export function nameClaimGate(witness: NameClaimWitness): ClaimFpcGateWitness {
   return { kind: "nameClaim", ...witness }
+}
+
+/**
+ * A registration-gated subscriber's L1 side: the bootstrap key, the OxideAccount it CREATE2-derives,
+ * and the name the portal attests that account holds. The gate re-derives the account from the key,
+ * so these three are what a message is about.
+ */
+export interface TestRegistrant {
+  bootstrapPk: Hex
+  oxideAccount: Hex
+  nameHash: Uint8Array
+}
+
+export function makeTestRegistrant(nameHash?: Uint8Array): TestRegistrant {
+  const bootstrapPk = generatePrivateKey()
+  return {
+    bootstrapPk,
+    oxideAccount: predictOxideAccount(privateKeyToAccount(bootstrapPk).address),
+    nameHash: nameHash ?? new Uint8Array(Fr.random().toBuffer()),
+  }
+}
+
+/**
+ * The registration gate's witness: the message's public witnesses plus the registrant's binding
+ * over `user`. `signBindingWith` swaps in another key's signature while keeping the registrant's
+ * pubkey, which is how a test reaches the binding assert instead of failing on the message.
+ */
+export async function registrationGate(
+  user: AztecAddress,
+  registrant: TestRegistrant,
+  message: { leafIndex: bigint; secret?: Fr },
+  opts?: { signBindingWith?: Hex },
+): Promise<ClaimFpcGateWitness> {
+  return {
+    kind: "registration",
+    ...(await bindingFor(user, registrant, opts?.signBindingWith)),
+    secret: message.secret ?? REGISTRATION_MESSAGE_SECRET,
+    leafIndex: new Fr(message.leafIndex),
+  }
+}
+
+/**
+ * The anvil EOA the fixtures pin as `name_portal_address` — an EOA rather than a deployed portal
+ * because the gate only checks WHO sent the message, and an EOA can send it on a test chain. Index
+ * 5 keeps it clear of the deployer at index 0, which the "another sender" cases use.
+ */
+export function testNamePortalAccount(addressIndex = 5) {
+  return mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex })
+}
+
+/** An L1 client signing as `account`, on the local chain the sandbox runs against. */
+export function testL1Client(account: ReturnType<typeof mnemonicToAccount>) {
+  return createExtendedL1Client(
+    [CORE_L1_RPC_URL.LOCAL],
+    account,
+    createEthereumChain([CORE_L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
+  )
+}
+
+/**
+ * Send the L1->L2 message a registration-gated rail admits on, standing in for oxide's NamePortal.
+ * Returns the leaf index the gate takes as a witness plus the message hash callers wait on.
+ */
+export async function sendRegistrationMessage(
+  l1: ReturnType<typeof testL1Client>,
+  inbox: Hex,
+  fpc: AztecAddress,
+  registrant: Pick<TestRegistrant, "oxideAccount" | "nameHash">,
+  opts: { rollupVersion: number; secret?: Fr },
+): Promise<{ leafIndex: bigint; messageHash: Fr }> {
+  const content = nameOwnershipMessageContent(
+    EthAddress.fromString(registrant.oxideAccount),
+    Buffer.from(registrant.nameHash),
+  )
+  const secretHash = await computeSecretHash(opts.secret ?? REGISTRATION_MESSAGE_SECRET)
+  const args = [
+    { actor: fpc.toString() as Hex, version: BigInt(opts.rollupVersion) },
+    content.toString() as Hex,
+    secretHash.toString() as Hex,
+  ] as const
+  const { result } = await l1.simulateContract({
+    address: inbox,
+    abi: InboxAbi,
+    functionName: "sendL2Message",
+    args,
+    account: l1.account!,
+  })
+  const txHash = await l1.writeContract({
+    address: inbox,
+    abi: InboxAbi,
+    functionName: "sendL2Message",
+    args,
+    account: l1.account!,
+    chain: l1.chain,
+  })
+  await l1.waitForTransactionReceipt({ hash: txHash })
+  return { messageHash: Fr.fromHexString(result[0]), leafIndex: result[1] }
 }
 
 /** BY_CLASS whitelist witness for a (deployed or counterfactual) contract instance. */
@@ -150,6 +254,33 @@ function sigToRS(sig: Hex): Uint8Array {
 }
 
 /**
+ * What both gates rest on: the registrant's bootstrap pubkey, and its signature over
+ * keccak("OBSIDION_L2_BINDING_V1" || l2_address_be32) — signed raw, so the digest is the message.
+ */
+async function bindingFor(
+  user: AztecAddress,
+  registrant: TestRegistrant,
+  signBindingWith?: Hex,
+): Promise<OxideAccountBinding> {
+  const [x, y] = pubkeyXY(privateKeyToAccount(registrant.bootstrapPk))
+  const signer = privateKeyToAccount(signBindingWith ?? registrant.bootstrapPk)
+  const bindingSig = await signer.sign({
+    hash: keccak256(
+      concatHex([
+        toHex(new TextEncoder().encode("OBSIDION_L2_BINDING_V1")),
+        user.toString() as Hex,
+      ]),
+    ),
+  })
+  return {
+    nameHash: registrant.nameHash,
+    bootstrapPubKeyX: x,
+    bootstrapPubKeyY: y,
+    bindingSig: sigToRS(bindingSig),
+  }
+}
+
+/**
  * Mint a full eligibility witness: fresh bootstrap key, its CREATE2-derived oxide account, the
  * domain owner's NameClaim signature over it, and the bootstrap key's binding signature over the
  * given L2 address.
@@ -191,24 +322,15 @@ export async function makeNameClaimWitness(
     },
   })
 
-  // binding: keccak("OBSIDION_L2_BINDING_V1" || l2_address_be32), signed raw by the bootstrap key
-  const bindingDigest = keccak256(
-    concatHex([toHex(new TextEncoder().encode("OBSIDION_L2_BINDING_V1")), user.toString() as Hex]),
-  )
-  const bindingSig = await bootstrap.sign({ hash: bindingDigest })
-
   const [dX, dY] = pubkeyXY(domainOwner)
   const [bX, bY] = pubkeyXY(bootstrap)
 
   return {
     witness: {
-      nameHash,
+      ...(await bindingFor(user, { bootstrapPk, oxideAccount, nameHash })),
       nonce: new Uint8Array(nonce),
       deadline,
       claimSig: sigToRS(claimSig),
-      bootstrapPubKeyX: bX,
-      bootstrapPubKeyY: bY,
-      bindingSig: sigToRS(bindingSig),
     },
     identity: {
       bootstrapPk,
@@ -253,6 +375,8 @@ export async function makeTestClaimFpcConfig(
     maxFeePerGas?: bigint
     /** Public skim-pool claim secret `refuel` consumes messages with. */
     claimSecret?: Fr
+    /** The only L1 sender a registration gate accepts; defaults to `testNamePortalAccount()`. */
+    namePortalAddress?: Hex
   },
 ): Promise<TestClaimFpcConfig> {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
@@ -284,6 +408,8 @@ export async function makeTestClaimFpcConfig(
     registry_domain_separator_lo: lo,
     factory_address: new Fr(BigInt(FACTORY_ADDRESS)),
     implementation_address: new Fr(BigInt(IMPLEMENTATION_ADDRESS)),
+    // An EOA: this sender has to be able to put a real message in the Inbox.
+    name_portal_address: new Fr(BigInt(opts?.namePortalAddress ?? testNamePortalAccount().address)),
     max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,
     max_fee_per_l2_gas: opts?.maxFeePerGas ?? 10n ** 15n,
     rails: padClaimFpcRails(configured),
@@ -295,13 +421,14 @@ export async function makeTestClaimFpcConfig(
 /** The production-shaped open rail: one `ByAny` leaf, refilling daily. */
 export function openRailSpec(opts?: {
   name?: string
+  gate?: ClaimFpcGateKind
   maxTx?: number
   refillPeriodSeconds?: bigint
   maxFeePerGas?: bigint
 }): TestRailSpec {
   return {
     name: opts?.name ?? TEST_RAIL_REGISTERED,
-    gate: "nameClaim",
+    gate: opts?.gate ?? "nameClaim",
     entries: [byAnyEntry(opts?.maxFeePerGas)],
     maxTx: opts?.maxTx,
     refillPeriodSeconds: opts?.refillPeriodSeconds,

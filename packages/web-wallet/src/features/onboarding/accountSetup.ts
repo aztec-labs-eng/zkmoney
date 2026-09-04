@@ -32,6 +32,7 @@ import {
   loadClaimFpcPolicyForTargets,
   registerSponsorFpc,
   type ClaimFpcGateWitness,
+  type ClaimFpcRailPolicy,
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
   type ObsidionAccount,
@@ -48,6 +49,7 @@ import {
   collectOnboardingKeys,
   setupPubkeyHalves,
 } from "./oxideOnboarding"
+import { railCarriesAccountSetup } from "./rails"
 import { cacheNameClaimFromLog } from "./webRegistration"
 
 export interface SponsorLegDeps {
@@ -56,8 +58,8 @@ export interface SponsorLegDeps {
   config: WebWalletConfig
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
-  /** The rail whose subscription this leg is about. */
-  railId: number
+  /** The rail whose subscription this leg is about — its policy decides what the batch may carry. */
+  rail: ClaimFpcRailPolicy
 }
 
 export interface ClaimSponsorDeps {
@@ -117,7 +119,7 @@ export async function claimSponsorContext(
       config: getConfig(),
       fpcAddress: address,
       fpcArtifact,
-      railId: rail.railId,
+      rail,
     }),
   }
 }
@@ -151,7 +153,7 @@ const subscriptionKey = (account: ObsidionAccount, fpcAddress: AztecAddress, rai
 
 /** True when this account has no subscription note for this rail of the live ClaimFPC. */
 async function needsSubscription(deps: SponsorLegDeps): Promise<boolean> {
-  const key = subscriptionKey(deps.account, deps.fpcAddress, deps.railId)
+  const key = subscriptionKey(deps.account, deps.fpcAddress, deps.rail.railId)
   const cached = subscriptionChecks.get(key)
   if (cached) return cached
   const check = hasClaimFpcSubscription(
@@ -159,7 +161,7 @@ async function needsSubscription(deps: SponsorLegDeps): Promise<boolean> {
     deps.fpcAddress,
     deps.fpcArtifact,
     deps.account.getAddress(),
-    deps.railId,
+    deps.rail.railId,
   )
     .then((has) => !has)
     // A failed read must not downgrade to `sponsor` against an FPC that would reject it: assume a
@@ -235,7 +237,6 @@ export async function subscribeContext(
     record.nameHash as Hex | undefined,
   )
   const gate: ClaimFpcGateWitness = { kind: "nameClaim", ...claim }
-  return (await accountNeedsInit(deps.account))
-    ? { gate, setupPubkey: setupPubkeyHalves(keys.pubkeyHex) }
-    : { gate }
+  const setup = railCarriesAccountSetup(deps.rail.name) && (await accountNeedsInit(deps.account))
+  return setup ? { gate, setupPubkey: setupPubkeyHalves(keys.pubkeyHex) } : { gate }
 }

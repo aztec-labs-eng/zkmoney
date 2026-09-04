@@ -22,11 +22,12 @@ import { TxHash, type Capsule } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
-  type ClaimFpcRailPolicy,
-  type ClassWitnessInput,
   buildClaimSubscribePayload,
+  claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
+  type ClaimFpcRailPolicy,
+  type ClassWitnessInput,
 } from "../../src/feePaymentMethod/index.js"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
 import type { Operation } from "../../src/oxide/index.js"
@@ -157,16 +158,14 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         ),
         gate: nameClaimGate(witness),
       })
-      const subscribeFlavor = "subscribe[account_setup]"
-      await wallet.sendTx(
-        subscribePayload,
-        withClaimFpcGasRecord(subscribeFlavor, subscribePayload, {
-          from: NO_FROM,
-          sendMessagesAs: userAddr,
-          additionalScopes: [userAddr],
-          fee: sponsoredFeeFor(rail.policy, subscribeFlavor),
-        }),
-      )
+      // Not recorded: a NameClaim subscribe carrying setup is fixture plumbing (the shipped
+      // NameClaim rail admits `broadcast_sipa` alone); the table prices the registration shape.
+      await wallet.sendTx(subscribePayload, {
+        from: NO_FROM,
+        sendMessagesAs: userAddr,
+        additionalScopes: [userAddr],
+        fee: claimFpcSponsoredFee(rail.policy, []),
+      })
 
       // ── Sponsored CREATE on the oxide token ─────────────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)

@@ -285,6 +285,7 @@ function parseDeploymentEntry(
     registrationController: optionalString(
       shared.registrationController ?? current.registrationController,
     ),
+    namePortal: optionalString(shared.namePortal ?? current.namePortal),
     paymaster: optionalString(shared.paymaster ?? current.paymaster),
     entryPoint: optionalString(shared.entryPoint ?? current.entryPoint),
     ensDomain: optionalString(shared.ensDomain ?? current.ensDomain),

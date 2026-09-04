@@ -67,6 +67,7 @@ export interface ClaimFpcPolicy {
  */
 export const CLAIM_FPC_GATE_FUNCTIONS = {
   nameClaim: "_gate_name_claim",
+  registration: "_gate_registration",
 } as const satisfies Record<string, string>
 
 export type ClaimFpcGateKind = keyof typeof CLAIM_FPC_GATE_FUNCTIONS
@@ -122,6 +123,9 @@ export interface ClaimFpcConfig {
   registry_domain_separator_lo: Fr
   factory_address: Fr
   implementation_address: Fr
+  /** L1 `NamePortal` — the only sender whose name-ownership message the registration gate
+   * consumes. */
+  name_portal_address: Fr
   /** The price the FPC sponsors at, per gas dimension. The circuit prices the contract's own
    * `CLAIM_FPC_OVERHEAD_GAS` at these once per batch; entry `max_fee`s are gas priced the same way
    * — a call's marginal gas, or the whole-batch caps for a BY_ANY entry. */
@@ -177,10 +181,23 @@ export async function gateSelector(
 }
 
 /** The witnesses one gate kind consumes. `subscribe` carries only their hash. */
-export type ClaimFpcGateWitness = { kind: "nameClaim" } & NameClaimWitness
+export type ClaimFpcGateWitness =
+  | ({ kind: "nameClaim" } & NameClaimWitness)
+  | ({ kind: "registration" } & RegistrationWitness)
 
 /** A gate's arguments, in its ABI's order. */
 export function gateArgs(user: AztecAddress, gate: ClaimFpcGateWitness): unknown[] {
+  if (gate.kind === "registration") {
+    return [
+      user,
+      Array.from(gate.nameHash),
+      Array.from(gate.bootstrapPubKeyX),
+      Array.from(gate.bootstrapPubKeyY),
+      Array.from(gate.bindingSig),
+      gate.secret,
+      gate.leafIndex,
+    ]
+  }
   return [
     user,
     Array.from(gate.nameHash),
@@ -450,15 +467,37 @@ export interface ClassWitnessInput {
   publicKeys: ReturnType<PublicKeys["toNoirStruct"]>
 }
 
-/** The L1-derived witnesses proving NameClaim eligibility. All byte arrays big-endian. */
-export interface NameClaimWitness {
+/**
+ * What both gates rest on: the bootstrap key CREATE2-derives the OxideAccount the L1 side names,
+ * and signs the L2 address being subscribed. Deriving the account rather than taking it is what
+ * stops a caller pointing a gate at somebody else's L1 identity; the signature is what stops an
+ * observer of that (public) L1 data subscribing an address of their own. All byte arrays
+ * big-endian, and every one of them re-derives from the master secret plus public L1 data.
+ */
+export interface OxideAccountBinding {
+  /** The name the L1 side commits to: the claimed node, and the one the registry stores. */
   nameHash: Uint8Array // 32
-  nonce: Uint8Array // 32 (uint256)
-  deadline: Uint8Array // 32 (uint256; signed data only, never enforced)
-  claimSig: Uint8Array // 64 (r||s of the domain owner's EIP-712 signature; pubkey pinned in config)
   bootstrapPubKeyX: Uint8Array // 32
   bootstrapPubKeyY: Uint8Array // 32
   bindingSig: Uint8Array // 64 (r||s over keccak("OBSIDION_L2_BINDING_V1" || l2_address))
+}
+
+/** The NameClaim gate's witnesses: the binding, plus the domain owner's L1 authorization of it. */
+export interface NameClaimWitness extends OxideAccountBinding {
+  nonce: Uint8Array // 32 (uint256)
+  deadline: Uint8Array // 32 (uint256; signed data only, never enforced)
+  claimSig: Uint8Array // 64 (r||s of the domain owner's EIP-712 signature; pubkey pinned in config)
+}
+
+/**
+ * The registration gate's witnesses: the binding, plus the NamePortal message naming the same
+ * account and name. Both message witnesses are public — the secret by design, the leaf index from
+ * the Inbox's logs — so `findRegistrationMessage` (services/registrationMessage.ts) rebuilds them
+ * for a wallet restored on a fresh device.
+ */
+export interface RegistrationWitness extends OxideAccountBinding {
+  secret: Fr
+  leafIndex: Fr
 }
 
 interface CommonOpts {
