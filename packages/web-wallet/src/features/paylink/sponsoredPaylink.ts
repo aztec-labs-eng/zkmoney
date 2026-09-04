@@ -20,6 +20,8 @@ import {
   nextOperationId,
   PaylinkActionEnum,
   QueueStatus,
+  claimFpcSubscriptionUses,
+  hasClaimFpcSubscription,
   type ObsidionAccount,
   type ObsidionWallet,
   type TeeSigner,
@@ -47,6 +49,7 @@ import {
   paylinkWindows,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
@@ -56,10 +59,10 @@ import {
   historicSponsorTargets,
   historicTokenContext,
 } from "../migration/historicTokenContext"
-import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboarding/accountSetup"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
-import { RAIL_REGISTERED } from "../onboarding/rails"
+import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { runUserFlow } from "../provingGate"
 import {
   currentDeployment,
@@ -82,13 +85,8 @@ const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as 
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
 /** Cap on `viewLink`'s escrow-note read; see the call site. */
 const NOTE_READ_TIMEOUT_MS = 20_000
-
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const id = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms)
-    p.then(resolve, reject).finally(() => clearTimeout(id))
-  })
-}
+/** Cap on the allowance reads behind `voucherAvailable`; a stalled read must not pin the review sheet. */
+const VOUCHER_CHECK_TIMEOUT_MS = 8_000
 
 export interface SponsoredPaylinkDeps {
   wallet: ObsidionWallet
@@ -339,15 +337,66 @@ function emitPaylinkStage(
     .catch(() => {})
 }
 
+/** The voucher rail's sponsor context, or undefined where this deployment offers no such rail. */
+async function voucherSponsor(deps: SponsoredPaylinkDeps) {
+  try {
+    return (await claimSponsorRail(deps, RAIL_VOUCHER)).sponsor
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Whether a direct link created now can carry a voucher: the deployment offers the voucher rail and
+ * the creator's allowance covers both the create and the gift it pops. A creator not yet subscribed
+ * on the open rail subscribes in the create batch and holds the whole allowance. Never throws — a
+ * link without a voucher is still a link.
+ */
+export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<boolean> {
+  try {
+    return await withTimeout(
+      (async () => {
+        // The deployment has to offer the rail at all — an older one has no voucher slot.
+        await claimSponsorRail(deps, RAIL_VOUCHER)
+        const { sponsor } = await claimSponsorRail(deps, RAIL_REGISTERED)
+        const user = deps.account.getAddress()
+        const uses = await claimFpcSubscriptionUses(
+          deps.wallet,
+          sponsor.fpcAddress,
+          sponsor.fpcArtifact,
+          user,
+          sponsor.railId,
+        )
+        if (uses >= 2) return true
+        // A stored 0 is either no subscription (the create subscribes, full allowance) or an
+        // allowance spent today; 1 covers the create alone.
+        if (uses === 1) return false
+        return !(await hasClaimFpcSubscription(
+          deps.wallet,
+          sponsor.fpcAddress,
+          sponsor.fpcArtifact,
+          user,
+          sponsor.railId,
+        ))
+      })(),
+      VOUCHER_CHECK_TIMEOUT_MS,
+    )
+  } catch {
+    return false
+  }
+}
+
 /**
  * Create a ClaimFPC-sponsored paylink (direct, or email-locked when `email` is
- * set); returns the self-contained share link.
+ * set); returns the self-contained share link. `voucher` gifts the link one sponsored transaction
+ * out of the creator's allowance (`voucherAvailable` says whether it can); email links never carry
+ * one, since their exit is not a sponsored shape yet.
  */
 export function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
-  opts: { email?: string; expiryDays?: number; memo?: string } = {},
+  opts: { email?: string; expiryDays?: number; memo?: string; voucher?: boolean } = {},
 ): Promise<PaymentLink> {
   return runUserFlow(() => createSponsoredLinkFlow(deps, amountDisplay, onStage, opts))
 }
@@ -356,12 +405,15 @@ async function createSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
-  opts: { email?: string; expiryDays?: number; memo?: string } = {},
+  opts: { email?: string; expiryDays?: number; memo?: string; voucher?: boolean } = {},
 ): Promise<PaymentLink> {
-  const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo } = opts
+  const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, voucher = false } = opts
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+  // A link matters more than the gift riding it: a voucher rail that has rolled away since the
+  // review sheet asked costs the recipient a cash-out, not the creator their link.
+  const voucherRail = voucher && !email ? await voucherSponsor(deps) : undefined
   await redeemPendingDeposits(deps)
 
   let emailInit: { address: string; registryAddress: AztecAddress; vkeyHash: Fr } | undefined
@@ -429,6 +481,7 @@ async function createSponsoredLinkFlow(
         // Binds the paylink's secrets to the creator, so a refund needs only the link and the
         // passkey.
         masterSecret,
+        ...(voucherRail ? { voucher: { railId: voucherRail.railId } } : {}),
       },
       sponsor,
       // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.

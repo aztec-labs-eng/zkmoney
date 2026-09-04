@@ -15,9 +15,16 @@ export const RAIL_REGISTRATION_BROADCAST = "registration-broadcast"
 export const RAIL_REGISTERED = "registered"
 
 /**
+ * Entered by gift alone: a link creator hands one use of their `sponsored` allowance to the link's
+ * escrow, and whoever holds the link spends it. Same open policy, one use, never refills.
+ */
+export const RAIL_VOUCHER = "voucher"
+
+/**
  * Whether a batch on this rail may carry the account's own setup call. Both gated rails hold a
  * `BY_ANY` policy leaf, so either may carry it and `accountNeedsInit` decides where it lands: the
  * registration broadcast is the account's first sponsored batch, so that is where it initializes.
+ * The voucher rail never carries one: it is entered by gift, by a holder with no account at all.
  *
  * The registered rail keeps the capability because the background address-pool refill rides it and
  * cannot supply a setup call of its own — the call needs the account's passkey, and a background

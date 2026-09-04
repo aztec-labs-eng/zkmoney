@@ -288,6 +288,23 @@ export async function hasClaimFpcSubscription(
   return Boolean(sim.result)
 }
 
+/**
+ * Sponsored txs `user` still holds on the rail, summed over its notes; 0 without a subscription. A
+ * stored 0 may still refill on the next batch, so this understates an allowance whose window has
+ * lapsed.
+ */
+export async function claimFpcSubscriptionUses(
+  wallet: ObsidionWallet,
+  fpcAddress: AztecAddress,
+  fpcArtifact: ContractArtifact,
+  user: AztecAddress,
+  railId: number,
+): Promise<number> {
+  const contract = Contract.at(fpcAddress, fpcArtifact, wallet)
+  const sim = await contract.methods.get_subscription_uses!(user, railId).simulate({ from: user })
+  return Number(sim.result)
+}
+
 /** Chain binding fields for authwit intent hashes. */
 export async function chainInfoFields(
   wallet: ObsidionWallet,

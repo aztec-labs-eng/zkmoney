@@ -66,30 +66,36 @@ export interface SponsorLegDeps {
   rail: ClaimFpcRailPolicy
 }
 
-export interface ClaimSponsorDeps {
+export interface ClaimSponsorRailDeps {
   wallet: ObsidionWallet
-  account: ObsidionAccount
   contractService: ContractService
 }
 
+export interface ClaimSponsorDeps extends ClaimSponsorRailDeps {
+  account: ObsidionAccount
+}
+
+export interface ClaimSponsorRailOptions {
+  /**
+   * BY_ADDRESS call targets the declared rail must cover — selects a retired-generation FPC when
+   * the current one's rail pins a different oxide deployment (intra-rollup migration's
+   * historic-token exit). Omit for the current FPC.
+   */
+  targets?: AztecAddress[]
+}
+
 /**
- * ClaimFPC coordinates for one declared rail + the subscribe leg (below) — the shared preamble of
- * every sponsored flow (send, paylink, withdraw, SIPA broadcast). `railName` is one of the names in
- * `rails.ts`; the deployment's manifest decides which `rail_id` and gate that is. Every shipped
- * network carries a ClaimFPC (deploys fail closed without it), so the address is asserted.
+ * ClaimFPC coordinates for one declared rail, with the FPC registered in this PXE and no subscribe
+ * leg: what a batch whose user is not an account needs (a paylink's escrow spending its voucher).
+ * `railName` is one of the names in `rails.ts`; the deployment's manifest decides which `rail_id`
+ * and gate that is. Every shipped network carries a ClaimFPC (deploys fail closed without it), so
+ * the address is asserted.
  */
-export async function claimSponsorContext(
-  deps: ClaimSponsorDeps,
+export async function claimSponsorRail(
+  deps: ClaimSponsorRailDeps,
   railName: string,
-  opts: {
-    /**
-     * BY_ADDRESS call targets the declared rail must cover — selects a retired-generation FPC when
-     * the current one's rail pins a different oxide deployment (intra-rollup migration's
-     * historic-token exit). Omit for the current FPC.
-     */
-    targets?: AztecAddress[]
-  } = {},
-): Promise<ClaimSponsorContext> {
+  opts: ClaimSponsorRailOptions = {},
+): Promise<{ sponsor: ClaimSponsorContext; rail: ClaimFpcRailPolicy }> {
   // Sequential, not parallel: the artifact fetch is anchored to the resolved address, so it cannot
   // start until the rail read has produced one.
   const { rail, fpcAddress } = opts.targets?.length
@@ -100,9 +106,9 @@ export async function claimSponsorContext(
     DEFAULT_CONTRACTS.claimFpc,
     address,
   )
-  // Registration leads the subscription read below. `has_subscription` is a utility call on the FPC,
-  // and a PXE that holds neither the instance nor the class throws instead of answering — which the
-  // read takes for "unsubscribed", replaying the rail's one-per-identity nullifier. Registration is
+  // Registration leads every read of the FPC. `has_subscription` is a utility call on it, and a
+  // PXE that holds neither the instance nor the class throws instead of answering — which the read
+  // takes for "unsubscribed", replaying the rail's one-per-identity nullifier. Registration is
   // guarded: a PXE that already holds both pays two store reads, not the class hashing.
   const fpcArtifact = await registerSponsorFpc(deps.wallet, {
     fpcAddress: address,
@@ -112,17 +118,35 @@ export async function claimSponsorContext(
     policy: rail.policy,
   })
   return {
-    fpcAddress: address,
-    fpcArtifact,
-    railId: rail.railId,
-    gate: rail.gate,
-    policy: rail.policy,
+    sponsor: {
+      fpcAddress: address,
+      fpcArtifact,
+      railId: rail.railId,
+      gate: rail.gate,
+      policy: rail.policy,
+    },
+    rail,
+  }
+}
+
+/**
+ * `claimSponsorRail` plus the subscribe leg (below) — the shared preamble of every sponsored flow
+ * an account drives (send, paylink, withdraw, SIPA broadcast).
+ */
+export async function claimSponsorContext(
+  deps: ClaimSponsorDeps,
+  railName: string,
+  opts: ClaimSponsorRailOptions = {},
+): Promise<ClaimSponsorContext> {
+  const { sponsor, rail } = await claimSponsorRail(deps, railName, opts)
+  return {
+    ...sponsor,
     subscribe: await subscribeContext({
       wallet: deps.wallet,
       account: deps.account,
       config: getConfig(),
-      fpcAddress: address,
-      fpcArtifact,
+      fpcAddress: sponsor.fpcAddress,
+      fpcArtifact: sponsor.fpcArtifact,
       rail,
     }),
   }
