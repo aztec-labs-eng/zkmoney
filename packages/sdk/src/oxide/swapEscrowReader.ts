@@ -9,7 +9,6 @@ import {
   BaseError,
   ContractFunctionRevertedError,
   erc20Abi,
-  zeroAddress,
   type Address,
   type Hex,
   type PublicClient,
@@ -77,8 +76,9 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
         abi: SwapEscrowFactoryAbi,
         functionName: "deploy",
         args: [args] as never,
-        // `deploy` pays its caller the tip; who simulates is irrelevant to whether the swap fills.
-        account: zeroAddress,
+        // `deploy` pays its caller the tip, and an ERC20 refuses the zero address, so the simulation
+        // needs a real payee. The recipient is one the escrow already commits to.
+        account: args.recipient,
       })
       return true
     } catch (err) {
