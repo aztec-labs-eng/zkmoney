@@ -1,11 +1,10 @@
 # Overview
 
 zk.money is an open source, self-custodial wallet that lets people send and receive crypto
-privately. Your money is held as private notes on the Aztec Network, and your device holds the
-keys.
+privately.
 
 Because zk.money is non-custodial and powered by immutable smart contracts, any crypto held in
-zk.money wallets remains completely in control of the user. No one can spend or move funds in
+zk.money wallets remains completely under the user's control. No one can spend or move funds in
 zk.money, apart from the user themselves. There is no privileged admin role in the system whatsoever
 and no zk.money server that holds admin keys to move your money.
 
@@ -13,8 +12,6 @@ The private Aztec Network does not show your balance, and it does not show the a
 participants in a transaction inside zk.money. You pay no Ethereum gas on payments inside zk.money,
 although sending a deposit from your own Ethereum wallet requires L1 Ethereum gas. Initially, there
 are limits on how much crypto can be moved through the system and through a single account.
-
-These docs tell you what zk.money does, what it cannot do, and what it costs.
 
 <!-- TODO, third bullet: link "Our terms" to the terms of use. The page does not exist yet, so the
 phrase is unlinked; add the href here when it is published. -->
@@ -29,10 +26,9 @@ phrase is unlinked; add the href here when it is published. -->
 ## High-level glossary
 
 **zk.money** is the wallet. zk.money can be run as a web wallet at the zk.money domain, and as a
-self-run desktop app. An iOS app is in progress but is not yet released. The same passkey will give
-you access to the same wallet on a different computer.
+self-run desktop app. The same passkey will give you access to the same wallet on a different device.
 
-**Oxide** is a temporary "training wheels" system that intends to protect against cryptographic
+**Oxide** is a temporary "training wheels" system that intends to protect against any potential
 vulnerabilities in the underlying Aztec Network proving system. It is built on AWS Nitro Enclaves
 and works by having the user simulate the Aztec Network transaction. Oxide serves as the following:
 (1) the portal on Ethereum that holds the L1-bridged DAI; (2) the enclave that co-signs every token

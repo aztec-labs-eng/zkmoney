@@ -19,8 +19,7 @@ The portal holds one token: **DAI** on Ethereum.
 
 You can deposit DAI, USDC or USDT. USDC and USDT are swapped to DAI on the way in.
 
-You cannot deposit any other token. Additional token support requires a new portal contract on
-Ethereum, which will be added in future versions.
+You cannot deposit any other token.
 
 Deposits come from Ethereum only. A token on any other chain cannot reach a deposit address.
 

@@ -13,14 +13,13 @@ outside zk.money pays you by sending a token to a deposit address instead — se
 ### Give someone your tag
 
 Anyone with a zk.money account can pay you with nothing but your tag. Your wallet finds the payment
-on its own, so you do not need to be online when they send, and nothing has to be delivered to you
-for the money to be yours.
+on its own, so you do not need to be online when they send.
 
 ### Send a payment request
 
 A request asks a person for an amount. It carries no money and touches no contract. Your Receive
 screen offers two kinds. A request link is a link you share anywhere, and anyone can pay it, with or
-without a zk.money account. A contact request goes to one of your recent contacts over XMTP, the
+without a zk.money account. A request goes to a contact over XMTP, the
 messaging network zk.money uses for requests, and they answer it with a normal payment, or they
 decline it.
 

@@ -1,10 +1,7 @@
 # Trust and exit
 
 This page tells you what zk.money protects, what it does not protect, and how you take your funds
-out. No party in the system can access or spend your funds. Several can refuse to process a
-transaction, and there are limits on what your funds are and how much you can move at once.
-
-Read it before you put money in. Some of the limits below have no work-around today.
+out.
 
 ```text
    your device                operators                    chains
@@ -160,20 +157,17 @@ app store account, the web deployment, or the domain — could push a version th
 something harmful. A bad version cannot take your key, but you would be signing the transaction
 yourself, so fixed contracts do not help. Read what you sign.
 
-Two things already limit that, and both are shipped. zk.money Desktop serves the wallet from your
+zk.money Desktop serves the wallet from your
 own computer and points it at any Aztec node, Ethereum endpoint or enclave you name. And every
 Ethereum step is open to you: register your own enclave, sweep your own deposit, finish your own
-withdrawal. A third is not built — the contracts let you pick your own resolver and relayer, and
-zk.money has no setting for either.
+withdrawal.
 
 <!-- TODO: link the published code, the contract addresses, the approved enclave measurement, and
 any audit here. The argument rests on "the published code". -->
 
 **A theft would need two failures at once.** A hostile enclave operator on its own cannot spend your
 funds, because your spending key never leaves your device. Taking funds out of the portal needs a
-soundness fault in the Aztec Network *and* a compromised enclave at the same time — either AWS
-attesting falsely to the software version, or an attacker extracting the enclave's signing key from
-the machine.
+soundness fault in the Aztec Network *and* a compromised enclave at the same time.
 
 ## If a zk.money service stops
 
@@ -214,7 +208,7 @@ measurement of your enclave is one the portal already approves. The contract als
 mode. So you cannot register modified software, and a hostile operator cannot sign an invalid
 operation.
 
-This is real work, and it is not for most people. You need an AWS account and a machine type that
+You need an AWS account and a machine type that
 supports Nitro Enclaves. You must build an image that measures to the approved version. You must
 send the registration to Ethereum as a set of transactions, because the proof check is too large for
 one transaction, and you pay the gas for all of them. Then you point zk.money Desktop at your own

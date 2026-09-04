@@ -23,7 +23,7 @@ address.
    before then, but you cannot spend it until it settles.
 
 Deposits should take a few minutes. After 30 minutes without a transaction confirmation, zk.money
-treats the deposit as late and offers you the exits in Troubleshooting below.
+treats the deposit as late and offers you the exit described in Troubleshooting below.
 
 ## What a deposit costs
 
