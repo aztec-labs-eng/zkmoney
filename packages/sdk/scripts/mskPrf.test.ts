@@ -169,10 +169,8 @@ describe("deriveMskFromPrfOutput", () => {
   })
 })
 
-// Cross-realm parity: wallet-mobile keeps a realm-local copy of this module
-// (the mobile wrapper/module-realm split makes runtime sharing impractical —
-// same pattern as the account-service preimage-parity pin). Both suites assert
-// the shared fixture, so the copies cannot drift silently.
+// Core owns the salt constants; this fixture pins the contextualization and provider-slot behavior
+// that wallet-mobile duplicates in its own copy of this module.
 describe("golden-fixture parity (shared with wallet-mobile)", () => {
   const fixture = JSON.parse(
     readFileSync(resolve(__dirname, "fixtures/mskPrfParity.json"), "utf8"),

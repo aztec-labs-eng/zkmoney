@@ -3,47 +3,7 @@ import type { PrfSlot } from "@obsidion/core/types"
 
 export type { PrfSlot }
 
-/**
- * Human-readable label the MSK PRF salt is derived from. Never fed to the
- * authenticator directly — see `MSK_PRF_SALT`.
- */
-export const MSK_PRF_SALT_LABEL = "obsidion.wallet.msk.prf.salt.v1"
-
-/**
- * Salt for the WebAuthn PRF evaluation that derives the wallet master secret
- * key (MSK) from a passkey: the CANONICAL 32-byte input
- * `SHA-256(utf8(MSK_PRF_SALT_LABEL))`, precomputed and frozen.
- *
- * Canonicalization follows the prf-compat harness (`canonicalPrfInput` in
- * prf-compat/packages/probe/src/prf.ts): WebAuthn-L3 says PRF inputs SHOULD
- * be exactly 32 bytes, and implementations differ in how they normalize
- * inputs that aren't (hash vs pad vs pass-through). Pre-hashing client-side
- * removes that variance.
- *
- * Browser byte-compatibility is provider-dependent. A browser always applies the
- * WebAuthn PRF contextualization `K(x) = SHA-256("WebAuthn PRF" ‖ 0x00 ‖ x)`
- * before the authenticator, producing `HMAC(CredRandom, K(C))`. On iOS native,
- * some providers apply `K` internally — iCloud Keychain, the Apple security-key
- * path, and 1Password — so the browser value lands in `eval.first` (raw `C`).
- * Google Password Manager does NOT apply `K`, so the browser value lands in
- * `eval.second` (pre-hashed `K(C)`). We therefore send BOTH salts at every
- * ceremony and pick the slot by the credential's provider AAGUID (`pickPrfSlot`);
- * deriving from `first` unconditionally would bind a GPM wallet to a value no
- * browser can reproduce.
- *
- * The MSK is `PRF(credential, MSK_PRF_SALT)` reduced into the BN254 scalar
- * field, so anyone holding the (iCloud-synced) passkey can regenerate the
- * exact same MSK at login — no raw-secret sync needed.
- *
- * NEVER change this value: every account's address derives from the MSK, so
- * a different salt silently derives a *different* wallet for the same
- * passkey. If a new scheme is ever needed, add a v2 salt alongside and keep
- * v1 for existing credentials. A unit test pins these bytes to
- * `SHA-256(MSK_PRF_SALT_LABEL)` so the constant cannot silently drift.
- */
-export const MSK_PRF_SALT: Uint8Array = new Uint8Array(
-  Buffer.from("a8e51261f6a147fd70b4506ac31275c61255aa4054b8fb72c169a180242fbbc6", "hex"),
-)
+export { MSK_PRF_SALT, MSK_PRF_SALT_LABEL } from "@obsidion/core/constants"
 
 /**
  * Derive the MSK from a PRF output. The PRF output is 32 uniformly random

@@ -129,12 +129,18 @@ MSK = Fr.fromBufferReduce( PRF(credential, C) )            // reduce 32 PRF byte
   cryptographically negligible. The MSK path requires **exactly 32 bytes** — a shorter or malformed
   value is rejected rather than silently reduced.
 
-The canonical implementation lives in
-[`packages/sdk/src/obsidion/alpha/auth/mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts).
-The mobile app keeps a byte-identical copy in a separate module at
+The wallet defines the label and the salt bytes once, in
+[`packages/core/src/constants/index.ts`](../../packages/core/src/constants/index.ts), pinned by
+core's own test. The functions around them (`contextualize`, `pickPrfSlot`, the AAGUID tables, the
+MSK derivation) live in
+[`packages/sdk/src/obsidion/alpha/auth/mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts),
+and the mobile app keeps a byte-identical copy of that module at
 [`packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts)
-because the mobile wrapper cannot share the SDK runtime module. Both copies are checked against the
-same parity fixture.
+because the mobile wrapper cannot share the SDK runtime module; both re-export the constants from
+core and both are checked against the same parity fixture. The launch campaign web app avoids the
+Aztec stack and keeps its own hex copy of the salt in
+[`campaignKeys.ts`](../../packages/launch-campaign-web/src/registration/campaignKeys.ts), pinned by
+its own tests; a v2 salt has to be added there as well.
 
 ---
 
@@ -545,7 +551,7 @@ protects it with **biometry or the device passcode**:
 
 | Concern                                                                                        | File                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Canonical salt, `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation        | Canonical SDK [`mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts); byte-identical mobile copy [`mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts), both checked against [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json)                    |
+| Canonical salt, `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation        | Salt label and bytes: [`core/constants`](../../packages/core/src/constants/index.ts), pinned by core's test. `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation: SDK [`mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts); byte-identical mobile copy [`mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts), both checked against [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json). Separate hex copy in the campaign's [`campaignKeys.ts`](../../packages/launch-campaign-web/src/registration/campaignKeys.ts) |
 | `PrfSlot` shared type                                                                          | [`@obsidion/core` types](../../packages/core/src/types/index.ts)                                                                                                                                                                                                                                                      |
 | Dual-salt request, AAGUID parse, slot pick at create, both-slot returns, security-key dispatch | [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)                                                                                                                                                                                                                 |
 | Create/recover orchestration, commit-after-verify, MSK cache                                   | [`MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)                                                                                                                                                                                                     |

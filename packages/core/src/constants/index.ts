@@ -95,6 +95,22 @@ export enum AUTH_TYPE {
   MULTISIG = 4,
 }
 
+// ── WebAuthn PRF salt ────────────────────────────────────────────────
+
+/** Label the PRF salt is hashed from. Never sent to an authenticator itself. */
+export const MSK_PRF_SALT_LABEL = "obsidion.wallet.msk.prf.salt.v1"
+
+/**
+ * The 32-byte input every wallet master key is derived from: `SHA-256(utf8(MSK_PRF_SALT_LABEL))`,
+ * precomputed. Every account's address derives from the key this salt yields, so the bytes are
+ * protocol-fixed: a different salt silently derives a different wallet for the same passkey. A new
+ * scheme adds a v2 salt beside this one. `test/mskPrf.test.mjs` pins the bytes and the hash.
+ */
+export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
+  0xa8, 0xe5, 0x12, 0x61, 0xf6, 0xa1, 0x47, 0xfd, 0x70, 0xb4, 0x50, 0x6a, 0xc3, 0x12, 0x75, 0xc6,
+  0x12, 0x55, 0xaa, 0x40, 0x54, 0xb8, 0xfb, 0x72, 0xc1, 0x69, 0xa1, 0x80, 0x24, 0x2f, 0xbb, 0xc6,
+])
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {
