@@ -25,7 +25,7 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Pinned at vendor/oxide ce275977, which sizes the intent broadcast in tiers: `broadcast_sipa`
+// Pinned at vendor/oxide e1b30af5, which sizes the intent broadcast in tiers: `broadcast_sipa`
 // became `broadcast_sipa_small` (8 payload fields), `broadcast_sipa_large` (80) and
 // `broadcast_sipa_xlarge` (800), so a broadcast only proves the capacity it needs. The class id
 // commits to the private function set, so the split moves it. VERIFY_ONCHAIN_CLASS_ID can't confirm
