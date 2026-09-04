@@ -67,7 +67,8 @@ const RECORD: RegistrationRecord = {
   l2Address: `0x${"cd".repeat(32)}`,
   resolver: "0x00000000000000000000000000000000000000e0",
   rollupVersion: BASE.rollupVersion,
-  beneficiaryId: 1n,
+  fee: 1n,
+  beneficiary: "0x00000000000000000000000000000000000000b5",
   recipientCommitment: `0x${"ef".repeat(32)}`,
   namePortalRecipient: `0x${"00".repeat(32)}`,
 }

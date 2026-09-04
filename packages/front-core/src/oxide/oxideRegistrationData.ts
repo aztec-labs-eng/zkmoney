@@ -2,11 +2,14 @@
  * Registration-by-deposit payload encoding (registration-fee.md §SIPA / §Registry).
  *
  * `registrationData` is the registration intent's `intentData`: `abi.encode(bytes recordData,
- * uint256 beneficiaryId, bytes32 recipientCommitment, bytes32 namePortalRecipient)`, where `recordData` is
+ * uint256 fee, address beneficiary, bytes32 recipientCommitment, bytes32 namePortalRecipient)`,
+ * where `recordData` is
  * `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)`. The
  * registration SIPA is a `RegistrationSIPA` intent whose single committed word is `intentHash =
- * keccak256(registrationData)`, so any variant — a swapped routing key, a different beneficiary — is
- * a different SIPA address the payer never funded.
+ * keccak256(registrationData)`, so any variant — a swapped routing key, a different fee or
+ * beneficiary — is a different SIPA address the payer never funded. The sweep pays exactly the
+ * committed fee to the committed beneficiary; the controller only checks them, so a controller
+ * swapped in after the deposit can refuse the registration but not re-price it.
  *
  * Both ABI codecs are oxide's own, never a local transcription: a client that encodes one byte
  * differently derives a SIPA address no relayer can sweep, stranding the deposit at an address only

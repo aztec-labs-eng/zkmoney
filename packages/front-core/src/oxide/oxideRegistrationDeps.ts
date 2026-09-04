@@ -213,7 +213,8 @@ export function createRegistrationSipaDeriver(deps: {
         publicKey: { x: stealth.publicKey.x, y: stealth.publicKey.y },
         resolverOperator: operator.owner as Hex,
       },
-      beneficiaryId: BigInt(input.beneficiaryId),
+      fee: input.fee,
+      beneficiary: input.beneficiary,
       // The remainder recipient the SIPA base bridges the post-fee deposit to: the owner's stealth
       // recipient commitment, the same value the broadcast SIPANote commits to.
       recipientCommitment: resolution.recipientHash.toString() as Hex,
@@ -350,6 +351,7 @@ export function createRegistrationDepositReader(deps: {
       const owed = schedule.min + schedule.fee
       return owed > skim ? owed : skim
     },
+    scheduleFee: () => registrationImmutables().then((schedule) => schedule.fee),
   }
 }
 

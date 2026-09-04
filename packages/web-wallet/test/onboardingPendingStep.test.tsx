@@ -304,7 +304,6 @@ function baseRecord(
     l2Address: L2_ADDRESS,
     l1ChainId: 11155111,
     sipaAddress: "0x00000000000000000000000000000000000000c3",
-    beneficiaryId: 1,
     depositToken: "0x00000000000000000000000000000000000000d4",
     broadcast: true,
     phase: "awaiting_deposit",
@@ -1029,7 +1028,6 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
     expect(typeof deps.deriveRegistrationSipa).toBe("function")
     expect(typeof deps.broadcast).toBe("function")
     expect(deps.accountService).toBeDefined()
-    expect(deps.beneficiaryId).toBe(1)
   })
 
   it("builds against a test-mode account-service too", async () => {

@@ -110,11 +110,18 @@ export async function manualRegistrationSweep(
     tuple,
     network: config.network,
   })
+  // The record's committed payment: a record from before the intent committed it cannot re-derive.
+  if (record.fee === undefined || record.beneficiary === undefined) {
+    throw new Error(
+      "This claim predates the committed registration fee, so the sweep was stopped before signing.",
+    )
+  }
   const derivation = await derive({
     owner: record.account as Address,
     nameHash: record.nameHash as Hex,
     l2Address: record.l2Address as Hex,
-    beneficiaryId: record.beneficiaryId,
+    fee: BigInt(record.fee),
+    beneficiary: record.beneficiary as Address,
     masterSecret: opts.keys.secretKey,
   })
   if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) {
