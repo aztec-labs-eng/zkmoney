@@ -1,8 +1,5 @@
 # Limits and availability
 
-<!-- SOURCE: limits.md, verbatim unless marked. Sections reordered so "Which tokens" comes before
-the amounts, and the fee sentences from guides.md "What you pay" are merged in. -->
-
 ## Where you can use zk.money
 
 Our terms do not permit use of zk.money from these places.
@@ -22,9 +19,6 @@ The portal holds one token: **DAI** on Ethereum.
 
 You can deposit DAI, USDC or USDT. USDC and USDT are swapped to DAI on the way in.
 
-<!-- CHANGED: supplied copy read "a new portal contract on the Aztec Network"; set to Ethereum,
-where every other page puts the portal (index.md "the portal on Ethereum that holds the L1-bridged
-DAI", and the line above: "DAI on Ethereum"). Correct this if the portal is not an L1 contract. -->
 You cannot deposit any other token. Additional token support requires a new portal contract on
 Ethereum, which will be added in future versions.
 
@@ -34,9 +28,6 @@ covered. -->
 
 ## How much you can move
 
-<!-- CHANGED: was five loose paragraphs, then a bulleted version of the same. Now two paragraphs:
-the per-transaction cap, then the shared daily one and what happens when it turns a deposit
-away. -->
 <!-- CUT: the contract's own limit of 2,583 units, and the note that DAI trades either side of a
 dollar so a DAI-denominated cap is not a fixed dollar figure. Neither appears anywhere in the docs
 now. -->
@@ -73,19 +64,12 @@ that the iOS app counts per device, and that the count refills the next day. The
 the refill rule are stated nowhere else now. -->
 **Network fees inside zk.money.** No network fees are paid in zk.money today. You get **100 free
 transactions per day**.
-<!-- MERGED from guides.md "What you pay". -->
-<!-- CHANGED: the last sentence read "Sponsorship also stops while the Aztec Network fee is above
-the price the contract will pay", which describes the mechanism without telling the reader what it
-means for them. The "cannot pay your own fee" consequence comes from trust-and-exit.md's
-fee-paying-contract section. -->
 A payment, a withdrawal, a paylink and a cancel each use one.
 
 Sponsorship is not guaranteed. It stops while the contract that funds it is empty, and while the
 Aztec Network's fee is higher than that contract will pay. You cannot pay a network fee out of your
 balance instead, so your transactions wait until sponsorship resumes.
 
-<!-- NEW: the source never states plainly when the user pays Ethereum gas. This paragraph is mine,
-built from facts on the guides and security pages. -->
 **Ethereum gas.** You pay the gas on your own deposit transaction. You pay gas again only if you do
 a job yourself: "Sweep now" on a late deposit, the last transaction of a withdrawal that no relayer
 finalises, or sending a failed deposit back to an address you control.
@@ -94,9 +78,6 @@ finalises, or sending a failed deposit back to an address you control.
 which must be at least 5 US dollars plus the fee. The sign-up flow can waive the fee: see
 [Get started](/docs/get-started).
 
-<!-- CUT: two overlapping paragraphs both describing a planned annual subscription that keeps your
-tag and covers fees. It is unbuilt, undated and unpriced, and the FAQ's fees entry still mentions
-it. -->
 There is no charge beyond the amounts above.
 
 The free fee cover is subject to change in the future. There is no date for when it ends.

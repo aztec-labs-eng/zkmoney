@@ -1,9 +1,5 @@
 # Get started
 
-<!-- SOURCE: guides.md "Your account and your tag" and security-and-exit.md "Keeping your account",
-merged. Sentences are verbatim unless marked. The opening line and the whole Passkey section are
-supplied copy. -->
-
 You can think of your account as consisting of a passkey and a tag name, like `bob.zk.money`.
 
 ## Passkey
@@ -25,9 +21,6 @@ the WebAuthn PRF extension: iCloud Keychain, Google Password Manager, 1Password,
 
 ## Your tag
 
-<!-- CHANGED: the source says "Your tag is your X handle." Tags are now chosen by the user and no
-longer tied to X. This paragraph is supplied copy. -->
-<!-- CHANGED: supplied copy read "refuse them if you attempt to reverse them"; set to "claim". -->
 Your tag is a name you choose for your wallet. Some tags are reserved, so zk.money will refuse them
 if you attempt to claim them. Your tag and your account address are a public pair on Ethereum. Treat
 your tag as public, although no one can see the transfers, amounts, or participants in the zk.money
@@ -42,16 +35,11 @@ transactions that occur on the Aztec Network. See [Trust and exit](/docs/trust-a
     zk.money tags through your share link. Either one claims your tag for free. The first deposit of
     at least 5 US dollars is still required.
 
-<!-- CUT: "An X account." -->
 <!-- CHECK: the two fee waivers above are supplied copy, unconfirmed. The FAQ's fees entry and step
 4 below now state them the same way; all three move together. -->
 
 ## How to get started
 
-<!-- CHANGED: steps 1 and 2 in the source were "You type your X handle" and "You sign in with X in a
-small window. We verify the handle, and we sign a claim for that handle only." Rewritten without X.
-The tag-check-and-claim-signing step is CUT as too much detail for a get-started page; it still
-happens, and Trust and exit covers who signs what. -->
 <!-- TODO: link "the sign-up flow" in step 1. No URL yet. -->
 1. Navigate to the sign-up flow.
 2. You type the tag you want.
@@ -65,10 +53,8 @@ happens, and Trust and exit covers who signs what. -->
 
 ## Troubleshooting failed sign-ups
 
-<!-- CUT: "The X window does not open. Permit windows for this site, then start again." -->
 <!-- CHECK, first bullet: the five-minute window came from the X sign-in flow. Confirm it still
 applies, and that "the claim expires" is the right reason. -->
-<!-- NEW, second bullet. -->
 If a sign-up does not finish, one of these is usually the cause:
 
 - **You cancelled the sign-in, or five minutes passed.** The claim expires. Start again.

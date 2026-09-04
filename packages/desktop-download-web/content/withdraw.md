@@ -1,9 +1,5 @@
 # Getting funds out of zk.money
 
-<!-- SOURCE: guides.md "Take money out", verbatim unless marked. Sections renamed and restructured
-to the shape of the other pages: What you need as a bold lead, a numbered "How to" on the spine of
-what the user does, What it costs, What to watch for, then Troubleshooting. -->
-
 You can get funds out of zk.money by naming an Ethereum address. Your zk.money balance goes down,
 and the same amount arrives at that address on Ethereum.
 
@@ -13,10 +9,6 @@ the fees below and no larger than 2,500 US dollars. Read
 
 ## How to get funds out of zk.money
 
-<!-- CHANGED: was six steps that mixed two things you do with four things the system does. Now three
-steps on what you do, with the address screening, the enclave co-signature, the proof, the Aztec
-block proof and the release transaction folded into the step they belong to. The proof is named
-before it is timed. -->
 1. **Enter the Ethereum address and the amount.** Predicate screens the address first, and a
    blocked address stops the withdrawal here, before anything moves.
 2. **Confirm with your passkey.** The Oxide enclave co-signs, your device computes a zero-knowledge
@@ -37,7 +29,6 @@ Two amounts come out of what you withdraw, and the address you name receives wha
 
 ## What to watch for
 
-<!-- ADDED, second bullet, from limits.md; guides.md does not say the cap goes unwarned here. -->
 - **A withdrawal needs a signature from a live Oxide enclave.** Without one, zk.money cannot start
   a withdrawal at all. See [Trust and exit](/docs/trust-and-exit).
 - **Nothing warns you if the amount is over the cap.** zk.money warns you before a deposit that is

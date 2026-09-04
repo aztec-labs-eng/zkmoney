@@ -1,12 +1,5 @@
 # Receive and send money
 
-<!-- SOURCE: guides.md "Send money" and "Pay someone who has no wallet", verbatim unless marked.
-Restructured onto two spines, How to receive money and How to send money, because the page had ten
-top-level headings for what are really two tasks. Receive leads: it is the shorter section and the
-more inviting one to meet first. "Payment requests" is now a way to receive money
-rather than its own section, the paylink flow sits under sending, "What you need" is a bold lead
-instead of a heading, and the three troubleshooting lists are merged into one. -->
-
 Anyone with a zk.money account can pay you with nothing but your tag, and you can ask them for a
 payment. Sending works the same way in reverse: pay anyone who holds a tag, or send a link to
 someone with no wallet at all.
@@ -29,9 +22,6 @@ for the money to be yours.
 
 ### Send a payment request
 
-<!-- CHANGED: "the same messaging network" pointed back at the deleted transfer pipeline. Requests
-are the thing XMTP does still carry (docs/messaging/xmtp.md: "XMTP carries request and
-request-declined lifecycle messages"), so it is named here instead. -->
 A request asks a person for an amount. It carries no money and touches no contract. You send it to a
 contact over XMTP, the messaging network zk.money uses for requests, and they answer it with a
 normal payment, or they decline it.
@@ -45,15 +35,6 @@ screen. It cannot give out a wrong address, because Ethereum checks its proof.
 
 **What you need:** a balance, and the zk.money tag of the other person.
 
-<!-- CHANGED: was five steps that mixed two things you do with three things the system does. Now
-three steps on what you do, with the registry lookup, the enclave co-signature and the proof folded
-into the step they belong to. -->
-<!-- CHANGED, step 3: guides.md said the payment is announced to the other person over a messaging
-network, and that their wallet needs that message once to learn where to look. That pipeline was
-deleted in #1348 ("chore(xmtp): delete the transfer-DM pipeline"), already merged into next. Per
-docs/messaging/xmtp.md: "Transfers carry no XMTP message" — the tag and memo ride in the on-chain
-Transfer.meta, and the recipient's TransferEventScanner polls its own private Transfer events. The
-page states only what the reader gets from that: the payment arrives on its own. -->
 1. **Enter the tag and the amount.** You can add a short note.
 2. **Confirm with your passkey.** The zk.money system reads the registry on Ethereum to find the
    account behind that tag, the Oxide enclave co-signs, and your device computes a zero-knowledge
@@ -65,8 +46,6 @@ That proof takes about one minute on a normal computer. The other person does no
 their wallet picks the payment up on its own, and the money is theirs as soon as the transaction
 lands.
 
-<!-- CHANGED: the finality warning is the FAQ's paid-the-wrong-person answer, which had no home on
-this page. The cap replaces "each payment must stay below the same cap", which named no figure. -->
 Two things to watch for:
 
 - **Payments are final.** Check the recipient zk.money shows you before you confirm, because
@@ -85,8 +64,6 @@ chain.
 **What you need:** a balance, the Google or Apple address of the other person for an email link,
 and a claim window of 1, 7 or 30 days. The default is 30 days.
 
-<!-- CHANGED: was five steps; steps 2 and 3 merged, since confirming and receiving the link are one
-action from the user's side. -->
 1. **Choose the amount, the window, and, for an email link, the address.**
 2. **Confirm with your passkey.** The money moves into an escrow on Aztec, and zk.money shows you
    the link once the transaction lands.
@@ -130,8 +107,6 @@ a link from the browser that made it.
 
 ### How to cancel a payment that is stuck
 
-<!-- CHANGED: guides.md said "iPhone app" and "browser wallet"; standardised on "iOS app" and
-"web wallet" across every page. -->
 <!-- TODO: zk.money Desktop is not covered either way here. It runs the web wallet on your own
 computer, so it presumably cannot cancel either, but say so rather than leaving it out. -->
 The iOS app, which is not yet released, can cancel a transaction that takes too long. The web
@@ -142,8 +117,6 @@ the two only. The first can still land, and the app tells you which one did.
 
 ### Troubleshooting failed payments
 
-<!-- MERGED: this list was three separate ones — the send failures, and the two claim failures
-under the paylink section. -->
 If a payment or a claim does not go through, one of these is usually the cause:
 
 - **The tag does not resolve.** Check the spelling.

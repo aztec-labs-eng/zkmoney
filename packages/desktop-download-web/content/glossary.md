@@ -1,9 +1,5 @@
 # Glossary
 
-<!-- NEW PAGE. Entries drawn verbatim from how-it-works.md "The parts" were previously marked
-"(source)" in the body text, which rendered on the page. The markers are removed; the entries they
-marked are the first six below. The rest are written from source sentences where one existed. -->
-
 **Your passkey.** Your passkey produces your master secret key, and every other key comes from it.
 Your notes are read on your own device.
 
@@ -30,7 +26,6 @@ zk.money.
 
 **zk.money.** The wallet: the web wallet, zk.money Desktop, and an iOS app that is not yet released.
 
-<!-- CHANGED from "Your tag is your X handle." -->
 **Tag.** A name you choose. Your tag and your account address are a public pair on Ethereum.
 
 **AccountRegistry.** The contract on Ethereum that holds your Aztec address, your Ethereum account
@@ -51,8 +46,6 @@ each of which needs a proof from your wallet and an enclave signature.
 **Predicate.** The service that screens Ethereum addresses against a sanctions policy. The check
 runs off the chain.
 
-<!-- CHANGED: the entry said XMTP "tells the other person where to find a payment". That pipeline
-was deleted in #1348; transfers carry no XMTP message. See docs/messaging/xmtp.md. -->
 **XMTP.** The messaging network zk.money uses for payment requests and for finding a contact. It
 does not carry payments: a transfer's tag and memo travel on the Aztec Network, inside the
 transaction.

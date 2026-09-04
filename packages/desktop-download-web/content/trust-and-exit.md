@@ -1,15 +1,5 @@
 # Trust and exit
 
-<!-- SOURCE: how-it-works.md and security-and-exit.md, merged. The two pages cover the same ground
-in different words. Where both say the same thing I kept one and note which was dropped. Every
-sentence is verbatim unless marked. -->
-
-<!-- MERGED opening. how-it-works: "zk.money keeps your money as private notes on the Aztec Network.
-Your device holds your keys. No zk.money server holds a key that can move your money. Other parties
-can still stop your money, and there are limits on what your money is and how much you can move."
-security-and-exit: "This page tells you what zk.money protects, what it does not protect, and how you
-take your money out. Read it before you put money in. Some of the limits below have no work-around
-today." Kept the second and one sentence of the first. -->
 This page tells you what zk.money protects, what it does not protect, and how you take your funds
 out. No party in the system can access or spend your funds. Several can refuse to process a
 transaction, and there are limits on what your funds are and how much you can move at once.
@@ -49,14 +39,6 @@ browser.
 
 ## The parties in the system and what they can do
 
-<!-- SOURCE: how-it-works.md "Who can stop your money", with the matching security-and-exit.md
-sentences folded into each party. -->
-
-<!-- FOLDED IN from security-and-exit.md "What we do not protect against": the "every exit"
-sentences. The comment sits above the paragraph rather than inside it, because an inline comment
-mid-line starts an HTML block and the bold markers after it stop parsing. -->
-<!-- CHANGED: the paragraph opened "The enclave is a program in a sealed server", which reads as one
-enclave run by one party. Reordered so the open, many-operator nature comes first. -->
 **Oxide enclaves.** An enclave is a program running in a sealed server, and it co-signs every token
 operation, so each send and each withdrawal needs a signature from one. There is no single enclave
 and no privileged operator: the portal on Ethereum registers any enclave that proves it runs the
@@ -69,8 +51,6 @@ wallet at the enclave you name.
 portal.** That is true for a normal withdrawal, and for all three refund routes that exist after a
 freeze. If no registered enclave is running, nobody exits until one runs again.
 
-<!-- CUT: "On iOS, which is not yet released, there is one fee path and no fallback." -->
-<!-- CHANGED: "zk.money funds it" read as the zk.money team rather than the system. -->
 **The fee-paying contract.** You do not pay network fees inside zk.money. A contract on the network
 pays them for you. If that contract runs empty, your transactions stop until it is topped up again,
 and you cannot pay a fee out of your own balance instead.
@@ -89,11 +69,6 @@ It cannot give out a wrong address, because Ethereum checks its proof.
 hosted by zk.money. If that node is unavailable, your wallet cannot read or send until it uses
 another one, and zk.money Desktop lets you enter a different node address.
 
-<!-- CHANGED: source said "Three parties ... our account-service signs your name claim, X lets you
-sign in, and Pimlico pays the Ethereum gas." X removed. -->
-<!-- CHANGED: was one paragraph running five unrelated parties together. Split into the three groups
-it was already making: who can stop a new account, who can stop funds you hold, and the portal
-owner. -->
 **The rest.** Two parties can stop a new account but not one you already have: the zk.money account
 service signs your name claim, and Pimlico pays the Ethereum gas.
 
@@ -113,9 +88,6 @@ stops deposits and stops the network from moving, but it does not take your bala
 already in flight still finishes, and a balance left on the Aztec Network comes back through the
 refund routes below.
 
-<!-- MERGED: how-it-works.md says "The portal owner has two powers and no more: approve a new
-enclave software version, and freeze the portal once, permanently." security-and-exit.md says the
-paragraph below. Kept the longer one. -->
 The owner of the portal keeps two powers. The owner can approve a new enclave software version, and
 the list of approved versions is add-only. The owner can also freeze the portal. A freeze stops
 deposits and stops the network from moving. It does not stop money coming out: a withdrawal that
@@ -130,13 +102,6 @@ the network is "the Aztec Network", and "Layer 2" survives only in the FAQ, wher
 
 ## Who can see your money
 
-<!-- SOURCE: how-it-works.md "Who can see your money", verbatim. security-and-exit.md's version of
-the enclave paragraph ("The enclave reads your operation in clear text. It sees the amounts, the
-notes, and the withdrawal details, and it signs them. The company that runs the machine sees only
-encrypted data and message sizes.") is dropped as a duplicate. -->
-
-<!-- CHANGED: the paragraph led with "the enclave sees the whole of each operation", which reads as
-though the operator can see and reach your funds. Reordered to lead with the limit. -->
 **An enclave reads the details of an operation, and can never spend anything.** Your wallet
 encrypts each operation to the enclave, which opens it inside the sealed server only to co-sign it.
 It reads the amounts, the recipients and the withdrawal details, and it holds a key of yours that
@@ -169,9 +134,6 @@ tag and address, and the amount. Neither one sees your balance, and neither can 
 mine; cut or rewrite freely. -->
 ## Keeping your privacy
 
-<!-- CHANGED: the tag bullet read as though a tag exposes your activity. It exposes an address and
-nothing else. The Ethereum bullets now say that this is how Ethereum works, rather than reading as a
-zk.money shortcoming. -->
 What happens inside zk.money is private. What crosses the edge, into and out of Ethereum, is not —
 that is true of every Ethereum transaction, and is not particular to zk.money. Nor can anything hide
 what you tie together yourself.
@@ -192,15 +154,6 @@ from the web wallet. -->
 
 ## What breaks if zk.money is attacked
 
-<!-- SOURCE: how-it-works.md "What breaks if we are attacked", then security-and-exit.md "What a
-theft would need" and "The client supply chain". The two pages overlap on the supply chain; both
-versions are kept because they say different things. -->
-
-<!-- CHANGED: this section said the same thing twice — "The software you run can change" and
-"Whoever controls how the application reaches you could push a bad version" were one idea in two
-paragraphs. Merged. CUT: "It is the largest risk on this page, and it cannot be removed." -->
-<!-- MOVED to the next section: "The answers to this are the published code, the local copy in
-zk.money Desktop, and the open registries above." It introduces the exit routes. -->
 **The contracts cannot change.** They are fixed at deployment. Nobody can upgrade them or alter
 their rules.
 
@@ -225,11 +178,6 @@ attesting falsely to the software version, or an attacker extracting the enclave
 the machine.
 
 ## If a zk.money service stops
-
-<!-- RENAMED twice: from "Getting your money out", so it does not duplicate Take money out, then
-from "Leaving zk.money services", which did not say what the section is for. SOURCE:
-security-and-exit.md "Getting your money out". Layers 1 and 2 are TRIMMED to a line each: their full
-text is already on Put money in and Take money out. Layers 3 and 4 are verbatim. -->
 
 None of the services above can take your funds, but each one can stop being available. Your way out
 does not depend on any of them staying up: the published code, the local copy of the wallet in
@@ -287,10 +235,6 @@ enclave.
 No command is published here, because none has yet been run against the build you would register.
 
 ## Losing your passkey
-
-<!-- MOVED from security-and-exit.md "What we do not protect against". Kept as its own heading so it
-is findable. how-it-works.md's version ("If you lose every device and passkey that can make your
-key, the money is gone.") is dropped as a duplicate. -->
 
 **The recovery kit is not built.** There is no date.
 
