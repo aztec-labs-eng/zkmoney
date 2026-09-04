@@ -20,6 +20,9 @@ const ROWS: Record<string, Row> = {
 
 const FALLBACK: Row = { title: "Couldn't use this passkey", retry: true }
 
+/** What a screen keeps of a refusal: the error's stable name and its own words. */
+export type RefusalState = { name: string; message: string }
+
 export function refusalFor(error: { name: string }): Row {
   return ROWS[error.name] ?? FALLBACK
 }
@@ -36,7 +39,7 @@ export function PasskeyRefusal({
   testId = "passkey-refused",
   retryTestId = "passkey-retry",
 }: {
-  error: { name: string; message: string }
+  error: RefusalState
   onRetry?: () => void
   busy?: boolean
   exits?: ReactNode

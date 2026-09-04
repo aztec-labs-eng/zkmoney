@@ -21,6 +21,8 @@ import {
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
+import { isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
 import { PhoneSteps } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
@@ -198,11 +200,13 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   const [destination, setDestination] = useState("")
   const [notice, setNotice] = useState<string>()
   const [error, setError] = useState<string>()
+  const [refusal, setRefusal] = useState<RefusalState>()
   const busy = stage !== "idle" && stage !== "destination"
 
   const run = async () => {
     setError(undefined)
     setNotice(undefined)
+    setRefusal(undefined)
     if (isDesktopL1SubmitActive() && stage !== "destination") {
       setStage("destination")
       return
@@ -229,6 +233,10 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
       setStage("idle")
       if (isGateCancelled(err)) return
       fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
+      if (isPasskeyPolicyError(err)) {
+        setRefusal({ name: err.name, message: err.message })
+        return
+      }
       setError(err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through.")
     }
   }
@@ -250,6 +258,7 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
       <button
         type="button"
         className="zkm-btn-reset ww-deposit-actions__link"
+        data-testid="manual-sweep"
         onClick={() => void run()}
         disabled={busy || (stage === "destination" && !destination)}
       >
@@ -259,9 +268,18 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
             : SWEEP_STAGE_LABELS[stage as L1ExitStage]
           : "Sweep manually"}
       </button>
+      {refusal && (
+        <PasskeyRefusal
+          error={refusal}
+          onRetry={() => void run()}
+          testId="manual-sweep-refused"
+          retryTestId="manual-sweep-retry"
+        />
+      )}
       {error && (
         <p
           className="zkm-type-body-sm"
+          data-testid="manual-sweep-error"
           style={{ color: "var(--accent-red, #e5484d)", marginTop: 6 }}
         >
           {error}
