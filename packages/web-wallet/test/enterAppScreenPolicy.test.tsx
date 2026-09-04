@@ -196,6 +196,17 @@ describe("EnterAppScreen refusals", () => {
     expect(navigatedToClaim()).toBe(true)
   })
 
+  it("leaving the screen at the phone steps navigates nowhere", async () => {
+    gatedEntry({ entered: false, reason: "unknown" })
+    await render()
+    expect(byTestId("phone-steps")).not.toBeNull()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await flush()
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+  })
+
   it("?choose=1 asks the browser to list every passkey", async () => {
     h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
     await render("/enter?choose=1")
