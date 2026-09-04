@@ -130,6 +130,47 @@ describe("useCeremonyGate", () => {
     expect(isGateCancelled(error)).toBe(true)
   })
 
+  it("cancel during the probe rejects with a cancel and the late probe changes nothing", async () => {
+    let resolveProbe!: (reach: string) => void
+    h.probePhoneReach.mockImplementation(() => new Promise((r) => (resolveProbe = r)))
+    await mount("laptop")
+    let error: unknown
+    await act(async () => {
+      void handle.gate().catch((e) => (error = e))
+    })
+    expect(container.textContent).toBe("probing")
+    await act(async () => handle.cancel())
+    await act(async () => resolveProbe("unknown"))
+    await flush()
+    expect(isGateCancelled(error)).toBe(true)
+    expect(container.textContent).toBe("idle")
+  })
+
+  it("unmount during the probe rejects with a cancel", async () => {
+    let resolveProbe!: (reach: string) => void
+    h.probePhoneReach.mockImplementation(() => new Promise((r) => (resolveProbe = r)))
+    await mount("laptop")
+    let error: unknown
+    await act(async () => {
+      void handle.gate().catch((e) => (error = e))
+    })
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => resolveProbe("no-hybrid"))
+    await flush()
+    expect(isGateCancelled(error)).toBe(true)
+  })
+
+  it("a probe that throws counts as unknown reach and still holds", async () => {
+    h.probePhoneReach.mockRejectedValue(new Error("no capabilities"))
+    await mount("laptop")
+    await act(async () => {
+      void handle.gate().catch(() => {})
+    })
+    await flush()
+    expect(container.textContent).toBe("awaiting-action")
+  })
+
   it("no auth service yet counts as unknown reach and still holds", async () => {
     h.probePhoneReach.mockResolvedValue(undefined as never)
     await mount("laptop")

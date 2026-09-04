@@ -10,7 +10,7 @@ import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission } from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
-import { PasskeyRefusal } from "../identity/PasskeyRefusal"
+import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
 import { PhoneSteps } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
@@ -22,8 +22,9 @@ import { ConfirmTagModal } from "./steps/ConfirmTagModal"
 import { InvitationStep } from "./steps/InvitationStep"
 
 /**
- * Returning user (/enter): the native passkey prompt opens as soon as the wallet is ready — no
- * page of its own. The assertion re-derives the account and the claim is found on the L1
+ * Returning user (/enter): as soon as the wallet is ready a phone opens the native passkey prompt
+ * and a laptop holds at the phone steps until Continue — no page of its own. The assertion
+ * re-derives the account and the claim is found on the L1
  * Registry; when no claim link supplied the tag, the invitation page asks for the handle
  * again, only to NAME the claim (the chain stores its hash). A cancelled prompt returns to
  * /claim. A refusal from the passkey policy (wrong device, device-bound key, no wallet found for
@@ -54,7 +55,7 @@ export function EnterAppScreen() {
   })
   const [error, setError] = useState<string>()
   // `name` is the error's stable name (`"error"` for anything the policy did not raise).
-  const [refusal, setRefusal] = useState<{ name: string; message: string }>()
+  const [refusal, setRefusal] = useState<RefusalState>()
   // A refusal is not an error to report, but it is a failed entry for the funnel.
   const refuse = (e: Error) => {
     fireEvent("action_failed", { action: "enter", code: failureCode(e) })
@@ -97,9 +98,13 @@ export function EnterAppScreen() {
           discover,
         })
       } catch (e) {
-        // User dismissed the native prompt, or backed out before it — back to /claim without an
-        // error toast.
-        if (isGateCancelled(e)) return
+        // Backed out before the prompt: the Cancel button navigates itself, and an unmount must not
+        // navigate at all.
+        if (isGateCancelled(e)) {
+          settled = true
+          return
+        }
+        // User dismissed the native prompt — back to /claim without an error toast.
         if (e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "AbortError"))
           return
         settled = true
@@ -161,6 +166,7 @@ export function EnterAppScreen() {
   if (refusal && !confirming) {
     return (
       <InvitationChrome>
+        <IosFloorNotice />
         <PasskeyRefusal
           error={refusal}
           onRetry={enter}
