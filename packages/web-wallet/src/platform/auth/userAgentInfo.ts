@@ -33,7 +33,7 @@ function osFrom(
 ): Pick<UserAgentInfo, "osFamily" | "osVersionReported"> {
   const ua = snapshot.userAgent
   const hinted = snapshot.userAgentData?.platform
-  const hintedVersion = snapshot.userAgentData?.platformVersion
+  const hintedVersion = snapshot.userAgentData?.platformVersion || undefined
   const ios = ua.match(/(?:iPhone|iPad|iPod).*?OS (\d+(?:[_.]\d+)*)/)
   if (ios) return { osFamily: "ios", osVersionReported: dotted(ios[1]) }
   if (hinted === "Android" || /Android/.test(ua)) {

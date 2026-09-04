@@ -14,7 +14,7 @@ import { useAsyncAction } from "../../ui/hooks"
 import { BootSplash } from "../../ui/PxeBoot"
 import { isGateCancelled, useCeremonyGate } from "./ceremonyGate"
 import { IosFloorNotice } from "./IosFloorNotice"
-import { PasskeyRefusal } from "./PasskeyRefusal"
+import { PasskeyRefusal, type RefusalState } from "./PasskeyRefusal"
 import { PhoneSteps } from "./PhoneSteps"
 import { signOut } from "./signOut"
 
@@ -34,7 +34,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const { obsidionWallet } = useAztecContext()
   const { busy, run } = useAsyncAction()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
-  const [refusal, setRefusal] = useState<{ name: string; message: string }>()
+  const [refusal, setRefusal] = useState<RefusalState>()
   const [forgetting, setForgetting] = useState(false)
   const [toEnter, setToEnter] = useState(false)
 

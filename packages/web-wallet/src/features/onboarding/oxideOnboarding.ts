@@ -59,6 +59,7 @@ import {
 } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import { PasskeyPolicyError } from "../../platform/auth/passkeyErrors"
+import type { CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { handoffAnchorTiers, recoveryAnchorTiers, requireResolved } from "./recoveryProbes"
@@ -205,13 +206,8 @@ export type CeremonyRequest = {
   discover?: boolean
 }
 
-/** Where the key comes from: a ceremony, until a ceremony-free source exists. */
+/** Where the key comes from: always a passkey ceremony. */
 export type KeySource = { kind: "ceremony-required"; request: CeremonyRequest }
-
-/** The screen's moment before a ceremony (probe, phone steps, the user's click); see `useCeremonyGate`. */
-export type CeremonyGate = () => Promise<void>
-
-const openGate: CeremonyGate = async () => {}
 
 export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySource> {
   return { kind: "ceremony-required", request: { ...hints } }
@@ -275,8 +271,8 @@ async function candidateDeriving(
 export async function reusePasskeyAccount(
   wallet: ObsidionWallet,
   expectedL2Address: string,
-  hints?: PasskeyHints,
-  gate: CeremonyGate = openGate,
+  hints: PasskeyHints | undefined,
+  gate: CeremonyGate,
 ): Promise<OnboardingKeys> {
   const recovered = await keyMaterial(hints, gate)
   const picked = await candidateDeriving(recovered, expectedL2Address, deriveAddressWith(wallet))
@@ -303,8 +299,8 @@ export interface ResolvedHandoff {
 export async function resolveHandoff(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
-  hints?: PasskeyHints,
-  gate: CeremonyGate = openGate,
+  hints: PasskeyHints | undefined,
+  gate: CeremonyGate,
 ): Promise<ResolvedHandoff> {
   const recovered = await keyMaterial(hints, gate)
   const deriveAddress = deriveAddressWith(wallet)
@@ -606,8 +602,8 @@ export function setupPubkeyHalves(pubkeyHex: string): { x: number[]; y: number[]
 export async function enterWithPasskey(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
-  handle?: string,
-  options: { tiers?: AnchorTier[]; gate?: CeremonyGate; discover?: boolean } = {},
+  handle: string | undefined,
+  options: { tiers?: AnchorTier[]; gate: CeremonyGate; discover?: boolean },
 ): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)
   const accountFactory = resolveOxideAccountFactory({ tuple })
@@ -617,7 +613,7 @@ export async function enterWithPasskey(
 
   const recovered = await keyMaterial(
     options.discover ? { discover: true } : undefined,
-    options.gate ?? openGate,
+    options.gate,
   )
   const resolved = await resolveRecoveredMsk(
     recovered,
