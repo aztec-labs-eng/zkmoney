@@ -236,6 +236,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     accountMetadataRegistry: optionalString(entry.accountMetadataRegistry),
     accountFactory: optionalString(entry.accountFactory),
     registrationController: optionalString(entry.registrationController),
+    namePortal: optionalString(entry.namePortal),
     paymaster: optionalString(entry.paymaster),
     entryPoint: optionalString(entry.entryPoint),
     ensDomain: optionalString(entry.ensDomain),

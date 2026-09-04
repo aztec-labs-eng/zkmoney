@@ -1,6 +1,7 @@
 import { CLAIM_FPC_ADDRESS_PINS, Network } from "@obsidion/core/constants"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { sharedRegistry } from "./sharedAddresses.js"
 
 const SANDBOX_PROTOCOLS = { relayer: "0.1.0", resolver: "0.1.0" } as const
 
@@ -53,7 +54,7 @@ export function sandboxV4FromV3(
   const ordered = [...byPortal.values()]
   const fpc = CLAIM_FPC_ADDRESS_PINS[Network.SANDBOX]
   if (!fpc) throw new Error("CLAIM_FPC_ADDRESS_PINS has no sandbox entry")
-  const registry = str(shared.accountRegistry)
+  const registry = str(sharedRegistry(shared))
   const deployments = ordered.map((entry) => {
     const gitSha = str(entry.gitSha).toLowerCase()
     return {
@@ -87,7 +88,11 @@ export function sandboxV4FromV3(
         ? { swapEscrowFactory: entry.swapEscrowFactory }
         : {}),
       nameRegistry: registry,
-      accountMetadataRegistry: registry,
+      accountMetadataRegistry: str(shared.accountMetadataRegistry),
+      ...(str(shared.namePortal) ? { namePortal: str(shared.namePortal) } : {}),
+      ...(str(shared.registrationController)
+        ? { registrationController: str(shared.registrationController) }
+        : {}),
       sipaFactory: str(shared.sipaFactory),
       sipaResolver: str(shared.sipaResolver, ZERO_ADDRESS),
       depositFeeStore: str(shared.depositFeeStore),

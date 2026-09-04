@@ -19,7 +19,10 @@ const entry = (n: string, timestamp: string) => ({
 const shared = {
   chainId: "31337",
   token: L1("2"),
-  accountRegistry: L1("3"),
+  nameRegistry: L1("3"),
+  accountMetadataRegistry: L1("f"),
+  namePortal: L1("d"),
+  registrationController: L1("e"),
   accountFactory: L1("4"),
   paymaster: L1("5"),
   sipaFactory: L1("6"),
@@ -52,8 +55,10 @@ describe("sandboxV4FromV3", () => {
       gitSha: "0".repeat(40),
       chainId: "31337",
       pcr0: "c".repeat(96),
-      nameRegistry: shared.accountRegistry,
-      accountMetadataRegistry: shared.accountRegistry,
+      nameRegistry: shared.nameRegistry,
+      accountMetadataRegistry: shared.accountMetadataRegistry,
+      namePortal: shared.namePortal,
+      registrationController: shared.registrationController,
       token: shared.token,
       protocols: { relayer: "0.1.0", resolver: "0.1.0" },
     })
@@ -77,7 +82,7 @@ describe("sandboxV4FromV3", () => {
     const doc = sandboxV4FromV3(v3(b, [a]), "v4")
     const { tuple } = extractPinnedOxideEnvTuple(doc, { portal: b.portal })
     expect(tuple.version).toBe("v4")
-    expect(tuple.registry).toBe(shared.accountRegistry)
+    expect(tuple.registry).toBe(shared.nameRegistry)
     expect(migrationSources(doc, tuple).sources.map((t) => t.portal)).toEqual([a.portal])
   })
 
@@ -100,8 +105,34 @@ describe("sandboxV4FromV3", () => {
     const tuple = sandboxTuple(v3(b, [a]), "v4")
     expect(tuple.portal).toBe(b.portal)
     expect(tuple.timestamp).toBe(b.timestamp)
-    expect(tuple.registry).toBe(shared.accountRegistry)
+    expect(tuple.registry).toBe(shared.nameRegistry)
+    expect(tuple.namePortal).toBe(shared.namePortal)
     expect(() => sandboxTuple("not a document", "v4")).toThrow(/not an object/)
+  })
+
+  it("reads a pre-split manifest's accountRegistry spelling", () => {
+    const { nameRegistry, ...preSplit } = shared
+    const b = entry("2", "2026-08-13T00:00:00.000Z")
+    const doc = sandboxV4FromV3(
+      {
+        schemaVersion: "3",
+        shared: { ...preSplit, accountRegistry: nameRegistry },
+        versions: { v4: { current: b, history: [] } },
+      },
+      "v4",
+    )
+    expect(doc.deployments[0]!.nameRegistry).toBe(nameRegistry)
+  })
+
+  it("omits the registration handles a band without them carries none of", () => {
+    const { namePortal, registrationController, ...bare } = shared
+    const b = entry("2", "2026-08-13T00:00:00.000Z")
+    const doc = sandboxV4FromV3(
+      { schemaVersion: "3", shared: bare, versions: { v4: { current: b, history: [] } } },
+      "v4",
+    )
+    expect(doc.deployments[0]).not.toHaveProperty("namePortal")
+    expect(doc.deployments[0]).not.toHaveProperty("registrationController")
   })
 
   it("refuses a manifest without the version's current entry", () => {
