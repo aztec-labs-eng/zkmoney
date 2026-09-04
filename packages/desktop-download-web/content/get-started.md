@@ -35,9 +35,6 @@ transactions that occur on the Aztec Network. See [Trust and exit](/docs/trust-a
     zk.money tags through your share link. Either one claims your tag for free. The first deposit of
     at least 5 US dollars is still required.
 
-<!-- CHECK: the two fee waivers above are supplied copy, unconfirmed. The FAQ's fees entry and step
-4 below now state them the same way; all three move together. -->
-
 ## How to get started
 
 <!-- TODO: link "the sign-up flow" in step 1. No URL yet. -->

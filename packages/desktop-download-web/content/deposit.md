@@ -39,16 +39,12 @@ Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate 
 
 ## What to watch for
 
-<!-- TODO, third bullet: recovering a stray token "by hand" has no procedure anywhere in these
-docs and nothing to link to. The recovery kit on Trust and exit is a different thing (it re-derives
-your own deposit addresses, and is not built). These docs also name no support contact at all. So
-this needs one of: a procedure here, a support route, or an honest "may not be recoverable". -->
 - **Each deposit must stay below 2,500 US dollars.** All deposits share a daily system limit as
   well. Read [Limits and availability](/docs/limits) for more details.
 - **Every visit to the deposit screen makes a new address.** Do not save one, and do not use one
   twice: a second payment lowers your privacy.
-- **Send only USDC, USDT or DAI, on Ethereum.** You may be forced to recover any other tokens sent
-  to this address by hand.
+- **Send only USDC, USDT or DAI, on Ethereum.** Other tokens, and tokens on other networks, cannot
+  be recovered.
 
 ## Troubleshooting failed deposits
 

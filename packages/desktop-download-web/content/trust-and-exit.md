@@ -143,8 +143,12 @@ what you tie together yourself.
   contract links the two.
 - **Do not use a deposit address twice.**
 
-<!-- TODO: what the account service keeps from a tag claim, what Pimlico sees, and any server logs
-from the web wallet. -->
+**What zk.money's own services keep.** The account service that signs your tag claim keeps a hash of
+the name, the account address it was issued to, a nonce, the signature it issued, and timestamps. It
+also keeps rate-limit counters keyed by a hashed client identifier, which expire with their window.
+Pimlico, which pays the Ethereum gas for a new account, sees that Ethereum operation, and it is
+public on Ethereum in any case. The web wallet is a static site with no server of its own; it sends
+usage events to zk.money's analytics, and the deposit and screening events never carry an address.
 
 ## What breaks if zk.money is attacked
 

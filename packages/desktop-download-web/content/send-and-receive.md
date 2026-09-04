@@ -10,10 +10,6 @@ There are two ways to be paid inside zk.money: hand out your tag, or ask for a p
 outside zk.money pays you by sending a token to a deposit address instead — see
 [Getting funds into zk.money](/docs/deposit).
 
-<!-- TODO: this whole section still needs what the Receive screen actually shows, and what an
-incoming payment looks like in your activity list. The source had no receive flow at all; the two
-subsections below are written from the send flow and from how-it-works.md "The Oxide resolver". -->
-
 ### Give someone your tag
 
 Anyone with a zk.money account can pay you with nothing but your tag. Your wallet finds the payment
@@ -22,9 +18,11 @@ for the money to be yours.
 
 ### Send a payment request
 
-A request asks a person for an amount. It carries no money and touches no contract. You send it to a
-contact over XMTP, the messaging network zk.money uses for requests, and they answer it with a
-normal payment, or they decline it.
+A request asks a person for an amount. It carries no money and touches no contract. Your Receive
+screen offers two kinds. A request link is a link you share anywhere, and anyone can pay it, with or
+without a zk.money account. A contact request goes to one of your recent contacts over XMTP, the
+messaging network zk.money uses for requests, and they answer it with a normal payment, or they
+decline it.
 
 **If the name resolver stops.** You can still send that person your raw address from your Receive
 screen. It cannot give out a wrong address, because Ethereum checks its proof.
