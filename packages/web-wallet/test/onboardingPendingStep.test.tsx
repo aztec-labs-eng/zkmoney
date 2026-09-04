@@ -97,14 +97,16 @@ vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   PrimaryGradientButton: ({
     title,
+    testId,
     onClick,
     isDisabled,
   }: {
     title: string
+    testId?: string
     onClick?: () => void
     isDisabled?: boolean
   }) => (
-    <button disabled={isDisabled} onClick={onClick}>
+    <button data-testid={testId} disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
   ),
@@ -436,6 +438,29 @@ afterEach(async () => {
   container.remove()
   vi.useRealTimers()
   vi.unstubAllEnvs()
+})
+
+describe("pending step — a policy refusal on retry", () => {
+  it("renders the refusal in place with its own retry, never the report modal", async () => {
+    const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
+    await seedRecord({ broadcast: false, fundedAt: Date.now() })
+    h.reusePasskeyAccount.mockRejectedValueOnce(new PhoneRequiredError())
+    await render("/claim/taga")
+    await click("Retry")
+    const refused = container.querySelector<HTMLElement>('[data-testid="pending-refused"]')
+    expect(refused?.dataset.reason).toBe("PhoneRequiredError")
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.fireEvent).toHaveBeenCalledWith("action_failed", {
+      action: "pending_retry",
+      code: "err",
+    })
+
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pending-retry"]')!.click(),
+    )
+    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-testid="pending-refused"]')).toBeNull()
+  })
 })
 
 describe("pending step — the whole surface pins the record's tag", () => {
@@ -895,6 +920,23 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("all-set")
   })
 
+  it("a refusal another attempt cannot fix hides Deposit and offers Start over", async () => {
+    const { RotatedCredentialError } = await import("../src/platform/auth/passkeyErrors")
+    h.createAccount.mockRejectedValueOnce(new RotatedCredentialError())
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    const refused = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
+    expect(refused?.dataset.reason).toBe("RotatedCredentialError")
+    expect(container.querySelector('[data-testid="create-retry"]')).toBeNull()
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(false)
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="create-start-over"]')!.click(),
+    )
+    expect(container.textContent).toContain("landing-signin")
+    expect(container.querySelector('[data-testid="create-refused"]')).toBeNull()
+  })
+
   it("on a laptop the create step shows the phone steps until Continue, and Cancel releases the gate", async () => {
     const cancel = vi.fn()
     let opened = false
@@ -1054,6 +1096,8 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
       realOxideOnboarding.reusePasskeyAccount(
         { deriveAccountAddress, createObsidionAccount } as never,
         L2_ADDRESS,
+        undefined,
+        async () => {},
       ),
     ).rejects.toBeInstanceOf(PasskeyMismatchError)
     expect(deriveAccountAddress).toHaveBeenCalledTimes(1)
@@ -1081,7 +1125,12 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
       createObsidionAccount: vi.fn(async () => fakeAccount),
     }
 
-    const keys = await realOxideOnboarding.reusePasskeyAccount(wallet as never, L2_ADDRESS)
+    const keys = await realOxideOnboarding.reusePasskeyAccount(
+      wallet as never,
+      L2_ADDRESS,
+      undefined,
+      async () => {},
+    )
     expect(keys.account).toBe(fakeAccount)
     expect(commitSecret).toHaveBeenCalledTimes(1)
     expect(recordRecoveryMetadata).toHaveBeenCalledTimes(1)

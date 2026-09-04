@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { lastPasskeyEnvironment } from "../src/platform/auth/passkeyEnvironment"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
+import { WebPasskeyIdentityMap } from "../src/platform/auth/WebPasskeyIdentityMap"
 import { FakePasskeyCeremony, MemoryStorage } from "./support/fakePasskeyCeremony"
 
 const ICLOUD = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
@@ -71,5 +72,44 @@ describe("passkey environment collection in the auth service", () => {
     await service.recoverPasskey(created.credentialId)
     await flush()
     expect(lastPasskeyEnvironment()?.aaguid).toBe(ICLOUD)
+  })
+
+  it("the identity-map record carries the manager id the way mobile records it", async () => {
+    stubBrowser()
+    const storage = new MemoryStorage()
+    const ceremony = new FakePasskeyCeremony({ route: "cross-device", aaguid: ICLOUD })
+    const service = new WebAlphaAuthService({
+      storage,
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+    })
+    const created = await service.createPasskey("@alice")
+    await service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xabc",
+      pubkey: created.pubkey,
+      prfSlot: created.prfSlot,
+      prfAaguid: created.prfAaguid,
+      isMskRoot: true,
+    })
+    const record = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    expect(record?.prfAaguid).toBe(ICLOUD)
+  })
+
+  it("a ceremony the route refuses is still recorded", async () => {
+    stubBrowser()
+    const ceremony = new FakePasskeyCeremony({ route: "local", aaguid: ICLOUD })
+    const service = new WebAlphaAuthService({
+      storage: new MemoryStorage(),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+    })
+    await expect(service.createPasskey("@alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+    })
+    await flush()
+    expect(lastPasskeyEnvironment()).toMatchObject({ aaguid: ICLOUD, posture: "laptop" })
   })
 })

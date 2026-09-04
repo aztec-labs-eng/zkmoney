@@ -63,6 +63,11 @@ describe("refusalFor", () => {
     expect(refusalFor(new errors.UnsupportedProviderError("Acme")).title).toContain(
       "isn't supported",
     )
+    // Raised by onboarding, not the auth service, so keyed by name like every other row.
+    expect(refusalFor({ name: "PasskeyMismatchError" })).toEqual({
+      title: "This passkey opens a different account",
+      retry: true,
+    })
     expect(titles.size).toBeGreaterThan(5)
   })
 

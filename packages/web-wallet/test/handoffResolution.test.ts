@@ -48,6 +48,7 @@ const wallet = {
   deriveAccountAddress: async (msk: Fr) => ({ toString: () => ADDRESS[msk.toString()]! }),
 } as never
 const config = {} as never
+const gate = async () => {}
 const hints = { credentialId: "cred", pubkeyHex: "ab" }
 const current = (expectedL2Address: string) => ({
   ...hints,
@@ -87,7 +88,7 @@ describe("resolveHandoff", () => {
     const registry = vi.fn(absent)
     const campaign = vi.fn(anchoring(SECOND_ADDR))
     h.tiers = [tier("registry", registry), tier("campaign", campaign)]
-    const resolved = await resolveHandoff(wallet, config, hints)
+    const resolved = await resolveHandoff(wallet, config, hints, gate)
     expect(resolved.msk.toString()).toBe(second.toString())
     expect(resolved.slot).toBe("second")
     expect(registry).toHaveBeenCalledTimes(2)
@@ -100,7 +101,7 @@ describe("resolveHandoff", () => {
   it("the Registry record wins over the campaign's answer", async () => {
     const campaign = vi.fn(anchoring(FIRST_ADDR, SECOND_ADDR))
     h.tiers = [tier("registry", anchoring(FIRST_ADDR)), tier("campaign", campaign)]
-    const resolved = await resolveHandoff(wallet, config, hints)
+    const resolved = await resolveHandoff(wallet, config, hints, gate)
     expect(resolved.slot).toBe("first")
     expect(campaign).not.toHaveBeenCalled()
   })
@@ -109,7 +110,7 @@ describe("resolveHandoff", () => {
     const registry = vi.fn(anchoring(SECOND_ADDR))
     h.tiers = [tier("registry", registry)]
     // Hex digits are compared case-insensitively; the `0x` prefix is part of the contract.
-    const resolved = await resolveHandoff(wallet, config, current(`0x${"2A".repeat(32)}`))
+    const resolved = await resolveHandoff(wallet, config, current(`0x${"2A".repeat(32)}`), gate)
     expect(resolved.slot).toBe("second")
     expect(registry).toHaveBeenCalledTimes(1)
     expect(registry.mock.calls[0]![1]).toBe(SECOND_ADDR)
@@ -118,7 +119,7 @@ describe("resolveHandoff", () => {
   it("a hint naming the sibling costs one more pass over both candidates, not the account", async () => {
     const registry = vi.fn(anchoring(FIRST_ADDR))
     h.tiers = [tier("registry", registry)]
-    const resolved = await resolveHandoff(wallet, config, current(SECOND_ADDR))
+    const resolved = await resolveHandoff(wallet, config, current(SECOND_ADDR), gate)
     expect(resolved.slot).toBe("first")
     // One narrowed probe of the sibling, then both candidates.
     expect(registry).toHaveBeenCalledTimes(3)
@@ -127,10 +128,10 @@ describe("resolveHandoff", () => {
   it("a hint under an unknown policy version, matching neither candidate, or malformed is ignored", async () => {
     const registry = vi.fn(anchoring(FIRST_ADDR))
     h.tiers = [tier("registry", registry)]
-    await resolveHandoff(wallet, config, { ...hints, expectedL2Address: SECOND_ADDR })
-    await resolveHandoff(wallet, config, current(`0x${"33".repeat(32)}`))
-    await resolveHandoff(wallet, config, current("2a".repeat(32)))
-    await resolveHandoff(wallet, config, current(`0X${"2a".repeat(32)}`))
+    await resolveHandoff(wallet, config, { ...hints, expectedL2Address: SECOND_ADDR }, gate)
+    await resolveHandoff(wallet, config, current(`0x${"33".repeat(32)}`), gate)
+    await resolveHandoff(wallet, config, current("2a".repeat(32)), gate)
+    await resolveHandoff(wallet, config, current(`0X${"2a".repeat(32)}`), gate)
     expect(registry).toHaveBeenCalledTimes(8)
   })
 
@@ -138,14 +139,14 @@ describe("resolveHandoff", () => {
     h.adoptKnownPasskey.mockResolvedValue(recovered({ expectedAddress: FIRST_ADDR }))
     const registry = vi.fn(anchoring(SECOND_ADDR))
     h.tiers = [tier("registry", registry)]
-    const resolved = await resolveHandoff(wallet, config, current(SECOND_ADDR))
+    const resolved = await resolveHandoff(wallet, config, current(SECOND_ADDR), gate)
     expect(resolved.slot).toBe("first")
     expect(registry).not.toHaveBeenCalled()
   })
 
   it("no anchor is a refusal with nothing written", async () => {
     h.tiers = [tier("registry", absent), tier("campaign", absent)]
-    await expect(resolveHandoff(wallet, config, hints)).rejects.toMatchObject({
+    await expect(resolveHandoff(wallet, config, hints, gate)).rejects.toMatchObject({
       name: "NoWalletForPasskeyError",
     })
     expect(h.commitSecret).not.toHaveBeenCalled()
@@ -159,13 +160,13 @@ describe("resolveHandoff", () => {
         throw new Error("campaign down")
       }),
     ]
-    await expect(resolveHandoff(wallet, config, hints)).rejects.toThrow(/campaign down/)
+    await expect(resolveHandoff(wallet, config, hints, gate)).rejects.toThrow(/campaign down/)
   })
 
   it("without a public key the credential is recovered instead of adopted", async () => {
     h.recoverPasskey.mockResolvedValue(recovered())
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
-    await resolveHandoff(wallet, config, { credentialId: "cred" })
+    await resolveHandoff(wallet, config, { credentialId: "cred" }, gate)
     expect(h.recoverPasskey).toHaveBeenCalledWith({ credentialId: "cred" })
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
   })

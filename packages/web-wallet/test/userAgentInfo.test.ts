@@ -136,6 +136,18 @@ describe("parseUserAgent", () => {
   })
 })
 
+describe("parseUserAgent with empty Client Hints", () => {
+  it("treats an empty platformVersion as no version", () => {
+    const info = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36",
+      userAgentData: { platform: "Linux", platformVersion: "" },
+    })
+    expect(info.osFamily).toBe("linux")
+    expect(info.osVersionReported).toBe("unknown")
+  })
+})
+
 describe("versionBelow", () => {
   it("compares dotted versions numerically", () => {
     expect(versionBelow("18.3", "18.4")).toBe(true)

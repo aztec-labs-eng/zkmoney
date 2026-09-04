@@ -107,7 +107,7 @@ const deriveSafe = (out?: Uint8Array): Fr | undefined => {
 const DEFAULT_LAPTOP_HINTS: readonly PasskeyHint[] = ["hybrid"]
 
 /** Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. */
-export type CeremonyRequest = { credentialId?: string; discover?: boolean }
+export type RecoverPasskeyRequest = { credentialId?: string; discover?: boolean }
 
 export type WebAlphaAuthServiceOptions = {
   storage: IStorageAdapter
@@ -195,11 +195,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
       hints: this.hintsFor(posture),
       ...(await this.salts()),
     })
-    this.checkRoute(posture, assertion.authenticatorAttachment, false)
-    const presigned: Presigned = { challenge, result: toSignResult(assertion) }
     // Assertions carry no provider id; the creation record does, when this browser made the key.
     const known = await this.identityMap.get(assertion.credentialId)
     void recordPasskeyEnvironment({ aaguid: known?.prfAaguid, posture })
+    this.checkRoute(posture, assertion.authenticatorAttachment, false)
+    const presigned: Presigned = { challenge, result: toSignResult(assertion) }
     return { assertion, presigned }
   }
 
@@ -329,6 +329,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       hints,
       ...(await this.salts()),
     })
+    void recordPasskeyEnvironment({ aaguid: created.aaguid, posture })
     this.checkRoute(posture, created.authenticatorAttachment, true)
     // Only the creation response carries the provider id; the chained assertion below does not.
     const unsupported = unsupportedProviderFor(created.aaguid, this.unsupportedProviders)
@@ -365,7 +366,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
     const secretKey = deriveMskFromPrfOutput(prfOutput)
     const authProvider = this.buildProvider(created.pubkey, created.credentialId, presigned)
-    void recordPasskeyEnvironment({ aaguid: created.aaguid, posture })
 
     return {
       authProvider,
@@ -436,7 +436,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * onboarding resolver on a fresh browser). A browser with no record for the credential takes a
    * second assertion to recover the public key.
    */
-  async recoverPasskey(request?: string | CeremonyRequest): Promise<RecoverPasskeyResult> {
+  async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<RecoverPasskeyResult> {
     const posture = this.posture()
     const asked = typeof request === "string" ? { credentialId: request } : request
     // A recorded root passkey is named to the authenticator, so the browser never asks the user
