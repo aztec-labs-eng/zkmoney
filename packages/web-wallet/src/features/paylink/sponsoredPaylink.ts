@@ -8,9 +8,10 @@
  * funding-deposit redemption, and the amount/link formatting. Screens build
  * `PaylinkService` from the shared front-core contexts and call these helpers.
  */
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { formatUnits } from "viem"
+import { formatUnits, type Address } from "viem"
 import {
   PaylinkService,
   ContractService,
@@ -30,6 +31,7 @@ import {
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
+  WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
 import {
   parseEscrowAmount,
@@ -37,6 +39,10 @@ import {
   TransactionStorage,
   TxLifecycleService,
   type PaylinkTransaction,
+  newWithdrawalLocalId,
+  upsertSavedL1WalletContact,
+  type AddressScreener,
+  type WithdrawalRecord,
   patchClaimRowMemo,
   paylinkWindows,
 } from "@obsidion/front-core"
@@ -49,6 +55,13 @@ import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { runUserFlow } from "../provingGate"
+import {
+  currentDeployment,
+  ensureWithdrawalTracker,
+  getWithdrawalStore,
+  publishedBurn,
+  type WithdrawStage,
+} from "../withdraw/withdrawGateway"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
@@ -501,7 +514,143 @@ async function claimSponsoredLinkFlow(
   emitPaylinkStage("claimed", flavor, deps, params.taggingPublicKey, params.amount, decimals)
 }
 
+/** L1 claims in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */
+const inFlightL1Claims = new Map<string, Promise<WithdrawalRecord>>()
+
+export function isL1ClaimInFlight(fragment: string): boolean {
+  return inFlightL1Claims.has(fragment)
+}
+
 /**
+ * Sponsored `claim_to_l1` on a direct link: the escrow burns to `recipient` through the portal and
+ * the result is tracked as a withdrawal — the record is seeded pre-sign, marked mined, and armed on
+ * the chain watcher exactly like a balance withdrawal. No paylink queue row is written; the
+ * withdrawal record is the activity row. A create row this device made is still marked claimed.
+ */
+export function claimLinkToL1(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  recipient: Address,
+  screener: AddressScreener,
+  onStage: (stage: WithdrawStage) => void,
+  recipientAlias?: string,
+): Promise<WithdrawalRecord> {
+  const live = inFlightL1Claims.get(fragment)
+  if (live) return live
+  const run = runUserFlow(() =>
+    claimLinkToL1Flow(deps, fragment, recipient, screener, onStage, recipientAlias),
+  ).finally(() => inFlightL1Claims.delete(fragment))
+  inFlightL1Claims.set(fragment, run)
+  return run
+}
+
+async function claimLinkToL1Flow(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  recipient: Address,
+  screener: AddressScreener,
+  onStage: (stage: WithdrawStage) => void,
+  recipientAlias?: string,
+): Promise<WithdrawalRecord> {
+  onStage("building")
+  const params = decodePaylinkInline(fragment)
+  if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkDirect) {
+    throw new Error("Only direct links can be withdrawn to Ethereum")
+  }
+  // The packet's amount is the link's own claim, not the escrow's; the burn spends the escrow note
+  // and the tip comes off it. A link that cannot clear the tip would revert, or pay it all to the
+  // processor — refuse up front, and take the mined burn's figures as the truth below.
+  if (params.amount <= WITHDRAW_PROCESSOR_TIP) {
+    throw new Error("This link holds too little to cover the withdrawal fee")
+  }
+  // Same commit-point screen as a balance withdrawal: oxide's relayer enforces the policy at
+  // batching time, where a blocked recipient means a burned-but-never-finalized withdrawal.
+  const verdict = await screener.screen(recipient)
+  if (!verdict.compliant) {
+    throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
+  }
+  const svc = service(deps)
+  const sponsor = await claimSponsorContext(deps)
+  const store = getWithdrawalStore()
+  await store.load()
+  const token = await deps.tokenService.fetchTokenInformation()
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const operationId = nextOperationId("paylink-claim")
+  const localId = newWithdrawalLocalId()
+  await store.create({
+    localId,
+    operationId,
+    recipient,
+    recipientProvenance: "saved-recipient",
+    recipientAlias: recipientAlias?.trim() || undefined,
+    source: "paylink",
+    amount: formatUnits(params.amount, decimals),
+    tokenSymbol: token.symbol,
+    phase: "submitting",
+    startTime: Date.now(),
+    deployment: await currentDeployment(),
+  })
+  let burn: { txHash: string; blockNumber: number }
+  try {
+    onStage("proving")
+    burn = await svc.claimSponsoredPaylinkToL1(
+      params,
+      EthAddress.fromString(recipient),
+      { processorTip: WITHDRAW_PROCESSOR_TIP, proverTip: 0n },
+      sponsor,
+      { operationId },
+    )
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Withdrawal failed"
+    // A cancel thrown from the "proving" stage callback lands before the burn: drop the seed
+    // rather than leaving a failed row behind. The sponsored send resolves only after the L2
+    // receipt, so `failed` here is always pre-mine.
+    if (message === "Cancelled") await store.remove(localId).catch(() => {})
+    else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+    throw err
+  }
+  // Mined. The burn is irreversible, so nothing below may fail the record: the tracker resumes
+  // from `l2_mined` on the next boot if any of the bookkeeping throws.
+  onStage("submitting")
+  const published = await publishedBurn(deps.wallet.node, burn.txHash).catch(() => undefined)
+  const mined = await store.markMined(
+    localId,
+    burn.txHash,
+    burn.blockNumber,
+    (published?.amount ?? params.amount).toString(),
+    (published?.processorTip ?? WITHDRAW_PROCESSOR_TIP).toString(),
+  )
+  try {
+    if (published && published.amount !== params.amount) {
+      await store.patch(localId, {
+        phase: mined.phase,
+        amount: formatUnits(published.amount, decimals),
+      })
+    }
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+    const tracker = await ensureWithdrawalTracker(deps.wallet)
+    await tracker?.watch(mined)
+    await markCreateRowClaimed(
+      params.secret.toString(),
+      "direct",
+      deps.account.getAddress().toString(),
+    )
+    void upsertSavedL1WalletContact({ address: recipient, name: recipientAlias })
+    emitPaylinkStage("claimed", "direct", deps, params.taggingPublicKey, params.amount, decimals)
+  } catch (e) {
+    console.warn(
+      "paylink claim_to_l1 mined; post-mine bookkeeping failed, tracking resumes on boot",
+      e,
+    )
+  }
+  return mined
+}
+
+/**
+ * Sponsored reclaim of an expired, unclaimed EMAIL link back to its creator. Web links deposit
+ * with from_claimable = 0, so the only refund window is post-expiry (`refund_post_claim`);
+ * the escrow consumes the creator's authwit and pays the note's bound sender.
  * Sponsored recovery of an unclaimed link by its creator: cancel inside the refund window, or
  * reclaim after expiry. Both flavors share the sender-authorized refund; the escrow consumes the
  * creator's authwit, pays the note's bound sender, and decides the branch from chain time.

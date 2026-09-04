@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useState } from "react"
-import cardBg from "../assets/card-bg.png"
+import cardBg from "../assets/card-bg.webp"
 import coinLeft from "../assets/card-coin-left.png"
 import coinRight from "../assets/card-coin-right.png"
 import { type WaitlistUser } from "../mocks"

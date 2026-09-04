@@ -1,4 +1,9 @@
 import { useEffect, useState } from "react"
+import iconFeatureAt from "../assets/icon-feature-at.svg"
+import iconInstall from "../assets/icon-install.svg"
+import iconKey from "../assets/icon-key.svg"
+import iconUserFollow from "../assets/icon-user-follow.svg"
+import iconUserSearch from "../assets/icon-user-search.svg"
 import { GlassPill, GradientButton } from "../components/Chrome"
 import { Modal, Spinner } from "../components/Modal"
 import { ReportErrorLink } from "../components/ReportError"
@@ -10,7 +15,7 @@ import {
   type ReserveOutcome,
 } from "../registration/campaignAccount"
 import { fetchSessionUser } from "../auth"
-import { FREE_TAG_WINDOW_DAYS, rememberReservation } from "../registration/handoff"
+import { rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 import { bareTagError, isBareTag } from "../tagShape"
@@ -22,7 +27,6 @@ type Step =
   | { id: "pick" }
   | { id: "explain" }
   | { id: "busy"; label: string }
-  | { id: "reserved"; handle: string; deadline?: string }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
   | { id: "retry"; handle: string }
@@ -75,36 +79,6 @@ function useLiveAvailability(handle: string, valid: boolean) {
 
 /** Remaining time, floored at 0. m:ss under an hour (the usual prod deadline), coarsening to "Xh Ym"
  * and "Xd Yh" for longer windows (sandbox L1 block time can sit days off wall-clock). */
-function formatRemaining(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000))
-  const d = Math.floor(total / 86400)
-  const h = Math.floor((total % 86400) / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  if (d > 0) return `${d}d ${h}h`
-  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`
-  return `${m}:${String(s).padStart(2, "0")}`
-}
-
-/** How long the reservation is held, ticking down from the NameClaim `deadline` (unix seconds).
- * Reservations churn fast by design (registration-fee.md Campaign: short deadlines free the name),
- * so this is a live "deposit before it lapses" timer, not a static date. */
-function ReservedCountdown({ deadline }: { deadline: string }) {
-  const deadlineMs = Number(deadline) * 1000
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  if (!Number.isFinite(deadlineMs) || deadlineMs <= 0) return null
-  const remaining = deadlineMs - now
-  return (
-    <p className="lcw-result__timer">
-      {remaining > 0 ? `Expires in ${formatRemaining(remaining)}.` : "Expired. Reserve again."}
-    </p>
-  )
-}
-
 /**
  * Pick a name, reserve it through the claim server, and hand off to the wallet
  * (registration-fee.md Campaign). Reserving creates the campaign account (a passkey-backed
@@ -115,7 +89,6 @@ export function Register({ onClose }: { onClose: () => void }) {
   const [handle, setHandle] = useState("")
   const [step, setStep] = useState<Step>({ id: "pick" })
   // Reserving signs the user in, which is what gives them a rank: fetch on reaching "reserved".
-  const position = useAdmissionPeek(step.id === "reserved")
 
   const validFormat = isBareTag(handle)
   const live = useLiveAvailability(handle, validFormat)
@@ -182,7 +155,7 @@ export function Register({ onClose }: { onClose: () => void }) {
           terms,
         })
         ping("campaign_reserved", { fee_waived: free })
-        setStep({ id: "reserved", handle: normalized, deadline: outcome.claim.deadline })
+        await continueToQueue(normalized)
       } else if (outcome.kind === "taken") {
         failed("taken")
         setStep({ id: "taken", handle: normalized })
@@ -219,63 +192,36 @@ export function Register({ onClose }: { onClose: () => void }) {
     const name = normalizeHandle(handle)
     return (
       <Modal onClose={() => setStep({ id: "pick" })}>
-        <div className="lcw-verify">
-          <h2 className="lcw-verify__title">
-            Welcome <br />@{name}
-          </h2>
+        <div className="lcw-sheet-form">
+          <span className="lcw-sheet-form__badge">
+            <img src={iconUserFollow} alt="" width={32} height={32} />
+          </span>
+          <h2 className="lcw-sheet-form__title">Welcome {name}!</h2>
           <ul className="lcw-facts">
             <li>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="#56e79d" aria-hidden>
-                <path d="M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z" />
-              </svg>
-              Create your account with a passkey. No password to remember.
+              <img src={iconFeatureAt} alt="" width={20} height={20} />
+              Reserve &lsquo;{name}.zk.money&rsquo; as your zk.money payments @tag.
             </li>
             <li>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="#56e79d" aria-hidden>
-                <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM10 17l-3.5-3.5 1.41-1.41L10 14.17 15.18 9l1.41 1.41L10 17z" />
-              </svg>
-              It&rsquo;s backed up automatically. Nothing to write down.
+              <img src={iconKey} alt="" width={20} height={20} />
+              Sign in with a passkey. No password, no seed phrase.
             </li>
             <li>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="#56e79d" aria-hidden>
-                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10c1.73 0 3.36-.44 4.79-1.22l-.8-1.79C15.06 19.63 13.58 20 12 20c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8v1.43c0 .79-.71 1.57-1.5 1.57s-1.5-.78-1.5-1.57V12c0-2.21-1.79-4-4-4s-4 1.79-4 4 1.79 4 4 4c1.11 0 2.11-.45 2.84-1.18.65.72 1.63 1.18 2.66 1.18 1.85 0 3.5-1.5 3.5-3.57V12c0-5.52-4.48-10-10-10zm0 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z" />
-              </svg>
-              Then reserve @{name} as your zk.money payments tag.
+              <img src={iconInstall} alt="" width={20} height={20} />
+              Backed up automatically. Nothing to write down or remember.
             </li>
           </ul>
-          <div className="lcw-verify__sign">
-            <GradientButton onClick={() => void submit("create")}>Create account</GradientButton>
-            <button
-              className="lcw-textlink lcw-verify__enter"
-              onClick={() => void submit("passkey")}
-            >
-              Enter with your passkey
-            </button>
+          <div className="lcw-sheet-form__actions">
+            <GradientButton onClick={() => void submit("create")}>
+              Reserve with passkey
+            </GradientButton>
+            <p className="lcw-sheet-form__alt">
+              Already have an account?{" "}
+              <button className="lcw-textlink" onClick={() => void submit("passkey")}>
+                Show passkeys
+              </button>
+            </p>
           </div>
-        </div>
-      </Modal>
-    )
-  }
-
-  if (step.id === "reserved") {
-    return (
-      <Modal className="lcw-sheet--result">
-        <div className="lcw-result">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="#56e79d" aria-hidden>
-            <path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm4.7 6.7-6 6-2.4-2.4-1.4 1.4 3.8 3.8 7.4-7.4-1.4-1.4Z" />
-          </svg>
-          <p className="lcw-result__caption">
-            {`FREE IF YOU DEPOSIT WITHIN ${FREE_TAG_WINDOW_DAYS} DAYS`}
-          </p>
-          <h2>@{step.handle} is reserved</h2>
-          {step.deadline && <ReservedCountdown deadline={step.deadline} />}
-          <p>
-            {position !== null ? `You're #${position.toLocaleString("en-US")} in line. ` : ""}
-            Deposit for instant access anytime from your queue.
-          </p>
-          <GradientButton onClick={() => void continueToQueue(step.handle)}>
-            See your place in line
-          </GradientButton>
         </div>
       </Modal>
     )
@@ -335,11 +281,15 @@ export function Register({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal onClose={onClose}>
-      <div className="lcw-verify">
-        <h2 className="lcw-verify__title">Pick your name</h2>
-        <p className="lcw-verify__subtext">This becomes your payment tag. Share it with anyone.</p>
+      <div className="lcw-sheet-form">
+        <span className="lcw-sheet-form__badge">
+          <img src={iconUserSearch} alt="" width={32} height={32} />
+        </span>
+        <h2 className="lcw-sheet-form__title lcw-sheet-form__title--narrow">
+          Choose your zk.money @tag
+        </h2>
         <div className="lcw-field">
-          <p className="lcw-field__label">Your name</p>
+          <p className="lcw-field__label">Your tag</p>
           <div
             className={
               "lcw-field__input" +
@@ -347,7 +297,6 @@ export function Register({ onClose }: { onClose: () => void }) {
               (live.status === "available" ? " lcw-field__input--ok" : "")
             }
           >
-            <span className="lcw-register__at">@</span>
             {/* Neutral name + the per-manager opt-outs: password managers ignore autoComplete="off"
                 alone, and a login-ish field name (username/email/handle) trips their heuristics. */}
             <input
@@ -366,32 +315,34 @@ export function Register({ onClose }: { onClose: () => void }) {
             />
             {validFormat && live.checking && <Spinner size={16} />}
             {live.status === "available" && (
-              <svg
+              <span
                 className="lcw-field__status lcw-field__status--ok"
-                viewBox="0 0 24 24"
-                fill="currentColor"
                 aria-label="Available"
                 role="img"
               >
-                <path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z" />
-              </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z" />
+                </svg>
+              </span>
             )}
             {liveTaken && (
-              <svg
+              <span
                 className="lcw-field__status lcw-field__status--taken"
-                viewBox="0 0 24 24"
-                fill="currentColor"
                 aria-label="Not available"
                 role="img"
               >
-                <path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4Z" />
-              </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4Z" />
+                </svg>
+              </span>
             )}
+            <span className="lcw-field__suffix">.zk.money</span>
           </div>
           {handle && !validFormat && <p className="lcw-field__error">{bareTagError(handle)}</p>}
+          {live.status === "available" && <p className="lcw-field__ok">Tag available</p>}
           {live.status === "reserved" && (
             <p className="lcw-field__error">
-              @{normalizeHandle(handle)} is already taken.{" "}
+              Tag not available.{" "}
               {/* The holder (no session: expired, cleared, another browser) refreshes it with the
                   same passkey; the claim server only refuses a DIFFERENT key. */}
               <button className="lcw-field__link" onClick={() => void submit("passkey")}>
@@ -399,13 +350,11 @@ export function Register({ onClose }: { onClose: () => void }) {
               </button>
             </p>
           )}
-          {live.status === "blocked" && (
-            <p className="lcw-field__error">@{normalizeHandle(handle)} isn&rsquo;t available.</p>
-          )}
+          {live.status === "blocked" && <p className="lcw-field__error">Tag not available</p>}
         </div>
-        <div className="lcw-verify__sign">
+        <div className="lcw-sheet-form__actions">
           <GradientButton onClick={() => void onContinue()} disabled={!validFormat || liveTaken}>
-            Continue
+            Reserve tag
           </GradientButton>
         </div>
       </div>
