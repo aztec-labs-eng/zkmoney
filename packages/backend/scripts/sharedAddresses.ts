@@ -30,6 +30,8 @@ export interface SharedAddresses {
   nitroValidator: string
   /** RegistrationController blessed on the registry. Absent when adopting a v4 band (pre-controller). */
   registrationController?: string
+  /** The NamePortal the controller notifies. Absent when adopting a band that predates it. */
+  namePortal?: string
   /** The CCIP resolution module the registry points at through `latestResolver`. Absent when
    *  adopting a v4 band, whose registry predates the resolver split and resolves in-place. */
   sipaResolver?: string

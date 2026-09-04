@@ -256,6 +256,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
       rollupVersion: 3n,
       l1ChainId: 11155111,
       feeToken: "0x00000000000000000000000000000000000000e3",
+      namePortalRecipient: `0x${"00".repeat(32)}`,
     },
     publicClient: {},
   })),

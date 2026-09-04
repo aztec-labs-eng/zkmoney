@@ -314,7 +314,10 @@ async function registrationSessionDeps(
       network: config.network,
     }),
     broadcast: broadcasterFor(handle, keys, config, wallet),
-    seedSipaDeposit: makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId }),
+    seedSipaDeposit: makeRegistrationDepositSeeder({
+      feeToken: env.feeToken,
+      l1ChainId: env.l1ChainId,
+    }),
     // The address is revealed at the checkpoint; the broadcast (client proving + a block) continues
     // behind the pending step and reports through the outcome's broadcastDone.
     deferBroadcast: true,
@@ -381,12 +384,15 @@ export async function buildRetrySignDeps(
       network: config.network,
     }),
     broadcast: broadcasterFor(handle, keys, config, wallet),
-    seedSipaDeposit: makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId }),
+    seedSipaDeposit: makeRegistrationDepositSeeder({
+      feeToken: env.feeToken,
+      l1ChainId: env.l1ChainId,
+    }),
   }
 }
 
 /**
- * The `subscribe_with_name_claim` eligibility witness: the REAL NameClaim the domain owner signed +
+ * The NameClaim gate's eligibility witness: the REAL NameClaim the domain owner signed +
  * the bootstrap key's L2 binding signature (never leaves this device).
  *
  * `nameHash` is what the signature actually covers, so a recovered claim passes the value from the

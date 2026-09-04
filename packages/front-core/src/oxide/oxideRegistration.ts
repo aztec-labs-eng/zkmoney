@@ -103,6 +103,11 @@ export interface OxideRegistrationEnv {
   l1ChainId: number
   /** The fee token registration deposits must be paid in (`RegistrationController.FEE_TOKEN`). */
   feeToken: Address
+  /**
+   * The L2 address oxide's NamePortal reports the claimed name to, committed into the registration
+   * intent. Zero notifies nobody — correct only where no L2 contract gates on the message.
+   */
+  namePortalRecipient: Hex
   /** ERC-4337 EntryPoint — retained for the minimal migration relay (updateUserL2Address), not registration. */
   entryPoint?: Address
 }

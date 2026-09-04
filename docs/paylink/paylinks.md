@@ -142,7 +142,7 @@ email flavour) under `#[authorize_once("recipient", "authwit_nonce")]`. A self-c
 can pay the fee without becoming the payout target.
 
 Email refunds similarly take `(sender, authwit_nonce)` under `#[authorize_once("sender",
-"authwit_nonce")]`, allowing ClaimFPC sponsorship without changing the refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard, so both flavors ride the sponsored rail.
+"authwit_nonce")]`, allowing ClaimFPC sponsorship without changing the refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard, so both flavors ride the registered rail.
 
 Claim status is derived from the paylink note's nullifier: read the deposit tx's first note hash,
 derive the app nullifier, silo it, and query the nullifier tree — present ⇒ consumed by claim or

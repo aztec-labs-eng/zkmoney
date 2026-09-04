@@ -102,6 +102,12 @@ export function resolveOxideAccountFactory(deps: { tuple: OxideEnvTuple }): Addr
 }
 
 /**
+ * `namePortalRecipient` for a deployment where no L2 contract gates on the name message. The
+ * controller skips `NamePortal.notify` on the zero word, so nothing is emitted.
+ */
+export const NO_NAME_PORTAL_RECIPIENT: Hex = `0x${"00".repeat(32)}`
+
+/**
  * Map a resolved OxideEnvTuple into the a1 registration env. The a1 inputs
  * (registry / entryPoint / ensDomain, plus the resolved factory) are required —
  * a missing field means this deployment isn't a1-capable. The factory is supplied
@@ -109,7 +115,14 @@ export function resolveOxideAccountFactory(deps: { tuple: OxideEnvTuple }): Addr
  */
 export function oxideEnvFromTuple(
   tuple: OxideEnvTuple,
-  opts: { resolverOperator: Address; l1ChainId: number; accountFactory: Address },
+  opts: {
+    resolverOperator: Address
+    l1ChainId: number
+    accountFactory: Address
+    /** {@link OxideRegistrationEnv.namePortalRecipient} — not a tuple field; the caller names the
+     *  L2 contract that gates on the message, or the zero word for none. */
+    namePortalRecipient: Hex
+  },
 ): OxideRegistrationEnv {
   const { registry, entryPoint, ensDomain, token } = tuple
   if (!registry || !opts.accountFactory || !ensDomain || !token) {
@@ -136,6 +149,7 @@ export function oxideEnvFromTuple(
     rollupVersion: BigInt(tuple.rollupVersion),
     l1ChainId: opts.l1ChainId,
     feeToken: token as Address,
+    namePortalRecipient: opts.namePortalRecipient,
   }
 }
 
@@ -203,6 +217,7 @@ export function createRegistrationSipaDeriver(deps: {
       // The remainder recipient the SIPA base bridges the post-fee deposit to: the owner's stealth
       // recipient commitment, the same value the broadcast SIPANote commits to.
       recipientCommitment: resolution.recipientHash.toString() as Hex,
+      namePortalRecipient: deps.env.namePortalRecipient,
     }
     const registrationData = encodeRegistrationData(intent)
     const recordData = encodeUserRecord(intent.owner, intent.nameHash, intent.record)

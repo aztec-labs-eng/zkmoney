@@ -21,18 +21,22 @@ import { padIntentHashes } from "../feePaymentMethod/sponsoredCall.js"
 import {
   KIND_BY_ADDRESS,
   parseClaimFpcPolicyManifest,
+  railByName,
+  type ClaimFpcGateKind,
+  type ClaimFpcGateWitness,
   type ClaimFpcPolicy,
+  type ClaimFpcPolicyManifest,
+  type ClaimFpcRailPolicy,
   type ClassWitnessInput,
-  type NameClaimWitness,
 } from "../feePaymentMethod/index.js"
 
 /**
- * First-transaction subscribe context: when present, the sponsored leg rides
- * `subscribe_with_name_claim` instead of `sponsor`, so ONE tx claims the subscription,
- * (optionally) initializes the account, and runs the batched operation.
+ * First-transaction subscribe context: when present, the sponsored leg rides `subscribe` instead of
+ * `sponsor`, so ONE tx claims the rail's subscription, (optionally) initializes the account, and
+ * runs the batched operation. `gate` carries the witnesses the rail's gate consumes.
  */
 export interface ClaimSubscribeContext {
-  claim: NameClaimWitness
+  gate: ClaimFpcGateWitness
   /**
    * R1 pubkey halves for `entrypoint_setup_intents_only` — the account call becomes the setup
    * variant, initializing the account in the same tx. Omit when the account is already
@@ -44,50 +48,63 @@ export interface ClaimSubscribeContext {
 /**
  * ClaimFPC sponsorship inputs for the `NO_FROM`, gasless legs. The account-entrypoint
  * (self-paid) methods take none of this; the sponsored methods wrap the SAME TEE-attested op in
- * a ClaimFPC batch instead of paying through the sender's account. Rate limiting is the FPC's
- * own SubscriptionNote (daily refill) — no client-managed state.
+ * a ClaimFPC batch instead of paying through the sender's account. Rate limiting is the rail's
+ * own SubscriptionNote — no client-managed state.
  */
 export interface ClaimSponsorContext {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+  /** The rail this leg rides, and the gate its subscribe has to satisfy. */
+  railId: number
+  gate: ClaimFpcGateKind
   policy: ClaimFpcPolicy
   subscribe?: ClaimSubscribeContext
 }
 
-const policyCache = new WeakMap<object, Promise<ClaimFpcPolicy>>()
+const railsCache = new WeakMap<object, Promise<ClaimFpcRailPolicy[]>>()
 
 /**
- * The ClaimFPC address plus the integrity-checked policy committed to its record, from one read of
- * that record. `getContractRecord` is what makes it one read: taken separately, the pair can span a
- * config change or a first registry fetch and yield a policy that parses cleanly but belongs to a
- * different FPC instance, so every sponsored call fails simulation.
+ * The ClaimFPC address plus the declared rail — id, gate kind and integrity-checked policy — from
+ * one read of its record. `getContractRecord` is what makes it one read: taken separately, the pair
+ * can span a config change or a first registry fetch and yield a policy that parses cleanly but
+ * belongs to a different FPC instance, so every sponsored call fails simulation.
+ *
+ * The rail is named, not indexed: a flow declares which sponsorship offer it rides, and the
+ * deployment's published manifest decides which `rail_id` that is.
  */
 export async function loadClaimFpcPolicy(
   contractService: ContractService,
-): Promise<{ policy: ClaimFpcPolicy; fpcAddress: AztecAddress | undefined }> {
+  railName: string,
+): Promise<{ rail: ClaimFpcRailPolicy; fpcAddress: AztecAddress | undefined }> {
   const { meta, address: fpcAddress } = await contractService.getContractRecord(
     DEFAULT_CONTRACTS.claimFpc,
   )
   const manifest = meta?.policyManifest
   if (!manifest || typeof manifest !== "object") {
-    return { policy: await parseClaimFpcPolicyManifest(manifest), fpcAddress }
+    return { rail: railByName(await parseClaimFpcPolicyManifest(manifest), railName), fpcAddress }
   }
 
-  const cached = policyCache.get(manifest)
-  if (cached) return { policy: await cached, fpcAddress }
+  const cached = railsCache.get(manifest)
+  if (cached) return { rail: railByName(await cached, railName), fpcAddress }
 
-  const policy = parseClaimFpcPolicyManifest(manifest).catch((error) => {
-    policyCache.delete(manifest)
+  const rails = parseClaimFpcPolicyManifest(manifest).catch((error) => {
+    railsCache.delete(manifest)
     throw error
   })
-  policyCache.set(manifest, policy)
-  return { policy: await policy, fpcAddress }
+  railsCache.set(manifest, rails)
+  return { rail: railByName(await rails, railName), fpcAddress }
 }
 
-/** A BY_ADDRESS coverage check on the raw manifest JSON — parse only what gets selected. */
-function manifestCoversTargets(manifest: unknown, targets: AztecAddress[]): boolean {
-  const entries = (manifest as { entries?: { kind: number; target: string }[] } | undefined)
-    ?.entries
+/**
+ * Whether the named rail of a raw manifest whitelists every target BY_ADDRESS — parse only what
+ * gets selected. A manifest without rails (an older version) never covers: its FPC class predates
+ * rails, and this sdk cannot build batches for it.
+ */
+function manifestCoversTargets(manifest: unknown, railName: string, targets: AztecAddress[]): boolean {
+  const rails = (manifest as Partial<ClaimFpcPolicyManifest> | undefined)?.rails
+  const entries = Array.isArray(rails)
+    ? rails.find((rail) => rail?.name === railName)?.policy?.entries
+    : undefined
   if (!Array.isArray(entries)) return false
   return targets.every((target) =>
     entries.some(
@@ -97,31 +114,31 @@ function manifestCoversTargets(manifest: unknown, targets: AztecAddress[]): bool
 }
 
 /**
- * The ClaimFPC whose policy covers every given BY_ADDRESS target — the current instance when it
- * does (the common case), else the first covering retired generation (an oxide portal roll leaves
+ * The ClaimFPC whose declared rail covers every given BY_ADDRESS target — the current instance when
+ * it does (the common case), else the first covering retired generation (an oxide portal roll leaves
  * the displaced FPC live and sponsoring its own generation's token/broadcaster). Falls back to
  * current when nothing covers, so the proof builder throws its precise per-call error.
  * ponytail: recompile between generations invalidates retired policies; redeploy everything.
  */
 export async function loadClaimFpcPolicyForTargets(
   contractService: ContractService,
+  railName: string,
   targets: AztecAddress[],
-): Promise<{ policy: ClaimFpcPolicy; fpcAddress: AztecAddress | undefined }> {
-  const current = await loadClaimFpcPolicy(contractService)
+): Promise<{ rail: ClaimFpcRailPolicy; fpcAddress: AztecAddress | undefined }> {
+  const current = await loadClaimFpcPolicy(contractService, railName)
   if (targets.length === 0) return current
 
   const { meta: metadata } = await contractService.getContractRecord(DEFAULT_CONTRACTS.claimFpc)
-  const currentCovers = manifestCoversTargets(metadata?.policyManifest, targets)
-  if (currentCovers) return current
+  if (manifestCoversTargets(metadata?.policyManifest, railName, targets)) return current
 
   const retired = Array.isArray(metadata?.retired)
     ? (metadata.retired as { address: string; policyManifest: unknown }[])
     : []
   for (const generation of retired) {
     if (generation.address.toLowerCase() === current.fpcAddress?.toString().toLowerCase()) continue
-    if (!manifestCoversTargets(generation.policyManifest, targets)) continue
+    if (!manifestCoversTargets(generation.policyManifest, railName, targets)) continue
     return {
-      policy: await parseClaimFpcPolicyManifest(generation.policyManifest),
+      rail: railByName(await parseClaimFpcPolicyManifest(generation.policyManifest), railName),
       fpcAddress: AztecAddress.fromStringUnsafe(generation.address),
     }
   }
@@ -181,24 +198,26 @@ export async function buildAccountBatchCall(
 }
 
 /**
- * Whether `user` already holds a subscription in THIS ClaimFPC instance — the only correct input to
- * the `subscribe_with_name_claim` vs `sponsor` choice. Subscription notes live in the deployed
- * contract's storage, so a redeployed FPC answers false for every account that subscribed to the
- * previous one, and any local "already subscribed" flag is wrong the moment the address moves.
+ * Whether `user` already holds a subscription to THIS rail of THIS ClaimFPC instance — the only
+ * correct input to the `subscribe` vs `sponsor` choice. Subscription notes live in the deployed
+ * contract's storage and name their rail, so a redeployed FPC answers false for every account that
+ * subscribed to the previous one, riding one rail says nothing about another, and any local
+ * "already subscribed" flag is wrong the moment either moves.
  *
  * A utility (unconstrained) call: no transaction, no fee. Callers should memoize per
- * (user, fpcAddress) rather than asking once per transaction.
+ * (user, fpcAddress, railId) rather than asking once per transaction.
  */
 export async function hasClaimFpcSubscription(
   wallet: ObsidionWallet,
   fpcAddress: AztecAddress,
   fpcArtifact: ContractArtifact,
   user: AztecAddress,
+  railId: number,
 ): Promise<boolean> {
   const contract = Contract.at(fpcAddress, fpcArtifact, wallet)
   // `from: user` scopes the utility's note view to the subscription's owner; without it PXE reads
   // an empty set and every account looks unsubscribed.
-  const sim = await contract.methods.has_subscription!(user).simulate({ from: user })
+  const sim = await contract.methods.has_subscription!(user, railId).simulate({ from: user })
   return Boolean(sim.result)
 }
 

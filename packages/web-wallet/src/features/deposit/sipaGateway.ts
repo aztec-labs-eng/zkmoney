@@ -80,6 +80,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { accountNeedsInit, claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
@@ -586,7 +587,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const stealth = deriveStealthKey(keys.msk)
     const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
     const user = keys.account.getAddress()
-    const { sipaAddress: address, sipaArgs, intent, resolution } = await selfResolver.resolveAddress({
+    const {
+      sipaAddress: address,
+      sipaArgs,
+      intent,
+      resolution,
+    } = await selfResolver.resolveAddress({
       user,
       day,
       nonce,
@@ -690,11 +696,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // The setup call's WebAuthn assertion has to happen while the click that started this is still
     // recent — browsers only honour `credentials.get()` inside a live user-activation window — so
     // the subscribe leg is collected before anything slow.
-    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
-      wallet,
-      account: keys.account,
-      contractService,
-    })
+    const { fpcAddress, fpcArtifact, railId, policy, subscribe } = await claimSponsorContext(
+      { wallet, account: keys.account, contractService },
+      RAIL_REGISTERED,
+    )
     const batch = subscribe?.setupPubkey
       ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
       : undefined
@@ -725,6 +730,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const common = {
       fpcAddress,
       fpcArtifact,
+      railId,
       policy,
       user,
       innerCalls: [...(batch ? [batch.call] : []), broadcastCall],
@@ -734,7 +740,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       combinedAuthWitness: batch?.authWitness,
     }
     const payload = subscribe
-      ? await buildClaimSubscribePayload({ ...common, claim: subscribe.claim })
+      ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
       : await buildClaimSponsorPayload(common)
 
     // NO_FROM: the entrypoint's subscription is the eligibility — no user account signature beyond
@@ -746,7 +752,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       additionalScopes: [user],
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
     })
-    if (subscribe) noteSubscribed(keys.account, fpcAddress)
+    if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
   }
 

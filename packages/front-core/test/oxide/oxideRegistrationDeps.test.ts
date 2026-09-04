@@ -17,6 +17,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 import { PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
 import {
   fetchSignupResolverOperator,
+  NO_NAME_PORTAL_RECIPIENT,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
   resolveStoredR1Key,
@@ -36,7 +37,12 @@ const DEV_TUPLE = {
 const RESOLVER = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 
 describe("oxideEnvFromTuple", () => {
-  const OPTS = { resolverOperator: RESOLVER, l1ChainId: 11155111, accountFactory: FACTORY }
+  const OPTS = {
+    resolverOperator: RESOLVER,
+    l1ChainId: 11155111,
+    accountFactory: FACTORY,
+    namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
+  }
 
   it("maps the registration block (supplied factory → factory, string rollupVersion → bigint, token → feeToken)", () => {
     const env = oxideEnvFromTuple(DEV_TUPLE, OPTS)
@@ -49,6 +55,7 @@ describe("oxideEnvFromTuple", () => {
       rollupVersion: 3n,
       l1ChainId: 11155111,
       feeToken: "0x0000000000000000000000000000000000000004",
+      namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
     })
   })
 

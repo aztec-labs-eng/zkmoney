@@ -52,6 +52,7 @@ import {
   deployOxidePaymaster,
   deployOxidePortal,
   deployPool,
+  deployNamePortal,
   deployNameRegistryStack,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
@@ -716,6 +717,8 @@ async function deploySharedContracts(c: {
   paymasterSignerKey: Hex
   bundlerKey: Hex
   domainOwnerKey: Hex
+  /** The Aztec L1 Registry, which the NamePortal resolves a rollup version's Inbox through. */
+  aztecRegistry: Address
 }): Promise<SharedAddresses> {
   console.log("Deploying L1 account/registry stack (shared)...")
   const publicClient = createPublicClient({ chain: foundry, transport: http(c.l1RpcUrl) })
@@ -772,12 +775,16 @@ async function deploySharedContracts(c: {
   // the registry is registration-agnostic until its owner blesses one via
   // updateRegistrationController. Registration sweeps resolve it live
   // (registry.registrationController()), so an unblessed registry cannot register.
+  // The NamePortal relays a claimed name to the L2 address a registration names. The controller
+  // binds it immutably, so it must exist before the controller.
+  const namePortal = await deployNamePortal(walletClient, publicClient, registry, c.aztecRegistry)
   const registrationController = await deployRegistrationController(
     walletClient,
     publicClient,
     registry,
     sipaFactory,
     accountFactory,
+    namePortal,
     token,
     registrationMin,
     registrationFee,
@@ -812,6 +819,7 @@ async function deploySharedContracts(c: {
     zkTranscriptLib,
     nitroValidator: nitroValidator.toString(),
     registrationController,
+    namePortal,
   }
 }
 
@@ -931,6 +939,7 @@ export async function deployLocalOxideSandbox(params: {
       paymasterSignerKey,
       bundlerKey,
       domainOwnerKey,
+      aztecRegistry: l1.registryAddress.toString() as Address,
     }))
   if (params.adoptShared) {
     console.log(`Adopting shared L1 contracts (token ${shared.token}, registry ${shared.registry})`)
