@@ -26,9 +26,6 @@ Deposits come from Ethereum only. A token on any other chain cannot reach a depo
 
 ## How much you can move
 
-<!-- CUT: the contract's own limit of 2,583 units, and the note that DAI trades either side of a
-dollar so a DAI-denominated cap is not a fixed dollar figure. Neither appears anywhere in the docs
-now. -->
 Every deposit, every payment and every withdrawal must stay below **2,500 US dollars**. The cap is
 on each transaction, not on your balance: you can hold more than that, and move it in separate
 transactions. Only deposits warn you first — zk.money stops a deposit that is over the cap before
