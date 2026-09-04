@@ -32,15 +32,11 @@ module "oidc_jwk_cron" {
   # Hourly on the hour, UTC.
   schedule_expression = "cron(0 * * * ? *)"
 
-  # The cron reads CONFIG_PROFILE_URL. ADDRESS_REGISTRY_URL is carried alongside it because this
-  # file applies on merge while whatever image is deployed keeps running, so an image that predates
-  # the profile must still find the variable it reads. Retire it once no such image can be live.
   env = {
     NETWORK                    = var.l2_network
     OBSIDION_SECRETS_SOURCE    = "aws"
     OBSIDION_TIER              = var.env
     AWS_REGION                 = var.aws_region
-    ADDRESS_REGISTRY_URL       = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
     CONFIG_PROFILE_URL         = local.config_profile_url
     CONFIG_EXPECTED_PROFILE_ID = var.config_expected_profile_id
     ONE_SHOT                   = "true"

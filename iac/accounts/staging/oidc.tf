@@ -133,6 +133,15 @@ data "aws_iam_policy_document" "plan" {
     resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
   }
 
+  # The deploy's bridge-claim resume state. Named outside obsidion-staging-* on purpose:
+  # TierBucketsRead below grants object reads, and these objects can carry a claim secret. Bucket
+  # ARN only — a plan refresh needs the bucket's configuration, never its contents.
+  statement {
+    sid       = "DeployStateBucketConfigRead"
+    actions   = ["s3:Get*", "s3:List*"]
+    resources = ["arn:aws:s3:::obsidion-deploy-state-staging"]
+  }
+
   # The tier's own static-store buckets follow the obsidion-staging-* naming (config-service,
   # web-wallet, buildcache, …), so one read grant covers every present and future one — a plan
   # refresh 403s on any bucket the tier creates that this role cannot read.
