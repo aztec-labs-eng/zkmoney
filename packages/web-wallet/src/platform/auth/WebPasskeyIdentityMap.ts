@@ -1,6 +1,9 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
 import type { RecoveryMetadata } from "@obsidion/sdk"
-import { PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY, WEB_STORAGE_PREFIX } from "../storage/WebStorageAdapter"
+import {
+  PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY,
+  WEB_STORAGE_PREFIX,
+} from "../storage/WebStorageAdapter"
 const MAP_VERSION = 1
 
 /** `usertag` is the claimed tag in the exact form that hashes to the on-chain nameHash. */
@@ -27,6 +30,12 @@ function readMap(): StoredMap | undefined {
  */
 export function hasMskRootBreadcrumb(rpId: string): boolean {
   return Object.values(readMap()?.entries ?? {}).some((e) => e.rpId === rpId && e.isMskRoot)
+}
+
+/** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
+export function hasRecordFor(rpId: string, credentialId: string): boolean {
+  const entry = readMap()?.entries[credentialId]
+  return entry?.rpId === rpId && Boolean(entry.l2Address)
 }
 
 /**
@@ -83,7 +92,12 @@ export class WebPasskeyIdentityMap {
     // Spread the existing entry first: re-recording a credential (every /enter) must not drop
     // the usertag hint written after the claim.
     const previous = map.entries[meta.credentialId]
-    map.entries[meta.credentialId] = { ...previous, ...meta, rpId: this.rpId, createdAt: Date.now() }
+    map.entries[meta.credentialId] = {
+      ...previous,
+      ...meta,
+      rpId: this.rpId,
+      createdAt: Date.now(),
+    }
     await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
   }
 

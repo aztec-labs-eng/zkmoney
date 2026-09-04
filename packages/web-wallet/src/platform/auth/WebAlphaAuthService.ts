@@ -28,6 +28,7 @@ import {
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
 import { currentDevicePosture, type DevicePosture } from "./devicePosture"
+import { currentPhoneReach, type PhoneReach } from "./passkeyCapabilities"
 import { recordPasskeyEnvironment } from "./passkeyEnvironment"
 import {
   BrowserPasskeyCeremony,
@@ -39,8 +40,10 @@ import {
 import {
   DeviceBoundPasskeyError,
   LocalPasskeyRequiredError,
+  NoPasskeySessionError,
   NoPrfError,
   PhoneRequiredError,
+  RotatedCredentialError,
   SingleSaltProviderError,
   UnsupportedProviderError,
 } from "./passkeyErrors"
@@ -104,6 +107,9 @@ const deriveSafe = (out?: Uint8Array): Fr | undefined => {
 
 const DEFAULT_LAPTOP_HINTS: readonly PasskeyHint[] = ["hybrid"]
 
+/** Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. */
+export type CeremonyRequest = { credentialId?: string; discover?: boolean }
+
 export type WebAlphaAuthServiceOptions = {
   storage: IStorageAdapter
   /** Production: `"auth.zk.money"` (via related-origins). Dev/e2e: `"localhost"`. */
@@ -136,6 +142,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly posture: () => DevicePosture
   private readonly laptopHints: readonly PasskeyHint[] | undefined
   private readonly unsupportedProviders: readonly UnsupportedProvider[] | undefined
+  private readonly probeEnabled: boolean
 
   private msk?: Fr
   private authProvider?: AlphaAuthProvider
@@ -152,6 +159,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.laptopHints =
       options.laptopHints === null ? undefined : options.laptopHints ?? DEFAULT_LAPTOP_HINTS
     this.unsupportedProviders = options.unsupportedProviders
+    this.probeEnabled = options.laptopHints !== null
   }
 
   /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
@@ -199,13 +207,18 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /** This browser's record for the credential. A rotated signing credential never derives the key. */
   private async rootRecord(credentialId: string): Promise<RecoveryMetadata | undefined> {
     const record = await this.identityMap.get(credentialId)
-    if (record && !record.isMskRoot) {
-      throw new Error(
-        "This passkey is a rotated signing credential; its PRF does not reproduce the account key. " +
-          "Recover with the original onboarding passkey.",
-      )
-    }
+    if (record && !record.isMskRoot) throw new RotatedCredentialError()
     return record
+  }
+
+  /**
+   * Whether this browser can hand a ceremony to a phone. Asked by the screens on laptop posture
+   * before the phone explainer; the ceremonies themselves never ask. Off under the e2e seam, whose
+   * virtual authenticators report no hybrid transport.
+   */
+  async probePhoneReach(): Promise<PhoneReach> {
+    if (!this.probeEnabled) return "unknown"
+    return currentPhoneReach(this.posture())
   }
 
   /** Both candidate keys from one assertion. Refuses what no anchor could rescue. */
@@ -412,9 +425,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private async runUnlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
     const credentialId = getActiveCredentialId()
     const record = credentialId ? await this.identityMap.get(credentialId) : undefined
-    if (!credentialId || !record?.l2Address) {
-      throw new Error("no passkey session on this device — enter with your passkey first")
-    }
+    if (!credentialId || !record?.l2Address) throw new NoPasskeySessionError()
     const recovered = await this.recoverPasskey(credentialId)
     const msk = await selectRecoveredMsk(recovered, deriveAddress)
     await this.commitSecret({ secretKey: msk, authProvider: recovered.authProvider })
@@ -426,11 +437,15 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * onboarding resolver on a fresh browser). A browser with no record for the credential takes a
    * second assertion to recover the public key.
    */
-  async recoverPasskey(credentialId?: string): Promise<RecoverPasskeyResult> {
+  async recoverPasskey(request?: string | CeremonyRequest): Promise<RecoverPasskeyResult> {
     const posture = this.posture()
+    const asked = typeof request === "string" ? { credentialId: request } : request
     // A recorded root passkey is named to the authenticator, so the browser never asks the user
-    // to pick one; only a fresh device (no record) falls back to the discoverable-credential list.
-    const rootId = credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
+    // to pick one. The chooser (`discover`) and a fresh device (no record) leave the list open, so
+    // the browser's sheet offers every passkey for the relying party.
+    const rootId = asked?.discover
+      ? undefined
+      : asked?.credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
     const { assertion, presigned } = await this.assertForRecovery(
       posture,
       rootId ? [rootId] : undefined,

@@ -383,6 +383,7 @@ export type FailureCode =
   | "passkey_device_bound"
   | "passkey_no_wallet"
   | "passkey_unsupported_provider"
+  | "passkey_phone_unreachable"
   | "unknown"
 
 /** The passkey policy's refusals, by their stable error names. */
@@ -393,6 +394,8 @@ const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   NoPrfError: "passkey_no_key_material",
   SingleSaltProviderError: "passkey_no_key_material",
   UnsupportedProviderError: "passkey_unsupported_provider",
+  PhoneUnreachableError: "passkey_phone_unreachable",
+  RotatedCredentialError: "passkey_no_wallet",
   NoWalletForPasskeyError: "passkey_no_wallet",
   AmbiguousPasskeyError: "passkey_no_wallet",
   PasskeyMismatchError: "passkey_no_wallet",
