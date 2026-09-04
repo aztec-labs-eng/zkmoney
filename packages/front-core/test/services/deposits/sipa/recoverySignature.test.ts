@@ -46,7 +46,7 @@ describe("recovery digests", () => {
     expect(
       hex(
         buildRecoverErc20Digest({
-          sipa: SIPA,
+          contract: SIPA,
           chainId: CHAIN_ID,
           target: TARGET,
           token: TOKEN,
@@ -66,14 +66,14 @@ describe("recovery digests", () => {
       ]),
     )
     expect(
-      hex(buildRecoverEthDigest({ sipa: SIPA, chainId: CHAIN_ID, target: TARGET, nonce: NONCE })),
+      hex(buildRecoverEthDigest({ contract: SIPA, chainId: CHAIN_ID, target: TARGET, nonce: NONCE })),
     ).toBe(expected)
   })
 
   it("rejects a nonce that is not 32 bytes", () => {
     expect(() =>
       buildRecoverErc20Digest({
-        sipa: SIPA,
+        contract: SIPA,
         chainId: CHAIN_ID,
         target: TARGET,
         token: TOKEN,
@@ -97,7 +97,7 @@ describe("signSipaRecovery", () => {
 
   it("recovers to the derived recovery address under EIP-191, exactly as SIPA verifies", async () => {
     const digest = buildRecoverErc20Digest({
-      sipa: SIPA,
+      contract: SIPA,
       chainId: CHAIN_ID,
       target: TARGET,
       token: TOKEN,
@@ -116,7 +116,7 @@ describe("signSipaRecovery", () => {
 
   it("emits low-s signatures with v in {27, 28} (OpenZeppelin ECDSA constraints)", () => {
     const digest = buildRecoverEthDigest({
-      sipa: SIPA,
+      contract: SIPA,
       chainId: CHAIN_ID,
       target: TARGET,
       nonce: NONCE,

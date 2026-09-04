@@ -13,6 +13,7 @@
  */
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { Address, Hex } from "viem"
@@ -27,6 +28,7 @@ import {
   ensureContractRegisteredInPXE,
   fetchWithdrawalsWithIds,
   getSipaBroadcasterArtifact,
+  L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
@@ -40,6 +42,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
+  deriveSwapEscrowRecoveryKey,
   newWithdrawalLocalId,
   resolveWithdrawalWiring,
   withdrawalRecipients,
@@ -51,6 +54,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
@@ -107,7 +111,8 @@ export function ensureWithdrawalTracker(
   if (!trackerBoot) {
     const boot = (async () => {
       const config = getConfig()
-      const wiring = resolveWithdrawalWiring(await getOxideTuple(config), BigInt(config.l1ChainId))
+      const tuple = await getOxideTuple(config)
+      const wiring = resolveWithdrawalWiring(tuple, BigInt(config.l1ChainId))
       if (!wiring) return null
       const publicClient = l1Client() as unknown as ConstructorParameters<
         typeof L1WithdrawalFinalizationReader
@@ -121,6 +126,10 @@ export function ensureWithdrawalTracker(
         portalContext: wiring.portalContext,
         // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
         readerForDeployment: readerFor,
+        // The swap leg watches the escrow itself; the factory comes off each record.
+        swapEscrowReader: new L1SwapEscrowReader(publicClient, {
+          dai: requireTupleField(tuple, "token") as Address,
+        }),
       })
       await tracker.resumeAll()
       return tracker
@@ -225,22 +234,24 @@ async function submitSponsoredWithdrawalFlow(
       l1PublicClient(getConfig()),
       requireTupleField(tuple, "portal") as Address,
     )
+    // The escrow commits to a recovery signer derived from the wallet secret and this nonce, so
+    // the nonce is drawn here, ahead of the plan.
+    const nonce = Fr.random().toString() as Hex
     const plan = planSwapOnWithdraw({
       swapEscrowFactory,
       output: swapOutput,
       l1Recipient: recipient,
-      // The address the swap output was going to anyway, so a route that cannot deliver leaves the
-      // funds recoverable by the same person. Already committed as `recipient` in these same args,
-      // so naming it twice reveals nothing further.
-      recoveryAddress: recipient,
+      recoveryAddress: await swapRecoveryAddress(nonce),
       amount: parseUnits(amountDisplay, DEFAULT_DECIMALS),
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,
       fpcFundingCut,
       relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
+      nonce,
     })
     swap = {
       plan,
+      factory: swapEscrowFactory,
       broadcast: await buildSwapBroadcast(deps.wallet, plan, {
         swapEscrowFactory,
         dai: requireTupleField(tuple, "token") as Address,
@@ -264,7 +275,9 @@ async function submitSponsoredWithdrawalFlow(
       ? {
           swapOutput,
           swapEscrow: swap.plan.escrow,
+          swapEscrowFactory: swap.factory,
           swapNonce: swap.plan.escrowArgs.nonce,
+          swapRecoveryAddress: swap.plan.escrowArgs.recoveryAddress,
           swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
           swapFpcFundingCut: fpcFundingCut?.toString(),
           swapEstimatedOut: quote?.amountOut.toString(),
@@ -307,6 +320,13 @@ async function submitSponsoredWithdrawalFlow(
     else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   }
+}
+
+/** The escrow's recovery signer for `nonce`; needs the unlocked passkey secret. */
+async function swapRecoveryAddress(nonce: Hex): Promise<Address> {
+  const msk = await getAuthService().getSecretKey()
+  if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
+  return deriveSwapEscrowRecoveryKey(msk, nonce).address
 }
 
 /**

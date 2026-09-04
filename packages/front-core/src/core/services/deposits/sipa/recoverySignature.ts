@@ -1,10 +1,9 @@
 /**
- * SIPA recovery signatures — the EIP-191 signatures `SIPA.recoverERC20` /
- * `recoverETH` verify: `ECDSA.recover(toEthSignedMessageHash(keccak256(
- * abi.encode(sipa, chainId, target[, token], nonce))), sig) ==
- * recoveryAddress`. The signer is the derived recovery key
- * (`deriveRecoveryPrivateKey`); any EOA can submit the signed transaction,
- * and the contract's `usedNonces` mapping makes each nonce single-use.
+ * Recovery signatures — the EIP-191 signatures `recoverERC20` / `recoverETH` verify on a SIPA and
+ * on a swap-on-withdraw escrow alike: `ECDSA.recover(toEthSignedMessageHash(keccak256(
+ * abi.encode(contract, chainId, target[, token], nonce))), sig) == recoveryAddress`. The signer is
+ * the derived recovery key; any EOA can submit the signed transaction, and the contract's
+ * `usedNonces` mapping makes each nonce single-use.
  *
  * Pure compute — signing only; submission goes through an L1 wallet channel.
  */
@@ -26,9 +25,10 @@ function assertNonce(nonce: Buffer) {
   }
 }
 
-/** Inner digest of `recoverERC20`: `keccak256(abi.encode(sipa, chainId, target, token, nonce))`. */
+/** Inner digest of `recoverERC20`: `keccak256(abi.encode(contract, chainId, target, token, nonce))`. */
 export function buildRecoverErc20Digest(args: {
-  sipa: EthAddress
+  /** The SIPA or escrow being recovered. */
+  contract: EthAddress
   chainId: bigint
   target: EthAddress
   token: EthAddress
@@ -37,7 +37,7 @@ export function buildRecoverErc20Digest(args: {
   assertNonce(args.nonce)
   return keccak256(
     Buffer.concat([
-      addressWord(args.sipa),
+      addressWord(args.contract),
       toBufferBE(args.chainId, 32),
       addressWord(args.target),
       addressWord(args.token),
@@ -46,9 +46,9 @@ export function buildRecoverErc20Digest(args: {
   )
 }
 
-/** Inner digest of `recoverETH`: `keccak256(abi.encode(sipa, chainId, target, nonce))`. */
+/** Inner digest of `recoverETH`: `keccak256(abi.encode(contract, chainId, target, nonce))`. */
 export function buildRecoverEthDigest(args: {
-  sipa: EthAddress
+  contract: EthAddress
   chainId: bigint
   target: EthAddress
   nonce: Buffer
@@ -56,7 +56,7 @@ export function buildRecoverEthDigest(args: {
   assertNonce(args.nonce)
   return keccak256(
     Buffer.concat([
-      addressWord(args.sipa),
+      addressWord(args.contract),
       toBufferBE(args.chainId, 32),
       addressWord(args.target),
       args.nonce,
