@@ -1,5 +1,9 @@
 import { devices, expect, test, type Page } from "@playwright/test"
-import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/browser"
+import {
+  addVirtualAuthenticator,
+  continuePastPhoneSteps,
+  forwardBrowserProblems,
+} from "../support/browser"
 
 /**
  * The passkey policy on a real Chromium ceremony. A laptop asks a roaming authenticator (the
@@ -28,8 +32,8 @@ const readIdentityMap = (page: Page) =>
     return raw ? (JSON.parse(raw) as IdentityMap) : null
   }, IDENTITY_MAP_KEY)
 
-/** Drive the claim wizard to the passkey ceremony. */
-async function startCreation(page: Page) {
+/** Drive the claim wizard to the passkey ceremony; a laptop browser stops at the phone steps first. */
+async function startCreation(page: Page, browser: "laptop" | "phone") {
   const handle = `pp${Date.now().toString(36)}`
   await page.goto(`/claim/${handle}`)
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
@@ -40,6 +44,7 @@ async function startCreation(page: Page) {
   ).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(`@${handle}`)).toBeVisible()
   await page.getByRole("button", { name: /^Deposit/ }).click()
+  if (browser === "laptop") await continuePastPhoneSteps(page)
 }
 
 /**
@@ -73,7 +78,7 @@ test.describe("laptop", () => {
     test.setTimeout(300_000)
     await addVirtualAuthenticator(context, page, "laptop")
     forwardBrowserProblems(page)
-    await startCreation(page)
+    await startCreation(page, "laptop")
     await expectRecordedSlot(page, "first")
   })
 })
@@ -88,7 +93,7 @@ test.describe("phone", () => {
     test.setTimeout(300_000)
     await addVirtualAuthenticator(context, page, "phone")
     forwardBrowserProblems(page)
-    await startCreation(page)
+    await startCreation(page, "phone")
     await expectRecordedSlot(page, "second")
   })
 
@@ -99,7 +104,7 @@ test.describe("phone", () => {
     test.setTimeout(120_000)
     await addVirtualAuthenticator(context, page, "laptop")
     forwardBrowserProblems(page)
-    await startCreation(page)
+    await startCreation(page, "phone")
     await expectRefused(page, /this phone's own passkey/)
   })
 })

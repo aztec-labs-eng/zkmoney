@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 import {
   addVirtualAuthenticator,
+  continuePastPhoneSteps,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   wipeBrowserData,
@@ -42,8 +43,9 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   })
   await expect(page).toHaveURL(/\/claim$/)
   await page.goto("/enter")
-  // /enter fires the passkey prompt itself, and the wipe left a clean store behind it, so the
-  // recovered account resolves first time. A "Retry" here is a regression, not weather.
+  // /enter holds at the phone steps once the PXE is up, then fires the prompt itself; the wipe
+  // left a clean store behind it, so the recovered account resolves first time. A "Retry" here is a regression, not weather.
+  await continuePastPhoneSteps(page, 180_000)
   const accountFound = page.getByRole("textbox", { name: "Your tag" })
   await expect(accountFound).toBeVisible({ timeout: 180_000 })
   await accountFound.fill(handle)

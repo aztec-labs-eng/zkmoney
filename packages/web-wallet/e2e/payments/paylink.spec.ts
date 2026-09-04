@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
+  continuePastPhoneSteps,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   raceErrorModal,
@@ -172,6 +173,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // ClaimFPC-sponsored, sender-authorized expired-branch refund.
   await page.reload()
   await page.getByRole("button", { name: "Unlock with passkey" }).click({ timeout: 60_000 })
+  await continuePastPhoneSteps(page)
   await page
     .getByRole("button", { name: "Open transaction details" })
     .first()
