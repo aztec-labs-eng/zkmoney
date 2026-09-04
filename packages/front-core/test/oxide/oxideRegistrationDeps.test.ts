@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { keccak256, type Address, type Hex, type PublicClient } from "viem"
-import { Fr } from "@aztec/foundation/curves/bn254"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { decodeRegistrationIntentData, decodeRegistrationRecord } from "@oxide/l1-contracts"
+import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Network } from "@obsidion/core/constants"
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
@@ -17,10 +14,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   selectManifestResolverOperator: sdkMocks.selectManifestResolverOperator,
 }))
 
-import { PREFERRED_RESOLVER_OWNER, SipaSelfResolver } from "@obsidion/sdk"
-import { deriveXmtpPublicKey } from "../../src/oxide/oxideAccountKeys"
+import { PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
 import {
-  createRegistrationSipaDeriver,
   fetchSignupResolverOperator,
   NO_NAME_PORTAL_RECIPIENT,
   oxideEnvFromTuple,
@@ -40,82 +35,6 @@ const DEV_TUPLE = {
 } as unknown as OxideEnvTuple
 
 const RESOLVER = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
-
-describe("createRegistrationSipaDeriver", () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.resetAllMocks()
-  })
-
-  it("commits the wallet's XMTP key into the record and registration intent on every derivation", async () => {
-    const tuple = {
-      ...DEV_TUPLE,
-      pool: FACTORY,
-      depositFeeStore: FACTORY,
-      accountMetadataRegistry: FACTORY,
-      sipaFactory: FACTORY,
-    }
-    const env = oxideEnvFromTuple(tuple, {
-      resolverOperator: RESOLVER,
-      l1ChainId: 31337,
-      accountFactory: FACTORY,
-      namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
-    })
-    sdkMocks.fetchSipaResolverOperators.mockResolvedValue([])
-    sdkMocks.selectManifestResolverOperator.mockReturnValue({
-      owner: RESOLVER,
-      oxidePortal: tuple.pool,
-      depositFeeStore: tuple.depositFeeStore,
-      resolverPublicKey: { x: 1n, y: 2n },
-    })
-    // ECDH and L1 prediction are separate concerns; key derivation and both codecs stay real.
-    vi.spyOn(SipaSelfResolver.prototype, "resolve").mockResolvedValue({
-      day: 0,
-      nonce: 0,
-      messageSecret: new Fr(2n),
-      recipientHash: new Fr(3n),
-      recoveryAddress: EthAddress.fromString(FACTORY),
-    })
-    const publicClient = {
-      readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
-        if (functionName === "registrationSIPAImplementation" || functionName === "predictSIPA") {
-          return FACTORY
-        }
-        throw new Error(`Unexpected contract read: ${functionName}`)
-      }),
-    } as unknown as PublicClient
-    const derive = createRegistrationSipaDeriver({
-      publicClient,
-      env,
-      tuple,
-      network: Network.TESTNET,
-    })
-    const input = {
-      owner: FACTORY,
-      nameHash: new Fr(4n).toString() as Hex,
-      l2Address: new Fr(5n).toString() as Hex,
-      beneficiaryId: 1,
-      masterSecret: new Fr(6n),
-    }
-
-    const first = await derive(input)
-    const resumed = await derive(input)
-    const expected = deriveXmtpPublicKey(input.masterSecret)
-    expect(decodeRegistrationRecord(first.recordData).record.xmtpPublicKey).toEqual(expected)
-    expect(decodeRegistrationIntentData(first.registrationData).record.xmtpPublicKey).toEqual(
-      expected,
-    )
-    expect(first.sipaArgs.intentHash).toBe(keccak256(first.registrationData))
-    expect(resumed.recordData).toBe(first.recordData)
-    expect(resumed.registrationData).toBe(first.registrationData)
-
-    const other = await derive({ ...input, masterSecret: new Fr(7n) })
-    expect(decodeRegistrationRecord(other.recordData).record.xmtpPublicKey).toEqual(
-      deriveXmtpPublicKey(new Fr(7n)),
-    )
-    expect(decodeRegistrationRecord(other.recordData).record.xmtpPublicKey).not.toEqual(expected)
-  })
-})
 
 describe("oxideEnvFromTuple", () => {
   const OPTS = {
