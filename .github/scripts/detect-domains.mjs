@@ -206,6 +206,11 @@ export function computeFlags(rawFiles) {
  * proving-progress -> contracts -> build-oxide-tee (vendor/oxide) -> sdk, over @obsidion/core.
  */
 function sandboxFlags(all, any, exact) {
+  // The sandbox workflow defines every suite below and gates each on its own input, so a change to
+  // it has to be exercised by all of them — nothing else books them for a CI-only change. Narrower
+  // than the `.github/**` catch-all, which stays absent: editing another workflow books nothing.
+  const sandboxCi = exact(".github/workflows/ci-sandbox.yml")
+
   const chain = any(
     "packages/core/",
     "packages/contracts/",
@@ -225,14 +230,16 @@ function sandboxFlags(all, any, exact) {
   return {
     // vitest over packages/contracts/test — @obsidion/core and the artifact only. The class-id
     // suites pin ids of contracts compiled out of vendor/oxide, so a submodule bump reddens them.
-    sbx_contracts_unit: all || any("packages/contracts/", "packages/core/", "vendor/oxide"),
+    sbx_contracts_unit:
+      sandboxCi || all || any("packages/contracts/", "packages/core/", "vendor/oxide"),
 
     // oidc-jwk-cron is imported by the sdk email-paylink suites (OidcKeyRegistryServer source).
     // No shard imports front-core — the vitest `src` alias serves test/testnet only.
-    sbx_sdk: all || chain || any("packages/backend/oidc-jwk-cron/"),
+    sbx_sdk: sandboxCi || all || chain || any("packages/backend/oidc-jwk-cron/"),
 
     // Reads packages/backend's src/, scripts/ and test/ — not the nine service sub-packages.
     sbx_fpc:
+      sandboxCi ||
       all ||
       chain ||
       any("packages/backend/src/", "packages/backend/scripts/", "packages/backend/test/") ||
@@ -243,8 +250,9 @@ function sandboxFlags(all, any, exact) {
       ),
 
     // No @obsidion/web-ds dependency, so design-system does not reach it.
-    sbx_front_core: all || chain || any("packages/front-core/"),
+    sbx_front_core: sandboxCi || all || chain || any("packages/front-core/"),
     sbx_profile_consumers:
+      sandboxCi ||
       all ||
       chain ||
       any(
@@ -257,15 +265,14 @@ function sandboxFlags(all, any, exact) {
       ),
 
     // @obsidion/web-ds is aliased to design-system source in vitest.config.ts and vite.config.ts.
-    sbx_web_wallet: all || chain || web,
+    sbx_web_wallet: sandboxCi || all || chain || web,
 
     // sandbox:up starts anvil, an aztec node and seven backend services, so the whole backend
     // tree counts here — the only job for which it does. The workflow itself is named too: it
     // defines this suite, so a change to it has to be exercised by it, and nothing else books
     // the suite for a CI-only change. That is narrower than the `.github/**` catch-all above,
     // which stays absent on purpose.
-    sbx_e2e:
-      all || chain || web || any("packages/backend/") || exact(".github/workflows/ci-sandbox.yml"),
+    sbx_e2e: sandboxCi || all || chain || web || any("packages/backend/"),
   }
 }
 
