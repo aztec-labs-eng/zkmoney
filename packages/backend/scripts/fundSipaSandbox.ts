@@ -100,8 +100,8 @@ async function resolveTag(
   tuple: OxideEnvTuple,
   tag: string,
 ): Promise<Address> {
-  if (!tuple.registry) {
-    throw new Error("sandbox manifest is missing shared.accountRegistry")
+  if (!tuple.sipaResolver) {
+    throw new Error("sandbox manifest is missing shared.sipaResolver")
   }
   if (!tuple.ensDomain) {
     throw new Error("sandbox manifest is missing shared.ensDomain")
@@ -109,10 +109,14 @@ async function resolveTag(
   const name = `${tag}.${tuple.ensDomain}`
   try {
     // The sdk builds against the @aztec/viem fork; same duck type, incompatible nominal types.
-    return await resolveSipaAddress(publicClient as never, tuple.registry as Address, name)
+    return await resolveSipaAddress(publicClient as never, tuple.sipaResolver as Address, name)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (message.includes("AccountRegistry__UserNotFound")) {
+    // The resolver rejects an unowned name; the metadata registry rejects an owner with no record.
+    if (
+      message.includes("Resolver__UserNotFound") ||
+      message.includes("AccountMetadataRegistry__UserRecordNotFound")
+    ) {
       throw new Error(`no wallet is registered as "${name}" — onboard it first, or pass --sipa`)
     }
     throw error

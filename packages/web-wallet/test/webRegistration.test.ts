@@ -95,10 +95,13 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
     l1: {
       predictAccountAddress: vi.fn(async () => ACCOUNT),
       readUserAddress: vi.fn(async () => zeroAddress),
-      getUser: vi.fn(async () => ({
-        nameHash: `0x${"00".repeat(32)}`,
+      readNameOf: vi.fn(async () => `0x${"00".repeat(32)}`),
+      readAccountMetadataRegistry: vi.fn(async () => OTHER),
+      readUserRecord: vi.fn(async () => ({
         l2Address: L2_ADDRESS,
         rollupVersion: 3n,
+        publicKey: { x: 1n, y: 2n },
+        resolverOperator: OTHER,
       })),
       ...l1Over,
     },

@@ -32,10 +32,22 @@ describe("extractSharedAddresses", () => {
     expect(absent.token).toBe(SHARED.token)
   })
 
-  it("reads the registry from a v3 manifest's accountRegistry key", () => {
+  it("reads the registry from the post-split nameRegistry key", () => {
+    const { registry, ...rest } = SHARED
+    const out = extractSharedAddresses({ schemaVersion: "3", shared: { ...rest, nameRegistry: registry } })
+    expect(out.registry).toBe(registry)
+  })
+
+  it("reads the registry from a pre-split manifest's accountRegistry key", () => {
     const { registry, ...rest } = SHARED
     const out = extractSharedAddresses({ schemaVersion: "3", shared: { ...rest, accountRegistry: registry } })
     expect(out.registry).toBe(registry)
+  })
+
+  it("surfaces accountMetadataRegistry when published, undefined on a pre-split band", () => {
+    const amr = addr(10)
+    expect(extractSharedAddresses(manifest({ ...SHARED, accountMetadataRegistry: amr })).accountMetadataRegistry).toBe(amr)
+    expect(extractSharedAddresses(manifest(SHARED)).accountMetadataRegistry).toBeUndefined()
   })
 
   it("fails loudly on a missing shared field (never a silent fresh deploy)", () => {

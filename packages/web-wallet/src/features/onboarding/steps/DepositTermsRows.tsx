@@ -7,10 +7,10 @@ export function formatTokenAmount(amount: bigint, decimals: number, symbol: stri
 }
 
 export interface DepositTerms {
-  /** `AccountRegistry.REGISTRATION_MIN`, in the fee token's base units. Shown as the opening
+  /** `RegistrationController.REGISTRATION_MIN`, in the fee token's base units. Shown as the opening
    *  balance: it is not spent on the tag, it lands in the wallet. */
   minimum: bigint
-  /** `AccountRegistry.REGISTRATION_FEE`, in the fee token's base units; owed unless `free`. */
+  /** `RegistrationController.REGISTRATION_FEE`, in the fee token's base units; owed unless `free`. */
   fee: bigint
   tokenSymbol: string
   tokenDecimals: number

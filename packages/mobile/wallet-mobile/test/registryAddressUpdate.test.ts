@@ -19,6 +19,7 @@ function manifest(accountFactory: string) {
     shared: {
       token: "0x6440f144b7e50D6a8439336510312d2F54beB01D",
       registry: "0xee17cff830cd8344d3908c2e07f1a57d9605efb6",
+      accountMetadataRegistry: "0x2c4a1cbb0f7bcb2e5e5b6f8a5f0f4a1b8d3e9c07",
       accountFactory,
       entryPoint: "0x00000000000000000000000000000000000000e7",
       ensDomain: "oxidestaging.eth",
@@ -34,8 +35,7 @@ function manifest(accountFactory: string) {
           portal: "0x1E6142c98D83c8D14b09668d90583E940A646458",
           pool: "0x55021D52991974d60cdee55CB009C1b9d36c515A",
           l2Token: "0x2fbdc2a4303c9855eb39b14091d57cee8575692925ffbac5c7e3e1b1e62a20c8",
-          l2SipaBroadcaster:
-            "0x087a42cac485b38d91202fe949fb2933f20185ba7a2fb1de860500379b1350c8",
+          l2SipaBroadcaster: "0x087a42cac485b38d91202fe949fb2933f20185ba7a2fb1de860500379b1350c8",
           enclaveUrl: "http://3.238.62.98:8080/rpc",
           rollupVersion: "2934756905",
         },
@@ -58,7 +58,7 @@ function makeUpdate(accountFactory: string, seams: { makeL1Reader: ReturnType<ty
       throw new Error("guard must fire before the secret is read")
     },
     fetchManifest: async () => manifest(accountFactory),
-    getWebAuthnData: async () => ({}) as never,
+    getWebAuthnData: async () => ({} as never),
     makeL1Reader: seams.makeL1Reader as never,
   })
 }
@@ -89,7 +89,7 @@ describe("registry address update — manifest factory guard", () => {
         delete m.shared.accountFactory
         return m
       },
-      getWebAuthnData: async () => ({}) as never,
+      getWebAuthnData: async () => ({} as never),
       makeL1Reader: makeL1Reader as never,
     })
     await expect(update()).rejects.toThrow(/accountFactory/)

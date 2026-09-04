@@ -178,9 +178,9 @@ function requireVersionBlock(
   if (!isRecord(manifest)) {
     throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
   }
-  // v3 renamed `registry` → `accountRegistry` and `subsidyManager` →
-  // `depositSubsidyManager`; both spellings are read below so a v2 manifest
-  // (oxide envs that haven't rolled to a v3-publishing cut) keeps resolving.
+  // v2 spells the shared name registry `registry` and the per-version fee-subsidy contract
+  // `subsidyManager`; v3 spells them `nameRegistry` and `depositSubsidyManager`. Both spellings
+  // are read below so a v2 env (mainnet's `prod.json`) keeps resolving.
   if (manifest.schemaVersion !== "2" && manifest.schemaVersion !== "3") {
     throw new OxideManifestValidationError(
       `oxide env registry: unsupported schemaVersion ${JSON.stringify(
@@ -274,8 +274,12 @@ function parseDeploymentEntry(
     rollupVersion: optionalString(current.rollupVersion) ?? "",
     certManager: optionalString(shared.certManager ?? current.certManager),
     nitroValidator: optionalString(shared.nitroValidator ?? current.nitroValidator),
-    registry: optionalString(
-      shared.accountRegistry ?? current.accountRegistry ?? shared.registry ?? current.registry,
+    // `shared.registry` is the live mainnet `prod.json` spelling — the one pre-split document a
+    // shipped client still reads, and the prod gate demands the field. Envs on `accountRegistry`
+    // are pre-split, and this client cannot serve one: it needs an accountMetadataRegistry.
+    registry: optionalString(shared.nameRegistry ?? current.nameRegistry ?? shared.registry),
+    accountMetadataRegistry: optionalString(
+      shared.accountMetadataRegistry ?? current.accountMetadataRegistry,
     ),
     accountFactory: optionalString(shared.accountFactory ?? current.accountFactory),
     registrationController: optionalString(

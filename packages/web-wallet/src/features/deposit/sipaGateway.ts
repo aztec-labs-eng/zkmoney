@@ -382,7 +382,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (this.resolverRecord) return this.resolverRecord
     const records = await fetchSipaResolverOperators(
       this.publicClient,
-      requireTupleField(tuple, "registry") as Address,
+      requireTupleField(tuple, "accountMetadataRegistry") as Address,
     )
     this.resolverRecord = selectManifestResolverOperator(records, {
       pool: requireTupleField(tuple, "pool"),

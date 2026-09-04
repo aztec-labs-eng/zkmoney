@@ -146,7 +146,7 @@ Wait until Home shows the notes, then run this.`)
   }
   await ensureSandboxResolver({
     l1RpcUrl,
-    registry: outputs.registry as Address,
+    accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
     pool: outputs.pool as Address,
     depositFeeStore: outputs.depositFeeStore as Address,
     resolverGatewayUrl,

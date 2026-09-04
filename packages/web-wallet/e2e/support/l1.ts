@@ -24,7 +24,6 @@ export const L1_RECIPIENT = "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"
 
 interface ManifestShared {
   token: string
-  accountRegistry: string
   registrationController?: string
 }
 
@@ -117,13 +116,15 @@ function castReceipt(output: string): CastReceipt {
 }
 
 /** What a registration deposit must cover: the deployment's minimum + fee (the signed terms the
- *  test-mode account-service issues mirror these immutables). The sandbox deploys the schedule at
- *  0; a deposit only counts as funded when non-zero, so fund the wallet's quote instead. */
+ *  test-mode account-service issues mirror these immutables). The schedule is the
+ *  RegistrationController's; the sandbox deploys it at 0, and a deposit only counts as funded when
+ *  non-zero, so fund the wallet's quote instead. */
 async function registrationTotal(shared: ManifestShared): Promise<bigint> {
-  const source = shared.registrationController ?? shared.accountRegistry
-  const onChain =
-    castUint(source, "REGISTRATION_MIN()(uint256)") +
-    castUint(source, "REGISTRATION_FEE()(uint256)")
+  const controller = shared.registrationController
+  const onChain = controller
+    ? castUint(controller, "REGISTRATION_MIN()(uint256)") +
+      castUint(controller, "REGISTRATION_FEE()(uint256)")
+    : 0n
   return onChain > 0n ? onChain : REGISTRATION_MIN + REGISTRATION_FEE
 }
 

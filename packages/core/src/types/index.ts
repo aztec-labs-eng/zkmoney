@@ -145,9 +145,13 @@ export interface OxideEnvTuple {
    * Schema-v2 `shared` account-abstraction + ENS block — present on `dev.json`,
    * absent on `staging.json`, sourced `shared ?? current` (so `undefined` when
    * the block is absent). The a1 gasless-onboarding path is the first consumer;
-   * `entryPoint` echoes the canonical ERC-4337 EntryPoint.
+   * `entryPoint` echoes the canonical ERC-4337 EntryPoint. `registry` is the L1
+   * NameRegistry — the permanent name store the metadata registry hangs off.
    */
   registry?: string
+  /** L1 AccountMetadataRegistry — the replaceable per-user metadata and resolver-operator store the
+   *  NameRegistry points at. */
+  accountMetadataRegistry?: string
   accountFactory?: string
   paymaster?: string
   entryPoint?: string
@@ -159,7 +163,7 @@ export interface OxideEnvTuple {
    * redeploy — and are read from `current` only.
    */
   sipaFactory?: string
-  /** The latest CCIP resolution module (`AccountRegistry.latestResolver`) — the `resolve` target. */
+  /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
   depositFeeStore?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration

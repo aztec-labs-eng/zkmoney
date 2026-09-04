@@ -38,10 +38,10 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   return cached.tuple
 }
 
-// TEMPORARY — remove once oxide's manifest carries registrationController. A manifest published
-// before oxide added the field omits a controller the registry already has blessed; without it the
-// schedule reads fall back to the registry, which no longer holds them. The manifest value wins when
-// present; a zero or failed read leaves the tuple as loaded.
+// TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract
+// the NameRegistry points at that the manifest schema does not publish, so the registration
+// schedule has nowhere else to look. The manifest value wins when present; a zero or failed read
+// leaves the tuple as loaded.
 const REGISTRY_CONTROLLER_ABI = parseAbi([
   "function registrationController() view returns (address)",
 ])
@@ -65,7 +65,7 @@ async function withRegistryController(
     return isAllZeroHex(controller) ? tuple : { ...tuple, registrationController: controller }
   } catch (err) {
     console.warn(
-      "registrationController read from the registry failed; manifest tuple used as is",
+      "registrationController read from the name registry failed; manifest tuple used as is",
       err,
     )
     return tuple

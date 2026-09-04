@@ -1,7 +1,7 @@
 /**
  * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
- * consent; a relayer sweeps the deposit, and the sweep runs `AccountRegistry.register` — writing the
+ * consent; a relayer sweeps the deposit, and the sweep runs `RegistrationController.register` — writing the
  * name, paying the fee to the selected beneficiary, deploying the owner's 4337 account, and bridging
  * the rest. There is no bundler, no sponsored userOp, and no App Attest: `/domain/sign` is
  * bootstrap-key gated, and custody is "the L1 deposit landed and was swept."
@@ -20,7 +20,12 @@
  */
 
 import { type Address, type Hex, zeroAddress } from "viem"
-import type { AuthKeyEntry, PackedUserOperation, R1PublicKeyArg } from "@oxide/l1-contracts"
+import type {
+  AuthKeyEntry,
+  PackedUserOperation,
+  R1PublicKeyArg,
+  UserRecordArg,
+} from "@oxide/l1-contracts"
 import {
   EMPTY_SIGNED_TERMS,
   type DomainAuthArg,
@@ -48,24 +53,24 @@ import {
 import { deriveBootstrapKey, signRegistrationConsent, type FieldLike } from "./oxideAccountKeys"
 import { logger } from "src/utils/logger"
 
-/** The Registry `User` fields recovery and the reverse lookup consume; nameHash zero means unregistered. */
-export interface RegistryUser {
-  nameHash: Hex
-  l2Address: Hex
-  rollupVersion: bigint
-}
-
 /**
  * The shared L1 reader (`createOxideL1Reader`) — used by registration, the passkey-first enter flow,
  * and the migration relay. `getAccountNonce` / `getUserOpHash` serve the minimal 4337 relay
  * (`updateUserL2Address`), not registration; registration itself uses only the registry reads below.
+ *
+ * Names live in the NameRegistry and per-account metadata in the AccountMetadataRegistry it points
+ * at, so the two are addressed separately.
  */
 export interface OxideL1Reader {
   predictAccountAddress(factory: Address, bootstrap: Address): Promise<Address>
   getAccountNonce(entryPoint: Address, account: Address): Promise<bigint>
   readUserAddress(registry: Address, nameHash: Hex): Promise<Address>
-  /** The `users[account]` record — reverse lookup for passkey-first recovery. */
-  getUser(registry: Address, account: Address): Promise<RegistryUser>
+  /** `account → nameHash`; zero when the account holds no name. Reverse lookup for recovery. */
+  readNameOf(registry: Address, account: Address): Promise<Hex>
+  /** The NameRegistry's current AccountMetadataRegistry — an owner-mutable pointer, so always live. */
+  readAccountMetadataRegistry(registry: Address): Promise<Address>
+  /** The account's metadata record, or null when it has none. */
+  readUserRecord(accountMetadataRegistry: Address, account: Address): Promise<UserRecordArg | null>
   /** EntryPoint.getUserOpHash — the migration relay's op-hash read. */
   getUserOpHash(entryPoint: Address, op: PackedUserOperation): Promise<Hex>
   /** The account's installed r1 keys — the enter flow's passkey match. */
@@ -77,7 +82,11 @@ export interface OxideL1Reader {
 /** The registry reads the registration machine actually calls — a narrow slice of the shared reader. */
 export type RegistrationL1Reads = Pick<
   OxideL1Reader,
-  "predictAccountAddress" | "readUserAddress" | "getUser"
+  | "predictAccountAddress"
+  | "readUserAddress"
+  | "readNameOf"
+  | "readAccountMetadataRegistry"
+  | "readUserRecord"
 >
 
 /** The claim-server routes the flow drives — just the NameClaim signer now (registration-fee.md §Removed). */
@@ -88,11 +97,11 @@ export interface OxideRegistrationEnv {
   registry: Address
   factory: Address
   ensDomain: string
-  /** The gateway operator EOA recorded as `User.resolverOperator`. */
+  /** The gateway operator EOA recorded as `UserRecord.resolverOperator`. */
   resolverOperator: Address
   rollupVersion: bigint
   l1ChainId: number
-  /** The fee token registration deposits must be paid in (`AccountRegistry.FEE_TOKEN`). */
+  /** The fee token registration deposits must be paid in (`RegistrationController.FEE_TOKEN`). */
   feeToken: Address
   /** ERC-4337 EntryPoint — retained for the minimal migration relay (updateUserL2Address), not registration. */
   entryPoint?: Address
@@ -120,7 +129,7 @@ export interface RegistrationDerivation {
   registration: Hex
   /** The stealth scalar the SIPA recovery key derives from; persisted so SP-B can sweep. */
   stealthScalar: bigint
-  /** The L2 recipient the broadcast SIPANote is delivered to (`User.l2Address`). */
+  /** The L2 recipient the broadcast SIPANote is delivered to (`UserRecord.l2Address`). */
   recipient: Hex
   /** The SIPANote `shared_secret_salt` (ECDH secret) the recipient commitment binds to. */
   sharedSecretSalt: Hex
@@ -225,13 +234,36 @@ function assemblePayload(
   }
 }
 
-/** The consent signature over a derivation's identity record — deterministic in the master secret. */
-function consentFor(
+/**
+ * The consent signature over a derivation's identity record — deterministic in the master secret.
+ * The digest binds the AccountMetadataRegistry the controller resolves at sweep time, so the
+ * pointer is read off the NameRegistry here rather than taken from the manifest-built env: signing
+ * against a rotated-away registry buys a consent the sweep rejects, after the deposit is paid.
+ */
+async function consentFor(
   masterSecret: FieldLike,
   derivation: RegistrationDerivation,
   env: OxideRegistrationEnv,
+  l1: Pick<RegistrationL1Reads, "readAccountMetadataRegistry">,
 ): Promise<Hex> {
-  return signRegistrationConsent(masterSecret, derivation.recordData, env.l1ChainId, env.registry)
+  const accountMetadataRegistry = await l1.readAccountMetadataRegistry(env.registry)
+  return signRegistrationConsent(
+    masterSecret,
+    derivation.recordData,
+    env.l1ChainId,
+    accountMetadataRegistry,
+  )
+}
+
+/** Whether the account's metadata record still points at `l2Address` — the name-adoption gate. */
+async function recordHoldsL2Address(
+  l1: Pick<RegistrationL1Reads, "readAccountMetadataRegistry" | "readUserRecord">,
+  registry: Address,
+  account: Address,
+  l2Address: string,
+): Promise<boolean> {
+  const record = await l1.readUserRecord(await l1.readAccountMetadataRegistry(registry), account)
+  return record !== null && eqAddr(record.l2Address, l2Address)
 }
 
 // ── Store surface + detection collaborators ─────────────────────────────────────
@@ -282,7 +314,7 @@ export interface OxideRegistrationDeps {
   env: OxideRegistrationEnv
   /** Wallet master secret — derives the deterministic bootstrap + stealth keys and the consent sig. */
   masterSecret: FieldLike
-  /** The user's Aztec L2 account address, recorded as `User.l2Address`. */
+  /** The user's Aztec L2 account address, recorded as `UserRecord.l2Address`. */
   l2Address: Hex
   accountService: OxideAccountServiceRoutes
   /** The allowlisted fee beneficiary to commit into the SIPA (config; sandbox seeds id 1). */
@@ -403,14 +435,16 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   }
 
   // The account may already hold a DIFFERENT name (a prior claim swept after a crash) — chain wins.
-  const user = await l1.getUser(env.registry, oxideAccount)
-  if (!ZERO_HASH_RE.test(user.nameHash) && user.nameHash.toLowerCase() !== nameHash.toLowerCase()) {
-    const localTag = (await deps.resolveLocalTag?.(user.nameHash)) ?? null
-    const adoptable = localTag !== null && eqAddr(user.l2Address, deps.l2Address)
+  const heldName = await l1.readNameOf(env.registry, oxideAccount)
+  if (!ZERO_HASH_RE.test(heldName) && heldName.toLowerCase() !== nameHash.toLowerCase()) {
+    const localTag = (await deps.resolveLocalTag?.(heldName)) ?? null
+    const adoptable =
+      localTag !== null &&
+      (await recordHoldsL2Address(l1, env.registry, oxideAccount, deps.l2Address))
     return {
       status: "already_registered",
       name: adoptable ? `${localTag}.${env.ensDomain}` : null,
-      nameHash: user.nameHash,
+      nameHash: heldName,
       oxideAccount,
     }
   }
@@ -485,7 +519,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   }
   logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
 
-  const consentSig = await consentFor(deps.masterSecret, derivation, env)
+  const consentSig = await consentFor(deps.masterSecret, derivation, env, l1)
   const payload = assemblePayload(derivation, claim, consentSig)
 
   deps.onStage?.("broadcast")
@@ -606,16 +640,20 @@ async function resumeTickBody(
   }
 
   // Reverse lookup: the account may hold a DIFFERENT name — the chain wins. Adopt only when a local
-  // source maps the hash to a tag AND the Registry l2Address matches; otherwise route to recovery.
-  const user = await l1.getUser(env.registry, account)
-  if (!ZERO_HASH_RE.test(user.nameHash) && user.nameHash.toLowerCase() !== nameHash.toLowerCase()) {
-    const localTag = (await deps.resolveLocalTag?.(user.nameHash)) ?? null
-    if (localTag !== null && eqAddr(user.l2Address, record.l2Address)) {
-      await pendingStore.upsert(account, { tag: localTag, nameHash: user.nameHash })
+  // source maps the hash to a tag AND the metadata record's l2Address matches; otherwise route to
+  // recovery.
+  const heldName = await l1.readNameOf(env.registry, account)
+  if (!ZERO_HASH_RE.test(heldName) && heldName.toLowerCase() !== nameHash.toLowerCase()) {
+    const localTag = (await deps.resolveLocalTag?.(heldName)) ?? null
+    if (
+      localTag !== null &&
+      (await recordHoldsL2Address(l1, env.registry, account, record.l2Address))
+    ) {
+      await pendingStore.upsert(account, { tag: localTag, nameHash: heldName })
       await pendingStore.close(account, "confirmed")
       return "confirmed"
     }
-    await pendingStore.upsert(account, { nameHash: user.nameHash })
+    await pendingStore.upsert(account, { nameHash: heldName })
     await pendingStore.close(account, "confirmed")
     return "needs_recovery"
   }
@@ -737,7 +775,7 @@ async function resumeTickBody(
   }
 
   try {
-    const consentSig = await consentFor(signDeps.masterSecret, derivation, env)
+    const consentSig = await consentFor(signDeps.masterSecret, derivation, env, l1)
     await signDeps.broadcast(assemblePayload(derivation, claim, consentSig))
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
     await pendingStore.upsert(account, { broadcast: true, lastBroadcastAt: now() }).catch(() => {})

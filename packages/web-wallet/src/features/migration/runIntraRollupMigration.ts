@@ -50,7 +50,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
 
   const records = await fetchSipaResolverOperators(
     publicClient,
-    requireTupleField(params.current, "registry") as Hex,
+    requireTupleField(params.current, "accountMetadataRegistry") as Hex,
   )
   const resolver = selectManifestResolverOperator(records, {
     pool: requireTupleField(params.current, "pool"),
