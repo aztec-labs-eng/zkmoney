@@ -18,6 +18,14 @@ const REPORT_LOCK = "webwallet.analytics.withdrawFunnel"
 /** Highest phase already reported per localId. */
 export type ReportedPhases = Record<string, "finalizing_l1" | "done">
 
+/** Phases past the L1 release: the finalization the funnel measures has happened. */
+const RELEASED: ReadonlySet<WithdrawalRecord["phase"]> = new Set<WithdrawalRecord["phase"]>([
+  "done",
+  "swapping",
+  "recoverable",
+  "recovered",
+])
+
 export interface FunnelEvent {
   event: Extract<AnalyticsEvent, `withdraw_final${string}`>
   props: AnalyticsProps
@@ -56,7 +64,7 @@ export function withdrawTransitions(
       if (prior === undefined)
         events.push({ event: "withdraw_finalization_ready", props: readyProps(r) })
       next[r.localId] = "finalizing_l1"
-    } else if (r.phase === "done") {
+    } else if (RELEASED.has(r.phase)) {
       if (prior === undefined)
         events.push({ event: "withdraw_finalization_ready", props: readyProps(r) })
       if (prior !== "done") events.push({ event: "withdraw_finalized", props: finalizedProps(r) })

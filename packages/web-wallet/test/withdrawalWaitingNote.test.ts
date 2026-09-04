@@ -97,4 +97,46 @@ describe("waitingNote", () => {
     )
     expect(waitingNote(record({ phase: "failed" }))).toBeUndefined()
   })
+
+  describe("the swap leg", () => {
+    const swap = (patch: Partial<WithdrawalRecord>): WithdrawalRecord =>
+      record({
+        l2TxHash: L2_TX,
+        swapOutput: "USDC",
+        swapEscrow: `0x${"e5".repeat(20)}` as Address,
+        swapEscrowFactory: `0x${"fa".repeat(20)}` as Address,
+        swapNonce: `0x${"77".repeat(32)}` as Hex,
+        swapRecoveryAddress: `0x${"5a".repeat(20)}` as Address,
+        swapRelayerTip: "5000000000000000000",
+        ...patch,
+      })
+
+    it("swapping waits on a relayer, and offers the self-run once it has waited long enough", () => {
+      const fresh = waitingNote(swap({ phase: "swapping", phaseEnteredAt: Date.now() }))!
+      expect(fresh).toMatch(/released to the swap escrow/i)
+      expect(fresh).toMatch(/relayer/)
+      expect(fresh).not.toMatch(/yourself/)
+      const stale = waitingNote(swap({ phase: "swapping", phaseEnteredAt: Date.now() - HOUR }))!
+      expect(stale).toMatch(/run the swap yourself/)
+    })
+
+    it("a swap of the user's own in flight waits on that transaction", () => {
+      const note = waitingNote(swap({ phase: "swapping", swapExecuteTxHash: FINALIZE_TX }))!
+      expect(note).toMatch(/Your swap transaction/)
+      expect(note).not.toMatch(/relayer/)
+    })
+
+    it("recoverable says why the swap cannot run and names the recovery exit", () => {
+      const note = waitingNote(swap({ phase: "recoverable" }))!
+      expect(note).toMatch(/can't complete right now/)
+      expect(note).toMatch(/recover it/)
+    })
+
+    it("a recovery in flight waits on that transaction; a recovered record has nothing to wait for", () => {
+      expect(waitingNote(swap({ phase: "recoverable", recoveryTxHash: FINALIZE_TX }))).toMatch(
+        /Your recovery transaction/,
+      )
+      expect(waitingNote(swap({ phase: "recovered" }))).toBeUndefined()
+    })
+  })
 })

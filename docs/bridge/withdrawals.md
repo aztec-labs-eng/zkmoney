@@ -70,13 +70,16 @@ The normal successful order is:
 submitting → l2_mined → awaiting_proven → finalizing_l1 → done
 ```
 
-| Phase             | Meaning                                                                                                                                                                        | Authoritative evidence                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| `submitting`      | The user confirmed and the client is validating, signing, proving, or submitting the L2 burn. It is keyed by a local id because an L2 hash may not exist yet.                  | Local operation/proving state.                          |
-| `l2_mined`        | The token `withdraw` burn was included on L2; the record has its L2 tx hash, block number, raw amount, and reorg anchor.                                                       | Mined L2 receipt.                                       |
-| `awaiting_proven` | The burn is mined but its receipt has not yet reached proven/finalized status.                                                                                                 | L2 receipt status below proven.                         |
-| `finalizing_l1`   | The L2 receipt is proven or finalized and the client is polling the L1 Portal for release.                                                                                     | Proven/finalized L2 receipt.                            |
-| `done`            | The Portal reports the withdrawal id spent, which means the L1 release path completed. The L1 release transaction hash is attached only when it can be resolved unambiguously. | `OxidePortal.$isWithdrawalSpent(withdrawalId) == true`. |
+| Phase | Meaning | Authoritative evidence |
+| --- | --- | --- |
+| `submitting` | The user confirmed and the client is validating, signing, proving, or submitting the L2 burn. It is keyed by a local id because an L2 hash may not exist yet. | Local operation/proving state. |
+| `l2_mined` | The token `withdraw` burn was included on L2; the record has its L2 tx hash, block number, raw amount, and reorg anchor. | Mined L2 receipt. |
+| `awaiting_proven` | The burn is mined but its receipt has not yet reached proven/finalized status. | L2 receipt status below proven. |
+| `finalizing_l1` | The L2 receipt is proven or finalized and the client is polling the L1 Portal for release. | Proven/finalized L2 receipt. |
+| `swapping` | Swap-on-withdraw only. The Portal released the DAI to the withdrawal's swap escrow and the client is watching the escrow for a relayer's `SwapEscrowFactory.deploy`. | `$isWithdrawalSpent == true` on a record that burned to an escrow; the escrow still holds DAI. |
+| `recoverable` | Swap-on-withdraw only. The escrow holds DAI its route cannot deliver: a `deploy` simulation reverts (the fill would miss the slippage floor, or the ETH recipient rejects ETH). `recoverERC20` is the exit. Returns to `swapping` if a later simulation fills. | Escrow DAI balance above zero and `eth_call factory.deploy(args)` reverting. |
+| `recovered` | Swap-on-withdraw only. The user's `recoverERC20` moved the escrow's DAI to the address they chose. Terminal. | Confirmed recovery receipt, or an emptied deployed escrow with no `SwapEscrowExecuted` log. |
+| `done` | The L1 payout completed: the Portal reports the withdrawal id spent on a direct withdrawal, or the escrow ran its swap on a swap-on-withdraw. The L1 release transaction hash is attached only when it can be resolved unambiguously. | `OxidePortal.$isWithdrawalSpent(withdrawalId) == true`, plus an emptied deployed escrow (`SwapEscrowExecuted`) on a swap. |
 
 The tracker derives the finalization key lazily because the burn's indexed effect can lag its mined
 receipt:
@@ -99,10 +102,7 @@ burn is not `failed`.
 
 ## Delayed does not mean failed
 
-`delayed` is a UI state calculated from the record, not a persisted phase. It applies when a record
-has spent longer than the configured threshold in `l2_mined`, `awaiting_proven`, or `finalizing_l1`;
-the stored phase and watcher remain active. “Check again” performs another chain poll. It must never
-submit a second burn for a canonical post-mine record.
+`delayed` is a UI state calculated from the record, not a persisted phase. It applies when a record has spent longer than the configured threshold in `l2_mined`, `awaiting_proven`, `finalizing_l1`, or `swapping`; the stored phase and watcher remain active. “Check again” performs another chain poll. It must never submit a second burn for a canonical post-mine record.
 
 After the burn is canonical, the user's L2 funds are committed to an L1 exit and any processor can
 finish it. A hosted-relayer outage changes completion time, not validity. Submitting another burn
@@ -126,6 +126,21 @@ Withdrawals whose tip is below a processor's cost may be uneconomic for it. Sand
 `--allow-unprofitable` runner lets its EOA pay that gas and uses unfunded deposit/withdrawal
 SubsidyManagers. This is sandbox configuration, not production behavior. If no hosted batch is
 profitable, the withdrawal is still delayed rather than failed because anyone can finalize it.
+
+## Swap-on-withdraw: the escrow leg and its exits
+
+A withdrawal that receives USDC, USDT, or ETH burns to a counterfactual `SwapEscrow` instead of the recipient. The escrow is an ERC-1167 clone whose CREATE2 address commits to `(route, recipient, recoveryAddress, relayerTip, nonce)`; the same L2 transaction broadcasts a `SwapEscrowFactory.deploy(args)` L1 operation for oxide's relayers. Once the Portal releases the DAI, `deploy` runs the route (Curve 3pool for the stables, 3pool then Uniswap v3 for ETH) under an in-contract minimum output, pays the recipient, and pays `relayerTip` to whoever called. `deploy` is permissionless.
+
+The relayer is headless here too: it drops an operation whose `deploy` keeps reverting (its retry budget is ten simulations at thirty-second backoff) and exposes no status. The wallet therefore watches the escrow itself through `SwapEscrowReader` (sdk): the escrow's DAI balance, its code, a `deploy` simulation, and the `SwapEscrowExecuted` log. The record carries what the watch and the exits need — `swapEscrow`, `swapEscrowFactory`, `swapNonce`, `swapRecoveryAddress`, `swapRelayerTip` — written before the burn signs, so `swapEscrowTarget(record)` (front-core) rebuilds the exact args the address committed to. A record missing any of them (one written before escrows carried a recovery address) cannot be acted on and says so.
+
+The recovery signer is `deriveSwapEscrowRecoveryKey(masterSecret, swapNonce)` (front-core), a fresh secp256k1 key per withdrawal whose only hidden input is the wallet secret. The escrow args, nonce included, are public in the broadcast, so the SIPA construction (stealth key plus a tweak) must not be reused here: with a public tweak an observer could subtract it and link every escrow of one wallet. The key is never persisted; a recovery re-derives it from the passkey secret and refuses to sign unless it maps back to the record's `swapRecoveryAddress`.
+
+Two exits, offered from the activity row and the detail sheet the way the SIPA deposit exits are:
+
+- **Run the swap yourself** (`swapping`, after `SWAP_STUCK_THRESHOLD_MS`): `factory.deploy(args)` from the user's own L1 wallet. The recipient is paid in the chosen asset and the relayer tip comes back to the submitter. A relayer that lands first makes the call a no-op.
+- **Recover the DAI** (`recoverable`): the derived key signs the EIP-191 digest over `(escrow, chainId, target, DAI, nonce)` — the same digest a SIPA's `recoverERC20` verifies — and any EOA submits it. The escrow's whole DAI balance goes to `target`, which defaults to the withdrawal's recipient and can be changed on the sheet. A reverting `deploy` unwinds the clone, so an escrow whose swap never ran has no code; the recovery then rides one Multicall3 `aggregate3` with `factory.deployEscrow(args)` ahead of it, all-or-nothing.
+
+Both settle the record on receipt (`done` with `swapExecuteTxHash`, or `recovered` with `recoveryTxHash` and `recoveryTarget`); the tracker's next pass confirms either from chain, and settles a recovery whose receipt wait was interrupted from the emptied escrow alone.
 
 ## Enclave co-signature and Portal verification
 

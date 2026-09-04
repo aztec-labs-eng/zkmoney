@@ -134,11 +134,11 @@ Sandbox rates, applied to the **swap input** — not the amount you typed:
 
 | Receive as | Rate |
 | --- | --- |
-| USDC, USDT | swap input × 0.99 |
-| ETH | swap input × 1/3000 |
+| USDC, USDT | swap input × 0.99 (the mock 3pool) |
+| ETH | swap input × 0.99 × 1/3000 (the mock 3pool, then the mock router at the $3,000 feed stub) |
 | DAI | 1:1, direct withdrawal, no escrow |
 
-The typed amount is not what gets swapped. The wallet burns the typed amount **plus** the 0.1 DAI processor tip, the portal takes that tip on release, and the escrow then holds back its 5 DAI relayer tip — so `swap input = amount − SWAP_ON_WITHDRAW_RELAYER_TIP (5 DAI)`, both tips being flat wallet constants in `packages/core/src/constants/index.ts`. A 100 DAI withdrawal therefore burns 100.1, funds the escrow with 100.0, swaps **95.0**, and quotes 94.05 USDC or 0.0316667 ETH. The estimate is already net of fees, which is why it looks about 5% light at this amount and proportionally less on larger ones. 5 DAI is also the route's minimum: below it there is nothing left to swap and the form refuses the amount.
+The typed amount is not what gets swapped. The wallet burns the typed amount **plus** the 0.1 DAI processor tip, the portal takes that tip on release, and the escrow then holds back its 5 DAI relayer tip — so `swap input = amount − SWAP_ON_WITHDRAW_RELAYER_TIP (5 DAI)`, both tips being flat wallet constants in `packages/core/src/constants/index.ts`. A 100 DAI withdrawal therefore burns 100.1, funds the escrow with 100.0, swaps **95.0**, and quotes 94.05 USDC or 0.03135 ETH. The estimate is already net of fees, which is why it looks about 5% light at this amount and proportionally less on larger ones. 5 DAI is also the route's minimum: below it there is nothing left to swap and the form refuses the amount.
 
 The burn pays a counterfactual `SwapEscrow`; deploying that escrow is what runs the swap and pays out on L1.
 
@@ -148,15 +148,15 @@ Expect the relayer to complete the swap on its own within a couple of L1-operati
 
 The relayer can only do that because the sandbox deploy etches a mock ETH/USD feed at the mainnet Chainlink proxy address answering $1 (`etchRelayerPriceFeed` in `deploySandboxOxide.ts`). `l1-operations` enforce a USD gas floor with **no** `--allow-unprofitable` bypass, and the relayer's ChainlinkPriceOracle prices any devnet chain with that mainnet address: without code there every swap operation defers with `evaluation_error`, and at a realistic $3,000 answer the buffered gas price puts the floor (~$180) far above the 5 DAI tip (`unprofitable`). On a stack deployed before the etch existed, the escape hatch below is how a stuck escrow gets finished.
 
-`deploy` is permissionless and pays its caller the tip, so this is the same self-execution path a user has in production — nothing is stranded, because anyone can run it and keep the tip.
+`deploy` is permissionless and pays its caller the tip, so this is the same self-execution path a user has in production — nothing is stranded, because anyone can run it and keep the tip. In the wallet the same path is the **Run swap manually** button a swap withdrawal's row offers once its escrow has waited five minutes; an escrow whose swap can never fill offers **Recover** instead (see `docs/bridge/withdrawals.md`). The script below is for a sandbox whose browser has no injected L1 wallet.
 
 A no-op tells you the escrow was not funded when you called: `ESCROW_DAI: 0`, no swap, and on the ETH route a negative `SWAP_OUTPUT_DELTA` that is just the gas you spent. Either the release has not landed yet, or the relayer already swept it.
 
-Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. Then:
+Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapRecoveryAddress`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. Then:
 
 ```shell
 cd packages/backend
-pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRelayerTip> <swapNonce>
+pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>
 ```
 
 The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`. Run it through `pnpm exec`: `tsx` is a `packages/backend` dependency, not a global binary.
