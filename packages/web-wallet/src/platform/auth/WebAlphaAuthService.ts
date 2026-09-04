@@ -41,7 +41,9 @@ import {
   NoPrfError,
   PhoneRequiredError,
   SingleSaltProviderError,
+  UnsupportedProviderError,
 } from "./passkeyErrors"
+import { type UnsupportedProvider, unsupportedProviderFor } from "./passkeyProviders"
 import { candidatePubkeys, recoverPubkeyFromAssertions } from "./pubkeyRecovery"
 import { makeWebauthnSignFn } from "./webauthnSigning"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
@@ -110,6 +112,8 @@ export type WebAlphaAuthServiceOptions = {
   posture?: () => DevicePosture
   /** Steering for laptop ceremonies; `null` sends none (the e2e build's virtual authenticators). */
   laptopHints?: readonly PasskeyHint[] | null
+  /** Managers refused at creation by id; defaults to the measured list. */
+  unsupportedProviders?: readonly UnsupportedProvider[]
 }
 
 /**
@@ -130,6 +134,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly rpName: string
   private readonly posture: () => DevicePosture
   private readonly laptopHints: readonly PasskeyHint[] | undefined
+  private readonly unsupportedProviders: readonly UnsupportedProvider[] | undefined
 
   private msk?: Fr
   private authProvider?: AlphaAuthProvider
@@ -145,6 +150,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.posture = options.posture ?? currentDevicePosture
     this.laptopHints =
       options.laptopHints === null ? undefined : options.laptopHints ?? DEFAULT_LAPTOP_HINTS
+    this.unsupportedProviders = options.unsupportedProviders
   }
 
   /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
@@ -311,6 +317,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
       ...(await this.salts()),
     })
     this.checkRoute(posture, created.authenticatorAttachment, true)
+    // Only the creation response carries the provider id; the chained assertion below does not.
+    const unsupported = unsupportedProviderFor(created.aaguid, this.unsupportedProviders)
+    if (unsupported) throw new UnsupportedProviderError(unsupported.name)
     const slot = slotFor(created.authenticatorAttachment!)
 
     let evidence = evidenceOf(created)
