@@ -28,6 +28,7 @@ import {
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
 import { currentDevicePosture, type DevicePosture } from "./devicePosture"
+import { recordPasskeyEnvironment } from "./passkeyEnvironment"
 import {
   BrowserPasskeyCeremony,
   type PasskeyAssertResult,
@@ -183,6 +184,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     })
     this.checkRoute(posture, assertion.authenticatorAttachment, false)
     const presigned: Presigned = { challenge, result: toSignResult(assertion) }
+    // Assertions carry no provider id; the creation record does, when this browser made the key.
+    const known = await this.identityMap.get(assertion.credentialId)
+    void recordPasskeyEnvironment({ aaguid: known?.prfAaguid, posture })
     return { assertion, presigned }
   }
 
@@ -340,6 +344,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
     const secretKey = deriveMskFromPrfOutput(prfOutput)
     const authProvider = this.buildProvider(created.pubkey, created.credentialId, presigned)
+    void recordPasskeyEnvironment({ aaguid: created.aaguid, posture })
 
     return {
       authProvider,
@@ -347,6 +352,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       pubkey: Buffer.from(created.pubkey).toString("hex"),
       secretKey,
       prfSlot: slot,
+      prfAaguid: created.aaguid,
       authenticatorType: "platform",
     }
   }
