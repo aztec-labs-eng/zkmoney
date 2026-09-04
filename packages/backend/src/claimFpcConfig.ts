@@ -256,8 +256,8 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 /**
  * The per-call sponsorable set: oxide-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
- * email paylink create/claim/refund pairs, the alpha account's setup + intent-authorization
- * entrypoints, and the vendored `broadcast_sipa`.
+ * email paylink create/claim/refund pairs plus the direct bearer exit `claim_to_l1`, the alpha
+ * account's setup + intent-authorization entrypoints, and the vendored `broadcast_sipa`.
  *
  * Every `max_fee` is DERIVED: the gas — and every model-vs-measured cross-check behind it — comes
  * from the sdk's `deriveClaimFpcGasBudgets`, which clients under such a policy declare as their
@@ -281,6 +281,7 @@ export async function buildClaimFpcPerCallEntries(
     mWithdraw,
     mPaylinkDeposit,
     mPaylinkClaim,
+    mPaylinkClaimToL1,
     mPaylinkEmailClaim,
   } = deriveClaimFpcGasBudgets(claimFpcOverheadGas())
 
@@ -323,6 +324,14 @@ export async function buildClaimFpcPerCallEntries(
       target: paylinkClassId,
       selector: await selectorField(artifacts.paylinkDirect, "refund"),
       max_fee: pricedFee(mPaylinkClaim),
+    },
+    // The bearer exit to Ethereum, which a vouchered link's escrow pays for itself. The email
+    // flavor's exit is not a sponsored shape yet, so it commits no leaf.
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkClassId,
+      selector: await selectorField(artifacts.paylinkDirect, "claim_to_l1"),
+      max_fee: pricedFee(mPaylinkClaimToL1),
     },
     // Email flavor: deposit (direct-deposit budget — both flavors emit one PaylinkNote + the
     // funding transfer), the recipient-authorized claim, and the sender-authorized refund.

@@ -12,6 +12,7 @@ export interface ClaimFpcMeasuredTx {
   l2Gas: number
 }
 
+// prettier-ignore
 export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_START */ {
   "refuel": {
     daGas: 224,
@@ -36,6 +37,10 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
   "sponsor[authorize_intents,paylink_direct.claim]": {
     daGas: 2656,
     l2Gas: 930155,
+  },
+  "sponsor[authorize_intents,paylink_direct.deposit,claim_fpc.gift_voucher,oxide_token.publish_da]": {
+    daGas: 6656,
+    l2Gas: 722100,
   },
   "sponsor[authorize_intents,paylink_direct.deposit,oxide_token.publish_da]": {
     daGas: 8416,
@@ -72,6 +77,10 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
   "sponsor[claim_fpc.gift_voucher]": {
     daGas: 1984,
     l2Gas: 523100,
+  },
+  "sponsor[paylink_direct.claim_to_l1,oxide_token.publish_da]": {
+    daGas: 1664,
+    l2Gas: 530900,
   },
   "sponsor[sipa_broadcaster.broadcast_sipa]": {
     daGas: 1408,

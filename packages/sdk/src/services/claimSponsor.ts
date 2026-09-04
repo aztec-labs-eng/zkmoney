@@ -6,7 +6,7 @@
  */
 import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
 import type { ContractInstancePreimageWithAddress } from "@aztec/stdlib/contract"
-import { Contract } from "@aztec/aztec.js/contracts"
+import { Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
@@ -188,6 +188,28 @@ export async function authorizeSponsoredBatch(
     sponsor.subscribe?.setupPubkey,
   )
   return { accountCall, intentHashes: ownIntents, combinedAuthWitness }
+}
+
+/**
+ * The FPC's `gift_voucher` as a batch carries it: hand one use of `from`'s allowance on the batch's
+ * rail to `recipient`, as a single-use note on `toRailId`. A `BY_SELF` call the TEE does not sign,
+ * so it rides `teeUnsignedInteractions` and matches the rail's gift leaf. The send has to scope the
+ * recipient beside the sender: the note is tagged from the recipient to itself.
+ */
+export function giftVoucherInteraction(
+  wallet: ObsidionWallet,
+  sponsor: ClaimSponsorContext,
+  from: AztecAddress,
+  recipient: AztecAddress,
+  toRailId: number,
+): ContractFunctionInteraction {
+  // The typed binding omits `#[only_self]` functions; the artifact still has them.
+  return Contract.at(sponsor.fpcAddress, sponsor.fpcArtifact, wallet).methods.gift_voucher!(
+    from,
+    sponsor.railId,
+    recipient,
+    toRailId,
+  )
 }
 
 /** Register the on-chain ClaimFPC instance in this PXE; returns the artifact for call building. */

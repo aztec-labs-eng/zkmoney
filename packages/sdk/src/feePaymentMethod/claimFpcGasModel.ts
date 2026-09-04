@@ -348,6 +348,24 @@ export function worstWithdrawMarginal(): ClaimFpcMeasuredTx {
   )
 }
 
+/** Worst-case paylink_direct.claim_to_l1 marginal: the escrow note's nullifier, then the burn a
+ * withdraw makes -- a ladder spend with a change note only, the L2->L1 message, the withdrawal
+ * publishing log -- and publish_da at its cap. */
+export function worstPaylinkClaimToL1Marginal(): ClaimFpcMeasuredTx {
+  return privateSideEffectGas(
+    mergeEffects(
+      { ...NO_EFFECTS, nullifiers: 1 },
+      spendEffects({ recipientNote: false, transferEventLog: false }),
+      {
+        ...NO_EFFECTS,
+        privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH],
+        l2ToL1Msgs: 1,
+      },
+      publishDaCeilingEffects(),
+    ),
+  )
+}
+
 /** Creating a PaylinkNote: init nullifier, note hash, delivery log. */
 const paylinkNoteEffects = (): SideEffects => ({
   nullifiers: 1,
