@@ -45,6 +45,7 @@ const ENV: OxideRegistrationEnv = {
   rollupVersion: 3n,
   l1ChainId: 11155111,
   feeToken: FEE_TOKEN,
+  namePortalRecipient: `0x${"00".repeat(32)}`,
 }
 
 /** Chain reads as built with the wallet locked: public RPC, no secret. */

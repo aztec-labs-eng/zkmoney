@@ -38,6 +38,8 @@ export interface UserRecord {
  *   claimed.
  * - `beneficiaryId` — the allowlisted fee beneficiary the client selected.
  * - `recipientCommitment` — the owner's L2 recipient the SIPA base bridges the post-fee remainder to.
+ * - `namePortalRecipient` — the L2 address the NamePortal reports the claimed name to. Zero notifies
+ *   nobody, which is what a deployment with no registration-gated rail commits to.
  */
 export interface RegistrationIntent {
   owner: `0x${string}`
@@ -45,4 +47,5 @@ export interface RegistrationIntent {
   record: UserRecord
   beneficiaryId: bigint
   recipientCommitment: `0x${string}`
+  namePortalRecipient: `0x${string}`
 }

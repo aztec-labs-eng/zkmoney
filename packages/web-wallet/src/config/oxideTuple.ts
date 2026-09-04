@@ -2,6 +2,7 @@ import { createPublicClient, parseAbi, type Address, type PublicClient } from "v
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
+  NO_NAME_PORTAL_RECIPIENT,
   fetchSignupResolverOperator,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
@@ -112,6 +113,7 @@ export async function oxideEnvFor(config: WebWalletConfig): Promise<{
     resolverOperator,
     l1ChainId: config.l1ChainId,
     accountFactory,
+    namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
   })
   return { tuple, env, publicClient }
 }

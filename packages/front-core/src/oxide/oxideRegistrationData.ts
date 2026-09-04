@@ -2,7 +2,7 @@
  * Registration-by-deposit payload encoding (registration-fee.md §SIPA / §Registry).
  *
  * `registrationData` is the registration intent's `intentData`: `abi.encode(bytes recordData,
- * uint256 beneficiaryId, bytes32 recipientCommitment)`, where `recordData` is
+ * uint256 beneficiaryId, bytes32 recipientCommitment, bytes32 namePortalRecipient)`, where `recordData` is
  * `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)`. The
  * registration SIPA is a `RegistrationSIPA` intent whose single committed word is `intentHash =
  * keccak256(registrationData)`, so any variant — a swapped routing key, a different beneficiary — is
