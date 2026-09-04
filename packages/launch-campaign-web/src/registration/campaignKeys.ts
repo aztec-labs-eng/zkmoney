@@ -5,7 +5,7 @@
  * `@obsidion/front-core`'s dependency tree.
  *
  * Every step is byte-identical to the wallet's, so the SAME passkey yields the SAME account:
- *   - MSK: `deriveMskFromPrfOutput` over the shared `MSK_PRF_SALT` (`@obsidion/sdk`).
+ *   - MSK: `deriveMskFromPrfOutput` over the shared `MSK_PRF_SALT` (`@obsidion/core`).
  *   - bootstrap EOA: `deriveBootstrapKey` under the `"oxide:l1-bootstrap"` label (`@obsidion/front-core`).
  * The OxideAccount is CREATE2-predicted from that EOA, and the account-service keyId IS that EOA, so
  * the campaign reserves a name under the exact keyId the wallet will present at `/claim`. The claim
@@ -15,19 +15,10 @@
  * DIFFERENT account and breaks the hand-off.
  */
 
-import { concatHex, type Hex, hexToBytes, keccak256, namehash, stringToHex, toHex } from "viem"
+import { concatHex, type Hex, keccak256, namehash, stringToHex, toHex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 
-/**
- * WebAuthn PRF salt for the MSK — byte-identical to the wallet's `MSK_PRF_SALT`
- * (`@obsidion/sdk` alpha/auth/mskPrf.ts): SHA-256("obsidion.wallet.msk.prf.salt.v1"), precomputed and
- * frozen. Shared on purpose: the campaign and the wallet MUST derive the same MSK from the same
- * passkey, so the name reserved here and the account funded in the wallet are one account. Never
- * change it — a different salt silently derives a different account for the same passkey.
- */
-export const MSK_PRF_SALT: Uint8Array = hexToBytes(
-  "0xa8e51261f6a147fd70b4506ac31275c61255aa4054b8fb72c169a180242fbbc6",
-)
+export { MSK_PRF_SALT } from "@obsidion/core/constants"
 
 /** BN254 (alt_bn128) scalar field order — the same modulus the wallet's MSK (an `Fr`) reduces into. */
 const BN254_FR_ORDER =

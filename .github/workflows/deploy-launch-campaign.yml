@@ -68,6 +68,8 @@ on:
       - "packages/launch-campaign-web/**"
       # src/main.tsx bundles the design-system CSS via a relative import.
       - "packages/design-system/**"
+      # campaignKeys.ts takes the PRF salt from @obsidion/core.
+      - "packages/core/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"
@@ -268,6 +270,7 @@ jobs:
             const RELEVANT = [
               'packages/launch-campaign-web/',
               'packages/design-system/',
+              'packages/core/',
               'pnpm-lock.yaml',
               'pnpm-workspace.yaml',
               'package.json',

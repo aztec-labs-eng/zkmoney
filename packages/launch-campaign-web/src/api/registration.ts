@@ -74,7 +74,7 @@ export interface ReserveNameDeps {
   trustedProxyToken: string
 }
 
-/** Mirrors account-service's `gating/rateLimiting.ts`; kept literal, this app takes no workspace deps. */
+/** Mirrors account-service's `gating/rateLimiting.ts`; kept literal, this app does not depend on it. */
 export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
 export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
 
