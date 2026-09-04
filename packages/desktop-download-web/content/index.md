@@ -26,9 +26,6 @@ phrase is unlinked; add the href here when it is published. -->
 - Our terms do not permit use of zk.money from the United Kingdom and New York State, among other
   places. See [Limits and availability](/docs/limits).
 
-<!-- NAMING: this section is titled "High-level glossary" while /docs/glossary is titled "Glossary".
-Two glossaries on one sidebar invites the reader to wonder which one to use. Consider "How the
-pieces fit together" here, or folding these three entries into the Glossary page. -->
 ## High-level glossary
 
 **zk.money** is the wallet. zk.money can be run as a web wallet at the zk.money domain, and as a
@@ -49,5 +46,3 @@ Oxide, or one company running both. The source uses "we" for both. -->
 **Aztec Network** is the decentralized and private network on which your notes and zk.money balance
 ultimately live.
 
-<!-- CUT: "The navigation list is the whole set. There is nothing else to read." Reads as hostile.
-Restore if you like it. -->

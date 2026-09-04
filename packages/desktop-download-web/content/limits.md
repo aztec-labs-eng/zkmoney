@@ -22,9 +22,7 @@ You can deposit DAI, USDC or USDT. USDC and USDT are swapped to DAI on the way i
 You cannot deposit any other token. Additional token support requires a new portal contract on
 Ethereum, which will be added in future versions.
 
-<!-- NEW: the source never says "Ethereum only" in so many words on this page. guides.md says "Send
-only USDC, USDT or DAI, on Ethereum." Add a sentence here if you want the other-chains case
-covered. -->
+Deposits come from Ethereum only. A token on any other chain cannot reach a deposit address.
 
 ## How much you can move
 
@@ -59,9 +57,6 @@ before it reaches your balance.
 pay the price of that swap. The swap sets no price floor. You take the market price at that moment,
 whatever it is. A deposit of 100 USDC does not become 100 DAI.
 
-<!-- CUT: how the count is held (a private note on Aztec, tied to your account, no server record),
-that the iOS app counts per device, and that the count refills the next day. The privacy point and
-the refill rule are stated nowhere else now. -->
 **Network fees inside zk.money.** No network fees are paid in zk.money today. You get **100 free
 transactions per day**.
 A payment, a withdrawal, a paylink and a cancel each use one.
@@ -89,10 +84,8 @@ chain.
 
 The wallet you deposit from and the address you withdraw to are both screened.
 
-<!-- CHECK: the source said "The wallet checks the address while you type it", which reads as a
-check on every keystroke. Reworded to state only when the check bites. Confirm when it actually
-runs — on entry, on blur, or on submit. -->
-The check happens before you spend anything, and a blocked address stops you there.
+The check runs as you type an address, and again when you confirm, before anything is spent. A blocked
+address stops you there.
 
 - A blocked deposit wallet reads: "This wallet can't be used to deposit. Connect a different one."
 - A blocked withdrawal address reads: "This address can't receive withdrawals."

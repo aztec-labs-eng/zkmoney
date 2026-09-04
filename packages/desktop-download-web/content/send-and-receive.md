@@ -101,14 +101,10 @@ is nothing to race, and there is no deadline.
 
 A link is never both claimed and refunded. The first of the two to land is the only one that counts.
 
-<!-- NEW: the second sentence is my inference from the first. -->
-zk.money keeps what a refund needs in its activity list, on the browser that holds that list. Refund
-a link from the browser that made it.
+zk.money keeps what a refund needs in its activity list, on the browser that holds that list.
 
 ### How to cancel a payment that is stuck
 
-<!-- TODO: zk.money Desktop is not covered either way here. It runs the web wallet on your own
-computer, so it presumably cannot cancel either, but say so rather than leaving it out. -->
 The iOS app, which is not yet released, can cancel a transaction that takes too long. The web
 wallet cannot do this today.
 

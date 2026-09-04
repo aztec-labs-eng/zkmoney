@@ -64,7 +64,5 @@ If a deposit does not arrive, one of these is usually the cause:
   fails and your money stays at the deposit address. It is not lost: try again later, or send it
   back to an Ethereum address you control from the activity list.
 
-<!-- TODO: which platforms have these exits? security-and-exit.md says the iOS app has "the deposit
-exit only", but it is not clear whether that means "Sweep now", the recoverable-deposit return, or
-both. -->
-Every exit above needs your own Ethereum wallet and Ether for gas.
+Every exit above needs your own Ethereum wallet and Ether for gas. These exits are in the web wallet
+and in zk.money Desktop.

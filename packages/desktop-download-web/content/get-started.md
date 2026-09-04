@@ -53,11 +53,9 @@ transactions that occur on the Aztec Network. See [Trust and exit](/docs/trust-a
 
 ## Troubleshooting failed sign-ups
 
-<!-- CHECK, first bullet: the five-minute window came from the X sign-in flow. Confirm it still
-applies, and that "the claim expires" is the right reason. -->
 If a sign-up does not finish, one of these is usually the cause:
 
-- **You cancelled the sign-in, or five minutes passed.** The claim expires. Start again.
+- **You cancelled the sign-in, or about an hour passed.** The claim expires. Start again.
 - **The tag is taken or reserved.** zk.money will not issue it. Choose another.
 - **You used a different passkey than the one that started the claim.** The claim is bound to the
   passkey that opened it, so zk.money refuses the new one. Start again with the original passkey.
@@ -78,8 +76,6 @@ Do these things today:
   wallet keeps deposit records in browser storage. If you delete them, you lose the note secret for
   that deposit.
 
-<!-- NEW: the next paragraph is mine. The source says the wallet follows the passkey and that the
-activity list lives in browser storage, but never puts the two together. -->
 The same passkey will give you access to the same wallet on a different computer. Your activity list
 does not follow it, because the web wallet keeps it in browser storage. Finish a deposit on the
-browser that started it, and refund a paylink from the browser that made it.
+browser that started it.

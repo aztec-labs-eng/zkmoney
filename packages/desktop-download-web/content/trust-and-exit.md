@@ -96,10 +96,6 @@ back through three refund routes on the portal: one for your notes, one for a de
 swept but never claimed, and one for a deposit that never arrived. Each needs a proof from your
 wallet and an enclave signature, and anyone can send the bundle to Ethereum for you.
 
-<!-- CHANGED: the two source pages called the same contract "the portal" and "the bridge". It is
-"the portal" everywhere now. The "Layer 2" / "the Aztec Network" half of this note is resolved too:
-the network is "the Aztec Network", and "Layer 2" survives only in the FAQ, where it defines it. -->
-
 ## Who can see your money
 
 **An enclave reads the details of an operation, and can never spend anything.** Your wallet
@@ -130,8 +126,6 @@ tell that one account is behind a set of note requests, which links those reques
 When someone outside zk.money pays your tag, the resolver sees that sender's network address, your
 tag and address, and the amount. Neither one sees your balance, and neither can move anything.
 
-<!-- NEW SECTION. Nothing here is in the source. It turns the facts above into advice. Wording is
-mine; cut or rewrite freely. -->
 ## Keeping your privacy
 
 What happens inside zk.money is private. What crosses the edge, into and out of Ethereum, is not —
@@ -197,14 +191,6 @@ You send the last Ethereum transaction yourself. zk.money builds it for you. See
 failed deposits" on [Put money in](/docs/deposit) and "Troubleshooting failed withdrawals" on
 [Take money out](/docs/withdraw).
 
-<!-- CUT from here (now on the guide pages): "The activity list holds an exit for a deposit that
-does not move, and an exit for a withdrawal that no relayer finalises. You pay the Ethereum gas. The
-tip that the withdrawal offers to the sender is paid to you, because you are the sender. This is in
-the web wallet and in zk.money Desktop. The iOS app has the deposit exit only." and the
-how-it-works.md "Two things need no operator at all" paragraph. Note: the "Two things" paragraph is
-not currently on either guide page verbatim — its content is, in the guide bullets. Restore here if
-you want the sentence itself kept. -->
-
 ### 3. The zk.money website or app store listing is gone
 
 Use zk.money Desktop. It runs the wallet from your own computer, and it uses the same passkey. It
@@ -214,8 +200,6 @@ zk.money Desktop also has an endpoint settings page. You can point the wallet at
 Ethereum RPC, a different Aztec node, and a different enclave.
 
 zk.money Desktop is the local exit that you can use today.
-
-<!-- TODO: download link and how to verify the build. -->
 
 ### 4. Every operator stops, including every enclave
 
