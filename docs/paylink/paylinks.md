@@ -152,6 +152,13 @@ builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to
 else: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
 still carries one. The email flavour's exit is not sponsored yet.
 
+In the web wallet every direct link is vouchered when the creator's allowance covers the gift
+(`voucherAvailable`, checked on the review sheet), and the link page offers a visitor with no
+account "Withdraw to Ethereum" beside signup whenever the escrow still holds a use
+(`useLinkVoucher`). The burn is recorded in the same withdrawal store as the wallet's own, with
+provenance `paylink-voucher` and the link's init hash, so the tracker walks it to `done` and
+reopening the link in the same browser shows the withdrawal's progress instead of "already claimed".
+
 Email refunds similarly take `(sender, authwit_nonce)` under
 `#[authorize_once("sender", "authwit_nonce")]`, allowing ClaimFPC sponsorship without changing the
 refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard,
@@ -180,11 +187,13 @@ Per-flavour claim orchestration lives in
 
 ## 8. Key files
 
-| Area                 | Path                                                                      |
-| -------------------- | ------------------------------------------------------------------------- |
-| Service              | `packages/sdk/src/services/PaylinkService.ts`                             |
-| Processor factory    | `packages/sdk/src/services/paylink/PaylinkProcessorFactory.ts`            |
-| Processors           | `packages/sdk/src/services/paylink/processors/*PaylinkProcessor.ts`       |
-| Claim services       | `packages/sdk/src/services/paylink/claimServices/Paylink*ClaimService.ts` |
-| Deposit/claim submit | `packages/sdk/src/services/paylink/paylink{Deposit,Claim}Submit.ts`       |
-| Noir contracts       | `packages/contracts/contracts/paylink/paylink_{direct,email}`             |
+| Area                  | Path                                                                      |
+| --------------------- | ------------------------------------------------------------------------- |
+| Service               | `packages/sdk/src/services/PaylinkService.ts`                             |
+| Processor factory     | `packages/sdk/src/services/paylink/PaylinkProcessorFactory.ts`            |
+| Processors            | `packages/sdk/src/services/paylink/processors/*PaylinkProcessor.ts`       |
+| Claim services        | `packages/sdk/src/services/paylink/claimServices/Paylink*ClaimService.ts` |
+| Deposit/claim submit  | `packages/sdk/src/services/paylink/paylink{Deposit,Claim}Submit.ts`       |
+| Noir contracts        | `packages/contracts/contracts/paylink/paylink_{direct,email}`             |
+| Voucher + bearer exit | `packages/sdk/src/services/paylink/paylinkVoucher.ts`                     |
+| Web cash-out          | `packages/web-wallet/src/features/paylink/paylinkExit.ts`                 |
