@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { parseUserAgent, versionBelow } from "../src/platform/auth/userAgentInfo"
+import { iosBelowFloor, parseUserAgent, versionBelow } from "../src/platform/auth/userAgentInfo"
 
 const cases: [string, string, ReturnType<typeof parseUserAgent>][] = [
   [
@@ -149,5 +149,18 @@ describe("versionBelow", () => {
   it("never calls an unknown or malformed version below the floor", () => {
     expect(versionBelow("unknown", "18.4")).toBe(false)
     expect(versionBelow("abc", "18.4")).toBe(false)
+  })
+})
+
+describe("iosBelowFloor", () => {
+  const ios = (v: string) => ({ osFamily: "ios" as const, osVersionReported: v })
+  it("flags only an iOS claim below 18.4", () => {
+    expect(iosBelowFloor(ios("18.3"))).toBe(true)
+    expect(iosBelowFloor(ios("17.6.1"))).toBe(true)
+    expect(iosBelowFloor(ios("18.4"))).toBe(false)
+    expect(iosBelowFloor(ios("18.6"))).toBe(false)
+    expect(iosBelowFloor(ios("26.0"))).toBe(false)
+    expect(iosBelowFloor(ios("unknown"))).toBe(false)
+    expect(iosBelowFloor({ osFamily: "macos", osVersionReported: "10.15.7" })).toBe(false)
   })
 })

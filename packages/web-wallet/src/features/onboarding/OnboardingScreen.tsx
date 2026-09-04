@@ -21,6 +21,7 @@ import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, hasCachedAdmission, registrationAdmits } from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal } from "../identity/PasskeyRefusal"
 import { PhoneSteps } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
@@ -1201,6 +1202,7 @@ export function OnboardingScreen({
           }}
           notices={
             <>
+              {step === "create" && <IosFloorNotice />}
               {step === "create" && modalRefusal && (
                 <PasskeyRefusal
                   error={modalRefusal}

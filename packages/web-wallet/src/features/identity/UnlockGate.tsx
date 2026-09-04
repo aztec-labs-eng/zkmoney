@@ -13,6 +13,7 @@ import { ForgetBrowserModal } from "../../ui/ForgetBrowserModal"
 import { useAsyncAction } from "../../ui/hooks"
 import { BootSplash } from "../../ui/PxeBoot"
 import { isGateCancelled, useCeremonyGate } from "./ceremonyGate"
+import { IosFloorNotice } from "./IosFloorNotice"
 import { PasskeyRefusal } from "./PasskeyRefusal"
 import { PhoneSteps } from "./PhoneSteps"
 import { signOut } from "./signOut"
@@ -139,6 +140,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
               passkey afterwards: on this computer when it holds a synced copy, otherwise on your
               phone.
             </p>
+            <IosFloorNotice />
           </div>
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton title="Unlock with passkey" isLoading={busy} onClick={unlock} />
