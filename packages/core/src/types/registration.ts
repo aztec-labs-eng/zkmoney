@@ -20,12 +20,15 @@ export interface K1PointArg {
  * - `rollupVersion` — binds the record to a rollup (`uint256`).
  * - `publicKey` — the user's registry stealth key (`K1Point`).
  * - `resolverOperator` — the gateway operator EOA serving this user; keys the `ResolverOperator` record.
+ * - `xmtpPublicKey` — the user's XMTP messaging key (`K1Point`), so a contact who resolves the name
+ *   can reach their inbox; the zero point when they have none.
  */
 export interface UserRecord {
   l2Address: `0x${string}`
   rollupVersion: bigint
   publicKey: K1PointArg
   resolverOperator: `0x${string}`
+  xmtpPublicKey: K1PointArg
 }
 
 /**

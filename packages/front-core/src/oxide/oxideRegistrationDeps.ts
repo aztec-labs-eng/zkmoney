@@ -46,7 +46,7 @@ import type {
   RegistrationDepositReader,
   RegistrationSipaDeriver,
 } from "./oxideRegistration"
-import { deriveStealthKey } from "./oxideAccountKeys"
+import { deriveStealthKey, deriveXmtpPublicKey } from "./oxideAccountKeys"
 import {
   encodeRegistrationData,
   encodeUserRecord,
@@ -212,6 +212,10 @@ export function createRegistrationSipaDeriver(deps: {
         rollupVersion: deps.env.rollupVersion,
         publicKey: { x: stealth.publicKey.x, y: stealth.publicKey.y },
         resolverOperator: operator.owner as Hex,
+        // The inbox key the registry publishes for this name. Inside the record, so the SIPA
+        // address and the consent signature both commit to it; deterministic in the master secret,
+        // so a resumed registration re-derives the same address.
+        xmtpPublicKey: deriveXmtpPublicKey(input.masterSecret),
       },
       beneficiaryId: BigInt(input.beneficiaryId),
       // The remainder recipient the SIPA base bridges the post-fee deposit to: the owner's stealth

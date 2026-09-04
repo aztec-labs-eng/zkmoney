@@ -21,6 +21,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
+import { deriveXmtpSigner } from "@obsidion/sdk"
 
 import { consentDigest } from "./oxideRegistrationData"
 
@@ -98,5 +99,19 @@ export function deriveStealthKey(masterSecret: FieldLike): { scalar: bigint; pub
       x: BigInt(bytesToHex(uncompressed.subarray(1, 33))),
       y: BigInt(bytesToHex(uncompressed.subarray(33, 65))),
     },
+  }
+}
+
+/**
+ * The XMTP messaging key the registration record publishes, as the uncompressed point the registry
+ * stores. The same derivation the XMTP client signs with (`deriveXmtpSigner`), so a contact who
+ * resolves the name and derives the address from this point reaches the inbox this wallet reads.
+ */
+export function deriveXmtpPublicKey(masterSecret: FieldLike): K1Point {
+  const material = deriveXmtpSigner(masterSecret.toString() as Hex)
+  const uncompressed = secp256k1.getPublicKey(material.privateKey, false)
+  return {
+    x: BigInt(bytesToHex(uncompressed.subarray(1, 33))),
+    y: BigInt(bytesToHex(uncompressed.subarray(33, 65))),
   }
 }
