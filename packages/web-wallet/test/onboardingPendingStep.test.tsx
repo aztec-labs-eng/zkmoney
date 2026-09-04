@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   createAccount: vi.fn(),
   setObsidionAccount: vi.fn(),
   getAuthService: vi.fn(),
+  gateHook: () => ({ gate: async () => {}, state: { kind: "idle" }, cancel: () => {} }),
   realNavigation: false,
   useRealLandingStep: false,
   asked: true,
@@ -81,7 +82,16 @@ vi.mock("../src/lib/analytics", () => ({
   failureCode: () => "err",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: h.getAuthService }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: h.getAuthService,
+  peekAuthService: h.getAuthService,
+}))
+// The ceremony gate has its own suite; here it is whatever `h.gateHook` says, a pass-through by
+// default so the step walks never wait at the phone steps.
+vi.mock("../src/features/identity/ceremonyGate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/identity/ceremonyGate")>()),
+  useCeremonyGate: () => h.gateHook(),
+}))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about surface + wiring.
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -395,6 +405,7 @@ beforeEach(async () => {
   await getPendingStore().load()
   h.realNavigation = false
   h.useRealLandingStep = false
+  h.gateHook = () => ({ gate: async () => {}, state: { kind: "idle" }, cancel: () => {} })
   h.asked = true
   h.getClaimStatus.mockResolvedValue("reserved")
   h.balance = 0n
@@ -441,10 +452,12 @@ describe("pending step — the whole surface pins the record's tag", () => {
     expect(container.textContent).not.toContain("tagb")
 
     await click("Retry")
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS, {
-      credentialId: undefined,
-      pubkeyHex: undefined,
-    })
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: undefined, pubkeyHex: undefined },
+      expect.any(Function),
+    )
   })
 })
 
@@ -460,10 +473,12 @@ describe("pending step — an unbroadcast claim re-publishes beside the check", 
       return "confirmed"
     })
     await click("Retry")
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS, {
-      credentialId: undefined,
-      pubkeyHex: undefined,
-    })
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: undefined, pubkeyHex: undefined },
+      expect.any(Function),
+    )
     expect(h.setObsidionAccount).toHaveBeenCalledWith(fakeAccount)
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     // Confirmed on this leg ends at the identity write + home — finishOnboarding never runs.
@@ -855,6 +870,52 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await clickDeposit()
     expect(container.textContent).toContain("all-set")
+  })
+
+  it("a policy refusal on create shows the refusal in the modal with a retry", async () => {
+    const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
+    h.createAccount.mockRejectedValueOnce(new PhoneRequiredError())
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    const refused = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
+    expect(refused?.dataset.reason).toBe("PhoneRequiredError")
+    expect(container.textContent).toContain("Use your phone")
+    expect(container.textContent).not.toContain("passkey prompt was closed")
+    expect(h.showReportableError).not.toHaveBeenCalled()
+
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await click("Try again")
+    expect(h.createAccount).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toContain("all-set")
+  })
+
+  it("on a laptop the create step shows the phone steps until Continue, and Cancel releases the gate", async () => {
+    const cancel = vi.fn()
+    let opened = false
+    h.gateHook = () => ({
+      gate: () => {
+        opened = true
+        return new Promise<void>(() => {})
+      },
+      state: opened ? { kind: "awaiting-action", proceed: () => {} } : { kind: "idle" },
+      cancel,
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
+    expect(container.textContent).toContain("Open your phone.")
+    expect(h.createAccount).not.toHaveBeenCalled()
+
+    await click("Cancel")
+    expect(cancel).toHaveBeenCalled()
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
   })
 
   it("a failed claim after passkey lands on the claim retry modal", async () => {
@@ -1483,10 +1544,12 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(button("I'll do this later")).toBeUndefined()
 
     await clickDeposit()
-    expect(h.resolveHandoff).toHaveBeenCalledWith(h.aztec.obsidionWallet, h.config, {
-      credentialId: "cred-1",
-      pubkeyHex: "ab12",
-    })
+    expect(h.resolveHandoff).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      h.config,
+      { credentialId: "cred-1", pubkeyHex: "ab12" },
+      expect.any(Function),
+    )
     expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.claimTag).toHaveBeenCalledTimes(1)
@@ -1504,10 +1567,12 @@ describe("deposit terms step — before any passkey prompt", () => {
     await click("I'll do this later")
 
     // The campaign already made the passkey: assert it, never mint a second one.
-    expect(h.resolveHandoff).toHaveBeenCalledWith(h.aztec.obsidionWallet, h.config, {
-      credentialId: "cred-1",
-      pubkeyHex: "ab12",
-    })
+    expect(h.resolveHandoff).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      h.config,
+      { credentialId: "cred-1", pubkeyHex: "ab12" },
+      expect.any(Function),
+    )
     expect(h.createAccount).not.toHaveBeenCalled()
     // The tag is claimed on both routes out of the terms; only the deposit is put off.
     expect(h.claimTag).toHaveBeenCalledTimes(1)

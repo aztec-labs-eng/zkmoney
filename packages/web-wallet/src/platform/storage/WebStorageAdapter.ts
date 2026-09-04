@@ -52,6 +52,16 @@ export class WebStorageAdapter implements IStorageAdapter {
     }
   }
 
+  /** Wipes every account's namespace on this browser; the global keys stay. */
+  clearAllNamespaces(): void {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(WEB_STORAGE_PREFIX)) continue
+      const rest = key.slice(WEB_STORAGE_PREFIX.length)
+      if (isGlobal(rest)) continue
+      if (rest.includes(".")) localStorage.removeItem(key)
+    }
+  }
+
   /**
    * Notify when ANOTHER tab writes a key with this prefix. The browser storage
    * event only fires in tabs that did not do the write, so there is no echo.

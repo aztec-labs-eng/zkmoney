@@ -196,13 +196,44 @@ export interface PasskeyHints {
 /** The hand-off contract version whose `expectedL2Address` was derived under this wallet's slot rule. */
 export const HANDOFF_POLICY_VERSION = "phone-v1"
 
-async function recoverFromHints(hints?: PasskeyHints): Promise<RecoverPasskeyResult> {
-  return hints?.credentialId && hints.pubkeyHex
+/** Which passkey a ceremony asks for: a hinted hand-off, a known credential, or the open chooser. */
+export type CeremonyRequest = {
+  credentialId?: string
+  pubkeyHex?: string
+  discover?: boolean
+}
+
+/** Where the key comes from: a ceremony, until a ceremony-free source exists. */
+export type KeySource = { kind: "ceremony-required"; request: CeremonyRequest }
+
+/** The screen's moment before a ceremony (probe, phone steps, the user's click); see `useCeremonyGate`. */
+export type CeremonyGate = () => Promise<void>
+
+const openGate: CeremonyGate = async () => {}
+
+export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySource> {
+  return { kind: "ceremony-required", request: { ...hints } }
+}
+
+async function ceremonyFor(request: CeremonyRequest): Promise<RecoverPasskeyResult> {
+  return request.credentialId && request.pubkeyHex
     ? await getAuthService().adoptKnownPasskey({
-        credentialId: hints.credentialId,
-        pubkeyHex: hints.pubkeyHex,
+        credentialId: request.credentialId,
+        pubkeyHex: request.pubkeyHex,
       })
-    : await getAuthService().recoverPasskey(hints?.credentialId)
+    : await getAuthService().recoverPasskey(
+        request.discover ? { discover: true } : { credentialId: request.credentialId },
+      )
+}
+
+/** Key material for `hints`: resolve the source, hold at the gate, then run the ceremony it names. */
+async function keyMaterial(
+  hints: CeremonyRequest | undefined,
+  gate: CeremonyGate,
+): Promise<RecoverPasskeyResult> {
+  const source = await resolveKeySource(hints)
+  await gate()
+  return ceremonyFor(source.request)
 }
 
 async function keysFor(
@@ -243,8 +274,9 @@ export async function reusePasskeyAccount(
   wallet: ObsidionWallet,
   expectedL2Address: string,
   hints?: PasskeyHints,
+  gate: CeremonyGate = openGate,
 ): Promise<OnboardingKeys> {
-  const recovered = await recoverFromHints(hints)
+  const recovered = await keyMaterial(hints, gate)
   const picked = await candidateDeriving(recovered, expectedL2Address, deriveAddressWith(wallet))
   if (!picked) throw new PasskeyMismatchError()
   const account = await adoptRecoveredAccount(wallet, recovered, picked.msk, picked.slot)
@@ -270,8 +302,9 @@ export async function resolveHandoff(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
   hints?: PasskeyHints,
+  gate: CeremonyGate = openGate,
 ): Promise<ResolvedHandoff> {
-  const recovered = await recoverFromHints(hints)
+  const recovered = await keyMaterial(hints, gate)
   const deriveAddress = deriveAddressWith(wallet)
   const tiers = await handoffAnchorTiers(config)
   const narrowed = await narrowToHint(recovered, hints, deriveAddress)
@@ -559,7 +592,7 @@ export async function enterWithPasskey(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
   handle?: string,
-  tiers?: AnchorTier[],
+  options: { tiers?: AnchorTier[]; gate?: CeremonyGate; discover?: boolean } = {},
 ): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)
   const accountFactory = resolveOxideAccountFactory({ tuple })
@@ -567,11 +600,14 @@ export async function enterWithPasskey(
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
 
-  const recovered = await getAuthService().recoverPasskey()
+  const recovered = await keyMaterial(
+    options.discover ? { discover: true } : undefined,
+    options.gate ?? openGate,
+  )
   const resolved = await resolveRecoveredMsk(
     recovered,
     deriveAddressWith(wallet),
-    tiers ?? (await recoveryAnchorTiers(config)),
+    options.tiers ?? (await recoveryAnchorTiers(config)),
   )
   if (resolved.kind === "unknown") return { entered: false, reason: "unknown" }
   const { msk, slot } = requireResolved(resolved)
