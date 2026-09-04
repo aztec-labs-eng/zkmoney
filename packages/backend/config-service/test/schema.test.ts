@@ -26,7 +26,7 @@ function envelope(policyManifest: unknown): unknown {
     gitSha: "a".repeat(40),
     oxide: {
       manifestUrl: "https://example.invalid/manifest.json",
-      stack: "staging",
+      portal: `0x${"a".repeat(40)}`,
       timestamp: "2026-09-02T00:00:00.000Z",
     },
     contracts: {
