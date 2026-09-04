@@ -806,8 +806,10 @@ jobs:
         run: pnpm test:e2e ${{ matrix.shard.specs }}
         working-directory: packages/web-wallet
 
+      # always(), not !cancelled(): the 14-minute cap above cancels the job, so a shard that
+      # runs long is exactly the one that needs its report and would otherwise upload nothing.
       - name: Upload Playwright report + sandbox logs
-        if: ${{ !cancelled() }}
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: web-wallet-e2e-report-${{ matrix.shard.name }}
