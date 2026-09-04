@@ -288,7 +288,7 @@ export const DASHBOARDS: DashboardSpec[] = [
       {
         name: "Campaign-to-first-payment funnel",
         description:
-          "The ULT-505 read: campaign entrants (entry=campaign) through completion to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag onboarding.",
+          "Campaign entrants (entry=campaign) through completion to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag onboarding.",
         query: funnel(
           [
             ev("onboarding_started", { filters: [where("entry", "campaign")] }),
@@ -664,7 +664,7 @@ group by week order by week desc`),
       {
         name: "Session funnel",
         description:
-          'The ULT-719 "started → deposit → payment" sequence. 30-day window — funding and the first send can lag the boot by days.',
+          "Started → deposit → payment per device. 30-day window — funding and the first send can lag the boot by days.",
         query: funnel([ev("pxe_boot_completed"), ev("deposit_swept"), ev("send_submitted")], {
           windowDays: 30,
         }),
@@ -672,7 +672,7 @@ group by week order by week desc`),
       {
         name: "First-send share",
         description:
-          "Devices whose first-ever send lands that week, as a share of week-active devices — the ULT-719 first-send read.",
+          "Devices whose first-ever send lands that week, as a share of week-active devices.",
         query: hogql(`
 select b.week as week,
   any(b.active_devices) as active_devices,
@@ -696,7 +696,7 @@ order by week desc`),
       {
         name: "Time-to-first-funding",
         description:
-          "ULT-354's headline lap, reframed onboard→funded (web has no install): per device, first onboarding_completed to first deposit_funded, with the swept lap alongside. Hours; devices funded before completing onboarding are excluded.",
+          "Per device, first onboarding_completed to first deposit_funded (web has no install, so onboarding is the start), with the swept lap alongside. Hours; devices funded before completing onboarding are excluded.",
         query: hogql(`
 select toStartOfWeek(f.at) as week,
   count() as newly_funded_devices,
