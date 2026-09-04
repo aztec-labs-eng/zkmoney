@@ -1,8 +1,7 @@
-import { Fr } from "@aztec/aztec.js/fields"
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
-  MockUniversalRouterAbi,
+  MockCurve3PoolAbi,
   OxidePortalAbi,
   SwapEscrowAbi,
   SwapEscrowFactoryAbi,
@@ -12,14 +11,19 @@ import {
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { encodeFunctionData, isAddressEqual, multicall3Abi, zeroAddress } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
 import type { SwapOnWithdrawOutput, SwapOnWithdrawQuote } from "./swapOnWithdrawQuote.js"
+
+/** The escrow's committed values, re-exported so consumers name the vendored type directly. */
+export type { SwapEscrowArgs } from "@oxide/l1-contracts"
 
 /**
  * The two halves of oxide's swap-on-withdraw, planned client-side: the withdrawal burns to a
- * counterfactual `SwapEscrow` whose CREATE2 address commits to `(route, recipient, relayerTip,
- * nonce)`, and a SIPABroadcaster L1-operation broadcast tells relayers to deploy that escrow and
+ * counterfactual `SwapEscrow` whose CREATE2 address commits to `(route, recipient, recoveryAddress,
+ * relayerTip, nonce)`, and a SIPABroadcaster L1-operation broadcast tells relayers to deploy that escrow and
  * run the swap once the withdrawal lands on L1.
  *
  * Port of oxide-client's `buildSwapOnWithdraw` over the wallet's own SIPABroadcaster binding —
@@ -85,8 +89,10 @@ export function planSwapOnWithdraw(args: {
   output: SwapOnWithdrawOutput
   /** Final L1 recipient of the swap output (must accept ETH on the ETH route). */
   l1Recipient: Address
-  /** Signs the escrow's recovery calls for funds the route cannot deliver. Committed in the
-   *  CREATE2 args, so it is fixed before the burn and cannot be changed afterwards. */
+  /**
+   * Signs the escrow's `recoverERC20` for DAI the route cannot deliver. Committed in the escrow
+   * address; the zero address has no key and is refused.
+   */
   recoveryAddress: Address
   /** The gross burn amount, raw token units. */
   amount: bigint
@@ -95,9 +101,15 @@ export function planSwapOnWithdraw(args: {
   fpcFundingCut: bigint
   /** DAI the escrow pays whoever completes the swap. */
   relayerTip: bigint
-  /** Test seam; defaults to fresh wallet randomness (what makes each escrow unlinkable). */
-  nonce?: Hex
+  /**
+   * Fresh wallet randomness, what makes each escrow unlinkable. The caller draws it because the
+   * recovery key is derived from it before the plan exists.
+   */
+  nonce: Hex
 }): SwapOnWithdrawPlan {
+  if (isAddressEqual(args.recoveryAddress, zeroAddress)) {
+    throw new Error("planSwapOnWithdraw: recoveryAddress must be nonzero")
+  }
   // The factory executes only once the escrow balance EXCEEDS the tip, so a swap input at or below
   // zero leaves the operation deferring forever.
   const swapInput = swapInputAmount(args.amount, args)
@@ -113,12 +125,69 @@ export function planSwapOnWithdraw(args: {
     recipient: args.l1Recipient,
     recoveryAddress: args.recoveryAddress,
     relayerTip: args.relayerTip,
-    nonce: args.nonce ?? (Fr.random().toString() as Hex),
+    nonce: args.nonce,
   }
   return {
     escrow: predictSwapEscrowAddressLocally(args.swapEscrowFactory, escrowArgs),
     escrowArgs,
     deployCalldata: encodeSwapEscrowDeploy(escrowArgs),
+  }
+}
+
+/** An L1 transaction target + calldata for the user's own channel to submit. */
+export interface SwapEscrowCall {
+  to: Address
+  data: Hex
+}
+
+/** `SwapEscrowFactory.deploy(args)`: run the swap and keep the tip — the permissionless self-execution path. */
+export function buildSwapEscrowExecuteCall(factory: Address, args: SwapEscrowArgs): SwapEscrowCall {
+  return { to: factory, data: encodeSwapEscrowDeploy(args) }
+}
+
+/**
+ * `SwapEscrow.recoverERC20(signature, target, token, nonce)`, the escape hatch for DAI the committed
+ * route cannot deliver. A reverting `deploy` unwinds the clone, so an escrow whose swap never ran has
+ * no code: the deploy-only `deployEscrow` leg and the recovery then ride one Multicall3 `aggregate3`,
+ * all-or-nothing, the way {@link buildSipaSweepCall} deploys and sweeps a SIPA. The signature comes
+ * from the derived recovery key (front-core `signSipaRecovery` over the same digest as a SIPA);
+ * any EOA can submit.
+ */
+export function buildSwapEscrowRecoverCall(params: {
+  /** Whether the escrow already has code (`getCode` non-empty). */
+  deployed: boolean
+  factory: Address
+  escrow: Address
+  args: SwapEscrowArgs
+  signature: Hex
+  target: Address
+  token: Address
+  nonce: Hex
+  multicall3?: Address
+}): SwapEscrowCall {
+  const recoverData = encodeFunctionData({
+    abi: SwapEscrowAbi,
+    functionName: "recoverERC20",
+    args: [params.signature, params.target, params.token, params.nonce],
+  })
+  if (params.deployed) {
+    return { to: params.escrow, data: recoverData }
+  }
+  const calls = [
+    {
+      target: params.factory,
+      allowFailure: false,
+      callData: encodeFunctionData({
+        abi: SwapEscrowFactoryAbi,
+        functionName: "deployEscrow",
+        args: [params.args],
+      }),
+    },
+    { target: params.escrow, allowFailure: false, callData: recoverData },
+  ]
+  return {
+    to: params.multicall3 ?? MULTICALL3_ADDRESS,
+    data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
   }
 }
 
@@ -144,10 +213,11 @@ const OUTPUT_TOKEN_GETTER: Record<SwapOnWithdrawOutput, "USDC" | "USDT" | "WETH"
 }
 
 /**
- * Sandbox estimate: ask the deployed `MockUniversalRouter` what it pays. Its payout rule is
+ * Sandbox estimate: ask the deployed mocks what they pay. `MockCurve3Pool` fills the DAI hop of every
+ * route and `MockUniversalRouter` the ETH route's USDC -> WETH leg; both pay
  * `amountIn * rate(tokenOut) / 1e18`, so the estimate matches the executed swap to the wei. The
- * router and output tokens are read off the factory's escrow implementation — no configuration
- * beyond the factory address. Sandbox-only: the real UniversalRouter has no `rate` getter.
+ * pool, router and output tokens are read off the factory's escrow implementation — no configuration
+ * beyond the factory address. Sandbox-only: the real 3pool and UniversalRouter have no `rate` getter.
  */
 export async function sandboxSwapOnWithdrawQuote(
   publicClient: PublicClient,
@@ -169,19 +239,25 @@ export async function sandboxSwapOnWithdrawQuote(
       abi: SwapEscrowAbi,
       functionName,
     } as never) as Promise<Address>
-  const [router, tokenOut] = await Promise.all([
-    readImpl("UNISWAP_UNIVERSAL_ROUTER"),
-    readImpl(OUTPUT_TOKEN_GETTER[output]),
-  ])
-  const rate = (await publicClient.readContract({
-    address: router,
-    abi: MockUniversalRouterAbi,
-    functionName: "rate",
-    args: [tokenOut],
-  })) as bigint
+  const readRate = (mock: Address, tokenOut: Address) =>
+    publicClient.readContract({
+      address: mock,
+      abi: MockCurve3PoolAbi,
+      functionName: "rate",
+      args: [tokenOut],
+    }) as Promise<bigint>
+  const [threePool, usdc] = await Promise.all([readImpl("THREE_POOL"), readImpl("USDC")])
+  const wad = 10n ** 18n
+  if (output !== "ETH") {
+    const tokenOut = await readImpl(OUTPUT_TOKEN_GETTER[output])
+    const rate = await readRate(threePool, tokenOut)
+    return { amountOut: (amountInAtomic * rate) / wad, decimals: 18 }
+  }
+  const [router, weth] = await Promise.all([readImpl("UNISWAP_UNIVERSAL_ROUTER"), readImpl("WETH")])
+  const usdcOut = (amountInAtomic * (await readRate(threePool, usdc))) / wad
   // The sandbox mock outputs are 18-dp TestERC20s (deploySandboxOxide), and the ETH route pays
   // native 18-dp ETH.
-  return { amountOut: (amountInAtomic * rate) / 10n ** 18n, decimals: 18 }
+  return { amountOut: (usdcOut * (await readRate(router, weth))) / wad, decimals: 18 }
 }
 
 /**

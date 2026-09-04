@@ -46,8 +46,6 @@ import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/tes
 import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
-  MockCurve3PoolAbi,
-  MockCurve3PoolBytecode,
   MockV3AggregatorAbi,
   MockCurve3PoolAbi,
   MockCurve3PoolBytecode,
