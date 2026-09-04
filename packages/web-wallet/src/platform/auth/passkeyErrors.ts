@@ -44,6 +44,17 @@ export class NoPrfError extends PasskeyPolicyError {
   }
 }
 
+/** The creation response named a manager measured as unable to serve the wallet. */
+export class UnsupportedProviderError extends PasskeyPolicyError {
+  constructor(public readonly providerName: string) {
+    super(
+      `${providerName} passkeys can't protect a wallet yet. Delete the passkey it just made, then ` +
+        "try again with iCloud Keychain, Google Password Manager, or 1Password.",
+    )
+    this.name = "UnsupportedProviderError"
+  }
+}
+
 /** The provider evaluated only one of the two salts, and not the one this route binds to. */
 export class SingleSaltProviderError extends PasskeyPolicyError {
   constructor() {
