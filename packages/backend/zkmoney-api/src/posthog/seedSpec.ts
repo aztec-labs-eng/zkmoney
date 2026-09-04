@@ -672,25 +672,24 @@ group by week order by week desc`),
       {
         name: "First-send share",
         description:
-          "Devices whose first-ever send lands that week, as a share of week-active devices.",
+          "Devices that booted that week whose first-ever send also lands that week, as a share of that week's booted devices. Numerator is a subset of the denominator by construction.",
         query: hogql(`
-select b.week as week,
-  any(b.active_devices) as active_devices,
-  countIf(notEmpty(f.distinct_id)) as first_senders,
-  round(countIf(notEmpty(f.distinct_id)) / nullIf(any(b.active_devices), 0), 3) as first_send_share
+select week,
+  uniq(distinct_id) as active_devices,
+  uniqIf(distinct_id, first_week = week) as first_senders,
+  round(uniqIf(distinct_id, first_week = week) / nullIf(uniq(distinct_id), 0), 3) as first_send_share
 from (
-  select toStartOfWeek(timestamp) as week, uniq(distinct_id) as active_devices
+  select distinct toStartOfWeek(timestamp) as week, distinct_id
   from events
   where event = 'pxe_boot_completed' and timestamp > now() - interval 90 day
-  group by week
 ) b
 left join (
-  select distinct_id, toStartOfWeek(min(timestamp)) as week
+  select distinct_id, toStartOfWeek(min(timestamp)) as first_week
   from events
   where event = 'send_submitted'
   group by distinct_id
-) f on f.week = b.week
-group by b.week
+) f on f.distinct_id = b.distinct_id
+group by week
 order by week desc`),
       },
       {
@@ -723,25 +722,24 @@ order by week desc`),
       {
         name: "First-receive approximation",
         description:
-          "First deposit_swept per device as a share of week-active devices. An approximation on purpose: no dedicated first-receive event exists, and incoming payments are invisible on the recipient device by design.",
+          "Devices that booted that week whose first-ever deposit_swept also lands that week, as a share of that week's booted devices. An approximation on purpose: no dedicated first-receive event exists, and incoming payments are invisible on the recipient device by design.",
         query: hogql(`
-select b.week as week,
-  any(b.active_devices) as active_devices,
-  countIf(notEmpty(f.distinct_id)) as first_receivers,
-  round(countIf(notEmpty(f.distinct_id)) / nullIf(any(b.active_devices), 0), 3) as first_receive_share
+select week,
+  uniq(distinct_id) as active_devices,
+  uniqIf(distinct_id, first_week = week) as first_receivers,
+  round(uniqIf(distinct_id, first_week = week) / nullIf(uniq(distinct_id), 0), 3) as first_receive_share
 from (
-  select toStartOfWeek(timestamp) as week, uniq(distinct_id) as active_devices
+  select distinct toStartOfWeek(timestamp) as week, distinct_id
   from events
   where event = 'pxe_boot_completed' and timestamp > now() - interval 90 day
-  group by week
 ) b
 left join (
-  select distinct_id, toStartOfWeek(min(timestamp)) as week
+  select distinct_id, toStartOfWeek(min(timestamp)) as first_week
   from events
   where event = 'deposit_swept'
   group by distinct_id
-) f on f.week = b.week
-group by b.week
+) f on f.distinct_id = b.distinct_id
+group by week
 order by week desc`),
       },
     ],
