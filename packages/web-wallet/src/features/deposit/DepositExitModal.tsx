@@ -296,7 +296,7 @@ export function DepositExitModal({
               />
             </div>
 
-            {canSweep && (
+            {canSweep && !refusal && (
               <PrimaryGradientButton
                 title="Sweep now"
                 isDisabled={!ready}

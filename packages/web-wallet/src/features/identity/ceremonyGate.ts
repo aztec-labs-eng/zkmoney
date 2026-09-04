@@ -31,6 +31,9 @@ export function isGateCancelled(err: unknown): boolean {
 
 const IDLE: GateState = { kind: "idle" }
 
+/** One gate() call; `reject` points at whatever the call is currently waiting on. */
+type Attempt = { reject: (err: Error) => void }
+
 async function probe(): Promise<PhoneReach> {
   try {
     return (await getAuthService().probePhoneReach()) ?? "unknown"
@@ -45,12 +48,9 @@ export function useCeremonyGate(posture: () => DevicePosture = currentDevicePost
   cancel: () => void
 } {
   const [state, setState] = useState<GateState>(IDLE)
-  const pending = useRef<{ reject: (err: Error) => void } | undefined>(undefined)
-  // Bumped by every cancel: a probe that lands after one belongs to a call that no longer exists.
-  const generation = useRef(0)
+  const pending = useRef<Attempt | undefined>(undefined)
 
   const cancel = useCallback(() => {
-    generation.current++
     pending.current?.reject(new GateCancelledError())
     pending.current = undefined
     setState(IDLE)
@@ -61,19 +61,26 @@ export function useCeremonyGate(posture: () => DevicePosture = currentDevicePost
   const gate = useCallback(async () => {
     cancel()
     if (posture() !== "laptop") return
-    const mine = generation.current
+    // The attempt is registered before the probe, so a cancel during a probe that never settles
+    // still ends the call at once.
+    const attempt: Attempt = { reject: () => {} }
+    const cancelled = new Promise<never>((_, reject) => (attempt.reject = reject))
+    pending.current = attempt
     setState({ kind: "probing" })
-    const reach = await probe()
-    if (mine !== generation.current) throw new GateCancelledError()
+    const reach = await Promise.race([probe(), cancelled])
+    if (pending.current !== attempt) throw new GateCancelledError()
     if (reach === "no-hybrid" || reach === "below-floor") {
+      pending.current = undefined
       setState(IDLE)
       throw new PhoneUnreachableError()
     }
     await new Promise<void>((resolve, reject) => {
-      pending.current = { reject }
+      attempt.reject = reject
       setState({
         kind: "awaiting-action",
         proceed: () => {
+          // A button from an earlier render must not release a later call's waiter.
+          if (pending.current !== attempt) return
           pending.current = undefined
           setState(IDLE)
           resolve()

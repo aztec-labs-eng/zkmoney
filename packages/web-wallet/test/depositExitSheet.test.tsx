@@ -325,6 +325,22 @@ describe("DepositExitModal — registration-backed deposit", () => {
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
   })
 
+  it("a refusal another attempt cannot fix hides the sweep and offers no retry", async () => {
+    const { RotatedCredentialError } = await import("../src/platform/auth/passkeyErrors")
+    gatedRecovery(() => {
+      throw new RotatedCredentialError()
+    })
+    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await render()
+    await act(async () => button("Sweep now")!.click())
+    await flush()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(byTestId("deposit-refused")?.dataset.reason).toBe("RotatedCredentialError")
+    expect(byTestId("deposit-retry")).toBeNull()
+    expect(button("Sweep now")).toBeUndefined()
+  })
+
   it("stops before the passkey when the registration settled while the sheet was open", async () => {
     await getPendingStore().upsert(ACCOUNT, {}, registration())
     await render()

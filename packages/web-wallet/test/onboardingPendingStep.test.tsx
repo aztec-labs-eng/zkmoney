@@ -463,6 +463,37 @@ describe("pending step — a policy refusal on retry", () => {
   })
 })
 
+describe("pending step — a refusal another attempt cannot fix", () => {
+  it("leaves Log out as the only way on, with no Retry anywhere", async () => {
+    const { RotatedCredentialError } = await import("../src/platform/auth/passkeyErrors")
+    await seedRecord({ broadcast: false, fundedAt: Date.now(), startTime: Date.now() - 6 * 60_000 })
+    h.reusePasskeyAccount.mockRejectedValueOnce(new RotatedCredentialError())
+    await render("/claim/taga")
+    await click("Retry")
+    const refused = container.querySelector<HTMLElement>('[data-testid="pending-refused"]')
+    expect(refused?.dataset.reason).toBe("RotatedCredentialError")
+    expect(container.querySelector('[data-testid="pending-retry"]')).toBeNull()
+    expect(button("Retry")).toBeUndefined()
+    expect(container.querySelector('[data-testid="pending-log-out"]')).not.toBeNull()
+  })
+
+  it("a record that closes while the retry waits at the phone steps releases the gate", async () => {
+    const cancel = vi.fn()
+    h.gateHook = () => ({
+      gate: () => new Promise<void>(() => {}),
+      state: { kind: "awaiting-action", proceed: () => {} },
+      cancel,
+    })
+    await seedRecord({ broadcast: false, fundedAt: Date.now() })
+    await render("/claim/taga")
+    cancel.mockClear()
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { phase: "confirmed" })
+    })
+    expect(cancel).toHaveBeenCalled()
+  })
+})
+
 describe("pending step — the whole surface pins the record's tag", () => {
   it("route handle for another tag feeds nothing: heading, urgency, prefill, and the re-publish target", async () => {
     await seedRecord({
