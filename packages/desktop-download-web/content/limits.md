@@ -73,6 +73,9 @@ There is no charge beyond the amounts above.
 
 The free fee cover is subject to change in the future. There is no date for when it ends.
 
+<!-- QUESTION (Harry): do the docs need to describe address screening at all, or does that belong in
+the terms of service? Also mentioned on Take money out (the screening step) and Trust and exit (who
+can stop your funds); the three would go together. Possibly a legal question. -->
 ## Address screening
 
 Ethereum addresses are screened against a sanctions policy using Predicate. The check runs off the

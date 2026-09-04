@@ -56,5 +56,6 @@ transaction.
 
 **Curve.** Where the deposit contract swaps USDC or USDT to DAI.
 
+<!-- QUESTION (Harry): see Trust and exit; remove this entry with the other mention? -->
 **The recovery kit.** Would find your deposit addresses again from your key alone. It is not built,
 and there is no date.

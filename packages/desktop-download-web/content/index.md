@@ -1,5 +1,6 @@
 # Overview
 
+<!-- QUESTION (Harry): "crypto" here and twice below, and once in FAQ Q1: "money", "tokens", or leave? -->
 zk.money is an open source, self-custodial wallet that lets people send and receive crypto
 privately.
 

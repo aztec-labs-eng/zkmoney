@@ -12,6 +12,8 @@ outside zk.money pays you by sending a token to a deposit address instead — se
 
 ### Give someone your tag
 
+<!-- QUESTION (Harry): "Your wallet finds the payment on its own" reads as stating the obvious. Cut or
+keep? -->
 Anyone with a zk.money account can pay you with nothing but your tag. Your wallet finds the payment
 on its own, so you do not need to be online when they send.
 
@@ -100,6 +102,7 @@ A link is never both claimed and refunded. The first of the two to land is the o
 
 zk.money keeps what a refund needs in its activity list, on the browser that holds that list.
 
+<!-- QUESTION (Harry): nothing released can do this today. Worth keeping the section? -->
 ### How to cancel a payment that is stuck
 
 The iOS app, which is not yet released, can cancel a transaction that takes too long. The web

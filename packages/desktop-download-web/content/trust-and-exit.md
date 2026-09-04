@@ -1,5 +1,7 @@
 # Trust and exit
 
+<!-- QUESTION (Harry): this page is twice the length of any other. Split into Trust and a separate
+Exit page, with Exit starting at "If a zk.money service stops"? -->
 This page tells you what zk.money protects, what it does not protect, and how you take your funds
 out.
 
@@ -218,6 +220,8 @@ No command is published here, because none has yet been run against the build yo
 
 ## Losing your passkey
 
+<!-- QUESTION (Harry): remove every Recovery Kit mention? It is not built, and this sentence and the
+Glossary entry are the only two left. -->
 **The recovery kit is not built.** There is no date.
 
 **If you lose your passkey, you lose the wallet.** Your key comes from the passkey and from nothing
