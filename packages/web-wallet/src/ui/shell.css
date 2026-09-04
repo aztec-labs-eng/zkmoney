@@ -3271,6 +3271,27 @@
   flex: 1;
 }
 
+/* Settings: the one row that wipes every account on this browser reads as destructive. */
+.ww-settings__danger {
+  color: var(--accent-pink);
+}
+
+/* Passkey policy: the phone steps before a laptop ceremony, and a refusal in place of a spinner. */
+.ww-phone-steps {
+  gap: 12px;
+  text-align: left;
+}
+.ww-phone-steps .zkm-step-row {
+  width: 100%;
+}
+.ww-passkey-refusal__title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0;
+  text-align: center;
+}
+
 /* Activity panel: filter chips over day-grouped rows. */
 .ww-chip-row .ww-activity__chip {
   padding: 10px 32px;

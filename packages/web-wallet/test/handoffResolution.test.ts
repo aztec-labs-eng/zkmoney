@@ -166,7 +166,7 @@ describe("resolveHandoff", () => {
     h.recoverPasskey.mockResolvedValue(recovered())
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
     await resolveHandoff(wallet, config, { credentialId: "cred" })
-    expect(h.recoverPasskey).toHaveBeenCalledWith("cred")
+    expect(h.recoverPasskey).toHaveBeenCalledWith({ credentialId: "cred" })
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
   })
 })

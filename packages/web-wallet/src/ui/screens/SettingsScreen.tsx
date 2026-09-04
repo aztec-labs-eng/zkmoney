@@ -14,6 +14,7 @@ import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
+import { ForgetBrowserModal } from "../ForgetBrowserModal"
 import { SupportIdModal } from "../SupportIdModal"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { useHideBalances } from "../prefs"
@@ -52,7 +53,7 @@ export function SettingsScreen() {
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
-  const [modal, setModal] = useState<"feedback" | "bug" | "supportId" | "contracts">()
+  const [modal, setModal] = useState<"feedback" | "bug" | "supportId" | "contracts" | "forget">()
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -125,6 +126,14 @@ export function SettingsScreen() {
             trailing={<RowChevron />}
           />
           <ExternalLink icon="info-circle" label="FAQs" href={FAQ_URL} />
+          <div className="ww-settings__danger" data-testid="forget-browser-row">
+            <SettingsRow
+              icon="logout"
+              label="Forget this browser"
+              onClick={() => setModal("forget")}
+              trailing={<RowChevron />}
+            />
+          </div>
         </Section>
 
         <Section label="Socials">
@@ -147,6 +156,7 @@ export function SettingsScreen() {
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
       {modal === "supportId" && <SupportIdModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
+      {modal === "forget" && <ForgetBrowserModal onClose={() => setModal(undefined)} />}
     </div>
   )
 }
