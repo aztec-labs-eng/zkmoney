@@ -259,6 +259,21 @@ describe("RegistrationDepositDetailModal", () => {
     expect(byTestId("phone-steps")).not.toBeNull()
   })
 
+  it("a refusal another attempt cannot fix hides the sweep link and offers no retry", async () => {
+    const { RotatedCredentialError } = await import("../src/platform/auth/passkeyErrors")
+    gatedRecovery(() => {
+      throw new RotatedCredentialError()
+    })
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await act(async () => byTestId("manual-sweep")!.click())
+    await flush()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(byTestId("manual-sweep-refused")?.dataset.reason).toBe("RotatedCredentialError")
+    expect(byTestId("manual-sweep-retry")).toBeNull()
+    expect(byTestId("manual-sweep")).toBeNull()
+  })
+
   it("keeps the copyable address row but no QR once the deposit is in", () => {
     render(<RegistrationDepositDetailModal record={record({ fundedAt: Date.now() })} {...base} />)
     expect(container.querySelector(".ww-deposit-address-block")).toBeNull()

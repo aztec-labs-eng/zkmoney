@@ -146,6 +146,46 @@ describe("useCeremonyGate", () => {
     expect(container.textContent).toBe("idle")
   })
 
+  it("cancel during a probe that never settles ends the call at once", async () => {
+    h.probePhoneReach.mockImplementation(() => new Promise(() => {}))
+    await mount("laptop")
+    let error: unknown
+    await act(async () => {
+      void handle.gate().catch((e) => (error = e))
+    })
+    expect(container.textContent).toBe("probing")
+    await act(async () => handle.cancel())
+    await flush()
+    expect(isGateCancelled(error)).toBe(true)
+    expect(container.textContent).toBe("idle")
+  })
+
+  it("a Continue button from an earlier call never releases a later waiter", async () => {
+    await mount("laptop")
+    let first: unknown
+    await act(async () => {
+      void handle.gate().catch((e) => (first = e))
+    })
+    await flush()
+    const stale = handle.state
+    if (stale.kind !== "awaiting-action") throw new Error("expected the phone steps")
+    let second = false
+    await act(async () => {
+      void handle.gate().then(() => (second = true))
+    })
+    await flush()
+    expect(isGateCancelled(first)).toBe(true)
+    await act(async () => stale.proceed())
+    await flush()
+    expect(second).toBe(false)
+    expect(container.textContent).toBe("awaiting-action")
+    const live = handle.state
+    if (live.kind !== "awaiting-action") throw new Error("expected the second waiter")
+    await act(async () => live.proceed())
+    await flush()
+    expect(second).toBe(true)
+  })
+
   it("unmount during the probe rejects with a cancel", async () => {
     let resolveProbe!: (reach: string) => void
     h.probePhoneReach.mockImplementation(() => new Promise((r) => (resolveProbe = r)))

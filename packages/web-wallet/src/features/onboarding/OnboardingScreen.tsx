@@ -941,6 +941,8 @@ export function OnboardingScreen({
         record.sweptAt - (record.fundedAt ?? record.startTime),
       )
     }
+    // A record that closed while the retry waited at the phone steps needs no ceremony any more.
+    if (record.phase !== "awaiting_deposit") cancelGate()
     if (record.phase === "failed_taken") {
       restartAfterLoss(record.tag)
       return
@@ -1132,7 +1134,7 @@ export function OnboardingScreen({
         >
           {busy ? "Checking…" : "Check again"}
         </button>
-        {retryWarranted && (
+        {retryWarranted && !pendingRefusal && (
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-send-to__link"
