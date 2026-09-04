@@ -9,6 +9,21 @@ The two facts that shape it:
 
 Every step names its tests. Steps 1–4 are pure TS and can proceed in parallel branches once step 0 lands; 5–7 depend on 3 and 4.
 
+## Status (as built on `feat/swap-withdraw-fees`)
+
+| Step | Commit | Delta from the plan below |
+| -- | -- | -- |
+| 0 repin + port | `chore(oxide): repin to oxide #661 and adapt the swap-on-withdraw port` | The escrow prices its ETH floor from the sandbox's `$3,000` `MockV3Aggregator` (`priceFeed`), not the `$1` stub etched for the relayer, so the mock router's `1/3000` ETH rate clears the 200 bps floor as is. The ETH quote is now `0.99 × 1/3000` per DAI because the 3pool hop comes first. |
+| 1 sdk | same commit | `buildSwapEscrowRecoverCall` rides `deployEscrow` and `recoverERC20` through one Multicall3 `aggregate3` when the clone has no code (the same shape as `buildSipaSweepCall`), so recovery is one signature and one tx. The upstream factory helper below is therefore optional. |
+| 2 key + record | `feat(withdraw): recovery key, escrow watch, and exits for swap-on-withdraw` | `swapEscrowTarget(record)` rebuilds `{ factory, escrow, args }`; the quote path never predicts an address, so no placeholder was needed. |
+| 3 tracker | same commit | As planned. A `recoverable` record whose `deploy` fills again returns to `swapping`. |
+| 4 orchestrators | same commit | No `deploying` stage; the digest helper's argument is now `contract`. |
+| 5 web | `feat(web-wallet): swap escrow exits in the withdrawal row and detail` | A sibling `SwapExitModal` rather than a third action on `WithdrawalExitModal`. The recovery destination is a text field in both modes, prefilled with the recipient. |
+| 6 mobile | same commit | Mobile plans no swap withdrawals, so only its phase projections changed; no exits were added. |
+| 7 docs + e2e | same commit | The swap e2e keeps the operator script for the "nobody ran it" branch (the Playwright browser has no injected L1 wallet), reads `swapping` as the release, and asserts `done` whoever ran the swap. Not done: the second (unswappable → recover) spec, and the runbook §6 sandbox walk, which needs a running sandbox. |
+
+Still open: the pin gate (`pin-pre-merge` until oxide #661 merges, then repin to the merge SHA); the second e2e spec; a sandbox walk of both exits.
+
 ## 0. Vendor oxide from the PR branch
 
 1. Move the submodule: `git -C vendor/oxide fetch origin jan/ox-1509-swapescrow-zero-amountoutminimum-lets-anyone-sandwich-a-swap && git -C vendor/oxide checkout c552f1aabd55cc8c19224dbfec2e6a26cbc740bf`, then commit the gitlink. The branch is 15 commits ahead of the current pin and not behind it, so nothing else moves.
@@ -97,9 +112,9 @@ Tests: `WithdrawalTrackingService.test.ts` gains one case per row above, plus "r
 1. Rebuild args from the record; throw a user-facing error when they are missing.
 2. Re-derive the key from `masterSecret` + `swapNonce`; throw on mismatch with `swapRecoveryAddress` (fail closed, same wording as SIPA's guard).
 3. Pre-submit balance read; throw "this swap has already completed" on zero — `recoverERC20` over an emptied escrow reverts on `EmptyBalance`, but the check keeps the store honest before a wallet prompt.
-4. If `escrow.code.length == 0`, send `factory.deployEscrow(args)` and wait for its receipt (stage `deploying`).
-5. Random 32-byte nonce, `buildRecoverErc20Digest({ sipa: escrow, chainId, target, token: dai, nonce })` and `signSipaRecovery` — the digest is byte-identical to SIPA's, so both helpers are reused unchanged; rename the `sipa` parameter to `contract` in the same change.
-6. Send `recoverERC20`, wait, `store.patch(localId, { phase: "recovered", recoveryTxHash, recoveryTarget })`.
+4. Random 32-byte nonce, `buildRecoverErc20Digest({ contract: escrow, chainId, target, token: dai, nonce })` and `signSipaRecovery` — the digest is byte-identical to SIPA's, so both helpers are reused; the `sipa` parameter was renamed `contract`.
+5. `buildSwapEscrowRecoverCall({ deployed, ... })`: a direct `recoverERC20` on a clone with code, else Multicall3 `aggregate3` over `factory.deployEscrow(args)` and `recoverERC20`, all-or-nothing. One transaction either way.
+6. Send, wait, `store.patch(l2TxHash, { phase: "recovered", recoveryTxHash, recoveryTarget })`.
 
 `runSwapEscrowExecute(deps)` is the self-execute path: `factory.deploy(args)` from the user's EOA, tip paid to that EOA; on receipt patch `swapExecuteTxHash` and `phase: "done"`. Only DAI is ever stranded (every route reverts atomically), so `recoverETH` stays out of the wallet as it does for SIPA.
 
@@ -131,15 +146,15 @@ Tests: `swapRecovery.test.ts`, `withdrawalExitSheet.test.tsx` (three actions, st
 - `packages/web-wallet/e2e/bridge/withdraw-swap.spec.ts` — replace the shell-out to `executeSandboxSwapEscrow.ts` with the "Run swap manually" CTA, which removes the CI skip. Add a second spec that sets the mock 3pool rate below parity so `deploy` reverts, asserts the row reaches "Needs recovery", recovers to the recipient, and checks the DAI landed.
 - Delete `executeSandboxSwapEscrow.ts` once the e2e no longer needs it.
 
-## Upstream follow-up worth doing before #661 merges
+## Upstream follow-up (optional)
 
-Recovery is two L1 transactions because a reverted `deploy` unwinds the clone. A factory entry point
+The wallet already collapses recovery to one transaction through Multicall3. A factory entry point
 
 ```
 SwapEscrowFactory.recoverERC20(SwapEscrow.Args calldata args, bytes signature, address target, address token, bytes32 nonce)
 ```
 
-that runs `_cloneIfAbsent` and forwards to the escrow collapses it to one signature and one tx; the escrow's `recoverERC20` has no caller restriction, so this is a pure convenience seam. It is a structural upstream addition, not a workaround, and it fits the repo rule on `@oxide/*` boundaries. If it lands, step 4 drops its `deploying` stage and the sheet loses one label; nothing else changes. Also: the PR body still says the recovery address was dropped while the diff carries it — fix the body before review.
+that runs `_cloneIfAbsent` and forwards to the escrow would do the same without Multicall3; the escrow's `recoverERC20` has no caller restriction, so this is a pure convenience seam. Also: the PR body still says the recovery address was dropped while the diff carries it — fix the body before review.
 
 ## Risks and open points
 
