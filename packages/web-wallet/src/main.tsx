@@ -7,7 +7,6 @@ import { demoScenario } from "./dev/demoFlag"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too).
-import "../../design-system/fonts/fonts.css"
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
 
