@@ -56,6 +56,14 @@ describe("withdrawTransitions", () => {
     ])
   })
 
+  it("a swap record counts as finalized at its release, and not again when the swap lands", () => {
+    const released = record({ phase: "swapping", swapOutput: "USDC" })
+    const { events, next } = withdrawTransitions([released], { wdraw_a: "finalizing_l1" })
+    expect(events.map((e) => e.event)).toEqual(["withdraw_finalized"])
+    const done = record({ phase: "done", swapOutput: "USDC", endTime: 3_661_000 })
+    expect(withdrawTransitions([done], next).events).toEqual([])
+  })
+
   it("prunes ids no longer in the store and keeps marks through a reorg demote", () => {
     const reported: ReportedPhases = { wdraw_gone: "done", wdraw_a: "finalizing_l1" }
     const demoted = record({ phase: "awaiting_proven" })

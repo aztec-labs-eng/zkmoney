@@ -186,6 +186,8 @@ export function submitSponsoredWithdrawal(
 /** The swap leg, fully built during planning: the plan the record persists and the broadcast riding the burn tx. */
 interface SwapLeg {
   plan: SwapOnWithdrawPlan
+  /** The factory the escrow address was derived from; stored so a later exit targets the same one. */
+  factory: Address
   broadcast: ContractFunctionInteraction
 }
 

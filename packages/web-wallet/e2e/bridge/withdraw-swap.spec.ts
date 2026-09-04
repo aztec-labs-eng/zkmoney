@@ -12,12 +12,12 @@ import { onboard } from "../support/onboarding"
 // Forge tests; this spec verifies that the browser wires the quote, escrow broadcast, burn, and
 // finalization together.
 //
-// The swap is completed by calling SwapEscrowFactory.deploy directly — the permissionless
-// self-execution path the factory documents — because the sandbox relayer cannot do it at the
-// current vendor pin: under --allow-unprofitable its L1-operation submitter accepts a zero-payout
-// quote, fires the deploy while the escrow is still unfunded, and marks that no-op executed for
-// good. Asserting only the "Paid" phase would pass with the swap never happening, which is exactly
-// how that went unnoticed.
+// The sandbox relayer normally runs the swap itself once the escrow is funded, and the tracker
+// settles the record `done` off the emptied escrow. If it has not by the time the release lands,
+// the swap is completed by calling SwapEscrowFactory.deploy directly — the permissionless
+// self-execution path the wallet's own "Run swap manually" button takes, reached here through the
+// operator script because this browser has no injected L1 wallet. Either way the assertion is the
+// swap itself, not the release: a "Paid" phase alone would pass with the swap never happening.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
 // The balance is the registration deposit's change: REGISTRATION_MIN minus the registration sweep
@@ -79,11 +79,10 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
   await confirm.click()
 
   // Once the burn is signed the modal hands off to the notifications panel, so the persisted
-  // record is the signal: WithdrawalTrackingService flips it to `done` only after the relayer's
-  // real L1 release — deliberately stronger than a UI toast. It proves the burn was released to
-  // the escrow, not that the swap ran. The proven tip only advances with mined L2 blocks, so
-  // drive between checks. The record is also the documented recovery handle: with the recipient
-  // it rebuilds the factory deploy args by hand.
+  // record is the signal: WithdrawalTrackingService moves it past `finalizing_l1` only after the
+  // relayer's real L1 release — deliberately stronger than a UI toast. The proven tip only advances
+  // with mined L2 blocks, so drive between checks. The record is also the documented recovery
+  // handle: with the recipient it rebuilds the factory deploy args by hand.
   const swapRecord = () =>
     page.evaluate(() => {
       const key = Object.keys(localStorage).find((k) => k.endsWith("@obsidion/withdrawals/records"))
@@ -95,37 +94,54 @@ test("withdrawal swap: sandbox quote → sponsored burn → L1 release", async (
             swapOutput?: string
             swapEscrow?: string
             swapNonce?: string
+            swapRecoveryAddress?: string
             swapRelayerTip?: string
+            swapExecuteTxHash?: string
             recipient: string
           }
         >,
       )
       return records.find((r) => r.swapOutput) ?? null
     })
+  // The release parks a swap record at `swapping` (the tracker now watches the escrow itself);
+  // `done` means a relayer already ran the swap. Either proves the burn was released to the escrow.
+  const released = (phase?: string) => phase === "swapping" || phase === "done"
   let swap = await swapRecord()
-  for (let i = 0; i < 40 && swap?.phase !== "done"; i++) {
+  for (let i = 0; i < 40 && !released(swap?.phase); i++) {
     await mineBlocks(1)
     await page.waitForTimeout(10_000)
     swap = await swapRecord()
   }
   expect(swap, "the withdrawal record must carry the escrow plan").toBeTruthy()
-  expect(swap!.phase).toBe("done")
-  await expect(page.getByText(/Withdrawal complete/)).toBeVisible({ timeout: 30_000 })
+  expect(released(swap!.phase)).toBe(true)
   expect(swap!.swapEscrow).toBeTruthy()
   expect(swap!.swapNonce).toBeTruthy()
+  expect(swap!.swapRecoveryAddress).toBeTruthy()
 
-  const out = execSync(
-    `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${swap!.swapOutput} ${swap!.recipient} ` +
-      `${swap!.swapRelayerTip} ${swap!.swapNonce}`,
-    { cwd: BACKEND_DIR, stdio: "pipe", timeout: 300_000 },
-  ).toString()
+  if (swap!.phase === "swapping") {
+    const out = execSync(
+      `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${swap!.swapOutput} ${swap!.recipient} ` +
+        `${swap!.swapRecoveryAddress} ${swap!.swapRelayerTip} ${swap!.swapNonce}`,
+      { cwd: BACKEND_DIR, stdio: "pipe", timeout: 300_000 },
+    ).toString()
 
-  // The escrow must have been funded by the release, and the swap must have paid the recipient.
-  const escrowDai = out.match(/ESCROW_DAI: (\d+)/)
-  expect(escrowDai, `no ESCROW_DAI in:\n${out.slice(-800)}`).toBeTruthy()
-  expect(BigInt(escrowDai![1]!)).toBeGreaterThan(0n)
+    // The escrow must have been funded by the release, and the swap must have paid the recipient.
+    const escrowDai = out.match(/ESCROW_DAI: (\d+)/)
+    expect(escrowDai, `no ESCROW_DAI in:\n${out.slice(-800)}`).toBeTruthy()
+    expect(BigInt(escrowDai![1]!)).toBeGreaterThan(0n)
 
-  const delta = out.match(/SWAP_OUTPUT_DELTA: (\d+)/)
-  expect(delta, `no SWAP_OUTPUT_DELTA in:\n${out.slice(-800)}`).toBeTruthy()
-  expect(BigInt(delta![1]!)).toBeGreaterThan(0n)
+    const delta = out.match(/SWAP_OUTPUT_DELTA: (\d+)/)
+    expect(delta, `no SWAP_OUTPUT_DELTA in:\n${out.slice(-800)}`).toBeTruthy()
+    expect(BigInt(delta![1]!)).toBeGreaterThan(0n)
+  }
+
+  // Whoever ran it, the tracker settles the record off the emptied escrow and stamps the swap tx.
+  for (let i = 0; i < 12 && swap?.phase !== "done"; i++) {
+    await mineBlocks(1)
+    await page.waitForTimeout(10_000)
+    swap = await swapRecord()
+  }
+  expect(swap!.phase).toBe("done")
+  expect(swap!.swapExecuteTxHash).toBeTruthy()
+  await expect(page.getByText(/Withdrawal complete/)).toBeVisible({ timeout: 30_000 })
 })
