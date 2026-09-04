@@ -1,16 +1,20 @@
 import type { Address } from "viem"
 import type { Network } from "@obsidion/core/constants"
-import { mintQRHandshakeShare, mintableOrigin } from "@obsidion/front-core"
-import { deriveXmtpSigner } from "@obsidion/sdk"
+import {
+  deriveBootstrapKey,
+  mintQRHandshakeShare,
+  mintableOrigin,
+  type FieldLike,
+} from "@obsidion/front-core"
 
-/** Web deps for one my-code mint. The XMTP handle derives from the in-memory MSK exactly as
- *  mobile's XmtpSigner does (`deriveXmtpSigner(secret.toBigInt())`), so both platforms mint the
- *  same connect-back target for the same account. */
+/** Web deps for one my-code mint. The XMTP handle is the bootstrap EOA, the address the wallet
+ *  links to its inbox and the oxide account publishes, so both platforms mint the same
+ *  connect-back target for the same account. */
 export interface MintMyCodeDeps {
   /** Own tag from wallet identity; absent mints the tag-less (non-discoverable) link. */
   ownTag: string | undefined
   /** In-memory master secret (aztec Fr, structural). */
-  masterSecret: { toBigInt(): bigint }
+  masterSecret: FieldLike
   /** Packet-version chain segment, and the network the fallback wallet origin is picked for. */
   chain: Network
   /** Own L2 address for direct display / payment. */
@@ -28,7 +32,7 @@ export interface MintMyCodeDeps {
  *  the mint rides this deploy's own origin. The core encodes before recording, so a failed encode
  *  leaves no local record. */
 export function mintMyConnectLink(deps: MintMyCodeDeps): Promise<string> {
-  const ownXmtpHandle: Address = deriveXmtpSigner(deps.masterSecret.toBigInt()).address
+  const ownXmtpHandle: Address = deriveBootstrapKey(deps.masterSecret).address
   return mintQRHandshakeShare({
     tag: deps.ownTag || undefined,
     ownXmtpHandle,

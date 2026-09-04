@@ -17,8 +17,6 @@ export interface RegistryTagResolutionOpts {
   version: string
   /** Network — MAINNET gates the manifest load. */
   network: Network
-  /** L1 chain the accounts live on — scopes the XMTP binding signature. */
-  chainId: number
   /** Required on MAINNET. */
   expectedGitSha?: string
   /**
@@ -66,7 +64,6 @@ async function buildResolver(
     registry: tuple.registry as Address,
     accountMetadataRegistry: tuple.accountMetadataRegistry as Address,
     ensDomain: tuple.ensDomain,
-    chainId: opts.chainId,
   })
   return { resolver, currentRollupVersion: BigInt(tuple.rollupVersion) }
 }

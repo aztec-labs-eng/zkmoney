@@ -45,10 +45,19 @@ import {
   AztecPaymentRequestContentTypeId,
   type AztecPaymentRequestContent,
 } from "@obsidion/sdk"
-import { deriveKeyFromSecret, type KnownDerivedKeyDomain } from "@obsidion/front-core"
+import {
+  deriveBootstrapKey,
+  deriveKeyFromSecret,
+  type KnownDerivedKeyDomain,
+} from "@obsidion/front-core"
 
 import { xmtpCodecs } from "./codecs"
-import { createXmtpSignerFromSecret, type XmtpSignerBundle } from "./XmtpSigner"
+import {
+  createBootstrapSigner,
+  createXmtpSignerFromSecret,
+  type BootstrapAccount,
+  type XmtpSignerBundle,
+} from "./XmtpSigner"
 import { logger } from "@/utils/logger"
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -61,6 +70,8 @@ import { logger } from "@/utils/logger"
 // v2 key makes such a device ignore the stale inboxId and cold-start cleanly
 // (Client.create rebuilds the DB) instead of failing warm-start (Client.build).
 const STORAGE_KEY_INBOX_ID = "xmtp.v2.inboxId"
+/** Per-inbox flag: the bootstrap EOA is already an identity on this inbox. */
+const STORAGE_KEY_BOOTSTRAP_LINKED = "xmtp.v2.bootstrapLinked"
 
 // Derived-key domain for the XMTP local-store encryption key. Typed against
 // KnownDerivedKeyDomain so renaming/removing the domain is a compile error.
@@ -346,25 +357,24 @@ export class XmtpClientManager {
   }
 
   /**
-   * Return the peer's XMTP Ethereum address for a DM. The RN SDK exposes
-   * `peerInboxId()` directly on DMs; we resolve it to an identity via
-   * `inboxStates` so the inbox UI can reverse-resolve a tag via ens-gateway.
+   * Every Ethereum address on the DM peer's inbox. The RN SDK exposes `peerInboxId()` directly
+   * on DMs; `inboxStates` resolves it to its identities.
    */
-  async getDmPeerAddress(conversation: Conversation<any>): Promise<string | null> {
+  async getDmPeerAddresses(conversation: Conversation<any>): Promise<string[]> {
     const asAny = conversation as unknown as { peerInboxId?: () => Promise<string> }
-    if (typeof asAny.peerInboxId !== "function") return null
+    if (typeof asAny.peerInboxId !== "function") return []
     const peerInboxId = await asAny.peerInboxId()
-    if (!peerInboxId) return null
+    if (!peerInboxId) return []
 
     const client = this.requireClient()
     try {
       const states = await client.inboxStates(false, [peerInboxId as InboxId])
-      const state = states?.[0]
-      const ethIdentity = state?.identities?.find((i: any) => i.kind === "ETHEREUM")
-      return ethIdentity?.identifier ?? null
+      return (states?.[0]?.identities ?? [])
+        .filter((i: any) => i.kind === "ETHEREUM")
+        .map((i: any) => i.identifier as string)
     } catch (err) {
-      logger.warn("[XmtpClientManager] getDmPeerAddress failed:", err)
-      return null
+      logger.warn("[XmtpClientManager] getDmPeerAddresses failed:", err)
+      return []
     }
   }
 
@@ -444,11 +454,14 @@ export class XmtpClientManager {
       // warm writes the same id — cheap and idempotent).
       await AsyncStorage.setItem(STORAGE_KEY_INBOX_ID, client.inboxId)
 
+      const bootstrap = deriveBootstrapKey(secret)
+      await this.linkBootstrapIdentity(client, bootstrap)
+
       this.client = client
       this.setState({
         status: "ready",
         inboxId: client.inboxId,
-        xmtpAddress: signerBundle.material.address,
+        xmtpAddress: bootstrap.address,
       })
       return client
     } catch (err) {
@@ -487,6 +500,28 @@ export class XmtpClientManager {
       },
       inboxId,
     )
+  }
+
+  /**
+   * Put the bootstrap EOA on the inbox so a sender who resolved it from the oxide account can
+   * reach this wallet. Once per inbox: a storage flag skips the network read on later starts.
+   * Reassign is allowed because the MSK that owns the bootstrap key owns this inbox too. A
+   * failure is logged, not thrown: the inbox still works, the wallet is just unreachable by name
+   * until a later start.
+   */
+  private async linkBootstrapIdentity(client: XmtpClient, bootstrap: BootstrapAccount) {
+    const key = `${STORAGE_KEY_BOOTSTRAP_LINKED}.${client.inboxId}`
+    if (await AsyncStorage.getItem(key)) return
+    try {
+      const state = await client.inboxState(true)
+      const wanted = bootstrap.address.toLowerCase()
+      if (!state.identities.some((i) => i.identifier.toLowerCase() === wanted)) {
+        await client.addAccount(createBootstrapSigner(bootstrap), true)
+      }
+      await AsyncStorage.setItem(key, "1")
+    } catch (err) {
+      logger.warn("[XmtpClientManager] bootstrap identity link failed:", err)
+    }
   }
 
   private requireClient(): XmtpClient {

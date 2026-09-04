@@ -18,6 +18,7 @@ const NAME_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
 const METADATA_REGISTRY = "0x00000000000000000000000000000000000000ab" as Address
 const NAME_HASH = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a1334e3bdd706cd" as Hex
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
+const BOOTSTRAP = "0x00000000000000000000000000000000000000b0" as Address
 const ZERO = "0x0000000000000000000000000000000000000000"
 
 const RECORD = {
@@ -47,6 +48,7 @@ function stubClient(handlers: {
         if (!handlers.getUserRecord) throw new Error("getUserRecord must not be called")
         return handlers.getUserRecord()
       }
+      if (params.functionName === "bootstrapOwner") return BOOTSTRAP
       throw new Error(`unexpected read: ${params.functionName}`)
     },
   } as unknown as PublicClient
@@ -71,11 +73,14 @@ describe("readUserByNameHash", () => {
     expect(record!.l2Address).toBe(RECORD.l2Address)
     expect(record!.rollupVersion).toBe(4n)
     expect(record!.sipaStealthPublicKey).toEqual({ x: 0x1234n, y: 0x5678n })
-    // nameHash → account off the NameRegistry, then the record off the metadata registry.
+    expect(record!.bootstrapOwner).toBe(BOOTSTRAP)
+    // nameHash → account off the NameRegistry, then the record off the metadata registry and the
+    // bootstrap owner off the account.
     expect(calls).toEqual([
       { address: NAME_REGISTRY, functionName: "ownerOf", args: [NAME_HASH] },
       { address: METADATA_REGISTRY, functionName: "hasUserRecord", args: [ACCOUNT] },
       { address: METADATA_REGISTRY, functionName: "getUserRecord", args: [ACCOUNT] },
+      { address: ACCOUNT, functionName: "bootstrapOwner", args: undefined },
     ])
   })
 

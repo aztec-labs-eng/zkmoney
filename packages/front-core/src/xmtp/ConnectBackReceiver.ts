@@ -5,16 +5,15 @@
  * A scanner (B) who resolved the sharer's (A's) encrypted connect sends an XMTP
  * **connect-back** carrying the redeemed `uuid` and, when they have one, their
  * claimed tag. This receiver runs on the *sharer's* device. Given the redeemed
- * `uuid` plus the authenticated sender's XMTP address, it:
+ * `uuid` plus the authenticated sender's inbox addresses, it:
  *
  *   1. Looks the `uuid` up in `IssuedConnectStorage` — the local ledger of connects
  *      THIS device minted. No entry → the connect-back doesn't correspond to a
  *      connect we issued (unknown UUID, or a reinstall lost the store). Graceful
  *      `accepted`, no add. (v5 routes unknown UUIDs to a message request.)
  *   2. When the payload carries a claimed tag, `verifyClaimedTag` forward-resolves
- *      it and accepts it only if the registry XMTP binding matches the
- *      authenticated sender. No tag, unpublished binding, or mismatch → add
- *      handle-only. A throw (registry 5xx) defers.
+ *      it and accepts it only if the tag's bootstrap address is on the sender's
+ *      inbox. No tag or mismatch → add handle-only. A throw (registry 5xx) defers.
  *   3. Adds the scanner as a contact (provenance `"qr-scan"`), idempotent.
  *   4. Removes the local ledger entry (single-use). There is NO server blob to
  *      revoke in the serverless design — the uuid match + removal IS the
@@ -31,24 +30,24 @@
  * re-loop.
  *
  * Depends only on injected structural collaborators — no React Native, no XMTP
- * SDK. The mount injects `createClaimedTagVerifier` over its Registry binding.
+ * SDK. The mount injects `createClaimedTagVerifier` over its Registry resolver.
  */
 
 import type { Contact } from "../core/storages/ContactStorage.js"
 import type { IssuedConnectRecord } from "../core/storages/IssuedConnectStorage.js"
 
 /**
- * Accept a scanner-claimed tag only when a registry forward-resolve publishes
- * this sender's XMTP address.
+ * Accept a scanner-claimed tag only when the tag's registry bootstrap address is
+ * one of the sender's inbox addresses.
  *
- *   - `{ tag, l2 }` when the binding matches,
- *   - `null` when the tag is absent, unpublished, or bound to someone else,
+ *   - `{ tag, l2 }` on a match,
+ *   - `null` when the tag is absent, unregistered, or owned by someone else,
  *   - **throws** on a transient failure (5xx / network). A throw is the only
  *     signal that the receiver should `defer` rather than proceed.
  */
 export type ClaimedTagVerifier = (
   tag: string,
-  senderXmtp: string,
+  senderXmtpAddresses: readonly string[],
 ) => Promise<{ tag: string; l2: string } | null>
 
 /**
@@ -84,11 +83,10 @@ export interface ConnectBackInput {
   /** The redeemed handshake UUID echoed back by the scanner. */
   uuid: string
   /**
-   * The authenticated sender's XMTP (Ethereum-format) address, from
-   * `getDmPeerAddress`. May be `null` (DM peer not resolvable) — treated as a
-   * terminal no-add (we cannot attribute the connect-back to a sender).
+   * Every address on the authenticated sender's inbox, from `getDmPeerAddresses`. Empty (DM peer
+   * not resolvable) is a terminal no-add — the connect-back cannot be attributed to a sender.
    */
-  senderXmtpAddress: string | null
+  senderXmtpAddresses: readonly string[]
   /**
    * This device's own XMTP address, used to ignore self-sent connect-backs.
    * Optional — omit when the wiring can't supply it.
@@ -132,15 +130,17 @@ export class ConnectBackReceiver {
   }
 
   private async run(input: ConnectBackInput): Promise<ConnectBackStatus> {
-    const { uuid, senderXmtpAddress, ownXmtpAddress, claimedTag } = input
+    const { uuid, senderXmtpAddresses, ownXmtpAddress, claimedTag } = input
 
     // No authenticated sender → cannot attribute the add. Terminal, no add.
+    const senderXmtpAddress = senderXmtpAddresses[0]
     if (!senderXmtpAddress) {
       return accepted(false)
     }
 
     // Self-sent connect-back (own DM) → ignore. Terminal, no add.
-    if (ownXmtpAddress && senderXmtpAddress.toLowerCase() === ownXmtpAddress.toLowerCase()) {
+    const own = ownXmtpAddress?.toLowerCase()
+    if (own && senderXmtpAddresses.some((a) => a.toLowerCase() === own)) {
       return accepted(false)
     }
 
@@ -152,17 +152,17 @@ export class ConnectBackReceiver {
     }
 
     // 2. A claimed tag is accepted only after a registry forward-resolve whose
-    //    XMTP binding matches this sender. `null` is the COMMON tag-less /
-    //    unpublished / mismatched case — proceed handle-only. Only a THROW
+    //    bootstrap address is on this sender's inbox. `null` is the COMMON
+    //    tag-less / mismatched case — proceed handle-only. Only a THROW
     //    (5xx / network) defers; deleting the connect before we've confirmed
     //    the add would orphan state, so we hold the line and retry.
     let resolved: { tag: string; l2: string } | null = null
     if (claimedTag && this.verifyClaimedTag) {
       try {
-        resolved = await this.verifyClaimedTag(claimedTag, senderXmtpAddress)
+        resolved = await this.verifyClaimedTag(claimedTag, senderXmtpAddresses)
       } catch (cause) {
         this.logger.warn("[ConnectBackReceiver] claimed-tag verifier threw", {
-          senderXmtpAddress,
+          senderXmtpAddresses,
           claimedTag,
           cause: describeCause(cause),
         })
@@ -214,10 +214,9 @@ export class ConnectBackReceiver {
 }
 
 /**
- * Build the contact row for the scanner. A claimed tag whose registry XMTP
- * binding matches the sender uses the L2 address + tag. Otherwise we store a
- * pending handshake row keyed by the XMTP handle so the contact can be
- * enriched later.
+ * Build the contact row for the scanner. A verified claimed tag uses the L2
+ * address + tag. Otherwise we store a pending handshake row keyed by the
+ * sender's first inbox address so the contact can be enriched later.
  */
 function buildContact(
   senderXmtpAddress: string,

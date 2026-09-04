@@ -24,7 +24,6 @@ function resolutionOpts() {
     manifestUrl: oxide.manifestUrl,
     version: oxide.version,
     network: NETWORK,
-    chainId: TARGET_CHAIN.id,
     expectedGitSha: oxide.expectedGitSha,
   }
 }

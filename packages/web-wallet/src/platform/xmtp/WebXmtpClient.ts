@@ -1,8 +1,10 @@
 /**
  * WebXmtpClient — browser-sdk implementation of front-core's `XmtpClientManagerLike` port.
  *
- * Identity mirrors mobile: signer derived from the in-memory MSK via the shared
- * `deriveXmtpSigner(msk.toBigInt())` + `signEip191`; the OPFS DB is encrypted under the shared
+ * Identity mirrors mobile: the inbox signer derives from the in-memory MSK via the shared
+ * `deriveXmtpSigner(msk.toBigInt())` + `signEip191`, and the wallet's bootstrap EOA
+ * (`deriveBootstrapKey(msk)`) is linked to the inbox once so senders reach it by the address the
+ * oxide account publishes as `bootstrapOwner()`; the OPFS DB is encrypted under the shared
  * `deriveKeyFromSecret(msk, "xmtp-store")` key (never persisted). Warm start (`Client.build`) is
  * keyed by a per-account cached inboxId (`xmtp.v2.inboxId.<xmtpAddress>`); cold start
  * (`Client.create`) registers a fresh installation; a warm start that throws or whose local DB
@@ -26,12 +28,15 @@ import {
   type Signer,
 } from "@xmtp/browser-sdk"
 import { hexToBytes } from "viem"
-import type {
-  IStorageAdapter,
-  IXmtpSender,
-  InboxConversation,
-  InboxMessage,
-  XmtpClientManagerLike,
+import type { PrivateKeyAccount } from "viem/accounts"
+import {
+  deriveBootstrapKey,
+  type FieldLike,
+  type IStorageAdapter,
+  type IXmtpSender,
+  type InboxConversation,
+  type InboxMessage,
+  type XmtpClientManagerLike,
 } from "@obsidion/front-core"
 import {
   buildConnectBack,
@@ -50,6 +55,11 @@ export function xmtpInboxIdStorageKey(xmtpAddress: string): string {
   return `${XMTP_INBOX_ID_STORAGE_KEY}.${xmtpAddress.toLowerCase()}`
 }
 
+/** Per-inbox flag: the bootstrap EOA is already an identity on this inbox. */
+export function xmtpBootstrapLinkedStorageKey(inboxId: string): string {
+  return `xmtp.v2.bootstrapLinked.${inboxId}`
+}
+
 export type WebXmtpEnv = "local" | "dev" | "production"
 
 // Driver's receive set: allowed + unknown, denied excluded (mirrors mobile's manager).
@@ -64,7 +74,7 @@ interface WrappedConversation extends InboxConversation {
 
 export interface WebXmtpClientOptions {
   /** In-memory master secret (aztec `Fr`, structural). */
-  msk: { toBigInt(): bigint }
+  msk: { toBigInt(): bigint } & FieldLike
   /** The shared `deriveKeyFromSecret(msk, "xmtp-store")` key. */
   dbEncryptionKey: Uint8Array
   env: WebXmtpEnv
@@ -87,6 +97,50 @@ export function createWebXmtpSigner(msk: { toBigInt(): bigint }): {
     signMessage: (message: string) => hexToBytes(signEip191(material.privateKey, message)),
   }
   return { signer, material, identifier }
+}
+
+/** The wallet's bootstrap EOA as an XMTP signer. */
+export function bootstrapXmtpSigner(bootstrap: PrivateKeyAccount): Signer {
+  return {
+    type: "EOA",
+    getIdentifier: () => ({
+      identifier: bootstrap.address,
+      identifierKind: IdentifierKind.Ethereum,
+    }),
+    signMessage: async (message: string) => hexToBytes(await bootstrap.signMessage({ message })),
+  }
+}
+
+/** The client surface the bootstrap link needs; structural so a test can fake it. */
+export interface BootstrapLinkClient {
+  inboxId?: string
+  preferences: {
+    inboxState(
+      refreshFromNetwork: boolean,
+    ): Promise<{ accountIdentifiers: { identifier: string }[] }>
+  }
+  unsafe_addAccount(signer: Signer, allowInboxReassign?: boolean): Promise<void>
+}
+
+/**
+ * Put the bootstrap EOA on the inbox so a sender who resolved it from the oxide account can reach
+ * this wallet. Runs once per inbox: a storage flag skips the network read on later starts, and an
+ * inbox that already lists the address only sets the flag. Reassign is allowed because the MSK
+ * that owns the bootstrap key owns this inbox too.
+ */
+export async function linkBootstrapIdentity(
+  client: BootstrapLinkClient,
+  bootstrap: PrivateKeyAccount,
+  storage: IStorageAdapter,
+): Promise<void> {
+  const key = xmtpBootstrapLinkedStorageKey(client.inboxId ?? "unknown")
+  if (await storage.getItem(key)) return
+  const { accountIdentifiers } = await client.preferences.inboxState(true)
+  const wanted = bootstrap.address.toLowerCase()
+  if (!accountIdentifiers.some((i) => i.identifier.toLowerCase() === wanted)) {
+    await client.unsafe_addAccount(bootstrapXmtpSigner(bootstrap), true)
+  }
+  await storage.setItem(key, "1")
 }
 
 /**
@@ -116,7 +170,7 @@ async function warmStart(
 export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   private constructor(
     private readonly client: NativeClient,
-    /** This identity's XMTP (Ethereum-format) address. */
+    /** This wallet's messaging address: the bootstrap EOA linked to the inbox. */
     readonly xmtpAddress: string,
     /** True on the cold `Client.create` path — the mount runs history sync then (KTD-10). */
     readonly isFirstInstallation: boolean,
@@ -144,7 +198,14 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       await options.storage.setItem(cacheKey, client.inboxId)
       await options.storage.removeItem(XMTP_INBOX_ID_STORAGE_KEY)
     }
-    return new WebXmtpClient(client, material.address, isFirstInstallation)
+    const bootstrap = deriveBootstrapKey(options.msk)
+    // The inbox works without the link; the wallet is just unreachable by name until a later start.
+    try {
+      await linkBootstrapIdentity(client, bootstrap, options.storage)
+    } catch (err) {
+      console.warn("[WebXmtpClient] bootstrap identity link failed", err)
+    }
+    return new WebXmtpClient(client, bootstrap.address, isFirstInstallation)
   }
 
   close(): void {
@@ -211,19 +272,18 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     }
   }
 
-  async getDmPeerAddress(conversation: InboxConversation): Promise<string | null> {
+  async getDmPeerAddresses(conversation: InboxConversation): Promise<string[]> {
     try {
       const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
-      if (typeof native.peerInboxId !== "function") return null
+      if (typeof native.peerInboxId !== "function") return []
       const peerInboxId = await native.peerInboxId()
-      if (!peerInboxId) return null
+      if (!peerInboxId) return []
       const states = await this.client.preferences.getInboxStates([peerInboxId])
-      const eth = states?.[0]?.accountIdentifiers?.find(
-        (identity) => identity.identifierKind === IdentifierKind.Ethereum,
-      )
-      return eth?.identifier ?? null
+      return (states?.[0]?.accountIdentifiers ?? [])
+        .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
+        .map((identity) => identity.identifier)
     } catch {
-      return null
+      return []
     }
   }
 

@@ -46,3 +46,22 @@ export function createXmtpSignerFromSecret(secret: Fr): XmtpSignerBundle {
 
   return { signer, material }
 }
+
+/** The bootstrap EOA surface the signer needs. Structural: front-core's viem is a different instance. */
+export interface BootstrapAccount {
+  address: `0x${string}`
+  signMessage(args: { message: string }): Promise<`0x${string}`>
+}
+
+/** The wallet's bootstrap EOA as an XMTP signer, for `client.addAccount`. */
+export function createBootstrapSigner(bootstrap: BootstrapAccount): Signer {
+  return {
+    getIdentifier: async () => new PublicIdentity(bootstrap.address, "ETHEREUM"),
+    getChainId: () => undefined,
+    getBlockNumber: () => undefined,
+    signerType: () => "EOA",
+    signMessage: async (message: string): Promise<SignedData> => ({
+      signature: await bootstrap.signMessage({ message }),
+    }),
+  }
+}
