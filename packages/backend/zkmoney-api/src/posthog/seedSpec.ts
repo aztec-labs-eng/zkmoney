@@ -674,10 +674,10 @@ group by week order by week desc`),
         description:
           "Devices that booted that week whose first-ever send also lands that week, as a share of that week's booted devices. Numerator is a subset of the denominator by construction.",
         query: hogql(`
-select week,
-  uniq(distinct_id) as active_devices,
-  uniqIf(distinct_id, first_week = week) as first_senders,
-  round(uniqIf(distinct_id, first_week = week) / nullIf(uniq(distinct_id), 0), 3) as first_send_share
+select b.week as week,
+  uniq(b.distinct_id) as active_devices,
+  uniqIf(b.distinct_id, f.first_week = b.week) as first_senders,
+  round(uniqIf(b.distinct_id, f.first_week = b.week) / nullIf(uniq(b.distinct_id), 0), 3) as first_send_share
 from (
   select distinct toStartOfWeek(timestamp) as week, distinct_id
   from events
@@ -689,7 +689,7 @@ left join (
   where event = 'send_submitted'
   group by distinct_id
 ) f on f.distinct_id = b.distinct_id
-group by week
+group by b.week
 order by week desc`),
       },
       {
@@ -724,10 +724,10 @@ order by week desc`),
         description:
           "Devices that booted that week whose first-ever deposit_swept also lands that week, as a share of that week's booted devices. An approximation on purpose: no dedicated first-receive event exists, and incoming payments are invisible on the recipient device by design.",
         query: hogql(`
-select week,
-  uniq(distinct_id) as active_devices,
-  uniqIf(distinct_id, first_week = week) as first_receivers,
-  round(uniqIf(distinct_id, first_week = week) / nullIf(uniq(distinct_id), 0), 3) as first_receive_share
+select b.week as week,
+  uniq(b.distinct_id) as active_devices,
+  uniqIf(b.distinct_id, f.first_week = b.week) as first_receivers,
+  round(uniqIf(b.distinct_id, f.first_week = b.week) / nullIf(uniq(b.distinct_id), 0), 3) as first_receive_share
 from (
   select distinct toStartOfWeek(timestamp) as week, distinct_id
   from events
@@ -739,7 +739,7 @@ left join (
   where event = 'deposit_swept'
   group by distinct_id
 ) f on f.distinct_id = b.distinct_id
-group by week
+group by b.week
 order by week desc`),
       },
     ],
