@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { normalizeTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { NoWalletForPasskeyError, isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission } from "../identity/admission"
+import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { PasskeyRefusal } from "../identity/PasskeyRefusal"
+import { PhoneSteps } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
 import { decodeLink } from "../paylink/sponsoredPaylink"
@@ -50,14 +52,17 @@ export function EnterAppScreen() {
     }
   })
   const [error, setError] = useState<string>()
-  // `reason` is the error's stable name (`"error"` for anything the policy did not raise).
-  const [refusal, setRefusal] = useState<{ reason: string; message: string }>()
+  // `name` is the error's stable name (`"error"` for anything the policy did not raise).
+  const [refusal, setRefusal] = useState<{ name: string; message: string }>()
   // A refusal is not an error to report, but it is a failed entry for the funnel.
   const refuse = (e: Error) => {
     fireEvent("action_failed", { action: "enter", code: failureCode(e) })
-    setRefusal({ reason: e.name, message: e.message })
+    setRefusal({ name: e.name, message: e.message })
   }
   const { busy, run } = useAsyncAction()
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  // `?choose=1`: the user asked for a different passkey, so the browser lists all of them.
+  const discover = params.get("choose") === "1"
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
@@ -86,9 +91,14 @@ export function EnterAppScreen() {
     void run(async () => {
       let result
       try {
-        result = await enterWithPasskey(obsidionWallet!, config, handle || undefined)
+        result = await enterWithPasskey(obsidionWallet!, config, handle || undefined, {
+          gate,
+          discover,
+        })
       } catch (e) {
-        // User dismissed the native prompt — back to /claim without an error toast.
+        // User dismissed the native prompt, or backed out before it — back to /claim without an
+        // error toast.
+        if (isGateCancelled(e)) return
         if (e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "AbortError"))
           return
         settled = true
@@ -98,7 +108,7 @@ export function EnterAppScreen() {
         }
         // Reported, but the user stays: /claim would mint a second account for someone who has one.
         setRefusal({
-          reason: "error",
+          name: "error",
           message: "Couldn't check this passkey against the network. Try again.",
         })
         throw e
@@ -150,25 +160,37 @@ export function EnterAppScreen() {
   if (refusal && !confirming) {
     return (
       <InvitationChrome>
-        <div className="ww-invite-spinner" data-testid="enter-refused" data-reason={refusal.reason}>
-          <p role="alert" className="ww-paylink-summary__caption">
-            {refusal.message}
-          </p>
-          <PrimaryGradientButton
-            title="Try again"
-            testId="enter-retry"
-            isLoading={busy}
-            onClick={enter}
-          />
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-invite-pill"
-            data-testid="enter-cancel"
-            onClick={toClaim}
-          >
-            Cancel sign-in
-          </button>
-        </div>
+        <PasskeyRefusal
+          error={refusal}
+          onRetry={enter}
+          busy={busy}
+          testId="enter-refused"
+          retryTestId="enter-retry"
+          exits={
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-invite-pill"
+              data-testid="enter-cancel"
+              onClick={toClaim}
+            >
+              Cancel sign-in
+            </button>
+          }
+        />
+      </InvitationChrome>
+    )
+  }
+  if (gateState.kind === "awaiting-action" && !confirming) {
+    return (
+      <InvitationChrome>
+        <PhoneSteps
+          onContinue={gateState.proceed}
+          onCancel={() => {
+            cancelGate()
+            toClaim()
+          }}
+          cancelLabel="Cancel sign-in"
+        />
       </InvitationChrome>
     )
   }

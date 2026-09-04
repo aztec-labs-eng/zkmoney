@@ -21,6 +21,11 @@ export function getAuthService(): WebAlphaAuthService {
   return singleton
 }
 
+/** The singleton if one was built; a sign-out before any boot has nothing to clear. */
+export function peekAuthService(): WebAlphaAuthService | undefined {
+  return singleton
+}
+
 /**
  * `UseAuthenticator` for front-core's `AccountProvider`/`useAccount`. Web has
  * no biometric unlock modal — a locked MSK surfaces through `useAccount`'s
