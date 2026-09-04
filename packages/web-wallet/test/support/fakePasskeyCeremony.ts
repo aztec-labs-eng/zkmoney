@@ -84,6 +84,8 @@ export type FakeCeremonyOptions = {
   secondSlot?: boolean
   /** When false the create response carries no readable authenticator data. */
   createAuthData?: boolean
+  /** The provider id the create response reports; absent by default. */
+  aaguid?: string
 }
 
 /** Deterministic authenticator: real P-256 signatures, PRF from a per-credential secret. */
@@ -164,6 +166,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       ...(this.opts.prfAtCreate ?? true ? this.prfOutputs(credentialId, request) : {}),
       authenticatorAttachment: this.attachment(false),
       backupEligible: this.opts.createAuthData ?? true ? this.backupEligible() : undefined,
+      ...(this.opts.aaguid ? { aaguid: this.opts.aaguid } : {}),
     }
   }
 

@@ -116,7 +116,7 @@ export interface AlphaAuthService {
     secretKey: Fr
     /** PRF slot the MSK was derived from: mobile picks it by provider AAGUID, web by the reported attachment. */
     prfSlot?: PrfSlot
-    /** Provider AAGUID the slot was chosen from (mobile only). */
+    /** Provider AAGUID the creation response reported, when readable; mobile also picks the slot from it. */
     prfAaguid?: string
     /** Which authenticator class roots the credential (default `"platform"`). */
     authenticatorType?: "platform" | "security-key"
