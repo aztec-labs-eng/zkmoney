@@ -260,8 +260,12 @@ function sandboxFlags(all, any, exact) {
     sbx_web_wallet: all || chain || web,
 
     // sandbox:up starts anvil, an aztec node and seven backend services, so the whole backend
-    // tree counts here — the only job for which it does.
-    sbx_e2e: all || chain || web || any("packages/backend/"),
+    // tree counts here — the only job for which it does. The workflow itself is named too: it
+    // defines this suite, so a change to it has to be exercised by it, and nothing else books
+    // the suite for a CI-only change. That is narrower than the `.github/**` catch-all above,
+    // which stays absent on purpose.
+    sbx_e2e:
+      all || chain || web || any("packages/backend/") || exact(".github/workflows/ci-sandbox.yml"),
   }
 }
 

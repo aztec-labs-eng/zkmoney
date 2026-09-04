@@ -68,7 +68,7 @@ import {
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
-import { WithdrawalDetailModal } from "./WithdrawalDetailModal"
+import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
 
 /** Feed-row wording per phase; a `done` withdrawal carries no status at all. */
 export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
@@ -739,7 +739,7 @@ export function useActivityEntries(): ActivityEntriesState {
         {withdrawalDetail && (
           <WithdrawalDetailModal
             record={withdrawalDetail}
-            amount={`-${withdrawalDetail.amount} ${withdrawalDetail.tokenSymbol}`}
+            amount={withdrawalHeroAmount(withdrawalDetail)}
             notice={notice}
             onClose={() => setWithdrawalDetailId(null)}
             onCheckAgain={

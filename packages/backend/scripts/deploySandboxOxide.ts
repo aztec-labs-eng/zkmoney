@@ -395,6 +395,34 @@ async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<Et
   return address
 }
 
+const MAINNET_ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" as Address
+
+/**
+ * Etch the Mock Chainlink ETH/USD feed at the mainnet address - it's used by swap on withdraw.
+ */
+async function etchRelayerPriceFeed(
+  publicClient: ReturnType<typeof createPublicClient>,
+  deployedFeed: EthAddress,
+): Promise<void> {
+  const runtime = await publicClient.getCode({ address: deployedFeed.toString() as Address })
+  if (!runtime) throw new Error(`price feed ${deployedFeed} has no runtime code`)
+  await publicClient.request({
+    method: "anvil_setCode" as never,
+    params: [MAINNET_ETH_USD_FEED, runtime] as never,
+  })
+  const word = (v: bigint) => `0x${v.toString(16).padStart(64, "0")}`
+  // Slot 0 feedDecimals, slot 1 answer; slot 2 (updatedAtOverride) stays 0 = always fresh.
+  for (const [slot, value] of [
+    [0n, 8n],
+    [1n, 1_00000000n],
+  ] as const) {
+    await publicClient.request({
+      method: "anvil_setStorageAt" as never,
+      params: [MAINNET_ETH_USD_FEED, word(slot), word(value)] as never,
+    })
+  }
+}
+
 // Mock output per 1e18 DAI in: 0.99 tokens (off parity so a rate mixup shows in amounts) and
 // 1/3000 ETH (the price-feed stub's $3,000).
 const SWAP_STABLE_RATE = 99n * 10n ** 16n
@@ -933,6 +961,7 @@ export async function deployLocalOxideSandbox(params: {
     waitForReceipt: true,
   })
   const priceFeed = await deployMockPriceFeed(extendedClient)
+  await etchRelayerPriceFeed(publicClient, priceFeed)
   // The Pool draws deposit and withdrawal subsidies from distinct manager contracts; both stay
   // unfunded on sandbox (the relayer runs --allow-unprofitable and eats the gas itself).
   const subsidyManager = await deployDepositSubsidyManager(

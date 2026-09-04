@@ -6,7 +6,10 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
-import { withdrawalAmounts } from "../../../src/core/services/bridge/withdrawalAmounts"
+import {
+  swapWithdrawalAmounts,
+  withdrawalAmounts,
+} from "../../../src/core/services/bridge/withdrawalAmounts"
 
 const TIP = WITHDRAW_PROCESSOR_TIP.toString()
 
@@ -72,5 +75,48 @@ describe("withdrawalAmounts", () => {
 
     expect(a.grossAtomic).toBe(0n)
     expect(a.netAtomic).toBe(0n)
+  })
+})
+
+describe("swapWithdrawalAmounts", () => {
+  const swapRecord = {
+    amount: "100.35",
+    rawAmount: parseUnits("100.35", 18).toString(),
+    processorTip: TIP, // 0.1
+    swapOutput: "ETH" as const,
+    swapRelayerTip: parseUnits("0.15", 18).toString(),
+    swapFpcFundingCut: parseUnits("0.1", 18).toString(),
+    swapEstimatedOut: parseUnits("0.5", 18).toString(),
+    swapOutputDecimals: 18,
+  }
+
+  it("is undefined for a direct withdrawal", () => {
+    expect(swapWithdrawalAmounts({ amount: "120", processorTip: TIP })).toBeUndefined()
+  })
+
+  it("sums every pre-swap deduction into the fee and swaps the rest", () => {
+    const s = swapWithdrawalAmounts(swapRecord)!
+
+    expect(s.feeKnown).toBe(true)
+    expect(s.feeAtomic).toBe(parseUnits("0.35", 18))
+    expect(s.feeDisplay).toBe("0.35")
+    expect(s.swapInputAtomic).toBe(parseUnits("100", 18))
+    expect(s.estimate?.outAtomic).toBe(parseUnits("0.5", 18))
+    expect(s.estimate?.outDisplay).toBe("0.5")
+    expect(s.estimate?.rate).toBeCloseTo(0.005, 10)
+  })
+
+  it("carries no estimate when the record has no quote", () => {
+    const s = swapWithdrawalAmounts({ ...swapRecord, swapEstimatedOut: undefined })!
+
+    expect(s.feeKnown).toBe(true)
+    expect(s.estimate).toBeUndefined()
+  })
+
+  it("reports the fee unknown on a record without the FPC cut", () => {
+    const s = swapWithdrawalAmounts({ ...swapRecord, swapFpcFundingCut: undefined })!
+
+    expect(s.feeKnown).toBe(false)
+    expect(s.estimate).toBeUndefined()
   })
 })

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { CHAIN_POLL, mineBlocks } from "../support/chain"
+import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import {
   addVirtualAuthenticator,
   FLOW_TIMEOUT,
@@ -70,16 +70,17 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
 
   // Finalization is oxide's relayer over the Atlatl Pool. It needs the burn proven, which needs
   // blocks — nothing mines on its own under --no-ticker.
+  const mine = pacedMiner()
   await expect
     .poll(
       async () => {
-        await mineBlocks(1)
+        await mine()
         return (await erc20Balance(L1_RECIPIENT)) > l1Before
       },
-      { ...CHAIN_POLL, timeout: 600_000 },
+      { ...CHAIN_READ_POLL, timeout: 600_000 },
     )
     .toBe(true)
-  await expect.poll(async () => (await withdrawals(page))[0]?.phase, CHAIN_POLL).toBe("done")
+  await expect.poll(async () => (await withdrawals(page))[0]?.phase, CHAIN_READ_POLL).toBe("done")
 
   // The burn came out of the wallet, not out of thin air.
   await navigateTo(page, "Home")

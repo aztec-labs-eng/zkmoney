@@ -38,7 +38,9 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
 }))
 
-const { WithdrawalDetailModal } = await import("../src/ui/screens/WithdrawalDetailModal")
+const { WithdrawalDetailModal, withdrawalHeroAmount } = await import(
+  "../src/ui/screens/WithdrawalDetailModal"
+)
 
 declare global {
   // eslint-disable-next-line no-var
@@ -130,5 +132,54 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     await show(record({ amount: "0.1", rawAmount: TIP }))
 
     expect(labels()).not.toContain("Recipient receives")
+  })
+
+  // 100.35 gross − (0.1 tip + 0.1 FPC cut + 0.15 relayer tip) = 100 swapped at the quoted
+  // 0.5 ETH → rate 0.005.
+  const swapPatch: Partial<WithdrawalRecord> = {
+    amount: "100.35",
+    rawAmount: parseUnits("100.35", 18).toString(),
+    swapOutput: "ETH",
+    swapEscrow: `0x${"ee".repeat(20)}`,
+    swapRelayerTip: parseUnits("0.15", 18).toString(),
+    swapFpcFundingCut: parseUnits("0.1", 18).toString(),
+    swapEstimatedOut: parseUnits("0.5", 18).toString(),
+    swapOutputDecimals: 18,
+  }
+
+  it("renders a swap withdrawal in the output asset: estimate, rate, all-in fee, dual-figure foot", async () => {
+    await show(record(swapPatch))
+
+    expect(rows()).toEqual(
+      expect.arrayContaining([
+        ["Token", "ETH"],
+        ["Sent", "0.5"],
+        ["Exchange rate", "$1 = 0.005"],
+        ["Fee", "-$0.35"],
+        ["Sent", "$100.35 = 0.50175 ETH"],
+      ]),
+    )
+    expect(labels()).not.toContain("Recipient receives")
+    expect(labels().lastIndexOf("Sent")).toBe(labels().length - 1)
+  })
+
+  it("claims no output figure for a swap record without a quote", async () => {
+    await show(record({ ...swapPatch, swapEstimatedOut: undefined, swapOutputDecimals: undefined }))
+
+    expect(rows()).toEqual(
+      expect.arrayContaining([
+        ["Token", "ETH"],
+        ["Sent", "$100.35"],
+        ["Fee", "-$0.35"],
+      ]),
+    )
+    expect(labels()).not.toContain("Exchange rate")
+    expect(labels()).not.toContain("Recipient receives")
+    expect(labels().lastIndexOf("Sent")).toBe(labels().indexOf("Sent"))
+  })
+
+  it("leads the swap hero with dollars and the direct hero with the token", () => {
+    expect(withdrawalHeroAmount(record(swapPatch))).toBe("-$100.35")
+    expect(withdrawalHeroAmount(record())).toBe("-120 DAI")
   })
 })

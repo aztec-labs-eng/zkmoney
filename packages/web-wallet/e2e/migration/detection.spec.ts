@@ -12,7 +12,7 @@ import {
   raceErrorModal,
   readAccountStorage,
 } from "../support/browser"
-import { CHAIN_POLL, mineBlocks } from "../support/chain"
+import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import { navigateTo, pollBalance, waitForDepositPool } from "../support/wallet"
@@ -209,10 +209,11 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // both need blocks, and nothing mines on its own under --no-ticker. Success: the balance
     // residual is gone, so the action disappears while the modal stays for the still-unclaimed
     // SIPA on A.
+    const mine = pacedMiner()
     await expect
       .poll(
         async () => {
-          await mineBlocks(1)
+          await mine()
           if (await modal.getByText(/^failed/).isVisible()) {
             return `migration failed: ${await modal.innerText()}`
           }
@@ -220,7 +221,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
             ? "done"
             : "migrating"
         },
-        { ...CHAIN_POLL, timeout: MIGRATE_TIMEOUT },
+        { ...CHAIN_READ_POLL, timeout: MIGRATE_TIMEOUT },
       )
       .toBe("done")
     await expect(modal.getByText(/· balance/)).toHaveCount(0)
