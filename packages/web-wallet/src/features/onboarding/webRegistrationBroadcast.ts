@@ -3,8 +3,10 @@
  * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
  * for itself and spends the rail's only use.
  *
- * The account is not initialized here. The rail's policy would allow it; `railCarriesAccountSetup`
- * keeps it off, so the first batch on the sponsored rail folds it in instead.
+ * This is the account's first sponsored batch, so it is also where the account initializes: the
+ * rail's `BY_ANY` leaf admits the setup call beside the broadcast, and folding it in here is what
+ * leaves a registered wallet able to publish deposit addresses in the background — that refill
+ * rides the registered rail and cannot assert a passkey of its own.
  *
  * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; registration rides the same generic
  * `broadcast_sipa` — it is just one more intent (the registration record + its consent/domain/waiver
@@ -19,6 +21,7 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaBroadcast,
+  authorizeSponsoredBatch,
   claimFpcSponsoredFee,
   encodeRegistrationProofs,
   getSipaBroadcasterArtifact,
@@ -37,6 +40,7 @@ import {
 
 import { claimSponsorContext } from "./accountSetup"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 
@@ -85,10 +89,27 @@ export function createWebRegistrationBroadcaster(
         : {}),
     })
 
-    const { fpcAddress, fpcArtifact, railId, policy, subscribe } = await claimSponsorContext(
+    const sponsor = await claimSponsorContext(
       { wallet, account, contractService },
       RAIL_REGISTRATION_BROADCAST,
     )
+    const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+    // Only the account's own passkey can enable itself, and the assertion has to be taken before
+    // anything slow. The registration click is still the live gesture here: the claim ran on it,
+    // and this broadcast is the same session's next step.
+    let authorized: Awaited<ReturnType<typeof authorizeSponsoredBatch>> | undefined
+    if (subscribe?.setupPubkey) {
+      const authProvider = await getAuthService().getAuthProvider()
+      if (!authProvider) throw new Error("wallet is locked — cannot initialize the account")
+      authorized = await authorizeSponsoredBatch(
+        wallet,
+        contractService,
+        sponsor,
+        address,
+        authProvider,
+        [],
+      )
+    }
 
     // The PXE only simulates calls into contracts it holds an instance + artifact for, and at
     // onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
@@ -140,8 +161,12 @@ export function createWebRegistrationBroadcaster(
       railId,
       policy,
       user: address,
-      innerCalls: [broadcastCall],
-      classWitnesses: [],
+      // The account call leads the batch when present: the setup has to be in place before the
+      // broadcast the same tx pays for.
+      innerCalls: [...(authorized ? [authorized.accountCall.call] : []), broadcastCall],
+      classWitnesses: authorized ? [authorized.accountCall.classWitness] : [],
+      intentHashes: authorized?.intentHashes,
+      combinedAuthWitness: authorized?.combinedAuthWitness,
     }
     const txPayload = subscribe
       ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })

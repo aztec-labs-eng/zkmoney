@@ -76,6 +76,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { accountNeedsInit, claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
@@ -558,6 +559,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         appendToSipaPool(cacheKey, { ...entry, published: true })
       }
     } catch (err) {
+      // A registration message the rollup has not imported yet is the one error that resolves on
+      // its own, and the route gate already holds sponsored flows on it. Cooling down would make a
+      // freshly registered wallet sit out the whole window before its first address, so the next
+      // sync tick retries instead.
+      if (err instanceof RegistrationPendingError) return
       // ponytail: flat 5-min cooldown; the sync loop retries after it. No backoff ladder.
       console.warn("[sipaGateway] SIPA pool refill failed", err)
       this.refillBlockedUntil = Date.now() + 5 * 60_000

@@ -154,7 +154,7 @@ function manifestDeps(fpc: string, account: string, initialized = false) {
 }
 
 describe("the rail a flow declares decides what its subscribe leg carries", () => {
-  it("mints a NameClaim witness on the broadcast rail, and keeps the account setup call off it", async () => {
+  it("mints a NameClaim witness on the broadcast rail, and folds account setup in", async () => {
     const sponsor = await claimSponsorContext(
       manifestDeps("0xfpc4", "0xacc4"),
       RAIL_REGISTRATION_BROADCAST,
@@ -163,10 +163,20 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
     expect(sponsor.railId).toBe(0)
     expect(sponsor.policy).toBe(STRICT_POLICY)
     expect(sponsor.subscribe?.gate).toEqual({ kind: "nameClaim", ...NAME_CLAIM })
-    // Not a policy limit — `railCarriesAccountSetup` keeps setup off this rail even though the
-    // account is not initialized yet. It initializes on its first sponsored batch instead.
-    expect(sponsor.subscribe?.setupPubkey).toBeUndefined()
+    // The registration broadcast is the account's first sponsored batch, so it is where the
+    // account initializes — the rail's BY_ANY leaf admits the setup call beside the broadcast.
+    expect(sponsor.subscribe?.setupPubkey).toBe(SETUP_PUBKEY)
     expect(registrationGateWitness).not.toHaveBeenCalled()
+  })
+
+  it("leaves the broadcast rail's batch without a setup call once the account is initialized", async () => {
+    const sponsor = await claimSponsorContext(
+      manifestDeps("0xfpc4b", "0xacc4b", true),
+      RAIL_REGISTRATION_BROADCAST,
+    )
+
+    expect(sponsor.subscribe?.gate).toEqual({ kind: "nameClaim", ...NAME_CLAIM })
+    expect(sponsor.subscribe?.setupPubkey).toBeUndefined()
   })
 
   it("takes the registration message on the sponsored rail, and folds account setup in", async () => {
