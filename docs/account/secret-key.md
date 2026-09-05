@@ -62,6 +62,9 @@ engineers who don't need the full harness context.
 - **Supported today:** iCloud Keychain, Google Password Manager, 1Password, recognized FIDO2
   security keys (YubiKey, iOS 26.4+). **Refused (fail-closed):** everything else — Proton Pass,
   LastPass, Bitwarden, Dashlane, NordPass, Samsung Pass, Windows Hello, … .
+- **At rest, the MSK is cached on the device that derived it:** in the iOS Keychain behind
+  biometry, and on the web in the clear in the wallet origin's `localStorage`, proved against the
+  stored account before it is used again (see [Where the MSK lives at rest](#where-the-msk-lives-at-rest)).
 
 ---
 
@@ -577,10 +580,33 @@ protects it with **biometry or the device passcode**:
   (`react-native-keys` / `SecureKeys`); see
   [`README.md` › The secret key (MSK)](./README.md#the-secret-key-msk) for the storage attributes.
 
+The web wallet caches the MSK **in the clear** in the wallet origin's `localStorage`
+(`webwallet.msk`, beside the session pointers), an accepted risk: the laptop policy makes every
+re-derivation a phone ceremony, and a refresh, a new tab, or a pasted payment link would otherwise
+cost a QR scan each. What bounds it:
+
+- `commitSecret` writes the cache only with the passkey the session was entered with; a commit
+  without a passkey (the demo seed) caches nothing.
+- Before a cached key is handed out, `WebAlphaAuthService` proves it: the cache names the session
+  this tab is bound to, the credential has a breadcrumb with an address, the key re-derives the
+  storage id, and, through a deriver and an account reader the wallet injects, the derived address
+  equals both the breadcrumb's and the stored account's, whose passkey key and credential must also
+  match the breadcrumb. Anything short of that removes the cache and the pointers and leaves the
+  service locked, so front-core never registers a key for a cross-wired blob.
+- Logout, the wizard's log-out, "Forget this browser", and a mismatch remove it; every tab binds
+  its storage session once at boot and reloads when another tab moves the pointers, so a key never
+  ends up under another account's namespace.
+- Anyone with the browser profile reads it, and it also derives the L1 bootstrap key. There is no
+  encryption and no biometric gate on the web (owner decision, 2026-09-04).
+
 ---
 
 ## Open risks and caveats
 
+- **The web wallet's cached MSK is plain text in `localStorage`.** Anyone with the browser profile,
+  a same-origin script, or a malicious extension reads the key and its L1 bootstrap key. Accepted
+  by the owner over a passkey-wrapped or WebCrypto-wrapped cache; "Forget this browser" and logout
+  are the mitigations, and the restore proves the key against the stored account before use.
 - **PRF is the solo root of recovery.** Lose every device/credential that can produce the canonical
   PRF → lose the wallet. There is no escrow today; verify-before-commit catches a _wrong_ PRF but
   not a _lost_ one. There is no on-chain recovery entrypoint
@@ -614,6 +640,7 @@ protects it with **biometry or the device passcode**:
 | `PrfSlot` shared type                                                                          | [`@obsidion/core` types](../../packages/core/src/types/index.ts)                                                                                                                                                                                                                                                      |
 | Dual-salt request, AAGUID parse, slot pick at create, both-slot returns, security-key dispatch | [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)                                                                                                                                                                                                                 |
 | Create/recover orchestration, commit-after-verify, MSK cache                                   | [`MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)                                                                                                                                                                                                     |
+| Web: route-bound create/recover, plain-text MSK cache, proved restore, session binding         | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts), [`sessionPointerGuard.ts`](../../packages/web-wallet/src/features/identity/sessionPointerGuard.ts)                        |
 | Persisted slot/AAGUID/address (iCloud-synced)                                                  | [`PasskeyIdentityMapStore.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyIdentityMapStore.ts)                                                                                                                                                                                                   |
 | Typed create error + AAGUID→name + steering copy; onboarding catch decision                    | [`passkeyCreateError.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/passkeyCreateError.ts), [`providerSteering.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/providerSteering.ts), [`resolveCreateError.ts`](../../packages/mobile/wallet-mobile/src/onboarding/resolveCreateError.ts) |
 | R10 verify-before-commit selection                                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |

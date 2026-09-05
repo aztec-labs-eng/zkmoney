@@ -4,8 +4,10 @@ import { saveWalletIdentity, loadWalletIdentity } from "../src/features/identity
 import {
   getActiveCredentialId,
   getActiveStorageId,
+  readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
+  writeCachedMsk,
 } from "../src/platform/storage/activeStorage"
 
 describe("logout", () => {
@@ -19,11 +21,13 @@ describe("logout", () => {
     saveWalletIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
     setActiveStorageId("aaa")
     setActiveCredentialId("cred-a")
+    writeCachedMsk({ v: 1, storageId: "aaa", credentialId: "cred-a", msk: `0x${"11".repeat(32)}` })
     localStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
     logout()
     expect(loadWalletIdentity()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
+    expect(readCachedMsk()).toBeNull()
     expect(localStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("keep")
     expect(assign).toHaveBeenCalledWith("/claim")
   })

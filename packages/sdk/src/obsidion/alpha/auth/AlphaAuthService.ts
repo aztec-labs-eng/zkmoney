@@ -72,7 +72,10 @@ export interface AlphaAuthService {
   /** Build an AlphaAuthProvider from the stored credential for the current account. */
   getAuthProvider(): Promise<AlphaAuthProvider | undefined>
 
-  /** Get the Aztec secret key (MSK) from platform-specific secure storage. */
+  /**
+   * The Aztec secret key (MSK) the implementation holds or can restore from its own store (the
+   * iOS Keychain, the web wallet's local-storage cache); `undefined` means locked.
+   */
   getSecretKey(): Promise<Fr | undefined>
 
   /**
@@ -131,10 +134,10 @@ export interface AlphaAuthService {
   recordRecoveryMetadata(meta: RecoveryMetadata): Promise<void>
 
   /**
-   * Commit a verified MSK: reseed the Keychain (mobile) / vault (test) and seed
-   * the MSK + provider caches. The ONLY place the secret is persisted and caches
-   * are mutated — recover never reseeds until the caller has verified the
-   * candidate's derived address against the stored one.
+   * Commit a verified MSK: reseed the Keychain (mobile) / vault (test) / plain-text local-storage
+   * cache (web) and seed the MSK + provider caches. The ONLY place the secret is persisted and
+   * caches are mutated — recover never reseeds until the caller has verified the candidate's
+   * derived address against the stored one.
    */
   commitSecret(input: CommitSecretInput): Promise<void>
 

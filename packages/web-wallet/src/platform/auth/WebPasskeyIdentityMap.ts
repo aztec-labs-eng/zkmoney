@@ -5,6 +5,17 @@ import {
   WEB_STORAGE_PREFIX,
 } from "../storage/WebStorageAdapter"
 const MAP_VERSION = 1
+const LOCK_NAME = "webwallet.passkey-identity-map"
+
+/** Web Locks where the browser has them; a same-tab queue where it does not (tests, old engines). */
+let queue: Promise<unknown> = Promise.resolve()
+async function withMapLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = (globalThis.navigator as (Navigator & { locks?: LockManager }) | undefined)?.locks
+  if (locks?.request) return locks.request(LOCK_NAME, fn) as Promise<T>
+  const run = queue.then(fn, fn)
+  queue = run.catch(() => {})
+  return run
+}
 
 /** `usertag` is the claimed tag in the exact form that hashes to the on-chain nameHash. */
 type StoredEntry = RecoveryMetadata & { rpId: string; createdAt: number; usertag?: string }
@@ -50,16 +61,22 @@ export function usertagFor(rpId: string, credentialId: string): string | undefin
   return entry?.rpId === rpId ? entry.usertag : undefined
 }
 
-export function rememberUsertag(rpId: string, credentialId: string, usertag: string): void {
-  const map = readMap()
-  const entry = map?.entries[credentialId]
-  if (!map || entry?.rpId !== rpId || entry.usertag === usertag) return
-  map.entries[credentialId] = { ...entry, usertag }
-  try {
-    localStorage.setItem(WEB_STORAGE_PREFIX + STORAGE_KEY, JSON.stringify(map))
-  } catch {
-    // A full localStorage only costs the hint.
-  }
+export function rememberUsertag(
+  rpId: string,
+  credentialId: string,
+  usertag: string,
+): Promise<void> {
+  return withMapLock(async () => {
+    const map = readMap()
+    const entry = map?.entries[credentialId]
+    if (!map || entry?.rpId !== rpId || entry.usertag === usertag) return
+    map.entries[credentialId] = { ...entry, usertag }
+    try {
+      localStorage.setItem(WEB_STORAGE_PREFIX + STORAGE_KEY, JSON.stringify(map))
+    } catch {
+      // A full localStorage only costs the hint.
+    }
+  })
 }
 
 /**
@@ -88,17 +105,19 @@ export class WebPasskeyIdentityMap {
   }
 
   async upsert(meta: RecoveryMetadata): Promise<void> {
-    const map = await this.load()
-    // Spread the existing entry first: re-recording a credential (every /enter) must not drop
-    // the usertag hint written after the claim.
-    const previous = map.entries[meta.credentialId]
-    map.entries[meta.credentialId] = {
-      ...previous,
-      ...meta,
-      rpId: this.rpId,
-      createdAt: Date.now(),
-    }
-    await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
+    await withMapLock(async () => {
+      const map = await this.load()
+      // Spread the existing entry first: re-recording a credential (every /enter) must not drop
+      // the usertag hint written after the claim.
+      const previous = map.entries[meta.credentialId]
+      map.entries[meta.credentialId] = {
+        ...previous,
+        ...meta,
+        rpId: this.rpId,
+        createdAt: Date.now(),
+      }
+      await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
+    })
   }
 
   async get(credentialId: string): Promise<RecoveryMetadata | undefined> {
@@ -115,6 +134,6 @@ export class WebPasskeyIdentityMap {
   }
 
   async clear(): Promise<void> {
-    await this.storage.removeItem(STORAGE_KEY)
+    await withMapLock(() => this.storage.removeItem(STORAGE_KEY))
   }
 }
