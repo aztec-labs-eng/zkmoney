@@ -46,7 +46,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({ obsidionWallet: h.wallet }),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => {
-  const auth = () => ({ unlock: h.unlock, probePhoneReach: h.probePhoneReach, clear: h.clear })
+  const auth = () => ({
+    unlock: h.unlock,
+    probePhoneReach: h.probePhoneReach,
+    clear: h.clear,
+    lockOut: h.clear,
+  })
   return { getAuthService: auth, peekAuthService: auth }
 })
 vi.mock("../src/config/env", async (importOriginal) => ({
