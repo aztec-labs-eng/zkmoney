@@ -32,8 +32,8 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
     recordRecoveryMetadata: h.recordRecoveryMetadata,
   }),
 }))
-vi.mock("../src/platform/storage/activeStorage", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/platform/storage/activeStorage")>()),
+vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/platform/storage/handoffMaterial")>()),
   awaitHandoffMaterial: h.awaitHandoffMaterial,
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
@@ -209,6 +209,21 @@ describe("resolveHandoff", () => {
     expect(h.awaitHandoffMaterial).toHaveBeenCalledTimes(1)
     expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
     expect(h.adoptKnownPasskey).toHaveBeenCalledWith(hints)
+  })
+
+  it("material that does not derive this browser's own record is spent, then the ceremony decides", async () => {
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    // The campaign evaluated one slot; this browser recorded the account under the other.
+    h.recoverFromHandoffMaterial.mockResolvedValue(
+      recovered({ candidates: { first }, expectedAddress: SECOND_ADDR }),
+    )
+    h.adoptKnownPasskey.mockResolvedValue(recovered({ expectedAddress: SECOND_ADDR }))
+    const registry = vi.fn(absent)
+    h.tiers = [tier("registry", registry)]
+    const resolved = await resolveHandoff(wallet, config, hints, gate)
+    expect(resolved.slot).toBe("second")
+    expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
+    expect(registry).not.toHaveBeenCalled()
   })
 
   it("the session's own key serves a hand-off for the same passkey with no ceremony", async () => {

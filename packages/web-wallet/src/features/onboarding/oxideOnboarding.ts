@@ -35,6 +35,7 @@ import {
   type OxideRegistrationStage,
   type OxideSignDeps,
   type RegistrationBroadcaster,
+  type ResolvedMsk,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
@@ -58,11 +59,11 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
-import { PasskeyPolicyError } from "../../platform/auth/passkeyErrors"
+import { NoPrfError, PasskeyPolicyError } from "../../platform/auth/passkeyErrors"
 import type { CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { awaitHandoffMaterial } from "../../platform/storage/activeStorage"
+import { awaitHandoffMaterial } from "../../platform/storage/handoffMaterial"
 import { handoffAnchorTiers, recoveryAnchorTiers, requireResolved } from "./recoveryProbes"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
@@ -235,7 +236,13 @@ export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySour
       HANDOFF_MATERIAL_WAIT_MS,
     )
     if (material) {
-      return { kind: "handoff", result: await service.recoverFromHandoffMaterial(material) }
+      try {
+        return { kind: "handoff", result: await service.recoverFromHandoffMaterial(material) }
+      } catch (err) {
+        // Material with no usable candidate is spent, and what follows decides. A rotated
+        // credential is refused here as it would be after a ceremony.
+        if (!(err instanceof NoPrfError)) throw err
+      }
     }
   }
   const cached = await service.recoverFromCache()
@@ -352,7 +359,13 @@ export async function resolveHandoff(
     return result
   }
   let { recovered, source } = await keyMaterial({ ...hints, handoff: true }, gate)
-  let result = await decide(recovered)
+  // Bridge material that does not derive this browser's own record for its passkey (the campaign
+  // evaluates one slot) is no candidate for that record: it is spent, and the ceremony decides.
+  const usable =
+    source !== "handoff" ||
+    !recovered.expectedAddress ||
+    (await candidateDeriving(recovered, recovered.expectedAddress, deriveAddress)) !== undefined
+  let result: ResolvedMsk = usable ? await decide(recovered) : { kind: "unknown" }
   // Bridge material no anchor names was taken once and is gone; the ceremony decides as before.
   if (result.kind === "unknown" && source === "handoff") {
     recovered = await ceremonyPath(
