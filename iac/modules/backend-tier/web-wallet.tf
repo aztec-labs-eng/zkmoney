@@ -16,6 +16,7 @@ module "web_wallet" {
   secrets_path_prefix    = module.secrets["web-wallet"].path_prefix
   runtime_secret_arns    = [module.secrets["web-wallet"].arn_pattern, module.secrets["web-wallet"].path_arn]
   proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
+  campaign_origin        = var.web_wallet_campaign_origin
 }
 
 # Wildcard record for preview hosts. Specific records (api., wallet., addresses., cdn.) win over

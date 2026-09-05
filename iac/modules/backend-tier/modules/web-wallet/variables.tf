@@ -15,6 +15,12 @@ variable "preview_wildcard_alias" {
   default     = null
 }
 
+variable "campaign_origin" {
+  description = "Origin of the launch campaign allowed to frame /bridge.html (e.g. \"https://launch.staging.zk.money\"): adds a frame-ancestors response-headers policy and a /bridge.html behavior on the canonical distribution, and exempts that path from basic auth on the canonical host. Needs exactly one alias. Null = no bridge behavior, everything DENY."
+  type        = string
+  default     = null
+}
+
 variable "acm_certificate_arn" {
   description = "ACM cert ARN in us-east-1 (CloudFront requirement). Required when aliases or preview_wildcard_alias is non-empty."
   type        = string

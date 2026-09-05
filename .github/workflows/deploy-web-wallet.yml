@@ -234,6 +234,10 @@ jobs:
           # above stay set. The build refuses it on mainnet — never set it on production.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          # The launch campaign: admission verify, the hand-off anchor tier, and the origin the
+          # bridge page accepts key material from. Staging sets it; production leaves it unset until
+          # the campaign's prod alias exists. VITE_ADMISSION_GATE is deliberately never set here.
+          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: pnpm --filter @obsidion/web-wallet build
 
       - name: Assert baked config reached the bundle
@@ -241,12 +245,19 @@ jobs:
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           V_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: |
           cd packages/web-wallet
           check() { grep -rqF "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
           check "$S_NODE" "node URL"
           check "$S_L1" "L1 RPC URL"
           [ -z "$V_HASH" ] || check "$V_HASH" "Predicate verification hash"
+          # The bridge page is its own file, so its origin is asserted there, normalised as the
+          # page bakes it.
+          if [ -n "$V_CAMPAIGN" ]; then
+            origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$V_CAMPAIGN")"
+            grep -qF "$origin" dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
+          fi
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
