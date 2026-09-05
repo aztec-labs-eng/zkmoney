@@ -70,6 +70,9 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           setToEnter(true)
           return
         }
+        // The session moved while the prompt was open: its owner (a commit here, the guard's
+        // reload after another tab's change) settles the screen.
+        if (e instanceof Error && e.name === "SessionChangedError") return
         if (isPasskeyPolicyError(e)) {
           fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
           setRefusal({ name: e.name, message: e.message })

@@ -249,6 +249,19 @@ describe("UnlockGate under the phone policy", () => {
     expect(unlockButton()).toBeDefined()
   })
 
+  it("a session that changed while the prompt was open ends the click quietly", async () => {
+    const { SessionChangedError } = await import("../src/platform/auth/passkeyErrors")
+    h.wallet = new FakeWallet()
+    h.unlock.mockRejectedValueOnce(new SessionChangedError())
+    await render()
+    await clickUnlock()
+    await clickContinue()
+    expect(container.textContent).not.toContain("enter route")
+    expect(byTestId("unlock-refused")).toBeNull()
+    expect(h.retryUnlock).not.toHaveBeenCalled()
+    expect(unlockButton()).toBeDefined()
+  })
+
   it("an unlock that finds no passkey session goes to /enter", async () => {
     const { NoPasskeySessionError } = await import("../src/platform/auth/passkeyErrors")
     h.wallet = new FakeWallet()

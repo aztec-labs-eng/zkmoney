@@ -40,11 +40,16 @@ describe("cached master key", () => {
       "a key without the prefix",
       JSON.stringify({ v: 1, storageId: "s", credentialId: "c", msk: "1f".repeat(32) }),
     ],
-  ])("removes a blob this wallet did not write (%s)", (_name, raw) => {
-    localStorage.setItem("webwallet.msk", raw)
-    expect(readCachedMsk()).toBeNull()
-    expect(localStorage.getItem("webwallet.msk")).toBeNull()
-  })
+  ])(
+    "reads a blob this wallet did not write (%s) as no cache, and leaves it for the next commit",
+    (_name, raw) => {
+      localStorage.setItem("webwallet.msk", raw)
+      expect(readCachedMsk()).toBeNull()
+      expect(localStorage.getItem("webwallet.msk")).toBe(raw)
+      writeCachedMsk({ v: 1, storageId: "s", credentialId: "c", msk: MSK })
+      expect(readCachedMsk()).not.toBeNull()
+    },
+  )
 
   it("goes with the pointers", () => {
     setActiveStorageId("s")
