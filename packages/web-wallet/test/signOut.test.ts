@@ -1,4 +1,7 @@
-/** Signing out drops the key and this tab's binding whatever the store does; the wizard keeps its pointers. */
+/**
+ * Signing out ends the in-memory session at the call, then removes the tuple under the session lock
+ * and unbinds the tab only once the store has let it go; the wizard keeps its pointers.
+ */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({ lockOut: vi.fn() }))
@@ -45,6 +48,33 @@ describe("signOut", () => {
     expect(getActiveStorageId()).toBe("s")
     expect(boundSession()).toEqual({ storageId: "s", credentialId: "c" })
     expect(h.lockOut).toHaveBeenCalledTimes(1)
+  })
+
+  it("a removal that fails half-way keeps the tab bound, and a retry finishes the job", async () => {
+    const original = Storage.prototype.removeItem
+    let refuseOnce = true
+    const blocked = vi
+      .spyOn(Storage.prototype, "removeItem")
+      .mockImplementation(function (this: Storage, key: string) {
+        if (refuseOnce && key === "webwallet.msk") {
+          refuseOnce = false
+          throw new Error("blocked")
+        }
+        return original.call(this, key)
+      })
+    try {
+      await expect(signOut()).rejects.toThrow(/blocked/)
+      expect(readCachedMsk()).not.toBeNull()
+      expect(getActiveStorageId()).toBe("s")
+      expect(boundSession()).toEqual({ storageId: "s", credentialId: "c" })
+      await signOut()
+    } finally {
+      blocked.mockRestore()
+    }
+    expect(readCachedMsk()).toBeNull()
+    expect(getActiveStorageId()).toBeNull()
+    expect(boundSession()).toBeNull()
+    expect(h.lockOut).toHaveBeenCalledTimes(2)
   })
 
   it("a store that refuses still ends the in-memory session, and leaves the tab bound to what it kept", async () => {
