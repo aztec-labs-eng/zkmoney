@@ -449,8 +449,8 @@ async function createSponsoredLinkFlow(
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
-  // Web holds no MSK at rest — a locked session would derive random secrets, and the signing
-  // ceremony that unlocks it runs too late to help. Fail before any funds move.
+  // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
+  // too late to help. Fail before any funds move.
   const masterSecret = await getAuthService().getSecretKey()
   if (!masterSecret) throw new Error("wallet is locked — unlock before creating a paylink")
 
