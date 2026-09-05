@@ -50,7 +50,6 @@ export interface IntraRollupMigrationDeps {
   to: {
     portal: Hex
     sipaFactory: Hex
-    pool: Hex
     depositFeeStore: Hex
   }
   /** Read-only L1 client — the service never signs an L1 transaction. */

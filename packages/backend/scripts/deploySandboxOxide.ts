@@ -1043,6 +1043,7 @@ export async function deployLocalOxideSandbox(params: {
     owner,
     portalContract.address,
     priceFeed,
+    EthAddress.fromString(shared.sipaFactory),
   )
   const withdrawalSubsidyManager = await deployWithdrawalSubsidyManager(
     extendedClient,
