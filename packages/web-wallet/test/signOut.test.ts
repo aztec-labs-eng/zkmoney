@@ -29,28 +29,28 @@ describe("signOut", () => {
     bindSession({ storageId: "s", credentialId: "c" })
   })
 
-  it("drops the cache, the pointers and the binding, and ends the in-memory session", () => {
-    signOut()
+  it("drops the cache, the pointers and the binding, and ends the in-memory session", async () => {
+    await signOut()
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
     expect(boundSession()).toBeNull()
     expect(h.clear).toHaveBeenCalledTimes(1)
   })
 
-  it("keeping the pointers keeps the binding too; the cache still goes", () => {
-    signOut({ keepPointers: true })
+  it("keeping the pointers keeps the binding too; the cache still goes", async () => {
+    await signOut({ keepPointers: true })
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBe("s")
     expect(boundSession()).toEqual({ storageId: "s", credentialId: "c" })
     expect(h.clear).toHaveBeenCalledTimes(1)
   })
 
-  it("a store that refuses still ends the in-memory session and unbinds the tab", () => {
+  it("a store that refuses still ends the in-memory session and unbinds the tab", async () => {
     const blocked = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
       throw new Error("blocked")
     })
     try {
-      expect(() => signOut()).toThrow(/blocked/)
+      await expect(signOut()).rejects.toThrow(/blocked/)
     } finally {
       blocked.mockRestore()
     }

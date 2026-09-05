@@ -17,13 +17,13 @@ describe("logout", () => {
     Object.defineProperty(window, "location", { value: { assign }, writable: true })
   })
 
-  it("clears the identity and the active account pointers, then hard-reloads", () => {
+  it("clears the identity and the active account pointers, then hard-reloads", async () => {
     saveWalletIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
     setActiveStorageId("aaa")
     setActiveCredentialId("cred-a")
     writeCachedMsk({ v: 1, storageId: "aaa", credentialId: "cred-a", msk: `0x${"11".repeat(32)}` })
     localStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
-    logout()
+    await logout()
     expect(loadWalletIdentity()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
