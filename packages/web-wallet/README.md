@@ -404,7 +404,8 @@ without the flag carries none of it. Caveats and how to read a report:
 4. **Web origin:** `wallet.zk.money` (related-origins/AASA asks filed; PRF device-parity testing
    deferred — software parity runs in CI).
 5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed from
-   source, OPFS-sqlite storage, memory-only MSK.
+   source, OPFS-sqlite storage, the MSK cached in the clear in `localStorage` beside the session
+   pointers (an accepted risk; see `docs/account/secret-key.md`).
 
 ## External dependencies (tracked in roadmap §3)
 
