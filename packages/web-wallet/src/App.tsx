@@ -213,10 +213,10 @@ function SipaDepositsMount() {
 /**
  * Wallet routes require an entered identity (a name is NOT required — nameless
  * accounts are prompted to register from Home), waitlist admission (granted, or
- * a confirmed registration — the paid queue-skip), and an unlocked MSK: after a
- * refresh the key is memory-lost, so UnlockGate holds the surface behind a
- * passkey re-assert. Visitors failing the first two go to /claim, whose steps
- * (invite, pending-deposit) are the right surface for both.
+ * a confirmed registration — the paid queue-skip), and an unlocked MSK: a
+ * refresh reopens from the cached key, and UnlockGate holds the surface behind a
+ * passkey re-assert when there is none. Visitors failing the first two go to
+ * /claim, whose steps (invite, pending-deposit) are the right surface for both.
  */
 function WalletGate() {
   const location = useLocation()
