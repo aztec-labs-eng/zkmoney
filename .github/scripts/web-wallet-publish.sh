@@ -43,6 +43,13 @@ fi
   echo "unhashed sqlite runtime assets missing from ${DIST}/assets — broken build" >&2
   exit 1
 }
+# The campaign's frame loads this path on the canonical host; a stale dist without it would
+# publish a 404 the CDN then caches.
+[ -f "${DIST}/bridge.html" ] || {
+  echo "no ${DIST}/bridge.html — the build did not emit the hand-off bridge page" >&2
+  exit 1
+}
+node packages/web-wallet/scripts/assert-bridge-standalone.mjs
 
 REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
 

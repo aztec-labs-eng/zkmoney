@@ -235,9 +235,11 @@ jobs:
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # The launch campaign: admission verify, the hand-off anchor tier, and the origin the
-          # bridge page accepts key material from. Staging sets it; production leaves it unset until
-          # the campaign's prod alias exists. VITE_ADMISSION_GATE is deliberately never set here.
-          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          # bridge page accepts key material from. WEB_WALLET_CAMPAIGN_URL is a repository variable
+          # (staging's), which a production build would inherit, so it is baked for staging only until
+          # the campaign has a prod alias and an environment-scoped value. VITE_ADMISSION_GATE is
+          # deliberately never set here.
+          VITE_CAMPAIGN_URL: ${{ (github.event_name == 'push' || inputs.target != 'prod') && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
         run: pnpm --filter @obsidion/web-wallet build
 
       - name: Assert baked config reached the bundle
@@ -245,7 +247,7 @@ jobs:
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           V_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
-          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          V_CAMPAIGN: ${{ (github.event_name == 'push' || inputs.target != 'prod') && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
         run: |
           cd packages/web-wallet
           check() { grep -rqF "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }

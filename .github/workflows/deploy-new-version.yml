@@ -421,15 +421,16 @@ jobs:
           # Optional kill switch ("true" = screening off); the build refuses it on mainnet.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # The launch campaign (see deploy-web-wallet.yml); production leaves it unset.
-          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          # The launch campaign (see deploy-web-wallet.yml): a repository variable production would
+          # inherit, so staging only.
+          VITE_CAMPAIGN_URL: ${{ inputs.target != 'prod' && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
         run: pnpm --filter @obsidion/web-wallet build
 
       - name: Assert the campaign origin reached the bridge page
         env:
-          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          V_CAMPAIGN: ${{ inputs.target != 'prod' && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
         run: |
-          [ -z "$V_CAMPAIGN" ] && exit 0
+          [ -n "$V_CAMPAIGN" ] || exit 0
           origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$V_CAMPAIGN")"
           grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
 

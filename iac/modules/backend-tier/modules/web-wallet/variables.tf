@@ -19,6 +19,11 @@ variable "campaign_origin" {
   description = "Origin of the launch campaign allowed to frame /bridge.html (e.g. \"https://launch.staging.zk.money\"): adds a frame-ancestors response-headers policy and a /bridge.html behavior on the canonical distribution, and exempts that path from basic auth on the canonical host. Needs exactly one alias. Null = no bridge behavior, everything DENY."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.campaign_origin == null || can(regex("^https://[a-z0-9.-]+(:[0-9]+)?$", var.campaign_origin))
+    error_message = "campaign_origin must be a bare https origin (scheme + host, no path or trailing slash): it is written into a frame-ancestors directive verbatim."
+  }
 }
 
 variable "acm_certificate_arn" {

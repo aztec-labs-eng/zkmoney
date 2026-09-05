@@ -48,7 +48,7 @@ export function rpId(): string {
   // suffix of both origins, so no related-origins document is involved). NEVER
   // window.location.hostname (the campaign subdomain), which would bind the credential to a host the
   // wallet can't assert against.
-  return import.meta.env.VITE_PASSKEY_RP_ID || "localhost"
+  return import.meta.env.VITE_PASSKEY_RP_ID ?? "localhost"
 }
 
 export interface CampaignIdentity {

@@ -54,8 +54,6 @@ export type WebWalletConfig = {
    * sandbox and self-hosted setups.
    */
   campaignUrl: string
-  /** `campaignUrl` as an origin, "" when unset. */
-  campaignOrigin: string
   /**
    * Whether wallet entry asks the campaign for admission (`VITE_ADMISSION_GATE=true`). Off, every
    * passkey enters; on, the config refuses to load without a campaign to ask.
@@ -249,6 +247,13 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
 /** Env-resolved half; the oxide pointer only ever comes from the profile version, so `mergeProfileConfig` completes it. */
 export type BaseWebWalletConfig = Omit<WebWalletConfig, "oxideProfile">
 
+/** The campaign URL as baked, once its origin has passed the bridge's rule (see campaignOrigin.ts). */
+function resolveCampaignUrl(env: { VITE_CAMPAIGN_URL?: string }): string {
+  const url = env.VITE_CAMPAIGN_URL ?? ""
+  campaignOriginFrom(url)
+  return url
+}
+
 export function loadConfig(
   env: Record<string, string | undefined> = import.meta.env,
   runtime: RuntimeEndpoints = runtimeEndpoints(),
@@ -278,8 +283,7 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
-    campaignUrl: env.VITE_CAMPAIGN_URL ?? "",
-    campaignOrigin: campaignOriginFrom(env.VITE_CAMPAIGN_URL),
+    campaignUrl: resolveCampaignUrl(env),
     admissionGate: admissionGateFrom(env),
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: resolveEnclaveUrl(env, network, runtime),

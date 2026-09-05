@@ -137,6 +137,14 @@ resource "aws_lambda_permission" "svc_proxy_url" {
 # including the SPA fallback. Deliberately no CSP — a strict one bricks wasm proving. The one
 # exception is the bridge policy below: /bridge.html carries `frame-ancestors <campaign origin>`
 # in place of DENY, and nothing else.
+locals {
+  isolation_headers = {
+    "Cross-Origin-Opener-Policy"   = "same-origin"
+    "Cross-Origin-Embedder-Policy" = "require-corp"
+    "Permissions-Policy"           = "camera=(), microphone=(), geolocation=(), payment=()"
+  }
+}
+
 resource "aws_cloudfront_response_headers_policy" "security" {
   name    = "${var.bucket_name}-headers"
   comment = "cross-origin isolation + security headers for ${var.bucket_name}"
@@ -154,20 +162,13 @@ resource "aws_cloudfront_response_headers_policy" "security" {
   }
 
   custom_headers_config {
-    items {
-      header   = "Cross-Origin-Opener-Policy"
-      value    = "same-origin"
-      override = true
-    }
-    items {
-      header   = "Cross-Origin-Embedder-Policy"
-      value    = "require-corp"
-      override = true
-    }
-    items {
-      header   = "Permissions-Policy"
-      value    = "camera=(), microphone=(), geolocation=(), payment=()"
-      override = true
+    dynamic "items" {
+      for_each = local.isolation_headers
+      content {
+        header   = items.key
+        value    = items.value
+        override = true
+      }
     }
   }
 }
@@ -194,20 +195,13 @@ resource "aws_cloudfront_response_headers_policy" "bridge" {
   }
 
   custom_headers_config {
-    items {
-      header   = "Cross-Origin-Opener-Policy"
-      value    = "same-origin"
-      override = true
-    }
-    items {
-      header   = "Cross-Origin-Embedder-Policy"
-      value    = "require-corp"
-      override = true
-    }
-    items {
-      header   = "Permissions-Policy"
-      value    = "camera=(), microphone=(), geolocation=(), payment=()"
-      override = true
+    dynamic "items" {
+      for_each = local.isolation_headers
+      content {
+        header   = items.key
+        value    = items.value
+        override = true
+      }
     }
   }
 }

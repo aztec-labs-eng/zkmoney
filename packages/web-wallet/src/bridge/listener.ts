@@ -2,7 +2,8 @@
  * The frame's one job: take a valid message from its parent on the campaign origin, store it as
  * hand-off material, and acknowledge. Anything else is ignored without a reply. The material's
  * `derivedAt` is stored as received, so a re-post cannot refresh it; the active pointers, the
- * identity and the breadcrumbs are never touched.
+ * identity and the breadcrumbs are never touched. A write that fails (storage refused or full)
+ * is not acknowledged, so the campaign never believes material landed that did not.
  */
 import { writeHandoffMaterial, type HandoffMaterial } from "../platform/storage/handoffMaterial"
 import { ACK_TYPE, BRIDGE_VERSION, validateBridgeMessage } from "./protocol"
@@ -16,7 +17,7 @@ export type BridgeEnv = {
 export type BridgeSeams = {
   write?: (material: HandoffMaterial) => void
   /** The frame's parent, for a page that is framed; tests stand a port in. */
-  parentOf?: (win: Window) => unknown
+  parentOf?: (win: Window) => MessageEventSource | null
 }
 
 export function installBridge(win: Window, env: BridgeEnv, seams: BridgeSeams = {}): () => void {
@@ -29,14 +30,18 @@ export function installBridge(win: Window, env: BridgeEnv, seams: BridgeSeams = 
     const verdict = validateBridgeMessage(event.data, { rpId: env.rpId })
     if (!verdict.ok) return
     const m = verdict.message
-    write({
-      v: 1,
-      derivedAt: m.derivedAt,
-      rpId: m.rpId,
-      credentialId: m.credentialId,
-      pubkeyHex: `0x${m.pubkeyHex}`,
-      candidates: m.candidates,
-    })
+    try {
+      write({
+        v: 1,
+        derivedAt: m.derivedAt,
+        rpId: m.rpId,
+        credentialId: m.credentialId,
+        pubkeyHex: `0x${m.pubkeyHex}`,
+        candidates: m.candidates,
+      })
+    } catch {
+      return
+    }
     ;(event.source as Window).postMessage(
       { v: BRIDGE_VERSION, type: ACK_TYPE, nonce: m.nonce },
       { targetOrigin: event.origin },

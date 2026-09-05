@@ -5,6 +5,7 @@ import bakedProfile from "virtual:baked-config-profile"
 import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { BootSplash } from "./ui/PxeBoot"
 import { demoScenario } from "./dev/demoFlag"
+import { sweepExpiredHandoffMaterial } from "./platform/storage/handoffMaterial"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too).
@@ -48,6 +49,7 @@ let bootAttempt: Promise<WebBootConfig> | undefined
  */
 async function resolveAndSeed(): Promise<WebBootConfig> {
   const resolved = await resolveBootConfig({ bakedProfile })
+  void sweepExpiredHandoffMaterial()
   const scenario = import.meta.env.DEV ? demoScenario() : null
   if (scenario) {
     const { seedDemo } = await import("./dev/seedDemo")
