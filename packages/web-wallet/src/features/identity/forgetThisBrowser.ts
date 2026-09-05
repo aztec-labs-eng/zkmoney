@@ -24,7 +24,7 @@ export async function forgetThisBrowser(): Promise<void> {
     service?.lockOut()
     await withSessionLock(async () => {
       webStorage.clearAllNamespaces()
-      signOutNow({}, service)
+      signOutNow()
       for (const key of Object.keys(localStorage)) {
         if (
           key.startsWith("webwallet.") &&

@@ -245,6 +245,28 @@ describe("UnlockGate under the phone policy", () => {
     expect(h.unlock).not.toHaveBeenCalled()
   })
 
+  it("a chooser exit whose sign-out the store refuses stays put and reports", async () => {
+    const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
+    const { showReportableError } = await import("../src/errors/errorModal")
+    h.wallet = new FakeWallet()
+    h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
+    await render()
+    await clickUnlock()
+    await clickContinue()
+    const blocked = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("blocked")
+    })
+    try {
+      await act(async () => byTestId("unlock-choose-passkey")!.click())
+      await flush()
+    } finally {
+      blocked.mockRestore()
+    }
+    expect(h.assign).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain("enter route")
+    expect(showReportableError).toHaveBeenCalled()
+  })
+
   it("reads this tab's bound passkey, not a pointer another tab has since moved", async () => {
     const { setActiveCredentialId } = await import("../src/platform/storage/activeStorage")
     setActiveCredentialId("someone-else")

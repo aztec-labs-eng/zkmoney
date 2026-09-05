@@ -47,7 +47,7 @@ describe("signOut", () => {
     expect(h.lockOut).toHaveBeenCalledTimes(1)
   })
 
-  it("a store that refuses still ends the in-memory session and unbinds the tab", async () => {
+  it("a store that refuses still ends the in-memory session, and leaves the tab bound to what it kept", async () => {
     const blocked = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
       throw new Error("blocked")
     })
@@ -57,6 +57,7 @@ describe("signOut", () => {
       blocked.mockRestore()
     }
     expect(h.lockOut).toHaveBeenCalledTimes(1)
-    expect(boundSession()).toBeNull()
+    expect(boundSession()).toEqual({ storageId: "s", credentialId: "c" })
+    expect(getActiveStorageId()).toBe("s")
   })
 })

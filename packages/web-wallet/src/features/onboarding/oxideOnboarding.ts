@@ -253,14 +253,13 @@ export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySour
 }
 
 async function ceremonyFor(request: CeremonyRequest): Promise<RecoverPasskeyResult> {
+  if (request.discover) return getAuthService().recoverPasskey({ discover: true })
   return request.credentialId && request.pubkeyHex
     ? await getAuthService().adoptKnownPasskey({
         credentialId: request.credentialId,
         pubkeyHex: request.pubkeyHex,
       })
-    : await getAuthService().recoverPasskey(
-        request.discover ? { discover: true } : { credentialId: request.credentialId },
-      )
+    : await getAuthService().recoverPasskey({ credentialId: request.credentialId })
 }
 
 /** The ceremony `request` describes, after the screen's gate. */
