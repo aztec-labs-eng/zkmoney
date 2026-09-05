@@ -11,6 +11,9 @@ const h = vi.hoisted(() => ({
   latestChainSeconds: vi.fn(),
   probe: vi.fn(),
   detect: vi.fn(),
+  derive: vi.fn(),
+  setupSipaDiscovery: vi.fn(),
+  fetchSipaNotes: vi.fn(),
   serviceDeps: [] as unknown[],
 }))
 
@@ -27,15 +30,14 @@ vi.mock("@obsidion/front-core", () => ({
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: "pk" }),
-  deriveRefundableSipaSources: vi.fn(),
-  setupSipaDiscovery: vi.fn(),
+  deriveRefundableSipaSources: h.derive,
+  setupSipaDiscovery: h.setupSipaDiscovery,
 }))
 vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
   getSipaBroadcasterArtifact: async () => ({}),
-  fetchSipaNotes: vi.fn(),
+  fetchSipaNotes: h.fetchSipaNotes,
   isSipaDepositClaimed: vi.fn(),
-  readDepositSIPAImplementation: vi.fn(),
   SIPABroadcasterContract: { at: vi.fn() },
 }))
 vi.mock("../src/config/env", () => ({
@@ -79,6 +81,9 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.reconcile.mockResolvedValue([])
   h.recordPending.mockResolvedValue(undefined)
+  h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
+  h.fetchSipaNotes.mockResolvedValue([])
+  h.derive.mockResolvedValue([])
 })
 
 describe("probeAccountResiduals — pending paylinks", () => {
@@ -115,5 +120,23 @@ describe("probeAccountResiduals — pending paylinks", () => {
     // Once before the manifest (delisted deployments), once after recording (links found expired).
     expect(h.reconcile).toHaveBeenCalledTimes(2)
     expect(h.serviceDeps.at(-1)).toMatchObject({ checkSpent })
+  })
+})
+
+describe("probeAccountResiduals — historic SIPA derivation", () => {
+  it("derives each retired deployment from its own tuple, never from a chain pointer", async () => {
+    h.latestChainSeconds.mockResolvedValue(1_700_000_000)
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.probe.mockResolvedValue([lockedSummary])
+    await probeAccountResiduals(wallet, account)
+
+    // The probe hands the discovery seam a per-tuple `sources`; run it as the residual scan would.
+    await h.probe.mock.calls[0]![0].sipaDiscovery.sources(tuple)
+
+    const args = h.derive.mock.calls[0]![0]
+    expect(args.tuple).toBe(tuple)
+    // A version-keyed `depositImplementationFor` read names the newest generation on the version,
+    // not this one's — the derivation must have no way to reach for it.
+    expect(args).not.toHaveProperty("readSipaImplementation")
   })
 })

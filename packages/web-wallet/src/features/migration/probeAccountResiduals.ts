@@ -27,7 +27,6 @@ import {
   getSipaBroadcasterArtifact,
   IntraRollupMigrationService,
   isSipaDepositClaimed,
-  readDepositSIPAImplementation,
   SIPABroadcasterContract,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -123,8 +122,6 @@ export async function probeAccountResiduals(
           recipientL2Address: recipient.toString(),
           stealthPublicKey,
           tuple,
-          readSipaImplementation: (factory, rollupVersion) =>
-            readDepositSIPAImplementation(publicClient, factory as Address, rollupVersion),
         })
       },
       balance: (tuple, sipaAddress) =>

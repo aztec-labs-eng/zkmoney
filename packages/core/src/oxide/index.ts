@@ -267,6 +267,8 @@ export function parseDeployment(entry: Record<string, unknown>): {
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
     resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
     pool: optionalString(entry.pool),
+    depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
+    registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
     subsidyManager: optionalString(entry.depositSubsidyManager),
     withdrawalSubsidyManager: optionalString(entry.withdrawalSubsidyManager),
     l2SipaBroadcaster: optionalString(entry.l2SipaBroadcaster),

@@ -78,6 +78,8 @@ describe("parseDeployment", () => {
       resolverProofVerifier: V1.resolverProofVerifier,
       resolverGatewayUrl: V1.resolverGatewayUrl,
       pool: V1.pool,
+      depositSIPAImplementation: V1.depositSIPAImplementation,
+      registrationSIPAImplementation: V1.registrationSIPAImplementation,
       subsidyManager: V1.depositSubsidyManager,
       withdrawalSubsidyManager: V1.withdrawalSubsidyManager,
       l2SipaBroadcaster: V1.l2SipaBroadcaster,

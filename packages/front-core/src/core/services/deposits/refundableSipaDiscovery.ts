@@ -3,6 +3,7 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import { EthAddress } from "@aztec/foundation/eth-address"
+import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 import {
@@ -15,26 +16,35 @@ import type { RefundableSipaNote, RefundableSipaSource } from "./refundableDepos
 
 /**
  * This helper is intentionally intra-rollup: the notes, tuple, deposit implementation and address
- * formula must all belong to the same deployed version. Read that version's implementation once,
- * then derive every note address locally just like normal SIPA sync.
+ * formula must all belong to the same deployed version.
+ *
+ * The implementation comes from the tuple and nowhere else. `SIPAFactory.depositImplementationFor`
+ * is keyed by rollup version, and several generations share one version, so it names the newest
+ * generation's implementation rather than the one a retired generation's addresses commit to —
+ * reading it here would derive an address no deposit was ever sent to. A tuple that publishes no
+ * implementation predates the version-scoped scheme, so its SIPAs have a different address preimage
+ * and are not derivable by this formula either: fail loudly rather than report zero balances.
  */
 export async function deriveRefundableSipaSources(args: {
   notes: readonly RefundableSipaNote[]
   recipientL2Address: string
   stealthPublicKey: SipaK1Point
   tuple: OxideEnvTuple
-  /** Takes the version the derivation uses, so the caller cannot read a different one. */
-  readSipaImplementation: (sipaFactory: string, rollupVersion: bigint) => Promise<string>
 }): Promise<RefundableSipaSource[]> {
-  const { sipaFactory, rollupVersion } = args.tuple
+  const { sipaFactory, rollupVersion, depositSIPAImplementation } = args.tuple
   if (!sipaFactory || !/^\d+$/.test(rollupVersion)) {
     throw new Error("oxide tuple lacks sipaFactory / numeric rollupVersion")
   }
+  if (!depositSIPAImplementation || isAllZeroHex(depositSIPAImplementation)) {
+    throw new Error(
+      `oxide tuple for portal ${args.tuple.portal} publishes no depositSIPAImplementation — its ` +
+        "SIPA addresses cannot be derived, and the factory's version pointer names another " +
+        "generation's implementation",
+    )
+  }
 
   const recipient = AztecAddress.fromStringUnsafe(args.recipientL2Address)
-  const implementation = EthAddress.fromString(
-    await args.readSipaImplementation(sipaFactory, BigInt(rollupVersion)),
-  )
+  const implementation = EthAddress.fromString(depositSIPAImplementation)
   const seen = new Set<string>()
   const out: RefundableSipaSource[] = []
   for (const note of args.notes) {

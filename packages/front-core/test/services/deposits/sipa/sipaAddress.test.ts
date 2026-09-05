@@ -95,6 +95,37 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
       }).toString(),
     ).not.toBe(base)
   })
+
+  /**
+   * Two sandbox generations of one rollup version, from a real portal roll: same factory, same
+   * rollup version, same intent — only the implementation differs, and the two SIPAs are different
+   * addresses. `SIPAFactory` keeps one forward pointer per rollup version and the later blessing
+   * overwrites it, so a retired generation's SIPA is reachable only through the implementation that
+   * generation published. GENERATION_A's address is the one that held the deposit; deriving the
+   * same note against GENERATION_C's implementation reads an address nothing was ever sent to.
+   */
+  it("puts one rollup version's two generations at different addresses", () => {
+    const rolled = {
+      ...INPUTS,
+      sipaFactory: EthAddress.fromString("0x9d4454b023096f34b160d6b654540c56a1f81688"),
+      intentHash: Buffer.from(
+        "c493a14e74c21b283959e52d05f602454837493ccf9d0416f161e5baeefaa2cf",
+        "hex",
+      ),
+      recoveryAddress: EthAddress.fromString("0xe118d9d8866ca6bfa5abc6301a74857ba854baf1"),
+      rollupVersion: 3685977955n,
+      resweepable: true,
+    }
+    const generationA = EthAddress.fromString("0x7969c5ed335650692bc04293b07f5bf2e7a673c0")
+    const generationC = EthAddress.fromString("0x02df3a3f960393f5b349e40a599feda91a7cc1a7")
+
+    expect(computeSIPAAddress({ ...rolled, implementation: generationA }).toString()).toBe(
+      "0x18910ce5ac36eb3a6e65a9605ac2602fdc879bc1",
+    )
+    expect(computeSIPAAddress({ ...rolled, implementation: generationC }).toString()).toBe(
+      "0x8c9c6e8134ce978f753dc22597b8bd80f11fb498",
+    )
+  })
 })
 
 const LIVE_MANIFEST_URL =

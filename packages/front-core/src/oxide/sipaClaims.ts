@@ -46,6 +46,7 @@ import {
   fetchSipaNotes,
   readDepositFee,
   readDepositMessageKey,
+  readDepositSIPAImplementation,
   readFundingTransfers,
   readSipaFundingStatus,
   readSweepEvents,
@@ -192,38 +193,25 @@ function isAlreadyClaimedError(err: unknown): boolean {
   )
 }
 
-const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
-  {
-    type: "function",
-    name: "depositImplementationFor",
-    stateMutability: "view",
-    inputs: [{ type: "uint256" }],
-    outputs: [{ type: "address" }],
-  },
-] as const
-
-// The deposit implementation every discovered-deposit clone delegates to is fixed once a rollup
-// version is blessed, so memoize the read across syncs. The version is part of the key: one factory
-// serves every version, and reusing another version's implementation derives the wrong address.
+// One factory serves every rollup version, so the version is part of the key: another version's
+// implementation derives the wrong address. Memoized across syncs, and evicted when the read
+// fails — a settled rejection kept here would wedge every later sync on one transient RPC error.
 const depositImplementationCache = new Map<string, Promise<Address>>()
 
-function readDepositSIPAImplementation(
+function memoizedDepositImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
   rollupVersion: bigint,
 ): Promise<Address> {
   const key = `${sipaFactory.toLowerCase()}:${rollupVersion}`
-  let cached = depositImplementationCache.get(key)
-  if (!cached) {
-    cached = publicClient.readContract({
-      address: sipaFactory,
-      abi: DEPOSIT_SIPA_IMPLEMENTATION_ABI,
-      functionName: "depositImplementationFor",
-      args: [rollupVersion],
-    })
-    depositImplementationCache.set(key, cached)
-  }
-  return cached
+  const cached = depositImplementationCache.get(key)
+  if (cached) return cached
+  const read = readDepositSIPAImplementation(publicClient, sipaFactory, rollupVersion)
+  read.catch(() => {
+    if (depositImplementationCache.get(key) === read) depositImplementationCache.delete(key)
+  })
+  depositImplementationCache.set(key, read)
+  return read
 }
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
@@ -252,11 +240,13 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     failed: 0,
   }
 
-  // A received deposit is the deposit intent, so its clone delegates to the factory's
-  // deposit implementation; the offline address derivation needs it, read once per sync
-  // (memoized across syncs).
+  // A received deposit is the deposit intent, so its clone delegates to the factory's deposit
+  // implementation; the offline address derivation needs it. The version pointer is read rather
+  // than the tuple's `depositSIPAImplementation` on purpose: this rail follows the live generation,
+  // and the pointer is what the deposit-address side sent the payer to. Retired generations are the
+  // historic probe's job, and it must not read this pointer at all.
   const depositImplementation = EthAddress.fromString(
-    await readDepositSIPAImplementation(
+    await memoizedDepositImplementation(
       deps.publicClient,
       tuple.sipaFactory as Address,
       BigInt(tuple.rollupVersion),

@@ -26,31 +26,53 @@ import { packIntentPayload } from "@oxide/oxide-lib/intent_payload.js"
 import { keccak256, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
 
-/** The SIPAFactory's blessed intent-type implementations, keyed by rollup version: each bakes in
- *  that version's pool and fee store, so the factory holds one per version rather than one each. */
+/** Where a rollup version's NEXT resolution is pointed, one slot per intent family. The blessed set
+ *  itself is add-only and separate; these pointers move, and every generation deployed against a
+ *  version overwrites them — so a SIPA already resolved is only derivable from the implementation
+ *  its own generation published, never from a read here. */
 const SIPA_IMPLEMENTATION_ABI = [
   { type: "function", name: "depositImplementationFor", stateMutability: "view", inputs: [{ type: "uint256" }], outputs: [{ type: "address" }] },
   { type: "function", name: "registrationImplementationFor", stateMutability: "view", inputs: [{ type: "uint256" }], outputs: [{ type: "address" }] },
 ] as const satisfies Abi
 
+/**
+ * An unset pointer reads as the zero address rather than reverting. Deriving over it yields an
+ * address whose clone can never run code, so a deposit sent there is unreachable — every read
+ * fails closed instead. Both oxide services check the same way.
+ */
+function requireBlessedImplementation(
+  implementation: Address,
+  family: string,
+  rollupVersion: bigint,
+): Address {
+  if (/^0x0+$/i.test(implementation)) {
+    throw new Error(
+      `SIPAFactory has no ${family} implementation blessed for rollup version ${rollupVersion}`,
+    )
+  }
+  return implementation
+}
+
 /** Read a rollup version's deposit implementation (`SIPAFactory.depositImplementationFor`). */
 export async function readDepositSIPAImplementation(publicClient: PublicClient, sipaFactory: Address, rollupVersion: bigint): Promise<Address> {
-  return (await publicClient.readContract({
+  const implementation = (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPA_IMPLEMENTATION_ABI,
     functionName: "depositImplementationFor",
     args: [rollupVersion],
   })) as Address
+  return requireBlessedImplementation(implementation, "deposit", rollupVersion)
 }
 
 /** Read a rollup version's registration implementation (`SIPAFactory.registrationImplementationFor`). */
 export async function readRegistrationSIPAImplementation(publicClient: PublicClient, sipaFactory: Address, rollupVersion: bigint): Promise<Address> {
-  return (await publicClient.readContract({
+  const implementation = (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPA_IMPLEMENTATION_ABI,
     functionName: "registrationImplementationFor",
     args: [rollupVersion],
   })) as Address
+  return requireBlessedImplementation(implementation, "registration", rollupVersion)
 }
 
 /** A built intent: what a SIPA commits to plus what the sweep reveals. */

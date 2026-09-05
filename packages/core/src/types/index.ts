@@ -160,6 +160,16 @@ export interface OxideEnvTuple {
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
   pool?: string
+  /**
+   * The generation's blessed SIPA implementations, one per intent family. Deployment-coupled
+   * (`current` only), and the word every SIPA address commits to: each bakes in this generation's
+   * pool and fee store. `SIPAFactory` keeps only one forward pointer per rollup version, and every
+   * generation deployed against that version overwrites it, so a retired generation's SIPAs are
+   * derivable from these alone. Absent on generations that predate version-scoped implementations —
+   * their SIPAs used a different address preimage and are not derivable here at all.
+   */
+  depositSIPAImplementation?: string
+  registrationSIPAImplementation?: string
   subsidyManager?: string
   withdrawalSubsidyManager?: string
   l2SipaBroadcaster?: string
