@@ -110,7 +110,7 @@ if [ -n "${PREVIEW}" ]; then
   echo "preview publish needs no invalidation"
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/" "/index.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
+    --paths "/" "/index.html" "/bridge.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
     --no-cli-pager >/dev/null
 fi
 

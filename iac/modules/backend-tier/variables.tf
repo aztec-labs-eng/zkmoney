@@ -194,6 +194,12 @@ variable "enable_web_wallet_previews" {
   default     = false
 }
 
+variable "web_wallet_campaign_origin" {
+  description = "Origin of the launch campaign allowed to frame the wallet's /bridge.html (the hand-off key bridge). Must equal the origin of the VITE_CAMPAIGN_URL the wallet build bakes. Null = no bridge behavior."
+  type        = string
+  default     = null
+}
+
 variable "web_wallet_proxy_lambda_zip_path" {
   description = "Pre-built svc-proxy Lambda zip (stub-zip-friendly — the publish script's update-function-code owns the real code post-bring-up)."
   type        = string
