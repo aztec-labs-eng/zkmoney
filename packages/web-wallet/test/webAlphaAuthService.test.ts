@@ -1196,6 +1196,27 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
+  it("lockOut() keeps a cache from restoring until the next commit", async () => {
+    const { restore, created, fresh, inject } = await committed()
+    try {
+      inject()
+      fresh.lockOut()
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(readCachedMsk()).not.toBeNull()
+      await fresh.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: fresh.providerFor({
+          credentialId: created.credentialId,
+          pubkeyHex: created.pubkey,
+        }),
+      })
+      fresh.clear()
+      expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+    } finally {
+      restore()
+    }
+  })
+
   it("clear() then a read restores while the cache exists; without the cache it stays locked", async () => {
     const { restore, service, created } = await committed()
     try {
