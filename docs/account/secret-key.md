@@ -582,8 +582,9 @@ protects it with **biometry or the device passcode**:
 
 The web wallet caches the MSK **in the clear** in the wallet origin's `localStorage`
 (`webwallet.msk`, beside the session pointers), an accepted risk: the laptop policy makes every
-re-derivation a phone ceremony, and a refresh, a new tab, or a pasted payment link would otherwise
-cost a QR scan each. What bounds it:
+re-derivation a phone ceremony, and a refresh, a later tab, or a pasted payment link would otherwise
+cost a QR scan each (the PXE's storage lock admits one tab at a time, so tabs open in turn). What
+bounds it:
 
 - `commitSecret` writes the cache only with the passkey the session was entered with; a commit
   without a passkey (the demo seed) caches nothing.
@@ -591,8 +592,9 @@ cost a QR scan each. What bounds it:
   this tab is bound to, the credential has a breadcrumb with an address, the key re-derives the
   storage id, and, through a deriver and an account reader the wallet injects, the derived address
   equals both the breadcrumb's and the stored account's, whose passkey key and credential must also
-  match the breadcrumb. Anything short of that removes the cache and the pointers and leaves the
-  service locked, so front-core never registers a key for a cross-wired blob.
+  match the breadcrumb. A cache that fails a check is removed with the pointers and the service
+  stays locked, so front-core never registers a key for a cross-wired blob; a check the wallet
+  cannot run yet (the deriver or the account store threw) leaves the cache for the next read.
 - Logout, the wizard's log-out, "Forget this browser", and a mismatch remove it; every tab binds
   its storage session once at boot and reloads when another tab moves the pointers, so a key never
   ends up under another account's namespace.
