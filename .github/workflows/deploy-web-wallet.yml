@@ -170,15 +170,19 @@ jobs:
           # Staging must name its campaign (the bridge accepts nothing without it); production is
           # exempt until the campaign has a prod alias, and the build step masks the repository
           # value there.
-          V_CAMPAIGN: ${{ (github.event_name == 'push' || inputs.target != 'prod') && vars.WEB_WALLET_CAMPAIGN_URL || 'production' }}
+          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          CAMPAIGN_REQUIRED: ${{ github.event_name == 'push' || inputs.target != 'prod' }}
         run: |
           missing=""
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
                       V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
-                      V_RPID:WEB_WALLET_PASSKEY_RP_ID V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL; do
+                      V_RPID:WEB_WALLET_PASSKEY_RP_ID; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done
+          if [ "$CAMPAIGN_REQUIRED" = true ] && [ -z "$V_CAMPAIGN" ]; then
+            missing="$missing WEB_WALLET_CAMPAIGN_URL"
+          fi
           [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
 
       - uses: actions/checkout@v4
