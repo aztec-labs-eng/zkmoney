@@ -219,7 +219,8 @@ no proxy.
 ### Who can see the deployment
 
 The whole site — SPA, assets and the `/svc/*` behaviors — sits behind HTTP basic auth in the same
-viewer-request function. The credential lives in the distribution's CloudFront KeyValueStore (key
+viewer-request function, with one exception: `/bridge.html` on the canonical host, the page the
+launch campaign frames, which a frame could never answer a challenge for. The credential lives in the distribution's CloudFront KeyValueStore (key
 `basic-auth`, value `Basic <base64(user:pass)>`; write it with
 `aws cloudfront-keyvaluestore update-keys --kvs-arn <web_wallet_auth_kvs_arn output>`). An absent
 key disarms the gate — that is the public-launch state, and it means the KVS entry is the
@@ -318,9 +319,7 @@ registrable-domain suffix of every preview host, so one passkey and its account 
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
 bakes the same `staging.zk.money` (the repository variable), so a passkey made on staging, on a
 preview, or on the launch campaign is one credential everywhere under that zone; production bakes
-its exact alias `wallet.zk.money`. Ops would only ever split them by giving the canonical wallet its
-own RP, which is not the case today unless ops
-also points `WEB_WALLET_PASSKEY_RP_ID` at the zone. X/Google sign-in stay bound to the canonical
+its exact alias `wallet.zk.money`. X/Google sign-in stay bound to the canonical
 origin and won't complete on a preview; a
 PR that changes Noir contracts or the backend API previews against staging's deployed ones. The
 label is an explicit UI-only contract: previews restore cached compiled dependencies instead of

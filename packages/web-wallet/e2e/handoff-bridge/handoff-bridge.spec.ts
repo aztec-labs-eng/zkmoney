@@ -82,7 +82,7 @@ test("material posted into the frame is read by the wallet tab the same click op
     return
   }
   await expect.poll(stored).not.toBeNull()
-  expect(await acks(page)).toEqual([{ v: 1, type: "handoff-ack", nonce: "e2e-1" }])
+  await expect.poll(() => acks(page)).toEqual([{ v: 1, type: "handoff-ack", nonce: "e2e-1" }])
   expect(JSON.parse((await stored())!)).toEqual({
     v: 1,
     derivedAt: message.derivedAt,

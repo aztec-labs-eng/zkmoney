@@ -359,7 +359,8 @@ jobs:
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           # Staging must name its campaign; production is exempt until the campaign has a prod
           # alias (see deploy-web-wallet.yml).
-          V_CAMPAIGN: ${{ inputs.target != 'prod' && vars.WEB_WALLET_CAMPAIGN_URL || 'production' }}
+          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          CAMPAIGN_REQUIRED: ${{ inputs.target != 'prod' }}
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
@@ -367,11 +368,13 @@ jobs:
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
                       V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
                       V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL V_RPID:WEB_WALLET_PASSKEY_RP_ID \
-                      V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL \
                       S_NODE:WEB_WALLET_NODE_URL S_L1:WEB_WALLET_L1_RPC_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done
+          if [ "$CAMPAIGN_REQUIRED" = true ] && [ -z "$V_CAMPAIGN" ]; then
+            missing="$missing WEB_WALLET_CAMPAIGN_URL"
+          fi
           [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
 
       - uses: actions/checkout@v4

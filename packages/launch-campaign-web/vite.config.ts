@@ -6,10 +6,16 @@ import { walletOriginFrom } from "./src/registration/handoff"
 // Local dev is plain `pnpm dev` (vite): the SPA with HMR, plus the whole backend (src/api/dev.ts)
 // served in-process by @hono/vite-dev-server on the same origin.
 export default defineConfig(({ mode }) => {
-  // The wallet URL names the recipient of the hand-off key material: a build with a plain-http or
-  // opaque value fails here, not at a user's first click.
-  const walletUrl = loadEnv(mode, process.cwd(), "VITE_").VITE_WALLET_URL
-  if (walletUrl) walletOriginFrom(walletUrl)
+  // The wallet URL names the recipient of the hand-off key material and the deep link's target: a
+  // plain-http or opaque value fails the build, and production may not fall back to the localhost
+  // default the dev pair uses.
+  const env = loadEnv(mode, process.cwd(), "VITE_")
+  if (env.VITE_WALLET_URL) walletOriginFrom(env.VITE_WALLET_URL)
+  else if (env.VITE_CAMPAIGN_ENV === "prod") {
+    throw new Error(
+      "a production build needs VITE_WALLET_URL (https://wallet.zk.money): the hand-off has no default there",
+    )
+  }
   return {
     plugins: [
       react(),
