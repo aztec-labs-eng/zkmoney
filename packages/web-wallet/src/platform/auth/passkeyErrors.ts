@@ -118,3 +118,14 @@ export class NoPasskeySessionError extends Error {
     this.name = "NoPasskeySessionError"
   }
 }
+
+/**
+ * The session changed while a ceremony was open (a commit or sign-out here, a logout or account
+ * switch in another tab): the result is dropped, and whoever changed the session owns the tab.
+ */
+export class SessionChangedError extends Error {
+  constructor() {
+    super("the session changed while the passkey prompt was open")
+    this.name = "SessionChangedError"
+  }
+}

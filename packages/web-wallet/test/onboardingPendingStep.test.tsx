@@ -967,6 +967,33 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("all-set")
   })
 
+  it("a nameless identity reuses this tab's bound passkey, not the newest root on the browser", async () => {
+    const { bindSession } = await import("../src/platform/storage/activeStorage")
+    saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
+    bindSession({ storageId: "s", credentialId: "cred-bound" })
+    h.getAuthService.mockReturnValue({
+      rootCredentialId: async () => "cred-newer",
+      recoverFromCache: async () => undefined,
+      clear: vi.fn(),
+    })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: "cred-bound" },
+      expect.any(Function),
+    )
+  })
+
   it("a policy refusal on create shows the refusal in the modal with a retry", async () => {
     const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
     h.createAccount.mockRejectedValueOnce(new PhoneRequiredError())
