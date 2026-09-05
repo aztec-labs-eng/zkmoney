@@ -29,7 +29,7 @@ export function initSessionBinding(): SessionBinding | null {
     const storageId = getActiveStorageId()
     const now = storageId ? { storageId, credentialId: getActiveCredentialId() } : null
     if (same(now, boundSession())) return
-    peekAuthService()?.clear()
+    peekAuthService()?.lockOut()
     clearClaimStash()
     location.reload()
   }
