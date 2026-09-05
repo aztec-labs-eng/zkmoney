@@ -411,7 +411,9 @@ export function OnboardingScreen({
   /**
    * "Create account": mint a fresh passkey — same front-core path as mobile — then claim. A
    * nameless identity already owns the root passkey: assert it, pinned to the identity's account,
-   * instead of minting a second one — the claimed name must land on the account that entered.
+   * instead of minting a second one — the claimed name must land on the account that entered. A
+   * session that still holds a key for a passkey with a record (a signup that died between its
+   * commit and its account record) reuses that account the same way, with no ceremony.
    */
   const createAccountStep = () => {
     if (mock) {
@@ -429,6 +431,18 @@ export function OnboardingScreen({
           obsidionWallet,
           namelessAddress,
           { credentialId: root },
+          gate,
+        )
+        setObsidionAccount(keys.account)
+        return keys
+      }
+      const cached = await getAuthService()?.recoverFromCache?.()
+      if (cached?.expectedAddress) {
+        if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
+        const keys = await reusePasskeyAccount(
+          obsidionWallet,
+          cached.expectedAddress,
+          { credentialId: cached.credentialId },
           gate,
         )
         setObsidionAccount(keys.account)
