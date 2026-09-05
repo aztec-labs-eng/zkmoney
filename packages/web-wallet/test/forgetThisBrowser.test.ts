@@ -13,8 +13,14 @@ const { forgetThisBrowser } = await import("../src/features/identity/forgetThisB
 const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
-const { getActiveCredentialId, getActiveStorageId, setActiveCredentialId, setActiveStorageId } =
-  await import("../src/platform/storage/activeStorage")
+const {
+  getActiveCredentialId,
+  getActiveStorageId,
+  readCachedMsk,
+  setActiveCredentialId,
+  setActiveStorageId,
+  writeCachedMsk,
+} = await import("../src/platform/storage/activeStorage")
 const { hasRecordFor } = await import("../src/platform/auth/WebPasskeyIdentityMap")
 const { peekClaimStash, stashClaimLink } = await import("../src/features/paylink/claimStash")
 const { CONNECT_STASH_KEY } = await import("../src/features/contacts/connectReceive")
@@ -33,6 +39,7 @@ describe("forgetThisBrowser", () => {
     saveWalletIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
     setActiveStorageId("aaa")
     setActiveCredentialId("cred-a")
+    writeCachedMsk({ v: 1, storageId: "aaa", credentialId: "cred-a", msk: `0x${"11".repeat(32)}` })
     localStorage.setItem("obsidion.aaa.obsidion_contacts", "a")
     localStorage.setItem("obsidion.bbb.obsidion_contacts", "b")
     localStorage.setItem(
@@ -57,6 +64,7 @@ describe("forgetThisBrowser", () => {
     expect(loadWalletIdentity()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
+    expect(readCachedMsk()).toBeNull()
     expect(localStorage.getItem("obsidion.aaa.obsidion_contacts")).toBeNull()
     expect(localStorage.getItem("obsidion.bbb.obsidion_contacts")).toBeNull()
     expect(hasRecordFor("localhost", "cred-a")).toBe(false)

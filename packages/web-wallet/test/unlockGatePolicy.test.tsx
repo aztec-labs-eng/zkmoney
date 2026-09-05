@@ -104,13 +104,14 @@ async function render() {
   await flush()
 }
 
-/** This browser's record for the active passkey, the way a commit leaves it. */
+/** This browser's record for the active passkey, the way a commit leaves it, and the tab bound to it. */
 async function seedRecord(credentialId = "cred") {
-  const { setActiveCredentialId, setActiveStorageId } = await import(
+  const { bindSessionFromPointers, setActiveCredentialId, setActiveStorageId } = await import(
     "../src/platform/storage/activeStorage"
   )
   setActiveStorageId("aaa")
   setActiveCredentialId(credentialId)
+  bindSessionFromPointers()
   localStorage.setItem(
     "obsidion.obsidion_web_passkey_identity_map",
     JSON.stringify({
@@ -237,6 +238,15 @@ describe("UnlockGate under the phone policy", () => {
     await render()
     expect(container.textContent).toContain("enter route")
     expect(h.unlock).not.toHaveBeenCalled()
+  })
+
+  it("reads this tab's bound passkey, not a pointer another tab has since moved", async () => {
+    const { setActiveCredentialId } = await import("../src/platform/storage/activeStorage")
+    setActiveCredentialId("someone-else")
+    h.wallet = new FakeWallet()
+    await render()
+    expect(container.textContent).not.toContain("enter route")
+    expect(unlockButton()).toBeDefined()
   })
 
   it("an unlock that finds no passkey session goes to /enter", async () => {

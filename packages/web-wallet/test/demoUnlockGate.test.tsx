@@ -46,9 +46,12 @@ async function render(): Promise<string> {
   return container.textContent ?? ""
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules()
   sessionStorage.clear()
+  // The fresh module graph starts unbound, as the app does before its boot path binds it.
+  const { bindSessionFromPointers } = await import("../src/platform/storage/activeStorage")
+  bindSessionFromPointers()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)

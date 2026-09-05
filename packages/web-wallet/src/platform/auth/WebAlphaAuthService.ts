@@ -10,6 +10,7 @@ import {
   bindSession,
   boundSession,
   clearActiveStorage,
+  clearCachedMsk,
   getActiveCredentialId,
   getActiveStorageId,
   readCachedMsk,
@@ -18,9 +19,9 @@ import {
   storageIdFromSecret,
   writeCachedMsk,
   type CachedMsk,
-  type HandoffMaterial,
   type SessionBinding,
 } from "../storage/activeStorage"
+import type { HandoffMaterial } from "../storage/handoffMaterial"
 import {
   type AlphaAuthProvider,
   type AlphaAuthService,
@@ -154,10 +155,11 @@ export type WebAlphaAuthServiceOptions = {
  * profile reads it). A cold session restores it from that cache without a ceremony, but only after
  * the key is proved against the stored account: the wallet injects an address deriver and an
  * account reader, and the cached key must re-derive the storage id, derive the recorded address,
- * and match the stored account's passkey. Anything short of that leaves the service locked and
- * removes the cache, and the session re-derives from the passkey (`recoverPasskey` → caller
- * verifies the derived address → `commitSecret`). `getSecretKey()` returning `undefined` means
- * "locked". Sign-out removes the cache with the pointers.
+ * and match the stored account's passkey. A cache that fails a check is removed with the pointers
+ * and the service stays locked; a check the wallet cannot run yet leaves the cache for the next
+ * read. Locked, the session re-derives from the passkey (`recoverPasskey` → caller verifies the
+ * derived address → `commitSecret`). `getSecretKey()` returning `undefined` means "locked".
+ * Sign-out removes the cache with the pointers.
  */
 export class WebAlphaAuthService implements AlphaAuthService {
   private readonly ceremony: PasskeyCeremony
@@ -324,7 +326,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
-    if (!this.authProvider) await this.restoreFromCache()
+    if (!this.msk) await this.restoreFromCache()
     if (this.authProvider) return this.authProvider
     const root = await this.identityMap.getMskRoot()
     if (!root) return undefined
@@ -346,9 +348,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   private restoreFromCache(): Promise<void> {
     if (this.msk || !this.deriveAddress || !this.readAccount) return Promise.resolve()
-    this.restoring ??= this.runRestore().finally(() => {
-      this.restoring = undefined
-    })
+    if (!this.restoring) {
+      const run = this.runRestore().finally(() => {
+        if (this.restoring === run) this.restoring = undefined
+      })
+      this.restoring = run
+    }
     return this.restoring
   }
 
@@ -356,28 +361,50 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const cache = readCachedMsk()
     if (!cache) return
     const epoch = this.epoch
+    const session = boundSession()
     const pointers = { storageId: getActiveStorageId(), credentialId: getActiveCredentialId() }
-    const proof = await this.proveCache(cache, boundSession())
+    const proof = await this.proveCache(cache, session)
     // A commit or a sign-out landed while this restore awaited: it owns the session now.
     if (this.epoch !== epoch) return
     if (proof.kind === "unknown") return
     if (proof.kind === "invalid") {
-      // Compare-and-remove over the whole tuple: a newer commit or another tab may have moved on.
-      const now = readCachedMsk()
-      if (
-        now &&
-        sameCache(now, cache) &&
-        getActiveStorageId() === pointers.storageId &&
-        getActiveCredentialId() === pointers.credentialId
-      ) {
-        clearActiveStorage()
-        bindSession(null)
-      }
+      this.dropInvalidCache(cache, session, pointers)
       return
     }
     this.msk = proof.msk
     this.derivedKeys.clear()
     this.authProvider = this.buildProvider(hexBytes(proof.record.pubkey), cache.credentialId)
+  }
+
+  /**
+   * Compare-and-remove: the tuple goes only while it is still the one this restore read, and only
+   * when the pointers name this tab's own session. A tuple another tab committed before its
+   * storage event reached this tab is that tab's, and the pointer guard settles it.
+   */
+  private dropInvalidCache(
+    cache: CachedMsk,
+    session: SessionBinding | null,
+    pointers: { storageId: string | null; credentialId: string | null },
+  ): void {
+    const own =
+      session !== null &&
+      pointers.storageId === session.storageId &&
+      pointers.credentialId === session.credentialId
+    const now = readCachedMsk()
+    if (!own || !now || !sameCache(now, cache)) return
+    if (
+      getActiveStorageId() !== pointers.storageId ||
+      getActiveCredentialId() !== pointers.credentialId
+    ) {
+      return
+    }
+    if (cache.storageId === session.storageId && cache.credentialId === session.credentialId) {
+      clearActiveStorage()
+      bindSession(null)
+    } else {
+      // Another session's blob under this tab's own pointers: the blob goes, the session stays.
+      clearCachedMsk()
+    }
   }
 
   /**
@@ -390,6 +417,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   ): Promise<
     { kind: "valid"; msk: Fr; record: RecoveryMetadata } | { kind: "invalid" } | { kind: "unknown" }
   > {
+    const { deriveAddress, readAccount } = this
+    if (!deriveAddress || !readAccount) return { kind: "unknown" }
     if (
       !session ||
       session.storageId !== cache.storageId ||
@@ -411,8 +440,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
     let snapshot: StoredAccountSnapshot | null
     let derived: string
     try {
-      snapshot = await this.readAccount!()
-      derived = await this.deriveAddress!(msk)
+      snapshot = await readAccount()
+      derived = await deriveAddress(msk)
     } catch {
       return { kind: "unknown" }
     }
@@ -524,9 +553,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Nothing is held or pointed at until every value the switch needs exists. The pointers and the
-   * tab's binding move first, then the cache; a commit without a passkey (the demo seed) caches
-   * nothing. A blocked or full localStorage leaves the session in memory only.
+   * Nothing is held or pointed at until every value the switch needs exists. The key and the tab's
+   * binding move together, before anything touches the store, so every write that follows lands
+   * under the new session whatever the store does. Then the pointers, then the cache; a commit
+   * without a passkey (the demo seed) caches nothing and removes any cache left by a passkey
+   * session. A blocked or full localStorage leaves the session in memory only, and no partial
+   * tuple on disk.
    */
   async commitSecret(input: CommitSecretInput): Promise<void> {
     const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
@@ -535,14 +567,21 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.msk = input.secretKey
     this.authProvider = input.authProvider
     this.derivedKeys.clear()
+    bindSession({ storageId, credentialId: credentialId ?? null })
     try {
       setActiveStorageId(storageId)
-      if (credentialId) setActiveCredentialId(credentialId)
-      bindSession({ storageId, credentialId: credentialId ?? null })
       if (credentialId) {
+        setActiveCredentialId(credentialId)
         writeCachedMsk({ v: 1, storageId, credentialId, msk: input.secretKey.toString() })
+      } else {
+        clearCachedMsk()
       }
     } catch (err) {
+      try {
+        clearActiveStorage()
+      } catch {
+        // The store refused the writes; it refuses the removals too.
+      }
       console.warn("session not persisted; the key stays in memory for this tab only", err)
     }
   }
@@ -556,10 +595,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * candidate against this browser's own record with `deriveAddress`, and commit it. The local
    * identity map + OPFS PXE store already hold the account, so — unlike /enter's cross-device
    * recovery — no L1 lookup or L2 re-register is needed; only the in-memory MSK was lost to the
-   * refresh. Bound to the active credential: a session with no record for it goes through /enter,
-   * never to whichever root is newest on the device. No-op when already unlocked.
+   * refresh. Bound to this tab's session credential: a session with no record for it goes through
+   * /enter, never to whichever root is newest on the device. No-op when already unlocked, and a
+   * cache that proves out now costs no ceremony.
    */
   async unlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
+    await this.restoreFromCache()
     if (this.msk) return
     // Concurrent callers share one ceremony. The unlock gate, a `/link` claim and a re-tapped
     // button can all land within the same window, and a second passkey request while the first
@@ -571,7 +612,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   private async runUnlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
-    const credentialId = getActiveCredentialId()
+    const credentialId = boundSession()?.credentialId
     const record = credentialId ? await this.identityMap.get(credentialId) : undefined
     if (!credentialId || !record?.l2Address) throw new NoPasskeySessionError()
     const recovered = await this.recoverPasskey(credentialId)
@@ -705,6 +746,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.epoch++
     this.msk = undefined
     this.authProvider = undefined
+    this.restoring = undefined
     this.derivedKeys.clear()
   }
 }

@@ -12,14 +12,17 @@ import { clearWalletIdentity } from "./walletIdentity"
  * pointers, and unbind this tab's storage. The passkey and the on-chain claim survive. Callers
  * that need a reload (logout, the chooser exit) navigate afterwards. The onboarding wizard signs
  * out in place and keeps the pointers, because its pending registration record lives under them
- * and must stay reachable for the watcher; the cached key still goes.
+ * and must stay reachable for the watcher; the cached key still goes. The in-memory half runs
+ * whatever the storage does.
  */
 export function signOut(options: { keepPointers?: boolean } = {}): void {
-  peekAuthService()?.clear()
-  clearWalletIdentity()
-  clearCachedMsk()
-  if (!options.keepPointers) {
-    clearActiveStorage()
-    bindSession(null)
+  const service = peekAuthService()
+  try {
+    clearWalletIdentity()
+    clearCachedMsk()
+    if (!options.keepPointers) clearActiveStorage()
+  } finally {
+    service?.clear()
+    if (!options.keepPointers) bindSession(null)
   }
 }
