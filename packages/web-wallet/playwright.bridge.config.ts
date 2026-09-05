@@ -17,7 +17,17 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: [["list"]],
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // The campaign page is fulfilled by the spec, never fetched, so Chromium files it under a
+        // public address space and its Local Network Access check refuses to let it frame a
+        // loopback origin (ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS). Deployed, both pages are
+        // public; the check has nothing to say there.
+        launchOptions: { args: ["--disable-features=LocalNetworkAccessChecks"] },
+      },
+    },
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
   ],
   use: { baseURL: `http://localhost:${WALLET_PORT}`, trace: "retain-on-failure" },
