@@ -731,6 +731,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         sharedSecretSalt: resolution.messageSecret,
         implementation: EthAddress.fromString(implementation),
         recoveryAddress: resolution.recoveryAddress,
+        depositPool: EthAddress.fromString(requireTupleField(tuple, "pool")),
+        depositFeeStore: EthAddress.fromString(requireTupleField(tuple, "depositFeeStore")),
         resweepable: SELF_BROADCAST_RESWEEPABLE,
         intent,
       }).request()

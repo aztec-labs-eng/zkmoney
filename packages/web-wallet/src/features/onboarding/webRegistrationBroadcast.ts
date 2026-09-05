@@ -140,6 +140,8 @@ export function createWebRegistrationBroadcaster(
         sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
         implementation: EthAddress.fromString(payload.sipaArgs.implementation),
         recoveryAddress: EthAddress.fromString(payload.sipaArgs.recoveryAddress),
+        depositPool: EthAddress.fromString(requireTupleField(tuple, "pool")),
+        depositFeeStore: EthAddress.fromString(requireTupleField(tuple, "depositFeeStore")),
         resweepable: payload.sipaArgs.resweepable,
         intent: {
           intentHash: payload.sipaArgs.intentHash,

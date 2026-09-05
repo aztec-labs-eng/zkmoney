@@ -33,7 +33,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import { foundry } from "viem/chains"
-import { deployDepositFeeStore, encodeDeploySIPA, encodeSweep } from "@oxide/l1-contracts"
+import { encodeDeploySIPA, encodeSweep } from "@oxide/l1-contracts"
 import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import { SIPABroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
@@ -151,6 +151,8 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       sharedSecretSalt: sipa.resolution.messageSecret,
       implementation: EthAddress.fromString(sipa.sipaArgs.implementation),
       recoveryAddress: sipa.resolution.recoveryAddress,
+      depositPool: EthAddress.fromString(pool),
+      depositFeeStore: EthAddress.fromString(feeStore),
       resweepable: SELF_BROADCAST_RESWEEPABLE,
       intent: sipa.intent,
     })
@@ -236,7 +238,9 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
       foundry,
     )
-    feeStore = (await deployDepositFeeStore(extendedClient)).toString() as Address
+    // The harness's own fee store: the Pool binds it, and the blessed implementations were built
+    // over it, so a second one here could not be swept through.
+    feeStore = l1Deployment.depositFeeStore
     // The portal harness already deployed the reward Pool and registered the portal on it.
     pool = l1Deployment.pool
 

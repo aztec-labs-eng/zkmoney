@@ -40,7 +40,6 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   buildNameClaimTypedData,
-  deployDepositFeeStore,
   deployDepositSubsidyManager,
   encodeDeploySIPA,
   getUserRecord,
@@ -178,7 +177,8 @@ describe("registration by deposit (e2e)", () => {
       OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
       foundry,
     )
-    feeStore = (await deployDepositFeeStore(extendedClient)).toString() as Address
+    // Bound to the harness's Pool and baked into its blessed implementations.
+    feeStore = l1Deployment.depositFeeStore
     const priceFeed = (
       await deployL1Contract(extendedClient, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
         8,
@@ -191,6 +191,7 @@ describe("registration by deposit (e2e)", () => {
         EthAddress.fromString(relayerAddress),
         EthAddress.fromString(l1Deployment.tokenPortal),
         priceFeed,
+        EthAddress.fromString(l1Deployment.sipaFactory),
       )
     ).toString() as Address
 

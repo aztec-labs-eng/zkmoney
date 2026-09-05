@@ -64,6 +64,7 @@ import {
   deployOxidePaymaster,
   deployOxidePortal,
   deployPool,
+  deploySIPAImplementations,
   deployNamePortal,
   deployNameRegistryStack,
   deployRegistrationController,
@@ -981,25 +982,15 @@ export async function deployLocalOxideSandbox(params: {
   )
   // The pool and fee store are constructor immutables on each SIPA implementation rather than
   // caller-chosen deploy args, so the implementations are per-generation: they can only be built
-  // once this generation's pool exists. `bless` is what admits them to the shared factory, which
-  // then serves each under its rollup version.
-  const depositSIPAImplementation = await deployDepositSIPA(
-    extendedClient,
-    pool,
-    EthAddress.fromString(shared.depositFeeStore),
-  )
-  const registrationSIPAImplementation = await deployRegistrationSIPA(
-    extendedClient,
-    pool,
-    EthAddress.fromString(shared.depositFeeStore),
-  )
-  for (const implementation of [depositSIPAImplementation, registrationSIPAImplementation]) {
-    await blessSIPAImplementation(
-      extendedClient,
-      EthAddress.fromString(shared.sipaFactory),
-      implementation,
-    )
-  }
+  // once this generation's pool exists. `bless` admits them to the shared factory, which then
+  // serves each under its rollup version, and it reverts unless the implementation's fee store is
+  // the one its pool was built over — which is why the fee store is deployed before the pool.
+  const { depositSIPAImplementation, registrationSIPAImplementation } =
+    await deploySIPAImplementations(walletClient, publicClient, {
+      sipaFactory: shared.sipaFactory as Address,
+      depositPool: pool.toString() as Address,
+      depositFeeStore: shared.depositFeeStore as Address,
+    })
   const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(
@@ -1113,6 +1104,8 @@ export async function deployLocalOxideSandbox(params: {
     unprocessedDepositRefundVerifier: unprocessedDepositRefundVerifier.toString(),
     portal: portalContract.address.toString(),
     pool: pool.toString(),
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
     subsidyManager: subsidyManager.toString(),
     withdrawalSubsidyManager: withdrawalSubsidyManager.toString(),
     operationExecutor: operationExecutor.toString(),

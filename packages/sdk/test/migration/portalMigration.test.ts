@@ -44,7 +44,6 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   PoolContract,
-  deployDepositFeeStore,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
   encodeDeploySIPA,
@@ -159,7 +158,8 @@ describe("same-rollup portal migration: A → B → C", () => {
   /** Fee store + portal-bound subsidy managers. `Pool.relayedDeposit` rejects zero for either;
    *  unfunded managers → subsidy 0, which is fine, the fee leg still runs. */
   async function wireSipa(stack: SandboxTeePortalStack) {
-    const feeStore = (await deployDepositFeeStore(extendedClient)).toString() as Address
+    // Bound to this stack's Pool and baked into its blessed implementations.
+    const feeStore = stack.l1Deployment.depositFeeStore
     const priceFeed = (
       await deployL1Contract(extendedClient, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
         8,
@@ -169,7 +169,13 @@ describe("same-rollup portal migration: A → B → C", () => {
     const relayer = TeeEthAddress.fromString(stack.relayerWallet.account!.address)
     const portal = TeeEthAddress.fromString(stack.l1Deployment.tokenPortal)
     const subsidyManager = (
-      await deployDepositSubsidyManager(extendedClient, relayer, portal, priceFeed)
+      await deployDepositSubsidyManager(
+        extendedClient,
+        relayer,
+        portal,
+        priceFeed,
+        TeeEthAddress.fromString(stack.l1Deployment.sipaFactory),
+      )
     ).toString() as Address
     const withdrawalSubsidyManager = (
       await deployWithdrawalSubsidyManager(extendedClient, relayer, portal, priceFeed)
@@ -397,6 +403,8 @@ describe("same-rollup portal migration: A → B → C", () => {
       sharedSecretSalt: refundableSipa.resolution.messageSecret,
       implementation: EthAddress.fromString(refundableSipa.sipaArgs.implementation),
       recoveryAddress: EthAddress.fromString(refundableSipa.sipaArgs.recoveryAddress),
+      depositPool: EthAddress.fromString(A.stack.l1Deployment.pool),
+      depositFeeStore: EthAddress.fromString(A.feeStore),
       resweepable: refundableSipa.sipaArgs.resweepable,
       intent: refundableSipa.intent,
     }).send({ from: holder.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
