@@ -4,12 +4,16 @@ import { computeIntentsOnlySignatureHash, deriveMskFromPrfOutput } from "@obsidi
 import { describe, expect, it, vi } from "vitest"
 import type { DevicePosture } from "../src/platform/auth/devicePosture"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
-import type { HandoffMaterial } from "../src/platform/storage/activeStorage"
+import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
 import {
+  boundSession,
   getActiveCredentialId,
   getActiveStorageId,
+  readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
+  storageIdFromSecret,
+  writeCachedMsk,
 } from "../src/platform/storage/activeStorage"
 import {
   FakePasskeyCeremony,
@@ -417,6 +421,27 @@ describe("WebAlphaAuthService.unlock", () => {
     }
   })
 
+  it("asserts against this tab's bound passkey, not a pointer another tab has since moved", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony } = laptop()
+      const a = await service.createPasskey("@alice")
+      await record(service, a, "0xa")
+      await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
+      service.clear()
+      const b = await service.createPasskey("@bob")
+      await record(service, b, "0xb")
+      // Another tab entered Bob; its storage event has not reached this tab, which is bound to Alice.
+      setActiveCredentialId(b.credentialId)
+      service.clear()
+      await service.unlock(deriveFor(a.secretKey, "0xa"))
+      expect(ceremony.assertRequests.at(-1)?.credentialIds).toEqual([a.credentialId])
+      expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
+    } finally {
+      restore()
+    }
+  })
+
   it("a failed recovery never moves the session passkey", async () => {
     const restore = stubLocalStorage()
     try {
@@ -656,11 +681,30 @@ describe("WebAlphaAuthService cached key restore", () => {
       })
       const newer = await other.createPasskey("@bob")
       await record(other, newer, `0x${"bb".repeat(32)}`)
+      // Before the wallet exists a recorded root is all the service has to sign with; the proved
+      // cache replaces it.
+      const early = await fresh.getAuthProvider()
+      expect(early).toBeDefined()
+      expect(fresh.isUnlocked()).toBe(false)
       inject()
       const provider = await fresh.getAuthProvider()
+      expect(provider).not.toBe(early)
       const [x, y] = await provider!.getPubkeys()
       expect(Buffer.concat([x, y]).toString("hex")).toBe(created.pubkey)
       expect(created.pubkey).not.toBe(newer.pubkey)
+    } finally {
+      restore()
+    }
+  })
+
+  it("unlock() takes the proved cache before any ceremony", async () => {
+    const { restore, created, fresh, inject, ceremonies } = await committed()
+    try {
+      const before = ceremonies()
+      inject()
+      await fresh.unlock(deriveFor(created.secretKey, ADDR))
+      expect(fresh.isUnlocked()).toBe(true)
+      expect(ceremonies()).toBe(before)
     } finally {
       restore()
     }
@@ -679,22 +723,27 @@ describe("WebAlphaAuthService cached key restore", () => {
   it.each([
     ["the storage pointer moved", () => setActiveStorageId("someone-else")],
     ["the credential pointer moved", () => setActiveCredentialId("someone-else")],
-  ])("%s: the cache is dropped and the service stays locked", async (_name, disturb) => {
-    const { restore, fresh, inject } = await committed()
-    try {
-      const { bindSession, getActiveStorageId: sid } = await import(
-        "../src/platform/storage/activeStorage"
-      )
-      disturb()
-      bindSession({ storageId: sid()!, credentialId: getActiveCredentialId() })
-      inject()
-      expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem("webwallet.msk")).toBeNull()
-      expect(getActiveStorageId()).toBeNull()
-    } finally {
-      restore()
-    }
-  })
+  ])(
+    "%s: the cache is dropped, this tab's own pointers stay, the service stays locked",
+    async (_name, disturb) => {
+      const { restore, fresh, inject } = await committed()
+      try {
+        const { bindSession, getActiveStorageId: sid } = await import(
+          "../src/platform/storage/activeStorage"
+        )
+        disturb()
+        const session = { storageId: sid()!, credentialId: getActiveCredentialId() }
+        bindSession(session)
+        inject()
+        expect(await fresh.getSecretKey()).toBeUndefined()
+        expect(localStorage.getItem("webwallet.msk")).toBeNull()
+        expect(getActiveStorageId()).toBe(session.storageId)
+        expect(boundSession()).toEqual(session)
+      } finally {
+        restore()
+      }
+    },
+  )
 
   it("no record, a record without an address, or a rotated record: dropped and locked", async () => {
     for (const shape of ["missing", "no-address", "rotated"] as const) {
@@ -930,6 +979,48 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
+  it("a tuple another tab committed before its storage event arrived is left alone", async () => {
+    const { restore, fresh, inject } = await committed()
+    try {
+      // This tab is bound to Alice; another tab has just entered Bob, pointers and cache together.
+      const theirs = {
+        v: 1 as const,
+        storageId: "theirs",
+        credentialId: "cred-theirs",
+        msk: Fr.random().toString(),
+      }
+      setActiveStorageId(theirs.storageId)
+      setActiveCredentialId(theirs.credentialId)
+      writeCachedMsk(theirs)
+      inject()
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(readCachedMsk()).toEqual(theirs)
+      expect(getActiveStorageId()).toBe("theirs")
+      expect(getActiveCredentialId()).toBe("cred-theirs")
+    } finally {
+      restore()
+    }
+  })
+
+  it("another session's blob under this tab's own pointers goes alone; the session stays", async () => {
+    const { restore, fresh, inject } = await committed()
+    try {
+      writeCachedMsk({
+        v: 1,
+        storageId: "theirs",
+        credentialId: "cred-theirs",
+        msk: Fr.random().toString(),
+      })
+      inject()
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(readCachedMsk()).toBeNull()
+      expect(getActiveStorageId()).not.toBeNull()
+      expect(boundSession()).not.toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
   it("clear() then a read restores while the cache exists; without the cache it stays locked", async () => {
     const { restore, service, created } = await committed()
     try {
@@ -966,13 +1057,15 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
-  it("a blocked localStorage leaves the session unlocked in memory", async () => {
+  it("a blocked localStorage leaves the session unlocked in memory, bound to the new key", async () => {
     vi.stubGlobal("localStorage", {
       getItem: () => null,
       setItem: () => {
         throw new Error("QuotaExceededError")
       },
-      removeItem: () => {},
+      removeItem: () => {
+        throw new Error("QuotaExceededError")
+      },
     })
     try {
       const { service } = laptop()
@@ -981,16 +1074,55 @@ describe("WebAlphaAuthService cached key restore", () => {
         service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider }),
       ).resolves.toBeUndefined()
       expect(service.isUnlocked()).toBe(true)
+      expect(boundSession()).toEqual({
+        storageId: await storageIdFromSecret(new Uint8Array(created.secretKey.toBuffer())),
+        credentialId: created.credentialId,
+      })
     } finally {
       vi.unstubAllGlobals()
     }
   })
 
-  it("a demo commit without a passkey caches nothing", async () => {
+  it("a write that fails half-way leaves no tuple behind, and the tab bound to the new key", async () => {
+    const map = new Map<string, string>()
+    let refuse = false
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (refuse && k === "webwallet.credentialId") throw new Error("QuotaExceededError")
+        map.set(k, v)
+      },
+      removeItem: (k: string) => void map.delete(k),
+    })
+    try {
+      const { service } = laptop()
+      const a = await service.createPasskey("@alice")
+      await record(service, a, "0xa")
+      await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
+      refuse = true
+      const b = await service.createPasskey("@bob")
+      await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
+      expect(service.isUnlocked()).toBe(true)
+      expect(boundSession()?.credentialId).toBe(b.credentialId)
+      expect(getActiveStorageId()).toBeNull()
+      expect(getActiveCredentialId()).toBeNull()
+      expect(readCachedMsk()).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("a demo commit without a passkey caches nothing and drops a passkey session's cache", async () => {
     const restore = stubLocalStorage()
     try {
       const { EcdsaK256AlphaAuthProvider } = await import("@obsidion/sdk")
       const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      expect(localStorage.getItem("webwallet.msk")).not.toBeNull()
       await service.commitSecret({
         secretKey: Fr.random(),
         authProvider: new EcdsaK256AlphaAuthProvider(Buffer.alloc(32, 7)),
@@ -1065,10 +1197,13 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
     })
   })
 
-  it("hand-off material with no usable candidate is refused", async () => {
+  it.each([
+    ["not hex", "0xnope"],
+    ["above the field modulus", `0x${"ff".repeat(32)}`],
+  ])("hand-off material with no usable candidate (%s) is refused", async (_name, first) => {
     const { service } = laptop()
     await expect(
-      service.recoverFromHandoffMaterial(material({ candidates: { first: "0xnope" } })),
+      service.recoverFromHandoffMaterial(material({ candidates: { first } })),
     ).rejects.toMatchObject({ name: "NoPrfError" })
   })
 

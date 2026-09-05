@@ -8,7 +8,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { hasRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId } from "../../platform/storage/activeStorage"
+import { boundSession } from "../../platform/storage/activeStorage"
 import { useAsyncAction } from "../../ui/hooks"
 import { BootSplash } from "../../ui/PxeBoot"
 import { isGateCancelled, useCeremonyGate } from "./ceremonyGate"
@@ -43,7 +43,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   if (accountExists === false || toEnter) return <Navigate to="/enter" replace />
   // An account record without a passkey record can never unlock here; front-core's mount effect
   // returns without an error in that case, which would otherwise leave the splash up forever.
-  const credentialId = getActiveCredentialId()
+  const credentialId = boundSession()?.credentialId
   if (accountExists && (!credentialId || !hasRecordFor(getConfig().rpId, credentialId))) {
     return <Navigate to="/enter" replace />
   }
