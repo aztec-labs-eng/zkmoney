@@ -61,6 +61,59 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("the campaign and its admission gate", () => {
+    it("no campaign: empty origin, gate off", () => {
+      const config = loadConfig(testnetEnv)
+      expect(config.campaignUrl).toBe("")
+      expect(config.campaignOrigin).toBe("")
+      expect(config.admissionGate).toBe(false)
+    })
+
+    it("a campaign URL feeds the origin, path and slash dropped, and arms nothing by itself", () => {
+      const config = loadConfig({
+        ...testnetEnv,
+        VITE_CAMPAIGN_URL: "https://launch.staging.zk.money/some/path/",
+      })
+      expect(config.campaignOrigin).toBe("https://launch.staging.zk.money")
+      expect(config.admissionGate).toBe(false)
+    })
+
+    it("the gate arms on its own flag, with an https campaign or a local one", () => {
+      expect(
+        loadConfig({
+          ...testnetEnv,
+          VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
+          VITE_ADMISSION_GATE: "true",
+        }).admissionGate,
+      ).toBe(true)
+      expect(
+        loadConfig({ VITE_CAMPAIGN_URL: "http://localhost:3000", VITE_ADMISSION_GATE: "true" })
+          .admissionGate,
+      ).toBe(true)
+      expect(
+        loadConfig({
+          VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
+          VITE_ADMISSION_GATE: "1",
+        }).admissionGate,
+      ).toBe(false)
+    })
+
+    it("an armed gate with no campaign, a plain-http campaign, or a malformed one refuses to load", () => {
+      expect(() => loadConfig({ ...testnetEnv, VITE_ADMISSION_GATE: "true" })).toThrow(
+        /needs VITE_CAMPAIGN_URL/,
+      )
+      expect(() =>
+        loadConfig({
+          ...testnetEnv,
+          VITE_ADMISSION_GATE: "true",
+          VITE_CAMPAIGN_URL: "http://launch.staging.zk.money",
+        }),
+      ).toThrow(/https/)
+      expect(() =>
+        loadConfig({ ...testnetEnv, VITE_CAMPAIGN_URL: "launch.staging.zk.money" }),
+      ).toThrow()
+    })
+  })
 
   describe("accountServiceTestMode fails closed", () => {
     it("defaults ON only for sandbox", () => {
@@ -80,9 +133,9 @@ describe("loadConfig", () => {
     })
 
     it("refuses the bypass on mainnet", () => {
-      expect(() =>
-        loadConfig({ ...mainnetEnv, VITE_ACCOUNT_SERVICE_TEST_MODE: "true" }),
-      ).toThrow(/not valid on mainnet/)
+      expect(() => loadConfig({ ...mainnetEnv, VITE_ACCOUNT_SERVICE_TEST_MODE: "true" })).toThrow(
+        /not valid on mainnet/,
+      )
     })
   })
 

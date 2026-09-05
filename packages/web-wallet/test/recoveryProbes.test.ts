@@ -10,7 +10,6 @@ const h = vi.hoisted(() => ({
     registry: "0x00000000000000000000000000000000000000e4",
     accountFactory: "0x00000000000000000000000000000000000000e5",
   } as Record<string, string>,
-  campaign: true,
 }))
 
 vi.mock("../src/config/oxideTuple", () => ({
@@ -27,7 +26,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   resolveOxideAccountFactory: () => h.tuple.accountFactory,
 }))
 vi.mock("../src/features/identity/admission", () => ({
-  admissionGateEnabled: () => h.campaign,
   verifyAdmission: vi.fn(),
 }))
 
@@ -43,14 +41,17 @@ describe("recoveryAnchorTiers", () => {
 })
 
 describe("handoffAnchorTiers", () => {
-  it("adds the campaign's signup record after the Registry while a campaign exists", async () => {
-    h.campaign = true
-    expect((await handoffAnchorTiers({} as never)).map((t) => t.name)).toEqual([
+  it("adds the campaign's signup record after the Registry wherever a campaign is configured, gate or no gate", async () => {
+    const withCampaign = {
+      campaignUrl: "https://launch.test.invalid",
+      admissionGate: false,
+    } as never
+    expect((await handoffAnchorTiers(withCampaign)).map((t) => t.name)).toEqual([
       "registry",
       "campaign",
     ])
-    h.campaign = false
-    expect((await handoffAnchorTiers({} as never)).map((t) => t.name)).toEqual(["registry"])
+    const none = { campaignUrl: "", admissionGate: false } as never
+    expect((await handoffAnchorTiers(none)).map((t) => t.name)).toEqual(["registry"])
   })
 })
 
