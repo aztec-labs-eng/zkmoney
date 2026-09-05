@@ -1,4 +1,5 @@
 import { Network } from "@obsidion/sdk"
+import { admissionGateFrom, campaignOriginFrom } from "./campaignOrigin"
 import {
   resolveWalletProfile,
   type ConfigProfileErrorCode,
@@ -48,11 +49,18 @@ export type WebWalletConfig = {
   claimFpcAddress?: string
   accountServiceUrl: string
   /**
-   * Launch-campaign API base for the admission check at wallet entry
-   * (/api/admission/verify, bootstrap-key signed). Empty disables the gate —
-   * every passkey enters, for sandbox and self-hosted setups with no campaign.
+   * Launch-campaign API base: the admission verify call, the hand-off anchor tier, and (as an
+   * origin) the one sender the bridge page accepts material from. Empty means no campaign, for
+   * sandbox and self-hosted setups.
    */
   campaignUrl: string
+  /** `campaignUrl` as an origin, "" when unset. */
+  campaignOrigin: string
+  /**
+   * Whether wallet entry asks the campaign for admission (`VITE_ADMISSION_GATE=true`). Off, every
+   * passkey enters; on, the config refuses to load without a campaign to ask.
+   */
+  admissionGate: boolean
   /**
    * Skip the account-service attestation gate. Only valid against an
    * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
@@ -271,6 +279,8 @@ export function loadConfig(
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
     campaignUrl: env.VITE_CAMPAIGN_URL ?? "",
+    campaignOrigin: campaignOriginFrom(env.VITE_CAMPAIGN_URL),
+    admissionGate: admissionGateFrom(env),
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: resolveEnclaveUrl(env, network, runtime),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",

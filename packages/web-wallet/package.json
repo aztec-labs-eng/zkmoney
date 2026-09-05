@@ -6,7 +6,7 @@
   "license": "(MIT-0 OR Apache-2.0)",
   "scripts": {
     "dev": "vite",
-    "build": "rm -rf dist && NODE_OPTIONS=--max-old-space-size=8192 vite build",
+    "build": "rm -rf dist && NODE_OPTIONS=--max-old-space-size=8192 vite build && vite build -c vite.bridge.config.ts && node scripts/assert-bridge-standalone.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
@@ -21,7 +21,9 @@
     "test:e2e:onboarding": "playwright test onboarding/",
     "test:e2e:payments": "playwright test payments/",
     "test:e2e:bridge": "playwright test bridge/",
-    "test:e2e:migration": "playwright test migration/"
+    "test:e2e:migration": "playwright test migration/",
+    "test:e2e:handoff-bridge": "playwright test -c playwright.bridge.config.ts",
+    "test:iac:viewer": "node --test ../../iac/modules/backend-tier/modules/web-wallet/function/viewer-request.test.mjs"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",
