@@ -168,9 +168,9 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // ── Drive the expiry by warping the chain exactly past the window, rather than mining blocks
   // and depending on how much clock each one happens to carry.
   await warpChainBy(EMAIL_CLAIM_WINDOW_SECONDS * 2)
-  // ── Reclaim from the link's own detail sheet: reload (the MSK is memory-lost, so the creator
-  // re-unlocks with the passkey), open the newest feed row, and reclaim the escrow — a
-  // ClaimFPC-sponsored, sender-authorized expired-branch refund.
+  // ── Reclaim from the link's own detail sheet: reload (the cached key reopens the wallet), open
+  // the newest feed row, and reclaim the escrow — a ClaimFPC-sponsored, sender-authorized
+  // expired-branch refund.
   await page.reload()
   const details = page.getByRole("button", { name: "Open transaction details" }).first()
   await unlockIfLocked(page, details)
@@ -186,7 +186,7 @@ function claimModal(page: Page) {
   return page.getByRole("dialog", { name: "Claim your payment" })
 }
 
-/** In-app return to Home (no reload — a reload would memory-lose the MSK). */
+/** In-app return to Home (no reload — in-app routing keeps the PXE warm). */
 async function goHome(page: Page) {
   await page.evaluate(() => {
     history.pushState(null, "", "/")
@@ -205,10 +205,7 @@ async function copyLink(page: Page): Promise<string> {
   return url
 }
 
-/**
- * Open a link URL in-app. An in-app push (not `page.goto`) keeps the unlocked session — a reload
- * would memory-lose the MSK.
- */
+/** Open a link URL in-app. An in-app push (not `page.goto`) keeps the PXE warm. */
 async function openLink(page: Page, url: string) {
   await page.evaluate((href) => {
     history.pushState(null, "", href)
