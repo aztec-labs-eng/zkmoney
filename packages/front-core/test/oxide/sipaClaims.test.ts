@@ -116,7 +116,7 @@ function makeStore() {
 function makeDeps(store = makeStore()) {
   const tokenService = { claimSweptDeposit: vi.fn(async () => undefined) }
   const deps = {
-    // Only SIPAFactory.depositSIPAImplementation() is read directly off the client (computeSIPAAddress
+    // Only SIPAFactory.depositImplementationFor is read directly off the client (computeSIPAAddress
     // is mocked), so a single readContract stub satisfies the derivation input.
     publicClient: {
       readContract: vi.fn(async () => "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4"),

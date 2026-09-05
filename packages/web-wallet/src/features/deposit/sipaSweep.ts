@@ -79,7 +79,7 @@ export interface SweepManifest {
 export interface SweepDeps {
   channel: L1ExitChannel
   manifest: SweepManifest
-  /** The deposit intent-type implementation (`Registry.depositSIPAImplementation()`). */
+  /** This rollup version's deposit implementation (`SIPAFactory.depositImplementationFor`). */
   implementation: Address
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>
@@ -262,7 +262,11 @@ export async function selfSweep(
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const manifest = sweepManifestFrom(await getOxideTuple(config))
-  const implementation = await readDepositSIPAImplementation(publicClient, manifest.sipaFactory)
+  const implementation = await readDepositSIPAImplementation(
+    publicClient,
+    manifest.sipaFactory,
+    manifest.rollupVersion,
+  )
   const channel = await sweepChannel({ config, record, publicClient, opts })
 
   return await selfSweepDeposit(record, {

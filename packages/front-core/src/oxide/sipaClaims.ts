@@ -195,26 +195,31 @@ function isAlreadyClaimedError(err: unknown): boolean {
 const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
   {
     type: "function",
-    name: "depositSIPAImplementation",
+    name: "depositImplementationFor",
     stateMutability: "view",
-    inputs: [],
+    inputs: [{ type: "uint256" }],
     outputs: [{ type: "address" }],
   },
 ] as const
 
-// The deposit intent-type implementation every discovered-deposit clone delegates to is an
-// immutable of the SIPAFactory, so it never changes for a given factory — memoize the read
-// across syncs, keyed by address.
+// The deposit implementation every discovered-deposit clone delegates to is fixed once a rollup
+// version is blessed, so memoize the read across syncs. The version is part of the key: one factory
+// serves every version, and reusing another version's implementation derives the wrong address.
 const depositImplementationCache = new Map<string, Promise<Address>>()
 
-function readDepositSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
-  const key = sipaFactory.toLowerCase()
+function readDepositSIPAImplementation(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  rollupVersion: bigint,
+): Promise<Address> {
+  const key = `${sipaFactory.toLowerCase()}:${rollupVersion}`
   let cached = depositImplementationCache.get(key)
   if (!cached) {
     cached = publicClient.readContract({
       address: sipaFactory,
       abi: DEPOSIT_SIPA_IMPLEMENTATION_ABI,
-      functionName: "depositSIPAImplementation",
+      functionName: "depositImplementationFor",
+      args: [rollupVersion],
     })
     depositImplementationCache.set(key, cached)
   }
@@ -251,7 +256,11 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   // deposit implementation; the offline address derivation needs it, read once per sync
   // (memoized across syncs).
   const depositImplementation = EthAddress.fromString(
-    await readDepositSIPAImplementation(deps.publicClient, tuple.sipaFactory as Address),
+    await readDepositSIPAImplementation(
+      deps.publicClient,
+      tuple.sipaFactory as Address,
+      BigInt(tuple.rollupVersion),
+    ),
   )
 
   const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)

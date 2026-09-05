@@ -15,7 +15,7 @@ import type { RefundableSipaNote, RefundableSipaSource } from "./refundableDepos
 
 /**
  * This helper is intentionally intra-rollup: the notes, tuple, deposit implementation and address
- * formula must all belong to the same deployed version. Read the immutable implementation once,
+ * formula must all belong to the same deployed version. Read that version's implementation once,
  * then derive every note address locally just like normal SIPA sync.
  */
 export async function deriveRefundableSipaSources(args: {
@@ -23,7 +23,8 @@ export async function deriveRefundableSipaSources(args: {
   recipientL2Address: string
   stealthPublicKey: SipaK1Point
   tuple: OxideEnvTuple
-  readSipaImplementation: (sipaFactory: string) => Promise<string>
+  /** Takes the version the derivation uses, so the caller cannot read a different one. */
+  readSipaImplementation: (sipaFactory: string, rollupVersion: bigint) => Promise<string>
 }): Promise<RefundableSipaSource[]> {
   const { sipaFactory, rollupVersion } = args.tuple
   if (!sipaFactory || !/^\d+$/.test(rollupVersion)) {
@@ -31,7 +32,9 @@ export async function deriveRefundableSipaSources(args: {
   }
 
   const recipient = AztecAddress.fromStringUnsafe(args.recipientL2Address)
-  const implementation = EthAddress.fromString(await args.readSipaImplementation(sipaFactory))
+  const implementation = EthAddress.fromString(
+    await args.readSipaImplementation(sipaFactory, BigInt(rollupVersion)),
+  )
   const seen = new Set<string>()
   const out: RefundableSipaSource[] = []
   for (const note of args.notes) {

@@ -123,8 +123,8 @@ export async function probeAccountResiduals(
           recipientL2Address: recipient.toString(),
           stealthPublicKey,
           tuple,
-          readSipaImplementation: (factory) =>
-            readDepositSIPAImplementation(publicClient, factory as Address),
+          readSipaImplementation: (factory, rollupVersion) =>
+            readDepositSIPAImplementation(publicClient, factory as Address, rollupVersion),
         })
       },
       balance: (tuple, sipaAddress) =>

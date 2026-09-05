@@ -4,7 +4,7 @@
  *  1. the derivation matches an independent viem reconstruction of the OZ 5.6.1
  *     clone init code (a different code path from the Buffer assembly under test),
  *  2. (LIVE_OXIDE=1) the derivation matches the deployed `Registry.predictSIPA`
- *     on Sepolia, using that Registry's own `depositSIPAImplementation()` and the
+ *     on Sepolia, using that factory's own `depositImplementationFor` and the
  *     deposit intentHash — deployer = the Registry. The local-Solidity equivalent
  *     runs in `sipaAddress.anvil.test.ts`.
  */
@@ -104,9 +104,9 @@ const LIVE_PORTAL = process.env.OXIDE_PORTAL
 const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
   {
     type: "function",
-    name: "depositSIPAImplementation",
+    name: "depositImplementationFor",
     stateMutability: "view",
-    inputs: [],
+    inputs: [{ type: "uint256" }],
     outputs: [{ type: "address" }],
   },
 ] as const
@@ -126,7 +126,8 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
     const implementation = await client.readContract({
       address: tuple.sipaFactory as `0x${string}`,
       abi: DEPOSIT_SIPA_IMPLEMENTATION_ABI,
-      functionName: "depositSIPAImplementation",
+      functionName: "depositImplementationFor",
+      args: [BigInt(tuple.rollupVersion)],
     })
     const inputs = {
       ...INPUTS,

@@ -226,7 +226,11 @@ export function createRegistrationSipaDeriver(deps: {
     // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
     // (predictSIPA), delegating to the registration implementation and non-resweepable.
     const registration = registrationCommitment(intent)
-    const implementation = await readRegistrationSIPAImplementation(deps.publicClient, sipaFactory)
+    const implementation = await readRegistrationSIPAImplementation(
+      deps.publicClient,
+      sipaFactory,
+      deps.env.rollupVersion,
+    )
     const recoveryAddress = resolution.recoveryAddress.toString() as Address
     const sipaArgs: SipaDeployArgs = {
       implementation,

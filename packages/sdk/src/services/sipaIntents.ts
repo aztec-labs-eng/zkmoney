@@ -26,27 +26,30 @@ import { packIntentPayload } from "@oxide/oxide-lib/intent_payload.js"
 import { keccak256, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
 
-/** The SIPAFactory's intent-type implementation getters — deployment-constant per factory. */
+/** The SIPAFactory's blessed intent-type implementations, keyed by rollup version: each bakes in
+ *  that version's pool and fee store, so the factory holds one per version rather than one each. */
 const SIPA_IMPLEMENTATION_ABI = [
-  { type: "function", name: "depositSIPAImplementation", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
-  { type: "function", name: "registrationSIPAImplementation", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+  { type: "function", name: "depositImplementationFor", stateMutability: "view", inputs: [{ type: "uint256" }], outputs: [{ type: "address" }] },
+  { type: "function", name: "registrationImplementationFor", stateMutability: "view", inputs: [{ type: "uint256" }], outputs: [{ type: "address" }] },
 ] as const satisfies Abi
 
-/** Read the deposit intent-type implementation (`SIPAFactory.depositSIPAImplementation()`). */
-export async function readDepositSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
+/** Read a rollup version's deposit implementation (`SIPAFactory.depositImplementationFor`). */
+export async function readDepositSIPAImplementation(publicClient: PublicClient, sipaFactory: Address, rollupVersion: bigint): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPA_IMPLEMENTATION_ABI,
-    functionName: "depositSIPAImplementation",
+    functionName: "depositImplementationFor",
+    args: [rollupVersion],
   })) as Address
 }
 
-/** Read the registration intent-type implementation (`SIPAFactory.registrationSIPAImplementation()`). */
-export async function readRegistrationSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
+/** Read a rollup version's registration implementation (`SIPAFactory.registrationImplementationFor`). */
+export async function readRegistrationSIPAImplementation(publicClient: PublicClient, sipaFactory: Address, rollupVersion: bigint): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPA_IMPLEMENTATION_ABI,
-    functionName: "registrationSIPAImplementation",
+    functionName: "registrationImplementationFor",
+    args: [rollupVersion],
   })) as Address
 }
 
@@ -64,7 +67,7 @@ export interface SipaIntent {
 
 /**
  * The deposit intent: forward the whole balance to an L2 recipient, no fee, no side effect.
- * `implementation` is `Registry.depositSIPAImplementation()`.
+ * `implementation` is the rollup version's `SIPAFactory.depositImplementationFor`.
  */
 export function buildDepositIntent(params: { implementation: Address; recipientCommitment: Hex }): SipaIntent {
   const intentData = encodeDepositIntentData(params.recipientCommitment)
@@ -73,7 +76,7 @@ export function buildDepositIntent(params: { implementation: Address; recipientC
 
 /**
  * The registration intent: register the identity record, fee to the beneficiary, remainder to the
- * owner. `implementation` is `SIPAFactory.registrationSIPAImplementation()`.
+ * owner. `implementation` is the rollup version's `SIPAFactory.registrationImplementationFor`.
  */
 export function buildRegistrationIntent(params: {
   implementation: Address

@@ -969,14 +969,37 @@ export async function deployLocalOxideSandbox(params: {
   const token = shared.token
 
   console.log("Deploying L1 token/portal/pool stack (per-generation)...")
-  // The Pool binds the NameRegistry immutably as the sole issuer of SIPAs it will admit
-  // deposits from, so the shared set must already exist here (it does — adopted or deployed above).
+  // The Pool binds the NameRegistry and the fee store immutably, so the shared set must already
+  // exist here (it does — adopted or deployed above). It does not gate its callers: an ungated pool
+  // extracts nothing, and the portal's deposit entrypoint is permissionless anyway.
   const pool = await deployPool(
     extendedClient,
     EthAddress.fromString(l1.rollupAddress.toString()),
     owner,
     EthAddress.fromString(shared.registry),
+    EthAddress.fromString(shared.depositFeeStore),
   )
+  // The pool and fee store are constructor immutables on each SIPA implementation rather than
+  // caller-chosen deploy args, so the implementations are per-generation: they can only be built
+  // once this generation's pool exists. `bless` is what admits them to the shared factory, which
+  // then serves each under its rollup version.
+  const depositSIPAImplementation = await deployDepositSIPA(
+    extendedClient,
+    pool,
+    EthAddress.fromString(shared.depositFeeStore),
+  )
+  const registrationSIPAImplementation = await deployRegistrationSIPA(
+    extendedClient,
+    pool,
+    EthAddress.fromString(shared.depositFeeStore),
+  )
+  for (const implementation of [depositSIPAImplementation, registrationSIPAImplementation]) {
+    await blessSIPAImplementation(
+      extendedClient,
+      EthAddress.fromString(shared.sipaFactory),
+      implementation,
+    )
+  }
   const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(

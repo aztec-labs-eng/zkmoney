@@ -91,7 +91,11 @@ export class SipaSelfResolver {
   }): Promise<SelfResolvedSipa> {
     const resolution = await this.resolve(args.user, args.day, args.nonce)
     // A self-broadcast deposit is the deposit intent; its clone delegates to the deposit impl.
-    const implementation = await readDepositSIPAImplementation(args.publicClient, args.sipaFactory)
+    const implementation = await readDepositSIPAImplementation(
+      args.publicClient,
+      args.sipaFactory,
+      args.rollupVersion,
+    )
     const intent = buildDepositIntent({
       implementation,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
