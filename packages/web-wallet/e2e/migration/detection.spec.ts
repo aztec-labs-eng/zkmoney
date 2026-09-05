@@ -8,7 +8,7 @@ import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { createPublicClient, encodeFunctionData, http, parseAbiItem } from "viem"
 import {
   addVirtualAuthenticator,
-  continuePastPhoneSteps,
+  unlockIfLocked,
   forwardBrowserProblems,
   raceErrorModal,
   readAccountStorage,
@@ -196,8 +196,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
 
     // Reboot into the rolled world: the probe finds the real balance on the historic l2Token.
     await page.reload()
-    await page.getByRole("button", { name: "Unlock with passkey" }).click()
-    await continuePastPhoneSteps(page)
+    await unlockIfLocked(page, page.getByTestId("migration-detected-modal"))
     const modal = page.getByTestId("migration-detected-modal")
     await expect(modal).toBeVisible({ timeout: 240_000 })
     await expect(modal.getByText("Migration detected")).toBeVisible()
@@ -268,8 +267,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // The unclaimed SIPA on A keeps the reminder loud: a fresh boot re-detects, without a
     // Migrate action now that the balance is gone.
     await page.reload()
-    await page.getByRole("button", { name: "Unlock with passkey" }).click()
-    await continuePastPhoneSteps(page)
+    await unlockIfLocked(page, page.getByTestId("migration-detected-modal"))
     await expect(page.getByTestId("migration-detected-modal")).toBeVisible({ timeout: 240_000 })
     await expect(
       page.getByTestId("migration-detected-modal").getByRole("button", { name: "Migrate" }),
