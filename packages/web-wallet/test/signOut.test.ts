@@ -1,9 +1,9 @@
 /** Signing out drops the key and this tab's binding whatever the store does; the wizard keeps its pointers. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const h = vi.hoisted(() => ({ clear: vi.fn() }))
+const h = vi.hoisted(() => ({ lockOut: vi.fn() }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  peekAuthService: () => ({ clear: h.clear }),
+  peekAuthService: () => ({ lockOut: h.lockOut }),
 }))
 
 const { signOut } = await import("../src/features/identity/signOut")
@@ -22,19 +22,21 @@ const cache = { v: 1 as const, storageId: "s", credentialId: "c", msk: `0x${"11"
 describe("signOut", () => {
   beforeEach(() => {
     localStorage.clear()
-    h.clear.mockClear()
+    h.lockOut.mockClear()
     setActiveStorageId("s")
     setActiveCredentialId("c")
     writeCachedMsk(cache)
     bindSession({ storageId: "s", credentialId: "c" })
   })
 
-  it("drops the cache, the pointers and the binding, and ends the in-memory session", async () => {
-    await signOut()
+  it("ends the in-memory session at the call, then drops the cache, the pointers and the binding", async () => {
+    const pending = signOut()
+    // The fence is synchronous: nothing reads the key back while the lock is pending.
+    expect(h.lockOut).toHaveBeenCalledTimes(1)
+    await pending
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
     expect(boundSession()).toBeNull()
-    expect(h.clear).toHaveBeenCalledTimes(1)
   })
 
   it("keeping the pointers keeps the binding too; the cache still goes", async () => {
@@ -42,7 +44,7 @@ describe("signOut", () => {
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBe("s")
     expect(boundSession()).toEqual({ storageId: "s", credentialId: "c" })
-    expect(h.clear).toHaveBeenCalledTimes(1)
+    expect(h.lockOut).toHaveBeenCalledTimes(1)
   })
 
   it("a store that refuses still ends the in-memory session and unbinds the tab", async () => {
@@ -54,7 +56,7 @@ describe("signOut", () => {
     } finally {
       blocked.mockRestore()
     }
-    expect(h.clear).toHaveBeenCalledTimes(1)
+    expect(h.lockOut).toHaveBeenCalledTimes(1)
     expect(boundSession()).toBeNull()
   })
 })
