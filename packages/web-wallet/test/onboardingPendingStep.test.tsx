@@ -90,7 +90,20 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
 // default so the step walks never wait at the phone steps.
 vi.mock("../src/features/identity/ceremonyGate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/identity/ceremonyGate")>()),
-  useCeremonyGate: () => h.gateHook(),
+  useCeremonyGate: () => {
+    // The real hook re-renders its screen when a gate opens; the stub does the same so a test's
+    // swapped state is picked up.
+    const [, rerender] = React.useReducer((n: number) => n + 1, 0)
+    const hook = h.gateHook()
+    return {
+      ...hook,
+      gate: () => {
+        const pending = hook.gate()
+        rerender()
+        return pending
+      },
+    }
+  },
 }))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about surface + wiring.
 vi.mock("@obsidion/web-ds", () => ({
@@ -400,6 +413,7 @@ const settleReads = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  h.getAuthService.mockReset()
   // The quote must come from the constants here, never from a developer's .env.local.
   vi.stubEnv("VITE_REGISTRATION_MIN", "")
   vi.stubEnv("VITE_REGISTRATION_FEE", "")
@@ -929,6 +943,30 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("all-set")
   })
 
+  it("a session still holding a key for a recorded passkey reuses that account instead of minting", async () => {
+    h.getAuthService.mockReturnValue({
+      recoverFromCache: async () => ({ credentialId: "cred-held", expectedAddress: L2_ADDRESS }),
+      clear: vi.fn(),
+    })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: "cred-held" },
+      expect.any(Function),
+    )
+    expect(container.textContent).toContain("all-set")
+  })
+
   it("a policy refusal on create shows the refusal in the modal with a retry", async () => {
     const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
     h.createAccount.mockRejectedValueOnce(new PhoneRequiredError())
@@ -986,6 +1024,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await render("/claim/taga")
     await click("landing-signin")
     await clickDeposit()
+    // The source stage answers first (no held key here), then the gate opens.
+    await settleReads()
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
     expect(container.textContent).toContain("Open your phone.")
     expect(h.createAccount).not.toHaveBeenCalled()
@@ -1120,6 +1160,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
     const recordRecoveryMetadata = vi.fn()
     h.getAuthService.mockReturnValue({
       recoverPasskey: async () => recovered(),
+      recoverFromCache: async () => undefined,
       commitSecret,
       recordRecoveryMetadata,
     })
@@ -1148,6 +1189,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
     const recordRecoveryMetadata = vi.fn()
     h.getAuthService.mockReturnValue({
       recoverPasskey: async () => recovered(),
+      recoverFromCache: async () => undefined,
       commitSecret,
       recordRecoveryMetadata,
     })
