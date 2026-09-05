@@ -183,6 +183,15 @@ own `/domain/sign` replays the campaign's claim while it is in window
 (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, account-service) — no token crosses the link; the
 shared credential is the link.
 
+**Bridge** (`src/registration/walletBridge.ts`): the completion screens also mount a hidden frame of
+the wallet's `/bridge.html` while this page still holds the identity it derived, and the hand-off
+click posts the passkey's public key and the derived master-key candidate into it (`postMessage`,
+targeted at the wallet origin only) before opening the wallet, so the wallet enters without a second
+passkey prompt. The material never touches this origin's storage or the URL; a reloaded screen has
+none and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
+(`VITE_CAMPAIGN_URL`, web-wallet) and answers with an ack the campaign never waits for, so a wallet
+without the page, or one built for another campaign, degrades to the deep link above.
+
 ## Eligibility
 
 Private proof that a user controls a past zk.money address (category 1) or an Aztec token sale

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { recoverAddress, type Hex } from "viem"
-import { __setCeremonyForTests, reserveName } from "../src/registration/campaignAccount"
+import {
+  __setCeremonyForTests,
+  currentCampaignIdentity,
+  reserveName,
+} from "../src/registration/campaignAccount"
 import { DOMAIN_SIGN_PREIMAGE } from "../src/registration/accountServiceClient"
 import {
   composeWireNameHash,
@@ -60,8 +64,44 @@ function stubFetch(accountResponse: { status: number; body: unknown }): Seen {
   return seen
 }
 
-beforeEach(() => __setCeremonyForTests(ceremony))
-afterEach(() => vi.unstubAllGlobals())
+function installLocalStorage(): void {
+  const store = new Map<string, string>()
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+      clear: () => store.clear(),
+    },
+  })
+}
+
+beforeEach(() => {
+  installLocalStorage()
+  __setCeremonyForTests(ceremony)
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  delete (globalThis as { localStorage?: unknown }).localStorage
+})
+
+describe("the identity keeps its key material in memory only", () => {
+  it("carries the first-slot candidate and the ceremony time, and persists neither", async () => {
+    stubFetch({ status: 200, body: { account: OXIDE_ACCOUNT } })
+    expect(currentCampaignIdentity()).toBeUndefined()
+    const before = Date.now()
+    await reserveName("alice", "oxidestaging.eth", "create")
+
+    const identity = currentCampaignIdentity()
+    expect(identity?.candidates).toEqual({ first: deriveCampaignMsk(PRF) })
+    expect(identity?.derivedAt).toBeGreaterThanOrEqual(before)
+    expect(identity?.derivedAt).toBeLessThanOrEqual(Date.now())
+
+    const hint = JSON.parse(localStorage.getItem("lcw.passkey-hint") ?? "null")
+    expect(hint).toEqual({ credentialId: "cred", pubkeyHex: "00".repeat(64) })
+  })
+})
 
 describe("reserveName binds the claim to the wallet's subject", () => {
   it("reserves under the predicted OxideAccount for the wallet's keyId, never the bootstrap EOA", async () => {
