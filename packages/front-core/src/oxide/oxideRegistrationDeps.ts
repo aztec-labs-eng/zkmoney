@@ -233,8 +233,6 @@ export function createRegistrationSipaDeriver(deps: {
       intentHash: registration,
       recoveryAddress,
       rollupVersion: deps.env.rollupVersion,
-      depositPool: operator.oxidePortal,
-      depositFeeStore: operator.depositFeeStore,
       resweepable: false,
     }
     const sipaAddress = await predictSIPA(
@@ -244,8 +242,6 @@ export function createRegistrationSipaDeriver(deps: {
       registration,
       recoveryAddress,
       deps.env.rollupVersion,
-      operator.oxidePortal,
-      operator.depositFeeStore,
       false,
     )
     return {

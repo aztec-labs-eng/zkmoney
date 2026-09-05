@@ -268,8 +268,8 @@ export class IntraRollupMigrationService {
 
     // Self-resolve the deployment-B SIPA — the same helper as the receive flow's deposit
     // addresses, so the address is standard-shaped: derived message secret, derived recovery
-    // key, and the resweepable flag self-broadcast commits to. Its baked-in args
-    // commit to B's pool, so funds arriving there can only enter portal B.
+    // key, and the resweepable flag self-broadcast commits to. It delegates to B's own deposit
+    // implementation, which bakes in B's pool, so funds arriving there can only enter portal B.
     const block = await node.getBlock("latest" as never)
     if (!block) throw new Error("IntraRollupMigrationService: no L2 block — is the node running?")
     const day = epochDay(block.header.globalVariables.timestamp)
@@ -279,8 +279,6 @@ export class IntraRollupMigrationService {
       nonce: args.nonce,
       publicClient,
       sipaFactory: to.sipaFactory as Address,
-      depositPool: to.pool as Address,
-      depositFeeStore: to.depositFeeStore as Address,
       rollupVersion: BigInt((await node.getNodeInfo()).rollupVersion),
     })
     const { sipaAddress, sipaArgs, resolution } = resolved

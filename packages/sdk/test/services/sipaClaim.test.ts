@@ -327,8 +327,6 @@ describe("buildSipaSweepCall", () => {
     intentHash: `0x${"22".repeat(32)}`,
     recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
     rollupVersion: 4127419662n,
-    depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
-    depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
     resweepable: false,
   }
   const sweepArgs: SweepArgs = {
@@ -380,8 +378,6 @@ describe("buildRegistrationSweepCall", () => {
     intentHash: `0x${"33".repeat(32)}`,
     recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
     rollupVersion: 4127419662n,
-    depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
-    depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
     resweepable: false,
   }
   const sipaFactory = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address

@@ -87,8 +87,6 @@ export class SipaSelfResolver {
     publicClient: PublicClient
     /** The permanent CREATE2 deployer every SIPA address commits to. */
     sipaFactory: Address
-    depositPool: Address
-    depositFeeStore: Address
     rollupVersion: bigint
   }): Promise<SelfResolvedSipa> {
     const resolution = await this.resolve(args.user, args.day, args.nonce)
@@ -103,8 +101,6 @@ export class SipaSelfResolver {
       intentHash: intent.intentHash,
       recoveryAddress: resolution.recoveryAddress.toString() as Address,
       rollupVersion: args.rollupVersion,
-      depositPool: args.depositPool,
-      depositFeeStore: args.depositFeeStore,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     }
     const sipaAddress = await predictSIPA(
@@ -114,8 +110,6 @@ export class SipaSelfResolver {
       sipaArgs.intentHash,
       sipaArgs.recoveryAddress,
       sipaArgs.rollupVersion,
-      sipaArgs.depositPool,
-      sipaArgs.depositFeeStore,
       sipaArgs.resweepable,
     )
     return { sipaAddress, sipaArgs, intent, resolution }

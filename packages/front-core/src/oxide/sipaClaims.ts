@@ -223,9 +223,9 @@ function readDepositSIPAImplementation(publicClient: PublicClient, sipaFactory: 
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
   const { tuple } = deps
-  if (!tuple.sipaFactory || !tuple.pool || !tuple.depositFeeStore || !tuple.portal) {
+  if (!tuple.sipaFactory || !tuple.depositFeeStore || !tuple.portal) {
     throw new Error(
-      "oxide manifest lacks the SIPA surface (sipaFactory / pool / depositFeeStore / portal) — " +
+      "oxide manifest lacks the SIPA surface (sipaFactory / depositFeeStore / portal) — " +
         "SIPA deposit sync requires a dev.json-shaped deployment",
     )
   }
@@ -389,8 +389,6 @@ async function syncOneNote(
       intentHash,
       recoveryAddress,
       rollupVersion: BigInt(tuple.rollupVersion),
-      depositPool: EthAddress.fromString(tuple.pool!),
-      depositFeeStore: EthAddress.fromString(tuple.depositFeeStore!),
       resweepable: note.resweepable,
     }).toString() as Address)
   result.discovered += 1

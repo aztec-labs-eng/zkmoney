@@ -132,16 +132,14 @@ export function createWebRegistrationBroadcaster(
     }
     const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
     // The registration intent: intentData is the record encoding (`registrationData`), proofs are the
-    // consent/domain/waiver the intent's `_execute` consumes. It publishes over the one generic
-    // `broadcast_sipa`, exactly like a deposit.
+    // consent/domain/waiver the intent's `_execute` consumes. It publishes over the same tiered
+    // `broadcast_sipa_*` entrypoints as a deposit, on whichever tier its payload fits.
     const broadcastCall = (
       await buildSipaBroadcast(broadcaster, {
         recipient: AztecAddress.fromStringUnsafe(payload.recipient),
         sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
         implementation: EthAddress.fromString(payload.sipaArgs.implementation),
         recoveryAddress: EthAddress.fromString(payload.sipaArgs.recoveryAddress),
-        depositPool: EthAddress.fromString(payload.sipaArgs.depositPool),
-        depositFeeStore: EthAddress.fromString(payload.sipaArgs.depositFeeStore),
         resweepable: payload.sipaArgs.resweepable,
         intent: {
           intentHash: payload.sipaArgs.intentHash,

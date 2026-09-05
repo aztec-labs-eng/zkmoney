@@ -437,7 +437,7 @@ describe("syncSipaDeposits", () => {
 
   it("fails fast on a staging-shaped tuple (no SIPA surface)", async () => {
     const { deps } = makeDeps()
-    const tuple = { ...TUPLE, pool: undefined } as unknown as OxideEnvTuple
+    const tuple = { ...TUPLE, sipaFactory: undefined } as unknown as OxideEnvTuple
     await expect(syncSipaDeposits({ ...deps, tuple })).rejects.toThrow(/SIPA surface/)
   })
 

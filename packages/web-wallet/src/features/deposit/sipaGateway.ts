@@ -600,8 +600,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       nonce,
       publicClient: this.publicClient,
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-      depositPool: resolver.oxidePortal,
-      depositFeeStore: resolver.depositFeeStore,
       rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     })
     return {
@@ -682,7 +680,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     onStage?: (stage: DepositStage) => void,
   ): Promise<void> {
     const { day } = entry
-    const { address, resolution, resolver, user, intent, implementation } = await this.deriveSipa(
+    const { address, resolution, user, intent, implementation } = await this.deriveSipa(
       wallet,
       tuple,
       keys,
@@ -733,8 +731,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         sharedSecretSalt: resolution.messageSecret,
         implementation: EthAddress.fromString(implementation),
         recoveryAddress: resolution.recoveryAddress,
-        depositPool: EthAddress.fromString(resolver.oxidePortal),
-        depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
         resweepable: SELF_BROADCAST_RESWEEPABLE,
         intent,
       }).request()

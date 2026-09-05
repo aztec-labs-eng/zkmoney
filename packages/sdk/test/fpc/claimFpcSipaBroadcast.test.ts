@@ -139,8 +139,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       nonce,
       publicClient: sandbox.oxideStack.publicClient,
       sipaFactory,
-      depositPool: pool,
-      depositFeeStore: feeStore,
       rollupVersion: sandbox.rollupVersion,
     })
   }
@@ -153,8 +151,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       sharedSecretSalt: sipa.resolution.messageSecret,
       implementation: EthAddress.fromString(sipa.sipaArgs.implementation),
       recoveryAddress: sipa.resolution.recoveryAddress,
-      depositPool: EthAddress.fromString(pool),
-      depositFeeStore: EthAddress.fromString(feeStore),
       resweepable: SELF_BROADCAST_RESWEEPABLE,
       intent: sipa.intent,
     })

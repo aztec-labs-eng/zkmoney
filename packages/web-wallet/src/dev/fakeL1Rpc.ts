@@ -33,9 +33,7 @@ const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
   depositFee: toFunctionSelector("depositFee(address)"),
-  predictSIPA: toFunctionSelector(
-    "predictSIPA(address,bytes32,address,uint256,address,address,bool)",
-  ),
+  predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,address,uint256,bool)"),
   isWithdrawalSpent: toFunctionSelector("$isWithdrawalSpent(bytes32)"),
   decimals: toFunctionSelector("decimals()"),
   symbol: toFunctionSelector("symbol()"),

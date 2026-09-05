@@ -785,7 +785,7 @@ describe("fake L1", () => {
     const feeAbi = parseAbi(["function depositFee(address token) view returns (uint256)"])
     const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
     const predictAbi = parseAbi([
-      "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, address depositPool, address depositFeeStore, bool resweepable) view returns (address)",
+      "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable) view returns (address)",
     ])
 
     // Balance strictly above the fee — the funding guard reads the deposit as sweepable.
@@ -806,8 +806,6 @@ describe("fake L1", () => {
           stuck.recipientHash as `0x${string}`,
           stuck.recoveryAddress as `0x${string}`,
           1n,
-          "0x9001000000000000000000000000000000000001",
-          "0xfee500000000000000000000000000000000f0ee",
           true,
         ],
       }),

@@ -25,9 +25,9 @@ export async function deriveRefundableSipaSources(args: {
   tuple: OxideEnvTuple
   readSipaImplementation: (sipaFactory: string) => Promise<string>
 }): Promise<RefundableSipaSource[]> {
-  const { sipaFactory, pool, depositFeeStore, rollupVersion } = args.tuple
-  if (!sipaFactory || !pool || !depositFeeStore || !/^\d+$/.test(rollupVersion)) {
-    throw new Error("oxide tuple lacks sipaFactory / pool / depositFeeStore / numeric rollupVersion")
+  const { sipaFactory, rollupVersion } = args.tuple
+  if (!sipaFactory || !/^\d+$/.test(rollupVersion)) {
+    throw new Error("oxide tuple lacks sipaFactory / numeric rollupVersion")
   }
 
   const recipient = AztecAddress.fromStringUnsafe(args.recipientL2Address)
@@ -50,8 +50,6 @@ export async function deriveRefundableSipaSources(args: {
         intentHash,
         recoveryAddress,
         rollupVersion: BigInt(rollupVersion),
-        depositPool: EthAddress.fromString(pool),
-        depositFeeStore: EthAddress.fromString(depositFeeStore),
         resweepable: note.resweepable,
       }).toString(),
       recipientL2Address: args.recipientL2Address,

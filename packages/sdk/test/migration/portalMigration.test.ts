@@ -391,8 +391,6 @@ describe("same-rollup portal migration: A → B → C", () => {
       nonce: 1,
       publicClient: A.stack.publicClient,
       sipaFactory: A.stack.l1Deployment.sipaFactory as Address,
-      depositPool: A.stack.l1Deployment.pool as Address,
-      depositFeeStore: A.feeStore,
       rollupVersion,
     })
     await buildSipaBroadcast(broadcaster, {
@@ -400,8 +398,6 @@ describe("same-rollup portal migration: A → B → C", () => {
       sharedSecretSalt: refundableSipa.resolution.messageSecret,
       implementation: EthAddress.fromString(refundableSipa.sipaArgs.implementation),
       recoveryAddress: EthAddress.fromString(refundableSipa.sipaArgs.recoveryAddress),
-      depositPool: EthAddress.fromString(refundableSipa.sipaArgs.depositPool),
-      depositFeeStore: EthAddress.fromString(refundableSipa.sipaArgs.depositFeeStore),
       resweepable: refundableSipa.sipaArgs.resweepable,
       intent: refundableSipa.intent,
     }).send({ from: holder.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })

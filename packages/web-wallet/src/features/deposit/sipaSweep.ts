@@ -71,7 +71,6 @@ export function canSelfSweep(
 /** The manifest surface the derivation and the sweep bind to. */
 export interface SweepManifest {
   sipaFactory: Address
-  pool: Address
   depositFeeStore: Address
   rollupVersion: bigint
   token: Address
@@ -115,8 +114,6 @@ export function sweepDeployArgs(
     intentHash,
     recoveryAddress: record.recoveryAddress as Address,
     rollupVersion: manifest.rollupVersion,
-    depositPool: manifest.pool,
-    depositFeeStore: manifest.depositFeeStore,
     resweepable: SELF_BROADCAST_RESWEEPABLE,
   }
 }
@@ -205,7 +202,6 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
   }
   return {
     sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-    pool: requireTupleField(tuple, "pool") as Address,
     depositFeeStore: requireTupleField(tuple, "depositFeeStore") as Address,
     rollupVersion: BigInt(rollupVersion),
     token: requireTupleField(tuple, "token") as Address,
@@ -297,8 +293,6 @@ function sipaAddressFromArgs(sipaFactory: Address, args: SipaDeployArgs): Addres
     intentHash: Buffer.from(args.intentHash.slice(2), "hex"),
     recoveryAddress: EthAddress.fromString(args.recoveryAddress),
     rollupVersion: args.rollupVersion,
-    depositPool: EthAddress.fromString(args.depositPool),
-    depositFeeStore: EthAddress.fromString(args.depositFeeStore),
     resweepable: args.resweepable,
   }).toString() as Address
 }

@@ -109,8 +109,6 @@ export interface SipaBroadcastParams {
   sharedSecretSalt: Fr
   implementation: EthAddress
   recoveryAddress: EthAddress
-  depositPool: EthAddress
-  depositFeeStore: EthAddress
   resweepable: boolean
   intent: Pick<SipaIntent, "intentHash" | "intentData" | "proofs">
 }
@@ -140,8 +138,6 @@ export function buildSipaBroadcast(
     lo,
     params.implementation,
     params.recoveryAddress,
-    params.depositPool,
-    params.depositFeeStore,
     params.resweepable,
     bytesLen,
     fields,

@@ -80,7 +80,6 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
 
 const manifest = {
   sipaFactory: SIPA_FACTORY,
-  pool: POOL,
   depositFeeStore: FEE_STORE,
   rollupVersion: 4127419662n,
   token: TUPLE_TOKEN,
@@ -150,7 +149,7 @@ describe("canSelfSweep", () => {
 })
 
 describe("sweepManifestFrom", () => {
-  it("reads the five fields the derivation and the sweep bind to", () => {
+  it("reads the four fields the derivation and the sweep bind to", () => {
     expect(sweepManifestFrom(tuple)).toEqual(manifest)
   })
 
@@ -181,8 +180,6 @@ describe("sweepDeployArgs", () => {
       intentHash: depositIntent.intentHash,
       recoveryAddress: RECOVERY_ADDRESS,
       rollupVersion: 4127419662n,
-      depositPool: POOL,
-      depositFeeStore: FEE_STORE,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     })
   })

@@ -34,8 +34,6 @@ const INPUTS = {
   ),
   recoveryAddress: EthAddress.fromString("0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"),
   rollupVersion: 4127419662n,
-  depositPool: EthAddress.fromString("0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"),
-  depositFeeStore: EthAddress.fromString("0x6f94c6c6014199ae899e086ec75b6a2245371ce3"),
   resweepable: false,
 }
 
@@ -56,17 +54,12 @@ function cloneInitCode(implementation: EthAddress, args: Hex): Hex {
 }
 
 function abiEncodedArgs(inputs: typeof INPUTS): Hex {
-  return encodeAbiParameters(
-    parseAbiParameters("bytes32, address, uint256, address, address, bool"),
-    [
-      `0x${inputs.intentHash.toString("hex")}`,
-      inputs.recoveryAddress.toString() as `0x${string}`,
-      inputs.rollupVersion,
-      inputs.depositPool.toString() as `0x${string}`,
-      inputs.depositFeeStore.toString() as `0x${string}`,
-      inputs.resweepable,
-    ],
-  )
+  return encodeAbiParameters(parseAbiParameters("bytes32, address, uint256, bool"), [
+    `0x${inputs.intentHash.toString("hex")}`,
+    inputs.recoveryAddress.toString() as `0x${string}`,
+    inputs.rollupVersion,
+    inputs.resweepable,
+  ])
 }
 
 describe("computeSIPAAddress (ERC-1167 clone)", () => {
@@ -123,7 +116,7 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
     if (!LIVE_PORTAL) throw new Error("LIVE_OXIDE=1 needs OXIDE_PORTAL")
     const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
     const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
-    if (!tuple.sipaFactory || !tuple.pool || !tuple.depositFeeStore) {
+    if (!tuple.sipaFactory || !tuple.pool) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
     const client = createPublicClient({
@@ -140,8 +133,6 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
       sipaFactory: EthAddress.fromString(tuple.sipaFactory),
       implementation: EthAddress.fromString(implementation),
       rollupVersion: BigInt(tuple.rollupVersion),
-      depositPool: EthAddress.fromString(tuple.pool),
-      depositFeeStore: EthAddress.fromString(tuple.depositFeeStore),
     }
     const onChain = await predictSIPA(
       client as never,
@@ -150,8 +141,6 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
       `0x${inputs.intentHash.toString("hex")}` as never,
       inputs.recoveryAddress.toString() as never,
       inputs.rollupVersion,
-      tuple.pool as never,
-      tuple.depositFeeStore as never,
       inputs.resweepable,
     )
     expect(computeSIPAAddress(inputs).toString()).toBe(onChain.toLowerCase())

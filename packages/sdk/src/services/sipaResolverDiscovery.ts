@@ -25,7 +25,7 @@ export interface SipaResolverOperatorRecord {
   l2Address: Hex
   /** The operator's CCIP gateway URL template. */
   url: string
-  /** The TEE portal the operator's SIPAs deposit into — the SIPA's `depositPool` arg. */
+  /** The TEE portal the operator's SIPAs deposit into, baked into their deposit implementation. */
   oxidePortal: Address
   depositFeeStore: Address
   /** The operator's stealth-derivation key — the ECDH counterparty a self-resolving
