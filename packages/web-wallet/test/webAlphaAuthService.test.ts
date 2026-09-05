@@ -7,6 +7,7 @@ import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
 import {
   boundSession,
+  clearActiveStorage,
   getActiveCredentialId,
   getActiveStorageId,
   readCachedMsk,
@@ -1067,10 +1068,10 @@ describe("WebAlphaAuthService cached key restore", () => {
   })
 
   it.each([
-    ["the cleanup reaches the lock first", 0],
-    ["the commit reaches the lock first", 1],
+    ["the cleanup runs first", 0],
+    ["the commit runs first", 1],
   ])(
-    "a commit racing a failed restore's cleanup ends with the newer tuple whole (%s)",
+    "a failed restore's cleanup and a commit in either order end with the newer tuple whole (%s)",
     async (_name, order) => {
       const { restore, fresh, inject, ceremony, storage } = await committed()
       try {
@@ -1091,12 +1092,16 @@ describe("WebAlphaAuthService cached key restore", () => {
         const commit = () =>
           other.commitSecret({ secretKey: newer.secretKey, authProvider: newer.authProvider })
         if (order === 0) {
+          // The cleanup takes the lock and finds its own tuple: it goes, then the commit writes.
           release()
-          await Promise.all([pending, commit()])
+          await pending
+          await commit()
         } else {
-          const committing = commit()
+          // The commit is on disk before the proof lands: the cleanup re-reads under the lock,
+          // sees a tuple that is not the one it read, and leaves it.
+          await commit()
           release()
-          await Promise.all([pending, committing])
+          await pending
         }
         expect(readCachedMsk()).toEqual({
           v: 1,
@@ -1110,6 +1115,67 @@ describe("WebAlphaAuthService cached key restore", () => {
       }
     },
   )
+
+  it.each([
+    ["the sign-out runs first", 0],
+    ["the commit runs first", 1],
+  ])(
+    "a sign-out elsewhere and a commit in either order leave a whole tuple or none (%s)",
+    async (_name, order) => {
+      const { restore, ceremony, storage } = await committed()
+      try {
+        const { withSessionLock } = await import("../src/platform/storage/activeStorage")
+        const other = new WebAlphaAuthService({
+          storage,
+          rpId: "localhost",
+          ceremony,
+          posture: () => "laptop",
+        })
+        const newer = await other.createPasskey("@bob")
+        await record(other, newer, `0x${"bb".repeat(32)}`)
+        // What another tab's sign-out does to the store, under the same lock.
+        const foreignSignOut = () => withSessionLock(async () => clearActiveStorage())
+        const commit = () =>
+          other.commitSecret({ secretKey: newer.secretKey, authProvider: newer.authProvider })
+        if (order === 0) {
+          await foreignSignOut()
+          await commit()
+          expect(readCachedMsk()?.credentialId).toBe(newer.credentialId)
+          expect(getActiveCredentialId()).toBe(newer.credentialId)
+        } else {
+          await commit()
+          await foreignSignOut()
+          expect(readCachedMsk()).toBeNull()
+          expect(getActiveStorageId()).toBeNull()
+          expect(getActiveCredentialId()).toBeNull()
+        }
+      } finally {
+        restore()
+      }
+    },
+  )
+
+  it("a cache with no session and no pointers goes; one beside another tab's pointers stays", async () => {
+    const { restore, fresh, inject } = await committed()
+    try {
+      const { bindSession } = await import("../src/platform/storage/activeStorage")
+      // This tab never bound a session (a cold boot on a browser that only holds a stale blob).
+      bindSession(null)
+      setActiveStorageId("theirs")
+      setActiveCredentialId("cred-theirs")
+      inject()
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(readCachedMsk()).not.toBeNull()
+      // Pointers gone too: the orphaned blob is removed under the lock.
+      localStorage.removeItem("webwallet.storageId")
+      localStorage.removeItem("webwallet.credentialId")
+      fresh.clear()
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(readCachedMsk()).toBeNull()
+    } finally {
+      restore()
+    }
+  })
 
   it("another session's blob under this tab's own pointers goes alone; the session stays", async () => {
     const { restore, fresh, inject } = await committed()

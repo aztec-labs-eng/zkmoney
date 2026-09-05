@@ -430,9 +430,11 @@ export function OnboardingScreen({
       if (namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         // The identity's own passkey is the one this tab is bound to; a browser with several roots
-        // must not be pinned to the newest.
-        const credentialId =
-          boundSession()?.credentialId ?? (await getAuthService()?.rootCredentialId?.())
+        // must not be pinned to the newest. Only an unbound tab falls back to the recorded root.
+        const session = boundSession()
+        const credentialId = session
+          ? session.credentialId ?? undefined
+          : await getAuthService()?.rootCredentialId?.()
         const keys = await reusePasskeyAccount(
           obsidionWallet,
           namelessAddress,
@@ -729,7 +731,7 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    signOut({ keepPointers: true })
+    void signOut({ keepPointers: true })
     clearRegistrationTerms()
     steerToInvite(takenNotice(tag))
   }
@@ -1187,7 +1189,7 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    signOut({ keepPointers: true })
+    void signOut({ keepPointers: true })
     clearRegistrationTerms()
     steerToInvite()
   }
