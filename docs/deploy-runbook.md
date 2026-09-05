@@ -240,7 +240,7 @@ policy and a `/bridge.html` behavior carrying `frame-ancestors <origin>`, and th
 function skips basic auth for that path on the canonical host only. Its value must equal the origin
 of the `VITE_CAMPAIGN_URL` the wallet build bakes; §3.4 checks the served header against it.
 
-**The alias is the passkey RP ID. It is permanent once users onboard against it.**
+**The passkey RP ID is the alias or a registrable-domain suffix of it (staging: `staging.zk.money`, shared with previews and the campaign; production: `wallet.zk.money`). It is permanent once users onboard against it.**
 
 ### 3.3 Bring-up (per tier, one-time)
 
@@ -258,7 +258,9 @@ of the `VITE_CAMPAIGN_URL` the wallet build bakes; §3.4 checks the served heade
   same names):
   `WEB_WALLET_{NETWORK,REGISTRY_URL,ACCOUNT_SERVICE_URL,PASSKEY_RP_ID,PREDICATE_VERIFICATION_HASH,PREDICATE_CHAIN,GOOGLE_CLIENT_ID}`
   vars + `WEB_WALLET_{NODE_URL,NODE_API_KEY,L1_RPC_URL}` secrets. The oxide pointer comes from
-  the config profile, not from a build variable. `WEB_WALLET_PASSKEY_RP_ID` must equal the CDN alias.
+  the config profile, not from a build variable. `WEB_WALLET_PASSKEY_RP_ID` must be the CDN alias
+  or a registrable-domain suffix of it (staging: `staging.zk.money`, which the campaign deploy
+  asserts it matches).
 - Backend deltas the wallet needs on prod: browser onboarding (xauth) is wired for both tiers in
   the iac — prod runs `ens_domain = "zk.money"` with redirect
   `https://wallet.zk.money/auth/x/callback`. Two operator steps remain: seed

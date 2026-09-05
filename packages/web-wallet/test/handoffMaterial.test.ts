@@ -30,14 +30,14 @@ describe("hand-off material", () => {
   beforeEach(() => localStorage.clear())
 
   it("is taken once, by the hand-off naming its credential", async () => {
-    writeHandoffMaterial(material())
+    await writeHandoffMaterial(material())
     expect(await takeHandoffMaterial("cred", RP, now)).toEqual(material())
     expect(readHandoffMaterial()).toBeNull()
     expect(await takeHandoffMaterial("cred", RP, now)).toBeNull()
   })
 
   it("two takes at once hand it to exactly one", async () => {
-    writeHandoffMaterial(material())
+    await writeHandoffMaterial(material())
     const taken = await Promise.all([
       takeHandoffMaterial("cred", RP, now),
       takeHandoffMaterial("cred", RP, now),
@@ -47,13 +47,13 @@ describe("hand-off material", () => {
   })
 
   it("stays for its own hand-off when another credential asks", async () => {
-    writeHandoffMaterial(material())
+    await writeHandoffMaterial(material())
     expect(await takeHandoffMaterial("other", RP, now)).toBeNull()
     expect(readHandoffMaterial()).toEqual(material())
   })
 
   it("is removed unread under another relying party", async () => {
-    writeHandoffMaterial(material({ rpId: "elsewhere.example" }))
+    await writeHandoffMaterial(material({ rpId: "elsewhere.example" }))
     expect(await takeHandoffMaterial("cred", RP, now)).toBeNull()
     expect(readHandoffMaterial()).toBeNull()
   })
@@ -63,15 +63,15 @@ describe("hand-off material", () => {
     ["two minutes in the future", now + 2 * 60_000],
     ["not a safe integer", Number.MAX_SAFE_INTEGER + 2],
   ])("a stamp %s is refused and the material removed", async (_name, derivedAt) => {
-    writeHandoffMaterial(material({ derivedAt }))
+    await writeHandoffMaterial(material({ derivedAt }))
     expect(await takeHandoffMaterial("cred", RP, now)).toBeNull()
     expect(readHandoffMaterial()).toBeNull()
   })
 
   it("a stamp thirty seconds ahead, or just inside ten minutes, is accepted", async () => {
-    writeHandoffMaterial(material({ derivedAt: now + 30_000 }))
+    await writeHandoffMaterial(material({ derivedAt: now + 30_000 }))
     expect(await takeHandoffMaterial("cred", RP, now)).not.toBeNull()
-    writeHandoffMaterial(material({ derivedAt: now - HANDOFF_MAX_AGE_MS }))
+    await writeHandoffMaterial(material({ derivedAt: now - HANDOFF_MAX_AGE_MS }))
     expect(await takeHandoffMaterial("cred", RP, now)).not.toBeNull()
   })
 
@@ -86,42 +86,60 @@ describe("hand-off material", () => {
     expect(localStorage.getItem("webwallet.handoff")).toBeNull()
   })
 
-  it("a 32-byte candidate above the field modulus is stored as given; the reader of the key decides", () => {
+  it("a 32-byte candidate above the field modulus is stored as given; the reader of the key decides", async () => {
     const above = `0x${"ff".repeat(32)}`
-    writeHandoffMaterial(material({ candidates: { first: above } }))
+    await writeHandoffMaterial(material({ candidates: { first: above } }))
     expect(readHandoffMaterial()?.candidates).toEqual({ first: above })
   })
 
-  it("a logout's pointer clear leaves it alone", () => {
-    writeHandoffMaterial(material())
+  it("a logout's pointer clear leaves it alone", async () => {
+    await writeHandoffMaterial(material())
     clearActiveStorage()
     expect(readHandoffMaterial()).toEqual(material())
   })
 
+  it("the bridge's write waits for a take or sweep that holds the lock", async () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const holding = navigator.locks.request("webwallet.handoff", async () => {
+      await held
+    })
+    const write = writeHandoffMaterial(material())
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(readHandoffMaterial()).toBeNull()
+    release()
+    await holding
+    await write
+    expect(readHandoffMaterial()).toEqual(material())
+  })
+
   it("the boot sweep removes material past its window and keeps live material", async () => {
-    writeHandoffMaterial(material({ derivedAt: now - HANDOFF_MAX_AGE_MS - 1 }))
+    await writeHandoffMaterial(material({ derivedAt: now - HANDOFF_MAX_AGE_MS - 1 }))
     await sweepExpiredHandoffMaterial(now)
     expect(readHandoffMaterial()).toBeNull()
 
-    writeHandoffMaterial(material({ derivedAt: now + 120_000 }))
+    await writeHandoffMaterial(material({ derivedAt: now + 120_000 }))
     await sweepExpiredHandoffMaterial(now)
     expect(readHandoffMaterial()).toBeNull()
 
-    writeHandoffMaterial(material())
+    await writeHandoffMaterial(material())
     await sweepExpiredHandoffMaterial(now)
     expect(readHandoffMaterial()).toEqual(material())
   })
 
   describe("awaiting the bridge's write", () => {
     it("returns at once when the material is already there", async () => {
-      writeHandoffMaterial(material({ derivedAt: Date.now() }))
+      await writeHandoffMaterial(material({ derivedAt: Date.now() }))
       expect(await awaitHandoffMaterial("cred", RP, 2_000)).not.toBeNull()
     })
 
     it("takes material another tab writes while it waits", async () => {
       const pending = awaitHandoffMaterial("cred", RP, 2_000)
       await new Promise((r) => setTimeout(r, 5))
-      writeHandoffMaterial(material({ derivedAt: Date.now() }))
+      await writeHandoffMaterial(material({ derivedAt: Date.now() }))
       window.dispatchEvent(new StorageEvent("storage", { key: "webwallet.handoff" }))
       expect(await pending).not.toBeNull()
       expect(readHandoffMaterial()).toBeNull()
@@ -131,7 +149,7 @@ describe("hand-off material", () => {
       // The listener is armed before the first take runs, so a write that lands in the same tick
       // is either seen by the take or by the event; either way the wait ends with the material.
       const pending = awaitHandoffMaterial("cred", RP, 2_000)
-      writeHandoffMaterial(material({ derivedAt: Date.now() }))
+      await writeHandoffMaterial(material({ derivedAt: Date.now() }))
       window.dispatchEvent(new StorageEvent("storage", { key: "webwallet.handoff" }))
       expect(await pending).not.toBeNull()
     })

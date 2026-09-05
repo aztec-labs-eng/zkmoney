@@ -6,7 +6,7 @@
   "license": "(MIT-0 OR Apache-2.0)",
   "scripts": {
     "dev": "vite",
-    "build": "rm -rf dist && NODE_OPTIONS=--max-old-space-size=8192 vite build && node scripts/assert-bridge-standalone.mjs snapshot && vite build -c vite.bridge.config.ts && node scripts/assert-bridge-standalone.mjs",
+    "build": "rm -rf dist && NODE_OPTIONS=--max-old-space-size=8192 vite build && node scripts/assert-bridge-standalone.mjs snapshot && vite build -c vite.bridge.config.ts && node scripts/assert-bridge-standalone.mjs verify",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",

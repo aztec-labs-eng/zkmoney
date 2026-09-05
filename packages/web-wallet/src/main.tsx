@@ -49,7 +49,10 @@ let bootAttempt: Promise<WebBootConfig> | undefined
  */
 async function resolveAndSeed(): Promise<WebBootConfig> {
   const resolved = await resolveBootConfig({ bakedProfile })
-  void sweepExpiredHandoffMaterial()
+  sweepExpiredHandoffMaterial().catch(() => {
+    // A store or lock the browser refuses: the material stays until a hand-off takes it or a later
+    // boot sweeps it.
+  })
   const scenario = import.meta.env.DEV ? demoScenario() : null
   if (scenario) {
     const { seedDemo } = await import("./dev/seedDemo")

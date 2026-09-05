@@ -24,6 +24,7 @@ type CampaignWindow = Window & {
 /** The campaign's completion page, reduced to the frame and the click handler: post, then open. */
 const campaignPage = `<!DOCTYPE html><html><body>
 <iframe id="bridge" src="${WALLET_ORIGIN}/bridge.html" hidden onload="window.bridgeLoaded = true"></iframe>
+<button id="handoff">Get instant access</button>
 <script>
   window.acks = []
   window.addEventListener("message", (e) => {
@@ -35,6 +36,9 @@ const campaignPage = `<!DOCTYPE html><html><body>
   window.handoff = (m) => { window.post(m); window.open(${JSON.stringify(
     WALLET_ORIGIN,
   )} + "/bridge.html", "_blank") }
+  document.getElementById("handoff").addEventListener("click", () => window.handoff(${JSON.stringify(
+    message,
+  )}))
 </script></body></html>`
 
 const fulfilCampaign = (page: Page, origin: string) =>
@@ -65,20 +69,20 @@ test("material posted into the frame is read by the wallet tab the same click op
   await page.goto(`${CAMPAIGN_ORIGIN}/completion`)
   await frameLoaded(page)
 
-  // Post and open in one task, as the campaign's click handler does; nothing waits for the ack.
+  // A real click posts and opens in one task, as the campaign's handler does. The wallet tab's
+  // read starts before anyone looks for the ack, the way the wallet's own reader does.
   const opened = context.waitForEvent("page")
-  await page.evaluate((m) => (window as unknown as CampaignWindow).handoff(m), message)
+  await page.click("#handoff")
   const wallet = await opened
-  await wallet.waitForLoadState()
-  await expect.poll(() => acks(page)).toEqual([{ v: 1, type: "handoff-ack", nonce: "e2e-1" }])
-
   const stored = () => wallet.evaluate(() => localStorage.getItem("webwallet.handoff"))
   if (browserName === "webkit") {
+    await expect.poll(() => acks(page)).toEqual([{ v: 1, type: "handoff-ack", nonce: "e2e-1" }])
     await page.waitForTimeout(500)
     expect(await stored()).toBeNull()
     return
   }
   await expect.poll(stored).not.toBeNull()
+  expect(await acks(page)).toEqual([{ v: 1, type: "handoff-ack", nonce: "e2e-1" }])
   expect(JSON.parse((await stored())!)).toEqual({
     v: 1,
     derivedAt: message.derivedAt,
@@ -118,10 +122,15 @@ test("a post from another origin, or a malformed one, writes nothing and gets no
     ...message,
     candidates: { first: `0x${"ff".repeat(32)}` },
   })
-  await page.waitForTimeout(500)
-  expect(await acks(page)).toEqual([])
-
   const wallet = await context.newPage()
   await wallet.goto(`${WALLET_ORIGIN}/bridge.html`)
   expect(await wallet.evaluate(() => localStorage.getItem("webwallet.handoff"))).toBeNull()
+
+  // A valid control message after the bad one: its ack proves the frame was listening all along,
+  // and it is the only ack there is.
+  await page.evaluate((m) => (window as unknown as CampaignWindow).post(m), {
+    ...message,
+    nonce: "e2e-control",
+  })
+  await expect.poll(() => acks(page)).toEqual([{ v: 1, type: "handoff-ack", nonce: "e2e-control" }])
 })

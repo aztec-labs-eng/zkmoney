@@ -22,6 +22,8 @@ export type BridgeHost = {
 
 type Frame = {
   element: HTMLIFrameElement
+  /** The wallet origin the frame was mounted for: the only target a post may name. */
+  origin: string
   loaded: boolean
   /** The nonce of the last post, until its ack arrives. */
   pending?: string
@@ -48,8 +50,8 @@ export function mountWalletBridge(host: BridgeHost = browserHost()): void {
   try {
     origin = walletOrigin()
   } catch {
-    // A wallet URL that is not a URL: the hand-off link is equally broken, and the screens must
-    // still render.
+    // A wallet URL the bridge may not post to (not a URL, plain http, opaque): the screens must
+    // still render, and the deep link keeps working as it did.
     return
   }
   const element = host.createFrame()
@@ -57,7 +59,7 @@ export function mountWalletBridge(host: BridgeHost = browserHost()): void {
   element.hidden = true
   element.tabIndex = -1
   element.setAttribute("aria-hidden", "true")
-  const state: Frame = { element, loaded: false, acked: false }
+  const state: Frame = { element, origin, loaded: false, acked: false }
   element.addEventListener("load", () => {
     state.loaded = true
   })
@@ -88,22 +90,27 @@ function postToWalletBridge(identity: CampaignIdentity): boolean {
   }
   frame.pending = message.nonce
   frame.acked = false
-  target.postMessage(message, walletOrigin())
+  target.postMessage(message, frame.origin)
   return true
 }
 
 /**
  * The hand-off click: post the key material if it can be, then open the wallet, in that order and
- * in the same task, so the popup is never delayed by the bridge.
+ * in the same task, so the popup is never delayed by the bridge. A post that throws still opens.
  */
 export function openWalletHandoff(
   handle: string,
   tagEarned = false,
   host: Pick<BridgeHost, "open"> = browserHost(),
 ): void {
-  const identity = currentCampaignIdentity()
-  if (identity) postToWalletBridge(identity)
-  host.open(walletHandoffUrl(handle, tagEarned))
+  try {
+    const identity = currentCampaignIdentity()
+    if (identity) postToWalletBridge(identity)
+  } catch {
+    // The bridge is an optimisation: nothing it does may keep the wallet from opening.
+  } finally {
+    host.open(walletHandoffUrl(handle, tagEarned))
+  }
 }
 
 /** Test-only seams: forget the mounted frame, read whether the wallet acknowledged the last post. */

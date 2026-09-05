@@ -167,11 +167,15 @@ jobs:
           V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          # Staging must name its campaign (the bridge accepts nothing without it); production is
+          # exempt until the campaign has a prod alias, and the build step masks the repository
+          # value there.
+          V_CAMPAIGN: ${{ (github.event_name == 'push' || inputs.target != 'prod') && vars.WEB_WALLET_CAMPAIGN_URL || 'production' }}
         run: |
           missing=""
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
                       V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
-                      V_RPID:WEB_WALLET_PASSKEY_RP_ID; do
+                      V_RPID:WEB_WALLET_PASSKEY_RP_ID V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done

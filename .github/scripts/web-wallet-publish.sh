@@ -49,7 +49,7 @@ fi
   echo "no ${DIST}/bridge.html — the build did not emit the hand-off bridge page" >&2
   exit 1
 }
-node packages/web-wallet/scripts/assert-bridge-standalone.mjs
+node packages/web-wallet/scripts/assert-bridge-standalone.mjs standalone
 
 REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
 

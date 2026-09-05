@@ -112,12 +112,30 @@ afterEach(() => {
 })
 
 describe("mountWalletBridge", () => {
-  it("mounts nothing, and throws nothing, when the wallet URL is not a URL", async () => {
+  it.each([
+    ["not a URL", "not a url"],
+    ["plain http", "http://wallet.example"],
+    ["a loopback address", "http://127.0.0.1:5173"],
+    ["an opaque origin", "data:text/html,hi"],
+    ["about:blank", "about:blank"],
+  ])("mounts nothing, and throws nothing, when the wallet URL is %s", async (_name, url) => {
     await ensureCampaignIdentity("create", "alice")
-    vi.stubEnv("VITE_WALLET_URL", "not a url")
-    const { host, frames } = fakeHost()
+    vi.stubEnv("VITE_WALLET_URL", url)
+    const { host, frames, opened } = fakeHost()
     expect(() => mountWalletBridge(host)).not.toThrow()
     expect(frames).toHaveLength(0)
+    // The deep link still opens, exactly as it did.
+    openWalletHandoff("alice", false, host)
+    expect(opened).toHaveLength(1)
+    vi.unstubAllEnvs()
+  })
+
+  it("mounts for an https wallet", async () => {
+    await ensureCampaignIdentity("create", "alice")
+    vi.stubEnv("VITE_WALLET_URL", "https://wallet.staging.zk.money/")
+    const { host, frames } = fakeHost()
+    mountWalletBridge(host)
+    expect(frames[0].src).toBe("https://wallet.staging.zk.money/bridge.html")
     vi.unstubAllEnvs()
   })
 
@@ -152,6 +170,18 @@ describe("openWalletHandoff", () => {
     openWalletHandoff("alice", true, host)
     expect(frames[0].posted).toEqual([])
     expect(opened).toEqual([walletHandoffUrl("alice", true)])
+  })
+
+  it("still opens the wallet when the post itself throws", async () => {
+    await ensureCampaignIdentity("create", "alice")
+    const { host, frames, opened } = fakeHost()
+    mountWalletBridge(host)
+    frames[0].fireLoad()
+    ;(frames[0].contentWindow as unknown as { postMessage: () => void }).postMessage = () => {
+      throw new DOMException("closed", "InvalidStateError")
+    }
+    expect(() => openWalletHandoff("alice", false, host)).not.toThrow()
+    expect(opened).toEqual([walletHandoffUrl("alice")])
   })
 
   it("opens the wallet as before on a page with no identity", () => {

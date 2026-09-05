@@ -19,9 +19,27 @@ function walletBaseUrl(): string {
   return (import.meta.env.VITE_WALLET_URL || DEFAULT_WALLET_URL).replace(/\/$/, "")
 }
 
+/**
+ * The wallet URL's origin, once it has passed the rule for a recipient of key material: https, or
+ * http://localhost for a local pair. A plain-http or opaque ("null") origin is refused.
+ */
+export function walletOriginFrom(url: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error(`VITE_WALLET_URL is not a URL: ${url}`)
+  }
+  const local = parsed.protocol === "http:" && parsed.hostname === "localhost"
+  if (parsed.protocol !== "https:" && !local) {
+    throw new Error(`VITE_WALLET_URL must be https (http://localhost for a local pair), got ${url}`)
+  }
+  return parsed.origin
+}
+
 /** The wallet's origin: where the bridge frame loads from and the only target it is posted to. */
 export function walletOrigin(): string {
-  return new URL(walletBaseUrl()).origin
+  return walletOriginFrom(walletBaseUrl())
 }
 
 /** The last successful reservation: what the wallet's deposit-terms modal quotes before any

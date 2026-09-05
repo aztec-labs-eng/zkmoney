@@ -299,7 +299,8 @@ dialed at the manifest's own `enclaveUrl`, and test mode fails closed off sandbo
 variables exist — the oxide pointer comes solely from the resolved profile version.
 
 
-Only the CDN alias can onboard. `rpId` has to equal the origin's host, so the raw
+Only the CDN alias can onboard. `rpId` has to be the origin's host or a registrable-domain suffix of
+it (staging uses `staging.zk.money`, shared with the previews and the launch campaign), so the raw
 `*.cloudfront.net` domain fails WebAuthn — and account-service holds exactly ONE
 `OXIDE_ACCOUNT_X_REDIRECT_URI`, so whichever origin owns it is the only one where X sign-in
 completes. Pointing it at the deployed wallet takes local `:5173` out of service, and vice versa;
@@ -315,7 +316,10 @@ deployed contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml
 deletes the prefix on close or `ui` removal). The RP ID is the preview zone (`staging.zk.money`), a
 registrable-domain suffix of every preview host, so one passkey and its account work across all
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
-keeps its own `wallet.staging.zk.money` RP, so its passkeys don't cross into previews unless ops
+bakes the same `staging.zk.money` (the repository variable), so a passkey made on staging, on a
+preview, or on the launch campaign is one credential everywhere under that zone; production bakes
+its exact alias `wallet.zk.money`. Ops would only ever split them by giving the canonical wallet its
+own RP, which is not the case today unless ops
 also points `WEB_WALLET_PASSKEY_RP_ID` at the zone. X/Google sign-in stay bound to the canonical
 origin and won't complete on a preview; a
 PR that changes Noir contracts or the backend API previews against staging's deployed ones. The
