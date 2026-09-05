@@ -1,13 +1,23 @@
 /**
- * Which account's namespace `WebStorageAdapter` writes under. The id is
- * `sha256("zk.money/storage-id" || msk)`: a public identifier that follows the
- * master secret, so it is stable across rollup migration (new address). Set
- * when the MSK is committed, cleared on logout. Global (unprefixed) keys by
- * design. No-ops without `localStorage`.
+ * The active session's pointers and cache, and the tab's binding to them.
+ *
+ * The storage id is `sha256("zk.money/storage-id" || msk)`: a public identifier that follows the
+ * master secret, so it is stable across rollup migration (new address). The pointers name the
+ * account whose namespace `WebStorageAdapter` writes under and the passkey the session was entered
+ * with. The cache holds the master key itself, in the clear (an accepted risk), so a reload or a
+ * new tab opens without a passkey ceremony. Global (unprefixed) keys by design. No-ops without
+ * `localStorage`.
+ *
+ * Adapters never read the pointers per call: every tab binds its session once, in the boot path,
+ * and changes it only through its own commit or sign-out, so another tab flipping the pointers can
+ * never retarget this tab's writes or wipes before the storage event reaches it.
  */
 const ID_KEY = "webwallet.storageId"
 const CREDENTIAL_KEY = "webwallet.credentialId"
+const MSK_KEY = "webwallet.msk"
 const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
+
+export const SESSION_POINTER_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY]
 
 const store = () => (typeof localStorage === "undefined" ? undefined : localStorage)
 
@@ -28,13 +38,98 @@ export function setActiveCredentialId(id: string): void {
   store()?.setItem(CREDENTIAL_KEY, id)
 }
 
+/** "This browser has no session": both pointers and the cached key go together. */
 export function clearActiveStorage(): void {
   store()?.removeItem(ID_KEY)
   store()?.removeItem(CREDENTIAL_KEY)
+  store()?.removeItem(MSK_KEY)
 }
 
 export async function storageIdFromSecret(msk: Uint8Array): Promise<string> {
   const preimage = new Uint8Array([...DOMAIN, ...msk])
   const digest = await crypto.subtle.digest("SHA-256", preimage)
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")
+}
+
+/** The cached master key, bound to the session it was committed under. `msk` is 0x-prefixed hex. */
+export type CachedMsk = { v: 1; storageId: string; credentialId: string; msk: string }
+
+const isHex32 = (value: unknown) => typeof value === "string" && /^0x[0-9a-fA-F]{64}$/.test(value)
+
+/** The cache as stored, or null when absent; a blob this wallet did not write is removed. */
+export function readCachedMsk(): CachedMsk | null {
+  const raw = store()?.getItem(MSK_KEY)
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as Partial<CachedMsk>
+    if (
+      parsed.v === 1 &&
+      typeof parsed.storageId === "string" &&
+      typeof parsed.credentialId === "string" &&
+      isHex32(parsed.msk)
+    ) {
+      return {
+        v: 1,
+        storageId: parsed.storageId,
+        credentialId: parsed.credentialId,
+        msk: parsed.msk as string,
+      }
+    }
+  } catch {
+    // Not JSON: handled below like any other unusable blob.
+  }
+  store()?.removeItem(MSK_KEY)
+  return null
+}
+
+export function writeCachedMsk(cache: CachedMsk): void {
+  store()?.setItem(MSK_KEY, JSON.stringify(cache))
+}
+
+export function clearCachedMsk(): void {
+  store()?.removeItem(MSK_KEY)
+}
+
+/** The session this tab writes under; a demo seed has a key but no passkey. */
+export type SessionBinding = { storageId: string; credentialId: string | null }
+
+const UNINITIALIZED = Symbol("uninitialized")
+let binding: SessionBinding | null | typeof UNINITIALIZED = UNINITIALIZED
+
+const isDevOrTest = () => import.meta.env.DEV || import.meta.env.MODE === "test"
+
+/** Point every adapter at `session` (null: no account, global keys only). */
+export function bindSession(session: SessionBinding | null): void {
+  binding = session
+}
+
+/** Bind from the pointers as they stand; the boot path calls this once before anything scoped runs. */
+export function bindSessionFromPointers(): SessionBinding | null {
+  const storageId = getActiveStorageId()
+  const session = storageId ? { storageId, credentialId: getActiveCredentialId() } : null
+  bindSession(session)
+  return session
+}
+
+/**
+ * The bound session. A read before the boot path bound it is an ordering bug: it throws where
+ * developers and tests would see it, and falls back to the pointers in production so a user is
+ * never stranded on it.
+ */
+export function boundSession(): SessionBinding | null {
+  if (binding !== UNINITIALIZED) return binding
+  if (isDevOrTest()) {
+    throw new Error("storage read before the session binding was initialised (initSessionBinding)")
+  }
+  const storageId = getActiveStorageId()
+  return storageId ? { storageId, credentialId: getActiveCredentialId() } : null
+}
+
+export function isSessionBindingInitialized(): boolean {
+  return binding !== UNINITIALIZED
+}
+
+/** Tests only: back to "no account", or to the never-initialised state. */
+export function __resetSessionBindingForTests(state: "none" | "uninitialized" = "none"): void {
+  binding = state === "none" ? null : UNINITIALIZED
 }
