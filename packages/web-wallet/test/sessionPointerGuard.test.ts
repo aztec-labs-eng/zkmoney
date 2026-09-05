@@ -4,9 +4,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const h = vi.hoisted(() => ({ clear: vi.fn(), reload: vi.fn() }))
+const h = vi.hoisted(() => ({ lockOut: vi.fn(), reload: vi.fn() }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  peekAuthService: () => ({ clear: h.clear }),
+  peekAuthService: () => ({ lockOut: h.lockOut }),
 }))
 
 const {
@@ -29,7 +29,7 @@ describe("initSessionBinding", () => {
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
-    h.clear.mockClear()
+    h.lockOut.mockClear()
     h.reload.mockClear()
     __disarmSessionGuardForTests()
     __resetSessionBindingForTests("uninitialized")
@@ -56,7 +56,7 @@ describe("initSessionBinding", () => {
     // Another tab entered account B: its writes land, then the event reaches this tab.
     setActiveStorageId("bbb")
     foreign("webwallet.storageId", "bbb")
-    expect(h.clear).toHaveBeenCalledTimes(1)
+    expect(h.lockOut).toHaveBeenCalledTimes(1)
     expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
     expect(h.reload).toHaveBeenCalledTimes(1)
     // The binding itself never moves on a foreign change; the reload rebinds.
@@ -88,7 +88,7 @@ describe("initSessionBinding", () => {
     setActiveCredentialId("cred-b")
     bindSession({ storageId: "bbb", credentialId: "cred-b" })
     foreign("webwallet.storageId", "bbb")
-    expect(h.clear).not.toHaveBeenCalled()
+    expect(h.lockOut).not.toHaveBeenCalled()
     expect(h.reload).not.toHaveBeenCalled()
   })
 
