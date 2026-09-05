@@ -413,9 +413,9 @@ export function OnboardingScreen({
   /**
    * "Create account": mint a fresh passkey — same front-core path as mobile — then claim. A
    * nameless identity already owns the root passkey: assert it, pinned to the identity's account,
-   * instead of minting a second one — the claimed name must land on the account that entered. A
-   * session that still holds a key for a passkey with a record (a signup that died between its
-   * commit and its account record) reuses that account the same way, with no ceremony.
+   * instead of minting a second one — the claimed name must land on the account that entered. With
+   * no identity at all, a key this tab still holds for a passkey with a record (a signup that died
+   * between its commit and its account record) reuses that account the same way, with no ceremony.
    */
   const createAccountStep = () => {
     if (mock) {
@@ -425,7 +425,7 @@ export function OnboardingScreen({
     const identity = loadWalletIdentity()
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
-    return acquireAndClaim(async () => {
+    return acquireAndClaim(async (gen) => {
       if (namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         const root = await getAuthService()?.rootCredentialId?.()
@@ -435,10 +435,10 @@ export function OnboardingScreen({
           { credentialId: root },
           gate,
         )
-        setObsidionAccount(keys.account)
+        if (gen === opGen.current) setObsidionAccount(keys.account)
         return keys
       }
-      const cached = await getAuthService()?.recoverFromCache?.()
+      const cached = identity ? undefined : await getAuthService()?.recoverFromCache?.()
       if (cached?.expectedAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         const keys = await reusePasskeyAccount(
@@ -447,7 +447,7 @@ export function OnboardingScreen({
           { credentialId: cached.credentialId },
           gate,
         )
-        setObsidionAccount(keys.account)
+        if (gen === opGen.current) setObsidionAccount(keys.account)
         return keys
       }
       // Creation is always a ceremony, so it holds at the gate like every other flow.

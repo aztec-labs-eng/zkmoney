@@ -88,12 +88,15 @@ function travel(ms: number) {
   vi.spyOn(Date, "now").mockReturnValue(Date.now() + ms)
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules()
   localStorage.clear()
   sessionStorage.clear()
   window.history.replaceState({}, "", "/")
   vi.spyOn(console, "info").mockImplementation(() => {})
+  // The fresh module graph starts unbound, as the app does before its boot path binds it.
+  const { bindSessionFromPointers } = await import("../src/platform/storage/activeStorage")
+  bindSessionFromPointers()
 })
 
 afterEach(() => {
