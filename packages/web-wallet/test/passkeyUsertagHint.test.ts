@@ -19,11 +19,10 @@ import {
   usertagFor,
 } from "../src/platform/auth/WebPasskeyIdentityMap"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
-import { clearActiveStorage, setActiveCredentialId } from "../src/platform/storage/activeStorage"
+import { bindSession, clearActiveStorage } from "../src/platform/storage/activeStorage"
 import { clearWalletIdentity, saveWalletIdentity } from "../src/features/identity/walletIdentity"
 
 const CREDENTIAL = "cred-1"
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function map(rpId = RP) {
   return new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId)
@@ -41,21 +40,19 @@ async function seedBreadcrumb(rpId = RP) {
 describe("usertag hint", () => {
   beforeEach(() => {
     localStorage.clear()
-    setActiveCredentialId(CREDENTIAL)
+    bindSession({ storageId: "s", credentialId: CREDENTIAL })
   })
 
-  it("is written when a settled identity is saved", async () => {
+  it("is written when a settled identity is saved, under this tab's bound passkey", async () => {
     await seedBreadcrumb()
-    saveWalletIdentity({ handle: "Alice", address: "0x1", claimedAt: 1 })
-    await flush()
+    await saveWalletIdentity({ handle: "Alice", address: "0x1", claimedAt: 1 })
     // The stored form is the one that hashes, casing included.
     expect(usertagFor(RP, CREDENTIAL)).toBe("Alice")
   })
 
   it("survives logout and a later re-recording of the same credential", async () => {
     await seedBreadcrumb()
-    saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 })
-    await flush()
+    await saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 })
     clearWalletIdentity()
     clearActiveStorage()
     await seedBreadcrumb() // what /enter's adopt step does
@@ -64,17 +61,22 @@ describe("usertag hint", () => {
 
   it("is not written for a pending claim, which can still lose the name race", async () => {
     await seedBreadcrumb()
-    saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1, pending: true })
-    await flush()
+    await saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1, pending: true })
     expect(usertagFor(RP, CREDENTIAL)).toBeUndefined()
   })
 
   it("is untouched by a later nameless save", async () => {
     await seedBreadcrumb()
-    saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 })
-    saveWalletIdentity({ address: "0x1", claimedAt: 2 })
-    await flush()
+    await saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 })
+    await saveWalletIdentity({ address: "0x1", claimedAt: 2 })
     expect(usertagFor(RP, CREDENTIAL)).toBe("alice")
+  })
+
+  it("is not written for a tab with no bound passkey, whatever the pointers say", async () => {
+    await seedBreadcrumb()
+    bindSession(null)
+    await saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 })
+    expect(usertagFor(RP, CREDENTIAL)).toBeUndefined()
   })
 
   it("is invisible under another RP", async () => {
