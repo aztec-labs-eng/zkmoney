@@ -249,9 +249,6 @@ function assemblePayload(
  * The digest binds the AccountMetadataRegistry the controller resolves at sweep time, so the
  * pointer is read off the NameRegistry here rather than taken from the manifest-built env: signing
  * against a rotated-away registry buys a consent the sweep rejects, after the deposit is paid.
- *
- * It also binds this derivation's own SIPA, so the signature settles the registration only from the
- * address the payer funded.
  */
 async function consentFor(
   masterSecret: FieldLike,
@@ -265,7 +262,6 @@ async function consentFor(
     derivation.recordData,
     env.l1ChainId,
     accountMetadataRegistry,
-    derivation.sipaAddress,
   )
 }
 

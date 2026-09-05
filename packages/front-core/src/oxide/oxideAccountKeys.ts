@@ -64,14 +64,10 @@ export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
 
 /**
  * The registration consent signature: the owner's bootstrap key signs `consentDigest` over the
- * identity record, the chain, the AccountMetadataRegistry, and the settling SIPA
- * (registration-fee.md §SIPA). The controller recovers this key and requires
- * `FACTORY.predictAccountAddress(key) == owner`, so the identity a relayer submits is the one the
- * owner consented to.
- *
- * The routing fields sit outside the record, and the committed `sipa` is what binds them: the
- * controller compares it against its own caller, so the only clone that can spend this consent is
- * the one whose address commits to the routing the owner signed against.
+ * identity record, the chain, and the AccountMetadataRegistry (registration-fee.md §SIPA). The
+ * controller recovers this key and requires `FACTORY.predictAccountAddress(key) == owner`, so the
+ * identity a relayer submits is the one the owner consented to. The routing fields sit outside the
+ * consent; they are bound instead by the SIPA address, which commits to the whole intent.
  *
  * `accountMetadataRegistry` is the live `NameRegistry.accountMetadataRegistry()` — see
  * {@link ./oxideRegistrationData.consentDigest} for why it must be read on chain.
@@ -85,10 +81,9 @@ export async function signRegistrationConsent(
   recordData: Hex,
   chainId: number | bigint,
   accountMetadataRegistry: Hex,
-  sipa: Hex,
 ): Promise<Hex> {
   const bootstrap = deriveBootstrapKey(masterSecret)
-  return bootstrap.sign({ hash: consentDigest(recordData, chainId, accountMetadataRegistry, sipa) })
+  return bootstrap.sign({ hash: consentDigest(recordData, chainId, accountMetadataRegistry) })
 }
 
 /**

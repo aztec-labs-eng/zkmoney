@@ -42,27 +42,26 @@ export function registrationCommitment(intent: RegistrationIntent): Hex {
 
 /**
  * The consent digest the owner's bootstrap key signs: `keccak256(abi.encode(recordData, chainId,
- * accountMetadataRegistry, sipa))`, matching `RegistrationController._consentDigest`. This is a RAW
+ * accountMetadataRegistry))`, matching `RegistrationController._consentDigest`. This is a RAW
  * keccak digest — the signer must sign it directly, with no EIP-191/EIP-712 prefix.
  *
  * `accountMetadataRegistry` must be `NameRegistry.accountMetadataRegistry()` read on chain at
  * signing time: the pointer is owner-mutable and the controller resolves it live at sweep time, so
  * a manifest-cached value signs a consent the sweep rejects — with the deposit already paid.
  *
- * `sipa` is the SIPA that settles the registration, and the controller checks it against its own
- * caller. A consent is therefore spendable only from the address the payer funded: another blessed
- * clone carrying the same intent hash recovers a different signer and is rejected.
+ * The routing words beside the record sit outside the consent. They are bound by the SIPA address
+ * instead, which commits to the whole intent, so a re-encoded payload lands at an address the payer
+ * never funded.
  */
 export function consentDigest(
   recordData: Hex,
   chainId: number | bigint,
   accountMetadataRegistry: Hex,
-  sipa: Hex,
 ): Hex {
   return keccak256(
     encodeAbiParameters(
-      [{ type: "bytes" }, { type: "uint256" }, { type: "address" }, { type: "address" }],
-      [recordData, BigInt(chainId), accountMetadataRegistry, sipa],
+      [{ type: "bytes" }, { type: "uint256" }, { type: "address" }],
+      [recordData, BigInt(chainId), accountMetadataRegistry],
     ),
   )
 }

@@ -6,6 +6,9 @@
  */
 
 import { describe, expect, it, vi } from "vitest"
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { type Address, type Hex, getAddress, keccak256, recoverAddress, zeroAddress } from "viem"
 import { decodeRegistrationIntentData } from "@oxide/l1-contracts"
 
@@ -35,7 +38,6 @@ import type { RegistrationIntent } from "@obsidion/core/types"
 const MSK = { toString: () => `0x${"ab".repeat(32)}` }
 const REGISTRY = "0x10ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
 const AMR = "0x22ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
-const OTHER_SIPA = "0x44ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
 const FEE_TOKEN = "0x6504692a7e5535ba2786fe4575c2363f7e87b0a4" as Address
 const FACTORY = "0x00000000000000000000000000000000000000f0" as Address
 const RESOLVER = "0x00000000000000000000000000000000000000e0" as Address
@@ -104,21 +106,36 @@ describe("registrationData encoding", () => {
     )
   })
 
-  it("consentDigest binds the chain, the AccountMetadataRegistry and the settling SIPA", () => {
-    const base = consentDigest(RECORD_DATA, 31337, AMR, SIPA)
-    expect(consentDigest(RECORD_DATA, 31338, AMR, SIPA)).not.toBe(base)
-    expect(consentDigest(RECORD_DATA, 31337, REGISTRY, SIPA)).not.toBe(base)
-    // A second blessed clone carrying the same intent hash cannot spend this consent: the
-    // controller recovers a different signer and rejects it.
-    expect(consentDigest(RECORD_DATA, 31337, AMR, OTHER_SIPA)).not.toBe(base)
+  it("consentDigest binds the chain and the AccountMetadataRegistry", () => {
+    const base = consentDigest(RECORD_DATA, 31337, AMR)
+    expect(consentDigest(RECORD_DATA, 31338, AMR)).not.toBe(base)
+    expect(consentDigest(RECORD_DATA, 31337, REGISTRY)).not.toBe(base)
+  })
+
+  // A digest the controller does not recover over is unrecoverable at the worst moment: the sweep
+  // reverts with the deposit already paid, and nothing before it can tell. Neither side is typed
+  // against the other, so pin the preimage against the vendored Solidity itself.
+  it("matches the preimage RegistrationController._consentDigest hashes at the oxide pin", () => {
+    const solidity = readFileSync(
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../../../vendor/oxide/l1-contracts/src/periphery/RegistrationController.sol",
+      ),
+      "utf8",
+    )
+    const body =
+      /function _consentDigest\(([^)]*)\)[\s\S]*?abi\.encode\(([^)]*\)?[^)]*)\)\s*\)/.exec(solidity)
+    expect(body, "_consentDigest not found in the vendored RegistrationController").not.toBeNull()
+    const args = body![2].split(",").map((a) => a.trim())
+    expect(args).toEqual(["recordData", "block.chainid", "NAME_REGISTRY.accountMetadataRegistry()"])
   })
 })
 
 describe("signRegistrationConsent", () => {
   it("is a raw ECDSA over the consent digest, recovering to the bootstrap key", async () => {
-    const sig = await signRegistrationConsent(MSK, RECORD_DATA, 31337, AMR, SIPA)
+    const sig = await signRegistrationConsent(MSK, RECORD_DATA, 31337, AMR)
     const recovered = await recoverAddress({
-      hash: consentDigest(RECORD_DATA, 31337, AMR, SIPA),
+      hash: consentDigest(RECORD_DATA, 31337, AMR),
       signature: sig,
     })
     expect(recovered.toLowerCase()).toBe(deriveBootstrapKey(MSK).address.toLowerCase())

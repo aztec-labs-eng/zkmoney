@@ -151,14 +151,13 @@ export async function manualRegistrationSweep(
     throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
   }
 
-  // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
-  // the committed SIPA against its own caller, so both are read the same way the sweep will.
+  // The controller resolves the metadata registry off the NameRegistry at sweep time, so it is read
+  // the same way here rather than taken from the manifest-built env.
   const consentSig = await signRegistrationConsent(
     opts.keys.secretKey,
     derivation.recordData,
     env.l1ChainId,
     await createOxideL1Reader(publicClient).readAccountMetadataRegistry(env.registry),
-    record.sipaAddress as Address,
   )
   const signedTerms: SignedTermsArg = claim.terms
     ? {
