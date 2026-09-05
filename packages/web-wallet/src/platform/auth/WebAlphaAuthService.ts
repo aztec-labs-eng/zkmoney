@@ -185,6 +185,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private authProvider?: AlphaAuthProvider
   private unlocking?: Promise<void>
   private restoring?: Promise<void>
+  /** Set by a sign-out's fence: no restore until the next commit, whatever the store still holds. */
+  private restoreSuppressed = false
   /** Advances on every commit and clear, so a restore that awaited across one installs nothing. */
   private epoch = 0
   private deriveAddress?: (msk: Fr) => Promise<string>
@@ -357,7 +359,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * only when the wallet has injected a deriver and an account reader; one restore at a time.
    */
   private restoreFromCache(): Promise<void> {
-    if (this.msk || !this.deriveAddress || !this.readAccount) return Promise.resolve()
+    if (this.msk || this.restoreSuppressed || !this.deriveAddress || !this.readAccount) {
+      return Promise.resolve()
+    }
     if (!this.restoring) {
       const run = this.runRestore().finally(() => {
         if (this.restoring === run) this.restoring = undefined
@@ -576,6 +580,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return withSessionLock(async () => {
       if (stillOwns && !stillOwns()) return false
       this.epoch++
+      this.restoreSuppressed = false
       this.msk = input.secretKey
       this.authProvider = input.authProvider
       this.derivedKeys.clear()
@@ -771,5 +776,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.authProvider = undefined
     this.restoring = undefined
     this.derivedKeys.clear()
+  }
+
+  /**
+   * A sign-out's fence, at once: the key is gone from memory and no cache restores it until the
+   * next commit, so the tuple's removal can follow under the lock without a read slipping between.
+   */
+  lockOut(): void {
+    this.clear()
+    this.restoreSuppressed = true
   }
 }

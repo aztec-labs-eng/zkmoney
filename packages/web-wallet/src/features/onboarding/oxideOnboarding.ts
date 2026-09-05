@@ -187,13 +187,15 @@ export class PasskeyMismatchError extends PasskeyPolicyError {
  * second assertion that would otherwise recover it. Both are checked against the signature; a
  * hint that does not match throws rather than selecting a key. `expectedL2Address` and
  * `policyVersion` come from a campaign that already follows this wallet's slot rule; the address
- * only orders and narrows the candidates, it never anchors one on its own.
+ * only orders and narrows the candidates, it never anchors one on its own. `discover` leaves the
+ * browser's list open instead of naming a credential.
  */
 export interface PasskeyHints {
   credentialId?: string
   pubkeyHex?: string
   expectedL2Address?: string
   policyVersion?: string
+  discover?: boolean
 }
 
 /** The hand-off contract version whose `expectedL2Address` was derived under this wallet's slot rule. */

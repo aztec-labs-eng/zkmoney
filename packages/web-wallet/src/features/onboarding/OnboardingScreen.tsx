@@ -17,6 +17,7 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
+import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, hasCachedAdmission, registrationAdmits } from "../identity/admission"
@@ -45,6 +46,7 @@ import {
   reusePasskeyAccount,
   type ClaimTagOutcome,
   type OnboardingKeys,
+  type PasskeyHints,
 } from "./oxideOnboarding"
 import {
   abandonPendingRegistration,
@@ -428,17 +430,15 @@ export function OnboardingScreen({
       if (namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         // The identity's own passkey is the one this tab is bound to; a browser with several roots
-        // must not be pinned to the newest. Only an unbound tab falls back to the recorded root.
+        // must not be pinned to the newest. A session with no passkey opens the chooser; only an
+        // unbound tab falls back to the recorded root.
         const session = boundSession()
-        const credentialId = session
-          ? session.credentialId ?? undefined
-          : await getAuthService()?.rootCredentialId?.()
-        const keys = await reusePasskeyAccount(
-          obsidionWallet,
-          namelessAddress,
-          { credentialId },
-          gate,
-        )
+        const hints: PasskeyHints = session
+          ? session.credentialId
+            ? { credentialId: session.credentialId }
+            : { discover: true }
+          : { credentialId: await getAuthService()?.rootCredentialId?.() }
+        const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate)
         if (gen === opGen.current) setObsidionAccount(keys.account)
         return keys
       }
@@ -727,7 +727,7 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    void signOut({ keepPointers: true })
+    void signOut({ keepPointers: true }).catch((e) => showReportableError(e, "onboarding:sign-out"))
     clearRegistrationTerms()
     steerToInvite(takenNotice(tag))
   }
@@ -1185,7 +1185,7 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    void signOut({ keepPointers: true })
+    void signOut({ keepPointers: true }).catch((e) => showReportableError(e, "onboarding:sign-out"))
     clearRegistrationTerms()
     steerToInvite()
   }
@@ -1265,8 +1265,8 @@ export function OnboardingScreen({
               {!passkeysSupported() && (
                 <p className="ww-invite-modal-error" role="alert">
                   <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> This browser
-                  doesn&apos;t support passkeys. Use a recent version of Chrome, Safari, Edge or
-                  Firefox to create your account.
+                  doesn&apos;t support passkeys, or the browser features the wallet needs with them.
+                  Use a recent version of Chrome, Safari, Edge or Firefox to create your account.
                 </p>
               )}
             </>

@@ -946,6 +946,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     h.getAuthService.mockReturnValue({
       recoverFromCache: async () => ({ credentialId: "cred-held", expectedAddress: L2_ADDRESS }),
       clear: vi.fn(),
+      lockOut: vi.fn(),
     })
     h.claimTag.mockResolvedValue({
       kind: "custody",
@@ -974,6 +975,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       rootCredentialId: async () => "cred-newer",
       recoverFromCache: async () => undefined,
       clear: vi.fn(),
+      lockOut: vi.fn(),
     })
     h.claimTag.mockResolvedValue({
       kind: "custody",
@@ -993,7 +995,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     )
   })
 
-  it("a nameless identity under a session with no passkey asks for no particular one", async () => {
+  it("a nameless identity under a session with no passkey opens the chooser", async () => {
     const { bindSession } = await import("../src/platform/storage/activeStorage")
     saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
     bindSession({ storageId: "s", credentialId: null })
@@ -1001,6 +1003,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       rootCredentialId: async () => "cred-newer",
       recoverFromCache: async () => undefined,
       clear: vi.fn(),
+      lockOut: vi.fn(),
     })
     h.claimTag.mockResolvedValue({
       kind: "custody",
@@ -1014,7 +1017,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
       L2_ADDRESS,
-      { credentialId: undefined },
+      { discover: true },
       expect.any(Function),
     )
   })
@@ -1459,6 +1462,7 @@ describe("pending step — a reload with no signed quote left", () => {
 describe("pending step — an expired reservation", () => {
   const auth = {
     clear: vi.fn(),
+    lockOut: vi.fn(),
     rootCredentialId: vi.fn(async () => undefined as string | undefined),
   }
   const expiredTerms = () =>
@@ -1520,7 +1524,7 @@ describe("pending step — an expired reservation", () => {
     await click("Register @taga again")
     expect(getPendingStore().current()).toBeNull()
     expect(getPendingStore().list()[0]?.phase).toBe("failed_taken")
-    expect(auth.clear).toHaveBeenCalledTimes(1)
+    expect(auth.lockOut).toHaveBeenCalledTimes(1)
     expect(loadWalletIdentity()).toBeNull()
     expect(container.textContent).toContain("taken:taga")
     expect(h.runDetectionTick).not.toHaveBeenCalled()
@@ -1545,6 +1549,7 @@ describe("pending step — log out", () => {
 describe("campaign hand-off — the URL's tag and passkey win", () => {
   const auth = {
     clear: vi.fn(),
+    lockOut: vi.fn(),
     rootCredentialId: vi.fn(async () => undefined as string | undefined),
   }
   beforeEach(() => {
