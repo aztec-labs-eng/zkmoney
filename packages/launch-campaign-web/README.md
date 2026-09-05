@@ -503,7 +503,10 @@ endpoints carry Better Auth session auth of their own, so the gate is a pre-laun
 the site, not an access control, and hitting the API domain directly bypasses it by design.
 Local `pnpm dev` runs without the middleware, so nothing gates locally.
 
-Shared invite links stay reachable without credentials even while the gate is on
+Two things stay reachable without credentials while the gate is on. The wallet's admission check,
+`POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it
+cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and
+signature-authenticated. And shared invite links
 (`isPublicInvitePath` in `lib/basicAuth.ts`): the invite landing page (`/invite/:code`, the legacy
 `/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` flavor) plus the OG card
 images it references (`/og.png` and the dev-only `/api/og-images/*`). Link-preview crawlers

@@ -357,6 +357,9 @@ jobs:
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          # Staging must name its campaign; production is exempt until the campaign has a prod
+          # alias (see deploy-web-wallet.yml).
+          V_CAMPAIGN: ${{ inputs.target != 'prod' && vars.WEB_WALLET_CAMPAIGN_URL || 'production' }}
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
@@ -364,6 +367,7 @@ jobs:
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
                       V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
                       V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL V_RPID:WEB_WALLET_PASSKEY_RP_ID \
+                      V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL \
                       S_NODE:WEB_WALLET_NODE_URL S_L1:WEB_WALLET_L1_RPC_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"

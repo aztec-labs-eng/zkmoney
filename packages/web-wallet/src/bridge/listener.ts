@@ -15,7 +15,7 @@ export type BridgeEnv = {
 }
 
 export type BridgeSeams = {
-  write?: (material: HandoffMaterial) => void
+  write?: (material: HandoffMaterial) => void | Promise<void>
   /** The frame's parent, for a page that is framed; tests stand a port in. */
   parentOf?: (win: Window) => MessageEventSource | null
 }
@@ -23,7 +23,7 @@ export type BridgeSeams = {
 export function installBridge(win: Window, env: BridgeEnv, seams: BridgeSeams = {}): () => void {
   const write = seams.write ?? writeHandoffMaterial
   const parentOf = seams.parentOf ?? ((w: Window) => (w.parent === w ? null : w.parent))
-  const onMessage = (event: MessageEvent) => {
+  const onMessage = async (event: MessageEvent) => {
     if (!env.campaignOrigin || event.origin !== env.campaignOrigin) return
     const parent = parentOf(win)
     if (!parent || event.source !== parent) return
@@ -31,7 +31,7 @@ export function installBridge(win: Window, env: BridgeEnv, seams: BridgeSeams = 
     if (!verdict.ok) return
     const m = verdict.message
     try {
-      write({
+      await write({
         v: 1,
         derivedAt: m.derivedAt,
         rpId: m.rpId,
@@ -47,6 +47,7 @@ export function installBridge(win: Window, env: BridgeEnv, seams: BridgeSeams = 
       { targetOrigin: event.origin },
     )
   }
-  win.addEventListener("message", onMessage)
-  return () => win.removeEventListener("message", onMessage)
+  const listener = (event: MessageEvent) => void onMessage(event)
+  win.addEventListener("message", listener)
+  return () => win.removeEventListener("message", listener)
 }

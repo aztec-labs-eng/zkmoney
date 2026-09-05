@@ -454,6 +454,18 @@ jobs:
       # The wallet hand-off URL and the shared passkey rpId (campaignAccount.ts falls back to
       # "localhost" without one, and WebAuthn then refuses to create on the staging origin).
       # Same dotenv constraint as the dev-tools step; previews keep their localhost defaults.
+      # The wallet's staging build reads the repository variable; the two must agree byte for byte
+      # or the bridge refuses the campaign's material and the wallet cannot assert the passkey.
+      - name: Assert the staging rpId matches the wallet's
+        if: env.PREBUILT != 'true' && env.SLOT == 'staging'
+        env:
+          WALLET_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+        run: |
+          [ "$STAGING_PASSKEY_RP_ID" = "$WALLET_RP_ID" ] || {
+            echo "::error::STAGING_PASSKEY_RP_ID ($STAGING_PASSKEY_RP_ID) differs from the wallet's WEB_WALLET_PASSKEY_RP_ID ($WALLET_RP_ID)"
+            exit 1
+          }
+
       - name: Bake wallet hand-off config into staging builds
         if: env.PREBUILT != 'true' && env.SLOT == 'staging'
         run: |

@@ -1,6 +1,7 @@
-// Two checks around the bridge build. `snapshot` (after the main build) records every file in
-// dist/ with its hash; the plain run (after the bridge build) proves dist/ is unchanged apart from
-// bridge.html, and that bridge.html carries everything it needs: a gated tier exempts only that
+// Three modes around the bridge build. `snapshot` (after the main build) records every file in
+// dist/ with its hash; `verify` (after the bridge build) proves dist/ is unchanged apart from
+// bridge.html and then checks the page; `standalone` (the publish preflight, no snapshot to hand)
+// checks the page alone. The page must carry everything it needs: a gated tier exempts only that
 // path from basic auth, and a frame cannot answer a 401 for a chunk.
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
@@ -32,13 +33,19 @@ function fail(message) {
   process.exit(1)
 }
 
-if (process.argv[2] === "snapshot") {
+const mode = process.argv[2]
+if (!["snapshot", "verify", "standalone"].includes(mode)) {
+  fail("usage: assert-bridge-standalone.mjs snapshot | verify | standalone")
+}
+
+if (mode === "snapshot") {
   mkdirSync(new URL(".", `file://${SNAPSHOT}`), { recursive: true })
   writeFileSync(SNAPSHOT, JSON.stringify(listDist()))
   process.exit(0)
 }
 
-if (existsSync(SNAPSHOT)) {
+if (mode === "verify") {
+  if (!existsSync(SNAPSHOT)) fail("no dist snapshot: run the main build with `snapshot` first")
   const before = JSON.parse(readFileSync(SNAPSHOT, "utf8"))
   const after = listDist()
   const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(

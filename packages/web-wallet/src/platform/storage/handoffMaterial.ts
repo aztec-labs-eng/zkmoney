@@ -61,8 +61,11 @@ export function readHandoffMaterial(): HandoffMaterial | null {
   return null
 }
 
-export function writeHandoffMaterial(material: HandoffMaterial): void {
-  store()?.setItem(HANDOFF_KEY, JSON.stringify(material))
+/** The bridge's write, serialised with every take and sweep so neither can drop it unread. */
+export function writeHandoffMaterial(material: HandoffMaterial): Promise<void> {
+  return withWebLock(HANDOFF_KEY, async () => {
+    store()?.setItem(HANDOFF_KEY, JSON.stringify(material))
+  })
 }
 
 export function clearHandoffMaterial(): void {
