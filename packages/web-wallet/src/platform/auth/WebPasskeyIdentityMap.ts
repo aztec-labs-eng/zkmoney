@@ -4,18 +4,12 @@ import {
   PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY,
   WEB_STORAGE_PREFIX,
 } from "../storage/WebStorageAdapter"
+import { withWebLock } from "../storage/webLock"
 const MAP_VERSION = 1
 const LOCK_NAME = "webwallet.passkey-identity-map"
 
-/** Web Locks where the browser has them; a same-tab queue where it does not (tests, old engines). */
-let queue: Promise<unknown> = Promise.resolve()
-async function withMapLock<T>(fn: () => Promise<T>): Promise<T> {
-  const locks = (globalThis.navigator as (Navigator & { locks?: LockManager }) | undefined)?.locks
-  if (locks?.request) return locks.request(LOCK_NAME, fn) as Promise<T>
-  const run = queue.then(fn, fn)
-  queue = run.catch(() => {})
-  return run
-}
+/** Every mutation of the map runs under one lock, so two tabs cannot erase each other's writes. */
+const withMapLock = <T>(fn: () => Promise<T>) => withWebLock(LOCK_NAME, fn)
 
 /** `usertag` is the claimed tag in the exact form that hashes to the on-chain nameHash. */
 type StoredEntry = RecoveryMetadata & { rpId: string; createdAt: number; usertag?: string }
