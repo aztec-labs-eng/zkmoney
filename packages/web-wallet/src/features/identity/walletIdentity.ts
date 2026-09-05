@@ -40,7 +40,7 @@ export function saveWalletIdentity(identity: WalletIdentity): void {
   // logout and account switching, which clear this record.
   const credentialId = getActiveCredentialId()
   if (!identity.pending && identity.handle && credentialId) {
-    rememberUsertag(getConfig().rpId, credentialId, identity.handle)
+    void rememberUsertag(getConfig().rpId, credentialId, identity.handle)
   }
 }
 

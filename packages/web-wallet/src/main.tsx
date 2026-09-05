@@ -4,6 +4,7 @@ import { App } from "./App"
 import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { BootSplash } from "./ui/PxeBoot"
 import { demoScenario } from "./dev/demoFlag"
+import { initSessionBinding } from "./features/identity/sessionPointerGuard"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too).
@@ -40,13 +41,16 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 let bootAttempt: Promise<WebBootConfig> | undefined
 
 /**
- * Profile first, fixtures second: `seedDemo` reads `getConfig()`, which exists only once
- * `resolveBootConfig` has seeded it. Dev-only `?demo=<scenario>` then lands before the first
- * render, so every hook's first read sees a populated wallet. `import.meta.env.DEV` is a
- * build-time literal — production drops the branch and the chunk behind it.
+ * Profile first, then the session binding, fixtures last: `seedDemo` reads `getConfig()`, which
+ * exists only once `resolveBootConfig` has seeded it, and writes account-scoped keys, which need
+ * the tab bound to a session. Every store the app builds afterwards writes under that binding.
+ * Dev-only `?demo=<scenario>` lands before the first render, so every hook's first read sees a
+ * populated wallet. `import.meta.env.DEV` is a build-time literal — production drops the branch
+ * and the chunk behind it.
  */
 async function resolveAndSeed(): Promise<WebBootConfig> {
   const resolved = await resolveBootConfig()
+  initSessionBinding()
   const scenario = import.meta.env.DEV ? demoScenario() : null
   if (scenario) {
     const { seedDemo } = await import("./dev/seedDemo")
