@@ -85,8 +85,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   }
 
   const chooseAnotherPasskey = () => {
-    signOut()
-    location.assign("/enter?choose=1")
+    void signOut().finally(() => location.assign("/enter?choose=1"))
   }
 
   const exits = (
