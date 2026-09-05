@@ -11,9 +11,9 @@ import { walletHandoffUrl, walletOrigin } from "../src/registration/handoff"
 import type { PasskeyCeremony } from "../src/registration/passkeyCeremony"
 import {
   __resetWalletBridgeForTests,
+  __walletBridgeAckedForTests as walletBridgeAcked,
   mountWalletBridge,
   openWalletHandoff,
-  walletBridgeAcked,
   type BridgeHost,
 } from "../src/registration/walletBridge"
 
@@ -112,6 +112,15 @@ afterEach(() => {
 })
 
 describe("mountWalletBridge", () => {
+  it("mounts nothing, and throws nothing, when the wallet URL is not a URL", async () => {
+    await ensureCampaignIdentity("create", "alice")
+    vi.stubEnv("VITE_WALLET_URL", "not a url")
+    const { host, frames } = fakeHost()
+    expect(() => mountWalletBridge(host)).not.toThrow()
+    expect(frames).toHaveLength(0)
+    vi.unstubAllEnvs()
+  })
+
   it("mounts nothing on a page that derived no identity", () => {
     const { host, frames } = fakeHost()
     mountWalletBridge(host)

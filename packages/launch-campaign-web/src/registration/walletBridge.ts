@@ -10,7 +10,7 @@ import { currentCampaignIdentity, rpId, type CampaignIdentity } from "./campaign
 import { BRIDGE_VERSION, MATERIAL_TYPE, isBridgeAck, type BridgeMessage } from "./bridgeProtocol"
 import { walletHandoffUrl, walletOrigin } from "./handoff"
 
-export const BRIDGE_PATH = "/bridge.html"
+const BRIDGE_PATH = "/bridge.html"
 
 /** The DOM the bridge needs, so tests stand fakes in. */
 export type BridgeHost = {
@@ -44,7 +44,14 @@ const browserHost = (): BridgeHost => ({
  */
 export function mountWalletBridge(host: BridgeHost = browserHost()): void {
   if (frame || !currentCampaignIdentity()) return
-  const origin = walletOrigin()
+  let origin: string
+  try {
+    origin = walletOrigin()
+  } catch {
+    // A wallet URL that is not a URL: the hand-off link is equally broken, and the screens must
+    // still render.
+    return
+  }
   const element = host.createFrame()
   element.src = `${origin}${BRIDGE_PATH}`
   element.hidden = true
@@ -64,13 +71,8 @@ export function mountWalletBridge(host: BridgeHost = browserHost()): void {
   frame = state
 }
 
-/** Whether the wallet acknowledged the last post. */
-export function walletBridgeAcked(): boolean {
-  return frame?.acked ?? false
-}
-
 /** Post the identity's material to the loaded frame. False when nothing could be posted. */
-export function postToWalletBridge(identity: CampaignIdentity): boolean {
+function postToWalletBridge(identity: CampaignIdentity): boolean {
   if (!frame?.loaded || !identity.passkey.pubkeyHex) return false
   const target = frame.element.contentWindow
   if (!target) return false
@@ -104,7 +106,11 @@ export function openWalletHandoff(
   host.open(walletHandoffUrl(handle, tagEarned))
 }
 
-/** Test-only seam: forget the mounted frame. */
+/** Test-only seams: forget the mounted frame, read whether the wallet acknowledged the last post. */
 export function __resetWalletBridgeForTests(): void {
   frame = undefined
+}
+
+export function __walletBridgeAckedForTests(): boolean {
+  return frame?.acked ?? false
 }
