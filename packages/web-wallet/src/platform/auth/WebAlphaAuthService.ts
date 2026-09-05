@@ -135,9 +135,11 @@ const sameCache = (a: CachedMsk, b: CachedMsk) =>
   a.storageId === b.storageId && a.credentialId === b.credentialId && a.msk === b.msk
 const sameSession = (a: SessionBinding | null, b: SessionBinding | null) =>
   a === b || (!!a && !!b && a.storageId === b.storageId && a.credentialId === b.credentialId)
-/** Whether the pointers on disk name `session` right now. */
-const pointersName = (session: SessionBinding) =>
-  getActiveStorageId() === session.storageId && getActiveCredentialId() === session.credentialId
+/** Whether the pointers on disk name `session` right now (none at all, for no session). */
+const pointersName = (session: SessionBinding | null) =>
+  session
+    ? getActiveStorageId() === session.storageId && getActiveCredentialId() === session.credentialId
+    : getActiveStorageId() === null && getActiveCredentialId() === null
 
 export type WebAlphaAuthServiceOptions = {
   storage: IStorageAdapter
@@ -376,7 +378,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (this.epoch !== epoch) return
     if (proof.kind === "unknown") return
     if (proof.kind === "invalid") {
-      if (session) await this.dropInvalidCache(cache, session, epoch)
+      await this.dropInvalidCache(cache, session, epoch)
       return
     }
     this.msk = proof.msk
@@ -386,22 +388,26 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /**
    * Compare-and-remove under the session lock: the tuple goes only while the pointers still name
-   * this tab's own session and the cache is still the one this restore read. A tuple another tab
-   * committed is that tab's, and the pointer guard settles it.
+   * this tab's own session (none, for an unbound tab) and the cache is still the one this restore
+   * read. A tuple another tab committed is that tab's, and the pointer guard settles it.
    */
   private dropInvalidCache(
     cache: CachedMsk,
-    session: SessionBinding,
+    session: SessionBinding | null,
     epoch: number,
   ): Promise<void> {
     return withSessionLock(async () => {
       const now = readCachedMsk()
       if (this.epoch !== epoch || !pointersName(session) || !now || !sameCache(now, cache)) return
-      if (cache.storageId === session.storageId && cache.credentialId === session.credentialId) {
+      if (
+        session &&
+        cache.storageId === session.storageId &&
+        cache.credentialId === session.credentialId
+      ) {
         clearActiveStorage()
         bindSession(null)
       } else {
-        // Another session's blob under this tab's own pointers: the blob goes, the session stays.
+        // A blob for another session, or one with no session at all: the blob goes, nothing else.
         clearCachedMsk()
       }
     })

@@ -1,4 +1,8 @@
-/** Web Locks where the browser has them; a same-tab queue per name where it does not (tests, old engines). */
+/**
+ * Web Locks, which every browser the passkey policy admits has (`passkeysSupported` requires them);
+ * a same-realm queue per name stands in where there is no `navigator.locks` at all, which is the
+ * node test environment.
+ */
 const queues = new Map<string, Promise<unknown>>()
 
 export async function withWebLock<T>(name: string, fn: () => Promise<T>): Promise<T> {

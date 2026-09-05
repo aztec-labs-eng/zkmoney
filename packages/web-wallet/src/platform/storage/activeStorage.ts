@@ -23,6 +23,8 @@ const SESSION_LOCK = "webwallet.session"
 const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
 
 export const SESSION_POINTER_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY]
+/** The whole tuple: written and removed only under the session lock. */
+export const SESSION_TUPLE_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY, MSK_KEY]
 
 const store = () => (typeof localStorage === "undefined" ? undefined : localStorage)
 
