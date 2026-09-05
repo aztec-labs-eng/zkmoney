@@ -27,8 +27,6 @@ export type BridgeMessage = {
   candidates: BridgeCandidates
 }
 
-export type BridgeAck = { v: typeof BRIDGE_VERSION; type: typeof ACK_TYPE; nonce: string }
-
 /** BN254's scalar field order: the master key is an `Fr`, so a candidate at or above it is no key. */
 export const BN254_SCALAR_FIELD_ORDER =
   0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001n
@@ -51,7 +49,8 @@ export type BridgeVerdict =
   | { ok: false; reason: BridgeRejection }
 
 const NONCE = /^[A-Za-z0-9_-]{1,64}$/
-const BASE64URL = /^[A-Za-z0-9_-]{1,1024}$/
+/** A credential id is at most 1023 bytes (WebAuthn), 1364 characters as base64url. */
+const BASE64URL = /^[A-Za-z0-9_-]{1,1364}$/
 const HEX_128 = /^[0-9a-fA-F]{128}$/
 const FIELD_HEX = /^0x[0-9a-fA-F]{64}$/
 
@@ -105,13 +104,4 @@ export function validateBridgeMessage(input: unknown, expected: { rpId: string }
       candidates,
     },
   }
-}
-
-export function isBridgeAck(input: unknown): input is BridgeAck {
-  return (
-    isRecord(input) &&
-    input.v === BRIDGE_VERSION &&
-    input.type === ACK_TYPE &&
-    typeof input.nonce === "string"
-  )
 }

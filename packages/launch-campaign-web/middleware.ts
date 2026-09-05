@@ -4,8 +4,11 @@
 // auth enforcement: the AWS API runs ungated (its data endpoints carry session auth), so the
 // gate is a pre-launch curtain over the site origin, not an access control.
 // Shared invite links and their OG card images skip the gate (isPublicInvitePath): link-preview
-// crawlers fetch them anonymously. The root landing page additionally accepts the credentials as
-// ?user=&pass= query params (checkRootQueryAuth), so its own OG card can be previewed too.
+// crawlers fetch them anonymously, and so does the wallet's admission check (ADMISSION_VERIFY_PATH):
+// the wallet calls it cross-origin on every campaign hand-off, cannot answer a 401, and the route
+// is cookie-free and signature-authenticated. The root landing page additionally accepts the
+// credentials as ?user=&pass= query params (checkRootQueryAuth), so its own OG card can be
+// previewed too.
 import {
   BASIC_AUTH_CHALLENGE,
   checkBasicAuth,
@@ -14,6 +17,9 @@ import {
 } from "./lib/basicAuth.js"
 import { ORIGIN_VERIFY_HEADER } from "./lib/originTrust.js"
 import { INVITE_CODE_RE } from "./lib/invite/constants.js"
+
+/** The wallet's cross-origin admission check (src/api/app.ts), every method so the preflight passes. */
+const ADMISSION_VERIFY_PATH = "/api/admission/verify"
 
 export const config = {
   // Assets and API paths still pay the basic-auth gate in production; nothing here needs the
@@ -87,7 +93,9 @@ export default function middleware(request: Request): Response | undefined {
   const rewrite = inviteDomainRewrite(request)
   if (rewrite) return rewrite
   const url = new URL(request.url)
-  if (isPublicInvitePath(url.pathname)) return passThrough(request)
+  if (isPublicInvitePath(url.pathname) || url.pathname === ADMISSION_VERIFY_PATH) {
+    return passThrough(request)
+  }
   if (checkBasicAuth(request.headers.get("authorization")) === "challenge") {
     if (checkRootQueryAuth(url)) return passThrough(request)
     return new Response("Authentication required", {

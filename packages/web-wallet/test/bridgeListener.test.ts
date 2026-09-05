@@ -49,8 +49,13 @@ afterEach(() => {
 
 describe("bridge listener", () => {
   it("stores a valid message from the parent on the campaign origin and acks its nonce", async () => {
+    const post = vi.spyOn(parent, "postMessage")
     deliver(valid())
     await flush()
+    expect(post).toHaveBeenCalledWith(
+      { v: 1, type: "handoff-ack", nonce: "n-1" },
+      { targetOrigin: CAMPAIGN },
+    )
     expect(readHandoffMaterial()).toEqual({
       v: 1,
       derivedAt: 1757000000000,
@@ -102,6 +107,24 @@ describe("bridge listener", () => {
     await flush()
     expect(readHandoffMaterial()).toBeNull()
     expect(localStorage.getItem("webwallet.handoff")).toBeNull()
+    expect(acks).toEqual([])
+  })
+
+  it("does not ack a message whose write failed", async () => {
+    uninstall()
+    uninstall = installBridge(
+      window,
+      { campaignOrigin: CAMPAIGN, rpId: "localhost" },
+      {
+        parentOf: () => parent,
+        write: () => {
+          throw new Error("QuotaExceededError")
+        },
+      },
+    )
+    deliver(valid())
+    await flush()
+    expect(readHandoffMaterial()).toBeNull()
     expect(acks).toEqual([])
   })
 

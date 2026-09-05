@@ -29,11 +29,7 @@ export type BridgeMessage = {
 export type BridgeAck = { v: typeof BRIDGE_VERSION; type: typeof ACK_TYPE; nonce: string }
 
 export function isBridgeAck(input: unknown): input is BridgeAck {
-  return (
-    typeof input === "object" &&
-    input !== null &&
-    (input as BridgeAck).v === BRIDGE_VERSION &&
-    (input as BridgeAck).type === ACK_TYPE &&
-    typeof (input as BridgeAck).nonce === "string"
-  )
+  if (typeof input !== "object" || input === null) return false
+  const record = input as Record<string, unknown>
+  return record.v === BRIDGE_VERSION && record.type === ACK_TYPE && typeof record.nonce === "string"
 }

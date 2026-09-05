@@ -195,7 +195,7 @@ The CDN implements the serving contract (spelled out in
 `SharedArrayBuffer` → multithreaded bb.js proving; dev/preview get the same pair from
 `vite.config.ts`), the SPA rewrite in a viewer-request CloudFront Function for extension-less
 non-`/assets/` paths only (a missing asset 404s — `index.html` served where `sqlite3.wasm` was
-expected hangs the PXE boot), no CSP, and per-file-class cache headers set at upload by
+expected hangs the PXE boot), no CSP except `frame-ancestors` on `/bridge.html` alone, and per-file-class cache headers set at upload by
 `.github/scripts/web-wallet-publish.sh`.
 
 Every build writes `dist/build-target.json`: the profile pair it was built against and, under
@@ -242,13 +242,13 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key  |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                                   |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | `https://account.staging.zk.money`                                                                                              |
-| `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `wallet.staging.zk.money` — MUST be the CDN alias or a registrable-domain suffix of it (e.g. `staging.zk.money`, which shares passkeys with PR previews); passkeys bind to it permanently |
+| `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `staging.zk.money` — MUST be the CDN alias or a registrable-domain suffix of it (`staging.zk.money` shares passkeys with PR previews and with the launch campaign, whose `STAGING_PASSKEY_RP_ID` must equal it); passkeys bind to it permanently |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                          |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
 | `WEB_WALLET_CAMPAIGN_URL`                | var    | `VITE_CAMPAIGN_URL`                | `https://launch.staging.zk.money` — the launch campaign: its admission verify call, the hand-off anchor tier, and the one origin `bridge.html` accepts hand-off material from. Its origin must equal the tier's `web_wallet_campaign_origin` in `iac/deployment/environment.tf`. Unset on production until the campaign's prod alias exists |
 
-`VITE_ADMISSION_GATE` is not a deploy setting: the admission gate stays off on every tier until the owner arms it, and a build that sets it to `true` refuses to start without an https `VITE_CAMPAIGN_URL`. For a local campaign pair run the wallet with `VITE_CAMPAIGN_URL=http://localhost:3000`: `pnpm dev` and `pnpm preview` then serve `/bridge.html` with `frame-ancestors http://localhost:3000` and outside the basic-auth gate, and `pnpm build` emits it as one self-contained file (`scripts/assert-bridge-standalone.mjs` fails the build otherwise). `pnpm test:e2e:handoff-bridge` drives the frame from a stub campaign page in Chromium and WebKit.
+`VITE_ADMISSION_GATE` is not a deploy setting: the admission gate stays off on every tier until the owner arms it, and a build that sets it to `true` refuses to start without an https `VITE_CAMPAIGN_URL`. For a local campaign pair run the wallet with `VITE_CAMPAIGN_URL=http://localhost:3000`: `pnpm dev` and `pnpm preview` then serve `/bridge.html` with `frame-ancestors http://localhost:3000`, and `pnpm build` emits it as one self-contained file (`scripts/assert-bridge-standalone.mjs` fails the build otherwise). Rehearse the basic-auth exemption with `pnpm build && pnpm preview`: only the built page is exempt as one file, while `pnpm dev` still serves its module behind the gate. `pnpm test:e2e:handoff-bridge` drives the frame from a stub campaign page in Chromium and WebKit.
 
 There is no Predicate API key setting — the key lives in SSM and the proxy injects it
 (`resolvePredicateConfig` arms key-less on hash+chain). `VITE_ZKMONEY_API_URL` is pinned to

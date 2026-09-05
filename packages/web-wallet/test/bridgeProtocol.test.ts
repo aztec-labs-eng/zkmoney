@@ -8,7 +8,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { describe, expect, it } from "vitest"
 import {
   BN254_SCALAR_FIELD_ORDER,
-  isBridgeAck,
   validateBridgeMessage,
   type BridgeRejection,
 } from "../src/bridge/protocol"
@@ -95,14 +94,5 @@ describe("validateBridgeMessage", () => {
     expect(Fr.fromHexString(hex(BN254_SCALAR_FIELD_ORDER - 1n)).toBigInt()).toBe(
       BN254_SCALAR_FIELD_ORDER - 1n,
     )
-  })
-})
-
-describe("isBridgeAck", () => {
-  it("recognises the ack shape and nothing else", () => {
-    expect(isBridgeAck({ v: 1, type: "handoff-ack", nonce: "n" })).toBe(true)
-    expect(isBridgeAck({ v: 1, type: "handoff-material", nonce: "n" })).toBe(false)
-    expect(isBridgeAck({ v: 2, type: "handoff-ack", nonce: "n" })).toBe(false)
-    expect(isBridgeAck(null)).toBe(false)
   })
 })
