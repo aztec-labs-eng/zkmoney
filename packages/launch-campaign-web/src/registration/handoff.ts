@@ -19,6 +19,11 @@ function walletBaseUrl(): string {
   return (import.meta.env.VITE_WALLET_URL || DEFAULT_WALLET_URL).replace(/\/$/, "")
 }
 
+/** The wallet's origin: where the bridge frame loads from and the only target it is posted to. */
+export function walletOrigin(): string {
+  return new URL(walletBaseUrl()).origin
+}
+
 /** The last successful reservation: what the wallet's deposit-terms modal quotes before any
  * passkey prompt. Hints only; the wallet's own `/domain/sign` decides. */
 export interface ReservationHint {
