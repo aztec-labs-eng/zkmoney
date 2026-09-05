@@ -159,11 +159,16 @@ export function EnterAppScreen() {
 
   const confirm = (typed: string) => {
     setError(undefined)
+    let entered: ReturnType<typeof confirmTag>
     try {
-      void finish(accountRef.current!, confirmTag(claimRef.current!, typed))
+      entered = confirmTag(claimRef.current!, typed)
     } catch (e) {
       setError(`Couldn't match that tag${e instanceof Error ? ` — ${e.message}` : ""}. Try again.`)
+      return
     }
+    void finish(accountRef.current!, entered).catch(() =>
+      setError("Couldn't finish signing in. Try again."),
+    )
   }
 
   if (refusal && !confirming) {

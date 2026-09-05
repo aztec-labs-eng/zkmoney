@@ -33,6 +33,7 @@ import {
 } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { boundSession } from "../../platform/storage/activeStorage"
 import {
   buildRetrySignDeps,
   claimTag,
@@ -426,11 +427,14 @@ export function OnboardingScreen({
     return acquireAndClaim(async (gen) => {
       if (namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
-        const root = await getAuthService()?.rootCredentialId?.()
+        // The identity's own passkey is the one this tab is bound to; a browser with several roots
+        // must not be pinned to the newest.
+        const credentialId =
+          boundSession()?.credentialId ?? (await getAuthService()?.rootCredentialId?.())
         const keys = await reusePasskeyAccount(
           obsidionWallet,
           namelessAddress,
-          { credentialId: root },
+          { credentialId },
           gate,
         )
         if (gen === opGen.current) setObsidionAccount(keys.account)
