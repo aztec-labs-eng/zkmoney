@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test"
+import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test"
 
 /**
  * Per-test budget. Nothing is expected to use this — it is the ceiling that turns a hang into a
@@ -17,6 +17,24 @@ export const bodyText = async (page: Page) =>
  */
 export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Promise<void> {
   await page.getByTestId("phone-steps-continue").click({ timeout })
+}
+
+/**
+ * After a reload the cached master key normally reopens the wallet with no prompt; a session
+ * without a cache (a wiped one, a mismatch) lands on the unlock screen instead. Wait for either the
+ * unlock button or `settled`, and unlock through the phone steps only when asked.
+ */
+export async function unlockIfLocked(
+  page: Page,
+  settled: Locator,
+  timeout = 120_000,
+): Promise<void> {
+  const unlock = page.getByRole("button", { name: "Unlock with passkey" })
+  await expect(unlock.or(settled).first()).toBeVisible({ timeout })
+  if (await unlock.isVisible()) {
+    await unlock.click()
+    await continuePastPhoneSteps(page)
+  }
 }
 
 /** Which side of the passkey policy a virtual authenticator plays. */
