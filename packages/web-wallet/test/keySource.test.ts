@@ -18,12 +18,13 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
     recoverFromCache: h.recoverFromCache,
   }),
 }))
-vi.mock("../src/platform/storage/activeStorage", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/platform/storage/activeStorage")>()),
+vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/platform/storage/handoffMaterial")>()),
   awaitHandoffMaterial: h.awaitHandoffMaterial,
 }))
 
 const { resolveKeySource } = await import("../src/features/onboarding/oxideOnboarding")
+const { NoPrfError, RotatedCredentialError } = await import("../src/platform/auth/passkeyErrors")
 
 const held = { credentialId: "cred-held" }
 
@@ -79,6 +80,25 @@ describe("resolveKeySource", () => {
       result,
     })
     expect(h.awaitHandoffMaterial).toHaveBeenCalledWith("cred", "localhost", 2_000)
+  })
+
+  it("material with no usable candidate is spent, and what follows decides", async () => {
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.recoverFromHandoffMaterial.mockRejectedValue(new NoPrfError())
+    h.recoverFromCache.mockResolvedValue({ credentialId: "cred" })
+    expect((await resolveKeySource({ credentialId: "cred", handoff: true })).kind).toBe("cache")
+    h.recoverFromCache.mockResolvedValue(undefined)
+    expect((await resolveKeySource({ credentialId: "cred", handoff: true })).kind).toBe(
+      "ceremony-required",
+    )
+  })
+
+  it("material naming a rotated credential is refused, as after a ceremony", async () => {
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.recoverFromHandoffMaterial.mockRejectedValue(new RotatedCredentialError())
+    await expect(resolveKeySource({ credentialId: "cred", handoff: true })).rejects.toMatchObject({
+      name: "RotatedCredentialError",
+    })
   })
 
   it("a hand-off with no material falls through to the held key, then to the ceremony", async () => {
