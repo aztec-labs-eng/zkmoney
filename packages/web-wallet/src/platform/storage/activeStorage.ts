@@ -10,11 +10,16 @@
  *
  * Adapters never read the pointers per call: every tab binds its session once, in the boot path,
  * and changes it only through its own commit or sign-out, so another tab flipping the pointers can
- * never retarget this tab's writes or wipes before the storage event reaches it.
+ * never retarget this tab's writes or wipes before the storage event reaches it. Every write of the
+ * tuple, and every read-then-remove of it, runs under one origin-wide lock, so a cleanup in one tab
+ * cannot land between another tab's pointer and cache writes.
  */
+import { withWebLock } from "./webLock"
+
 const ID_KEY = "webwallet.storageId"
 const CREDENTIAL_KEY = "webwallet.credentialId"
 const MSK_KEY = "webwallet.msk"
+const SESSION_LOCK = "webwallet.session"
 const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
 
 export const SESSION_POINTER_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY]
@@ -38,6 +43,15 @@ export function setActiveCredentialId(id: string): void {
   store()?.setItem(CREDENTIAL_KEY, id)
 }
 
+export function clearActiveCredentialId(): void {
+  store()?.removeItem(CREDENTIAL_KEY)
+}
+
+/** The tuple's writers and its compare-and-remove cleanups take turns across tabs. */
+export function withSessionLock<T>(fn: () => Promise<T>): Promise<T> {
+  return withWebLock(SESSION_LOCK, fn)
+}
+
 /** "This browser has no session": both pointers and the cached key go together. */
 export function clearActiveStorage(): void {
   store()?.removeItem(ID_KEY)
@@ -57,7 +71,11 @@ export type CachedMsk = { v: 1; storageId: string; credentialId: string; msk: st
 const isHex32 = (value: unknown): value is string =>
   typeof value === "string" && /^0x[0-9a-fA-F]{64}$/.test(value)
 
-/** The cache as stored, or null when absent; a blob this wallet did not write is removed. */
+/**
+ * The cache as stored, or null when absent or of another shape. A blob this wallet did not write
+ * is left alone here: the next commit overwrites it and a sign-out removes it, so no read has to
+ * race another tab's write to get rid of it.
+ */
 export function readCachedMsk(): CachedMsk | null {
   const raw = store()?.getItem(MSK_KEY)
   if (!raw) return null
@@ -77,9 +95,8 @@ export function readCachedMsk(): CachedMsk | null {
       }
     }
   } catch {
-    // Not JSON: handled below like any other unusable blob.
+    // Not JSON: no cache.
   }
-  store()?.removeItem(MSK_KEY)
   return null
 }
 
