@@ -1,0 +1,353 @@
+/** The creation and assertion sequences at the driver level, over the fake ceremony. */
+import { describe, expect, it } from "vitest"
+import { bytesToHex } from "../src/ceremony/bytes.js"
+import type { DevicePosture } from "../src/policy/devicePosture.js"
+import {
+  type ObservedCeremony,
+  runPasskeyAssertion,
+  runPasskeyCreation,
+} from "../src/policy/drivers.js"
+import { candidatesFrom } from "../src/policy/evidence.js"
+import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
+
+const BANNED = {
+  aaguid: "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f",
+  name: "Fixture Vault",
+  source: "test",
+}
+
+const CHALLENGE = new Uint8Array(32).fill(9)
+
+function create(
+  posture: DevicePosture,
+  fake: FakeCeremonyOptions,
+  extra: { observe?: (event: ObservedCeremony) => void | Promise<void> } = {},
+) {
+  const ceremony = new FakePasskeyCeremony(fake)
+  const run = runPasskeyCreation(ceremony, {
+    posture,
+    rpId: "localhost",
+    rpName: "zk.money",
+    userName: "@alice",
+    unsupportedProviders: [BANNED],
+    challengeForChained: () => CHALLENGE,
+    ...extra,
+  })
+  return { ceremony, run }
+}
+
+const named = (name: string) => expect.objectContaining({ name })
+
+describe("runPasskeyCreation", () => {
+  it("laptop: a phone's answer with both slots binds first", async () => {
+    const { ceremony, run } = create("laptop", { route: "cross-device" })
+    const result = await run
+    expect(result.slot).toBe("first")
+    expect(result.chained).toBeUndefined()
+    expect(bytesToHex(result.prfOutput)).toBe(
+      bytesToHex(ceremony.prfFor(result.created.credentialId, "first")),
+    )
+    expect(ceremony.creates[0]).toMatchObject({
+      authenticatorAttachment: "cross-platform",
+      hints: ["hybrid"],
+    })
+    expect(ceremony.creates[0]!.prfSecondSalt).toHaveLength(32)
+  })
+
+  it("phone: its own answer with both slots binds second, with no hints", async () => {
+    const { ceremony, run } = create("phone", { route: "local" })
+    const result = await run
+    expect(result.slot).toBe("second")
+    expect(bytesToHex(result.prfOutput)).toBe(
+      bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
+    )
+    expect(ceremony.creates[0]).toMatchObject({ authenticatorAttachment: "platform" })
+    expect(ceremony.creates[0]!.hints).toBeUndefined()
+  })
+
+  it("phone: a provider answering first only is a single-salt refusal", async () => {
+    const { run } = create("phone", { route: "local", secondSlot: false })
+    await expect(run).rejects.toThrow(named("SingleSaltProviderError"))
+  })
+
+  it("laptop: a local answer is refused before any provider or gate", async () => {
+    const { ceremony, run } = create("laptop", { route: "local", aaguid: BANNED.aaguid })
+    await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+    expect(ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("phone: another device's answer at creation is refused", async () => {
+    const { run } = create("phone", { route: "cross-device" })
+    await expect(run).rejects.toThrow(named("LocalPasskeyRequiredError"))
+  })
+
+  it("phone: a chained assertion answered by another device is refused", async () => {
+    const { ceremony, run } = create("phone", {
+      route: "local",
+      prfAtCreate: false,
+      assertAttachment: "cross-platform",
+    })
+    await expect(run).rejects.toThrow(named("LocalPasskeyRequiredError"))
+    expect(ceremony.assertRequests).toHaveLength(1)
+  })
+
+  it("waits for the observer on the chained phase before checking its route", async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let entered!: () => void
+    const observing = new Promise<void>((resolve) => (entered = resolve))
+    const { run } = create(
+      "laptop",
+      { route: "cross-device", prfAtCreate: false, assertAttachment: "platform" },
+      {
+        observe: async (event) => {
+          if (event.phase !== "chained") return
+          entered()
+          await gate
+        },
+      },
+    )
+    let settled = false
+    run.then(
+      () => (settled = true),
+      () => (settled = true),
+    )
+    await observing
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(settled).toBe(false)
+    release()
+    await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+  })
+
+  it("an observer that throws ends the ceremony with its own error before any check", async () => {
+    const { ceremony, run } = create(
+      "laptop",
+      { route: "local", prfAtCreate: false },
+      {
+        observe: () => {
+          throw new Error("observer down")
+        },
+      },
+    )
+    await expect(run).rejects.toThrow(/observer down/)
+    expect(ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("incomplete creation chains an assertion for the same credential with the caller's challenge", async () => {
+    const phases: string[] = []
+    const { ceremony, run } = create(
+      "laptop",
+      { route: "cross-device", prfAtCreate: false, createAuthData: false },
+      { observe: async (event) => void phases.push(event.phase) },
+    )
+    const result = await run
+    expect(result.chained).toBeDefined()
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(ceremony.assertRequests[0]).toMatchObject({
+      credentialIds: [result.created.credentialId],
+      challenge: CHALLENGE,
+      hints: ["hybrid"],
+    })
+    expect(ceremony.assertRequests[0]!.prfSecondSalt).toHaveLength(32)
+    expect(phases).toEqual(["created", "chained"])
+    expect(bytesToHex(result.prfOutput)).toBe(
+      bytesToHex(ceremony.prfFor(result.created.credentialId, "first")),
+    )
+  })
+
+  it("a chained answer from the wrong route is refused", async () => {
+    const { run } = create("laptop", {
+      route: "cross-device",
+      prfAtCreate: false,
+      assertAttachment: "platform",
+    })
+    await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+  })
+
+  it("a denylisted manager is refused by name before the chained assertion", async () => {
+    const { ceremony, run } = create("laptop", {
+      route: "cross-device",
+      aaguid: BANNED.aaguid,
+      prfAtCreate: false,
+    })
+    await expect(run).rejects.toMatchObject({
+      name: "UnsupportedProviderError",
+      providerName: "Fixture Vault",
+    })
+    expect(ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("an unknown or absent manager id passes to the gates", async () => {
+    const known = await create("laptop", {
+      route: "cross-device",
+      aaguid: "22222222-2222-2222-2222-222222222222",
+    }).run
+    expect(known.created.aaguid).toBe("22222222-2222-2222-2222-222222222222")
+    const absent = await create("laptop", { route: "cross-device" }).run
+    expect(absent.created.aaguid).toBeUndefined()
+  })
+
+  it("a passkey that cannot be backed up, or whose flags stay unreadable, is refused after the chain", async () => {
+    const bound = create("laptop", { route: "cross-device", backupEligible: false })
+    await expect(bound.run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+    const unknown = create("laptop", { route: "cross-device", backupEligible: "unknown" })
+    await expect(unknown.run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+    expect(unknown.ceremony.assertRequests).toHaveLength(1)
+  })
+
+  it("no PRF at creation nor on the chained assertion is refused", async () => {
+    const { run } = create("laptop", {
+      route: "cross-device",
+      prfAtCreate: false,
+      prfAtAssert: false,
+    })
+    await expect(run).rejects.toThrow(named("NoPrfError"))
+  })
+
+  it("the observer sees the raw result, and is awaited, before a refusal is thrown", async () => {
+    const seen: ObservedCeremony[] = []
+    let settled = false
+    const { run } = create(
+      "laptop",
+      { route: "local", aaguid: BANNED.aaguid },
+      {
+        observe: async (event) => {
+          seen.push(event)
+          await new Promise((resolve) => setTimeout(resolve, 5))
+          settled = true
+        },
+      },
+    )
+    await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+    expect(settled).toBe(true)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]!.phase).toBe("created")
+    expect((seen[0]!.result as { aaguid?: string }).aaguid).toBe(BANNED.aaguid)
+  })
+
+  it("sends no hints when the consumer passes null", async () => {
+    const { ceremony, run } = create("laptop", { route: "cross-device" }, {})
+    await run
+    expect(ceremony.creates[0]!.hints).toEqual(["hybrid"])
+    const quiet = new FakePasskeyCeremony({ route: "cross-device" })
+    await runPasskeyCreation(quiet, {
+      posture: "laptop",
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      laptopHints: null,
+      challengeForChained: () => CHALLENGE,
+    })
+    expect(quiet.creates[0]!.hints).toBeUndefined()
+  })
+})
+
+describe("runPasskeyAssertion", () => {
+  async function assertion(posture: DevicePosture, fake: FakeCeremonyOptions) {
+    const ceremony = new FakePasskeyCeremony(fake)
+    const created = await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const phases: string[] = []
+    const result = runPasskeyAssertion(ceremony, {
+      posture,
+      rpId: "localhost",
+      challenge: CHALLENGE,
+      credentialIds: [created.credentialId],
+      observe: (event) => void phases.push(event.phase),
+    })
+    return { ceremony, created, result, phases }
+  }
+
+  it("phone: another device's answer is returned and yields both candidates", async () => {
+    const { ceremony, created, result, phases } = await assertion("phone", {
+      route: "cross-device",
+    })
+    const raw = await result
+    expect(phases).toEqual(["asserted"])
+    const candidates = candidatesFrom(raw)
+    expect(bytesToHex(candidates.first!)).toBe(
+      bytesToHex(ceremony.prfFor(created.credentialId, "first")),
+    )
+    expect(bytesToHex(candidates.second!)).toBe(
+      bytesToHex(ceremony.prfFor(created.credentialId, "second")),
+    )
+    expect(ceremony.assertRequests[0]).toMatchObject({
+      credentialIds: [created.credentialId],
+      challenge: CHALLENGE,
+    })
+    expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
+    expect(ceremony.assertRequests[0]!.prfSecondSalt).toHaveLength(32)
+  })
+
+  it("laptop: a local answer is refused, after the observer saw it", async () => {
+    const { result, phases } = await assertion("laptop", { route: "local" })
+    await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+    expect(phases).toEqual(["asserted"])
+  })
+
+  it("waits for the observer before checking the route", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "local" })
+    await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let entered!: () => void
+    const observing = new Promise<void>((resolve) => (entered = resolve))
+    const result = runPasskeyAssertion(ceremony, {
+      posture: "laptop",
+      rpId: "localhost",
+      challenge: CHALLENGE,
+      observe: () => {
+        entered()
+        return gate
+      },
+    })
+    let settled = false
+    result.then(
+      () => (settled = true),
+      () => (settled = true),
+    )
+    await observing
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(settled).toBe(false)
+    release()
+    await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+  })
+
+  it("an observer that throws ends the assertion with its own error", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "local" })
+    await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    await expect(
+      runPasskeyAssertion(ceremony, {
+        posture: "laptop",
+        rpId: "localhost",
+        challenge: CHALLENGE,
+        observe: () => Promise.reject(new Error("observer down")),
+      }),
+    ).rejects.toThrow(/observer down/)
+  })
+
+  it("laptop: a phone's answer is returned raw, gates untouched", async () => {
+    const { ceremony, result } = await assertion("laptop", {
+      route: "cross-device",
+      backupEligible: false,
+    })
+    const raw = await result
+    expect(raw.backupEligible).toBe(false)
+    expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid"])
+    expect(() => candidatesFrom(raw)).toThrow(named("DeviceBoundPasskeyError"))
+  })
+})
