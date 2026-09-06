@@ -23,8 +23,8 @@ describe("Modal", () => {
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function () { this.open = true })
-    vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function () { this.open = false })
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) { this.open = true })
+    vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function (this: HTMLDialogElement) { this.open = false })
     opener = document.createElement("button")
     document.body.appendChild(opener)
     opener.focus()

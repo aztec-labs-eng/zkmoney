@@ -1,0 +1,69 @@
+# Flow capture plans
+
+Run these plans with `pnpm ui:capture --plan scripts/ui-capture/plans/flows/<name>.json --preset all --record`. Add `--browser-cache`, `--port`, and a new `--output-dir` for the local environment. Run the same plans at 1280×832 and with `--safe-area 20,12,34,12`; use separate runs for breakpoint and light-browser checks.
+
+These captures show the production components, route guards, navigation, packet codecs, and public stores with simulated service responses. They do not execute a passkey ceremony, prove a transaction, submit to a chain, deliver an XMTP message, or register a real name. A screenshot that says “Sent” is a simulated result, not evidence of transaction completion.
+
+| Plan | Coverage |
+| --- | --- |
+| `send.json` | Amount and note, confirmation, simulated signing, real handoff to notifications, simulated result. |
+| `send-retry.json` | Failed service response, reportable error above the send sheet, dismissal, retry and handoff. |
+| `send-post-signing-failure.json`, `withdraw-post-signing-failure.json` | Simulated submission failure after the real notification handoff, global error dialog, and failed notification row. |
+| `send-cancel.json` | Cancel before proving begins; the service reaches the existing cancellation callback. |
+| `withdraw.json`, `withdraw-retry.json` | Recipient and alias, amount and fee, confirmation, simulated signing, notifications, failure and retry. |
+| `deposit.json` | Privacy notice, generated address and nested QR, one-time warning, connected-wallet amount/review, simulated submission and persisted pending deposit detail. |
+| `withdraw-swap.json`, `withdraw-quote-states.json` | Output asset selection, illustrative quote, amount/review, simulated withdrawal handoff, loading and unavailable estimate. |
+| `receive.json` | Create a request link from Receive, persist its real request row, and inspect share/details and final controls. |
+| `request-contact.json` | Contact request confirmation, simulated delivery, and real navigation to the conversation. |
+| `paylinks.json` | Amount, note, options, voucher check, confirmation and simulated link creation. The result uses the real SDK codec and a typed public-store row to open share details and the cancel-link recovery sheet. |
+| `paylink-claim.json` | Real signed-in `/link` to Home handoff, claim prompt, simulated claim service and background/result presentation. |
+| `visitor.json` | Identity-free `/link`, voucher choice, accountless ClaimToL1 recipient/review/working, persisted withdrawal display, claimed/no-voucher/email variants. |
+| `requests-public.json` | Identity-free `/request`, external-wallet sheet and nested QR, retry, warning, terminal error, expired/wrong-network/wrong-token, legacy/malformed and any-amount packets, and loading. |
+| `requests-wallet-problems.json` | Wallet loading, expired/wrong-network/wrong-token/malformed packets and network lookup error. |
+| `requests-wallet.json` | Signed-in `/request` validation and navigation into the existing send confirmation, followed by a simulated send. |
+| `registration.json` | Persisted pending registration, free/paid, expired reservation, wrong network, retry/checking, short deposit and passkey notice variants; existing creating/claiming/funded/carousel previews. |
+| `feedback.json` | Bug report form, submitting, failure, retry, success, dismissal and Settings return. |
+| `conversations.json` | L2 history and incoming and outgoing request details, cancel confirmation, reachable Send/Request actions, L1 history/actions and withdrawal prefill. |
+| `panels.json` | Send, receive, withdrawal entry, conversation, Settings, feedback and registration panel geometry. |
+
+## Layout decisions
+
+Entry pages keep their existing routes. At phone widths, panels use the shell's intrinsic header and document scroll. They no longer cap their content with a fixed 210px header subtraction. Confirmation, working, feedback, logout and recovery steps use the shared native bottom sheet. Long sheets scroll internally, keep their close/back rules, and apply the shared safe-area tokens once. Registration retains its inner scrolling card and persistent overlay across step changes. Share @tag keeps its separately designed inset presentation and direct overlay-to-card structure.
+
+Native modal dialogs make the background inert and keep nested sheets in top-layer order. Escape closes only the top eligible sheet; busy operations retain their existing dismissal guards. Focus returns to the opener when it still exists and a destination has not already taken focus. Document scroll locking follows the presence of open shared dialogs, so closing one overlapping sheet does not release another sheet's lock.
+
+These are inferred flow layouts awaiting design review. The phone notification presentation and final shell integration are validated on the manager-restacked 782/783 base. Physical keyboard/toolbars, design approval and live transaction completion are separate from these local captures.
+
+## Service controls
+
+The capture server installs `flow-fixtures.mjs`; normal Vite development and production builds do not import it. The plans use the existing activity, fresh, recovery and onboarding demo scenarios. Fixture wrappers delegate to the original service when no control is active. Unimplemented contract calls fail explicitly, and browser isolation continues to reject external traffic and unmocked `/svc` requests.
+
+`flowFixture` is latched in this clean browser context's session storage so real in-app navigation preserves the selected response. `flowFixture=off` removes it. Use a new context for a fresh attempt counter.
+
+| Value | Service behavior |
+| --- | --- |
+| `success` | Delayed successful response. Send/withdraw emit simulated signing events and update the public transaction/withdrawal store. |
+| `retry` | The first named operation fails; the next succeeds. Feedback and accountless request resolution use the same first-failure behavior. |
+| `post-signing-failure` | Fail submission after simulated signing ends, so the production notification handoff has already occurred. |
+| `failure` | Operations fail before simulated signing. |
+| `signing` | Hold the simulated signing step open. |
+| `pending` | Hold the operation after signing, with the real notification handoff visible. |
+| `loading` | Hold public request network lookup or paylink status/voucher lookup. The production voucher timeout still applies. |
+| `no-voucher` | Return zero cash-out uses and an unavailable create voucher. |
+| `claimed` | Return a claimed paylink status. |
+| `terminal` | Return the accountless request's nonretryable registration failure. |
+| `warning` | Return an accountless request result with a warning. |
+
+`flowEntry=visitor|visitor-email|request|request-any|request-expired|request-network|request-token|request-legacy|request-invalid` constructs a packet using the public SDK/front-core codec during bootstrap and replaces the URL with the corresponding real `/link#…` or `/request#…` route. `request-legacy` uses a fixed v1 codec test vector; `request-invalid` supplies an intentionally unreadable fragment. This initial packet construction is seeded; clicks, nested sheets, validation and navigation after it are real. The visitor plans use `demo=onboarding`, which starts with no wallet identity. The fixture installs the existing fake L1 reader without creating an account.
+
+`registrationFixture=awaiting|free|expired|wrong-network|retry|short|passkey-mismatch|passkey-unavailable` seeds a typed `PendingRegistrationRecord` and registration terms through the existing stores. Use it on `/claim?demo=onboarding&flowFixture=success` without `mock`. `Check again` invokes the real page handler against a simulated detection service. Retry notice plans invoke the real retry handler against a simulated passkey failure. Existing `mock=creating|claiming|funded|carousel` states remain explicitly seeded previews.
+
+`quoteFixture=ready|loading|unavailable` injects the existing withdrawal quote request callback. The production debounce, stale-response handling, and estimate display still run. Ready quotes use illustrative fixed exchange rates. `networkFixture=unavailable` makes the request landing’s node lookup fail. These controls require an active `flowFixture` and demo mode.
+
+## Validation boundaries
+
+`scripts/ui-capture/test/dialog.test.mjs` checks native modal focus, nested Escape, nondismissible state and scroll ownership in Chromium. Existing behavior tests include `test/withdrawToWalletModal.test.tsx`, `test/paylinkCashOut.test.ts`, `test/requestLandingScreen.test.tsx`, `test/onboardingPendingStep.test.tsx`, and `test/requestContactModal.test.tsx`. Their mocked collaborators test behavior, not chain completion. The request landing suite covers StrictMode replay, one resolution per exact packet/attempt, retry, unmount, fragment replacement, stale success/failure suppression, and validation before resolution.
+
+The seeded activity/recovery scenarios supply existing settled and recovery rows. Their stored records are display fixtures; this harness does not certify their historical transaction completion. Claim/create/recover service results use the real packet codec but do not establish chain receipts. Send and withdrawal wrappers update the public stores so production notifications react to those changes. The contexts expose only the readiness values needed by named screen consumers; provider setup and route guards continue using the original modules. Type assertions in those deliberately partial context/node/detection doubles are limited to the capture directory. Unmocked contract calls still fail.
+
+Actual transaction claims require a coordinated live environment and successful assertions/logs from `e2e/payments/send.spec.ts`, `e2e/payments/request.spec.ts`, `e2e/payments/paylink.spec.ts`, `e2e/bridge/deposit.spec.ts`, `e2e/bridge/withdraw.spec.ts`, `e2e/bridge/withdraw-swap.spec.ts`, and the relevant `e2e/onboarding/` specs. These flow plans do not provide those results. Physical iOS Safari/Android Chrome keyboard and toolbar behavior, design review, and deployed policy checks remain separate acceptance work.

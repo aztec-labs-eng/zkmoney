@@ -1,0 +1,50 @@
+{
+  "scenario": "activity",
+  "bootstrap": "/link?demo=activity&flowFixture=success&flowEntry=visitor",
+  "ready": {
+    "role": "dialog",
+    "name": "Claim your payment",
+    "exact": true
+  },
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "claim-prompt.png",
+      "state": "wallet claim prompt"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Accept",
+      "exact": true
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "claim-started.png",
+      "state": "simulated claim started"
+    },
+    {
+      "action": "wait",
+      "ms": 1200
+    },
+    {
+      "action": "screenshot",
+      "file": "claim-background.png",
+      "state": "real background handoff with simulated progress"
+    },
+    {
+      "action": "wait",
+      "ms": 6500
+    },
+    {
+      "action": "screenshot",
+      "file": "claim-result.png",
+      "state": "simulated claim result"
+    }
+  ],
+  "finalScreenshot": false
+}

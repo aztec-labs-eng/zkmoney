@@ -2,6 +2,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { createServer } from "vite"
 import { captureFixtures } from "./profile-fixture.mjs"
+import { flowFixturePlugin } from "./flow-fixtures.mjs"
 
 export const walletDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
@@ -31,7 +32,7 @@ export async function startCaptureServer(port) {
       host: "127.0.0.1", port, strictPort: true, open: false,
       warmup: { clientFiles: ["./src/main.tsx", "./src/dev/seedDemo.ts"] },
     },
-    plugins: [{
+    plugins: [flowFixturePlugin(walletDir), {
       name: "wallet-ui-capture",
       configResolved(config) {
         // Browser interception is the first guard; remove Vite's service proxies as well.
