@@ -1,3 +1,4 @@
+import { ModalFrame } from "../../ui/Modal"
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
@@ -1153,8 +1154,13 @@ export function OnboardingScreen({
     WALLET_TOKEN_SYMBOL,
   )
 
+  const closeStep = step === "claim"
+    ? !modalBusy
+    : step === "pending"
+    ? gateDismissible
+    : (step === "terms" || step === "create") && !termsBusy && gateDismissible
   const modals = step !== "invite" && (
-    <>
+    <ModalFrame label="Account setup" onClose={closeStep ? () => steerToInvite() : undefined}>
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
           lands in, so nothing swaps out under the user mid-registration. */}
       {(step === "terms" || step === "create") && (
@@ -1301,7 +1307,7 @@ export function OnboardingScreen({
           }
         />
       )}
-    </>
+    </ModalFrame>
   )
 
   // The invitation page stays as the backdrop behind every modal step.

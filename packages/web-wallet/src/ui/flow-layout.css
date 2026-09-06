@@ -145,3 +145,9 @@ body:has(dialog.ww-modal-overlay[open]) {
     overflow-wrap: anywhere;
   }
 }
+
+.ww-error-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

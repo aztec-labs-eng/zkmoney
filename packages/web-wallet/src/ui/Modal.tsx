@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
+import { createContext, useContext, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 
 const FOCUSABLE =
@@ -6,13 +6,13 @@ const FOCUSABLE =
 
 /** Native modal dialogs make the background inert and keep nested sheets in focus order. */
 function useDialogFocus() {
-  const ref = useRef<HTMLDivElement>(null)
   const overlay = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const opener = document.activeElement
     const dialog = overlay.current
     dialog?.showModal()
-    ref.current?.focus()
+    const card = dialog?.querySelector<HTMLElement>(":scope > .ww-modal")
+    ;(card ?? dialog)?.focus()
     return () => {
       dialog?.close()
       // A destination may already own focus when this sheet unmounts.
@@ -22,7 +22,76 @@ function useDialogFocus() {
       ) opener.focus({ preventScroll: true })
     }
   }, [])
-  return { ref, overlay }
+  return overlay
+}
+
+const FrameContext = createContext(false)
+export const useModalFrame = () => useContext(FrameContext)
+
+/** A persistent overlay for sequences that replace their card between steps. */
+export function ModalFrame({ label, role = "dialog", onClose, children }: {
+  label?: string
+  role?: "dialog" | "alertdialog"
+  onClose?: () => void
+  children: ReactNode
+}) {
+  const overlay = useDialogFocus()
+  useLayoutEffect(() => {
+    const dialog = overlay.current
+    // A replaced sequence card can remove the focused control without replacing the dialog.
+    if (dialog?.open && document.activeElement === document.body) {
+      const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
+      ;(card ?? dialog).focus()
+    }
+  })
+  const onKeyDown = (e: KeyboardEvent<HTMLDialogElement>) => {
+    const dialog = overlay.current
+    if (!dialog || (e.target as HTMLElement).closest("dialog") !== dialog) return
+    if (e.key === "Escape") {
+      e.preventDefault()
+      e.stopPropagation()
+      onClose?.()
+      return
+    }
+    if (e.key !== "Tab") return
+    const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (item) => !item.closest('[hidden], [inert]') && item.closest("dialog") === dialog,
+    )
+    if (items.length === 0) {
+      e.preventDefault()
+      return
+    }
+    const first = items[0]
+    const last = items[items.length - 1]
+    const active = document.activeElement
+    const card = dialog.querySelector(":scope > .ww-modal")
+    if (e.shiftKey && (active === first || active === card || active === dialog)) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+  return <FrameContext.Provider value={true}>
+    <dialog
+      ref={overlay}
+      tabIndex={-1}
+      role={role}
+      aria-modal="true"
+      aria-label={label}
+      className="ww-modal-overlay"
+      onKeyDown={onKeyDown}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}
+      onCancel={(e: SyntheticEvent) => {
+        e.preventDefault()
+        e.stopPropagation()
+        onClose?.()
+      }}
+    >
+      {children}
+    </dialog>
+  </FrameContext.Provider>
 }
 
 /**
@@ -36,6 +105,7 @@ export function Modal({
   onClose,
   className,
   variant,
+  role = "dialog",
   children,
 }: {
   title?: string
@@ -44,55 +114,13 @@ export function Modal({
   onClose?: () => void
   className?: string
   variant?: "create" | "bare"
+  role?: "dialog" | "alertdialog"
   children: ReactNode
 }) {
-  const { ref, overlay } = useDialogFocus()
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape") {
-      e.preventDefault()
-      e.stopPropagation()
-      onClose?.()
-      return
-    }
-    if (e.key !== "Tab" || !ref.current) return
-    const items = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-      (item) => !item.closest('[hidden], [inert]'),
-    )
-    if (items.length === 0) {
-      e.preventDefault()
-      return
-    }
-    const first = items[0]
-    const last = items[items.length - 1]
-    const active = document.activeElement
-    if (e.shiftKey && (active === first || active === ref.current)) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && active === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
-
   return (
-    <dialog
-      ref={overlay}
-      role="dialog"
-      aria-modal="true"
-      aria-label={label ?? title}
-      className="ww-modal-overlay"
-      onClick={onClose}
-      onCancel={(e: SyntheticEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        onClose?.()
-      }}
-    >
+    <ModalFrame label={label ?? title} role={role} onClose={onClose}>
       <div
-        ref={ref}
         tabIndex={-1}
-        onKeyDown={onKeyDown}
         onClick={(e: MouseEvent) => e.stopPropagation()}
         className={["ww-modal", variant === "create" && "ww-modal--create", className].filter(Boolean).join(" ")}
       >
@@ -116,6 +144,6 @@ export function Modal({
         )}
         {children}
       </div>
-    </dialog>
+    </ModalFrame>
   )
 }

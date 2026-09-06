@@ -1,4 +1,4 @@
-import { Modal } from "../../ui/Modal"
+import { Modal, useModalFrame } from "../../ui/Modal"
 import type { ReactNode } from "react"
 import { GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 
@@ -20,13 +20,9 @@ export function OnboardingCard({
   className?: string
   children: ReactNode
 }) {
-  return (
-    <Modal
-      variant="bare"
-      label="Account setup"
-      onClose={onClose}
-      className={[narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")}
-    >
+  const framed = useModalFrame()
+  const cardClass = [narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")
+  const content = <>
       {banner && (
         <div className="ww-invite-banner" role="status">
           <Icon name="shield-check" size={24} color="var(--accent-green)" />
@@ -39,6 +35,14 @@ export function OnboardingCard({
         </div>
       )}
       {children}
+  </>
+  return framed ? (
+    <div className={["ww-modal", cardClass].filter(Boolean).join(" ")} tabIndex={-1}>
+      {content}
+    </div>
+  ) : (
+    <Modal variant="bare" label="Account setup" onClose={onClose} className={cardClass}>
+      {content}
     </Modal>
   )
 }
