@@ -21,7 +21,7 @@ The phone presets are **390×844**, **402×879**, and **390×667** CSS pixels. `
 
 Screenshots capture the visible viewport by default. Use `--full-page`, plan `fullPage: true`, or screenshot-step `fullPage: true` for supplemental scroll content. This does not change the viewport recorded in the report. Each viewport has its own directory containing screenshots and `report.json`; the parent `report.json` collects the batch. The default output is a unique directory under the system temporary directory. `--output-dir` must point outside the repository.
 
-`--record` requires `ffmpeg` and `ffprobe`. The final WebM dimensions match the CSS viewport exactly, including odd heights. Playwright first records to a padded even size; the runner crops only the extra edge pixels and encodes VP9 with 4:4:4 chroma, then checks the resulting dimensions. It does not resize app content or insert captions into the page. Report screenshot and step timestamps provide an approximate interaction timeline outside the measured app area.
+`--record` requires `ffmpeg` and `ffprobe`. The final WebM dimensions match the CSS viewport exactly, including odd heights. Playwright first records to a padded even size; the runner crops only the extra edge pixels and encodes VP9 with 4:4:4 chroma, then checks the resulting dimensions. It does not resize app content or insert captions into the page. Recording runs hold each screenshot state for 1500ms before continuing; set plan `recordHoldMs` between 0 and 10000 to adjust this. Startup and route-loading frames remain in the recording. Report screenshot and step timestamps provide an approximate interaction timeline outside the measured app area.
 
 For a Figma comparison, crop the reference to its app-content region and record the corresponding CSS content viewport separately. Keep the three presets as responsive regression checks. Do not compare an entire Figma device frame directly to a CSS viewport screenshot or subtract a fixed browser-toolbar height from production layout.
 
@@ -47,7 +47,7 @@ A plan is a JSON object. CLI values override corresponding plan values:
 }
 ```
 
-Supported plan fields: `scenario`, `bootstrap`, `path`, `ready`, `steps`, `preset` or `viewport`, `state`, `finalScreenshot`, `fullPage`, `record`, `colorScheme`, `fixtureTime`, `safeArea`, `timeout`, `rejectingExtension`, and `blockedProxyPrefixes`. `safeArea` is a comma-separated top/right/bottom/left pixel string, matching the CLI. `ready` is a locator required before any steps run; `--ready` accepts a CSS selector for direct captures. Screenshot `state` identifies the interaction state in the report.
+Supported plan fields: `scenario`, `bootstrap`, `path`, `ready`, `steps`, `preset` or `viewport`, `state`, `finalScreenshot`, `fullPage`, `record`, `recordHoldMs`, `colorScheme`, `fixtureTime`, `safeArea`, `timeout`, `rejectingExtension`, and `blockedProxyPrefixes`. `safeArea` is a comma-separated top/right/bottom/left pixel string, matching the CLI. `ready` is a locator required before any steps run; `--ready` accepts a CSS selector for direct captures. Screenshot `state` identifies the interaction state in the report.
 
 Locators support `role` with optional `name`, `label`, `text`, `testId`, `placeholder`, or `selector`. Add `exact`, `first`, or `nth` when needed. Prefer accessible roles and labels.
 

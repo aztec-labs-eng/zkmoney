@@ -67,6 +67,8 @@ async function main() {
   const fixtureTime = args["fixture-time"] ?? plan.fixtureTime ?? FIXTURE_TIME
   if (!Number.isFinite(Date.parse(fixtureTime))) throw new Error("Invalid fixture time")
   const record = args.record ?? plan.record ?? false
+  const recordHoldMs = plan.recordHoldMs ?? 1500
+  if (!Number.isInteger(recordHoldMs) || recordHoldMs < 0 || recordHoldMs > 10_000) throw new Error("recordHoldMs must be an integer from 0 to 10000")
   if (record) await requireVideoTools()
   const port = Number(args.port ?? 5499)
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Port must be an integer from 1024 to 65535")
@@ -95,7 +97,7 @@ async function main() {
       const report = {
         ok: false, evidence: "demo rendering and navigation", commit, cssHash,
         browser: browser.version(), scenario, plan: planFile, viewport, colorScheme, fixtureTime,
-        safeArea: insets, screenshots: [], steps: [], videos: [],
+        safeArea: insets, recordHoldMs: record ? recordHoldMs : null, screenshots: [], steps: [], videos: [],
       }
       reports.push(report)
       let context
@@ -177,6 +179,8 @@ async function main() {
             }),
           }))
           report.screenshots.push({ file: target, state, url: page.url(), viewport, fullPage, geometry, at: (performance.now() - started) / 1000 })
+          // Keep settled states visible in recordings before the next route starts loading.
+          if (record) await page.waitForTimeout(recordHoldMs)
         }
         for (const [index, step] of steps.entries()) {
           const entry = { index, ...step, at: (performance.now() - started) / 1000, ok: false }
