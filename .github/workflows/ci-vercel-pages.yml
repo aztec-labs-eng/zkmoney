@@ -20,8 +20,10 @@ on:
       - "packages/launch-campaign-web/**"
       # Both pages bundle the design-system CSS (and Sen) through relative imports.
       - "packages/design-system/**"
-      # The launch campaign takes the PRF salt from @obsidion/core.
+      # The launch campaign takes the PRF salt from @obsidion/core; @obsidion/passkey-web is the
+      # web fronts' passkey leaf.
       - "packages/core/**"
+      - "packages/passkey-web/**"
       # desktop-download-web/src/docs.ts bundles the desktop user docs verbatim.
       - "packages/web-wallet-desktop/USER-GUIDE.md"
       - "packages/web-wallet-desktop/HOW-IT-WORKS.md"

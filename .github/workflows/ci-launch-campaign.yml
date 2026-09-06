@@ -69,6 +69,11 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
         run: pnpm --filter @obsidion/launch-campaign-web test
 
+      # Only the deploy workflows bundle the API Lambda. Bundling it here, without deploying, is
+      # the check that its import graph still builds on every PR.
+      - name: Build the API Lambda bundle (no deploy)
+        run: pnpm --filter @obsidion/launch-campaign-web build:api-lambda
+
   # The runtime proves and verifies against the COMMITTED lib/eligibility/circuit/eligibility.json;
   # nothing above compiles Noir, so without this job a main.nr change that skips `pnpm build:circuit`
   # would pass CI and deploy the stale artifact, and the circuit's #[test] cases would never run.
