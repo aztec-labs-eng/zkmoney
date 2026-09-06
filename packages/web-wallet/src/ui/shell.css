@@ -1069,6 +1069,16 @@
     width: auto;
     max-width: none;
   }
+  .ww-topbar .ww-notifications__toast .zkm-toast__message {
+    flex: 1;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ww-topbar .ww-notifications__toast > svg,
+  .ww-topbar .ww-notifications__toast > button {
+    flex-shrink: 0;
+  }
   .ww-topbar__actions {
     flex: 1;
     min-width: 0;
