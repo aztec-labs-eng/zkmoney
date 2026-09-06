@@ -160,6 +160,47 @@ test("recordings preserve decoded bottom and right edge pixels at phone and odd-
   }
 })
 
+test("recording retries only transient inactive-page errors, with a bounded and reported count", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "capture-video-retry-"))
+  const browser = await chromium.launch()
+  try {
+    for (const kind of ["transient", "persistent", "other"]) {
+      const context = await browser.newContext({ viewport: { width: 390, height: 667 } })
+      const page = await context.newPage()
+      const createSession = context.newCDPSession.bind(context)
+      let requests = 0
+      context.newCDPSession = async (target) => {
+        const session = await createSession(target)
+        const send = session.send.bind(session)
+        session.send = async (method, params) => {
+          if (method === "Page.captureScreenshot") {
+            requests++
+            if (kind !== "transient" || requests === 1) {
+              throw new Error(kind === "other" ? "Unexpected capture failure" : "Protocol error (Page.captureScreenshot): Not attached to an active page")
+            }
+          }
+          return send(method, params)
+        }
+        return session
+      }
+      if (kind === "transient") {
+        const video = await startVideo(page, { width: 390, height: 667 })
+        const output = await outputDirectory(directory, kind)
+        const result = await video.finish(output)
+        assert.equal(result.captureRetries, 1)
+        assert.deepEqual(await videoDimensions(result.file), { width: 390, height: 667 })
+      } else {
+        await assert.rejects(startVideo(page, { width: 390, height: 667 }))
+        assert.equal(requests, kind === "persistent" ? 10 : 1)
+      }
+      await context.close()
+    }
+  } finally {
+    await browser.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test("a closed recording page fails without publishing a partial video", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "capture-video-failure-"))
   const browser = await chromium.launch()
