@@ -129,6 +129,56 @@ describe("isolated ScannerModal", () => {
     })
     expect(fixture.restart).toHaveBeenCalledWith("front")
   })
+  it.each(["manual", "camera"] as const)("attributes an error to the accepted %s submission during a race", async (source) => {
+    let resolve!: (result: ScanResult) => void
+    props.resolvePayload = vi.fn(() => new Promise<ScanResult>((done) => { resolve = done }))
+    render()
+    fill("manual code")
+    if (source === "manual") {
+      submit()
+      act(() => fixture.onPayload("camera code"))
+    } else {
+      act(() => fixture.onPayload("camera code"))
+      submit()
+    }
+    await act(async () => resolve({ kind: "error", message: "Invalid code" }))
+    const input = host.querySelector("input")!
+    expect(props.resolvePayload).toHaveBeenCalledOnce()
+    expect(input.getAttribute("aria-invalid")).toBe(String(source === "manual"))
+    expect(input.hasAttribute("aria-describedby")).toBe(source === "manual")
+  })
+  it.each(["retry", "resume", "torch", "camera"] as const)("keeps focus in the dialog when the %s control disappears", (control) => {
+    fixture.state = control === "retry" ? { kind: "denied", message: "Allow access" }
+      : control === "resume" ? { kind: "paused" }
+        : { kind: "active", torch: true, torchOn: false, alternatives: [{ deviceId: "front", label: "Front" } as MediaDeviceInfo] }
+    render()
+    const element = control === "camera" ? host.querySelector("select")!
+      : button(control === "retry" ? "Try camera again" : control === "resume" ? "Resume camera" : "Turn flashlight on")
+    element.focus()
+    expect(document.activeElement).toBe(element)
+    fixture.state = control === "camera" ? { kind: "requesting" }
+      : { kind: "active", torch: false, torchOn: false, alternatives: [] }
+    render()
+    expect(document.activeElement).toBe(button("Close scanner"))
+  })
+  it("allows one close after a destination if parent unmount is delayed without stealing destination focus", async () => {
+    const destination = document.createElement("button")
+    document.body.append(destination)
+    props.onDestination = vi.fn(() => destination.focus())
+    try {
+      render()
+      fill("@alice")
+      await act(async () => submit())
+      expect(document.activeElement).toBe(destination)
+      act(() => button("Close scanner").click())
+      act(() => button("Close scanner").click())
+      act(() => fixture.onPayload("@bob"))
+      expect(props.onClose).toHaveBeenCalledOnce()
+      expect(props.onDestination).toHaveBeenCalledOnce()
+      expect(props.resolvePayload).toHaveBeenCalledOnce()
+      expect(document.activeElement).toBe(destination)
+    } finally { destination.remove() }
+  })
   it("ignores an asynchronous handoff after the surface unmounts", async () => {
     let resolve!: (result: ScanResult) => void
     props.resolvePayload = vi.fn(() => new Promise<ScanResult>((done) => { resolve = done }))

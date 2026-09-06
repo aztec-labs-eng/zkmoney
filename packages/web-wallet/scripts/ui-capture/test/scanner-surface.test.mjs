@@ -62,7 +62,7 @@ test("isolated scanner surface uses controlled media, persistent video and acces
               const stream = await acquire(constraints)
               const track = stream.getVideoTracks()[0]
               track.getCapabilities = () => ({ torch: true })
-              track.applyConstraints = async () => {}
+              track.applyConstraints = async () => { if (window.__scannerRejectTorch) throw new Error("Fixture torch rejected") }
               return stream
             }
             navigator.mediaDevices.enumerateDevices = async () => [{ kind: "videoinput", deviceId: "fixture-front", label: "Front camera", groupId: "fixture", toJSON() {} }]
@@ -108,9 +108,18 @@ test("isolated scanner surface uses controlled media, persistent video and acces
             const video = await page.locator("video").elementHandle()
             if (state === "live") {
               await page.getByRole("button", { name: "Turn flashlight on", exact: true }).click()
-              await page.getByRole("button", { name: "Turn flashlight off", exact: true }).waitFor()
+              await page.getByRole("button", { name: "Turn flashlight off", exact: true }).click()
+              await page.evaluate(() => { window.__scannerRejectTorch = true })
+              await page.getByRole("button", { name: "Turn flashlight on", exact: true }).focus()
+              await page.keyboard.press("Enter")
+              await page.getByRole("button", { name: "Turn flashlight on", exact: true }).waitFor({ state: "detached" })
+              assert.equal(await page.getByRole("button", { name: "Close scanner", exact: true }).evaluate((node) => node === document.activeElement), true, "torch failure retains dialog focus")
+              assert.equal(await page.evaluate(() => window.__walletCaptureCamera.stats().activeTracks), 1)
+              await page.evaluate(() => { window.__scannerRejectTorch = false })
+              await page.getByLabel("Camera", { exact: true }).focus()
               await page.getByLabel("Camera", { exact: true }).selectOption("fixture-front")
               await page.getByRole("button", { name: "Turn flashlight on", exact: true }).waitFor()
+              assert.equal(await page.getByRole("button", { name: "Close scanner", exact: true }).evaluate((node) => node === document.activeElement), true, "camera switch retains dialog focus")
               await page.evaluate(() => {
                 Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" })
                 document.dispatchEvent(new Event("visibilitychange"))
@@ -121,12 +130,25 @@ test("isolated scanner surface uses controlled media, persistent video and acces
                 Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" })
                 document.dispatchEvent(new Event("visibilitychange"))
               })
-              await page.getByRole("button", { name: "Resume camera", exact: true }).click()
+              await page.getByRole("button", { name: "Resume camera", exact: true }).focus()
+              await page.keyboard.press("Enter")
               await page.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor()
+              assert.equal(await page.getByRole("button", { name: "Close scanner", exact: true }).evaluate((node) => node === document.activeElement), true, "resume retains dialog focus")
+              await page.keyboard.press("Tab")
+              assert.equal(await modal.evaluate((node) => node.contains(document.activeElement)), true, "Tab remains inside scanner after recovery")
               await page.getByRole("button", { name: "Show my QR code", exact: true }).click()
               await cameraStep(page, { operation: "assertStopped" })
               await page.getByRole("button", { name: "Return to isolated scanner", exact: true }).click()
               await page.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor()
+              await cameraStep(page, { operation: "payload", value: "invalid" })
+              await page.getByRole("alert").waitFor()
+              assert.equal(await page.getByLabel("Paste a link or @tag", { exact: true }).getAttribute("aria-invalid"), "false", "camera error does not invalidate paste field")
+              await cameraStep(page, { operation: "assertStopped" })
+              await cameraStep(page, { operation: "payload", value: "" })
+              await page.getByRole("button", { name: "Try camera again", exact: true }).focus()
+              await page.keyboard.press("Enter")
+              await page.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor()
+              assert.equal(await page.getByRole("button", { name: "Close scanner", exact: true }).evaluate((node) => node === document.activeElement), true, "retry retains dialog focus")
               await cameraStep(page, { operation: "payload", value: "@alice.zk.money" })
               await page.getByText("Isolated destination received", { exact: true }).waitFor()
             } else if (state === "pending") {
@@ -134,6 +156,7 @@ test("isolated scanner surface uses controlled media, persistent video and acces
               await page.getByRole("button", { name: "Continue", exact: true }).click()
               await page.getByRole("alert").waitFor()
               assert.equal(await video.evaluate((node) => node === document.querySelector("video")), true)
+              assert.equal(await page.getByLabel("Paste a link or @tag", { exact: true }).getAttribute("aria-invalid"), "true", "manual error invalidates paste field")
               if (colorScheme === "dark") {
                 await page.screenshot({ path: path.join(output, `${name}-invalid.png`), animations: "disabled" })
                 report.screenshots.push(`${name}-invalid.png`)
