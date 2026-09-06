@@ -1136,12 +1136,6 @@
     width: 40px;
     height: 40px;
   }
-  .ww-mobile-search .ww-search {
-    display: flex;
-    width: 100%;
-    max-width: none;
-    padding: 14px 16px;
-  }
   .ww-shell--home > .ww-shell__glow {
     object-fit: none;
     object-position: calc(50% + 41.12px) 71.36px;
@@ -4273,7 +4267,8 @@
 }
 
 @media (max-width: 640px) {
-  .ww-shell .ww-search {
+  .ww-mobile-search .ww-search,
+  .ww-contacts__search .ww-search {
     display: grid;
     grid-template-columns: 18px minmax(0, 1fr);
     flex: none;
@@ -4359,4 +4354,37 @@
   .ww-share-tag-modal .ww-qr-card__code {
     background: transparent;
   }
+}
+
+@media (max-width: 640px) {
+  .ww-panel.ww-contacts {
+    width: 100%;
+    max-height: none;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
+    gap: 24px;
+  }
+  .ww-content:has(> .ww-contacts) {
+    padding: var(--ww-safe-area-top) calc(24px + var(--ww-safe-area-right))
+      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
+  }
+  .ww-shell:has(.ww-contacts) .ww-shell__glow { top: -240px; }
+  .ww-contacts__head {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
+    align-items: center;
+    min-height: 80px;
+    padding: 0;
+    text-align: center;
+  }
+  .ww-contacts__search { min-width: 0; }
+  .ww-contacts > .ww-panel__scroll {
+    flex: none;
+    overflow: visible;
+    padding: 0;
+    gap: 24px;
+  }
+  .ww-contacts .ww-empty { padding: 24px 0; }
+  .ww-contacts .zkm-contact-row__text { min-width: 0; overflow-wrap: anywhere; }
 }

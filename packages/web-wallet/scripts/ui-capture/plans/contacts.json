@@ -14,7 +14,7 @@
       "action": "reachable",
       "role": "button",
       "name": "@friend18 zk.money",
-      "exact": true
+      "exact": false
     },
     {
       "action": "screenshot",
@@ -28,7 +28,7 @@
     },
     {
       "action": "fill",
-      "label": "Search contacts",
+      "label": "Search @tag",
       "value": "alexandria"
     },
     {
@@ -38,7 +38,7 @@
     },
     {
       "action": "fill",
-      "label": "Search contacts",
+      "label": "Search @tag",
       "value": "Savings"
     },
     {

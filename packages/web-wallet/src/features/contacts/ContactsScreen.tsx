@@ -1,6 +1,15 @@
+import { useMemo } from "react"
 import { useNavigate } from "react-router-dom"
-import { useContactsDirectory, type ContactRow as DirectoryRow } from "@obsidion/front-core"
-import { ContactRow, GradientText, avatarColors } from "@obsidion/web-ds"
+import {
+  recentContacts,
+  useContactsDirectory,
+  type ContactRow as DirectoryRow,
+} from "@obsidion/front-core"
+import { ContactRow, GradientText, GlassCircleButton, Icon, avatarColors } from "@obsidion/web-ds"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
+import { useBack } from "../../ui/hooks"
+import { TagSearchBar } from "./TagSearchBar"
+import { useContactActivity } from "./useContactActivity"
 import emptyArt from "../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 
@@ -25,19 +34,31 @@ function ContactGroup({ label, contacts }: { label: string; contacts: DirectoryR
   )
 }
 
-/** Contacts directory panel. Search / add-by-tag lives in the top-bar TagSearchBar. */
+/** The phone owns its header and shared search; desktop keeps the shell search. */
 export function ContactsScreen() {
   const { contacts } = useContactsDirectory()
-  // including scaffold for the recent contacts, not implemented here.
-  // const recent = contacts.slice(0, 3)
+  const phone = usePhoneLayout()
+  const back = useBack("/")
+  const sources = useContactActivity(phone)
+  const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
 
   return (
-    <div className="ww-panel">
-      <div className="ww-panel__head">
+    <div className="ww-panel ww-contacts">
+      <div className="ww-panel__head ww-contacts__head">
+        {phone && (
+          <GlassCircleButton ariaLabel="Back" onClick={back}>
+            <Icon name="arrow-left" size={24} />
+          </GlassCircleButton>
+        )}
         <GradientText size={24} weight={700}>
           Contacts
         </GradientText>
       </div>
+      {phone && (
+        <div className="ww-contacts__search">
+          <TagSearchBar />
+        </div>
+      )}
       <MessagingBanner />
       {contacts.length === 0 ? (
         <div className="ww-empty">
@@ -49,7 +70,7 @@ export function ContactsScreen() {
         </div>
       ) : (
         <div className="ww-panel__scroll">
-          {/* <ContactGroup label="Recent contacts" contacts={recent} /> */}
+          {phone && recent.length > 0 && <ContactGroup label="Recent contacts" contacts={recent} />}
           <ContactGroup label="All contacts" contacts={contacts} />
         </div>
       )}

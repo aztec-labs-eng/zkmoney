@@ -2,6 +2,7 @@ import { QueueStatus } from "@obsidion/core/constants"
 import type { ContactRow } from "../hooks/useContactsDirectory"
 import type { Transaction } from "../types/transactions"
 import type { PaymentRequest } from "../core/storages/RequestStorage"
+import { l1WalletProvidersMatch } from "../core/storages/ContactStorage"
 import {
   isUnfundedSipaDeposit,
   type SIPADepositRecord,
@@ -22,46 +23,68 @@ export function recentContacts(
   sources: ContactActivitySources,
   limit = 3,
 ): ContactRow[] {
-  const times = new Map<string, number>()
-  const record = (matches: (contact: ContactRow) => boolean, timestamp: number) => {
-    if (!Number.isFinite(timestamp) || timestamp <= 0) return
-    for (const contact of contacts) {
-      if (matches(contact)) times.set(contact.id, Math.max(times.get(contact.id) ?? 0, timestamp))
+  const rows = [...new Map(contacts.map((contact) => [contact.id, contact])).values()]
+  const addresses = new Map<string, ContactRow[]>()
+  const tags = new Map<string, ContactRow[]>()
+  const wallets = new Map<string, ContactRow[]>()
+  const index = (map: Map<string, ContactRow[]>, key: string, row: ContactRow) => {
+    const bucket = map.get(key)
+    if (bucket) bucket.push(row)
+    else map.set(key, [row])
+  }
+  for (const row of rows) {
+    if (row.addressKind === "ethereum-l1") index(wallets, row.address.toLowerCase(), row)
+    else {
+      index(addresses, row.address.toLowerCase(), row)
+      const tag = normalizeTag(row.tag)
+      if (tag) index(tags, tag, row)
     }
   }
-  const l2Matches = (identity: string | undefined) => (contact: ContactRow) => {
-    if (!identity || contact.addressKind !== "aztec-l2") return false
-    return /^0x/i.test(identity)
-      ? contact.address.toLowerCase() === identity.toLowerCase()
-      : !!normalizeTag(identity) && normalizeTag(contact.tag) === normalizeTag(identity)
+  const times = new Map<string, number>()
+  const record = (matches: readonly ContactRow[] | undefined, timestamp: number) => {
+    if (!Number.isFinite(timestamp) || timestamp <= 0) return
+    for (const contact of matches ?? [])
+      times.set(contact.id, Math.max(times.get(contact.id) ?? 0, timestamp))
   }
-  const l1Matches =
-    (address: string | undefined, provider: string | undefined) => (contact: ContactRow) =>
-      !!address &&
-      contact.addressKind === "ethereum-l1" &&
-      contact.address.toLowerCase() === address.toLowerCase() &&
-      (contact.provider ?? "unknown") === (provider ?? "unknown")
-
+  const recordL2 = (identity: string | undefined, timestamp: number) => {
+    if (!identity) return
+    const matches = /^0x/i.test(identity)
+      ? addresses.get(identity.toLowerCase())
+      : tags.get(normalizeTag(identity) ?? "")
+    record(matches, timestamp)
+  }
+  const recordL1 = (
+    address: string | undefined,
+    provider: string | undefined,
+    timestamp: number,
+  ) => {
+    if (!address) return
+    record(
+      wallets
+        .get(address.toLowerCase())
+        ?.filter((contact) => l1WalletProvidersMatch(contact.provider, provider)),
+      timestamp,
+    )
+  }
   for (const tx of sources.transactions ?? []) {
     if (!("token" in tx) || !tx.token || (tx.action !== "send" && tx.action !== "receive")) continue
     if (tx.detailedStatus === QueueStatus.CANCELLED && !tx.txHash) continue
-    const identity =
-      tx.action === "send" ? tx.to : ("senderL2Address" in tx && tx.senderL2Address) || tx.from
-    record(l2Matches(identity), tx.timestamp)
+    recordL2(
+      tx.action === "send" ? tx.to : ("senderL2Address" in tx && tx.senderL2Address) || tx.from,
+      tx.timestamp,
+    )
   }
   for (const request of sources.requests ?? []) {
-    if (request.kind === "link" || request.status === "cancelled") continue
-    record(l2Matches(request.contactTag), request.createdAt)
+    if (request.kind !== "link" && request.status !== "cancelled")
+      recordL2(request.contactTag, request.createdAt)
   }
   for (const deposit of sources.sipaDeposits ?? []) {
-    if (isUnfundedSipaDeposit(deposit)) continue
-    record(l1Matches(deposit.walletAddress, deposit.walletProvider), deposit.startTime)
+    if (!isUnfundedSipaDeposit(deposit))
+      recordL1(deposit.walletAddress, deposit.walletProvider, deposit.startTime)
   }
-  for (const withdrawal of sources.withdrawals ?? []) {
-    record(l1Matches(withdrawal.recipient, withdrawal.walletProvider), withdrawal.startTime)
-  }
-
-  return [...new Map(contacts.map((contact) => [contact.id, contact])).values()]
+  for (const withdrawal of sources.withdrawals ?? [])
+    recordL1(withdrawal.recipient, withdrawal.walletProvider, withdrawal.startTime)
+  return rows
     .filter((contact) => times.has(contact.id))
     .sort((a, b) => times.get(b.id)! - times.get(a.id)! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .slice(0, Math.max(0, Math.floor(limit)))

@@ -118,6 +118,41 @@ describe("recentContacts", () => {
     expect(ids(recentContacts(contacts, { transactions: [tx("0xabc", 10)] }))).toEqual(["l2"])
   })
 
+  it.each([undefined, "", "unknown", "manual"])(
+    "matches generic bridge provider %s to a saved known provider",
+    (provider) => {
+      const contact = row("rainbow", {
+        address: "0xabc",
+        addressKind: "ethereum-l1",
+        provider: "rainbow",
+      })
+      const sources = {
+        withdrawals: [{ recipient: "0xABC", walletProvider: provider, startTime: 25 }],
+      } as ContactActivitySources
+      expect(ids(recentContacts([contact], sources))).toEqual(["rainbow"])
+    },
+  )
+
+  it("matches a known bridge provider to a generic saved wallet", () => {
+    const contact = row("manual", {
+      address: "0xabc",
+      addressKind: "ethereum-l1",
+      provider: "manual",
+    })
+    const sources = {
+      sipaDeposits: [
+        {
+          walletAddress: "0xABC",
+          walletProvider: "rainbow",
+          startTime: 25,
+          phase: "funded",
+          amount: "1",
+        },
+      ],
+    } as ContactActivitySources
+    expect(ids(recentContacts([contact], sources))).toEqual(["manual"])
+  })
+
   it("ignores unfunded deposit addresses and matches funded deposits by sender and provider", () => {
     const contacts = [row("unknown", { address: "0xabc", addressKind: "ethereum-l1" })]
     const deposit = {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
-import { useContactsDirectory } from "@obsidion/front-core"
+import { useLocation, useNavigate } from "react-router-dom"
+import { normalizeTag, useContactsDirectory } from "@obsidion/front-core"
 import {
   ContactRow,
   GradientSpinner,
@@ -27,6 +27,9 @@ export function TagSearchBar({
   initialQuery?: string
 } = {}) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const input = useRef<HTMLInputElement>(null)
+  const consumed = useRef<string | undefined>(undefined)
   const { contacts, refresh } = useContactsDirectory()
   const [query, setQuery] = useState(initialQuery)
   const [focused, setFocused] = useState(false)
@@ -54,6 +57,28 @@ export function TagSearchBar({
     }
   }, [])
 
+  useEffect(() => {
+    const state = location.state as Record<string, unknown> | null
+    if (
+      location.pathname !== "/contacts" ||
+      typeof state?.searchTag !== "string" ||
+      consumed.current === location.key
+    )
+      return
+    consumed.current = location.key
+    const { searchTag, ...rest } = state
+    const tag = normalizeTag(searchTag as string)
+    navigate(
+      { pathname: location.pathname, search: location.search, hash: location.hash },
+      { replace: true, state: Object.keys(rest).length ? rest : null },
+    )
+    if (!tag) return
+    dismissRef.current()
+    setQuery(tag)
+    setFocused(true)
+    input.current?.focus()
+  }, [location, navigate])
+
   const go = (id: string) => {
     setQuery("")
     setFocused(false)
@@ -74,14 +99,15 @@ export function TagSearchBar({
       className="ww-search"
       ref={root}
       onBlur={(event) => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) dismiss()
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node))
+          dismiss()
       }}
     >
       <Icon name="search" size={18} />
       <input
+        ref={input}
         type="search"
         aria-label="Search @tag"
-        aria-expanded={open}
         aria-controls={open ? resultId : undefined}
         autoFocus={autoFocus}
         placeholder="Search @tag"

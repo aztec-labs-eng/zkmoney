@@ -4,10 +4,10 @@
  * the L1 RPC behind it). Runs to completion before React mounts, so every hook's first read
  * already sees a populated wallet.
  *
- * The five production gates this pairs with (`main.tsx`, `PxeBoot`, `AccountGate`, the XMTP mount,
- * `UnlockGate`) are the only places the app itself knows demo mode exists; everything else here is
- * ordinary state the app would have written for itself.
+ * Runtime gates skip external services for the demo session. Contact lookup and Share inject
+ * deterministic inputs at their service boundaries; persistence and payload encoding remain real.
  */
+import SCENARIO_HELP from "./demoScenarios.json"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
@@ -172,20 +172,6 @@ async function foreignWalletState(rpId: string): Promise<string | null> {
   const mskRoot = await new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId).getMskRoot()
   if (mskRoot && mskRoot.l2Address !== DEMO_L2_ADDRESS) return "a passkey for another account"
   return null
-}
-
-/** Partial so a scenario added without a line here still gets listed, unlabelled. */
-const SCENARIO_HELP: Partial<Record<DemoScenario, string>> = {
-  recovery:
-    "deposits in every recovery state; the Recover / Sweep manually / Finalize flows run end to end against the fake wallet",
-  activity: "the full mixed feed: transfers, payment links, requests, deposits, withdrawals",
-  fresh: "an onboarded wallet with an empty feed",
-  empty: "a zero-balance wallet with an empty feed",
-  contacts: "long L1 and L2 contacts with recorded activity",
-  "contact-search": "local, registry and retryable add-contact states",
-  "share-retry": "a recoverable connect-link mint failure",
-  "share-long": "a real connect packet with a long tag and origin",
-  onboarding: "identity-free onboarding; combine with /claim?mock=create|claiming|deposit|funded",
 }
 
 /** Every URL query demo mode understands, keyed off the scenario list so the two cannot drift. */

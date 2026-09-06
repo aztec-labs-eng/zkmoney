@@ -6,9 +6,21 @@ const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   save: vi.fn(),
   addOffer: false,
+  cancel: vi.fn(),
+  location: {
+    pathname: "/",
+    search: "",
+    hash: "",
+    key: "initial",
+    state: null as Record<string, unknown> | null,
+  },
 }))
-vi.mock("react-router-dom", () => ({ useNavigate: () => state.navigate }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => state.navigate,
+  useLocation: () => state.location,
+}))
+vi.mock("@obsidion/front-core", async (original) => ({
+  ...(await original<typeof import("@obsidion/front-core")>()),
   useContactsDirectory: () => ({
     contacts: [{ id: "ada", tag: "ada", name: "Ada", addressKind: "aztec-l2" }],
     refresh: vi.fn(),
@@ -19,7 +31,10 @@ vi.mock("@obsidion/web-ds", () => ({
     <button onClick={onClick}>{tag}</button>
   ),
   ListRow: ({ title, trailing }: { title: string; trailing?: ReactNode }) => (
-    <span>{title}{trailing}</span>
+    <span>
+      {title}
+      {trailing}
+    </span>
   ),
   GradientSpinner: () => null,
   Icon: () => null,
@@ -31,6 +46,7 @@ vi.mock("../src/features/contacts/useInlineContactSearch", () => ({
   useInlineContactSearch: () => ({
     panel: state.addOffer ? { kind: "add-offer", tag: "grace" } : { kind: "none" },
     save: state.save,
+    cancel: state.cancel,
   }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
@@ -40,20 +56,29 @@ let host: HTMLDivElement
 let root: Root
 const results = () => host.querySelector(".ww-search__results")
 const input = () => host.querySelector("input")!
-const fill = (value: string) => act(() => {
-  input().focus()
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), value)
-  input().dispatchEvent(new Event("input", { bubbles: true }))
-})
+const fill = (value: string) =>
+  act(() => {
+    input().focus()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), value)
+    input().dispatchEvent(new Event("input", { bubbles: true }))
+  })
 
 beforeEach(() => {
   vi.clearAllMocks()
   state.addOffer = false
+  state.location = { pathname: "/", search: "", hash: "", key: "initial", state: null }
   state.save.mockResolvedValue({ tag: "grace" })
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
-  act(() => root.render(<><TagSearchBar /><button id="outside">Outside</button></>))
+  act(() =>
+    root.render(
+      <>
+        <TagSearchBar />
+        <button id="outside">Outside</button>
+      </>,
+    ),
+  )
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -85,7 +110,61 @@ describe("search result focus", () => {
   })
   it("dismisses results on an outside pointer interaction", () => {
     fill("ada")
-    act(() => host.querySelector("#outside")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })))
+    act(() =>
+      host
+        .querySelector("#outside")!
+        .dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })),
+    )
     expect(results()).toBeNull()
+  })
+})
+
+describe("shared Contacts route seed", () => {
+  it("consumes a seed once, focuses the field, preserves other state and requires explicit Add", () => {
+    state.location = {
+      pathname: "/contacts",
+      search: "?view=all",
+      hash: "#list",
+      key: "seed",
+      state: { searchTag: "@NewFriend.zk.money", keep: "origin" },
+    }
+    act(() => root.render(<TagSearchBar />))
+    expect(input().value).toBe("newfriend")
+    expect(document.activeElement).toBe(input())
+    expect(state.navigate).toHaveBeenCalledWith(
+      { pathname: "/contacts", search: "?view=all", hash: "#list" },
+      { replace: true, state: { keep: "origin" } },
+    )
+    expect(state.save).not.toHaveBeenCalled()
+    state.location = { ...state.location, key: "consumed", state: { keep: "origin" } }
+    act(() => root.render(<TagSearchBar />))
+    fill("edited")
+    act(() => root.render(<TagSearchBar />))
+    expect(input().value).toBe("edited")
+    state.location = { ...state.location, key: "second-seed", state: { searchTag: "secondfriend" } }
+    act(() => root.render(<TagSearchBar />))
+    expect(input().value).toBe("secondfriend")
+    expect(state.save).not.toHaveBeenCalled()
+  })
+  it("does not consume a route seed outside Contacts", () => {
+    state.location = { ...state.location, key: "other", state: { searchTag: "friend" } }
+    act(() => root.render(<TagSearchBar />))
+    expect(input().value).toBe("")
+    expect(state.navigate).not.toHaveBeenCalled()
+  })
+  it("ignores a late save navigation after an outside pointer dismisses results", async () => {
+    let finish!: (value: { tag: string }) => void
+    state.save.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    state.addOffer = true
+    fill("grace")
+    act(() => results()!.querySelector("button")!.click())
+    act(() => document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })))
+    await act(async () => finish({ tag: "grace" }))
+    expect(state.cancel).toHaveBeenCalled()
+    expect(state.navigate).not.toHaveBeenCalled()
   })
 })

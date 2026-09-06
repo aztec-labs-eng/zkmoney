@@ -18,6 +18,8 @@ const viewports = [
   { width: 402, height: 879 },
   { width: 390, height: 667 },
   { width: 1280, height: 832 },
+  { width: 402, height: 678 },
+  { width: 390, height: 667, insets: { top: 20, right: 12, bottom: 34, left: 12 } },
 ]
 const packets = [
   { name: "tagged", tag: "alice", origin: "https://wallet.staging.zk.money" },
@@ -45,7 +47,9 @@ describe("generated white-on-gradient connect QR compatibility", () => {
 
   for (const viewport of viewports)
     for (const packet of packets) {
-      it(`${packet.name} at ${viewport.width}x${viewport.height}: ${
+      it(`${packet.name} at ${viewport.width}x${viewport.height}${
+        viewport.insets ? " with safe areas" : ""
+      }: ${
         baseline
           ? "baseline measurement"
           : viewport.width <= 640
@@ -63,7 +67,7 @@ describe("generated white-on-gradient connect QR compatibility", () => {
           now: () => 1_753_000_000_000,
         })
         const context = await browser.newContext({
-          viewport,
+          viewport: { width: viewport.width, height: viewport.height },
           deviceScaleFactor: 1,
           serviceWorkers: "block",
         })
@@ -82,6 +86,12 @@ describe("generated white-on-gradient connect QR compatibility", () => {
           await page.setContent(`<style>:root { --surface-sheet:#212121; --surface-dark:#070707; --space-24:24px; --radius-32:32px; }
           body { margin:0; background:#070707; } ${css}</style>
           <div class="ww-shell"><div class="ww-modal-overlay"><div class="ww-modal ww-modal--create ww-share-tag-modal">${card}</div></div></div>`)
+          if (viewport.insets)
+            await page.addStyleTag({
+              content: `:root { ${Object.entries(viewport.insets)
+                .map(([edge, value]) => `--ww-safe-area-${edge}: ${value}px;`)
+                .join(" ")} }`,
+            })
           const image = await page
             .locator(".ww-qr-card__code")
             .screenshot({ animations: "disabled" })
@@ -106,7 +116,9 @@ describe("generated white-on-gradient connect QR compatibility", () => {
             decodedPixels.height,
             { inversionAttempts: "attemptBoth" },
           )
-          const filename = `${packet.name}-${viewport.width}x${viewport.height}.png`
+          const filename = `${packet.name}-${viewport.width}x${viewport.height}${
+            viewport.insets ? "-insets" : ""
+          }.png`
           writeFileSync(path.join(output, filename), image)
           evidence.push({
             packet: packet.name,

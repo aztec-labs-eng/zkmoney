@@ -23,7 +23,8 @@
     "test:e2e:bridge": "playwright test bridge/",
     "test:e2e:migration": "playwright test migration/",
     "ui:capture": "node scripts/ui-capture/capture.mjs",
-    "test:ui-capture": "node --test scripts/ui-capture/test/*.test.mjs"
+    "test:ui-capture": "node --test scripts/ui-capture/test/*.test.mjs",
+    "test:qr": "vitest run --config vitest.qr.config.ts"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",

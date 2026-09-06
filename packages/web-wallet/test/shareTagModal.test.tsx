@@ -2,7 +2,12 @@ import { act, StrictMode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { renderSVG } from "uqr"
-const mocks = vi.hoisted(() => ({ mint: vi.fn(), clipboard: vi.fn(), share: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  mint: vi.fn(),
+  clipboard: vi.fn(),
+  share: vi.fn(),
+  record: vi.fn(),
+}))
 vi.mock("../src/features/contacts/myCode", () => ({ mintMyConnectLink: mocks.mint }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "testnet" }) }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
@@ -13,6 +18,10 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn() }))
+vi.mock("@obsidion/front-core", async (original) => ({
+  ...(await original<typeof import("@obsidion/front-core")>()),
+  IssuedConnectStorage: { get: () => ({ recordHandshake: mocks.record }) },
+}))
 import { ShareTagModal } from "../src/features/contacts/ShareTagModal"
 const link = "https://wallet.staging.zk.money/connect#full-handshake-packet-with-all-fields"
 
@@ -43,6 +52,7 @@ describe("ShareTagModal lifecycle and payload", () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    vi.unstubAllGlobals()
   })
   const click = async (label: string) => {
     const button = [...container.querySelectorAll<HTMLElement>('button, [role="button"]')].find(
@@ -115,6 +125,29 @@ describe("ShareTagModal lifecycle and payload", () => {
     } finally {
       warn.mockRestore()
     }
+  })
+
+  it("does not record a handshake when a pending mint reaches persistence after close", async () => {
+    let finish!: () => Promise<void>
+    mocks.mint.mockImplementationOnce(
+      ({ record }: { record: (uuid: string) => Promise<void> }) =>
+        new Promise((resolve, reject) => {
+          finish = async () => {
+            try {
+              await record("closed-session")
+              resolve(link)
+            } catch (error) {
+              reject(error)
+            }
+          }
+        }),
+    )
+    await render()
+    expect(container.textContent).toContain("Generating code…")
+    await act(async () => root.render(null))
+    await act(async () => finish())
+    expect(mocks.record).not.toHaveBeenCalled()
+    expect(container.textContent).toBe("")
   })
 
   it("mints a new link after the previous Share surface unmounts", async () => {

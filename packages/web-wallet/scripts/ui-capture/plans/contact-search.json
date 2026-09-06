@@ -7,7 +7,7 @@
   "steps": [
     {
       "action": "fill",
-      "label": "Search contacts",
+      "label": "Search @tag",
       "value": "ada"
     },
     {
@@ -17,7 +17,7 @@
     },
     {
       "action": "fill",
-      "label": "Search contacts",
+      "label": "Search @tag",
       "value": "slowfriend"
     },
     {
@@ -38,7 +38,7 @@
     },
     {
       "action": "fill",
-      "label": "Search contacts",
+      "label": "Search @tag",
       "value": "missing"
     },
     {
@@ -53,7 +53,7 @@
     },
     {
       "action": "fill",
-      "label": "Search contacts",
+      "label": "Search @tag",
       "value": "retryfriend"
     },
     {

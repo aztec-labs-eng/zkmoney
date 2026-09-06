@@ -58,13 +58,15 @@
       "action": "reachable",
       "role": "button",
       "name": "Copy link",
-      "exact": true
+      "exact": true,
+      "selector": ".ww-share-tag-modal :is(button, [role=\"button\"]):has-text(\"Copy link\")"
     },
     {
       "action": "click",
       "role": "button",
       "name": "Copy link",
-      "exact": true
+      "exact": true,
+      "selector": ".ww-share-tag-modal :is(button, [role=\"button\"]):has-text(\"Copy link\")"
     },
     {
       "action": "screenshot",

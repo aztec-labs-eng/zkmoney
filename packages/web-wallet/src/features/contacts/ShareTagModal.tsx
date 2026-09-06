@@ -16,6 +16,8 @@ import { mintMyConnectLink } from "./myCode"
  *  identify them but leave nothing to connect back to. The band shows the scheme-stripped link
  *  (CSS-truncated) so the sharer can see what they're handing out. */
 export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan?: () => void }) {
+  const alive = useRef(false)
+  const inFlight = useRef(false)
   const [payload, setPayload] = useState<string | null>(null)
   const [error, setError] = useState(false)
   // Two copy states, not one: Share falls back to the clipboard where the Web Share API is
@@ -24,26 +26,34 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
   const { copied: linkCopied, copy: copyLink } = useCopy()
 
   const mint = useCallback(async () => {
+    if (!alive.current || inFlight.current) return
+    inFlight.current = true
     setPayload(null)
     setError(false)
     try {
       const msk = await getAuthService().getSecretKey()
+      if (!alive.current) return
       if (!msk) throw new Error("wallet locked")
       const identity = loadWalletIdentity()
-      setPayload(
-        await mintMyConnectLink({
-          ownTag: identity?.handle,
-          masterSecret: msk,
-          chain: getConfig().network,
-          l2Address: identity?.address,
-          record: (uuid) => IssuedConnectStorage.get().recordHandshake(uuid),
-        }),
-      )
+      const next = await mintMyConnectLink({
+        ownTag: identity?.handle,
+        masterSecret: msk,
+        chain: getConfig().network,
+        l2Address: identity?.address,
+        record: async (uuid) => {
+          if (!alive.current) throw new Error("Share closed")
+          await IssuedConnectStorage.get().recordHandshake(uuid)
+        },
+      })
+      if (alive.current) setPayload(next)
     } catch (e) {
+      if (!alive.current) return
       // Owned here rather than raised to the global error modal: a failed mint is recoverable in
       // place, and stacking a report dialog over this sheet buries the Retry behind it.
       console.warn("[ShareTagModal] mint failed", e)
       setError(true)
+    } finally {
+      inFlight.current = false
     }
   }, [])
 
@@ -51,9 +61,14 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
   // run it twice and strand one nobody can connect back to.
   const minted = useRef(false)
   useEffect(() => {
-    if (minted.current) return
-    minted.current = true
-    void mint()
+    alive.current = true
+    if (!minted.current) {
+      minted.current = true
+      void mint()
+    }
+    return () => {
+      alive.current = false
+    }
   }, [mint])
 
   return (
