@@ -69,5 +69,6 @@
     }
   ],
   "finalScreenshot": false,
-  "path": "/settings?flowFixture=retry"
+  "path": "/settings?flowFixture=retry",
+  "recordHoldMs": 0
 }

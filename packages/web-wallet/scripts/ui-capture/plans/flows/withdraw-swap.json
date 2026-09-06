@@ -94,5 +94,6 @@
     }
   ],
   "finalScreenshot": false,
-  "path": "/withdraw?flowFixture=success"
+  "path": "/withdraw?flowFixture=success",
+  "recordHoldMs": 0
 }

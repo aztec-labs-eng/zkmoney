@@ -60,5 +60,6 @@
       "state": "Simulated service result"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "recordHoldMs": 0
 }

@@ -109,5 +109,6 @@
     }
   ],
   "finalScreenshot": false,
-  "path": "/links/new?flowFixture=success"
+  "path": "/links/new?flowFixture=success",
+  "recordHoldMs": 0
 }

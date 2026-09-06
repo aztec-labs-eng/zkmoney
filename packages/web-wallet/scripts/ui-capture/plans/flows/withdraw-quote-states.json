@@ -149,5 +149,6 @@
       "state": "review final controls"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "recordHoldMs": 0
 }

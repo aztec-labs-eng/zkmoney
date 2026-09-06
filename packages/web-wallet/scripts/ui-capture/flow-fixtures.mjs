@@ -42,12 +42,15 @@ export function flowFixturePlugin(walletDir) {
       }
       const owner = importer.split("?")[0]
       if (source === "@obsidion/front-core" && contextConsumers.has(owner)) {
-        return path.join(fixtures, "contexts.ts")
+        return path.join(fixtures, owner.endsWith("/features/requests/NewRequestLinkScreen.tsx") ? "request-readiness.ts" : "contexts.ts")
       }
       if (source === "@obsidion/sdk" && owner.endsWith("/features/requests/RequestLandingScreen.tsx")) {
         return path.join(fixtures, "request-node.ts")
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true })
+      if (owner.endsWith("/features/requests/NewRequestLinkScreen.tsx") && resolved?.id === path.join(walletDir, "src/features/onboarding/webRegistration.ts")) {
+        return path.join(fixtures, "request-readiness.ts")
+      }
       return resolved ? modules.get(resolved.id.split("?")[0]) ?? null : null
     },
   }

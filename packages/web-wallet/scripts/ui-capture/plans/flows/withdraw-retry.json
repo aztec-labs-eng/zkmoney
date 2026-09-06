@@ -88,5 +88,6 @@
     }
   ],
   "finalScreenshot": false,
-  "path": "/withdraw?flowFixture=retry"
+  "path": "/withdraw?flowFixture=retry",
+  "recordHoldMs": 0
 }

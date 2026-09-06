@@ -107,5 +107,6 @@
       "state": "submitted detail"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "recordHoldMs": 0
 }

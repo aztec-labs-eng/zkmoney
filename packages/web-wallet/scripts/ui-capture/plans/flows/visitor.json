@@ -119,5 +119,6 @@
   "bootstrap": "/link?demo=onboarding&flowFixture=success&flowEntry=visitor",
   "ready": {
     "selector": ".ww-invite"
-  }
+  },
+  "recordHoldMs": 0
 }

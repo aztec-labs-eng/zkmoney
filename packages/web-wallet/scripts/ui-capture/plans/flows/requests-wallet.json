@@ -36,5 +36,6 @@
     }
   ],
   "finalScreenshot": false,
-  "bootstrap": "/?demo=activity&flowFixture=success&flowEntry=request"
+  "bootstrap": "/?demo=activity&flowFixture=success&flowEntry=request",
+  "recordHoldMs": 0
 }

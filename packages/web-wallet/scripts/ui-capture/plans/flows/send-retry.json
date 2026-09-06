@@ -68,5 +68,6 @@
     }
   ],
   "finalScreenshot": false,
-  "path": "/contacts/ada/send?flowFixture=retry"
+  "path": "/contacts/ada/send?flowFixture=retry",
+  "recordHoldMs": 0
 }

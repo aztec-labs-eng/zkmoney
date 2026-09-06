@@ -96,5 +96,6 @@
     }
   ],
   "finalScreenshot": false,
-  "path": "/withdraw?flowFixture=post-signing-failure"
+  "path": "/withdraw?flowFixture=post-signing-failure",
+  "recordHoldMs": 0
 }

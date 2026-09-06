@@ -100,5 +100,6 @@
       "state": "wallet network error"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "recordHoldMs": 0
 }

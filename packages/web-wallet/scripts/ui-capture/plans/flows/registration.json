@@ -340,5 +340,6 @@
       "state": "onboarding carousel"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "recordHoldMs": 0
 }

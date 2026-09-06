@@ -79,5 +79,6 @@
       "state": "failed notification"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "recordHoldMs": 0
 }

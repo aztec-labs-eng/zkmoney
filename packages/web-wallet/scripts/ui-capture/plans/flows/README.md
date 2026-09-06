@@ -2,6 +2,8 @@
 
 Run these plans with `pnpm ui:capture --plan scripts/ui-capture/plans/flows/<name>.json --preset all --record`. Add `--browser-cache`, `--port`, and a new `--output-dir` for the local environment. Run the same plans at 1280×832 and with `--safe-area 20,12,34,12`; use separate runs for breakpoint and light-browser checks.
 
+Plans with transient service states set `recordHoldMs: 0`, preserving their explicit waits when recorded. Screenshot capture itself still takes time, so state labels describe the expected simulation step; inspect the image and timeline before asserting it.
+
 These captures show the production components, route guards, navigation, packet codecs, and public stores with simulated service responses. They do not execute a passkey ceremony, prove a transaction, submit to a chain, deliver an XMTP message, or register a real name. A screenshot that says “Sent” is a simulated result, not evidence of transaction completion.
 
 | Plan | Coverage |
@@ -20,6 +22,7 @@ These captures show the production components, route guards, navigation, packet 
 | `visitor.json` | Identity-free `/link`, voucher choice, accountless ClaimToL1 recipient/review/working, persisted withdrawal display, claimed/no-voucher/email variants. |
 | `requests-public.json` | Identity-free `/request`, external-wallet sheet and nested QR, retry, warning, terminal error, expired/wrong-network/wrong-token, legacy/malformed and any-amount packets, and loading. |
 | `requests-wallet-problems.json` | Wallet loading, expired/wrong-network/wrong-token/malformed packets and network lookup error. |
+| `requests-readiness.json`, `requests-small.json` | Request creation connecting/retry/reload/registering, and the separate external-wallet fee-exceeds-request warning. |
 | `requests-wallet.json` | Signed-in `/request` validation and navigation into the existing send confirmation, followed by a simulated send. |
 | `registration.json` | Persisted pending registration, free/paid, expired reservation, wrong network, retry/checking, short deposit and passkey notice variants; existing creating/claiming/funded/carousel previews. |
 | `feedback.json` | Bug report form, submitting, failure, retry, success, dismissal and Settings return. |
@@ -32,7 +35,7 @@ Entry pages keep their existing routes. At phone widths, panels use the shell's 
 
 Native modal dialogs make the background inert and keep nested sheets in top-layer order. Escape closes only the top eligible sheet; busy operations retain their existing dismissal guards. Focus returns to the opener when it still exists and a destination has not already taken focus. Document scroll locking follows the presence of open shared dialogs, so closing one overlapping sheet does not release another sheet's lock.
 
-These are inferred flow layouts awaiting design review. The phone notification presentation and final shell integration are validated on the manager-restacked 782/783 base. Physical keyboard/toolbars, design approval and live transaction completion are separate from these local captures.
+These are inferred flow layouts awaiting design review. Phone Notifications uses the shared native sheet, with an internal scrolling list, wrapped descriptions, and a close control. Desktop keeps its anchored panel. Browser checks cover Notifications at 639/640/641px and Menu→Share/Logout on the manager-restacked 782/783 base. Physical keyboard/toolbars, design approval and live transaction completion are separate from these local captures.
 
 ## Service controls
 
@@ -54,7 +57,7 @@ The capture server installs `flow-fixtures.mjs`; normal Vite development and pro
 | `terminal` | Return the accountless request's nonretryable registration failure. |
 | `warning` | Return an accountless request result with a warning. |
 
-`flowEntry=visitor|visitor-email|request|request-any|request-expired|request-network|request-token|request-legacy|request-invalid` constructs a packet using the public SDK/front-core codec during bootstrap and replaces the URL with the corresponding real `/link#…` or `/request#…` route. `request-legacy` uses a fixed v1 codec test vector; `request-invalid` supplies an intentionally unreadable fragment. This initial packet construction is seeded; clicks, nested sheets, validation and navigation after it are real. The visitor plans use `demo=onboarding`, which starts with no wallet identity. The fixture installs the existing fake L1 reader without creating an account.
+`flowEntry=visitor|visitor-email|request|request-small|request-any|request-expired|request-network|request-token|request-legacy|request-invalid` constructs a packet using the public SDK/front-core codec during bootstrap and replaces the URL with the corresponding real `/link#…` or `/request#…` route. `request-legacy` uses a fixed v1 codec test vector; `request-invalid` supplies an intentionally unreadable fragment. This initial packet construction is seeded; clicks, nested sheets, validation and navigation after it are real. The visitor plans use `demo=onboarding`, which starts with no wallet identity. The fixture installs the existing fake L1 reader without creating an account.
 
 `registrationFixture=awaiting|free|expired|wrong-network|retry|short|passkey-mismatch|passkey-unavailable` seeds a typed `PendingRegistrationRecord` and registration terms through the existing stores. Use it on `/claim?demo=onboarding&flowFixture=success` without `mock`. `Check again` invokes the real page handler against a simulated detection service. Retry notice plans invoke the real retry handler against a simulated passkey failure. Existing `mock=creating|claiming|funded|carousel` states remain explicitly seeded previews.
 
@@ -67,3 +70,7 @@ The capture server installs `flow-fixtures.mjs`; normal Vite development and pro
 The seeded activity/recovery scenarios supply existing settled and recovery rows. Their stored records are display fixtures; this harness does not certify their historical transaction completion. Claim/create/recover service results use the real packet codec but do not establish chain receipts. Send and withdrawal wrappers update the public stores so production notifications react to those changes. The contexts expose only the readiness values needed by named screen consumers; provider setup and route guards continue using the original modules. Type assertions in those deliberately partial context/node/detection doubles are limited to the capture directory. Unmocked contract calls still fail.
 
 Actual transaction claims require a coordinated live environment and successful assertions/logs from `e2e/payments/send.spec.ts`, `e2e/payments/request.spec.ts`, `e2e/payments/paylink.spec.ts`, `e2e/bridge/deposit.spec.ts`, `e2e/bridge/withdraw.spec.ts`, `e2e/bridge/withdraw-swap.spec.ts`, and the relevant `e2e/onboarding/` specs. These flow plans do not provide those results. Physical iOS Safari/Android Chrome keyboard and toolbar behavior, design review, and deployed policy checks remain separate acceptance work.
+
+`requests-readiness.json` visits the real `/requests/new` page with `requestReadiness=connecting` and `requestReadiness=registering`. The capture server aliases only that screen’s context and registration hooks. Connecting keeps its wallet dependency unavailable, exercises the real 15-second retry timer, and clicks the real reload action; registering supplies the separate presentation gate. Provider initialization and route guards are unchanged. `requestReadiness` requires an active `flowFixture`; it is not a production query control.
+
+`requests-small.json` uses `flowEntry=request-small`, a current-format packet requesting 0.5 DAI against the adapter’s 1 DAI fee. It captures the external-wallet fee-exceeds-request warning separately from the tag-mismatch warning in `requests-public.json`.
