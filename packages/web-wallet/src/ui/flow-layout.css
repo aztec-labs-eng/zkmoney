@@ -25,6 +25,22 @@ body:has(dialog.ww-modal-overlay[open]) {
 }
 
 @media (max-width: 640px) {
+  .ww-modal.ww-txd .ww-send-option {
+    box-sizing: border-box;
+  }
+  .ww-shell .ww-claim-toast {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  .ww-claim-toast .zkm-toast__message {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ww-claim-toast .zkm-toast__action,
+  .ww-claim-toast .zkm-toast__dismiss {
+    flex: none;
+  }
 
   /* Inferred sheets are full width. Share @tag has an explicit inset mobile design. */
   .ww-modal.ww-modal:not(.ww-share-tag-modal) {

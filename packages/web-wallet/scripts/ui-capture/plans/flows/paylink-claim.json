@@ -32,6 +32,12 @@
       "ms": 1200
     },
     {
+      "action": "reachable",
+      "role": "button",
+      "name": "Open",
+      "exact": true
+    },
+    {
       "action": "screenshot",
       "file": "claim-background.png",
       "state": "real background handoff with simulated progress"
@@ -41,9 +47,26 @@
       "ms": 6500
     },
     {
+      "action": "reachable",
+      "role": "button",
+      "name": "Dismiss",
+      "exact": true
+    },
+    {
       "action": "screenshot",
       "file": "claim-result.png",
       "state": "simulated claim result"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Dismiss",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-claim-toast",
+      "state": "hidden"
     }
   ],
   "finalScreenshot": false,

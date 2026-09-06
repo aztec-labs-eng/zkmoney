@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import path from "node:path"
+import { readFile } from "node:fs/promises"
+import { runStep } from "../plan.mjs"
 import { startCaptureServer, walletDir } from "../server.mjs"
 import { loadChromium, localBaseUrl, installCaptureGuard, verificationErrors } from "../capture-support.mjs"
 
@@ -188,6 +190,88 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
       await page.keyboard.press("Escape")
       await send.waitFor({ state: "detached" })
 
+      assert.deepEqual(verificationErrors(report), [])
+      await context.close()
+    }
+  } finally {
+    await browser.close()
+    await server.close()
+  }
+})
+
+test("phone claim toast fits its rail and keeps Open and Dismiss reachable", { timeout: 120_000 }, async () => {
+  const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5784))
+  const browser = await loadChromium(path.resolve(walletDir, "../.."), process.env.PLAYWRIGHT_BROWSERS_PATH).launch({ headless: true })
+  try {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 879 }, { width: 390, height: 667 }]) {
+      const context = await browser.newContext({ viewport, serviceWorkers: "block" })
+      const report = {}
+      await context.grantPermissions(["local-network-access"], { origin })
+      await installCaptureGuard(context, localBaseUrl(origin), report)
+      const page = await context.newPage()
+      await page.goto(`${origin}/link?demo=activity&flowFixture=success&flowEntry=visitor`)
+      await page.getByRole("dialog", { name: "Claim your payment", exact: true }).getByRole("button", { name: "Accept", exact: true }).click()
+      const toast = page.locator(".ww-claim-toast")
+      const check = async (name) => {
+        const control = toast.getByRole("button", { name, exact: true })
+        await control.scrollIntoViewIfNeeded()
+        await control.click({ trial: true })
+        const bounds = await toast.boundingBox()
+        const rail = await page.locator(".ww-home__rail").boundingBox()
+        assert.ok(bounds.x >= rail.x - 1 && bounds.x + bounds.width <= rail.x + rail.width + 1, "toast stays inside the available rail")
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "claim handoff has no horizontal document overflow")
+        return control
+      }
+      const open = await check("Open")
+      await open.click()
+      const expanded = page.getByRole("dialog", { name: "Claiming payment", exact: true })
+      await expanded.getByRole("button", { name: "Cancel", exact: true }).click()
+      await expanded.waitFor({ state: "detached" })
+      const dismiss = await check("Dismiss")
+      await dismiss.click()
+      await toast.waitFor({ state: "detached" })
+      assert.deepEqual(verificationErrors(report), [])
+      await context.close()
+    }
+  } finally {
+    await browser.close()
+    await server.close()
+  }
+})
+
+test("phone paylink details keep the expiry information inside the sheet gutter", { timeout: 120_000 }, async () => {
+  const plan = JSON.parse(await readFile(new URL("../plans/flows/paylinks.json", import.meta.url), "utf8"))
+  const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5784))
+  const browser = await loadChromium(path.resolve(walletDir, "../.."), process.env.PLAYWRIGHT_BROWSERS_PATH).launch({ headless: true })
+  try {
+    for (const [index, viewport] of [{ width: 390, height: 844 }, { width: 402, height: 879 }, { width: 390, height: 667 }, { width: 390, height: 667 }].entries()) {
+      const context = await browser.newContext({ viewport, serviceWorkers: "block" })
+      const report = {}
+      await context.grantPermissions(["local-network-access"], { origin })
+      await installCaptureGuard(context, localBaseUrl(origin), report)
+      const page = await context.newPage()
+      await page.clock.setFixedTime(new Date("2026-09-01T12:00:00.000Z"))
+      await page.goto(`${origin}/?demo=activity`)
+      await page.locator(".ww-shell").waitFor()
+      await page.goto(`${origin}${plan.path}`)
+      if (index === 3) await page.evaluate(() => {
+        for (const [edge, value] of Object.entries({ top: 20, right: 12, bottom: 34, left: 12 })) {
+          document.documentElement.style.setProperty(`--ww-safe-area-${edge}`, `${value}px`, "important")
+        }
+      })
+      for (const step of plan.steps) {
+        await runStep(page, step, { timeout: 30_000, base: localBaseUrl(origin), shot: async () => {} })
+        if (step.file === "created-controls.png") break
+      }
+      const information = page.locator(".ww-txd__info")
+      await information.scrollIntoViewIfNeeded()
+      const parent = await information.boundingBox()
+      const option = await information.locator(".ww-send-option").boundingBox()
+      const text = await information.locator(".ww-send-option__text").boundingBox()
+      console.log("PAYLINK_INFO_BOUNDS", JSON.stringify({ viewport, simulatedInsets: index === 3, parent, option, text }))
+      assert.ok(option.x >= parent.x - 1 && option.x + option.width <= parent.x + parent.width + 1, "expiry card stays inside the sheet content gutter")
+      assert.ok(text.x + text.width <= option.x + option.width - 1, "expiry text keeps padding inside its card")
+      assert.ok(await page.locator(".ww-txd").evaluate((node) => node.scrollWidth <= node.clientWidth + 1), "details have no horizontal scrolling")
       assert.deepEqual(verificationErrors(report), [])
       await context.close()
     }
