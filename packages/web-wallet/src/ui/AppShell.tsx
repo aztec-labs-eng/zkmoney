@@ -1,5 +1,5 @@
 import { GradientInitialAvatar, Icon, Toast, ZkMoneyRoot } from "@obsidion/web-ds"
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
@@ -24,6 +24,7 @@ import {
 } from "@obsidion/front-core"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../dev/demoFlag"
+import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
 
 /**
