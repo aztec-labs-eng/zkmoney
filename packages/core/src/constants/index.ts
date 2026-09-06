@@ -95,6 +95,75 @@ export enum AUTH_TYPE {
   MULTISIG = 4,
 }
 
+// ── WebAuthn PRF salt ────────────────────────────────────────────────
+
+/** Label the PRF salt is hashed from. Never sent to an authenticator itself. */
+export const MSK_PRF_SALT_LABEL = "obsidion.wallet.msk.prf.salt.v1"
+
+/**
+ * The 32-byte input every wallet master key is derived from: `SHA-256(utf8(MSK_PRF_SALT_LABEL))`,
+ * precomputed. Every account's address derives from the key this salt yields, so the bytes are
+ * protocol-fixed: a different salt silently derives a different wallet for the same passkey. A new
+ * scheme adds a v2 salt beside this one. `test/mskPrf.test.mjs` pins the bytes and the hash.
+ */
+export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
+  0xa8, 0xe5, 0x12, 0x61, 0xf6, 0xa1, 0x47, 0xfd, 0x70, 0xb4, 0x50, 0x6a, 0xc3, 0x12, 0x75, 0xc6,
+  0x12, 0x55, 0xaa, 0x40, 0x54, 0xb8, 0xfb, 0x72, 0xc1, 0x69, 0xa1, 0x80, 0x24, 0x2f, 0xbb, 0xc6,
+])
+
+// ── Passkey providers ────────────────────────────────────────────────
+
+/** Default relying-party display name in the passkey sheet; the web wallet allows an environment override. */
+export const PASSKEY_RP_NAME = "zk.money"
+
+/** All-zeros AAGUID; iCloud Keychain reports it on iOS native. */
+export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
+/** Apple iCloud Keychain, when a non-zero AAGUID is surfaced. */
+export const APPLE_ICLOUD_AAGUID = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+export const GPM_AAGUID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
+export const ONEPASSWORD_AAGUID = "bada5566-a7aa-401f-bd96-45619a55120d"
+
+/** YubiKey 5 Series with NFC; the one security key measured on iOS (prf-compat 2026-06-10). */
+export const YUBIKEY_5_SERIES_NFC_AAGUID = "d7781e5d-e353-46aa-afe2-3ca49f13332a"
+export const YUBIKEY_5_USB_A_AAGUID = "cb69481e-8ff7-4039-93ec-0a2729a154a8"
+export const YUBIKEY_5_USB_C_AAGUID = "ee882879-721c-4913-9775-3dfcce97072a"
+export const YUBIKEY_5_NFC_AAGUID = "2fc0579f-8113-47ea-b116-bb5a8db9202a"
+export const YUBIKEY_5_SERIES_AAGUID = "fa2b99dc-9e39-4257-8f92-4a30d23c4118"
+
+/** The security keys the wallet accepts: the YubiKey 5 family (FIDO MDS). */
+export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
+  YUBIKEY_5_SERIES_NFC_AAGUID,
+  YUBIKEY_5_USB_A_AAGUID,
+  YUBIKEY_5_USB_C_AAGUID,
+  YUBIKEY_5_NFC_AAGUID,
+  YUBIKEY_5_SERIES_AAGUID,
+])
+
+// ── Account wire contracts ───────────────────────────────────────────
+
+/**
+ * Label the secp256k1 bootstrap EOA is derived from the master secret under. The L1 account is
+ * CREATE2-predicted from that EOA and the claim server keys reservations by it, so a different
+ * label silently derives a different account for the same passkey.
+ */
+export const OXIDE_L1_BOOTSTRAP_KEY_LABEL = "oxide:l1-bootstrap"
+
+/** Header carrying the bootstrap key's request-auth signature for the claim server's `/domain/sign`. */
+export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
+
+/**
+ * Headers a trusted server-side caller uses to name the viewer it acts for, so the claim server's
+ * rate limiter budgets per viewer rather than per proxy.
+ */
+export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
+export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
+
+/**
+ * Prefix of the timestamped preimage the wallet personal-signs to prove bootstrap-key possession to
+ * the campaign's admission check.
+ */
+export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {
