@@ -1,4 +1,3 @@
-import { readFileSync } from "fs"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
@@ -6,7 +5,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { DEFAULT_CONTRACTS, OXIDE_SANDBOX_VERSION_KEY } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { OxideTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
@@ -14,6 +13,7 @@ import { OxidePortalContract } from "@oxide/l1-contracts"
 import { foundry } from "viem/chains"
 import type { Address, Hex } from "viem"
 import { registerLiveEnclave } from "./lib/oxideTeeRegistration.js"
+import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 
 const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
@@ -25,22 +25,23 @@ function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
 }
 
-/** Register the live mock enclave against the manifest's current portal + l2Token. */
-export async function registerSandboxEnclaveFromManifest(manifestPath?: string): Promise<void> {
+/** Register the live mock enclave against the pinned deployment's portal + l2Token. */
+export async function registerSandboxEnclaveFromManifest(
+  manifestPath?: string,
+  portalPin?: string,
+): Promise<void> {
   const resolvedPath = resolve(
     manifestPath ?? env("OXIDE_SANDBOX_MANIFEST_PATH", DEFAULT_MANIFEST_PATH),
   )
-  const version = env("OXIDE_SANDBOX_VERSION", env("OXIDE_VERSION", OXIDE_SANDBOX_VERSION_KEY))
   const l1RpcUrl = env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
   const aztecNodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
   const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
 
-  const manifest = JSON.parse(readFileSync(resolvedPath, "utf8"))
-  const current = manifest.versions[version].current
+  const current = sandboxTuple(readSandboxManifest(resolvedPath), portalPin ?? sandboxPortal())
 
   const l1Client = createExtendedL1Client([l1RpcUrl], relayerKey, foundry)
   const portal = new OxidePortalContract(l1Client, current.portal as Hex)
-  const nitroValidator = manifest.shared.nitroValidator as Address
+  const nitroValidator = current.nitroValidator as Address
 
   const node = createAztecNodeClient(aztecNodeUrl)
   const nodeInfo = await node.getNodeInfo()

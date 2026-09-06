@@ -53,7 +53,7 @@ describe("resolveWalletProfile", () => {
     expect(boot.snapshot.contracts.oidcKeyRegistry?.address).toBe(
       boot.version.contracts.oidcKeyRegistry?.address,
     )
-    expect(boot.snapshot.oxide?.manifestUrl).toBe("https://manifest.example/staging.json")
+    expect(boot.snapshot.oxide?.manifestUrl).toBe("https://manifest.example/staging.v4.json")
     expect(boot.zkJwtVkeySkew).toBe(false)
   })
 

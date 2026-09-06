@@ -53,11 +53,7 @@ export async function bakeConfigProfile(
   const network = parseNetwork(env.VITE_NETWORK)
   let profile
   try {
-    profile = await fetchConfigProfile(profileUrl, {
-      fetchImpl,
-      expectedProfileId,
-      oxideEntryPinCheck: false,
-    })
+    profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   } catch (e) {
     throw new Error(`${profileUrl}: ${(e as Error).message}`)
   }

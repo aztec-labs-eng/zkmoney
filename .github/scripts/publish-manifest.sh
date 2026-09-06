@@ -14,9 +14,9 @@
 #   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
 #       $NODE_URL (SSM fallback); targets/<tier>.json's public l1RpcUrl; $PAYLINK_DOMAIN
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
-#       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL/$OXIDE_STACK,
-#       asserted against the envelope's own provenance so the recorded stack can only come from
-#       the read the deploy bound itself to
+#       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL plus
+#       $OXIDE_PORTAL, asserted against the envelope's own provenance so the recorded portal can
+#       only come from the read the deploy bound itself to
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
 
 set -euo pipefail
@@ -49,7 +49,7 @@ if [ "${ACTION}" = preflight ]; then
       infra) : "${PAYLINK_DOMAIN:?PAYLINK_DOMAIN unset — the infra publish will fail}" ;;
       contracts)
         : "${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset — the contracts publish will fail}"
-        : "${OXIDE_STACK:?OXIDE_STACK unset — the contracts publish will fail}"
+        : "${OXIDE_PORTAL:?OXIDE_PORTAL unset — the contracts publish will fail}"
         ;;
       *) echo "unknown layer '${layer}' (infra|contracts)" >&2; exit 1 ;;
     esac
@@ -69,14 +69,18 @@ READ_SSM_FACTS="${READ_SSM_FACTS_BIN:-${HERE}/read-ssm-facts.sh}"
   "${READ_SSM_FACTS}" -o "${TARGET}" config-service/bucket config-service/distribution-id
 )
 
-# Fetch the store's copy into $1. 0 = fetched, 1 = store has no object; anything else is fatal —
-# basing on a skeleton because of a transient read error would overwrite history at finalize.
+# Fetch the store's copy into $1 and record its ETag in STORE_ETAG. 0 = fetched, 1 = store has no
+# object; anything else is fatal — basing on a skeleton because of a transient read error would
+# overwrite history at finalize.
+STORE_ETAG=""
 fetch_store() {
-  local err; err="$(mktemp)"
+  local err meta; err="$(mktemp)"; meta="$(mktemp)"
   if aws s3api get-object --bucket "${CS_BUCKET}" \
-    --key "profiles/${PROFILE_ID}.json" "$1" >/dev/null 2>"${err}"; then
-    rm -f "${err}"; return 0
+    --key "profiles/${PROFILE_ID}.json" "$1" >"${meta}" 2>"${err}"; then
+    STORE_ETAG="$(jq -r '.ETag // empty' "${meta}")"
+    rm -f "${err}" "${meta}"; return 0
   fi
+  rm -f "${meta}"
   grep -q NoSuchKey "${err}" || {
     echo "cannot read s3://${CS_BUCKET}/profiles/${PROFILE_ID}.json: $(cat "${err}")" >&2
     rm -f "${err}"; exit 1
@@ -111,6 +115,12 @@ if [ "${ACTION}" = finalize ]; then
   if [ "${CS_BUCKET}" != NONE ]; then
     remote_tmp="$(mktemp)"
     if fetch_store "${remote_tmp}"; then
+      # The local key was allocated against an older read: a store entry under the same key for
+      # another commit belongs to a concurrent publish, and a union would replace it.
+      taken="$(jq -r --arg ver "${ver}" --arg sha "${SHA}" \
+        '.versions[$ver].gitSha // empty | select(. != $sha)' "${remote_tmp}")"
+      [ -z "${taken}" ] ||
+        { echo "finalize: the store already holds ${ver} for gitSha ${taken:0:8}, not ${SHA:0:8} — another publish took the key; delete ${OUT_FILE} and recompose from the store" >&2; exit 1; }
       doc="$(jq -n --slurpfile r "${remote_tmp}" --argjson l "${doc}" '
         $l | .versions = ($r[0].versions + $l.versions)
            | .current = (if ($r[0].current // "") != "" then $r[0].current else (.current // "") end)')"
@@ -141,8 +151,21 @@ if [ "${ACTION}" = finalize ]; then
     echo "::warning::config-service infra disabled for ${TARGET} — profile composed at ${OUT_FILE} but NOT persisted"
     exit 0
   fi
-  aws s3 cp "${OUT_FILE}" "s3://${CS_BUCKET}/profiles/${PROFILE_ID}.json" \
-    --content-type application/json --cache-control "max-age=60, must-revalidate"
+  # Compare-and-swap on the object read above: another publisher's write between the read and
+  # this write fails the precondition instead of being overwritten.
+  put_args=(--bucket "${CS_BUCKET}" --key "profiles/${PROFILE_ID}.json" --body "${OUT_FILE}"
+    --content-type application/json --cache-control "max-age=60, must-revalidate")
+  if [ -n "${STORE_ETAG}" ]; then put_args+=(--if-match "${STORE_ETAG}"); else put_args+=(--if-none-match '*'); fi
+  put_err="$(mktemp)"
+  if ! aws s3api put-object "${put_args[@]}" >/dev/null 2>"${put_err}"; then
+    if grep -q 'PreconditionFailed\|412' "${put_err}"; then
+      echo "s3://${CS_BUCKET}/profiles/${PROFILE_ID}.json changed since it was read; re-run" >&2
+    else
+      cat "${put_err}" >&2
+    fi
+    rm -f "${put_err}"; exit 1
+  fi
+  rm -f "${put_err}"
   aws cloudfront create-invalidation --distribution-id "${CS_DISTRIBUTION}" \
     --paths "/profiles/${PROFILE_ID}.json" >/dev/null
   echo "published s3://${CS_BUCKET}/profiles/${PROFILE_ID}.json (${ver}, current=$(echo "${doc}" | jq -r .current))"
@@ -213,7 +236,7 @@ case "${ACTION}" in
   contracts)
     SLOT="$("${HERE}/resolve-contract-slot.sh" "${SLOT_ARG}")"
     OXIDE_MANIFEST="${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset — cannot publish}"
-    OXIDE_STACK_VAL="${OXIDE_STACK:?OXIDE_STACK unset — cannot publish}"
+    OXIDE_PORTAL_VAL="${OXIDE_PORTAL:?OXIDE_PORTAL unset — cannot publish}"
     SLICE_FILE="${MANIFEST_SLICE_PATH:?MANIFEST_SLICE_PATH unset — the deploy writes the envelope this action merges}"
     [ -f "${SLICE_FILE}" ] ||
       { echo "no contracts envelope at ${SLICE_FILE} — did the contract deploy run?" >&2; exit 1; }
@@ -229,7 +252,7 @@ case "${ACTION}" in
         and (.slot | type == "string" and length > 0)
         and (.gitSha | type == "string" and length > 0)
         and (.oxide.manifestUrl | type == "string" and length > 0)
-        and (.oxide.stack | type == "string" and length > 0)
+        and (.oxide.portal | type == "string" and test("^0x[0-9a-fA-F]{40}\\z"))
         and (.oxide.timestamp | type == "string" and length > 0)
         and ((.oxide.gitSha // null) == null
              or (.oxide.gitSha | type == "string" and test("^[0-9a-f]{40}\\z")))
@@ -245,21 +268,20 @@ case "${ACTION}" in
     # The envelope must describe THIS deployment, and the oxide entry it pins is the one the
     # deploy actually read — not a separately configured expectation nobody compared to anything.
     drift="$(jq -rs --arg n "${NETWORK}" --arg s "${SLOT}" --arg sha "${SHA}" \
-      --arg url "${OXIDE_MANIFEST}" --arg stack "${OXIDE_STACK_VAL}" '.[0] |
+      --arg url "${OXIDE_MANIFEST}" --arg portal "${OXIDE_PORTAL_VAL}" '.[0] |
       [ if .network != $n then "network \(.network) != \($n)" else empty end,
         if .slot != $s then "slot \(.slot) != \($s)" else empty end,
         if .gitSha != $sha then "gitSha \(.gitSha) != \($sha)" else empty end,
         if .oxide.manifestUrl != $url then "oxide.manifestUrl \(.oxide.manifestUrl) != \($url)" else empty end,
-        if .oxide.stack != $stack then "oxide.stack \(.oxide.stack) != \($stack)" else empty end
+        if (.oxide.portal | ascii_downcase) != ($portal | ascii_downcase) then "oxide.portal \(.oxide.portal) != \($portal)" else empty end
       ] | join("; ")' "${SLICE_FILE}")"
     [ -z "${drift}" ] ||
       { echo "contracts envelope at ${SLICE_FILE} describes another deployment: ${drift}" >&2; exit 1; }
 
     doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}" \
-      --arg omanifest "${OXIDE_MANIFEST}" --arg ostack "${OXIDE_STACK_VAL}" '
+      --arg omanifest "${OXIDE_MANIFEST}" '
       .versions[$ver] += ({
-        oxide: ({manifestUrl: $omanifest, stack: $ostack,
-                 expectedEntryTimestamp: $envelope[0].oxide.timestamp}
+        oxide: ({manifestUrl: $omanifest, portal: $envelope[0].oxide.portal}
                 + (if $envelope[0].oxide.gitSha then {expectedGitSha: $envelope[0].oxide.gitSha}
                    else {} end))}
         + {contracts: $envelope[0].contracts, vkeys: $envelope[0].vkeys})')"

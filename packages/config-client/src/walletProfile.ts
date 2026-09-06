@@ -160,8 +160,6 @@ export async function resolveWalletProfile(
       fetchImpl: input.fetchImpl,
       now: input.now,
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
-      expectedProfileId,
-      expectedNetwork: input.network,
     })
   } catch (e) {
     const unreachable = e instanceof ConfigProfileError && e.code === "UNREACHABLE"

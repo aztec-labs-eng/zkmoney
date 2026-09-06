@@ -51,30 +51,31 @@ vi.stubGlobal("fetch", async (url: string) => {
   return {
     ok: true,
     json: async () => ({
-      schemaVersion: "2",
-      versions: {
-        v4: {
-          current: {
-            timestamp: "2026-07-29T00:00:00Z",
-            portal: REGISTRY,
-            token: REGISTRY,
-            l2Token: L2_ADDRESS,
-            enclaveUrl: "http://localhost:9999",
-            rollupVersion: state.manifestRollupVersion,
-            nameRegistry: REGISTRY,
-            accountMetadataRegistry: METADATA_REGISTRY,
-            ensDomain: "oxidestaging.eth",
-          },
+      schemaVersion: "4",
+      deployments: [
+        {
+          schemaVersion: "1",
+          label: "v4",
+          portal: REGISTRY,
+          deployedAt: "2026-07-29T00:00:00Z",
+          updatedAt: "2026-07-29T00:00:00Z",
+          rollupVersion: state.manifestRollupVersion,
+          chainId: "31337",
+          token: REGISTRY,
+          l2Token: L2_ADDRESS,
+          enclaveUrl: "http://localhost:9999",
+          nameRegistry: REGISTRY,
+          accountMetadataRegistry: METADATA_REGISTRY,
+          ensDomain: "oxidestaging.eth",
         },
-      },
+      ],
     }),
   }
 })
 
 /**
  * The sandbox profile whose version supplies the binder's oxide pointer — `getConfig()` serves
- * only what `resolveBootConfig` seeded. The epoch `expectedEntryTimestamp` sentinel keeps the
- * leaf's advisory pin probe from fetching, so the manifest-fetch counts below stay exact.
+ * only what `resolveBootConfig` seeded.
  */
 function bootProfile() {
   // The rollup gate compares against the compiled canonical generation; deriving it keeps this
@@ -97,8 +98,7 @@ function bootProfile() {
         paylinkDomain: "http://profile-paylink.test",
         oxide: {
           manifestUrl: MANIFEST_URL,
-          stack: "v4",
-          expectedEntryTimestamp: "1970-01-01T00:00:00Z",
+          portal: REGISTRY,
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
@@ -109,7 +109,11 @@ function bootProfile() {
 }
 
 const serveProfile = () =>
-  (async () => ({ ok: true, status: 200, json: async () => bootProfile() })) as unknown as typeof fetch
+  (async () => ({
+    ok: true,
+    status: 200,
+    json: async () => bootProfile(),
+  })) as unknown as typeof fetch
 
 /**
  * Fresh module graph so the getOxideTuple cache starts empty per test. Seeding order matters:

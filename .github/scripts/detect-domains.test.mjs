@@ -66,3 +66,13 @@ test("a docs-only change sets neither app nor backend", () => {
   assert.equal(flags.app, false)
   assert.equal(flags.backend, false)
 })
+
+test("the CI scripts with a node --test suite in ci-unit book that suite", () => {
+  for (const f of [
+    ".github/scripts/detect-domains.mjs",
+    ".github/scripts/check-manifest-factory.sh",
+    ".github/scripts/check-manifest-factory.test.mjs",
+  ]) {
+    assert.equal(computeFlags([f]).app, true, f)
+  }
+})

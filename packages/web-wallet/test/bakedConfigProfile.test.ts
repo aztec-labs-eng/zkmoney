@@ -50,7 +50,7 @@ describe("bakeConfigProfile", () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  it("never makes the advisory oxide probe", async () => {
+  it("fetches the document once", async () => {
     const fetchImpl = vi.fn(serve(sandboxProfile()))
     await bakeConfigProfile(ENV, fetchImpl as unknown as typeof fetch)
     expect(fetchImpl).toHaveBeenCalledTimes(1)
@@ -116,15 +116,9 @@ describe("bakeConfigProfile", () => {
 
   // The schema already demands a pointer on every version, so that branch is unreachable here.
   describe("applies the wallet's profile policy", () => {
-    it("a stream off the allowlist", async () => {
-      const doc = sandboxProfile()
-      doc.versions["0.0.1"].oxide.stack = "vtest"
-      await expect(bakeConfigProfile(ENV, serve(doc))).rejects.toThrow(/not parity-verified/)
-    })
-
     it("a dev manifest on a durable network", async () => {
       const doc = testnetProfile()
-      doc.versions["0.0.1"].oxide.manifestUrl = "https://manifest.example/dev.json"
+      doc.versions["0.0.1"].oxide.manifestUrl = "https://manifest.example/dev.v4.json"
       await expect(
         bakeConfigProfile(
           { ...ENV, VITE_NETWORK: "testnet", VITE_CONFIG_EXPECTED_PROFILE_ID: "staging-v5" },

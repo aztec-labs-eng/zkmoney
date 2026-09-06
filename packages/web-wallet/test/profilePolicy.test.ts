@@ -12,8 +12,8 @@ function boot(oxide: Record<string, unknown> | undefined) {
 }
 
 const pointer = {
-  manifestUrl: "https://manifest.example/staging.json",
-  version: "v5",
+  manifestUrl: "https://manifest.example/staging.v4.json",
+  portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
   expectedGitSha: "a".repeat(40),
 }
 
@@ -46,21 +46,23 @@ describe("assertProfilePolicy", () => {
     expect(() => assertProfilePolicy(boot(undefined), Network.TESTNET)).toThrow(/no oxide pointer/)
   })
 
-  it("refuses a stream off the allowlist", () => {
-    expect(() => assertProfilePolicy(boot({ ...pointer, version: "vtest" }), Network.TESTNET)).toThrow(
-      /not parity-verified/,
-    )
-  })
-
   it("refuses a dev or sandbox manifest on a durable network, and allows it on sandbox", () => {
-    const dev = { ...pointer, manifestUrl: "https://manifest.example/dev.json" }
-    expect(() => assertProfilePolicy(boot(dev), Network.TESTNET)).toThrow(/dev or local manifest/)
-    expect(assertProfilePolicy(boot(dev), Network.SANDBOX).manifestUrl).toBe(dev.manifestUrl)
+    for (const url of [
+      "https://manifest.example/dev.json",
+      "https://manifest.example/dev.v4.json?cache=1",
+      "http://localhost:8083/oxide/sandbox.json",
+    ]) {
+      const dev = { ...pointer, manifestUrl: url }
+      expect(() => assertProfilePolicy(boot(dev), Network.TESTNET), url).toThrow(
+        /dev or local manifest/,
+      )
+      expect(assertProfilePolicy(boot(dev), Network.SANDBOX).manifestUrl).toBe(url)
+    }
   })
 
   it("refuses a mainnet pointer with no expectedGitSha", () => {
-    const unpinned = { manifestUrl: pointer.manifestUrl, version: "v5" }
+    const unpinned = { manifestUrl: pointer.manifestUrl, portal: pointer.portal }
     expect(() => assertProfilePolicy(boot(unpinned), Network.MAINNET)).toThrow(/expectedGitSha/)
-    expect(assertProfilePolicy(boot(unpinned), Network.TESTNET).version).toBe("v5")
+    expect(assertProfilePolicy(boot(unpinned), Network.TESTNET).portal).toBe(pointer.portal)
   })
 })

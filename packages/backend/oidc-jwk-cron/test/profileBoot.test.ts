@@ -34,9 +34,8 @@ function profileDoc(overrides: Record<string, unknown> = {}): Record<string, unk
         zkmoneyApiUrl: "https://api.example",
         paylinkDomain: "https://paylink.example",
         oxide: {
-          manifestUrl: "https://manifest.example/staging.json",
-          stack: "v5",
-          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
+          manifestUrl: "https://manifest.example/staging.v4.json",
+          portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
         },
         contracts: {
           accountFactory: { address: FACTORY },

@@ -5,7 +5,7 @@
  */
 
 import type { ResolvedWalletProfile } from "@obsidion/config-client"
-import { Network, OXIDE_VERSION_ALLOWLIST } from "@obsidion/core/constants"
+import { Network } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 
 const NETWORKS: Record<string, Network> = {
@@ -26,10 +26,12 @@ export function parseNetwork(raw: string | undefined): Network {
 
 type PolicyInput = Pick<ResolvedWalletProfile, "profile" | "versionId" | "snapshot">
 
+const EPHEMERAL_MANIFEST = /\/(dev|sandbox)(\.v\d+)?\.json([?#]|$)/
+
 /**
  * The version's oxide pointer, held to the release-guard invariants mobile also applies: present,
- * a parity-verified stream, no dev/sandbox manifest on a durable network, a pinned mainnet cut.
- * Returns a copy of the pointer so callers seed one object.
+ * no dev/sandbox manifest on a durable network, a pinned mainnet cut. Returns a copy of the
+ * pointer so callers seed one object.
  */
 export function assertProfilePolicy(boot: PolicyInput, network: Network): OxideEnvProfile {
   const { profileId } = boot.profile
@@ -44,16 +46,7 @@ export function assertProfilePolicy(boot: PolicyInput, network: Network): OxideE
         " — the manifest gate would degrade to schema-only and accept a different deploy cut.",
     )
   }
-  if (!OXIDE_VERSION_ALLOWLIST.includes(oxide.version)) {
-    throw new Error(
-      `profile "${profileId}" version "${boot.versionId}" pins oxide stream ` +
-        `"${oxide.version}", which is not parity-verified (${OXIDE_VERSION_ALLOWLIST.join(", ")}) — ` +
-        "its deployed bytecode would not match this build's class ids.",
-    )
-  }
-  const ephemeralManifest =
-    oxide.manifestUrl.includes("dev.json") || oxide.manifestUrl.includes("sandbox.json")
-  if (network !== Network.SANDBOX && ephemeralManifest) {
+  if (network !== Network.SANDBOX && EPHEMERAL_MANIFEST.test(oxide.manifestUrl)) {
     throw new Error(
       `profile "${profileId}" resolves the oxide manifest to ${oxide.manifestUrl} — ` +
         "a dev or local manifest must not serve a durable network.",

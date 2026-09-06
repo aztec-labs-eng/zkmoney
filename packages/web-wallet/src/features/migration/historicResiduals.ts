@@ -1,5 +1,6 @@
 /**
- * Residual-funds probe over the retired oxide deployments (`versions.<v>.history[]`). A historic
+ * Residual-funds probe over the retired oxide deployments (the other same-rollup entries of
+ * `deployments[]`). A historic
  * portal may still hold user value as a private balance on its l2Token, a SIPA deposit still in
  * transit or swept-but-unclaimed, or a paylink escrow that was never claimed/refunded. A paylink
  * still inside its claim window is reported separately: nothing can refund it until the window

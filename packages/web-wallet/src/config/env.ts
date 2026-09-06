@@ -173,7 +173,9 @@ function resolvePredicateConfig(
   // runs unscreened, so an explicit disable there is a misconfiguration, not a choice.
   if (env.VITE_PREDICATE_DISABLED === "true") {
     if (network === Network.MAINNET) {
-      throw new Error("VITE_PREDICATE_DISABLED=true turns off L1 address screening — not valid on mainnet")
+      throw new Error(
+        "VITE_PREDICATE_DISABLED=true turns off L1 address screening — not valid on mainnet",
+      )
     }
     return undefined
   }

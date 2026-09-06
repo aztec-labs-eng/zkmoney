@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { configResolvedEvent, resolveBootConfig } from "../app.js"
 import { configProfile, routedFetch } from "./fixtures/configProfile.js"
-import { MANIFEST_SHARED, oxideManifest } from "./fixtures/oxideManifest.js"
+import { MANIFEST_ENTRY, oxideManifest } from "./fixtures/oxideManifest.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging.json"
 
@@ -39,7 +39,7 @@ describe("resolveBootConfig", () => {
 
     const { config, provenance } = await resolveBootConfig(env, { fetchImpl: bothDocuments() })
 
-    expect(config.registry).toBe(MANIFEST_SHARED.nameRegistry)
+    expect(config.registry).toBe(MANIFEST_ENTRY.nameRegistry)
     expect(provenance.profileId).toBe("staging-v5")
   })
 
@@ -96,15 +96,15 @@ describe("configResolvedEvent", () => {
       versionId: "0.0.2",
       network: "testnet",
       profileUrl: PROFILE_URL,
-      manifestUrl: "https://manifest.example/staging.json",
+      manifestUrl: "https://manifest.example/staging.v4.json",
       manifestGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
       chainId: "11155111",
       // Host + digest, never the URL: a keyed provider carries its API key in the path or query,
       // and on a deployed tier this value comes from SSM.
       l1Rpc: expect.stringMatching(/^sepolia\.staging\.example \([0-9a-f]{8}\)$/),
       l1RpcSource: "profile",
-      registry: MANIFEST_SHARED.nameRegistry,
-      registrationController: MANIFEST_SHARED.registrationController,
+      registry: MANIFEST_ENTRY.nameRegistry,
+      registrationController: MANIFEST_ENTRY.registrationController,
       registrationControllerSource: "manifest",
     })
   })

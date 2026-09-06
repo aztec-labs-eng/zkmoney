@@ -14,10 +14,9 @@
  *   pnpm oxide:sandbox:flip-registry --account 0xOxideAccount --l2Address 0x<32-byte v5 L2 address>
  *   pnpm oxide:sandbox:flip-registry --account 0xOxideAccount --l2Address 0x... --rollupVersion 3984303557
  */
-import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import { parseArgs } from "util"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import {
   createPublicClient,
   createTestClient,
@@ -31,7 +30,6 @@ import {
 } from "viem"
 import { foundry } from "viem/chains"
 
-const DEFAULT_VERSION = "v5"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
@@ -60,20 +58,11 @@ Options:
   --rollupVersion <n>       Override the recorded rollup version (default: the manifest's)
   --manifestPath <path>     Canonical band manifest file (default: ${DEFAULT_MANIFEST_PATH},
                             this tree's own — each band's tree carries its own manifest)
-  --version <version>       Manifest version key (default: ${DEFAULT_VERSION})
+  --portal <address>        Deployment to read (default: OXIDE_PORTAL, else the pin the sandbox
+                            oxide deploy wrote to oxide-relayer/.env.sandbox)
   --l1RpcUrl <url>          Local L1 RPC URL (default: ${DEFAULT_L1_RPC_URL})
   -h, --help                Show this help
 `)
-}
-
-function loadManifest(manifestPath: string): unknown {
-  const path = resolve(manifestPath)
-  if (!existsSync(path)) {
-    throw new Error(
-      `sandbox manifest not found at ${path} — run the sandbox oxide deploy first, or pass --manifestPath`,
-    )
-  }
-  return JSON.parse(readFileSync(path, "utf8"))
 }
 
 async function main(): Promise<void> {
@@ -86,7 +75,7 @@ async function main(): Promise<void> {
       l2Address: { type: "string" },
       rollupVersion: { type: "string" },
       manifestPath: { type: "string" },
-      version: { type: "string" },
+      portal: { type: "string" },
       l1RpcUrl: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -103,13 +92,12 @@ async function main(): Promise<void> {
     throw new Error("--l2Address is required and must be a 0x-prefixed 32-byte hex (the v5 L2 address)")
   }
 
-  const version = values.version ?? env("OXIDE_VERSION", DEFAULT_VERSION)
+  const portal = values.portal ?? sandboxPortal()
   const manifestPath = values.manifestPath ?? env("OXIDE_SANDBOX_MANIFEST_PATH", DEFAULT_MANIFEST_PATH)
   const l1RpcUrl = values.l1RpcUrl ?? env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
 
-  const manifest = loadManifest(manifestPath)
-  const { tuple } = extractOxideEnvTuple(manifest, version)
-  if (!tuple.registry) throw new Error("manifest is missing shared.nameRegistry")
+  const tuple = sandboxTuple(readSandboxManifest(manifestPath), portal)
+  if (!tuple.registry) throw new Error("manifest is missing nameRegistry")
   const nameRegistry = tuple.registry as Address
   const rollupVersion = BigInt(values.rollupVersion ?? tuple.rollupVersion)
 

@@ -8,13 +8,16 @@
 
 import { describe, expect, it } from "vitest"
 import { createPublicClient, http, type PublicClient } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   fetchSipaResolverOperators,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "../../src/services/sipaResolverDiscovery.js"
 
+const LIVE_MANIFEST_URL =
+  process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
+const LIVE_PORTAL = process.env.OXIDE_PORTAL ?? ""
 const METADATA_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const OWNER_LIVE = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 const OWNER_STALE = "0x1111111111111111111111111111111111111111"
@@ -235,8 +238,8 @@ describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-
 
 describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver-operator discovery", () => {
   it("selects the Labs operator record consistent with the live manifest", async () => {
-    const manifest = await (await fetch("https://d1162cdsa8f9md.cloudfront.net/dev.json")).json()
-    const { tuple } = extractOxideEnvTuple(manifest, "v4")
+    const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
+    const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
     if (!tuple.accountMetadataRegistry || !tuple.pool || !tuple.depositFeeStore) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
