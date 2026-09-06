@@ -169,7 +169,10 @@ ARGS=(run
   --deposit-subsidy-manager "$SUBSIDY_MANAGER"
   --resolver-scope all
   --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
-  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3")
+  # {portal} is resolved per deployment by the relayer: one manifest can serve several
+  # (a roll leaves the retired ones in history[]), and it refuses to let them share a
+  # database. The l2Token tag still scopes the whole set to one anvil run.
+  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.{portal}.sqlite3")
 if [[ "$MODES" == *withdrawals* ]]; then
   ARGS+=(--withdrawal-subsidy-manager "$WITHDRAWAL_SUBSIDY_MANAGER")
 fi

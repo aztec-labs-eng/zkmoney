@@ -41,7 +41,6 @@ import {
   TestERC20Abi,
   TestERC20Bytecode,
   PoolContract,
-  AccountRegistryAbi,
   RegistrationControllerAbi,
   EntryPointAbi,
   deployDepositFeeStore,
@@ -53,7 +52,8 @@ import {
   deployOxidePaymaster,
   deployOxidePortal,
   deployPool,
-  deployAccountRegistryStack,
+  deployNamePortal,
+  deployNameRegistryStack,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
   deployDepositSubsidyManager,
@@ -61,9 +61,10 @@ import {
   deployWithdrawalSubsidyManager,
   deployUnprocessedDepositRefundVerifier,
   fundPaymaster,
+  readAccountMetadataRegistry,
   readResolverOperator,
+  setResolverOperator,
   updateRegistrationController,
-  updateResolverOperator,
 } from "@oxide/l1-contracts"
 import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
 import {
@@ -127,7 +128,7 @@ type RequiredSpec = {
 
 const REQUIRED: RequiredSpec[] = [
   { env: "OXIDE_SANDBOX_TOKEN", field: "shared.token", pattern: L1_ADDRESS },
-  { env: "OXIDE_SANDBOX_REGISTRY", field: "shared.accountRegistry", pattern: L1_ADDRESS },
+  { env: "OXIDE_SANDBOX_REGISTRY", field: "shared.nameRegistry", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_ACCOUNT_FACTORY", field: "shared.accountFactory", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_PAYMASTER", field: "shared.paymaster", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_SIPA_FACTORY", field: "shared.sipaFactory", pattern: L1_ADDRESS },
@@ -178,11 +179,19 @@ const REQUIRED: RequiredSpec[] = [
   // Required: the CCIP `resolve` target moved off the registry onto a swappable Resolver module, so
   // an env set without one resolves nothing.
   { env: "OXIDE_SANDBOX_SIPA_RESOLVER", field: "shared.sipaResolver", pattern: L1_ADDRESS },
+  // Required: user records and resolver-operator entries live here, not on the NameRegistry. An env
+  // set that predates the split fails the adoption gate and falls back to a fresh deploy.
+  {
+    env: "OXIDE_SANDBOX_ACCOUNT_METADATA_REGISTRY",
+    field: "shared.accountMetadataRegistry",
+    pattern: L1_ADDRESS,
+  },
 ]
 
 export type OxideSandboxOutputs = {
   token: string
   registry: string
+  accountMetadataRegistry: string
   accountFactory: string
   paymaster: string
   sipaFactory: string
@@ -203,6 +212,9 @@ export type OxideSandboxOutputs = {
   fpcFunder: string
   /** Absent only on a v4 adopt-shared band (deployed pre-controller). */
   registrationController?: string
+  /** The NamePortal ClaimFPC's registration rail accepts messages from. Deployed with the shared
+   *  registration stack; absent only on a band adopted from a pre-portal deploy. */
+  namePortal?: string
   swapEscrowFactory?: string
   l2Token: string
   l2SipaBroadcaster: string
@@ -360,9 +372,11 @@ function envOutputs(): OxideSandboxOutputs {
     operationExecutor: required(REQUIRED[14]),
     registrationController: requiredNonZero(REQUIRED[15]),
     sipaResolver: requiredNonZero(REQUIRED[16]),
+    accountMetadataRegistry: requiredNonZero(REQUIRED[17]),
     swapEscrowFactory: optionalAddress("OXIDE_SANDBOX_SWAP_ESCROW_FACTORY"),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
+    namePortal: optionalAddress("OXIDE_SANDBOX_NAME_PORTAL"),
     nitroValidator: requiredNonZero(REQUIRED[13]),
     frozenNotesRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VERIFIER"),
     frozenDepositRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VERIFIER"),
@@ -547,7 +561,7 @@ async function deployCanonicalEntryPoint(params: {
 
 export async function ensureSandboxResolver(params: {
   l1RpcUrl: string
-  registry: Address
+  accountMetadataRegistry: Address
   pool: Address
   depositFeeStore: Address
   resolverGatewayUrl: string
@@ -581,7 +595,11 @@ export async function ensureSandboxResolver(params: {
   }
   // The record is keyed by msg.sender and written as a whole struct, so there is no enumeration to
   // check membership against: an unwritten record reads back with an empty url.
-  const existing = await readResolverOperator(publicClient as any, params.registry, account.address)
+  const existing = await readResolverOperator(
+    publicClient as any,
+    params.accountMetadataRegistry,
+    account.address,
+  )
   if (existing.url.length > 0) {
     const matches =
       existing.url === desired.url &&
@@ -610,7 +628,12 @@ export async function ensureSandboxResolver(params: {
   } else {
     console.log(`Registering sandbox resolver-operator record for ${account.address}...`)
   }
-  await updateResolverOperator(walletClient as any, publicClient as any, params.registry, desired)
+  await setResolverOperator(
+    walletClient as any,
+    publicClient as any,
+    params.accountMetadataRegistry,
+    desired,
+  )
 }
 
 export async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise<{
@@ -698,6 +721,8 @@ async function deploySharedContracts(c: {
   paymasterSignerKey: Hex
   bundlerKey: Hex
   domainOwnerKey: Hex
+  /** The Aztec L1 Registry, which the NamePortal resolves a rollup version's Inbox through. */
+  aztecRegistry: Address
 }): Promise<SharedAddresses> {
   console.log("Deploying L1 account/registry stack (shared)...")
   const publicClient = createPublicClient({ chain: foundry, transport: http(c.l1RpcUrl) })
@@ -724,9 +749,9 @@ async function deploySharedContracts(c: {
     walletClient,
     publicClient,
   )
-  // Deploy the fee token before the registry: the AccountRegistry constructor binds FEE_TOKEN as an
-  // immutable (registration deposits must arrive in it), so it must exist first. Sandbox uses the 18-dp
-  // TestERC20 the L2 OxideToken mirrors.
+  // Deploy the fee token before the registry: the RegistrationController constructor binds
+  // FEE_TOKEN as an immutable (registration deposits must arrive in it), so it must exist first.
+  // Sandbox uses the 18-dp TestERC20 the L2 OxideToken mirrors.
   const tokenHash = await walletClient.deployContract({
     account: deployer,
     chain: foundry,
@@ -745,26 +770,31 @@ async function deploySharedContracts(c: {
   const registrationMin = BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"))
   const registrationFee = BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"))
   const {
-    accountRegistry: registry,
+    nameRegistry: registry,
+    accountMetadataRegistry,
     sipaFactory,
     sipaResolver,
-  } = await deployAccountRegistryStack(walletClient, publicClient, verifier, domainOwnerAddress)
+  } = await deployNameRegistryStack(walletClient, publicClient, verifier, domainOwnerAddress)
   // Payment policy, owner consent, and the 4337 account deploy live in the RegistrationController;
   // the registry is registration-agnostic until its owner blesses one via
   // updateRegistrationController. Registration sweeps resolve it live
   // (registry.registrationController()), so an unblessed registry cannot register.
+  // The NamePortal relays a claimed name to the L2 address a registration names. The controller
+  // binds it immutably, so it must exist before the controller.
+  const namePortal = await deployNamePortal(walletClient, publicClient, registry, c.aztecRegistry)
   const registrationController = await deployRegistrationController(
     walletClient,
     publicClient,
     registry,
     sipaFactory,
     accountFactory,
+    namePortal,
     token,
     registrationMin,
     registrationFee,
     domainOwnerAddress,
   )
-  // `updateRegistrationController` is Ownable-gated, and deployAccountRegistryStack passes the
+  // `updateRegistrationController` is Ownable-gated, and deployNameRegistryStack passes the
   // deployer as the registry owner (the domain owner only signs name claims).
   await updateRegistrationController(
     walletClient as any,
@@ -783,6 +813,7 @@ async function deploySharedContracts(c: {
   return {
     token,
     registry,
+    accountMetadataRegistry,
     accountFactory,
     paymaster,
     sipaFactory,
@@ -792,6 +823,7 @@ async function deploySharedContracts(c: {
     zkTranscriptLib,
     nitroValidator: nitroValidator.toString(),
     registrationController,
+    namePortal,
   }
 }
 
@@ -911,14 +943,20 @@ export async function deployLocalOxideSandbox(params: {
       paymasterSignerKey,
       bundlerKey,
       domainOwnerKey,
+      aztecRegistry: l1.registryAddress.toString() as Address,
     }))
   if (params.adoptShared) {
     console.log(`Adopting shared L1 contracts (token ${shared.token}, registry ${shared.registry})`)
   }
+  // The name registry names its own metadata registry, so an adopted band whose manifest predates
+  // the key still resolves one; a pre-split registry has no such pointer and fails here.
+  const accountMetadataRegistry =
+    shared.accountMetadataRegistry ??
+    (await readAccountMetadataRegistry(publicClient as any, shared.registry as Address))
   const token = shared.token
 
   console.log("Deploying L1 token/portal/pool stack (per-generation)...")
-  // The Pool binds the AccountRegistry immutably as the sole issuer of SIPAs it will admit
+  // The Pool binds the NameRegistry immutably as the sole issuer of SIPAs it will admit
   // deposits from, so the shared set must already exist here (it does — adopted or deployed above).
   const pool = await deployPool(
     extendedClient,
@@ -1021,6 +1059,7 @@ export async function deployLocalOxideSandbox(params: {
   return {
     token: shared.token,
     registry: shared.registry,
+    accountMetadataRegistry,
     accountFactory: shared.accountFactory,
     paymaster: shared.paymaster,
     sipaFactory: shared.sipaFactory,
@@ -1029,6 +1068,7 @@ export async function deployLocalOxideSandbox(params: {
     resolverProofVerifier: shared.resolverProofVerifier,
     zkTranscriptLib: shared.zkTranscriptLib,
     registrationController: shared.registrationController,
+    namePortal: shared.namePortal,
     certManager: certManager.toString(),
     nitroValidator: shared.nitroValidator,
     frozenNotesRefundVerifier: frozenNotesRefundVerifier.toString(),
@@ -1105,7 +1145,6 @@ export function atomicWrite(path: string, content: string): void {
   }
 }
 
-
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
@@ -1157,7 +1196,7 @@ deployment and only writes config from those supplied addresses.`)
 
   await ensureSandboxResolver({
     l1RpcUrl,
-    registry: outputs.registry as Address,
+    accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
     pool: outputs.pool as Address,
     depositFeeStore: outputs.depositFeeStore as Address,
     resolverGatewayUrl,
@@ -1173,7 +1212,8 @@ deployment and only writes config from those supplied addresses.`)
     schemaVersion: "3",
     shared: {
       chainId,
-      accountRegistry: outputs.registry,
+      nameRegistry: outputs.registry,
+      accountMetadataRegistry: outputs.accountMetadataRegistry,
       paymaster: outputs.paymaster,
       accountFactory: outputs.accountFactory,
       resolverProofVerifier: outputs.resolverProofVerifier,
@@ -1194,6 +1234,7 @@ deployment and only writes config from those supplied addresses.`)
       ...(outputs.registrationController
         ? { registrationController: outputs.registrationController }
         : {}),
+      ...(outputs.namePortal ? { namePortal: outputs.namePortal } : {}),
     },
     versions: {
       [version]: {
@@ -1255,7 +1296,7 @@ deployment and only writes config from those supplied addresses.`)
       envFile({
         OXIDE_RESOLVER_AZTEC_NODE_URL: aztecNodeUrl,
         OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
-        OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: outputs.registry,
+        OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: outputs.registry,
         OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: outputs.sipaFactory,
         OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS: outputs.l2SipaBroadcaster,
         OXIDE_RESOLVER_L2_ACCOUNT_SECRET: env(

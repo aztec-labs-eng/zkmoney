@@ -35,10 +35,28 @@ const GIT_SHA = "e".repeat(40)
 const VKEY_HASH = L2("f")
 
 const POLICY_MANIFEST = {
-  version: 1,
+  version: 2,
   depth: 6,
-  root: L2("7"),
-  entries: [{ kind: 2, target: L2("8"), selector: L2("9").slice(0, 66), maxFee: "10000000000000" }],
+  rails: [
+    {
+      name: "registration-broadcast",
+      gate: "nameClaim",
+      policy: {
+        root: L2("7"),
+        entries: [
+          { kind: 1, target: L2("8"), selector: L2("9").slice(0, 66), maxFee: "10000000000000" },
+        ],
+      },
+    },
+    {
+      name: "registered",
+      gate: "nameClaim",
+      policy: {
+        root: L2("a"),
+        entries: [{ kind: 4, target: L2("0"), selector: L2("0"), maxFee: "20000000000000" }],
+      },
+    },
+  ],
 }
 
 const classIdOf = (name: string) => {
@@ -81,7 +99,8 @@ function manifestDoc(): any {
     shared: {
       chainId: "31337",
       token: "0x2222222222222222222222222222222222222222",
-      accountRegistry: "0x3333333333333333333333333333333333333333",
+      nameRegistry: "0x3333333333333333333333333333333333333333",
+      accountMetadataRegistry: "0x6666666666666666666666666666666666666666",
       accountFactory: ACCOUNT_FACTORY,
     },
     versions: {

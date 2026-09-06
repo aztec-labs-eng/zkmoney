@@ -15,6 +15,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
+import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
   AccountServiceClient,
   AccountStorage,
@@ -46,6 +47,7 @@ import {
   type ObsidionAccount,
   type AlphaAuthProvider,
   type NameClaimWitness,
+  type OxideAccountBinding,
   type PrfSlot,
   type RecoverPasskeyResult,
 } from "@obsidion/sdk"
@@ -501,8 +503,35 @@ export async function buildRetrySignDeps(
 }
 
 /**
- * The `subscribe_with_name_claim` eligibility witness: the REAL NameClaim the domain owner signed +
- * the bootstrap key's L2 binding signature (never leaves this device).
+ * What both ClaimFPC gates rest on: the name the L1 side commits to, the bootstrap key that
+ * CREATE2-derives the OxideAccount holding it, and that key's signature over this L2 address. The
+ * signature never leaves the device, and every part re-derives from the master secret.
+ */
+export async function buildOxideAccountBinding(
+  keys: Pick<OnboardingKeys, "account" | "secretKey">,
+  nameHash: Hex,
+): Promise<OxideAccountBinding> {
+  const bootstrap = deriveBootstrapKey(keys.secretKey)
+  const bootstrapPub = toBytes(bootstrap.publicKey) // 0x04 || x || y
+  const bindingSig = await bootstrap.sign({
+    hash: keccak256(
+      concatHex([
+        toHex(new TextEncoder().encode(L2_BINDING_MESSAGE_PREFIX)),
+        keys.account.getAddress().toString() as Hex,
+      ]),
+    ),
+  })
+  return {
+    nameHash: toBytes(nameHash),
+    bootstrapPubKeyX: bootstrapPub.slice(1, 33),
+    bootstrapPubKeyY: bootstrapPub.slice(33, 65),
+    bindingSig: toBytes(bindingSig).slice(0, 64),
+  }
+}
+
+/**
+ * The NameClaim gate's eligibility witness: the binding above plus the REAL NameClaim the domain
+ * owner signed.
  *
  * `nameHash` is what the signature actually covers, so a recovered claim passes the value from the
  * Registry's `NameClaimed` log rather than recomposing it — recovery then needs no plaintext tag,
@@ -515,28 +544,14 @@ export async function buildClaimSubscribeWitness(
   config: WebWalletConfig,
   nameHash?: Hex,
 ): Promise<NameClaimWitness> {
-  const address = keys.account.getAddress()
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
-  const bootstrap = deriveBootstrapKey(keys.secretKey)
-  const bootstrapPub = toBytes(bootstrap.publicKey) // 0x04 || x || y
-  const bindingSig = await bootstrap.sign({
-    hash: keccak256(
-      concatHex([
-        toHex(new TextEncoder().encode(L2_BINDING_MESSAGE_PREFIX)),
-        address.toString() as Hex,
-      ]),
-    ),
-  })
   const node = nameHash ?? composeWireNameHash(handle, ensDomain)
   return {
-    nameHash: toBytes(node),
+    ...(await buildOxideAccountBinding(keys, node)),
     nonce: bigintTo32(BigInt(claim.nonce)),
     deadline: bigintTo32(BigInt(claim.deadline)),
     claimSig: toBytes(claim.signature).slice(0, 64),
-    bootstrapPubKeyX: bootstrapPub.slice(1, 33),
-    bootstrapPubKeyY: bootstrapPub.slice(33, 65),
-    bindingSig: toBytes(bindingSig).slice(0, 64),
   }
 }
 
@@ -549,11 +564,11 @@ export function setupPubkeyHalves(pubkeyHex: string): { x: number[]; y: number[]
 /**
  * Returning user, passkey-first: assert the passkey, derive both candidate keys, and let the
  * anchors say which one is the account — this browser's record if it has one, else the L1
- * Registry record for the OxideAccount each candidate's bootstrap key predicts. A resolved claim
- * re-registers the account and rebuilds the local records a browser-data wipe destroyed. Only the
- * tag's HASH lives on-chain, so the plaintext still needs a source: a `handle` from the claim
- * link enters directly when its hash matches; otherwise the caller confirms. No anchor →
- * `unknown`, with nothing committed or written.
+ * NameRegistry record (`nameOf[predicted account]`) for the OxideAccount each candidate's
+ * bootstrap key predicts. A resolved claim re-registers the account and rebuilds the local records
+ * a browser-data wipe destroyed. Only the tag's HASH lives on-chain, so the plaintext still needs
+ * a source: a `handle` from the claim link enters directly when its hash matches; otherwise the
+ * caller confirms. No anchor → `unknown`, with nothing committed or written.
  */
 export async function enterWithPasskey(
   wallet: ObsidionWallet,
@@ -578,12 +593,12 @@ export async function enterWithPasskey(
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = usertagFor(config.rpId, recovered.credentialId)
 
-  // The Registry record names the claim: the MSK's bootstrap key CREATE2-predicts the
-  // OxideAccount, and `users[account]` carries the tag's hash. A resolved candidate with a zero
+  // The NameRegistry record names the claim: the MSK's bootstrap key CREATE2-predicts the
+  // OxideAccount, and `nameOf[account]` carries the tag's hash. A resolved candidate with a zero
   // record is a nameless account this browser already knew.
   const predicted = await l1.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
-  const user = await l1.getUser(registry, predicted)
-  if (/^0x0+$/.test(user.nameHash)) {
+  const nameHash = await l1.readNameOf(registry, predicted)
+  if (isAllZeroHex(nameHash)) {
     const unclaimed = await adoptRecoveredAccount(wallet, recovered, msk, slot)
     return {
       entered: false,
@@ -595,7 +610,7 @@ export async function enterWithPasskey(
 
   const account = await adoptRecoveredAccount(wallet, recovered, msk, slot)
   const claim: EnteredClaim = {
-    nameHash: user.nameHash.toLowerCase(),
+    nameHash: nameHash.toLowerCase(),
     address: account.getAddress().toString(),
     ensDomain,
   }

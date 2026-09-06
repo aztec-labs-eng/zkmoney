@@ -249,6 +249,7 @@ export {
 } from "../../../../front-core/src/oxide/oxideAccountKeys"
 
 export {
+  NO_NAME_PORTAL_RECIPIENT,
   createOxideL1Reader,
   createRegistrationDepositReader,
   fetchSignupResolverOperator,

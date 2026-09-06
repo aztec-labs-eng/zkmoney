@@ -30,7 +30,7 @@ describe("resolveProfileConfig", () => {
       readRegistrationController,
     })
 
-    expect(config.registry).toBe(MANIFEST_SHARED.accountRegistry)
+    expect(config.registry).toBe(MANIFEST_SHARED.nameRegistry)
     expect(config.registrationController).toBe(MANIFEST_SHARED.registrationController)
     expect(config.chainId).toBe(11155111n)
     expect(config.l1RpcUrl).toBe("https://sepolia.staging.example/rpc")
@@ -71,7 +71,7 @@ describe("resolveProfileConfig", () => {
     expect(config.provenance.registrationControllerSource).toBe("registry")
     // A blank env endpoint counts as unset: the profile's node is dialed.
     expect(readRegistrationController).toHaveBeenCalledWith(
-      MANIFEST_SHARED.accountRegistry,
+      MANIFEST_SHARED.nameRegistry,
       "https://sepolia.staging.example/rpc",
       11155111n,
     )
@@ -88,7 +88,7 @@ describe("resolveProfileConfig", () => {
     })
 
     expect(readRegistrationController).toHaveBeenCalledWith(
-      MANIFEST_SHARED.accountRegistry,
+      MANIFEST_SHARED.nameRegistry,
       "https://keyed.example/rpc",
       11155111n,
     )
@@ -158,7 +158,7 @@ describe("resolveProfileConfig — refusals", () => {
     })
 
     expect(config.chainId).toBe(1n)
-    expect(config.registry).toBe(MANIFEST_SHARED.accountRegistry)
+    expect(config.registry).toBe(MANIFEST_SHARED.nameRegistry)
   })
 
   it("refuses a mainnet manifest off the profile's pinned sha", async () => {
@@ -194,8 +194,8 @@ describe("resolveProfileConfig — refusals", () => {
   })
 
   it.each([
-    ["registry", { accountRegistry: undefined }, /registry/],
-    ["a zero registry", { accountRegistry: `0x${"0".repeat(40)}` }, /registry/],
+    ["registry", { nameRegistry: undefined }, /registry/],
+    ["a zero registry", { nameRegistry: `0x${"0".repeat(40)}` }, /registry/],
   ])("refuses a manifest missing %s, naming the field", async (_label, shared, pattern) => {
     await expect(
       resolveProfileConfig(env(), {

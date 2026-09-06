@@ -286,6 +286,19 @@ export const DASHBOARDS: DashboardSpec[] = [
         query: trends([ev("onboarding_started")], { breakdown: ["entry"] }),
       },
       {
+        name: "Campaign-to-first-payment funnel",
+        description:
+          "Campaign entrants (entry=campaign) through completion to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag onboarding.",
+        query: funnel(
+          [
+            ev("onboarding_started", { filters: [where("entry", "campaign")] }),
+            ev("onboarding_completed"),
+            ev("send_submitted"),
+          ],
+          { windowDays: 30 },
+        ),
+      },
+      {
         name: "Admission outcomes",
         description:
           "How often a verify admits vs bounces, and where. `gate` rows are the WalletGate bounce, which runs no verify and reports outcome=unknown.",
@@ -640,6 +653,94 @@ group by week order by week desc`),
           ],
           { breakdown: ["code"] },
         ),
+      },
+    ],
+  },
+  {
+    name: "Activation",
+    description:
+      "Cross-flow activation spine (docs/analytics/dashboards.md §6): does a booted device reach funding and a first send, and how fast. Real per-device reads over the persistent anonymous device id; week-active devices anchor on pxe_boot_completed, which keeps the identifier-free campaign/paylink streams out of the denominator.",
+    insights: [
+      {
+        name: "Session funnel",
+        description:
+          "Started → deposit → payment per device. 30-day window — funding and the first send can lag the boot by days.",
+        query: funnel([ev("pxe_boot_completed"), ev("deposit_swept"), ev("send_submitted")], {
+          windowDays: 30,
+        }),
+      },
+      {
+        name: "First-send share",
+        description:
+          "Devices that booted that week whose first-ever send also lands that week, as a share of that week's booted devices. Numerator is a subset of the denominator by construction.",
+        query: hogql(`
+select b.week as week,
+  uniq(b.distinct_id) as active_devices,
+  uniqIf(b.distinct_id, f.first_week = b.week) as first_senders,
+  round(uniqIf(b.distinct_id, f.first_week = b.week) / nullIf(uniq(b.distinct_id), 0), 3) as first_send_share
+from (
+  select distinct toStartOfWeek(timestamp) as week, distinct_id
+  from events
+  where event = 'pxe_boot_completed' and timestamp > now() - interval 90 day
+) b
+left join (
+  select distinct_id, toStartOfWeek(min(timestamp)) as first_week
+  from events
+  where event = 'send_submitted'
+  group by distinct_id
+) f on f.distinct_id = b.distinct_id
+group by b.week
+order by week desc`),
+      },
+      {
+        name: "Time-to-first-funding",
+        description:
+          "Per device, first onboarding_completed to first deposit_funded (web has no install, so onboarding is the start), with the swept lap alongside. Hours; devices funded before completing onboarding are excluded.",
+        query: hogql(`
+select toStartOfWeek(f.at) as week,
+  count() as newly_funded_devices,
+  round(median(toUnixTimestamp(f.at) - toUnixTimestamp(o.at)) / 3600, 1) as onboard_to_funded_p50_hours,
+  round(quantile(0.9)(toUnixTimestamp(f.at) - toUnixTimestamp(o.at)) / 3600, 1) as onboard_to_funded_p90_hours,
+  round(medianIf(toUnixTimestamp(s.at) - toUnixTimestamp(o.at), s.at >= o.at) / 3600, 1) as onboard_to_swept_p50_hours,
+  round(quantileIf(0.9)(toUnixTimestamp(s.at) - toUnixTimestamp(o.at), s.at >= o.at) / 3600, 1) as onboard_to_swept_p90_hours
+from (
+  select distinct_id, min(timestamp) as at
+  from events where event = 'deposit_funded' group by distinct_id
+) f
+join (
+  select distinct_id, min(timestamp) as at
+  from events where event = 'onboarding_completed' group by distinct_id
+) o on o.distinct_id = f.distinct_id
+left join (
+  select distinct_id, min(timestamp) as at
+  from events where event = 'deposit_swept' group by distinct_id
+) s on s.distinct_id = f.distinct_id
+where f.at >= o.at and f.at > now() - interval 90 day
+group by week
+order by week desc`),
+      },
+      {
+        name: "First-receive approximation",
+        description:
+          "Devices that booted that week whose first-ever deposit_swept also lands that week, as a share of that week's booted devices. An approximation on purpose: no dedicated first-receive event exists, and incoming payments are invisible on the recipient device by design.",
+        query: hogql(`
+select b.week as week,
+  uniq(b.distinct_id) as active_devices,
+  uniqIf(b.distinct_id, f.first_week = b.week) as first_receivers,
+  round(uniqIf(b.distinct_id, f.first_week = b.week) / nullIf(uniq(b.distinct_id), 0), 3) as first_receive_share
+from (
+  select distinct toStartOfWeek(timestamp) as week, distinct_id
+  from events
+  where event = 'pxe_boot_completed' and timestamp > now() - interval 90 day
+) b
+left join (
+  select distinct_id, toStartOfWeek(min(timestamp)) as first_week
+  from events
+  where event = 'deposit_swept'
+  group by distinct_id
+) f on f.distinct_id = b.distinct_id
+group by b.week
+order by week desc`),
       },
     ],
   },

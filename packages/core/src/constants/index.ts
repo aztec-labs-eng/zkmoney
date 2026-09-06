@@ -278,7 +278,7 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   [Network.SANDBOX]: {
     salt: CLAIM_FPC_SALT_V3,
     passwordHash: "0x25f049a9a0822bed12e1ebee30d3d36497e7c6fe5befbd4075f5fc5a04ef22fa",
-    address: "0x1a86dafa91013f24d460463ffd5ec73a5452b51d7b82362d8e1affcd9fe3e14b",
+    address: "0x07df4c876e4f73006384b33ffe22d5c3a520371ab566363d72d605cc983a1fe4",
   },
   // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this). On v4 because oxide moved
   // the staging AccountRegistry + OxideAccountFactory, and the eligibility constants ClaimFPC
@@ -286,14 +286,14 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   [Network.TESTNET]: {
     salt: CLAIM_FPC_SALT_V4,
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x1c8226711be1a947f4d1cc3261a5d42087d082852df74652ab18aba6daaf1644",
+    address: "0x301e0d78cb62589b90783f89035e54228a868cadb47fc9e01d8b85df945e2b8f",
   },
   // Mainnet reuses the staging password but keeps its own salt: the address preimage carries no
   // chain id, so a shared salt makes every staging redeploy move mainnet's counterfactual too.
   [Network.MAINNET]: {
     salt: CLAIM_FPC_SALT_V3,
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x1dfffeaa2377670665e5b02440533658fbf9b45b1579a4aef97317404e0027fd",
+    address: "0x05ac477bf41097536a2279570bbe38a536bf2666c916f0efe422c2f03797bb1c",
   },
 }
 
@@ -482,7 +482,7 @@ export const OXIDE_SANDBOX_VERSION_KEY = "v4"
 // guard throws on it in non-dev builds. It is reachable only via the
 // EXPO_PUBLIC_OXIDE_ENV=dev selector plus the local-smoke escape hatch in
 // wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
-export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v1", "v4", "v5"]
+export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v1", "v3", "v4", "v5"]
 
 // Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
 // design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on

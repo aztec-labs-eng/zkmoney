@@ -160,7 +160,7 @@ fi
 # Probe the manifest's Registry for code; no code → wipe so the launcher redeploys.
 MANIFEST="$BACKEND_DIR/config-service/generated/oxide/sandbox.json"
 if [ -f "$MANIFEST" ]; then
-  registry_addr=$(node -e "const s = require('$MANIFEST').shared; console.log(s?.accountRegistry ?? s?.registry ?? '')")
+  registry_addr=$(node -e "const s = require('$MANIFEST').shared; console.log(s?.nameRegistry ?? '')")
   code=$(cast code "$registry_addr" --rpc-url http://127.0.0.1:8545 2>/dev/null || echo "")
   if [ -z "$code" ] || [ "$code" = "0x" ]; then
     say "sandbox.json points at a dead chain (no code at Registry $registry_addr) — removing for redeploy"

@@ -6,13 +6,13 @@ import {
   decodeFunctionData,
   parseAbiParameters,
 } from "viem"
-import { OxideAccountAbi, AccountRegistryAbi } from "@oxide/l1-contracts"
+import { OxideAccountAbi, AccountMetadataRegistryAbi } from "@oxide/l1-contracts"
 import {
   runOxideL2AddressUpdate,
   type OxideL2AddressUpdateDeps,
 } from "@/platform/oxide/oxideL2AddressUpdate"
 
-const REGISTRY = `0x${"12".repeat(20)}` as Address
+const METADATA_REGISTRY = `0x${"12".repeat(20)}` as Address
 const ENTRY_POINT = `0x${"ee".repeat(20)}` as Address
 const OXIDE_ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const L2_ADDRESS = `0x${"77".repeat(32)}` as Hex
@@ -32,6 +32,14 @@ const SPONSORED = {
 }
 const RECEIPT = { txHash: `0x${"cc".repeat(32)}` as Hex, success: true }
 
+/** The account's AccountMetadataRegistry record, as the shared L1 reader returns it. */
+const userRecord = (l2Address: Hex, rollupVersion: bigint) => ({
+  l2Address,
+  rollupVersion,
+  publicKey: { x: 1n, y: 2n },
+  resolverOperator: `0x${"0f".repeat(20)}` as Address,
+})
+
 function makeDeps(over: Partial<OxideL2AddressUpdateDeps> = {}) {
   const sponsor = vi.fn(async () => SPONSORED)
   const bundle = vi.fn(async () => ({ userOpHash: HASH }))
@@ -40,7 +48,7 @@ function makeDeps(over: Partial<OxideL2AddressUpdateDeps> = {}) {
   // locally-derived hash, then returns a fixed signature.
   const signUserOpHash = vi.fn(async (_hash: Hex) => SIG)
   const deps: OxideL2AddressUpdateDeps = {
-    registry: REGISTRY,
+    accountMetadataRegistry: METADATA_REGISTRY,
     entryPoint: ENTRY_POINT,
     oxideAccount: OXIDE_ACCOUNT,
     l2Address: L2_ADDRESS,
@@ -54,11 +62,7 @@ function makeDeps(over: Partial<OxideL2AddressUpdateDeps> = {}) {
     attest: { ensureRegisteredKey: vi.fn(async () => "key-1") },
     l1: {
       getAccountNonce: vi.fn(async () => 0n),
-      getUser: vi.fn(async () => ({
-        nameHash: `0x${"01".repeat(32)}` as Hex,
-        l2Address: L2_ADDRESS,
-        rollupVersion: ROLLUP_VERSION,
-      })),
+      readUserRecord: vi.fn(async () => userRecord(L2_ADDRESS, ROLLUP_VERSION)),
       getUserOpHash: vi.fn(async () => HASH),
     },
     sleep: async () => {},
@@ -79,7 +83,7 @@ function innerCalls(callData: Hex) {
 }
 
 describe("runOxideL2AddressUpdate", () => {
-  it("builds the single updateUserL2Address call opAllowlist sanctions (U1 cross-check)", async () => {
+  it("builds the single updateL2Address call opAllowlist sanctions (U1 cross-check)", async () => {
     const { deps, sponsor } = makeDeps()
     await runOxideL2AddressUpdate(deps)
     const sponsoredCallData = (
@@ -87,11 +91,14 @@ describe("runOxideL2AddressUpdate", () => {
     )[0].userOp.callData
     const calls = innerCalls(sponsoredCallData)
     expect(calls).toHaveLength(1)
-    expect(calls[0].target.toLowerCase()).toBe(REGISTRY.toLowerCase())
+    expect(calls[0].target.toLowerCase()).toBe(METADATA_REGISTRY.toLowerCase())
     expect(calls[0].value).toBe(0n)
-    const fn = decodeFunctionData({ abi: AccountRegistryAbi, data: calls[0].data })
-    expect(fn.functionName).toBe("updateUserL2Address")
-    expect(fn.args).toEqual([L2_ADDRESS, ROLLUP_VERSION])
+    const fn = decodeFunctionData({ abi: AccountMetadataRegistryAbi, data: calls[0].data })
+    expect(fn.functionName).toBe("updateL2Address")
+    // The decoder checksums the address argument; compare on the same footing as the target above.
+    const [account, l2, version] = fn.args as [string, string, bigint]
+    expect(account.toLowerCase()).toBe(OXIDE_ACCOUNT.toLowerCase())
+    expect([l2, version]).toEqual([L2_ADDRESS, ROLLUP_VERSION])
   })
 
   it("adopts the sponsored fields, signs with the active key, bundles, and confirms the receipt", async () => {
@@ -125,16 +132,18 @@ describe("runOxideL2AddressUpdate", () => {
     expect(receipt).not.toHaveBeenCalledWith({ userOpHash: REMOTE_HASH })
   })
 
-  it("throws when the post-receipt Registry read still names a stale address record", async () => {
+  it("throws when the post-receipt record read still names a stale address", async () => {
     const { deps } = makeDeps()
-    const getUser = deps.l1.getUser as ReturnType<typeof vi.fn>
-    getUser.mockResolvedValue({
-      nameHash: `0x${"01".repeat(32)}` as Hex,
-      l2Address: `0x${"99".repeat(32)}` as Hex,
-      rollupVersion: ROLLUP_VERSION - 1n,
-    })
-    await expect(runOxideL2AddressUpdate(deps)).rejects.toThrow(/Registry records l2Address/)
+    const readUserRecord = deps.l1.readUserRecord as ReturnType<typeof vi.fn>
+    readUserRecord.mockResolvedValue(userRecord(`0x${"99".repeat(32)}`, ROLLUP_VERSION - 1n))
+    await expect(runOxideL2AddressUpdate(deps)).rejects.toThrow(/registry records l2Address/)
     // The read was retried through its full ~10s budget before failing closed.
-    expect(getUser).toHaveBeenCalledTimes(6)
+    expect(readUserRecord).toHaveBeenCalledTimes(6)
+  })
+
+  it("fails closed when the account has no record in the metadata registry", async () => {
+    const { deps } = makeDeps()
+    ;(deps.l1.readUserRecord as ReturnType<typeof vi.fn>).mockResolvedValue(null)
+    await expect(runOxideL2AddressUpdate(deps)).rejects.toThrow(/has no record in/)
   })
 })
