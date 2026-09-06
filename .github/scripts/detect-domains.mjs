@@ -100,6 +100,8 @@ export function computeFlags(rawFiles) {
         "packages/sdk/",
         "packages/contracts/",
         "packages/mobile/wallet-mobile/",
+        // The web wallet's CloudFront edge function has a node test in the unit workflow.
+        "iac/modules/backend-tier/modules/web-wallet/function/",
         "packages/front-core/",
         "packages/mobile/obsidion/",
         "packages/mobile/noir/",
