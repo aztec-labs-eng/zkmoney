@@ -1,7 +1,7 @@
 import { p256 } from "@noble/curves/p256"
 import { provingProgress } from "@obsidion/proving-progress"
 import type { WebAuthnSignResult } from "@obsidion/sdk"
-import type { PasskeyCeremony } from "./passkeyCeremony"
+import type { PasskeyCeremony } from "@obsidion/passkey-web"
 
 /**
  * signFn for `WebAuthnAlphaAuthProvider`: assert with the 32-byte messageHash as the WebAuthn

@@ -26,7 +26,7 @@ import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
 import { PhoneSteps } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
-import { isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
+import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import {
   clearWalletIdentity,
   loadWalletIdentity,
@@ -64,7 +64,7 @@ import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
-import { passkeysSupported } from "../../platform/auth/passkeyCeremony"
+import { passkeysSupported } from "@obsidion/passkey-web"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"

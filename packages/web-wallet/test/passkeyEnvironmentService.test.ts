@@ -1,26 +1,32 @@
 // @vitest-environment node
+import { lastPasskeyEnvironment } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { lastPasskeyEnvironment } from "../src/platform/auth/passkeyEnvironment"
+import { PASSKEY_ENVIRONMENT_KEY } from "../src/platform/auth/passkeyEnvironmentKey"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../src/platform/auth/WebPasskeyIdentityMap"
 import { FakePasskeyCeremony, MemoryStorage } from "./support/fakePasskeyCeremony"
 
 const ICLOUD = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+const GPM = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
+const MAC_SAFARI =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
-function stubBrowser() {
+function stubBrowser(navigatorExtras: Record<string, unknown> = {}) {
   const map = new Map<string, string>()
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => map.get(k) ?? null,
     setItem: (k: string, v: string) => void map.set(k, v),
     removeItem: (k: string) => void map.delete(k),
   })
-  vi.stubGlobal("navigator", {
-    userAgent:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
-  })
+  vi.stubGlobal("navigator", { userAgent: MAC_SAFARI, ...navigatorExtras })
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+const last = () => lastPasskeyEnvironment(PASSKEY_ENVIRONMENT_KEY)
+
+function laptop(ceremony: FakePasskeyCeremony, storage = new MemoryStorage()) {
+  return new WebAlphaAuthService({ storage, rpId: "localhost", ceremony, posture: () => "laptop" })
+}
 
 describe("passkey environment collection in the auth service", () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -28,16 +34,11 @@ describe("passkey environment collection in the auth service", () => {
   it("records the manager id on the create result and in the environment record", async () => {
     stubBrowser()
     const ceremony = new FakePasskeyCeremony({ route: "cross-device", aaguid: ICLOUD })
-    const service = new WebAlphaAuthService({
-      storage: new MemoryStorage(),
-      rpId: "localhost",
-      ceremony,
-      posture: () => "laptop",
-    })
+    const service = laptop(ceremony)
     const created = await service.createPasskey("@alice")
     await flush()
     expect(created.prfAaguid).toBe(ICLOUD)
-    expect(lastPasskeyEnvironment()).toEqual({
+    expect(last()).toEqual({
       aaguid: ICLOUD,
       osFamily: "macos",
       osVersionReported: "10.15.7",
@@ -47,19 +48,28 @@ describe("passkey environment collection in the auth service", () => {
     })
   })
 
+  it("a creation that needs the chained assertion still records the creation's manager id", async () => {
+    stubBrowser()
+    const ceremony = new FakePasskeyCeremony({
+      route: "cross-device",
+      aaguid: ICLOUD,
+      prfAtCreate: false,
+    })
+    const created = await laptop(ceremony).createPasskey("@alice")
+    await flush()
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(created.prfAaguid).toBe(ICLOUD)
+    expect(last()?.aaguid).toBe(ICLOUD)
+  })
+
   it("an unlock takes the manager id from the credential's record, or reports unknown", async () => {
     stubBrowser()
     const ceremony = new FakePasskeyCeremony({ route: "cross-device", aaguid: ICLOUD })
-    const service = new WebAlphaAuthService({
-      storage: new MemoryStorage(),
-      rpId: "localhost",
-      ceremony,
-      posture: () => "laptop",
-    })
+    const service = laptop(ceremony)
     const created = await service.createPasskey("@alice")
     await service.recoverPasskey(created.credentialId)
     await flush()
-    expect(lastPasskeyEnvironment()?.aaguid).toBe("unknown")
+    expect(last()?.aaguid).toBe("unknown")
 
     await service.recordRecoveryMetadata({
       credentialId: created.credentialId,
@@ -71,19 +81,14 @@ describe("passkey environment collection in the auth service", () => {
     })
     await service.recoverPasskey(created.credentialId)
     await flush()
-    expect(lastPasskeyEnvironment()?.aaguid).toBe(ICLOUD)
+    expect(last()?.aaguid).toBe(ICLOUD)
   })
 
   it("the identity-map record carries the manager id the way mobile records it", async () => {
     stubBrowser()
     const storage = new MemoryStorage()
     const ceremony = new FakePasskeyCeremony({ route: "cross-device", aaguid: ICLOUD })
-    const service = new WebAlphaAuthService({
-      storage,
-      rpId: "localhost",
-      ceremony,
-      posture: () => "laptop",
-    })
+    const service = laptop(ceremony, storage)
     const created = await service.createPasskey("@alice")
     await service.recordRecoveryMetadata({
       credentialId: created.credentialId,
@@ -100,16 +105,45 @@ describe("passkey environment collection in the auth service", () => {
   it("a ceremony the route refuses is still recorded", async () => {
     stubBrowser()
     const ceremony = new FakePasskeyCeremony({ route: "local", aaguid: ICLOUD })
-    const service = new WebAlphaAuthService({
-      storage: new MemoryStorage(),
-      rpId: "localhost",
-      ceremony,
-      posture: () => "laptop",
-    })
-    await expect(service.createPasskey("@alice")).rejects.toMatchObject({
+    await expect(laptop(ceremony).createPasskey("@alice")).rejects.toMatchObject({
       name: "PhoneRequiredError",
     })
     await flush()
-    expect(lastPasskeyEnvironment()).toMatchObject({ aaguid: ICLOUD, posture: "laptop" })
+    expect(last()).toMatchObject({ aaguid: ICLOUD, posture: "laptop" })
+  })
+
+  it("an assertion the route refuses is still recorded, from the credential's record", async () => {
+    stubBrowser()
+    const ceremony = new FakePasskeyCeremony({ route: "cross-device", aaguid: ICLOUD })
+    const service = laptop(ceremony)
+    const created = await service.createPasskey("@alice")
+    await service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xabc",
+      pubkey: created.pubkey,
+      prfSlot: created.prfSlot,
+      prfAaguid: GPM,
+      isMskRoot: true,
+    })
+    ceremony.opts.route = "local"
+    await expect(service.recoverPasskey(created.credentialId)).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+    })
+    await flush()
+    expect(last()).toMatchObject({ aaguid: GPM, posture: "laptop" })
+  })
+
+  it("a Client Hints answer that never settles does not hold the ceremony", async () => {
+    stubBrowser({
+      userAgentData: { mobile: false, getHighEntropyValues: () => new Promise(() => {}) },
+    })
+    const ceremony = new FakePasskeyCeremony({ route: "cross-device", aaguid: ICLOUD })
+    const service = laptop(ceremony)
+    const created = await service.createPasskey("@alice")
+    expect(created.prfSlot).toBe("first")
+    await expect(service.recoverPasskey(created.credentialId)).resolves.toMatchObject({
+      credentialId: created.credentialId,
+    })
+    expect(last()).toBeNull()
   })
 })

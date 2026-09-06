@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { currentDevicePosture, type DevicePosture } from "../../platform/auth/devicePosture"
-import type { PhoneReach } from "../../platform/auth/passkeyCapabilities"
-import { PhoneUnreachableError } from "../../platform/auth/passkeyErrors"
+import {
+  type DevicePosture,
+  type PhoneReach,
+  PhoneUnreachableError,
+  currentDevicePosture,
+} from "@obsidion/passkey-web"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 
 /**

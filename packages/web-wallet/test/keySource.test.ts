@@ -24,7 +24,7 @@ vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
 }))
 
 const { resolveKeySource } = await import("../src/features/onboarding/oxideOnboarding")
-const { NoPrfError, RotatedCredentialError } = await import("../src/platform/auth/passkeyErrors")
+const { NoPrfError, RotatedCredentialError } = await import("@obsidion/passkey-web")
 
 const held = { credentialId: "cred-held" }
 

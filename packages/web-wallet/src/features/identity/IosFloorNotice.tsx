@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react"
+import {
+  IOS_FLOOR_COPY,
+  currentDevicePosture,
+  currentUserAgentInfo,
+  iosBelowFloor,
+} from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
-import { currentDevicePosture } from "../../platform/auth/devicePosture"
-import { currentUserAgentInfo, iosBelowFloor } from "../../platform/auth/userAgentInfo"
 
 /**
  * A warning, never a block, for a phone whose browser claims an iOS below the passkey floor. The
@@ -23,9 +27,7 @@ export function IosFloorNotice() {
   if (!below) return null
   return (
     <p className="ww-invite-modal-error" role="alert" data-testid="ios-floor-notice">
-      <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> Passkeys on iOS before
-      18.4 had a known bug in this step. If it fails, check Settings for an iOS update and try
-      again.
+      <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> {IOS_FLOOR_COPY}
     </p>
   )
 }

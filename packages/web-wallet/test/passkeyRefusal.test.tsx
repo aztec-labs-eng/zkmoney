@@ -26,7 +26,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { PasskeyRefusal, refusalFor } = await import("../src/features/identity/PasskeyRefusal")
-const errors = await import("../src/platform/auth/passkeyErrors")
+const errors = await import("@obsidion/passkey-web")
 
 let container: HTMLDivElement
 let root: Root
