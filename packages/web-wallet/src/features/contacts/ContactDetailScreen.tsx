@@ -102,7 +102,11 @@ export function ContactDetailScreen() {
   const chatFooter = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = chatBody.current
-    if (phone) chatFooter.current?.scrollIntoView({ block: "end" })
+    if (phone) {
+      const footer = chatFooter.current
+      const latest = footer?.getClientRects().length ? footer : el?.lastElementChild
+      latest?.scrollIntoView({ block: "end" })
+    }
     else if (el) el.scrollTop = el.scrollHeight
   }, [messages, phone])
 

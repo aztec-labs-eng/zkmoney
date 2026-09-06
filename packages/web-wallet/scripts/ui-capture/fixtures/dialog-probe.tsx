@@ -1,6 +1,7 @@
 // Browser-test harness; this module is never imported by the application.
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
+import { ContactStorage } from "@obsidion/front-core"
 import { Modal } from "../../../src/ui/Modal"
 
 function Probe() {
@@ -24,4 +25,14 @@ export function mountDialogProbe() {
   const host = document.createElement("div")
   document.body.append(host)
   createRoot(host).render(<Probe />)
+}
+
+/** Preserve real stored history while removing the payable tag for the footerless case. */
+export async function seedAddressOnlyConversation() {
+  const contacts = ContactStorage.get()
+  const ada = (await contacts.getEntries()).find((entry) => entry.tag === "ada")!
+  await contacts.modifyEntry({ ...ada, tag: undefined }, { address: ada.address })
+  window.scrollTo(0, 0)
+  window.history.pushState({}, "", `/contacts/${ada.address}`)
+  window.dispatchEvent(new PopStateEvent("popstate"))
 }

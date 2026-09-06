@@ -281,6 +281,7 @@ export function WithdrawToWalletModal({
                   aria-label="Amount"
                   inputMode="decimal"
                   autoFocus
+                  data-autofocus
                   placeholder={`Minimum ${usdFigure(String(minimum))}`}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}

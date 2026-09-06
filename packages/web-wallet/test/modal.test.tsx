@@ -66,6 +66,32 @@ describe("Modal", () => {
     expect(document.activeElement).toBe(opener)
   })
 
+  it("honors explicit field focus on initial show and native busy reopen", async () => {
+    await render(<Modal title="Amount"><input aria-label="Amount" data-autofocus /></Modal>)
+    const input = container.querySelector("input")!
+    expect(document.activeElement).toBe(input)
+    const frame = dialog() as HTMLDialogElement
+    await act(async () => { frame.open = false; frame.dispatchEvent(new Event("close")) })
+    expect(frame.open).toBe(true)
+    expect(document.activeElement).toBe(input)
+  })
+
+  it("reopens after native dismissal changes the step without removing the frame", async () => {
+    function Steps() {
+      const [step, setStep] = React.useState("confirm")
+      return <Modal title={step} onClose={() => setStep("amount")}>
+        {step === "confirm" ? <button>Confirm</button> : <input aria-label="Amount" data-autofocus />}
+      </Modal>
+    }
+    await render(<Steps />)
+    const frame = dialog() as HTMLDialogElement
+    await act(async () => { frame.open = false; frame.dispatchEvent(new Event("close")) })
+    expect(frame).toBe(dialog())
+    expect(frame.open).toBe(true)
+    expect(frame.getAttribute("aria-label")).toBe("amount")
+    expect(document.activeElement).toBe(container.querySelector("input"))
+  })
+
   it("falls back to the title for its name", async () => {
     await render(
       <Modal title="Send" onClose={() => {}}>

@@ -4,17 +4,30 @@ import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/** React autofocus runs while the native dialog is hidden; explicit targets are focused after show. */
+function focusDialog(dialog: HTMLDialogElement) {
+  const requested = dialog.querySelector<HTMLElement>("[data-autofocus], .ww-autofocus input")
+  if (requested && requested.closest("dialog") === dialog && !requested.matches(":disabled")) {
+    requested.focus()
+    if (document.activeElement === requested) return
+  }
+  const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
+  ;(card ?? dialog).focus()
+}
+
 /** Native modal dialogs make the background inert and keep nested sheets in focus order. */
 function useDialogFocus() {
   const overlay = useRef<HTMLDialogElement>(null)
   const opener = useRef<Element | null>(null)
   const closing = useRef(false)
+  const opened = useRef(false)
   const cleanupCloseEvents = useRef(0)
   useLayoutEffect(() => {
     closing.current = false
     const dialog = overlay.current
     return () => {
       closing.current = true
+      opened.current = false
       const focused = document.activeElement
       const destination = focused instanceof HTMLElement && focused !== document.body && !dialog?.contains(focused) ? focused : null
       if (dialog?.open) {
@@ -36,10 +49,10 @@ function useDialogFocus() {
     if (!dialog?.isConnected || closing.current) return
     opener.current = document.activeElement
     dialog.showModal()
-    const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
-    ;(card ?? dialog).focus()
+    opened.current = true
+    focusDialog(dialog)
   }, [])
-  return { overlay, closing, cleanupCloseEvents }
+  return { overlay, closing, opened, cleanupCloseEvents }
 }
 
 const FrameContext = createContext(false)
@@ -52,13 +65,17 @@ export function ModalFrame({ label, role = "dialog", onClose, children }: {
   onClose?: () => void
   children: ReactNode
 }) {
-  const { overlay, closing, cleanupCloseEvents } = useDialogFocus()
+  const { overlay, closing, opened, cleanupCloseEvents } = useDialogFocus()
   useLayoutEffect(() => {
     const dialog = overlay.current
+    // Native dismissal may change the step while keeping this frame mounted.
+    if (opened.current && dialog?.isConnected && !dialog.open && !closing.current) {
+      dialog.showModal()
+      focusDialog(dialog)
+    }
     // A replaced sequence card can remove the focused control without replacing the dialog.
     if (dialog?.open && document.activeElement === document.body) {
-      const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
-      ;(card ?? dialog).focus()
+      focusDialog(dialog)
     }
   })
   const onKeyDown = (e: KeyboardEvent<HTMLDialogElement>) => {
@@ -112,8 +129,7 @@ export function ModalFrame({ label, role = "dialog", onClose, children }: {
         if (onClose) onClose()
         else {
           dialog.showModal()
-          const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
-          ;(card ?? dialog).focus()
+          focusDialog(dialog)
         }
       }}
       // A top sheet must not trigger an underlying panel’s document outside-click listener.

@@ -227,6 +227,7 @@ export function NewLinkScreen() {
                     placeholder={`Minimum $${MIN_AMOUNT}`}
                     inputMode="decimal"
                     autoFocus
+                    className="ww-autofocus"
                     value={amount}
                     onChange={setAmount}
                     onSubmit={() => canNext && setPhase("options")}

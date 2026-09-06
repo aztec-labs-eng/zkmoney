@@ -219,6 +219,7 @@ export function DepositExitModal({
                 label="Ethereum address"
                 placeholder="0x…"
                 autoFocus
+                className="ww-autofocus"
                 value={destination}
                 onChange={setDestination}
                 error={
