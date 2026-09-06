@@ -173,6 +173,10 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
       const amount = page.getByRole("textbox", { name: "Amount", exact: true })
       await amount.waitFor()
       assert.equal(await amount.evaluate((node) => node === document.activeElement), true, "an explicit Amount autofocus survives native dialog opening")
+      await amount.evaluate((node) => node.blur())
+      // Programmatic click preserves the non-focusing tap behavior seen on phone buttons.
+      await page.getByRole("button", { name: "MAX", exact: true }).evaluate((node) => node.click())
+      assert.equal(await amount.evaluate((node) => node === document.activeElement), false, "ordinary form updates must not refocus a deliberately blurred field")
       await amount.fill("24")
       await page.getByRole("button", { name: "Send money", exact: true }).click()
       const send = page.locator('dialog[aria-label="Send"]')

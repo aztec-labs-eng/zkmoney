@@ -76,6 +76,17 @@ describe("Modal", () => {
     expect(document.activeElement).toBe(input)
   })
 
+  it("keeps a deliberately blurred field unfocused on an ordinary rerender", async () => {
+    const form = () => <Modal title="Amount"><input data-autofocus /></Modal>
+    await render(form())
+    const input = container.querySelector("input")!
+    expect(document.activeElement).toBe(input)
+    input.blur()
+    expect(document.activeElement).toBe(document.body)
+    await render(form())
+    expect(document.activeElement).toBe(container.querySelector(".ww-modal"))
+  })
+
   it("reopens after native dismissal changes the step without removing the frame", async () => {
     function Steps() {
       const [step, setStep] = React.useState("confirm")

@@ -75,7 +75,8 @@ export function ModalFrame({ label, role = "dialog", onClose, children }: {
     }
     // A replaced sequence card can remove the focused control without replacing the dialog.
     if (dialog?.open && document.activeElement === document.body) {
-      focusDialog(dialog)
+      const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
+      ;(card ?? dialog).focus()
     }
   })
   const onKeyDown = (e: KeyboardEvent<HTMLDialogElement>) => {
