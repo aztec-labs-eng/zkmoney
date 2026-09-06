@@ -192,7 +192,7 @@ describe("sandbox profile document", () => {
 
   it("refuses an envelope that predates the newest sandbox deployment", async () => {
     const manifest = manifestDoc()
-    manifest.deployments.push({ ...manifest.deployments[0], portal: "0x" + "9".repeat(40) })
+    manifest.deployments.push({ ...manifest.deployments[0], label: "v5", portal: "0x" + "9".repeat(40) })
     await expect(build({ manifest })).rejects.toThrow(/newest sandbox deployment/)
   })
 
