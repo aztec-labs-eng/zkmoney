@@ -705,8 +705,10 @@ export function OnboardingScreen({
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
   const steerToInvite = (notice?: InviteNotice) => {
-    // Every way back to the invitation leaves no gate waiting behind the closed sheet.
+    // Every way back to the invitation leaves no gate waiting behind the closed sheet, and no
+    // refusal from the last attempt hiding the next one's actions.
     cancelGate()
+    setModalRefusal(undefined)
     setInviteNotice(notice)
     setStep("invite")
     if (pathname.startsWith("/claim")) go("/claim")

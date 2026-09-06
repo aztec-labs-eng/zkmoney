@@ -39,6 +39,7 @@ import {
 } from "../../platform/xmtp/xmtpLifecycle"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import { runUserFlow } from "../provingGate"
 import { resolveTagForCommit } from "./registryResolution"
 import { markRequestPaidById } from "./requestActions"
@@ -123,7 +124,7 @@ async function sendToContactFlow(
     throw new Error(`@${args.tag} no longer matches this payment request — payment cancelled`)
   }
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
-    claimSponsorContext(deps),
+    claimSponsorContext(deps, RAIL_REGISTERED),
     deps.tokenService.fetchTokenInformation(),
     deps.account.makeSpendMetadataResolver(),
   ])
@@ -194,7 +195,7 @@ async function sendToContactFlow(
   } finally {
     provingProgress.off("stage-start", onMining)
   }
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   const txHash = result.txHash
   onStage("submitting")

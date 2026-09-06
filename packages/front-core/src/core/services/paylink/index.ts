@@ -26,3 +26,17 @@ export type {
   ReconcilerStorage,
   PaylinkClaimReconcilerDeps,
 } from "./PaylinkClaimReconciler"
+export {
+  PendingPaylinkMigrationStore,
+  PENDING_PAYLINK_MIGRATION_STORAGE_KEY,
+} from "./PendingPaylinkMigrationStore"
+export type {
+  PendingPaylinkMigrationRecord,
+  PendingPaylinkMigrationStatus,
+} from "./PendingPaylinkMigrationStore"
+export {
+  PendingPaylinkMigrationService,
+  PAYLINK_MIGRATION_PRODUCER_ID,
+  paylinkReclaimableNotificationId,
+} from "./PendingPaylinkMigrationService"
+export type { PendingPaylinkMigrationServiceDeps } from "./PendingPaylinkMigrationService"

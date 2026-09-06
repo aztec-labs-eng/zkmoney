@@ -11,6 +11,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { resolveTagViaRegistry } from "../../src/oxide/registryTagResolution"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
+const AMR = "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"11".repeat(32)}`
 const MANIFEST_URL = "http://registry.local/oxide/dev.json"
@@ -18,14 +19,14 @@ const MANIFEST_URL = "http://registry.local/oxide/dev.json"
 function stubClient(): PublicClient {
   return {
     readContract: async ({ functionName }: { functionName: string }) => {
-      if (functionName === "userByNameHash") return ACCOUNT
-      if (functionName === "getUser")
+      if (functionName === "ownerOf") return ACCOUNT
+      if (functionName === "hasUserRecord") return true
+      if (functionName === "getUserRecord")
         return {
-          nameHash: "0x00",
           l2Address: L2_ADDRESS,
           rollupVersion: 4n,
-          stealthPublicKey: { x: 1n, y: 2n },
-          resolver: ACCOUNT,
+          publicKey: { x: 1n, y: 2n },
+          resolverOperator: ACCOUNT,
         }
       if (functionName === "getData") return "0x"
       throw new Error(`unexpected read: ${functionName}`)
@@ -44,6 +45,7 @@ const TUPLE: OxideEnvTuple = {
   pcr0: "",
   rollupVersion: "4",
   registry: REGISTRY,
+  accountMetadataRegistry: AMR,
   ensDomain: "oxidestaging.eth",
 }
 
@@ -59,7 +61,8 @@ function manifest(): unknown {
           l2Token: TUPLE.l2Token,
           enclaveUrl: TUPLE.enclaveUrl,
           rollupVersion: TUPLE.rollupVersion,
-          registry: TUPLE.registry,
+          nameRegistry: TUPLE.registry,
+          accountMetadataRegistry: TUPLE.accountMetadataRegistry,
           ensDomain: TUPLE.ensDomain,
         },
       },

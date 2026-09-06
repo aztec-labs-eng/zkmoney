@@ -17,6 +17,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 import { PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
 import {
   fetchSignupResolverOperator,
+  NO_NAME_PORTAL_RECIPIENT,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
   resolveStoredR1Key,
@@ -36,7 +37,12 @@ const DEV_TUPLE = {
 const RESOLVER = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 
 describe("oxideEnvFromTuple", () => {
-  const OPTS = { resolverOperator: RESOLVER, l1ChainId: 11155111, accountFactory: FACTORY }
+  const OPTS = {
+    resolverOperator: RESOLVER,
+    l1ChainId: 11155111,
+    accountFactory: FACTORY,
+    namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
+  }
 
   it("maps the registration block (supplied factory → factory, string rollupVersion → bigint, token → feeToken)", () => {
     const env = oxideEnvFromTuple(DEV_TUPLE, OPTS)
@@ -49,6 +55,7 @@ describe("oxideEnvFromTuple", () => {
       rollupVersion: 3n,
       l1ChainId: 11155111,
       feeToken: "0x0000000000000000000000000000000000000004",
+      namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
     })
   })
 
@@ -92,7 +99,7 @@ describe("fetchSignupResolverOperator", () => {
   afterEach(() => vi.resetAllMocks())
 
   const LIVE_TUPLE = {
-    registry: "0x0000000000000000000000000000000000000001",
+    accountMetadataRegistry: "0x0000000000000000000000000000000000000011",
     pool: "0x0000000000000000000000000000000000000002",
     depositFeeStore: "0x0000000000000000000000000000000000000003",
     resolverGatewayUrl: "https://gw.example",
@@ -106,7 +113,10 @@ describe("fetchSignupResolverOperator", () => {
     const owner = await fetchSignupResolverOperator({} as never, LIVE_TUPLE, Network.TESTNET)
 
     expect(owner).toBe(RESOLVER)
-    expect(sdkMocks.fetchSipaResolverOperators).toHaveBeenCalledWith({}, LIVE_TUPLE.registry)
+    expect(sdkMocks.fetchSipaResolverOperators).toHaveBeenCalledWith(
+      {},
+      LIVE_TUPLE.accountMetadataRegistry,
+    )
     expect(sdkMocks.selectManifestResolverOperator).toHaveBeenCalledWith(records, {
       pool: LIVE_TUPLE.pool,
       depositFeeStore: LIVE_TUPLE.depositFeeStore,

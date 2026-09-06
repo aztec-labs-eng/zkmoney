@@ -253,7 +253,8 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => 
   buildRetrySignDeps: h.buildRetrySignDeps,
 }))
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
-// no L1. The tuple carries pool/depositFeeStore/token so the SIPA deriver constructs offline.
+// no L1. The tuple carries pool/depositFeeStore/token/accountMetadataRegistry so the SIPA deriver
+// constructs offline.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: vi.fn(async () => h.tuple),
@@ -271,6 +272,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
       depositFeeStore: "0x00000000000000000000000000000000000000e2",
       token: "0x00000000000000000000000000000000000000e3",
       registry: "0x00000000000000000000000000000000000000e4",
+      accountMetadataRegistry: "0x00000000000000000000000000000000000000e8",
       sipaFactory: "0x00000000000000000000000000000000000000e7",
       rollupVersion: "3",
       ensDomain: "zk.money",
@@ -283,6 +285,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
       rollupVersion: 3n,
       l1ChainId: 11155111,
       feeToken: "0x00000000000000000000000000000000000000e3",
+      namePortalRecipient: `0x${"00".repeat(32)}`,
     },
     publicClient: {},
   })),
@@ -1060,6 +1063,9 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     )
     expect(container.textContent).toContain("landing-signin")
     expect(container.querySelector('[data-testid="create-refused"]')).toBeNull()
+    // The next attempt starts clean: the refusal that ended the last one hides nothing now.
+    await click("landing-signin")
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
   })
 
   it("on a laptop the create step shows the phone steps until Continue, and Cancel releases the gate", async () => {

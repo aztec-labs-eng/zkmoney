@@ -39,7 +39,7 @@ describe("resolveBootConfig", () => {
 
     const { config, provenance } = await resolveBootConfig(env, { fetchImpl: bothDocuments() })
 
-    expect(config.registry).toBe(MANIFEST_SHARED.accountRegistry)
+    expect(config.registry).toBe(MANIFEST_SHARED.nameRegistry)
     expect(provenance.profileId).toBe("staging-v5")
   })
 
@@ -103,7 +103,7 @@ describe("configResolvedEvent", () => {
       // and on a deployed tier this value comes from SSM.
       l1Rpc: expect.stringMatching(/^sepolia\.staging\.example \([0-9a-f]{8}\)$/),
       l1RpcSource: "profile",
-      registry: MANIFEST_SHARED.accountRegistry,
+      registry: MANIFEST_SHARED.nameRegistry,
       registrationController: MANIFEST_SHARED.registrationController,
       registrationControllerSource: "manifest",
     })

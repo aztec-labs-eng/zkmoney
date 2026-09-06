@@ -1,0 +1,185 @@
+/**
+ * The two reads a visitor's link page gates on: this browser's own cash-out of the link, and how
+ * many voucher uses the link's escrow still holds.
+ *
+ * Both decide whether a holder is offered a way to get their money, so both fail in the same
+ * direction: a wrong answer either hands over a cash-out the escrow cannot pay for, or tells
+ * someone their funds are gone while they sit in escrow.
+ */
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+
+const records: { list: unknown[] } = { list: [] }
+const linkVoucherUses = vi.fn()
+
+vi.mock("../src/features/withdraw/useWithdrawals", () => ({
+  useWithdrawals: () => ({ records: records.list }),
+}))
+vi.mock("../src/features/paylink/paylinkExit", () => ({
+  // The fragment IS the hash here: the mapping is `paylinkExit`'s to test, not this one's.
+  linkEscrowInitHash: (fragment: string) => `hash:${fragment}`,
+  linkVoucherUses: (...args: unknown[]) => linkVoucherUses(...args),
+}))
+// Stable identities: `useLinkExitDeps` memoises on these, and a fresh object per render would
+// re-run the read effect on every render it caused.
+const CTX = {
+  account: { obsidionAccount: undefined },
+  asset: { tokenService: undefined, teeSigner: { _id: "signer" } },
+  aztec: { obsidionWallet: { _id: "wallet" }, rollupAddress: "0xrollup" },
+  cs: { contractService: { _id: "cs" } },
+}
+vi.mock("@obsidion/front-core", () => ({
+  useAccountContext: () => CTX.account,
+  useAssetContext: () => CTX.asset,
+  useAztecContext: () => CTX.aztec,
+  useContractServiceContext: () => CTX.cs,
+}))
+
+const { useLinkVoucher, useLinkWithdrawal } = await import(
+  "../src/features/paylink/usePaylinkDeps"
+)
+
+const link = (fragment: string, over: Record<string, unknown> = {}) =>
+  ({ fragment, status: "unclaimed", flavor: "direct", ...over }) as never
+
+let container: HTMLDivElement
+let root: Root
+
+beforeAll(() => {
+  ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+})
+
+beforeEach(() => {
+  records.list = []
+  linkVoucherUses.mockReset()
+  linkVoucherUses.mockReturnValue(new Promise<number>(() => {}))
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  vi.useRealTimers()
+})
+
+/**
+ * Mounts ONE component and re-renders it with a new fragment, so a fragment change is a prop
+ * change under a mounted route rather than a remount. A remount clears the hook's state for free,
+ * which is exactly the case these tests must not be measuring.
+ */
+function harness<T>(read: (fragment: string) => T): {
+  seen: T[]
+  render: (fragment: string) => void
+  renderAsync: (fragment: string) => Promise<void>
+} {
+  const seen: T[] = []
+  const Probe = ({ fragment }: { fragment: string }) => {
+    seen.push(read(fragment))
+    return <span>{fragment}</span>
+  }
+  const render = (fragment: string) => act(() => root.render(<Probe fragment={fragment} />))
+  return {
+    seen,
+    render,
+    renderAsync: async (fragment: string) => {
+      await act(async () => root.render(<Probe fragment={fragment} />))
+    },
+  }
+}
+
+describe("this browser's own cash-out of a link", () => {
+  it("reports a withdrawal that is on its way", () => {
+    records.list = [{ paylinkInitHash: "hash:frag-a", phase: "finalizing_l1" }]
+    const h = harness((f) => useLinkWithdrawal(link(f)))
+    h.render("frag-a")
+
+    expect((h.seen.at(-1) as { phase: string }).phase).toBe("finalizing_l1")
+  })
+
+  it("reports no withdrawal for a failed cash-out, so the funded link stays retryable", () => {
+    // `cashOutLink` throws only pre-mine, so a failed record means the escrow still holds the
+    // money. Reporting it would say "You withdrew" and take the retry away.
+    records.list = [{ paylinkInitHash: "hash:frag-a", phase: "failed", error: "proving failed" }]
+    const h = harness((f) => useLinkWithdrawal(link(f)))
+    h.render("frag-a")
+
+    expect(h.seen.at(-1)).toBeUndefined()
+  })
+
+  it("finds the retry that worked past the attempt that did not", () => {
+    records.list = [
+      { paylinkInitHash: "hash:frag-a", phase: "failed" },
+      { paylinkInitHash: "hash:frag-a", phase: "l2_mined" },
+    ]
+    const h = harness((f) => useLinkWithdrawal(link(f)))
+    h.render("frag-a")
+
+    expect((h.seen.at(-1) as { phase: string }).phase).toBe("l2_mined")
+  })
+
+  it("ignores another link's withdrawal", () => {
+    records.list = [{ paylinkInitHash: "hash:frag-b", phase: "l2_mined" }]
+    const h = harness((f) => useLinkWithdrawal(link(f)))
+    h.render("frag-a")
+
+    expect(h.seen.at(-1)).toBeUndefined()
+  })
+})
+
+describe("the voucher uses a link's escrow holds", () => {
+  it("withholds an answer until this link's own read settles", async () => {
+    let settle: (n: number) => void = () => {}
+    linkVoucherUses.mockReturnValue(new Promise<number>((res) => (settle = res)))
+    const h = harness((f) => useLinkVoucher(link(f)).uses)
+    h.render("frag-a")
+
+    expect(h.seen.at(-1)).toBeUndefined()
+    await act(async () => settle(2))
+    expect(h.seen.at(-1)).toBe(2)
+  })
+
+  it("drops the previous link's answer when the fragment changes under a mounted route", async () => {
+    const h = harness((f) => useLinkVoucher(link(f)).uses)
+    linkVoucherUses.mockResolvedValue(2)
+    await h.renderAsync("frag-a")
+    expect(h.seen.at(-1)).toBe(2)
+
+    // frag-b's read is still in flight. Carrying frag-a's 2 over would offer a cash-out the
+    // replacement link may have no voucher to pay for.
+    let settle: (n: number) => void = () => {}
+    linkVoucherUses.mockReturnValue(new Promise<number>((res) => (settle = res)))
+    h.render("frag-b")
+    expect(h.seen.at(-1)).toBeUndefined()
+
+    await act(async () => settle(0))
+    expect(h.seen.at(-1)).toBe(0)
+  })
+
+  it("settles a link whose read never answers on no voucher, and re-arms for the next one", async () => {
+    vi.useFakeTimers()
+    const h = harness((f) => useLinkVoucher(link(f)).uses)
+    h.render("frag-a")
+
+    expect(h.seen.at(-1)).toBeUndefined()
+    await act(async () => void vi.advanceTimersByTime(12_000))
+    expect(h.seen.at(-1)).toBe(0)
+
+    // The next fragment gets its own deadline. Without one it inherits the fired timer and, with
+    // its own answer cleared, never settles — the page holds its buttons forever.
+    h.render("frag-b")
+    expect(h.seen.at(-1)).toBeUndefined()
+    await act(async () => void vi.advanceTimersByTime(12_000))
+    expect(h.seen.at(-1)).toBe(0)
+  })
+
+  it("answers 0 for a link no voucher could apply to, without reading the chain", () => {
+    const h = harness((f) => useLinkVoucher(link(f, { flavor: "email" })).uses)
+    h.render("frag-a")
+
+    expect(h.seen.at(-1)).toBe(0)
+    expect(linkVoucherUses).not.toHaveBeenCalled()
+  })
+})

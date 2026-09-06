@@ -1,0 +1,135 @@
+/**
+ * The bearer cash-out's bookkeeping. The burn itself is the sdk's and is covered on a sandbox; what
+ * is web-specific is what the browser persists about it — a withdrawal record nobody signed in
+ * owns, in the same store as the wallet's own, so the tracker finalizes it like any other.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { parseUnits, type Address, type Hex } from "viem"
+import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+
+const L2_TX = `0x${"0a".repeat(32)}` as Hex
+const RECIPIENT = `0x${"dd".repeat(20)}` as Address
+const INIT_HASH = "0xescrow-init-hash"
+/** The escrow's whole balance; the burn takes all of it and the portal pays the tip out of it. */
+const ESCROW = parseUnits("25", 18)
+
+vi.mock("../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/env")>()),
+  getConfig: () => ({ network: "sandbox", l1ChainId: 11155111 }),
+  l1Transport: () => ({}),
+}))
+// An empty tuple resolves no withdrawal wiring, so the record carries no deployment and the chain
+// watcher is skipped — the assertions here are about what the burn writes, not about finalization.
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  getOxideTuple: async () => ({}),
+  l1PublicClient: () => ({ readContract: async () => 0n }),
+}))
+const { claimSponsorRail } = vi.hoisted(() => ({
+  claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
+}))
+vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorRail }))
+
+const { exitPaylinkWithVoucher, paylinkVoucherUses } = vi.hoisted(() => ({
+  exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
+    txHash: L2_TX,
+    blockNumber: 42,
+    amount: ESCROW,
+    l1Recipient: RECIPIENT,
+  })),
+  paylinkVoucherUses: vi.fn(async () => 1),
+}))
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  decodePaylinkInline: () => ({
+    amount: ESCROW,
+    initHash: { toString: () => INIT_HASH },
+    paylinkType: "paylink_direct",
+  }),
+  exitPaylinkWithVoucher,
+  paylinkVoucherUses,
+}))
+
+const { cashOutLink, cashOutNet, linkVoucherUses } = await import(
+  "../src/features/paylink/paylinkExit"
+)
+const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+
+const deps = (compliant = true) =>
+  ({
+    wallet: { node: {}, pxe: {} },
+    contractService: { getContractAddress: async () => ({ toString: () => "0xtoken" }) },
+    teeSigner: { _id: "enclave" },
+    screener: { screen: async () => ({ compliant, reason: { message: "Sanctioned address" } }) },
+  } as unknown as Parameters<typeof cashOutLink>[0])
+
+describe("cashOutLink", () => {
+  beforeEach(async () => {
+    localStorage.clear()
+    await getWithdrawalStore().clearAll()
+    vi.clearAllMocks()
+  })
+
+  it("records the burn as a paylink cash-out, with what the recipient is left with", async () => {
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT)
+
+    expect(record.phase).toBe("l2_mined")
+    expect(record.recipient).toBe(RECIPIENT)
+    // Labelled like the account holder's own paylink burn, so the feed, the detail sheet and the
+    // notifications say "paylink" for both.
+    expect(record.source).toBe("paylink")
+    expect(record.recipientProvenance).toBe("saved-recipient")
+    // The escrow the burn spent — how the link page finds this record again.
+    expect(record.paylinkInitHash).toBe(INIT_HASH)
+    expect(record.l2TxHash).toBe(L2_TX)
+    // Gross is the escrow; the display amount is what lands after the portal pays the finalizer.
+    expect(record.rawAmount).toBe(ESCROW.toString())
+    expect(record.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
+    expect(record.amount).toBe("24.9")
+  })
+
+  it("burns through the voucher rail with the link's escrow as the only identity", async () => {
+    await cashOutLink(deps(), "fragment", RECIPIENT)
+
+    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher")
+    const args = exitPaylinkWithVoucher.mock.calls[0]![0] as unknown as Record<string, unknown>
+    expect(args.sponsor).toEqual({ railId: 2 })
+    expect(args.signer).toEqual({ _id: "enclave" })
+    expect((args.l1Recipient as { toString(): string }).toString()).toBe(RECIPIENT)
+  })
+
+  it("refuses a blocked recipient before anything is burned or written", async () => {
+    await expect(cashOutLink(deps(false), "fragment", RECIPIENT)).rejects.toThrow(
+      /Sanctioned address/,
+    )
+
+    expect(exitPaylinkWithVoucher).not.toHaveBeenCalled()
+    expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+
+  it("keeps a failed attempt as a failed record — the escrow still holds the money", async () => {
+    exitPaylinkWithVoucher.mockRejectedValueOnce(new Error("proving died"))
+
+    await expect(cashOutLink(deps(), "fragment", RECIPIENT)).rejects.toThrow(/proving died/)
+
+    const [record] = getWithdrawalStore().list()
+    expect(record!.phase).toBe("failed")
+    expect(record!.error).toBe("proving died")
+    expect(record!.l2TxHash).toBeUndefined()
+  })
+})
+
+describe("linkVoucherUses", () => {
+  it("asks the escrow, on the voucher rail", async () => {
+    expect(await linkVoucherUses(deps(), "fragment")).toBe(1)
+    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher")
+  })
+})
+
+describe("cashOutNet", () => {
+  it("takes the finalizer's tip off the top, and never goes negative", () => {
+    expect(cashOutNet(ESCROW)).toBe(ESCROW - WITHDRAW_PROCESSOR_TIP)
+    // The sdk refuses such a link outright; the sheet must still render a figure.
+    expect(cashOutNet(WITHDRAW_PROCESSOR_TIP / 2n)).toBe(0n)
+  })
+})

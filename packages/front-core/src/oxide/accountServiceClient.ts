@@ -11,6 +11,7 @@
  */
 
 import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
 import { type Hex, encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
 import type { PackedUserOperation } from "@oxide/l1-contracts"
 
@@ -79,8 +80,7 @@ export interface BootstrapKeyProvider {
   signClientDataHash(clientDataHash: Uint8Array): Promise<Hex>
 }
 
-/** The request-auth header the bootstrap-key gate reads (mirrors backend `BOOTSTRAP_SIGNATURE_HEADER`). */
-export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
+export { BOOTSTRAP_SIGNATURE_HEADER }
 
 /**
  * The op fields the sponsorship fixed (the sponsor re-prices gas, so all four are

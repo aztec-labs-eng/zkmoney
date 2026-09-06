@@ -13,7 +13,7 @@ describe("MSK_PRF_SALT", () => {
   })
 
   it("is byte-identical to the wallet's MSK_PRF_SALT so one passkey derives one account", () => {
-    // SHA-256("obsidion.wallet.msk.prf.salt.v1") — @obsidion/sdk alpha/auth/mskPrf.ts. A drift here
+    // SHA-256("obsidion.wallet.msk.prf.salt.v1"), pinned here independently of @obsidion/core. A drift
     // silently derives a DIFFERENT account for the same passkey, breaking the campaign→wallet hand-off.
     expect(Buffer.from(MSK_PRF_SALT).toString("hex")).toBe(
       "a8e51261f6a147fd70b4506ac31275c61255aa4054b8fb72c169a180242fbbc6",

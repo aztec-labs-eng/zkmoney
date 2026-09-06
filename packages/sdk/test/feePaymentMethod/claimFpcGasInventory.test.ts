@@ -1,23 +1,23 @@
 /**
  * The ClaimFPC gas inventory, from every end it has to satisfy.
  *
- * Derivation canary: `deriveClaimFpcGasBudgets` carries its own cross-checks and throws on any of:
+ * Derivation check: `deriveClaimFpcGasBudgets` carries its own cross-checks and throws on any of:
  * `CLAIM_FPC_OVERHEAD_GAS` disagreeing with the kernel's metering constants or the measured table; a
  * fixed-shape model (authorize_intents, account_setup, sipa broadcast, the publish_da chunking) not
- * reproducing its measured marginal to the gas; a worst-case spend budget failing to dominate its
+ * reproducing its measured marginal to the gas; a worst-case spend budget failing to cover its
  * measured shape. Fails when an aztec bump moves the metering constants, when Noir and TS drift
  * apart, or when the checked-in gas table goes stale — the fix is updating the model / re-measuring
  * (CLAIMFPC_GAS_REPORT=1, sdk fpc suites), never editing numbers. The ladder case pins the modeled
  * spend recursion against the vendored oxide token source so a bumped pin that moves the ladder
  * fails here.
  *
- * Declared-limits canary: what a sponsored send declares (`claimFpcSponsoredFee`) has to cover
+ * Declared-limits check: what a sponsored send declares (`claimFpcSponsoredFee`) has to cover
  * every measured tx of its shape and still fit the ceiling the deploy priced from the same numbers
  * — under both policy shapes, since the deployed policy is what picks the declaration. Sandbox fees
  * are ~200,000x below testnet's, so no sandbox suite can catch a declared limit that overshoots a
  * policy ceiling; that arithmetic is pinned here instead.
  *
- * Cap-sizing canary: the flat caps the shipped open policy runs on must dominate every measured
+ * Cap-sizing check: the flat caps the shipped open policy runs on must cover every measured
  * shape AND every per-call inventory sum, which is what makes them a safe declaration for any batch
  * the product actually sends.
  */
@@ -26,11 +26,12 @@ import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
+import { claimFpcGateGas, claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
 import {
   CLAIM_FPC_BATCH_CAPS,
   claimFpcBatchGas,
   claimFpcCallGas,
+  claimFpcGateMarginal,
   claimFpcSponsoredFee,
 } from "../../src/feePaymentMethod/claimFpcBatchGas.js"
 import { claimFpcRefuelFee } from "../../src/feePaymentMethod/claimFpcRefuel.js"
@@ -92,13 +93,59 @@ describe("ClaimFPC gas derivation", () => {
     expect(claimFpcOverheadGas()).toEqual(meterClaimFpcOverheadGas())
   })
 
+  it("charges a name-claim subscribe the overhead plus that gate's own reported gas", () => {
+    // A gate is its own circuit, and gas is metered on side effects: the NameClaim gate emits
+    // none. The only shape the shipped deployment sends through it is the strict rail's
+    // registration broadcast, and a `sponsor` carrying the same lone broadcast differs from it by
+    // exactly the gate — nothing — measured on chain instead of read off the artifact.
+    const gate = claimFpcGateGas("nameClaim")
+    expect(gate).toEqual({ daGas: 0, l2Gas: 0 })
+
+    const strict = CLAIM_FPC_GAS_TABLE["subscribe[nameClaim,sipa_broadcaster.broadcast_sipa]"]!
+    const bare = CLAIM_FPC_GAS_TABLE["sponsor[sipa_broadcaster.broadcast_sipa]"]!
+    expect({ daGas: strict.daGas - bare.daGas, l2Gas: strict.l2Gas - bare.l2Gas }).toEqual(gate)
+  })
+
+  it("charges a registration subscribe the overhead plus the message gate's own reported gas", () => {
+    // The registration gate consumes an L1->L2 message, so unlike the NameClaim gate it emits one
+    // side effect — the consumption nullifier — and the receipt reports it. The same subscribe
+    // shape as the NameClaim case above, measured on chain, is that much dearer.
+    const gate = claimFpcGateGas("registration")
+    expect(gate).toEqual(claimFpcGateMarginal("registration"))
+
+    const { base, mSetup } = deriveClaimFpcGasBudgets()
+    const measured = CLAIM_FPC_GAS_TABLE["subscribe[registration,account_setup]"]!
+    expect({
+      daGas: measured.daGas - mSetup.daGas,
+      l2Gas: measured.l2Gas - mSetup.l2Gas,
+    }).toEqual({ daGas: base.daGas + gate.daGas, l2Gas: base.l2Gas + gate.l2Gas })
+  })
+
+  it("adds the gate's cost to what a registration subscribe declares", () => {
+    const { base, mSetup } = deriveClaimFpcGasBudgets()
+    const gate = claimFpcGateMarginal("registration")!
+    expect(claimFpcBatchGas(callsOf("subscribe[registration,account_setup]"))).toEqual({
+      daGas: base.daGas + gate.daGas + mSetup.daGas,
+      l2Gas: base.l2Gas + gate.l2Gas + mSetup.l2Gas,
+    })
+    // A gate name is not a sponsorable call: only a subscribe's leading leg may carry one.
+    expect(() => claimFpcCallGas({ name: "registration" })).toThrow(/no per-call gas budget/)
+  })
+
+  it("prices a rail without a gate at nothing", () => {
+    // A rail entered by gift refuses every subscribe before any gate runs, so nothing is ever
+    // priced through it; the artifact reader and the client mirror both say zero.
+    expect(claimFpcGateGas("none")).toEqual({ daGas: 0, l2Gas: 0 })
+    expect(claimFpcGateMarginal("none")).toEqual({ daGas: 0, l2Gas: 0 })
+  })
+
   it("derives budgets with every model-vs-measured cross-check passing", () => {
     const budgets = deriveClaimFpcGasBudgets()
     for (const [name, gas] of Object.entries(budgets)) {
       expect(gas.daGas, `${name}.daGas`).toBeGreaterThanOrEqual(0)
       expect(gas.l2Gas, `${name}.l2Gas`).toBeGreaterThan(0)
     }
-    // The base dominates every fixed marginal by construction (it carries the protocol's per-tx gas).
+    // The base exceeds every fixed marginal by construction (it carries the protocol's per-tx gas).
     expect(budgets.base.l2Gas).toBeGreaterThan(budgets.mAuth.l2Gas)
     // Worst-case spend budgets sit strictly above the fixed marginals.
     expect(budgets.mTransfer.l2Gas).toBeGreaterThan(budgets.mSetup.l2Gas)
@@ -130,11 +177,17 @@ describe("ClaimFPC per-call inventory", () => {
     expect(claimFpcCallGas({ name: "entrypoint_setup_intents_only" })).toEqual(budgets.mSetup)
     expect(claimFpcCallGas({ name: "authorize_intents" })).toEqual(budgets.mAuth)
     expect(claimFpcCallGas({ name: "broadcast_sipa" })).toEqual(budgets.mSipa)
+    expect(claimFpcCallGas({ name: "gift_voucher" })).toEqual(budgets.mGift)
     expect(claimFpcCallGas({ name: "transfer" })).toEqual(budgets.mTransfer)
     expect(claimFpcCallGas({ name: "withdraw" })).toEqual(budgets.mWithdraw)
     expect(claimFpcCallGas({ name: "deposit" })).toEqual(budgets.mPaylinkDeposit)
     expect(claimFpcCallGas({ name: "claim" })).toEqual(budgets.mPaylinkClaim)
     expect(claimFpcCallGas({ name: "refund" })).toEqual(budgets.mPaylinkClaim)
+    expect(claimFpcCallGas({ name: "claim_to_l1" })).toEqual(budgets.mPaylinkClaimToL1)
+    // The email flavor's exit shares the name but is not a sponsored shape yet.
+    expect(() => claimFpcCallGas({ name: "claim_to_l1", args: new Array(573) })).toThrow(
+      /email flavor/,
+    )
     // The email claim shares the name; the zkJWT vkey+proof in its args is the discriminator.
     expect(claimFpcCallGas({ name: "claim", args: new Array(573) })).toEqual(
       budgets.mPaylinkEmailClaim,

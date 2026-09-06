@@ -1,12 +1,12 @@
 /**
- * Flip a user's oxide Registry record to the v5 generation on the local sandbox.
+ * Flip a user's oxide user record to the v5 generation on the local sandbox.
  *
- * After a v4→v5 migration, the shared L1 Registry still names the user's v4 L2 address + rollup
- * version, so a v5-band SIPA deposit resolves to the stale generation and the sweep fails closed.
- * The production self-heal is a sponsored `updateUserL2Address` UserOp signed by the account's
- * passkey (r1) key — device infra not yet wired. For the sandbox e2e this script performs the same
- * on-chain record flip directly, by impersonating the user's oxideAccount (which `updateUserL2Address`
- * gates to `msg.sender`) via Anvil.
+ * After a v4→v5 migration, the shared L1 AccountMetadataRegistry still names the user's v4 L2
+ * address + rollup version, so a v5-band SIPA deposit resolves to the stale generation and the
+ * sweep fails closed. The production self-heal is a sponsored `updateL2Address` UserOp signed by
+ * the account's passkey (r1) key — device infra not yet wired. For the sandbox e2e this script
+ * performs the same on-chain record flip directly, by impersonating the user's oxideAccount (which
+ * `updateL2Address` gates to the user or the registration controller) via Anvil.
  *
  * Sandbox-only: it refuses any chain other than 31337.
  *
@@ -35,14 +35,16 @@ const DEFAULT_VERSION = "v5"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
-const ZERO_BYTES32 = `0x${"0".repeat(64)}` as Hex
 
-const registryAbi = parseAbi([
+const metadataRegistryAbi = parseAbi([
   "struct K1Point { uint256 x; uint256 y; }",
-  "struct User { bytes32 nameHash; bytes32 l2Address; uint256 rollupVersion; K1Point publicKey; address resolver; }",
-  "function getUser(address userAddress) view returns (User)",
-  "function updateUserL2Address(bytes32 l2Address, uint256 rollupVersion)",
+  "struct UserRecord { bytes32 l2Address; uint256 rollupVersion; K1Point publicKey; address resolverOperator; }",
+  "function getUserRecord(address user) view returns (UserRecord)",
+  "function hasUserRecord(address user) view returns (bool)",
+  "function updateL2Address(address user, bytes32 l2Address, uint256 rollupVersion)",
 ])
+
+const nameRegistryAbi = parseAbi(["function accountMetadataRegistry() view returns (address)"])
 
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
@@ -53,7 +55,7 @@ function printHelp(): void {
   pnpm oxide:sandbox:flip-registry --account <oxideAccount> --l2Address <0x 32-byte>
 
 Options:
-  --account <address>       The user's L1 oxideAccount (its Registry record is flipped; required)
+  --account <address>       The user's L1 oxideAccount (its user record is flipped; required)
   --l2Address <bytes32>     The new (v5) L2 address to record (required)
   --rollupVersion <n>       Override the recorded rollup version (default: the manifest's)
   --manifestPath <path>     Canonical band manifest file (default: ${DEFAULT_MANIFEST_PATH},
@@ -107,8 +109,8 @@ async function main(): Promise<void> {
 
   const manifest = loadManifest(manifestPath)
   const { tuple } = extractOxideEnvTuple(manifest, version)
-  if (!tuple.registry) throw new Error("manifest is missing shared.accountRegistry")
-  const registry = tuple.registry as Address
+  if (!tuple.registry) throw new Error("manifest is missing shared.nameRegistry")
+  const nameRegistry = tuple.registry as Address
   const rollupVersion = BigInt(values.rollupVersion ?? tuple.rollupVersion)
 
   const publicClient = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
@@ -117,23 +119,37 @@ async function main(): Promise<void> {
     throw new Error(`refusing to run: expected local sandbox chainId 31337 at ${l1RpcUrl}, got ${chainId}`)
   }
 
-  // Fail loudly BEFORE impersonating if the account never signed up in this registry — otherwise the
-  // update reverts with Registry__UserNotFound and the impersonation cleanup is skipped.
-  const before = await publicClient.readContract({
+  // The name registry names its own metadata registry, so a manifest published before oxide added
+  // the key still resolves.
+  const registry =
+    (tuple.accountMetadataRegistry as Address | undefined) ??
+    ((await publicClient.readContract({
+      address: nameRegistry,
+      abi: nameRegistryAbi,
+      functionName: "accountMetadataRegistry",
+    })) as Address)
+
+  // Fail loudly BEFORE impersonating if the account never signed up in this registry — getUserRecord
+  // reverts for a missing record and the impersonation cleanup would be skipped.
+  const present = await publicClient.readContract({
     address: registry,
-    abi: registryAbi,
-    functionName: "getUser",
+    abi: metadataRegistryAbi,
+    functionName: "hasUserRecord",
     args: [account as Address],
   })
-  if ((before.nameHash as Hex) === ZERO_BYTES32) {
+  if (!present) {
     throw new Error(
       `oxideAccount ${account} has no record in registry ${registry} — it never signed up in this ` +
         `band (a shared registry across v4/v5 is required; run the U1 partial-adopt deploy first)`,
     )
   }
-  console.log(
-    `Before: l2Address=${before.l2Address} rollupVersion=${before.rollupVersion} (nameHash=${before.nameHash})`,
-  )
+  const before = await publicClient.readContract({
+    address: registry,
+    abi: metadataRegistryAbi,
+    functionName: "getUserRecord",
+    args: [account as Address],
+  })
+  console.log(`Before: l2Address=${before.l2Address} rollupVersion=${before.rollupVersion}`)
 
   const testClient = createTestClient({ chain: foundry, mode: "anvil", transport: http(l1RpcUrl) })
   const walletClient = createWalletClient({ chain: foundry, transport: http(l1RpcUrl) })
@@ -143,27 +159,27 @@ async function main(): Promise<void> {
     const hash = await walletClient.writeContract({
       account: account as Address,
       address: registry,
-      abi: registryAbi,
-      functionName: "updateUserL2Address",
-      args: [l2Address as Hex, rollupVersion],
+      abi: metadataRegistryAbi,
+      functionName: "updateL2Address",
+      args: [account as Address, l2Address as Hex, rollupVersion],
     })
     await publicClient.waitForTransactionReceipt({ hash })
-    console.log(`updateUserL2Address sent (tx ${hash})`)
+    console.log(`updateL2Address sent (tx ${hash})`)
   } finally {
     await testClient.stopImpersonatingAccount({ address: account as Address })
   }
 
   const after = await publicClient.readContract({
     address: registry,
-    abi: registryAbi,
-    functionName: "getUser",
+    abi: metadataRegistryAbi,
+    functionName: "getUserRecord",
     args: [account as Address],
   })
   console.log(`After:  l2Address=${after.l2Address} rollupVersion=${after.rollupVersion}`)
   if ((after.l2Address as Hex).toLowerCase() !== l2Address.toLowerCase() || after.rollupVersion !== rollupVersion) {
-    throw new Error("registry record did not update to the requested l2Address/rollupVersion")
+    throw new Error("user record did not update to the requested l2Address/rollupVersion")
   }
-  console.log(`✅ Registry record for ${account} flipped to the v5 generation.`)
+  console.log(`✅ User record for ${account} flipped to the v5 generation.`)
 }
 
 main().catch((error) => {
