@@ -1154,7 +1154,7 @@ export function OnboardingScreen({
   )
 
   const modals = step !== "invite" && (
-    <div className="ww-modal-overlay">
+    <>
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
           lands in, so nothing swaps out under the user mid-registration. */}
       {(step === "terms" || step === "create") && (
@@ -1301,7 +1301,7 @@ export function OnboardingScreen({
           }
         />
       )}
-    </div>
+    </>
   )
 
   // The invitation page stays as the backdrop behind every modal step.

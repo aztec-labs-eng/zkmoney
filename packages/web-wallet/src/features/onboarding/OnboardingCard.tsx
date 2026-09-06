@@ -1,9 +1,9 @@
+import { Modal } from "../../ui/Modal"
 import type { ReactNode } from "react"
 import { GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 
 /**
- * The card of one signup step. The screen that owns the step sequence renders the
- * `.ww-modal-overlay` around it. The optional banner is the card's full-bleed header.
+ * One signup step in the shared modal lifecycle. The optional banner spans the card header.
  */
 export function OnboardingCard({
   onClose,
@@ -21,10 +21,11 @@ export function OnboardingCard({
   children: ReactNode
 }) {
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className={["ww-modal", narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")}
+    <Modal
+      variant="bare"
+      label="Account setup"
+      onClose={onClose}
+      className={[narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")}
     >
       {banner && (
         <div className="ww-invite-banner" role="status">
@@ -38,7 +39,7 @@ export function OnboardingCard({
         </div>
       )}
       {children}
-    </div>
+    </Modal>
   )
 }
 
