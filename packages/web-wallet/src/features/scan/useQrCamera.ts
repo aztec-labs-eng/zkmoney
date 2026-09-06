@@ -22,7 +22,11 @@ export function useQrCamera(enabled: boolean, onPayload: (text: string) => void)
   useEffect(() => {
     if (!enabled) return
     if (!video) {
-      setState({ kind: "unavailable", message: "Camera preview is unavailable. Paste a code below." })
+      setState((previous) =>
+        previous.kind === "denied" || previous.kind === "unavailable" || previous.kind === "decode-error"
+          ? previous
+          : { kind: "unavailable", message: "Camera preview is unavailable. Paste a code below." },
+      )
       return
     }
     if (!navigator.mediaDevices?.getUserMedia) {

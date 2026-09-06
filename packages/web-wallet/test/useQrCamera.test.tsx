@@ -1,6 +1,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { CameraState } from "../src/features/scan/cameraSession"
 import { useQrCamera } from "../src/features/scan/useQrCamera"
 
 const instances = vi.hoisted(
@@ -8,7 +9,7 @@ const instances = vi.hoisted(
     [] as Array<{
       stop: ReturnType<typeof vi.fn>
       start: ReturnType<typeof vi.fn>
-      options: { onPayload: (text: string) => void }
+      options: { onPayload: (text: string) => void; onState: (state: CameraState) => void }
     }>,
 )
 vi.mock("../src/features/scan/cameraSession", () => ({
@@ -16,7 +17,7 @@ vi.mock("../src/features/scan/cameraSession", () => ({
     start = vi.fn(async () => {})
     stop = vi.fn()
     setTorch = vi.fn()
-    constructor(public options: { onPayload: (text: string) => void }) {
+    constructor(public options: { onPayload: (text: string) => void; onState: (state: CameraState) => void }) {
       instances.push(this)
     }
   },
@@ -101,6 +102,14 @@ describe("useQrCamera lifecycle", () => {
     act(() => root.render(<Harness />))
     expect(instances).toHaveLength(2)
     expect(instances[1].start).toHaveBeenCalledOnce()
+  })
+  it.each(["denied", "unavailable", "decode-error"] as const)("preserves %s recovery copy when its panel detaches the video", (kind) => {
+    act(() => root.render(<Harness />))
+    const failure = { kind, message: `Specific ${kind} recovery instructions` }
+    act(() => instances[0].options.onState(failure))
+    act(() => root.render(<Harness attachVideo={false} />))
+    expect(camera.state).toEqual(failure)
+    expect(instances[0].stop).toHaveBeenCalledOnce()
   })
   it("retains an unavailable state when the browser has no media API", () => {
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined })
