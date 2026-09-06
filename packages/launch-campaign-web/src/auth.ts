@@ -2,14 +2,25 @@
 // better-auth's siwe plugin — no OAuth redirect, so there is no return-leg URL to build here).
 // Everything else on the joined screens still comes from src/mocks until ULT-453 lands.
 import { mockUser, tagForHandle, type WaitlistUser } from "./mocks"
+import type { SessionUser } from "./registration/campaignAccount"
 
 interface SessionResponse {
-  user: {
-    name: string
-    image?: string | null
-    handle?: string | null
-    inviteCountGeneral?: number | null
-    inviteCountShareOnX?: number | null
+  user: SessionUser
+}
+
+/**
+ * A session's user as the joined screens take it. A signed-in user who hasn't reserved a name yet
+ * has no `handle`; the siwe plugin's `name` is the raw wallet address, never a tag. "No handle" is
+ * "not on the waitlist" (pick a name), never the address rendered as the tag.
+ */
+export function toWaitlistUser(user: SessionUser): WaitlistUser | null {
+  if (!user.handle) return null
+  return {
+    handle: user.handle,
+    tag: tagForHandle(user.handle),
+    avatarUrl: user.image || mockUser.avatarUrl,
+    inviteCountGeneral: user.inviteCountGeneral ?? 0,
+    inviteCountShareOnX: user.inviteCountShareOnX ?? 0,
   }
 }
 
@@ -33,17 +44,5 @@ export async function fetchSessionUser(): Promise<WaitlistUser | null> {
   const res = await fetch("/api/auth/get-session", { headers: { accept: "application/json" } })
   if (!res.ok) throw new Error(`get-session failed: ${res.status}`)
   const session = (await res.json()) as SessionResponse | null
-  if (!session) return null
-  // A signed-in user who hasn't reserved a name yet has no `handle`; the siwe plugin's `name` is the
-  // raw wallet address, never a tag. Treat "no handle" as "not on the waitlist" (pick a name) rather
-  // than rendering the address as the tag.
-  const handle = session.user.handle
-  if (!handle) return null
-  return {
-    handle,
-    tag: tagForHandle(handle),
-    avatarUrl: session.user.image || mockUser.avatarUrl,
-    inviteCountGeneral: session.user.inviteCountGeneral ?? 0,
-    inviteCountShareOnX: session.user.inviteCountShareOnX ?? 0,
-  }
+  return session ? toWaitlistUser(session.user) : null
 }

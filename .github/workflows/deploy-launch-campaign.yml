@@ -68,8 +68,8 @@ on:
       - "packages/launch-campaign-web/**"
       # src/main.tsx bundles the design-system CSS via a relative import.
       - "packages/design-system/**"
-      # campaignKeys.ts takes the PRF salt from @obsidion/core; @obsidion/passkey-web is the web
-      # fronts' passkey leaf.
+      # campaignAccount.ts runs its passkey ceremony and rules from @obsidion/passkey-web, which
+      # sits on @obsidion/core (the PRF salt).
       - "packages/core/**"
       - "packages/passkey-web/**"
       - "pnpm-lock.yaml"

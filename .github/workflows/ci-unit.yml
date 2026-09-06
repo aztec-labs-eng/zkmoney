@@ -34,8 +34,8 @@ jobs:
             run: cd packages/config-client && pnpm test && pnpm typecheck:test
 
           # ── Browser passkey policy ───────────────────────────────────────
-          # The leaf the web wallet runs its passkey rules from (the launch campaign is the next
-          # consumer). Its isolation test reads the built dist, so the lane builds first.
+          # The leaf both web fronts run their passkey rules from (the web wallet and the launch
+          # campaign). Its isolation test reads the built dist, so the lane builds first.
           - name: passkey-web
             build_core: true
             run: cd packages/passkey-web && pnpm build && pnpm test && pnpm typecheck:test

@@ -12,7 +12,7 @@ import {
 import middleware, { inviteDomainRewrite } from "../middleware"
 import { attributeSignUp, generateInviteCode } from "../src/api/invites"
 import { createOgImageService, type OgImageService } from "../src/api/og-image"
-import { createTestBackend, signInWithSiwe, testSigner, type TestBackend } from "./helpers"
+import { createTestBackend, pickName, signInWithSiwe, testSigner, type TestBackend } from "./helpers"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -58,14 +58,10 @@ async function signInAndPickName(
   handle: string,
   extraCookies?: string,
 ): Promise<string> {
-  const cookie = await signIn(backend, extraCookies)
-  const res = await backend.handler(
-    new Request(`${backend.baseURL}/api/auth/update-user`, {
-      method: "POST",
-      headers: { cookie, "content-type": "application/json" },
-      body: JSON.stringify({ handle }),
-    }),
-  )
+  const signer = testSigner(generatePrivateKey())
+  const jar = await signInWithSiwe(backend, signer, { extraCookies })
+  const cookie = jar.header()
+  const res = await pickName(backend, cookie, handle, signer.address)
   expect(res.status).toBe(200)
   return cookie
 }

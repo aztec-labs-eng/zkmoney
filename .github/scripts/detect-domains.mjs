@@ -202,8 +202,8 @@ export function computeFlags(rawFiles) {
         "packages/front-core/src/oxide/",
       ),
 
-    // Routes core (the PRF salt the campaign takes) and the passkey-web leaf (the passkey rules
-    // a web front takes). Its tests carry their own fresh-start migration coverage for both SQL
+    // Routes core (the PRF salt) and the passkey-web leaf (the passkey ceremony and rules the
+    // campaign runs). Its tests carry their own fresh-start migration coverage for both SQL
     // dialects (ci-launch-campaign.yml). tests/walletBridge.test.ts proves its bridge message
     // against the wallet's own validator and fixtures by relative path, so a change there must
     // run this suite too.

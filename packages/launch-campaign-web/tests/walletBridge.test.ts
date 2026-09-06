@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { validateBridgeMessage } from "../../web-wallet/src/bridge/protocol"
-import validFixture from "../../web-wallet/src/bridge/fixtures/valid-first-only.json"
+import validFixture from "../../web-wallet/src/bridge/fixtures/valid-both-slots.json"
+import { FakePasskeyCeremony } from "../../passkey-web/test/support/fakePasskeyCeremony"
 import {
   __setCeremonyForTests,
+  __setPostureForTests,
   currentCampaignIdentity,
-  ensureCampaignIdentity,
+  selectCampaignIdentity,
 } from "../src/registration/campaignAccount"
-import { deriveCampaignMsk } from "../src/registration/campaignKeys"
 import { walletHandoffUrl, walletOrigin } from "../src/registration/handoff"
-import type { PasskeyCeremony } from "../src/registration/passkeyCeremony"
 import {
   __resetWalletBridgeForTests,
   __walletBridgeAckedForTests as walletBridgeAcked,
@@ -17,25 +17,7 @@ import {
   type BridgeHost,
 } from "../src/registration/walletBridge"
 
-const PRF = new Uint8Array(32).fill(7)
-const CRED = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCde"
-const PUBKEY = new Uint8Array(64).fill(0xab)
-
-const ceremony: PasskeyCeremony = {
-  create: async () => ({ credentialId: CRED, pubkey: PUBKEY, prfFirst: PRF }),
-  assert: async () => ({
-    credentialId: CRED,
-    prfFirst: PRF,
-    signatureDer: new Uint8Array(),
-    authenticatorData: new Uint8Array(),
-    clientDataJSON: new Uint8Array(),
-  }),
-}
-
-type FakeFrame = HTMLIFrameElement & {
-  fireLoad: () => void
-  posted: unknown[][]
-}
+type FakeFrame = HTMLIFrameElement & { fireLoad: () => void; posted: unknown[][] }
 
 /** A DOM stand-in: one iframe, one message listener, one recorded open. */
 function fakeHost() {
@@ -53,12 +35,8 @@ function fakeHost() {
         hidden: false,
         tabIndex: 0,
         attributes,
-        setAttribute: (name: string, value: string) => {
-          attributes[name] = value
-        },
-        addEventListener: (type: string, fn: () => void) => {
-          listeners[type] = fn
-        },
+        setAttribute: (name: string, value: string) => void (attributes[name] = value),
+        addEventListener: (type: string, fn: () => void) => void (listeners[type] = fn),
         contentWindow: {
           postMessage: (...args: unknown[]) => {
             posted.push(args)
@@ -72,9 +50,7 @@ function fakeHost() {
       return frame
     },
     mount: vi.fn(),
-    addMessageListener: (listener) => {
-      onMessage = listener
-    },
+    addMessageListener: (listener) => void (onMessage = listener),
     open: (url) => {
       opened.push(url)
       order.push("open")
@@ -102,12 +78,40 @@ function installLocalStorage(): void {
   })
 }
 
+/** Admission answers "known" for one bootstrap address only; the siwe/reserve endpoints go unhit. */
+function stubKnownAdmission(knownAddress: string): void {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost:3000")
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+      if (url.pathname === "/api/admission/verify") {
+        const { address } = JSON.parse(String(init?.body)) as { address: string }
+        return address.toLowerCase() === knownAddress.toLowerCase()
+          ? json({ status: "queued", queuePosition: 1 }, 200)
+          : json({ statusCode: 404, statusMessage: "Unknown address" }, 404)
+      }
+      throw new Error(`unexpected fetch ${url.pathname}`)
+    }),
+  )
+}
+
+/** A create on a phone: a full identity with both candidate slots and a public key hint. */
+async function createPhoneIdentity() {
+  __setCeremonyForTests(new FakePasskeyCeremony({ manager: "gpm", route: "local" }))
+  __setPostureForTests("phone")
+  return selectCampaignIdentity("create", "alice")
+}
+
 beforeEach(() => {
   installLocalStorage()
-  __setCeremonyForTests(ceremony)
   __resetWalletBridgeForTests()
 })
 afterEach(() => {
+  vi.unstubAllGlobals()
+  __setCeremonyForTests(new FakePasskeyCeremony())
+  __setPostureForTests(undefined)
   delete (globalThis as { localStorage?: unknown }).localStorage
 })
 
@@ -119,19 +123,18 @@ describe("mountWalletBridge", () => {
     ["an opaque origin", "data:text/html,hi"],
     ["about:blank", "about:blank"],
   ])("mounts nothing, and throws nothing, when the wallet URL is %s", async (_name, url) => {
-    await ensureCampaignIdentity("create", "alice")
+    await createPhoneIdentity()
     vi.stubEnv("VITE_WALLET_URL", url)
     const { host, frames, opened } = fakeHost()
     expect(() => mountWalletBridge(host)).not.toThrow()
     expect(frames).toHaveLength(0)
-    // The deep link still opens, exactly as it did.
     openWalletHandoff("alice", false, host)
     expect(opened).toHaveLength(1)
     vi.unstubAllEnvs()
   })
 
   it("mounts for an https wallet", async () => {
-    await ensureCampaignIdentity("create", "alice")
+    await createPhoneIdentity()
     vi.stubEnv("VITE_WALLET_URL", "https://wallet.staging.zk.money/")
     const { host, frames } = fakeHost()
     mountWalletBridge(host)
@@ -147,7 +150,7 @@ describe("mountWalletBridge", () => {
   })
 
   it("mounts one hidden frame of the wallet's bridge page, once", async () => {
-    await ensureCampaignIdentity("create", "alice")
+    await createPhoneIdentity()
     const { host, frames } = fakeHost()
     mountWalletBridge(host)
     mountWalletBridge(host)
@@ -164,7 +167,7 @@ describe("mountWalletBridge", () => {
 
 describe("openWalletHandoff", () => {
   it("opens the wallet as before when the frame has not loaded, posting nothing", async () => {
-    await ensureCampaignIdentity("create", "alice")
+    await createPhoneIdentity()
     const { host, frames, opened } = fakeHost()
     mountWalletBridge(host)
     openWalletHandoff("alice", true, host)
@@ -173,7 +176,7 @@ describe("openWalletHandoff", () => {
   })
 
   it("still opens the wallet when the post itself throws", async () => {
-    await ensureCampaignIdentity("create", "alice")
+    await createPhoneIdentity()
     const { host, frames, opened } = fakeHost()
     mountWalletBridge(host)
     frames[0].fireLoad()
@@ -193,7 +196,7 @@ describe("openWalletHandoff", () => {
   })
 
   it("posts the ceremony's material to the wallet origin, then opens, in one task", async () => {
-    const identity = await ensureCampaignIdentity("create", "alice")
+    const identity = await createPhoneIdentity()
     const { host, frames, opened, order } = fakeHost()
     mountWalletBridge(host)
     frames[0].fireLoad()
@@ -208,15 +211,15 @@ describe("openWalletHandoff", () => {
       type: "handoff-material",
       derivedAt: identity.derivedAt,
       rpId: "localhost",
-      credentialId: CRED,
-      pubkeyHex: "ab".repeat(64),
-      candidates: { first: deriveCampaignMsk(PRF) },
+      credentialId: identity.passkey.credentialId,
+      pubkeyHex: identity.passkey.pubkeyHex,
+      candidates: identity.candidates,
     })
     expect(message.nonce).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
   })
 
-  it("emits what the wallet's validator accepts, shaped like its golden fixture", async () => {
-    await ensureCampaignIdentity("create", "alice")
+  it("emits what the wallet's validator accepts, shaped like its both-slots fixture", async () => {
+    await createPhoneIdentity()
     const { host, frames } = fakeHost()
     mountWalletBridge(host)
     frames[0].fireLoad()
@@ -225,16 +228,24 @@ describe("openWalletHandoff", () => {
 
     expect(validateBridgeMessage(message, { rpId: "localhost" })).toMatchObject({ ok: true })
     expect(Object.keys(message).sort()).toEqual(Object.keys(validFixture.message).sort())
-    expect(Object.keys(message.candidates as object)).toEqual(
-      Object.keys(validFixture.message.candidates),
+    expect(Object.keys(message.candidates as object).sort()).toEqual(
+      Object.keys(validFixture.message.candidates).sort(),
     )
   })
 
   it("posts nothing for a passkey whose public key this browser never saw", async () => {
-    // An assert-entry with no stored hint: the credential was made elsewhere.
-    const identity = await ensureCampaignIdentity("passkey", "alice")
-    expect(identity.passkey.pubkeyHex).toBeUndefined()
+    // Create to seed the credential, then forget the stored hint so the later assertion carries no
+    // public key — the credential was, in effect, made elsewhere.
+    const created = await createPhoneIdentity()
+    localStorage.removeItem("lcw.passkey-hint")
+    stubKnownAdmission(created.address)
+    __setPostureForTests("phone")
+    const entered = await selectCampaignIdentity("passkey", "alice")
+    expect(entered.address).toBe(created.address)
+    expect(entered.passkey.pubkeyHex).toBeUndefined()
+
     const { host, frames, opened } = fakeHost()
+    __resetWalletBridgeForTests()
     mountWalletBridge(host)
     frames[0].fireLoad()
     openWalletHandoff("alice", false, host)
@@ -243,7 +254,7 @@ describe("openWalletHandoff", () => {
   })
 
   it("takes the wallet's ack for its nonce only, and a second click posts a fresh nonce", async () => {
-    await ensureCampaignIdentity("create", "alice")
+    await createPhoneIdentity()
     const { host, frames, ack } = fakeHost()
     mountWalletBridge(host)
     frames[0].fireLoad()
@@ -265,13 +276,12 @@ describe("openWalletHandoff", () => {
     const second = (frames[0].posted[1][0] as { nonce: string }).nonce
     expect(second).not.toBe(first)
     expect(walletBridgeAcked()).toBe(false)
-    // A late ack for the first post no longer counts.
     ack({ data: { v: 1, type: "handoff-ack", nonce: first } })
     expect(walletBridgeAcked()).toBe(false)
   })
 
   it("never puts the key in the hand-off URL", async () => {
-    await ensureCampaignIdentity("create", "alice")
+    await createPhoneIdentity()
     const msk = currentCampaignIdentity()!.candidates.first!
     expect(walletHandoffUrl("alice", true)).not.toContain(msk.slice(2))
   })

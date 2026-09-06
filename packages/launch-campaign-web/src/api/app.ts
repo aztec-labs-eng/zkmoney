@@ -13,7 +13,7 @@ import { setCookie } from "hono/cookie"
 import { cors } from "hono/cors"
 import { HTTPException } from "hono/http-exception"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
-import { toHex, type Hex } from "viem"
+import { isAddress, toHex, type Hex } from "viem"
 import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
@@ -66,7 +66,7 @@ import {
 } from "./registration"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
-function apiError(statusCode: 400 | 401 | 404, statusMessage: string): HTTPException {
+function apiError(statusCode: 400 | 401 | 404 | 409, statusMessage: string): HTTPException {
   return new HTTPException(statusCode, {
     res: Response.json({ statusCode, statusMessage }, { status: statusCode }),
   })
@@ -226,6 +226,43 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       await dbRun(db, `update "user" set "entitlement_camp" = ? where "id" = ?`, [camp, userId])
     }
   }
+
+  /**
+   * A handle write names the key the name was reserved under. The session cookie is shared by every
+   * tab of this origin and can be replaced between the reservation and this write, so a session
+   * whose user does not own `bootstrapAddress` is refused (409) rather than given the name, and the
+   * answer is the user the name was bound to, so the client never re-reads a session that may have
+   * moved again. Writes without a handle (the contact email) pass through to better-auth untouched.
+   */
+  app.post("/api/auth/update-user", async (c, next) => {
+    const body = (await c.req.raw.clone().json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== "object" || !("handle" in body)) return next()
+    const { bootstrapAddress, ...rest } = body
+    if (typeof bootstrapAddress !== "string" || !isAddress(bootstrapAddress)) {
+      throw apiError(400, "A handle write must name the bootstrap address it was reserved under")
+    }
+    const session = await auth.api.getSession({ headers: c.req.raw.headers })
+    if (!session) throw apiError(401, "Unauthorized")
+    const owned = await dbGet<{ ok: number }>(
+      db,
+      `select 1 as "ok" from "walletAddress" where "user_id" = ? and lower("address") = ?`,
+      [session.user.id, bootstrapAddress.toLowerCase()],
+    )
+    if (!owned) throw apiError(409, "The session belongs to a different key")
+    const written = await auth.handler(
+      new Request(c.req.raw.url, {
+        method: "POST",
+        headers: c.req.raw.headers,
+        body: JSON.stringify(rest),
+      }),
+    )
+    if (!written.ok) return written
+    const bound = await auth.api.getSession({ headers: c.req.raw.headers })
+    if (!bound) throw apiError(401, "Unauthorized")
+    const res = c.json({ user: bound.user })
+    for (const cookie of written.headers.getSetCookie()) res.headers.append("set-cookie", cookie)
+    return res
+  })
 
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
 
@@ -433,12 +470,14 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return c.json(state)
   })
 
-  /** Admission for the wallet (src/api/admissionVerify.ts): signature-authenticated and
-   * cookie-free, so it is CORS-open for the wallet origin. */
+  /** Admission by key (src/api/admissionVerify.ts): signature-authenticated and cookie-free, so it
+   * is CORS-open for the wallet origin. One address spends this bucket from the campaign's own
+   * sign-in (one call per candidate key), the wallet's campaign anchor and its admission check, so
+   * it is sized for a few retries of all three inside a minute; the signature bounds who can ask. */
   app.use("/api/admission/verify", cors())
   app.use(
     "/api/admission/verify",
-    limiter.limit("admission-verify", { limit: 10, windowMs: MINUTE }),
+    limiter.limit("admission-verify", { limit: 30, windowMs: MINUTE }),
   )
   app.post("/api/admission/verify", async (c) => {
     const req = parseAdmissionVerifyRequest(await c.req.json().catch(() => null))
