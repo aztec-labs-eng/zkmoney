@@ -4251,3 +4251,112 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+.ww-search__error {
+  margin: 0;
+  color: var(--accent-pink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ww-share-tag__scan {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.ww-share-tag__scan strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .ww-shell .ww-search {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    flex: none;
+    width: 100%;
+    max-width: none;
+    padding: 12px 16px;
+    border-radius: 24px;
+  }
+  .ww-shell .ww-search > span {
+    display: none;
+  }
+  .ww-shell .ww-search input {
+    width: 100%;
+    min-height: 24px;
+    font-size: 16px;
+  }
+  .ww-shell .ww-search__results {
+    position: relative;
+    top: auto;
+    grid-column: 1 / -1;
+    padding: 8px;
+    margin-top: 8px;
+    max-height: 60dvh;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+  }
+  .ww-shell .ww-search__row {
+    padding: 8px 4px;
+    box-sizing: border-box;
+    text-align: left;
+  }
+  .ww-search__row .zkm-list-row {
+    width: 100%;
+    min-width: 0;
+  }
+  .ww-search__row .zkm-contact-row__text,
+  .ww-search__row .zkm-list-row__text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ww-shell .ww-search__trailing {
+    white-space: normal;
+    max-width: 72px;
+    flex-shrink: 0;
+  }
+  .ww-modal-overlay:has(> .ww-share-tag-modal) {
+    align-items: center;
+    padding: calc(24px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
+      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
+    box-sizing: border-box;
+  }
+  .ww-modal.ww-modal.ww-share-tag-modal {
+    width: 100%;
+    max-width: 354px;
+    max-height: calc(100dvh - 48px - var(--ww-safe-area-top) - var(--ww-safe-area-bottom));
+    padding: 24px;
+    border-radius: 24px;
+    animation: ww-modal-in 0.22s ease;
+    overscroll-behavior: contain;
+  }
+  .ww-share-tag-modal .ww-modal__close {
+    top: 12px;
+    right: 12px;
+  }
+  .ww-share-tag-modal .ww-share-tag__head {
+    padding-inline: 20px;
+  }
+  .ww-share-tag-modal .ww-qr-card {
+    width: 100%;
+    flex-shrink: 0;
+  }
+  .ww-share-tag-modal .ww-qr-card__code {
+    padding: 16px;
+  }
+  .ww-share-tag-modal .ww-share-modal__buttons {
+    width: 100%;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  /* White QR modules need the unlightened gradient for reliable decoding. */
+  .ww-share-tag-modal .ww-qr-card__code {
+    background: transparent;
+  }
+}

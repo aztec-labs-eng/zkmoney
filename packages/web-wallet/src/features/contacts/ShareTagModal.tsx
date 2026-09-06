@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { IssuedConnectStorage, qrPayloadDisplayLabel } from "@obsidion/front-core"
-import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { GradientQrCard } from "../../ui/GradientQrCard"
@@ -15,7 +15,7 @@ import { mintMyConnectLink } from "./myCode"
  *  link reaches the scanner with the handshake packet in it; the sharer's handle alone would
  *  identify them but leave nothing to connect back to. The band shows the scheme-stripped link
  *  (CSS-truncated) so the sharer can see what they're handing out. */
-export function ShareTagModal({ onClose }: { onClose: () => void }) {
+export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan?: () => void }) {
   const [payload, setPayload] = useState<string | null>(null)
   const [error, setError] = useState(false)
   // Two copy states, not one: Share falls back to the clipboard where the Web Share API is
@@ -57,7 +57,7 @@ export function ShareTagModal({ onClose }: { onClose: () => void }) {
   }, [mint])
 
   return (
-    <Modal variant="create" label="Share @tag" onClose={onClose}>
+    <Modal variant="create" className="ww-share-tag-modal" label="Share @tag" onClose={onClose}>
       <div className="ww-create-modal__body ww-share-tag">
         <div className="ww-share-tag__head">
           <GradientText size={24} weight={700}>
@@ -98,6 +98,14 @@ export function ShareTagModal({ onClose }: { onClose: () => void }) {
           </>
         ) : (
           <span className="ww-share-tag__pending">Generating code…</span>
+        )}
+        {onScan && (
+          <button type="button" className="zkm-btn-reset ww-share-tag__scan" onClick={onScan}>
+            <span>
+              Searching someone? <strong>Scan instead</strong>
+            </span>
+            <Icon name="scan" size={20} />
+          </button>
         )}
       </div>
     </Modal>

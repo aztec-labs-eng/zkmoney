@@ -56,6 +56,7 @@ import {
   DEMO_PASSKEY_PUBKEY_HEX,
   DEMO_SIGNING_KEY_HEX,
 } from "./demoFixtures"
+import { longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
 import { installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
 
@@ -142,13 +143,17 @@ async function seedTransactions(rows: Transaction[]): Promise<void> {
   await new WebStorageAdapter().setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(rows))
 }
 
-async function seedContactsAndRequests(now: number, networkId: string): Promise<void> {
+async function seedContactsAndRequests(
+  now: number,
+  networkId: string,
+  longContacts = false,
+): Promise<void> {
   const adapter = new WebStorageAdapter()
   // Constructed with the same lock App.tsx passes, so its later `get()` adopts this instance
   // rather than one that silently lost the cross-tab mutex.
   const contacts = ContactStorage.get(adapter, contactsWriteLock)
   await contacts.initialize()
-  await contacts.addEntries(demoContacts())
+  await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
   const requests = RequestStorage.get(adapter, requestsWriteLock)
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
@@ -176,6 +181,10 @@ const SCENARIO_HELP: Partial<Record<DemoScenario, string>> = {
   activity: "the full mixed feed: transfers, payment links, requests, deposits, withdrawals",
   fresh: "an onboarded wallet with an empty feed",
   empty: "a zero-balance wallet with an empty feed",
+  contacts: "long L1 and L2 contacts with recorded activity",
+  "contact-search": "local, registry and retryable add-contact states",
+  "share-retry": "a recoverable connect-link mint failure",
+  "share-long": "a real connect packet with a long tag and origin",
   onboarding: "identity-free onboarding; combine with /claim?mock=create|claiming|deposit|funded",
 }
 
@@ -230,8 +239,12 @@ export async function seedDemo(scenario: DemoScenario): Promise<void> {
     await seedDeposits(recoveryDeposits(now))
     await seedTransactions(demoTransactions(now).slice(0, 2))
   }
-  if (scenario === "activity") {
-    await seedContactsAndRequests(now, config.network)
+  if (["activity", "contacts", "contact-search", "share-retry", "share-long"].includes(scenario)) {
+    await seedContactsAndRequests(
+      now,
+      config.network,
+      scenario === "contacts" || scenario === "contact-search",
+    )
     await seedTransactions(demoTransactions(now))
     await seedWithdrawals(demoWithdrawals(now))
     await seedDeposits(activityDeposits(now))

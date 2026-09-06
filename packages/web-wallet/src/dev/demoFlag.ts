@@ -8,7 +8,17 @@
  * guarded here to `false` and drops the demo chunk entirely.
  */
 
-export const DEMO_SCENARIOS = ["recovery", "activity", "fresh", "empty", "onboarding"] as const
+export const DEMO_SCENARIOS = [
+  "recovery",
+  "activity",
+  "fresh",
+  "empty",
+  "onboarding",
+  "contacts",
+  "contact-search",
+  "share-retry",
+  "share-long",
+] as const
 
 export type DemoScenario = (typeof DEMO_SCENARIOS)[number]
 

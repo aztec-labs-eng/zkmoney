@@ -1,0 +1,129 @@
+import { act, StrictMode } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { renderSVG } from "uqr"
+const mocks = vi.hoisted(() => ({ mint: vi.fn(), clipboard: vi.fn(), share: vi.fn() }))
+vi.mock("../src/features/contacts/myCode", () => ({ mintMyConnectLink: mocks.mint }))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "testnet" }) }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ getSecretKey: async () => ({ toBigInt: () => 123n }) }),
+}))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  loadWalletIdentity: () => ({ handle: "alice" }),
+}))
+vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn() }))
+import { ShareTagModal } from "../src/features/contacts/ShareTagModal"
+const link = "https://wallet.staging.zk.money/connect#full-handshake-packet-with-all-fields"
+
+describe("ShareTagModal lifecycle and payload", () => {
+  let root: Root, container: HTMLDivElement
+  const close = vi.fn()
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    mocks.mint.mockResolvedValue(link)
+    mocks.clipboard.mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: mocks.clipboard },
+    })
+    Object.defineProperty(navigator, "share", { configurable: true, value: undefined })
+    container = document.createElement("div")
+    document.body.append(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+  })
+  const click = async (label: string) => {
+    const button = [...container.querySelectorAll<HTMLElement>('button, [role="button"]')].find(
+      (b) => b.textContent?.includes(label) || b.getAttribute("aria-label") === label,
+    )
+    expect(button).toBeTruthy()
+    await act(async () => button!.click())
+  }
+  const render = async (onScan?: () => void) => {
+    await act(async () =>
+      root.render(
+        <StrictMode>
+          <ShareTagModal onClose={close} onScan={onScan} />
+        </StrictMode>,
+      ),
+    )
+  }
+
+  it("mints once under StrictMode and carries the full link in QR and every clipboard control", async () => {
+    await render()
+    expect(mocks.mint).toHaveBeenCalledTimes(1)
+    const expected = document.createElement("div")
+    expected.innerHTML = renderSVG(link, { whiteColor: "transparent", blackColor: "#fff" })
+    expect(container.querySelector(".ww-qr-card__code")!.innerHTML).toBe(expected.innerHTML)
+    await click("Copy link")
+    expect(mocks.clipboard).toHaveBeenLastCalledWith(link)
+    await act(async () =>
+      (container.querySelector(".ww-qr-card__label") as HTMLButtonElement).click(),
+    )
+    expect(mocks.clipboard).toHaveBeenLastCalledWith(link)
+    await click("Share")
+    expect(mocks.clipboard).toHaveBeenLastCalledWith(link)
+    expect(container.textContent).toContain("Link copied!")
+    expect(container.textContent).not.toContain("Scan instead")
+  })
+
+  it("shares the complete URL through Web Share", async () => {
+    Object.defineProperty(navigator, "share", { configurable: true, value: mocks.share })
+    mocks.share.mockResolvedValue(undefined)
+    await render()
+    await click("Share")
+    expect(mocks.share).toHaveBeenCalledWith({ title: "My zk.money tag", url: link })
+    expect(mocks.clipboard).not.toHaveBeenCalled()
+  })
+
+  it("keeps exit and optional scan reachable during mint, and retries a mint error in place", async () => {
+    let reject!: (error: Error) => void
+    mocks.mint.mockReturnValueOnce(
+      new Promise((_resolve, no) => {
+        reject = no
+      }),
+    )
+    const scan = vi.fn()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      await render(scan)
+      expect(container.textContent).toContain("Generating code…")
+      await click("Close")
+      expect(close).toHaveBeenCalledTimes(1)
+      const scanButton = [...container.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Scan instead"),
+      )!
+      await act(async () => scanButton.click())
+      expect(scan).toHaveBeenCalledTimes(1)
+      await act(async () => reject(new Error("offline")))
+      expect(container.textContent).toContain("Couldn't generate your code")
+      await click("Retry")
+      expect(mocks.mint).toHaveBeenCalledTimes(2)
+      expect(container.querySelector(".ww-qr-card__code")).not.toBeNull()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("mints a new link after the previous Share surface unmounts", async () => {
+    await render()
+    await act(async () => root.render(null))
+    mocks.mint.mockResolvedValueOnce(link + "-new")
+    await render()
+    expect(mocks.mint).toHaveBeenCalledTimes(2)
+    await click("Copy link")
+    expect(mocks.clipboard).toHaveBeenLastCalledWith(link + "-new")
+  })
+})

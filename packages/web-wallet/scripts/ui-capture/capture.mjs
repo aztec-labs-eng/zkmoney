@@ -21,7 +21,8 @@ From packages/web-wallet:
 
 Options:
   --path PATH            Direct route after fixture bootstrap
-  --scenario NAME        activity (default), fresh, empty, recovery, or onboarding
+  --scenario NAME        activity (default), fresh, empty, recovery, onboarding, contacts,
+                         contact-search, share-retry, or share-long
   --plan FILE            JSON interaction plan; CLI values override plan values
   --preset SIZE|all      390x844 (default), 402x879, 390x667, or all three
   --viewport WIDTHxHEIGHT  Custom CSS viewport (e.g. 1280x832); excludes --preset
@@ -60,7 +61,7 @@ async function main() {
   const planFile = args.plan ? path.resolve(args.plan) : null
   const plan = planFile ? JSON.parse(await readFile(planFile, "utf8")) : {}
   const scenario = args.scenario ?? plan.scenario ?? "activity"
-  if (!["activity", "fresh", "empty", "recovery", "onboarding"].includes(scenario)) throw new Error(`Unknown scenario: ${scenario}`)
+  if (!["activity", "fresh", "empty", "recovery", "onboarding", "contacts", "contact-search", "share-retry", "share-long"].includes(scenario)) throw new Error(`Unknown scenario: ${scenario}`)
   const viewports = selectedViewports(args.preset ?? (args.viewport ? undefined : plan.preset), args.viewport ?? (args.preset ? undefined : plan.viewport))
   const insets = safeArea(args["safe-area"] ?? plan.safeArea)
   const colorScheme = args["color-scheme"] ?? plan.colorScheme ?? "dark"
