@@ -1,3 +1,5 @@
+@import "./flow-layout.css";
+
 /* Phone convention: viewport width <=640px. Use ordinary @media (max-width: 640px) queries.
    The 960px onboarding and 1180px wider-layout cutovers retain their existing roles.
    Phone sheets use dvh and own their insets once; nested scrolling content keeps its base padding.

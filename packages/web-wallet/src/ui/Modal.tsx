@@ -1,36 +1,33 @@
-import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
+import { useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-/** Focus moves into the sheet on open and back to the opener on close. */
+/** Native modal dialogs make the background inert and keep nested sheets in focus order. */
 function useDialogFocus() {
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  const overlay = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
     const opener = document.activeElement
+    const dialog = overlay.current
+    dialog?.showModal()
     ref.current?.focus()
     return () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+      dialog?.close()
+      // A destination may already own focus when this sheet unmounts.
+      if (
+        opener instanceof HTMLElement && opener.isConnected &&
+        (document.activeElement === document.body || dialog?.contains(document.activeElement))
+      ) opener.focus({ preventScroll: true })
     }
   }, [])
-  return ref
+  return { ref, overlay }
 }
 
 /**
- * Overlay + sheet shared by the flow modals: centered gradient title between two fixed control
- * slots (optional back chevron left, close X right), overlay click closes. States that must
- * resolve through their own buttons omit `onClose` and render no X.
- *
- * `variant="create"` swaps the header for the create-sheet chrome (`.ww-modal--create`): an
- * absolute close X and caller-owned content — used by the flow steps whose header is an icon
- * badge over a centered title. `label` names the dialog for assistive tech when that header
- * isn't a `title`.
- *
- * `variant="bare"` renders no chrome at all — dialog semantics only, for sheets that own their
- * whole surface (e.g. a `PayModalChrome` header with its own close X).
- *
- * Keyboard: Tab cycles inside the sheet, Escape closes when `onClose` exists.
+ * Shared flow sheet. Callers omit onClose while an operation must finish through its own controls.
+ * Create and bare variants keep caller-owned content and existing specialized scroll containers.
  */
 export function Modal({
   title,
@@ -49,16 +46,19 @@ export function Modal({
   variant?: "create" | "bare"
   children: ReactNode
 }) {
-  const ref = useDialogFocus()
+  const { ref, overlay } = useDialogFocus()
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape" && onClose) {
+    if (e.key === "Escape") {
+      e.preventDefault()
       e.stopPropagation()
-      onClose()
+      onClose?.()
       return
     }
     if (e.key !== "Tab" || !ref.current) return
-    const items = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    const items = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (item) => !item.closest('[hidden], [inert]'),
+    )
     if (items.length === 0) {
       e.preventDefault()
       return
@@ -75,56 +75,39 @@ export function Modal({
     }
   }
 
-  const dialogProps = {
-    ref,
-    "role": "dialog" as const,
-    "aria-modal": true as const,
-    "aria-label": label ?? title,
-    "tabIndex": -1,
-    onKeyDown,
-    "onClick": (e: MouseEvent) => e.stopPropagation(),
-  }
-
-  if (variant === "bare") {
-    return (
-      <div className="ww-modal-overlay" onClick={onClose}>
-        <div {...dialogProps} className={["ww-modal", className].filter(Boolean).join(" ")}>
-          {children}
-        </div>
-      </div>
-    )
-  }
-  if (variant === "create") {
-    return (
-      <div className="ww-modal-overlay" onClick={onClose}>
-        <div
-          {...dialogProps}
-          className={["ww-modal", "ww-modal--create", className].filter(Boolean).join(" ")}
-        >
-          {onClose && (
-            <div className="ww-modal__close">
-              <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-            </div>
-          )}
-          {children}
-        </div>
-      </div>
-    )
-  }
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div {...dialogProps} className={["ww-modal", className].filter(Boolean).join(" ")}>
-        {(title || onBack || onClose) && (
+    <dialog
+      ref={overlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label={label ?? title}
+      className="ww-modal-overlay"
+      onClick={onClose}
+      onCancel={(e: SyntheticEvent) => {
+        e.preventDefault()
+        e.stopPropagation()
+        onClose?.()
+      }}
+    >
+      <div
+        ref={ref}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        onClick={(e: MouseEvent) => e.stopPropagation()}
+        className={["ww-modal", variant === "create" && "ww-modal--create", className].filter(Boolean).join(" ")}
+      >
+        {variant === "create" && onClose && (
+          <div className="ww-modal__close">
+            <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+          </div>
+        )}
+        {!variant && (title || onBack || onClose) && (
           <div className="ww-modal__head">
             <span className="ww-modal__head-slot">
               {onBack && <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />}
             </span>
             <span className="ww-modal__head-title">
-              {title && (
-                <GradientText size={24} weight={700}>
-                  {title}
-                </GradientText>
-              )}
+              {title && <GradientText size={24} weight={700}>{title}</GradientText>}
             </span>
             <span className="ww-modal__head-slot">
               {onClose && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
@@ -133,6 +116,6 @@ export function Modal({
         )}
         {children}
       </div>
-    </div>
+    </dialog>
   )
 }

@@ -23,6 +23,8 @@ describe("Modal", () => {
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function () { this.open = true })
+    vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function () { this.open = false })
     opener = document.createElement("button")
     document.body.appendChild(opener)
     opener.focus()
@@ -35,6 +37,7 @@ describe("Modal", () => {
     act(() => root.unmount())
     container.remove()
     opener.remove()
+    vi.restoreAllMocks()
   })
 
   const dialog = () => container.querySelector<HTMLElement>('[role="dialog"]')!
@@ -57,7 +60,7 @@ describe("Modal", () => {
     )
     expect(dialog().getAttribute("aria-label")).toBe("Claim your payment")
     expect(dialog().getAttribute("aria-modal")).toBe("true")
-    expect(document.activeElement).toBe(dialog())
+    expect(document.activeElement).toBe(container.querySelector(".ww-modal"))
 
     await act(async () => root.render(<div />))
     expect(document.activeElement).toBe(opener)
