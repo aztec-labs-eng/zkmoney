@@ -309,7 +309,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
   })
 
   it("a policy refusal renders in place with a retry, never the report modal", async () => {
-    const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
     gatedRecovery(() => {
       throw new PhoneRequiredError()
     })
@@ -326,7 +326,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
   })
 
   it("a refusal another attempt cannot fix hides the sweep and offers no retry", async () => {
-    const { RotatedCredentialError } = await import("../src/platform/auth/passkeyErrors")
+    const { RotatedCredentialError } = await import("@obsidion/passkey-web")
     gatedRecovery(() => {
       throw new RotatedCredentialError()
     })

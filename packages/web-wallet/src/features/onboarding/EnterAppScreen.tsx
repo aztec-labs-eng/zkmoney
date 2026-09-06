@@ -4,7 +4,7 @@ import { normalizeTag, useAccountContext, useAztecContext } from "@obsidion/fron
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { NoWalletForPasskeyError, isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
+import { NoWalletForPasskeyError, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission } from "../identity/admission"

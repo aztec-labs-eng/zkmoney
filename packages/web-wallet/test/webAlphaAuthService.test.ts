@@ -2,7 +2,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 // @vitest-environment node
 import { computeIntentsOnlySignatureHash, deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
-import type { DevicePosture } from "../src/platform/auth/devicePosture"
+import type { DevicePosture, PasskeyCeremony } from "@obsidion/passkey-web"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
 import {
@@ -1159,6 +1159,58 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
       expect(await service.recoverFromCache()).toBeUndefined()
     } finally {
       restore()
+    }
+  })
+})
+
+describe("the wallet's own checks around the shared ceremony sequence", () => {
+  it("laptop: a locally answered second assertion in public-key recovery is refused", async () => {
+    const inner = new FakePasskeyCeremony({ route: "cross-device" })
+    let asserts = 0
+    const ceremony: PasskeyCeremony = {
+      create: (request) => inner.create(request),
+      assert: async (request) => {
+        const result = await inner.assert(request)
+        return ++asserts === 2 ? { ...result, authenticatorAttachment: "platform" } : result
+      },
+    }
+    const options = { rpId: "localhost", ceremony, posture: () => "laptop" as const }
+    const creator = new WebAlphaAuthService({ storage: new MemoryStorage(), ...options })
+    const created = await creator.createPasskey("@alice")
+    // A fresh browser holds no record, so recovery takes the second, salt-free assertion.
+    const fresh = new WebAlphaAuthService({ storage: new MemoryStorage(), ...options })
+    await expect(fresh.recoverPasskey(created.credentialId)).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+    })
+    expect(asserts).toBe(2)
+    // The first assertion reads both salts; the second only signs.
+    expect(inner.assertRequests[0]!.prfSecondSalt).toBeDefined()
+    expect(inner.assertRequests[1]!.prfFirstSalt).toBeUndefined()
+    expect(inner.assertRequests[1]!.prfSecondSalt).toBeUndefined()
+    expect(inner.assertRequests[1]!.hints).toEqual(["hybrid"])
+  })
+
+  it("a rotated credential is refused before the gates, on recovery and on adoption", async () => {
+    for (const gap of [{ prfAtAssert: false }, { backupEligible: false as const }]) {
+      const { service, ceremony } = laptop()
+      const created = await service.createPasskey("@alice")
+      await service.recordRecoveryMetadata({
+        credentialId: created.credentialId,
+        l2Address: `0x${"aa".repeat(32)}`,
+        pubkey: created.pubkey,
+        prfSlot: created.prfSlot,
+        isMskRoot: false,
+      })
+      Object.assign(ceremony.opts, gap)
+      await expect(service.recoverPasskey(created.credentialId)).rejects.toMatchObject({
+        name: "RotatedCredentialError",
+      })
+      await expect(
+        service.adoptKnownPasskey({
+          credentialId: created.credentialId,
+          pubkeyHex: created.pubkey,
+        }),
+      ).rejects.toMatchObject({ name: "RotatedCredentialError" })
     }
   })
 })

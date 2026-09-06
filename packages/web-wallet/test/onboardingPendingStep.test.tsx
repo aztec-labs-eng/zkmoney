@@ -459,7 +459,7 @@ afterEach(async () => {
 
 describe("pending step — a policy refusal on retry", () => {
   it("renders the refusal in place with its own retry, never the report modal", async () => {
-    const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
     await seedRecord({ broadcast: false, fundedAt: Date.now() })
     h.reusePasskeyAccount.mockRejectedValueOnce(new PhoneRequiredError())
     await render("/claim/taga")
@@ -482,7 +482,7 @@ describe("pending step — a policy refusal on retry", () => {
 
 describe("pending step — a refusal another attempt cannot fix", () => {
   it("leaves Log out as the only way on, with no Retry anywhere", async () => {
-    const { RotatedCredentialError } = await import("../src/platform/auth/passkeyErrors")
+    const { RotatedCredentialError } = await import("@obsidion/passkey-web")
     await seedRecord({ broadcast: false, fundedAt: Date.now(), startTime: Date.now() - 6 * 60_000 })
     h.reusePasskeyAccount.mockRejectedValueOnce(new RotatedCredentialError())
     await render("/claim/taga")
@@ -1032,7 +1032,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
   })
 
   it("a policy refusal on create shows the refusal in the modal with a retry", async () => {
-    const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
     h.createAccount.mockRejectedValueOnce(new PhoneRequiredError())
     await render("/claim/taga")
     await click("landing-signin")
@@ -1055,7 +1055,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
   })
 
   it("a refusal another attempt cannot fix hides Deposit and offers Start over", async () => {
-    const { RotatedCredentialError } = await import("../src/platform/auth/passkeyErrors")
+    const { RotatedCredentialError } = await import("@obsidion/passkey-web")
     h.createAccount.mockRejectedValueOnce(new RotatedCredentialError())
     await render("/claim/taga")
     await click("landing-signin")

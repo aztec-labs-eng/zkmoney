@@ -204,7 +204,7 @@ describe("UnlockGate under the phone policy", () => {
   })
 
   it("a policy refusal renders in place with a retry and the chooser exit", async () => {
-    const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
     await render()
@@ -231,7 +231,7 @@ describe("UnlockGate under the phone policy", () => {
   })
 
   it("a chooser exit whose sign-out the store refuses stays put and reports", async () => {
-    const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
     const { showReportableError } = await import("../src/errors/errorModal")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
@@ -253,7 +253,7 @@ describe("UnlockGate under the phone policy", () => {
   })
 
   it("a session that changed while the prompt was open ends the click quietly", async () => {
-    const { SessionChangedError } = await import("../src/platform/auth/passkeyErrors")
+    const { SessionChangedError } = await import("../src/platform/auth/sessionErrors")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new SessionChangedError())
     await render()
@@ -266,7 +266,7 @@ describe("UnlockGate under the phone policy", () => {
   })
 
   it("an unlock that finds no passkey session goes to /enter", async () => {
-    const { NoPasskeySessionError } = await import("../src/platform/auth/passkeyErrors")
+    const { NoPasskeySessionError } = await import("../src/platform/auth/sessionErrors")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new NoPasskeySessionError())
     await render()

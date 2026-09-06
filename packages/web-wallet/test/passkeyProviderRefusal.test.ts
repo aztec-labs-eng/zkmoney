@@ -1,9 +1,5 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import {
-  UNSUPPORTED_PASSKEY_AAGUIDS,
-  unsupportedProviderFor,
-} from "../src/platform/auth/passkeyProviders"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import {
   FakePasskeyCeremony,
@@ -28,21 +24,6 @@ function laptop(fake: FakeCeremonyOptions) {
   })
   return { service, ceremony }
 }
-
-describe("unsupportedProviderFor", () => {
-  it("matches case-insensitively and ignores an absent id", () => {
-    expect(unsupportedProviderFor(BANNED.aaguid.toUpperCase(), [BANNED])).toBe(BANNED)
-    expect(unsupportedProviderFor(undefined, [BANNED])).toBeUndefined()
-    expect(unsupportedProviderFor("11111111-1111-1111-1111-111111111111", [BANNED])).toBeUndefined()
-  })
-
-  it("every shipped entry carries its evidence", () => {
-    for (const entry of UNSUPPORTED_PASSKEY_AAGUIDS) {
-      expect(entry.aaguid).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
-      expect(entry.source.length).toBeGreaterThan(10)
-    }
-  })
-})
 
 describe("creation refuses a denylisted manager", () => {
   it("names the manager, records nothing, and issues no follow-up assertion", async () => {

@@ -1269,6 +1269,9 @@ importers:
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../front-core
+      '@obsidion/passkey-web':
+        specifier: workspace:*
+        version: link:../passkey-web
       '@obsidion/proving-progress':
         specifier: workspace:*
         version: link:../proving-progress

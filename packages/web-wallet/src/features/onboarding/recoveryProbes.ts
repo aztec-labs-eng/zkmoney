@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "../../platform/auth/passkeyErrors"
+import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { verifyAdmission } from "../identity/admission"
 
 /**
