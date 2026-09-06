@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { CameraSession, type CameraState } from "./cameraSession"
 
 export function useQrCamera(enabled: boolean, onPayload: (text: string) => void) {
-  const videoRef = useRef<HTMLVideoElement>(null)
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null)
+  const videoRef = useCallback((element: HTMLVideoElement | null) => setVideo(element), [])
   const session = useRef<CameraSession | undefined>(undefined)
   const callback = useRef(onPayload)
   callback.current = onPayload
@@ -19,7 +20,11 @@ export function useQrCamera(enabled: boolean, onPayload: (text: string) => void)
   const setTorch = useCallback((value: boolean) => session.current?.setTorch(value), [])
 
   useEffect(() => {
-    if (!enabled || !videoRef.current) return
+    if (!enabled) return
+    if (!video) {
+      setState({ kind: "unavailable", message: "Camera preview is unavailable. Paste a code below." })
+      return
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
       setState({
         kind: "unavailable",
@@ -29,7 +34,7 @@ export function useQrCamera(enabled: boolean, onPayload: (text: string) => void)
     }
     let cancelled = false
     const camera = new CameraSession({
-      video: videoRef.current,
+      video,
       mediaDevices: navigator.mediaDevices,
       deviceId,
       onState: (next) => {
@@ -58,7 +63,7 @@ export function useQrCamera(enabled: boolean, onPayload: (text: string) => void)
       window.removeEventListener("pagehide", pause)
       if (session.current === camera) session.current = undefined
     }
-  }, [enabled, attempt, deviceId])
+  }, [enabled, attempt, deviceId, video])
 
   return { videoRef, state, stop, restart, setTorch }
 }

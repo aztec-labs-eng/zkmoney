@@ -113,7 +113,8 @@ describe("CameraSession", () => {
     vi.useFakeTimers()
     const f = fixture()
     f.decoder.decode.mockResolvedValue("@alice")
-    f.onPayload.mockImplementation(() => expect(f.track.stop).toHaveBeenCalledOnce())
+    let stoppedAtHandoff = 0
+    f.onPayload.mockImplementation(() => { stoppedAtHandoff = f.track.stop.mock.calls.length })
     const camera = new CameraSession(f.options)
     await camera.start()
     await vi.advanceTimersByTimeAsync(2_000)
@@ -123,12 +124,33 @@ describe("CameraSession", () => {
         video: expect.objectContaining({ facingMode: { ideal: "environment" } }),
       }),
     )
+    expect(stoppedAtHandoff).toBe(1)
     expect(f.onPayload).toHaveBeenCalledOnce()
     expect(f.onPayload).toHaveBeenCalledWith("@alice")
     expect(f.decoder.decode).toHaveBeenCalledOnce()
     expect(f.video.srcObject).toBeNull()
     camera.stop()
     expect(f.track.stop).toHaveBeenCalledOnce()
+  })
+
+  it("sets inline muted playback before playing the camera", async () => {
+    const f = fixture()
+    let playback: object | undefined
+    f.video.play = vi.fn(async () => {
+      playback = { muted: f.video.muted, playsInline: f.video.playsInline, inlineAttribute: f.video.hasAttribute("playsinline") }
+    })
+    const camera = new CameraSession(f.options)
+    await camera.start()
+    expect(playback).toEqual({ muted: true, playsInline: true, inlineAttribute: true })
+    camera.stop()
+  })
+  it("does not misreport a playback rejection as camera permission denied", async () => {
+    const f = fixture()
+    f.video.play = vi.fn(async () => { throw new DOMException("Playback refused", "NotAllowedError") })
+    await new CameraSession(f.options).start()
+    expect(f.onState).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "unavailable" }))
+    expect(f.track.stop).toHaveBeenCalledOnce()
+    expect(f.createDecoder).not.toHaveBeenCalled()
   })
 
   it("has one frame in flight and discards a decoded result after stop", async () => {
@@ -198,6 +220,20 @@ describe("CameraSession", () => {
     camera.stop()
     expect(await camera.setTorch(false)).toBe(false)
     expect(f.track.applyConstraints).toHaveBeenCalledOnce()
+  })
+  it("keeps decoding and hides the torch when turning it on fails", async () => {
+    vi.useFakeTimers()
+    const f = fixture()
+    const camera = new CameraSession(f.options)
+    await camera.start()
+    f.track.applyConstraints.mockRejectedValueOnce(new Error("unsupported"))
+    expect(await camera.setTorch(true)).toBe(false)
+    expect(f.onState).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "active", torch: false, torchOn: false }))
+    expect(f.track.stop).not.toHaveBeenCalled()
+    expect(f.video.srcObject).toBe(f.stream)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(f.decoder.decode.mock.calls.length).toBeGreaterThan(1)
+    camera.stop()
   })
   it("releases an enabled torch if the camera rejects turning it off", async () => {
     const f = fixture()

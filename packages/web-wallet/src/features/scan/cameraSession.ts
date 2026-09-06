@@ -54,7 +54,11 @@ export class CameraSession {
     this.started = true
     const { video, mediaDevices, deviceId, onState } = this.options
     onState({ kind: "requesting" })
+    let cameraGranted = false
     try {
+      video.muted = true
+      video.playsInline = true
+      video.setAttribute("playsinline", "")
       const stream = await mediaDevices.getUserMedia({
         audio: false,
         video: {
@@ -65,6 +69,7 @@ export class CameraSession {
           height: { ideal: MAX_QR_FRAME_SIDE },
         },
       })
+      cameraGranted = true
       if (this.stopped) {
         stream.getTracks().forEach((track) => track.stop())
         return
@@ -116,6 +121,7 @@ export class CameraSession {
       if (this.stopped) return
       this.stop()
       const denied =
+        !cameraGranted &&
         typeof error === "object" &&
         error !== null &&
         "name" in error &&
@@ -185,11 +191,16 @@ export class CameraSession {
       return true
     } catch {
       if (!this.stopped) {
-        this.stop()
-        this.options.onState({
-          kind: "unavailable",
-          message: "Camera controls are unavailable. Try again, or paste a code below.",
-        })
+        if (enabled && this.active && !this.active.torchOn) {
+          this.active = { ...this.active, torch: false, torchOn: false }
+          this.options.onState(this.active)
+        } else {
+          this.stop()
+          this.options.onState({
+            kind: "unavailable",
+            message: "Camera controls are unavailable. Try again, or paste a code below.",
+          })
+        }
       }
       return false
     } finally {

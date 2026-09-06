@@ -1,5 +1,6 @@
 import {
   decodeInline,
+  isPaymentContactEntry,
   navigateIdFor,
   normalizeTag,
   parseConnectLink,
@@ -41,6 +42,7 @@ export async function scanPayload(text: string, identity: ScanIdentity): Promise
     return error("This connect link is invalid. Use the complete wallet connect link.")
   }
 
+  const contacts = identity.contacts.filter(isPaymentContactEntry)
   const link = pastedLinkRoute(payload)
   if (link) return route(link)
 
@@ -50,7 +52,7 @@ export async function scanPayload(text: string, identity: ScanIdentity): Promise
     }
     if (identity.ownL2Address?.toLowerCase() === payload.toLowerCase())
       return error("This is your own address.")
-    const contact = identity.contacts.find(
+    const contact = contacts.find(
       (entry) => entry.address.toLowerCase() === payload.toLowerCase(),
     )
     return contact
@@ -62,7 +64,7 @@ export async function scanPayload(text: string, identity: ScanIdentity): Promise
   if (!tag) return error("This code isn't supported. Use a wallet link or registered @tag.")
   if (identity.ownTag && tag === normalizeTag(identity.ownTag))
     return error("This is your own @tag.")
-  const contact = identity.contacts.find((entry) => entry.tag === tag)
+  const contact = contacts.find((entry) => entry.tag === tag)
   return contact
     ? route(`/contacts/${encodeURIComponent(navigateIdFor(contact))}`)
     : route("/contacts", { searchTag: tag })

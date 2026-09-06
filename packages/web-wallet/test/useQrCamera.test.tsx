@@ -26,9 +26,9 @@ let root: Root
 let host: HTMLDivElement
 let camera: ReturnType<typeof useQrCamera>
 const onPayload = vi.fn()
-function Harness({ enabled = true }: { enabled?: boolean }) {
+function Harness({ enabled = true, attachVideo = true }: { enabled?: boolean; attachVideo?: boolean }) {
   camera = useQrCamera(enabled, onPayload)
-  return <video ref={camera.videoRef} muted playsInline />
+  return attachVideo ? <video ref={camera.videoRef} muted playsInline /> : null
 }
 beforeEach(() => {
   instances.length = 0
@@ -87,6 +87,20 @@ describe("useQrCamera lifecycle", () => {
     act(() => root.render(<Harness />))
     expect(instances[0].start).not.toHaveBeenCalled()
     expect(camera.state).toEqual({ kind: "paused" })
+  })
+  it("starts when the video attaches later and stops when it detaches", () => {
+    act(() => root.render(<Harness attachVideo={false} />))
+    expect(instances).toHaveLength(0)
+    expect(camera.state).toMatchObject({ kind: "unavailable" })
+    act(() => root.render(<Harness />))
+    expect(instances).toHaveLength(1)
+    expect(instances[0].start).toHaveBeenCalledOnce()
+    act(() => root.render(<Harness attachVideo={false} />))
+    expect(instances[0].stop).toHaveBeenCalledOnce()
+    expect(camera.state).toMatchObject({ kind: "unavailable" })
+    act(() => root.render(<Harness />))
+    expect(instances).toHaveLength(2)
+    expect(instances[1].start).toHaveBeenCalledOnce()
   })
   it("retains an unavailable state when the browser has no media API", () => {
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined })
