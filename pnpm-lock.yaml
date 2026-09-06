@@ -1262,6 +1262,9 @@ importers:
       '@xmtp/browser-sdk':
         specifier: 7.0.0
         version: 7.0.0(@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       react:
         specifier: 19.2.0
         version: 19.2.0
