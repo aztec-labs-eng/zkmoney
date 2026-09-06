@@ -894,14 +894,6 @@
   }
 }
 
-/* Phone widths: the wallet card's 40px padding leaves its feed rows too little title room. */
-@media (max-width: 640px) {
-  .ww-home__wallet {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-}
-
 /* Routed flows (send, withdraw, receive…) render as a narrow column inside the content area. */
 .ww-flow {
   width: 100%;
@@ -1057,13 +1049,32 @@
       calc(24px + var(--ww-safe-area-bottom)) calc(16px + var(--ww-safe-area-left));
     gap: 24px;
   }
+  .ww-topbar {
+    position: relative;
+  }
+  .ww-topbar .ww-brand {
+    margin-right: auto;
+  }
+  .ww-shell .ww-topbar .ww-notifications__anchor {
+    position: static;
+  }
+  .ww-topbar .ww-notifications__anchor > button {
+    position: relative;
+  }
+  .ww-shell .ww-topbar .ww-notifications,
+  .ww-shell .ww-topbar .ww-notifications__toast {
+    top: calc(100% + 12px);
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+  }
   .ww-topbar__actions {
     flex: 1;
     min-width: 0;
     gap: 8px;
   }
   .ww-topbar .ww-account {
-    order: -1;
     margin-right: auto;
     gap: 8px;
     height: 44px;

@@ -63,7 +63,9 @@ export function TagSearchBar({
       className="ww-search"
       ref={root}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false)
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) {
+          setFocused(false)
+        }
       }}
     >
       <Icon name="search" size={18} />

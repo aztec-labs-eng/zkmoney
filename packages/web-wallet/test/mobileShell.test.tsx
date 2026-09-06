@@ -3,20 +3,26 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const state = vi.hoisted(() => ({ unlocked: true, phone: true, listeners: new Set<() => void>() }))
+const state = vi.hoisted(() => ({
+  unlocked: true,
+  phone: true,
+  listeners: new Set<() => void>(),
+  markAllRead: vi.fn(),
+}))
 vi.mock("@obsidion/front-core", () => ({
   useAccountContext: () => ({ obsidionAccount: state.unlocked ? {} : undefined }),
   useAppNotifications: () => ({
     entries: [],
     hydrated: false,
     unreadCount: 0,
-    markAllRead: vi.fn(),
+    markAllRead: state.markAllRead,
   }),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
   Icon: () => null,
   Toast: () => null,
+  Spinner: () => null,
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock("../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
@@ -46,11 +52,12 @@ let host: HTMLDivElement
 let root: Root
 function Page() {
   const navigate = useNavigate()
-  const { openMenu } = useShellActions()
+  const { openMenu, openShareTag } = useShellActions()
   return (
     <>
       <button onClick={() => navigate("/contacts")}>Go to contacts</button>
       <button onClick={openMenu}>Page menu</button>
+      <button onClick={openShareTag}>Page Share</button>
     </>
   )
 }
@@ -64,12 +71,18 @@ const click = (label: string) =>
     button(label).click()
   })
 const menu = () => host.querySelector<HTMLDialogElement>("dialog")
-const render = (path = "/") =>
+const render = (path = "/", mobilePageHeaderPaths: readonly string[] = [], autoFocusContacts = false) =>
   act(() => {
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route element={<SidebarLayout />}>
+          <Route element={<SidebarLayout mobilePageHeaderPaths={mobilePageHeaderPaths} />}>
+            <Route path="contacts" element={
+              <>
+                {autoFocusContacts && <input aria-label="Contacts search" autoFocus />}
+                <Page />
+              </>
+            } />
             <Route path="*" element={<Page />} />
           </Route>
         </Routes>
@@ -80,8 +93,9 @@ beforeEach(() => {
   state.phone = true
   state.unlocked = true
   state.listeners.clear()
+  state.markAllRead.mockClear()
   vi.stubGlobal("matchMedia", () => ({
-    matches: state.phone,
+    get matches() { return state.phone },
     addEventListener: (_: string, fn: () => void) => state.listeners.add(fn),
     removeEventListener: (_: string, fn: () => void) => state.listeners.delete(fn),
   }))
@@ -98,6 +112,7 @@ beforeEach(() => {
   root = createRoot(host)
 })
 afterEach(() => {
+  if (button("Notifications")?.getAttribute("aria-expanded") === "true") click("Notifications")
   act(() => root.unmount())
   host.remove()
   document.documentElement.style.overflow = ""
@@ -140,18 +155,37 @@ describe("phone shell", () => {
     expect(document.documentElement.style.overflow).toBe("")
     expect(host.querySelector('[role="dialog"][aria-label="Share @tag"]')).not.toBeNull()
   })
-  it("closes on navigation and lets Contacts own the phone header", () => {
+  it("keeps working Contacts navigation until its page header opts in", () => {
     render()
     click("Open menu")
     click("Contacts")
     expect(menu()).toBeNull()
+    expect(button("Open search")).toBeDefined()
+    expect(button("Account settings, @alice.zk.money")).toBeDefined()
+    click("Open menu")
+    click("Home")
+    expect(menu()).toBeNull()
+  })
+  it("lets an exact page path own the phone header", () => {
+    render("/contacts", ["/contacts"])
     expect(button("Open search")).toBeUndefined()
-    expect(button("Account settings")).toBeUndefined()
+    expect(button("Account settings, @alice.zk.money")).toBeUndefined()
     click("Page menu")
     expect(menu()?.open).toBe(true)
   })
+  it("keeps the shell header on contact detail paths", () => {
+    render("/contacts/alice", ["/contacts"])
+    expect(button("Open menu")).toBeDefined()
+    expect(button("Open search")).toBeDefined()
+  })
+  it("preserves focus requested by the destination page", () => {
+    render("/", [], true)
+    click("Open menu")
+    click("Contacts")
+    expect(document.activeElement).toBe(host.querySelector('[aria-label="Contacts search"]'))
+  })
   it("cleans up across the breakpoint and keeps desktop Contacts search", () => {
-    render("/contacts")
+    render("/contacts", ["/contacts"])
     click("Page menu")
     act(() => {
       state.phone = false
@@ -168,12 +202,48 @@ describe("phone shell", () => {
     expect(menu()).toBeNull()
     expect(host.querySelector("input")).toBeNull()
   })
-  it("does not expose identity or notifications above the phone unlock gate", () => {
+  it("does not expose identity, notifications or search above the phone unlock gate", () => {
     state.unlocked = false
     render()
-    expect(button("Account settings")).toBeUndefined()
+    expect(button("Account settings, @alice.zk.money")).toBeUndefined()
     expect(button("Notifications")).toBeUndefined()
+    expect(button("Open search")).toBeUndefined()
     expect(button("Open menu")).toBeDefined()
+  })
+  it("clears expanded search when the account locks", () => {
+    render()
+    click("Open search")
+    state.unlocked = false
+    render()
+    expect(host.querySelector("input")).toBeNull()
+    expect(button("Open search")).toBeUndefined()
+    state.unlocked = true
+    render()
+    expect(button("Open search")).toBeDefined()
+    expect(host.querySelector("input")).toBeNull()
+  })
+  it.each(["Open search", "Open menu", "Page Share"])(
+    "marks notifications read when %s closes the panel",
+    (action) => {
+      render()
+      click("Notifications")
+      expect(state.markAllRead).not.toHaveBeenCalled()
+      click(action)
+      expect(host.querySelector(".ww-notifications")).toBeNull()
+      expect(state.markAllRead).toHaveBeenCalledTimes(1)
+    },
+  )
+  it("keeps phone focus order aligned with the visible header", () => {
+    render()
+    expect([...host.querySelectorAll(".ww-topbar button")].map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Account settings, @alice.zk.money", "Notifications", "Open search", "Open menu",
+    ])
+    expect(button("Open search").hasAttribute("aria-controls")).toBe(false)
+    expect(button("Open menu").hasAttribute("aria-controls")).toBe(false)
+    click("Open search")
+    expect(host.querySelector(`#${button("Close search").getAttribute("aria-controls")}`)).not.toBeNull()
+    click("Open menu")
+    expect(host.querySelector(`#${button("Open menu").getAttribute("aria-controls")}`)).toBe(menu())
   })
   it("restores scrolling and subscriptions when unmounted with the menu open", () => {
     render()

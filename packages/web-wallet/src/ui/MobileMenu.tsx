@@ -13,6 +13,7 @@ export function MobileMenu({ children, onClose }: { children: ReactNode; onClose
     return () => {
       dialog.close()
       document.documentElement.style.overflow = previousOverflow
+      if (document.activeElement && document.activeElement !== document.body) return
       if (opener instanceof HTMLElement && opener.isConnected && opener.getClientRects().length) {
         opener.focus({ preventScroll: true })
       } else {

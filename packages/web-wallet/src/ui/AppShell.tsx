@@ -1,5 +1,5 @@
 import { GradientInitialAvatar, Icon, Toast, ZkMoneyRoot } from "@obsidion/web-ds"
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
@@ -80,14 +80,18 @@ export function useShellActions(): ShellActions {
 }
 
 /** Wallet navigation and the responsive header around guarded routes. */
-export function SidebarLayout() {
+export function SidebarLayout({
+  mobilePageHeaderPaths = [],
+}: {
+  mobilePageHeaderPaths?: readonly string[]
+}) {
   const navigate = useNavigate()
   const location = useLocation()
   const identity = loadWalletIdentity()
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
-  const pageHeader = phone && location.pathname === "/contacts"
+  const pageHeader = phone && mobilePageHeaderPaths.includes(location.pathname)
   const [searchOpen, setSearchOpen] = useState(false)
   const searchButton = useRef<HTMLButtonElement>(null)
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
@@ -101,17 +105,22 @@ export function SidebarLayout() {
     setSearchOpen(false)
     searchButton.current?.focus({ preventScroll: true })
   }, [])
-  const openMenu = () => {
+  const openMenu = useCallback(() => {
     setSearchOpen(false)
     setNotificationsOpen(false)
     setOpen(true)
-  }
-  const openShareTag = () => {
+  }, [setNotificationsOpen])
+  const openShareTag = useCallback(() => {
     setOpen(false)
     setSearchOpen(false)
     setNotificationsOpen(false)
     setShareTag(true)
-  }
+  }, [setNotificationsOpen])
+  const shellActions = useMemo(() => ({ openMenu, openShareTag }), [openMenu, openShareTag])
+
+  useEffect(() => {
+    if (!unlocked) setSearchOpen(false)
+  }, [unlocked])
 
   useEffect(() => {
     setOpen(false)
@@ -192,8 +201,36 @@ export function SidebarLayout() {
     </nav>
   )
 
+  const account = identity && (!phone || unlocked) && (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-account"
+      aria-label={
+        identity.handle
+          ? `Account settings, @${identity.handle}.zk.money`
+          : `Account settings, ${identity.address.slice(0, 8)}… no name yet`
+      }
+      onClick={() => navigate("/settings")}
+    >
+      <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
+      <span className="ww-account__meta">
+        {identity.handle ? (
+          <>
+            <span>@{identity.handle}</span>
+            <span>.zk.money</span>
+          </>
+        ) : (
+          <>
+            <span>{`${identity.address.slice(0, 8)}…`}</span>
+            <span>no name yet</span>
+          </>
+        )}
+      </span>
+    </button>
+  )
+
   return (
-    <ShellActionsContext.Provider value={{ openMenu, openShareTag }}>
+    <ShellActionsContext.Provider value={shellActions}>
       <div className="ww-shell">
         <img className="ww-shell__glow" src={glow} alt="" aria-hidden />
         {phone
@@ -206,6 +243,7 @@ export function SidebarLayout() {
                 <div className="ww-topbar">
                   {!phone && <TagSearchBar />}
                   <div className="ww-topbar__actions">
+                    {phone && account}
                     {unlocked && <NotificationsBell />}
                     {!phone && (
                       <button
@@ -217,57 +255,33 @@ export function SidebarLayout() {
                         <Icon name="qr-code" size={24} />
                       </button>
                     )}
-                    {identity && (!phone || unlocked) && (
-                      <button
-                        type="button"
-                        className="zkm-btn-reset ww-account"
-                        aria-label="Account settings"
-                        onClick={() => navigate("/settings")}
-                      >
-                        <GradientInitialAvatar
-                          name={identity.handle ?? identity.address}
-                          size={40}
-                          ringed
-                        />
-                        <span className="ww-account__meta">
-                          {identity.handle ? (
-                            <>
-                              <span>@{identity.handle}</span>
-                              <span>.zk.money</span>
-                            </>
-                          ) : (
-                            <>
-                              <span>{`${identity.address.slice(0, 8)}…`}</span>
-                              <span>no name yet</span>
-                            </>
-                          )}
-                        </span>
-                      </button>
-                    )}
+                    {!phone && account}
                     {phone && !unlocked && <BrandLockup />}
                     {phone && (
                       <>
-                        <button
-                          ref={searchButton}
-                          type="button"
-                          className="zkm-btn-reset ww-iconbtn"
-                          aria-label={searchOpen ? "Close search" : "Open search"}
-                          aria-expanded={searchOpen}
-                          aria-controls="wallet-search"
-                          onClick={() => {
-                            setNotificationsOpen(false)
-                            setSearchOpen(!searchOpen)
-                          }}
-                        >
-                          <Icon name={searchOpen ? "x" : "search"} size={20} />
-                        </button>
+                        {unlocked && (
+                          <button
+                            ref={searchButton}
+                            type="button"
+                            className="zkm-btn-reset ww-iconbtn"
+                            aria-label={searchOpen ? "Close search" : "Open search"}
+                            aria-expanded={searchOpen}
+                            aria-controls={searchOpen ? "wallet-search" : undefined}
+                            onClick={() => {
+                              setNotificationsOpen(false)
+                              setSearchOpen(!searchOpen)
+                            }}
+                          >
+                            <Icon name={searchOpen ? "x" : "search"} size={20} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="zkm-btn-reset ww-iconbtn"
                           aria-label="Open menu"
                           aria-haspopup="dialog"
                           aria-expanded={open}
-                          aria-controls="wallet-menu"
+                          aria-controls={open ? "wallet-menu" : undefined}
                           onClick={openMenu}
                         >
                           <Icon name="menu" size={24} />
@@ -276,7 +290,7 @@ export function SidebarLayout() {
                     )}
                   </div>
                 </div>
-                {phone && searchOpen && (
+                {phone && unlocked && searchOpen && (
                   <div id="wallet-search" className="ww-mobile-search">
                     <TagSearchBar autoFocus onDismiss={closeSearch} />
                   </div>
@@ -299,10 +313,12 @@ function NotificationsBell() {
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
   const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications(webStorage)
-  const close = useCallback(() => {
-    setOpen(false)
-    void markAllRead()
-  }, [markAllRead])
+  const wasOpen = useRef(open)
+  useEffect(() => {
+    if (wasOpen.current && !open) void markAllRead()
+    wasOpen.current = open
+  }, [open, markAllRead])
+  const close = useCallback(() => setOpen(false), [setOpen])
 
   // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind the
   // bell. An id leaves the queue once its toast has shown.
