@@ -1,0 +1,27 @@
+# Phone shell
+
+At viewport widths up to 640px, Home uses a compact account, notification, search-toggle and menu row. Opening search focuses the existing `TagSearchBar` beneath that row. Escape closes it and returns focus to its toggle. Search lookup, contact verification and navigation use the existing contacts implementation.
+
+This is an inferred composition of the [identity/bell/menu Home](https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=10231-69211) and [search-field Home](https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=10212-61660) references. The [Menu reference](https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=10212-62914) retains primary navigation. The Home and Menu reference screenshots are 402×879; their wallet region begins at y=123 and ends at the browser toolbar near y=802, giving a 402×679 comparison region. Browser controls are outside the app. Runtime sizing never subtracts their height. Design review of this composition remains pending.
+
+## Page interfaces
+
+`usePhoneLayout()` matches the ordinary 640px CSS media queries. On the exact `/contacts` path, the shell omits its phone header so Contacts can render its own back/title row and one search field. Desktop retains the global top bar. `useShellActions()` exposes `openMenu()` and `openShareTag()` to page-owned controls. Scan controls remain absent until the scanner is implemented.
+
+`TagSearchBar` accepts optional `autoFocus` and `onDismiss` props; `onDismiss` handles Escape. The phone shell mounts one search field while expanded. Keyboard focus leaving the field and results dismisses the results. Search results retain their existing lookup and save state.
+
+The phone `.ww-main` and `.ww-content` have a minimum height of `100dvh` and grow with their content. `.ww-content` is a column flex container; `.ww-shell-header` has its intrinsic height and does not shrink. Routed pages are direct flex children and can use `flex: 1` for remaining space. There is no header-height subtraction. The outer content owns the top, left, right and bottom safe-area tokens once. Flow-specific panels must preserve that sizing and choose their own internal scroll ownership.
+
+## Overlays and navigation
+
+The phone menu uses a native modal dialog. The browser contains focus and makes the page behind it inert. Opening the menu focuses Close menu, closes search and notifications, and locks document scrolling. Escape, Close menu, backdrop activation, route changes and crossing the phone breakpoint release it. Dismissal restores the opener when it is still visible; a resize to desktop falls back to the active navigation item. The fixed menu applies all four safe-area tokens and scrolls to Settings and Logout on short viewports.
+
+Share and Logout close the menu before mounting their existing modal. Primary destinations and the unlock condition for phone identity and notifications are preserved. Desktop navigation stays visible. Between 641px and 960px, a narrower sidebar and wrapping top bar keep Home and search usable.
+
+Home retains its balance source, four payment actions, incoming requests, transaction and Pending tabs, View all route, and registration/recovery notices. The secondary Home content remains available below the wallet on phones, including claim reminders and Share. Long content scrolls with the page.
+
+## Verification inputs
+
+Run `pnpm ui:capture --plan scripts/ui-capture/plans/shell.json --preset all` and `pnpm ui:capture --plan scripts/ui-capture/plans/home-empty.json --preset all`. The `empty` scenario has a known zero balance and no feed entries; `fresh` retains its funded balance for other flows. `shell.json` covers populated Home, Pending, expanded search, menu scrolling and View all. The existing `drawer.json` remains usable. Use `--safe-area 20,12,34,12`, both browser color preferences, a 402×679 reference comparison, breakpoint widths 639/640/641 and desktop 1280×832 as additional checks.
+
+The product remains dark under light and dark browser preferences. Headless captures establish rendering, navigation and automated focus checks. Physical iOS Safari and Android Chrome keyboard, toolbar and safe-area behavior, along with design approval, remain separate acceptance checks.

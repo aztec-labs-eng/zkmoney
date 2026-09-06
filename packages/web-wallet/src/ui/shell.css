@@ -164,18 +164,30 @@
   background: var(--gradient-brand);
 }
 
-.ww-mobilebar {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px;
+/* Search sits below the compact phone row; desktop keeps its single top bar. */
+.ww-shell-header {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: none;
 }
-.ww-drawer-scrim {
+.ww-menu-dialog {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+.ww-menu-dialog::backdrop {
   background: rgba(7, 7, 7, 0.65);
-  animation: ww-fade-in 0.18s ease;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
 }
 
 .ww-main {
@@ -977,44 +989,140 @@
   }
 }
 
-/* Phones: the sidebar becomes a hamburger drawer; the search pill hides; modals present as bottom sheets. */
+/* Mid-width layouts retain desktop navigation without compressing the content below phone width. */
+@media (min-width: 641px) and (max-width: 960px) {
+  .ww-sidebar {
+    width: 200px;
+    padding: 24px 12px;
+  }
+  .ww-content {
+    padding: 24px 20px 48px;
+    gap: 24px;
+  }
+  .ww-topbar {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .ww-topbar__actions {
+    flex-basis: 100%;
+  }
+  .ww-shell .ww-search {
+    max-width: none;
+  }
+  .ww-home__wallet {
+    padding: 24px 16px;
+  }
+  .ww-home__wallet .zkm-quick-actions {
+    gap: 12px;
+  }
+  .ww-home-txns {
+    padding: 12px;
+  }
+  .ww-home-txns__bar {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}
+
+/* Phone content grows with its header and scrolls as one page. Fixed overlays own their insets. */
 @media (max-width: 640px) {
   .ww-shell {
     flex-direction: column;
   }
-  .ww-mobilebar {
-    display: flex;
-  }
-  .ww-sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    z-index: 50;
-    width: min(402px, 100vw);
-    transform: translateX(-100%);
-    transition: transform 0.22s ease;
+  .ww-menu-dialog .ww-sidebar {
+    position: static;
+    width: min(402px, 100%);
+    height: 100%;
+    padding: calc(40px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
+      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     border-right: 0;
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-  }
-  .ww-sidebar--open {
-    transform: none;
+    background: var(--surface-sheet);
+    overscroll-behavior: contain;
   }
   .ww-sidebar__head-actions {
     display: flex;
+    gap: 12px;
+  }
+  .ww-sidebar__menu {
+    flex: none;
   }
   .ww-main {
     height: auto;
+    min-height: 100dvh;
     overflow: visible;
   }
   .ww-content {
-    padding: 0 16px 48px;
+    min-height: 100dvh;
+    padding: calc(16px + var(--ww-safe-area-top)) calc(16px + var(--ww-safe-area-right))
+      calc(24px + var(--ww-safe-area-bottom)) calc(16px + var(--ww-safe-area-left));
     gap: 24px;
-  }
-  .ww-shell .ww-search {
-    display: none;
   }
   .ww-topbar__actions {
     flex: 1;
+    min-width: 0;
+    gap: 8px;
+  }
+  .ww-topbar .ww-account {
+    order: -1;
+    margin-right: auto;
+    gap: 8px;
+    height: 44px;
+    padding-left: 2px;
+    background: transparent;
+    box-shadow: none;
+  }
+  .ww-topbar .ww-account__meta {
+    flex-direction: column;
+    align-items: flex-start;
+    font-size: 14px;
+  }
+  .ww-topbar .ww-account__meta span {
+    max-width: 100%;
+  }
+  .ww-topbar .ww-iconbtn--lg {
+    width: 40px;
+    height: 40px;
+  }
+  .ww-mobile-search .ww-search {
+    display: flex;
+    width: 100%;
+    max-width: none;
+    padding: 14px 16px;
+  }
+  .ww-home {
+    flex-direction: column;
+    gap: 24px;
+  }
+  .ww-home__wallet {
+    padding: 8px 0 0;
+    gap: 24px;
+    background: none;
+    box-shadow: none;
+  }
+  .ww-home__wallet .zkm-quick-actions {
+    gap: 12px;
+  }
+  .ww-home__balance-value {
+    font-size: clamp(32px, 12vw, 50px);
+    overflow-wrap: anywhere;
+  }
+  .ww-home__cta {
+    padding: 24px 16px;
+  }
+  .ww-home-txns {
+    padding: 16px;
+  }
+  .ww-home-txns__bar {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .ww-home-txns__tabs {
+    gap: 20px;
+  }
+  .ww-home__rail {
+    display: flex;
+    flex: none;
+    width: 100%;
   }
   .ww-modal-overlay {
     align-items: flex-end;

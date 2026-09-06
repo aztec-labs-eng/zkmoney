@@ -25,7 +25,7 @@ import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 /**
- * Home. Reached only with a claimed identity (App.tsx gate). Balance comes from
+ * Home. Reached through the identity and unlock gates. Balance comes from
  * the shared front-core asset layer (same as mobile).
  */
 const HOME_TXN_TABS = ["Transactions", "Pending"] as const
@@ -49,6 +49,7 @@ function HomeTransactions({
         <div className="ww-home-txns__tabs">
           {HOME_TXN_TABS.map((t) => (
             <button
+              aria-pressed={tab === t}
               key={t}
               type="button"
               className="zkm-btn-reset"
@@ -75,8 +76,7 @@ function HomeTransactions({
 }
 
 export function HomeScreen() {
-  // Registration funds ride the SIPA rail only once their claim inputs are recorded; one pass here
-  // seeds any funds-bearing registration the rail does not know (self-initiated intent tracking).
+  // Track registration deposits once their claim inputs are available.
   useEffect(() => {
     const timer = setTimeout(
       () => void healRegistrationDeposits(getConfig()).catch(() => {}),

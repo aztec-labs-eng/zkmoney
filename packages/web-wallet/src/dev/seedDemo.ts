@@ -102,7 +102,7 @@ async function seedIdentity(rpId: string): Promise<void> {
 }
 
 /** Token row + scoped balance record — the pair `useAsset` hydrates the home figure from. */
-async function seedBalance(networkType: string): Promise<void> {
+async function seedBalance(networkType: string, balance: bigint): Promise<void> {
   const adapter = new WebStorageAdapter()
   await TokenStorage.get(adapter).addToken({
     address: DEMO_L2_TOKEN,
@@ -113,7 +113,7 @@ async function seedBalance(networkType: string): Promise<void> {
   await BalanceStorage.get(adapter).updateBalance(
     `${networkType}:${DEMO_COMPLETE_ADDRESS}`,
     DEMO_L2_TOKEN,
-    DEMO_BALANCE_RAW,
+    balance,
   )
 }
 
@@ -175,6 +175,7 @@ const SCENARIO_HELP: Partial<Record<DemoScenario, string>> = {
     "deposits in every recovery state; the Recover / Sweep manually / Finalize flows run end to end against the fake wallet",
   activity: "the full mixed feed: transfers, payment links, requests, deposits, withdrawals",
   fresh: "an onboarded wallet with an empty feed",
+  empty: "a zero-balance wallet with an empty feed",
   onboarding: "identity-free onboarding; combine with /claim?mock=create|claiming|deposit|funded",
 }
 
@@ -223,7 +224,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<void> {
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
 
   await seedIdentity(config.rpId)
-  await seedBalance(config.network)
+  await seedBalance(config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
 
   if (scenario === "recovery") {
     await seedDeposits(recoveryDeposits(now))
