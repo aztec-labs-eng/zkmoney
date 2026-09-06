@@ -139,6 +139,12 @@ export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
   YUBIKEY_5_SERIES_AAGUID,
 ])
 
+// ── Field moduli ─────────────────────────────────────────────────────
+
+/** BN254 (alt_bn128) scalar field order: the modulus every wallet master key reduces into. */
+export const BN254_FR_MODULUS =
+  21888242871839275222246405745257275088548364400416034343698204186575808495617n
+
 // ── Account wire contracts ───────────────────────────────────────────
 
 /**
