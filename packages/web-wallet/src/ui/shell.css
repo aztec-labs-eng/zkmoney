@@ -4365,6 +4365,7 @@
     border-radius: 0;
     gap: 24px;
   }
+  /* WalletGate and UnlockGate render fragments, keeping Contacts a direct content child. */
   .ww-content:has(> .ww-contacts) {
     padding: var(--ww-safe-area-top) calc(24px + var(--ww-safe-area-right))
       calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));

@@ -102,7 +102,6 @@ export function SidebarLayout({
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
-  const pageHeader = phone && mobilePageHeaderPaths.includes(location.pathname)
   const [searchOpen, setSearchOpen] = useState(false)
   const searchButton = useRef<HTMLButtonElement>(null)
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
@@ -111,6 +110,7 @@ export function SidebarLayout({
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
+  const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false)

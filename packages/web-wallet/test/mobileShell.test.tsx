@@ -223,6 +223,20 @@ describe("phone shell", () => {
     expect(button("Open search")).toBeUndefined()
     expect(button("Open menu")).toBeDefined()
   })
+  it("keeps the brand lockup and menu on locked Contacts until its page can render", () => {
+    state.unlocked = false
+    render("/contacts", ["/contacts"])
+    expect(host.querySelector(".ww-shell-header .ww-brand")).not.toBeNull()
+    expect(button("Open search")).toBeUndefined()
+    expect(button("Notifications")).toBeUndefined()
+    click("Open menu")
+    expect(menu()?.open).toBe(true)
+    expect(button("Logout")).toBeDefined()
+    click("Close menu")
+    state.unlocked = true
+    render("/contacts", ["/contacts"])
+    expect(host.querySelector(".ww-shell-header")).toBeNull()
+  })
   it("clears expanded search when the account locks", () => {
     render()
     click("Open search")
