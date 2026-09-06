@@ -198,6 +198,15 @@ Publish paths (all end in `.github/scripts/web-wallet-publish.sh`):
 - The `Deploy Web Wallet` workflow — wallet-only, from CI (builds in-workflow).
 - `Deploy new version` with `web_wallet: true` → `deployctl all deploy --web` — the unified flow.
 
+The web build bakes the tier's config profile into the bundle (fetched from
+`WEB_WALLET_CONFIG_PROFILE_URL` at build time, so the wallet can boot when the config CDN is
+unreachable). In `Deploy new version` that build runs before `finalize` publishes the document. Two
+consequences: a run that also ships a slice layer bakes the version being moved off, so the hosted
+bundle's fallback is one deploy behind (the live path is unaffected); and the **first run for a
+profile id the store does not have yet** — a `MANIFEST_AZTEC_VERSION` bump, or a tier's first
+stand-up — must be dispatched with `web_wallet` unticked, then once more with only `web_wallet`
+ticked. A run that forgets fails at `build-web` and publishes nothing.
+
 ### 3.1 The serving contract
 
 Every host of this bundle must provide all of these. The desktop launcher's loopback server

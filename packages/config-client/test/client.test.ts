@@ -3,6 +3,7 @@ import {
   ConfigProfileError,
   checkOxideEntryPin,
   fetchConfigProfile,
+  parseServedProfile,
   resolveVersion,
 } from "../src/client.js"
 import { isSupportedVersion, parseConfigProfile } from "../src/schema.js"
@@ -273,7 +274,7 @@ describe("fetchConfigProfile timeout", () => {
       })
 
     expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 }))).toBe(
-      "HTTP_ERROR",
+      "UNREACHABLE",
     )
   })
 
@@ -285,7 +286,102 @@ describe("fetchConfigProfile timeout", () => {
 
     await expect(
       fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 }),
-    ).rejects.toThrow(/no response within 5ms/)
+    ).rejects.toThrow(/no complete response within 5ms/)
+  })
+})
+
+/**
+ * One rule: a 4xx is the server answering, everything else non-OK is silence. `Response` refuses
+ * statuses outside 200–599, so the out-of-range rows use a bare object shaped like one.
+ */
+describe("fetchConfigProfile classifies how the server failed", () => {
+  const answering = (status: number, json: () => Promise<unknown> = async () => ({})) =>
+    (async () => ({ ok: status >= 200 && status <= 299, status, json })) as unknown as typeof fetch
+
+  it.each([
+    [404, "NOT_FOUND"],
+    [400, "HTTP_ERROR"],
+    [403, "HTTP_ERROR"],
+    [499, "HTTP_ERROR"],
+    [500, "UNREACHABLE"],
+    [599, "UNREACHABLE"],
+    [600, "UNREACHABLE"],
+    [0, "UNREACHABLE"],
+  ])("status %i → %s", async (status, code) => {
+    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: answering(status) }))).toBe(
+      code,
+    )
+  })
+
+  it("a fetch that throws is unreachable", async () => {
+    const refused: typeof fetch = async () => {
+      throw new TypeError("fetch failed")
+    }
+    await expect(fetchConfigProfile(PROFILE_URL, { fetchImpl: refused })).rejects.toMatchObject({
+      code: "UNREACHABLE",
+      message: expect.stringContaining("fetch failed"),
+    })
+  })
+
+  it("a body whose stream terminates is unreachable, not invalid", async () => {
+    const dropped = answering(200, async () => {
+      throw new TypeError("terminated")
+    })
+    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: dropped }))).toBe(
+      "UNREACHABLE",
+    )
+  })
+
+  it("a fully received body that is not JSON is invalid", async () => {
+    const garbage = answering(200, async () => {
+      throw new SyntaxError("Unexpected token <")
+    })
+    await expect(fetchConfigProfile(PROFILE_URL, { fetchImpl: garbage })).rejects.toMatchObject({
+      code: "INVALID_PROFILE",
+      message: expect.stringContaining("not JSON"),
+    })
+  })
+
+  it("a body cut off by the deadline is unreachable even when it surfaces as a SyntaxError", async () => {
+    const stalls: typeof fetch = async (_url, init) => {
+      const json = () =>
+        new Promise<unknown>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new SyntaxError("Unexpected end")))
+        })
+      return { ok: true, status: 200, json } as unknown as Response
+    }
+    await expect(fetchConfigProfile(PROFILE_URL, { fetchImpl: stalls, timeoutMs: 5 })).rejects.toMatchObject(
+      { code: "UNREACHABLE", message: expect.stringContaining("no complete response within 5ms") },
+    )
+  })
+})
+
+describe("parseServedProfile — the rulebook a baked document shares with a fetched one", () => {
+  it("accepts a valid document", () => {
+    expect(parseServedProfile(stagingDoc()).profileId).toBe("staging-v5")
+  })
+
+  it("prunes keys this build predates", () => {
+    const doc = stagingDoc()
+    doc.futureKey = true
+    expect(parseServedProfile(doc)).not.toHaveProperty("futureKey")
+  })
+
+  it("rejects an expired document against the caller's clock", () => {
+    const doc = stagingDoc()
+    doc.expiresAt = "2026-08-12T00:00:00.000Z"
+    expect(() => parseServedProfile(doc, { now: () => new Date("2026-09-01T00:00:00Z") })).toThrow(
+      expect.objectContaining({ code: "EXPIRED" }),
+    )
+    expect(parseServedProfile(doc, { now: () => new Date("2026-08-11T12:00:00Z") }).profileId).toBe(
+      "staging-v5",
+    )
+  })
+
+  it("rejects a malformed document", () => {
+    expect(() => parseServedProfile({ profileId: "x" })).toThrow(
+      expect.objectContaining({ code: "INVALID_PROFILE" }),
+    )
   })
 })
 

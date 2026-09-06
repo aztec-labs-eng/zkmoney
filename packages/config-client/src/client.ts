@@ -10,11 +10,15 @@ import {
 } from "./schema.js"
 
 /**
- * A consumer's baked config shrinks to {profileUrl, version?}. Every failure is fatal — a client
- * that cannot resolve its profile says so at boot rather than degrading to stale config.
+ * A consumer's baked config shrinks to {profileUrl, version?}. Every failure is typed and fatal —
+ * a client that cannot resolve its profile says so at boot rather than degrading to stale config.
+ * One code is set apart: `UNREACHABLE` means the server never answered, and it is the only failure
+ * a consumer may cover with a document it baked in at build time. An answer — any 4xx — never
+ * falls back, because this store answers a missing key with 403.
  */
 
 export type ConfigProfileErrorCode =
+  | "UNREACHABLE"
   | "HTTP_ERROR"
   | "NOT_FOUND"
   | "INVALID_PROFILE"
@@ -86,6 +90,36 @@ function parseWireProfile(data: unknown): ConfigProfile {
   }
 }
 
+/** A 4xx is the server answering; every other non-OK status (5xx, 0, out of range) is silence. */
+const isClientError = (status: number) => status >= 400 && status <= 499
+
+/**
+ * The acceptance rulebook for a document however it arrived — fetched, or baked into a bundle at
+ * build time: the wire-tolerant parse, then expiry against the caller's clock.
+ */
+export function parseServedProfile(
+  data: unknown,
+  options: { now?: () => Date } = {},
+): ConfigProfile {
+  const now = options.now ?? (() => new Date())
+  let profile: ConfigProfile
+  try {
+    profile = parseWireProfile(data)
+  } catch (e) {
+    if (e instanceof z.ZodError) {
+      throw new ConfigProfileError("INVALID_PROFILE", `schema violations:\n${formatProfileIssues(e)}`)
+    }
+    throw e
+  }
+  if (profile.expiresAt && Date.parse(profile.expiresAt) <= now().getTime()) {
+    throw new ConfigProfileError(
+      "EXPIRED",
+      `profile "${profile.profileId}" expired at ${profile.expiresAt}`,
+    )
+  }
+  return profile
+}
+
 export async function fetchConfigProfile(
   profileUrl: string,
   options: FetchProfileOptions = {},
@@ -99,7 +133,7 @@ export async function fetchConfigProfile(
   const controller = new AbortController()
   const expiry = setTimeout(() => controller.abort(), timeoutMs)
   const timedOut = (e: unknown) =>
-    controller.signal.aborted ? `no response within ${timeoutMs}ms` : (e as Error).message
+    controller.signal.aborted ? `no complete response within ${timeoutMs}ms` : (e as Error).message
 
   let data: unknown
   try {
@@ -113,39 +147,26 @@ export async function fetchConfigProfile(
     }
     if (!response.ok) {
       throw new ConfigProfileError(
-        "HTTP_ERROR",
+        isClientError(response.status) ? "HTTP_ERROR" : "UNREACHABLE",
         `profile fetch returned ${response.status} for ${profileUrl}`,
       )
     }
     try {
       data = await response.json()
     } catch (e) {
-      if (controller.signal.aborted) throw e
-      throw new ConfigProfileError("INVALID_PROFILE", `profile is not JSON: ${(e as Error).message}`)
+      // Abort is checked first: a body cut off by the deadline can surface as a SyntaxError.
+      // Only a fully received body that is not JSON is invalid; a terminated stream is unreachable.
+      if (controller.signal.aborted || !(e instanceof SyntaxError)) throw e
+      throw new ConfigProfileError("INVALID_PROFILE", `profile is not JSON: ${e.message}`)
     }
   } catch (e) {
     if (e instanceof ConfigProfileError) throw e
-    throw new ConfigProfileError("HTTP_ERROR", `profile fetch failed: ${timedOut(e)}`)
+    throw new ConfigProfileError("UNREACHABLE", `profile fetch failed: ${timedOut(e)}`)
   } finally {
     clearTimeout(expiry)
   }
 
-  let profile: ConfigProfile
-  try {
-    profile = parseWireProfile(data)
-  } catch (e) {
-    if (e instanceof z.ZodError) {
-      throw new ConfigProfileError("INVALID_PROFILE", `schema violations:\n${formatProfileIssues(e)}`)
-    }
-    throw e
-  }
-
-  if (profile.expiresAt && Date.parse(profile.expiresAt) <= now().getTime()) {
-    throw new ConfigProfileError(
-      "EXPIRED",
-      `profile "${profile.profileId}" expired at ${profile.expiresAt}`,
-    )
-  }
+  const profile = parseServedProfile(data, { now })
 
   // Fire-and-forget: no boot latency, no failure mode; identity-gated per FetchProfileOptions.
   const identityMatches =

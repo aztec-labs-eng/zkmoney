@@ -58,6 +58,7 @@ import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContr
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
+import { BakedProfileNotice } from "./ui/BakedProfileNotice"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
@@ -315,7 +316,17 @@ export function App({ boot }: { boot: WebBootConfig }) {
                 opener, so booting a PXE there would be a multi-second stall for a window about to
                 close. */}
                     <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
-                    <Route element={<AppShell />}>
+                    <Route
+                      element={
+                        <AppShell
+                          notice={
+                            boot.bootedFromBakedProfile && boot.bakedProfile ? (
+                              <BakedProfileNotice publishedAt={boot.bakedProfile.publishedAt} />
+                            ) : undefined
+                          }
+                        />
+                      }
+                    >
                       {/* Payment-request link entry. The page itself sits outside AccountGate so
                     the SIPA pay-QR paints before PXE is up; the accountless right pane
                     nests AccountGate + the existing /claim wizard (OnboardingScreen). */}

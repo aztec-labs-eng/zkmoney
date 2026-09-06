@@ -1,13 +1,17 @@
 import { Network } from "@obsidion/sdk"
-import { resolveWalletProfile, type WalletProfileBoot } from "@obsidion/config-client"
+import {
+  resolveWalletProfile,
+  type ConfigProfileErrorCode,
+  type WalletProfileBoot,
+} from "@obsidion/config-client"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
-  OXIDE_VERSION_ALLOWLIST,
   PASSKEY_RP_NAME,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
+import { assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import type { PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
@@ -93,12 +97,6 @@ function resolveXmtpEnv(
     throw new Error(`Unknown VITE_XMTP_ENV "${raw}" (expected ${XMTP_ENVS.join("|")})`)
   }
   return raw as WebWalletConfig["xmtpEnv"]
-}
-
-const NETWORKS: Record<string, Network> = {
-  sandbox: Network.SANDBOX,
-  testnet: Network.TESTNET,
-  mainnet: Network.MAINNET,
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -234,14 +232,8 @@ function runtimeEndpoints(): RuntimeEndpoints {
   return picked
 }
 
-/** Fail fast on unknown values — a typo'd network must never fall through to a default. */
 export function resolveNetwork(env: Record<string, string | undefined>): Network {
-  const rawNetwork = env.VITE_NETWORK ?? "sandbox"
-  const network = NETWORKS[rawNetwork]
-  if (network === undefined) {
-    throw new Error(`Unknown VITE_NETWORK "${rawNetwork}" (expected sandbox|testnet|mainnet)`)
-  }
-  return network
+  return parseNetwork(env.VITE_NETWORK)
 }
 
 /** Env-resolved half; the oxide pointer only ever comes from the profile version, so `mergeProfileConfig` completes it. */
@@ -309,6 +301,8 @@ export interface ResolveBootConfigInput {
   now?: () => Date
   /** Host-injected endpoint overrides; defaults to reading the desktop launcher's global. */
   runtime?: RuntimeEndpoints
+  /** The profile baked into this build; the app tree passes the virtual module's export. */
+  bakedProfile?: unknown
 }
 
 export interface WebBootConfig {
@@ -317,6 +311,14 @@ export interface WebBootConfig {
   contractServiceOptions: ContractServiceOptions
   /** The version's zkJWT vkey hash differs from the bundled one. Reported at boot, never gating. */
   zkJwtVkeySkew: boolean
+  /** The config service was unreachable and the build's baked profile booted the wallet. */
+  bootedFromBakedProfile: boolean
+  /** Set on a snapshot boot: what the wallet is running on, and the live failure it stood in for. */
+  bakedProfile?: {
+    publishedAt: string
+    current: string
+    liveFailure: { code: ConfigProfileErrorCode; message: string }
+  }
 }
 
 /**
@@ -330,15 +332,8 @@ function mergeProfileConfig(
   boot: WalletProfileBoot,
   runtime: RuntimeEndpoints,
 ): WebWalletConfig {
-  // No pointer means no token, portal or tag resolution — refuse rather than boot without one.
-  const oxide = boot.snapshot.oxide
-  if (!oxide) {
-    const { profileId } = boot.profile
-    throw new Error(`profile "${profileId}" version "${boot.versionId}" has no oxide pointer`)
-  }
   // The version's pointer, alone: nothing outside the document supplies or overrides it.
-  const oxideProfile = { ...oxide }
-  assertPointerUsable(oxideProfile, boot, base.network)
+  const oxideProfile = assertProfilePolicy(boot, base.network)
   return {
     ...base,
     // A host-injected endpoint outranks both: the desktop launcher writes the user's saved
@@ -366,38 +361,6 @@ function accountServiceFrom(boot: WalletProfileBoot, base: BaseWebWalletConfig):
 }
 
 /**
- * The version's pointer is held to the release-guard invariants mobile also applies: a
- * parity-verified stream, no dev/sandbox manifest on a durable network, a pinned mainnet cut.
- */
-function assertPointerUsable(
-  oxide: OxideEnvProfile,
-  boot: WalletProfileBoot,
-  network: Network,
-): void {
-  if (network === Network.MAINNET && !oxide.expectedGitSha) {
-    throw new Error(
-      `profile "${boot.profile.profileId}" resolves a mainnet oxide pointer with no expectedGitSha` +
-        " — the manifest gate would degrade to schema-only and accept a different deploy cut.",
-    )
-  }
-  if (!OXIDE_VERSION_ALLOWLIST.includes(oxide.version)) {
-    throw new Error(
-      `profile "${boot.profile.profileId}" version "${boot.versionId}" pins oxide stream ` +
-        `"${oxide.version}", which is not parity-verified (${OXIDE_VERSION_ALLOWLIST.join(", ")}) — ` +
-        "its deployed bytecode would not match this build's class ids.",
-    )
-  }
-  const ephemeralManifest =
-    oxide.manifestUrl.includes("dev.json") || oxide.manifestUrl.includes("sandbox.json")
-  if (network !== Network.SANDBOX && ephemeralManifest) {
-    throw new Error(
-      `profile "${boot.profile.profileId}" resolves the oxide manifest to ${oxide.manifestUrl} — ` +
-        "a dev or local manifest must not serve a durable network.",
-    )
-  }
-}
-
-/**
  * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the profile; a build without it does
  * not boot. Seeds `getConfig()` before returning — consumers read it synchronously.
  */
@@ -422,6 +385,7 @@ export async function resolveBootConfig(
     expectedProfileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID,
     network,
     expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
+    bakedProfile: input.bakedProfile,
     fetchImpl: input.fetchImpl,
     now: input.now,
   })
@@ -430,6 +394,21 @@ export async function resolveBootConfig(
     console.error(
       `[bootConfig] zkJWT vkey skew: profile "${boot.profile.profileId}" serves ` +
         `${boot.version.vkeys?.zkJwtVkeyHash}, this build bundles ${ZKJWT_VKEY_HASH}`,
+    )
+  }
+  const bakedProfile =
+    boot.bootedFromBakedProfile && boot.liveFailure
+      ? {
+          publishedAt: boot.profile.publishedAt,
+          current: boot.versionId,
+          liveFailure: boot.liveFailure,
+        }
+      : undefined
+  if (bakedProfile) {
+    console.warn(
+      `[bootConfig] config service unreachable (${bakedProfile.liveFailure.message}); booting on ` +
+        `the baked profile "${boot.profile.profileId}" version ${bakedProfile.current}, published ` +
+        bakedProfile.publishedAt,
     )
   }
 
@@ -446,6 +425,8 @@ export async function resolveBootConfig(
       oxideEnvProfile: merged.oxideProfile,
     },
     zkJwtVkeySkew: boot.zkJwtVkeySkew,
+    bootedFromBakedProfile: boot.bootedFromBakedProfile,
+    ...(bakedProfile ? { bakedProfile } : {}),
   })
 }
 

@@ -110,8 +110,13 @@ VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox
 
 The e2e suite bakes them in for you.
 
-A profile the app cannot resolve — unreachable, expired,
-naming another network, or a document identifying as something else — is a boot error with a
+`pnpm build` also fetches that document and bakes it into the bundle (`bakedConfigProfile.ts`),
+after running the checks the app runs at boot; a build with the URL set fails if the document
+cannot be fetched or would be refused. `pnpm dev` bakes nothing. At boot the app fetches the live
+document as always and uses the baked copy only when the config service cannot be reached —
+network failure, timeout, or a 5xx — showing a notice that the configuration may be outdated. A
+profile the server *answers* with but the app cannot accept — a 404, an expired document, one
+naming another network, or one identifying as something else — is still a boot error with a
 retry, never a boot on values nobody chose.
 
 ### X sign-in
@@ -192,6 +197,10 @@ The CDN implements the serving contract (spelled out in
 non-`/assets/` paths only (a missing asset 404s — `index.html` served where `sqlite3.wasm` was
 expected hangs the PXE boot), no CSP, and per-file-class cache headers set at upload by
 `.github/scripts/web-wallet-publish.sh`.
+
+Every build writes `dist/build-target.json`: the profile pair it was built against and, under
+`bakedProfile`, the document it baked (`profileId`, `network`, `current`, `publishedAt`, the
+version's git sha, a hash of the payload) — the way to see what configuration a deployed bundle carries offline.
 
 `/svc/*` routes to a generic proxy Lambda whose route table lives in SSM
 (`web-wallet/PROXY_ROUTES`, seeded via `iac/scripts/seed-secrets.sh` from
