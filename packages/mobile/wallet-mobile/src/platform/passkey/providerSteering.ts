@@ -11,20 +11,18 @@
  */
 
 import {
-  YUBIKEY_5_NFC_AAGUID,
-  YUBIKEY_5_SERIES_AAGUID,
-  YUBIKEY_5_USB_A_AAGUID,
-  YUBIKEY_5_USB_C_AAGUID,
-} from "@obsidion/core/constants"
-import type { PasskeyCreateError } from "./passkeyCreateError"
-import {
   APPLE_ICLOUD_AAGUID,
   GPM_AAGUID,
   ONEPASSWORD_AAGUID,
   SECURITY_KEY_AAGUIDS,
+  YUBIKEY_5_NFC_AAGUID,
+  YUBIKEY_5_SERIES_AAGUID,
+  YUBIKEY_5_USB_A_AAGUID,
+  YUBIKEY_5_USB_C_AAGUID,
   ZERO_AAGUID,
-  normalizeAaguid,
-} from "./mskPrf"
+} from "@obsidion/core/constants"
+import type { PasskeyCreateError } from "./passkeyCreateError"
+import { normalizeAaguid } from "./mskPrf"
 
 // ── AAGUID → friendly provider name ─────────────────────────────────────────
 //
@@ -34,6 +32,8 @@ import {
 // all-zeros AAGUID is deliberately ABSENT (it resolves to `null` → generic copy;
 // it's also iCloud-supported, so it never reaches the unsupported path).
 // LastPass is not yet measured / not in this map → it falls to the generic path.
+// Named ids are the ones policy code shares across packages (`@obsidion/core`); the literal
+// entries are display names only this table knows.
 const PROVIDER_NAMES: Record<string, string> = {
   "adce0002-35bc-c60a-648b-0b25f1f05503": "Chrome",
   [APPLE_ICLOUD_AAGUID]: "iCloud Keychain",
