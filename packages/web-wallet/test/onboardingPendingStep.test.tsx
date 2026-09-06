@@ -969,6 +969,9 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     )
     expect(container.textContent).toContain("landing-signin")
     expect(container.querySelector('[data-testid="create-refused"]')).toBeNull()
+    // The next attempt starts clean: the refusal that ended the last one hides nothing now.
+    await click("landing-signin")
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
   })
 
   it("on a laptop the create step shows the phone steps until Continue, and Cancel releases the gate", async () => {
