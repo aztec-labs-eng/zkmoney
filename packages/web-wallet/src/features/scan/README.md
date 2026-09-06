@@ -1,0 +1,11 @@
+# Scanner surface
+
+`ScannerModal` is a phone surface. Its parent must mount it only for an unlocked, registered wallet on a phone layout, and must exclude the desktop launcher while its camera policy denies access. Unmount it when any guard stops holding.
+
+The parent supplies `resolvePayload` using the shared `scanPayload` adapter and the current identity. Camera frames and the manual form use the same resolver and one successful handoff per mount. `onDestination` receives the existing route and optional navigation state; the parent performs navigation after capture has stopped. An invalid payload leaves the camera stopped until the user chooses Try camera again. The video stays mounted below every loading, error and paste state so retry can start a new session.
+
+`onClose` and optional `onShare` run after synchronous camera cleanup and disposal of pending handoffs. Omit `onShare` to hide that action. The parent owns the underlying route, initial overlay, reciprocal Scan/Share transitions, and viable destination or origin focus. Remount each overlay when switching; toggles should not add browser history entries.
+
+The surface consumes the shared `Modal` public props: `variant="bare"`, `className`, `label` and `onClose`. Its scoped CSS requires `.ww-modal-overlay > .ww-modal.ww-scan`, with the scanner child owning safe-area padding and scrolling. The incoming native dialog retains that direct-child structure. Native cancel, focus during simultaneous overlay unmount/mount, guard changes, and repeated reciprocal transitions must be verified after the integrated base is released.
+
+Run component tests with `pnpm test test/scannerModal.test.tsx` from `packages/web-wallet`. Run the isolated controlled-media browser proof explicitly with `PLAYWRIGHT_BROWSERS_PATH=/path/to/browser-cache pnpm exec node --test scripts/ui-capture/test/scanner-surface.test.mjs`. It uses the real camera hook, bundled worker and controlled canvas streams, with fixture payload resolution and a fixture Share endpoint. Its screenshots and report are written to a fresh `/tmp/ult-785-isolated-surface-*` directory. Reduced CSS viewport height checks scrolling; physical keyboard, toolbar, camera, deployed policy and final application wiring remain separate acceptance gates.
