@@ -11,7 +11,7 @@ const message = {
   rpId: "localhost",
   credentialId: CRED,
   pubkeyHex: "ab".repeat(64),
-  candidates: { first: `0x${"11".repeat(32)}` },
+  candidates: { first: `0x${"11".repeat(32)}`, second: `0x${"22".repeat(32)}` },
 }
 
 type CampaignWindow = Window & {

@@ -1214,6 +1214,35 @@ button {
   color: var(--text-primary);
 }
 
+/* Phone-steps sheet (laptop, before a QR ceremony) and the iOS-floor notice; both take the shared
+   copy from @obsidion/passkey-web. The numbered rows reuse the design-system .zkm-step-row styles. */
+.lcw-phone-steps {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lcw-phone-steps__caption {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.lcw-phone-steps .lcw-btn-gradient {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.lcw-ios-notice {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--accent-green);
+}
+
 .lcw-facts {
   list-style: none;
   margin: 0;
