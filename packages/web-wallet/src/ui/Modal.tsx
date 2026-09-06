@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 
 const FOCUSABLE =
@@ -7,22 +7,39 @@ const FOCUSABLE =
 /** Native modal dialogs make the background inert and keep nested sheets in focus order. */
 function useDialogFocus() {
   const overlay = useRef<HTMLDialogElement>(null)
+  const opener = useRef<Element | null>(null)
+  const closing = useRef(false)
+  const cleanupCloseEvents = useRef(0)
   useLayoutEffect(() => {
-    const opener = document.activeElement
+    closing.current = false
     const dialog = overlay.current
-    dialog?.showModal()
-    const card = dialog?.querySelector<HTMLElement>(":scope > .ww-modal")
-    ;(card ?? dialog)?.focus()
     return () => {
-      dialog?.close()
-      // A destination may already own focus when this sheet unmounts.
-      if (
-        opener instanceof HTMLElement && opener.isConnected &&
+      closing.current = true
+      const focused = document.activeElement
+      const destination = focused instanceof HTMLElement && focused !== document.body && !dialog?.contains(focused) ? focused : null
+      if (dialog?.open) {
+        cleanupCloseEvents.current += 1
+        dialog.close()
+      }
+      // Native close restores prior focus; preserve a destination that already took focus.
+      if (destination?.isConnected) destination.focus({ preventScroll: true })
+      // Dialog shims may leave focus in the closing surface instead of restoring the opener.
+      else if (
+        opener.current instanceof HTMLElement && opener.current.isConnected &&
         (document.activeElement === document.body || dialog?.contains(document.activeElement))
-      ) opener.focus({ preventScroll: true })
+      ) opener.current.focus({ preventScroll: true })
     }
   }, [])
-  return overlay
+  // Previous passive cleanups (including the menu) restore their opener before this capture.
+  useEffect(() => {
+    const dialog = overlay.current
+    if (!dialog?.isConnected || closing.current) return
+    opener.current = document.activeElement
+    dialog.showModal()
+    const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
+    ;(card ?? dialog).focus()
+  }, [])
+  return { overlay, closing, cleanupCloseEvents }
 }
 
 const FrameContext = createContext(false)
@@ -35,7 +52,7 @@ export function ModalFrame({ label, role = "dialog", onClose, children }: {
   onClose?: () => void
   children: ReactNode
 }) {
-  const overlay = useDialogFocus()
+  const { overlay, closing, cleanupCloseEvents } = useDialogFocus()
   useLayoutEffect(() => {
     const dialog = overlay.current
     // A replaced sequence card can remove the focused control without replacing the dialog.
@@ -82,6 +99,23 @@ export function ModalFrame({ label, role = "dialog", onClose, children }: {
       aria-label={label}
       className="ww-modal-overlay"
       onKeyDown={onKeyDown}
+      onClose={(e) => {
+        e.stopPropagation()
+        if (e.target !== e.currentTarget) return
+        // Cleanup queues a close event, which can arrive after StrictMode reopens this node.
+        if (cleanupCloseEvents.current > 0) {
+          cleanupCloseEvents.current -= 1
+          return
+        }
+        const dialog = e.currentTarget
+        if (closing.current || !dialog.isConnected || dialog.open) return
+        if (onClose) onClose()
+        else {
+          dialog.showModal()
+          const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
+          ;(card ?? dialog).focus()
+        }
+      }}
       // A top sheet must not trigger an underlying panel’s document outside-click listener.
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}

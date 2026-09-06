@@ -120,4 +120,49 @@ describe("Modal", () => {
     expect(dialog().getAttribute("aria-label")).toBe("Locked")
     expect(onClose).toHaveBeenCalledOnce()
   })
+  it("reopens a busy frame after a native close and reconciles a dismissible one", async () => {
+    const onClose = vi.fn()
+    await render(<Modal title="Busy"><button>Wait</button></Modal>)
+    const busy = dialog() as HTMLDialogElement
+    await act(async () => { busy.open = false; busy.dispatchEvent(new Event("close")) })
+    expect(busy.open).toBe(true)
+    await render(<Modal title="Ready" onClose={onClose}><button>Done</button></Modal>)
+    await act(async () => { busy.open = false; busy.dispatchEvent(new Event("close")) })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("ignores delayed cleanup close events across StrictMode replay and replacement", async () => {
+    const onClose = vi.fn()
+    vi.mocked(HTMLDialogElement.prototype.close).mockImplementation(function (this: HTMLDialogElement) {
+      if (!this.open) return
+      this.open = false
+      queueMicrotask(() => this.dispatchEvent(new Event("close")))
+    })
+    await render(<React.StrictMode><Modal title="First" onClose={onClose}><button>First action</button></Modal></React.StrictMode>)
+    const old = dialog() as HTMLDialogElement
+    expect(old.open).toBe(true)
+    expect(onClose).not.toHaveBeenCalled()
+    await render(<Modal key="replacement" title="Second" onClose={onClose}><button>Second action</button></Modal>)
+    await act(async () => old.dispatchEvent(new Event("close")))
+    expect((dialog() as HTMLDialogElement).open).toBe(true)
+    expect(onClose).not.toHaveBeenCalled()
+    const current = dialog() as HTMLDialogElement
+    await act(async () => { current.open = false; current.dispatchEvent(new Event("close")) })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("preserves an existing destination even when native close restores the old opener", async () => {
+    await render(<Modal title="Old"><button>Old action</button></Modal>)
+    const destination = document.createElement("input")
+    document.body.append(destination)
+    destination.focus()
+    vi.mocked(HTMLDialogElement.prototype.close).mockImplementation(function (this: HTMLDialogElement) {
+      this.open = false
+      opener.focus()
+    })
+    await render(<div />)
+    expect(document.activeElement).toBe(destination)
+    destination.remove()
+  })
+
 })

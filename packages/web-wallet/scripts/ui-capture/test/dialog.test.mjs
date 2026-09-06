@@ -75,8 +75,9 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
         await page.keyboard.press("Escape")
         await notifications.waitFor({ state: "detached" })
         assert.equal(await bell.evaluate((node) => node === document.activeElement), true)
-        for (const destination of ["Share @tag", "Logout"]) {
-          await page.getByRole("button", { name: "Open menu", exact: true }).click()
+        for (const destination of ["Share @tag", "Logout"]) for (const method of (destination === "Logout" ? ["Escape", "Close", "Cancel"] : ["Escape", "Close"])) {
+          const menuOpener = await page.getByRole("button", { name: "Open menu", exact: true }).elementHandle()
+          await menuOpener.click()
           const menu = page.getByRole("dialog", { name: "Wallet menu", exact: true })
           await menu.getByRole("button", { name: destination, exact: true }).click()
           const sheet = page.getByRole("dialog", { name: destination, exact: true })
@@ -85,11 +86,83 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
           assert.equal(await sheet.evaluate((node) => node.matches(":modal") && node.contains(document.activeElement)), true)
           if (destination === "Share @tag") assert.equal(await sheet.locator(":scope > .ww-share-tag-modal").count(), 1)
           assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), "hidden")
-          await page.keyboard.press("Escape")
+          if (method === "Escape") await page.keyboard.press("Escape")
+          else await sheet.getByRole("button", { name: method, exact: true }).click()
           await sheet.waitFor({ state: "detached" })
+          console.log("MENU_FOCUS_TRACE", JSON.stringify({ destination, method, originalOpenerConnected: await menuOpener.evaluate((node) => node.isConnected), ...await page.evaluate(() => ({
+            activeTag: document.activeElement?.tagName,
+            activeLabel: document.activeElement?.getAttribute("aria-label"),
+            activeClass: document.activeElement?.className,
+            openerConnected: document.querySelector('[aria-label="Open menu"]')?.isConnected,
+            focusedOpener: document.activeElement === document.querySelector('[aria-label="Open menu"]'),
+          })) }))
+          assert.equal(await menuOpener.evaluate((node) => node.isConnected && node === document.activeElement), true, "menu destination restores the original connected opener")
           assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), "hidden")
         }
       }
+      if (viewport.width === 390) {
+        await page.getByRole("button", { name: "Open menu", exact: true }).click()
+        const nativeMenu = page.locator("#wallet-menu")
+        await nativeMenu.evaluate((node) => node.close())
+        await page.waitForTimeout(100)
+        await nativeMenu.waitFor({ state: "detached" })
+        await page.getByRole("button", { name: "Open menu", exact: true }).click()
+        await page.getByRole("dialog", { name: "Wallet menu" }).waitFor()
+        await page.keyboard.press("Escape")
+        await nativeMenu.waitFor({ state: "detached" })
+        assert.equal(await page.getByRole("button", { name: "Open menu", exact: true }).getAttribute("aria-expanded"), "false")
+        assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), "hidden")
+        await page.goto(`${origin}/?demo=activity`)
+        await page.locator(".ww-shell").waitFor()
+        for (const width of [639, 640]) {
+          await page.setViewportSize({ width, height: 667 })
+          await page.getByRole("button", { name: "Open menu", exact: true }).click()
+          await page.getByRole("dialog", { name: "Wallet menu" }).waitFor()
+          await page.setViewportSize({ width: 641, height: 667 })
+          await page.waitForFunction(() => {
+            const current = document.querySelector('.ww-sidebar [aria-current="page"]')
+            return current && current === document.activeElement && current.getClientRects().length && !current.closest('[inert]')
+          })
+          assert.equal(await page.locator("#wallet-menu").count(), 0)
+          assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), "hidden")
+        }
+        await page.setViewportSize(viewport)
+        await page.getByRole("button", { name: "Open menu", exact: true }).click()
+        await page.keyboard.press("Escape")
+        await page.locator("#wallet-menu").waitFor({ state: "detached" })
+        await page.getByRole("button", { name: "Open menu", exact: true }).click()
+        await page.getByRole("dialog", { name: "Wallet menu" }).getByRole("button", { name: "Contacts", exact: true }).click()
+        await page.waitForURL("**/contacts")
+        assert.equal(await page.locator("#wallet-menu").count(), 0)
+        await page.goto(`${origin}/contacts/ada?demo=activity`)
+        await page.locator(".ww-chat__body .ww-bubble").last().waitFor()
+        await page.waitForTimeout(100)
+        const footer = await page.locator(".ww-chat__foot").boundingBox()
+        assert.ok(footer.y >= 0 && footer.y + footer.height <= viewport.height, "conversation opens with footer actions visible")
+      }
+      if (viewport.width === 1280) {
+        const shareOpener = await page.getByRole("button", { name: "Share @tag", exact: true }).elementHandle()
+        await shareOpener.click()
+        const share = page.getByRole("dialog", { name: "Share @tag", exact: true })
+        await share.waitFor()
+        await share.getByRole("button", { name: "Close", exact: true }).click()
+        await share.waitFor({ state: "detached" })
+        assert.equal(await shareOpener.evaluate((node) => node === document.activeElement), true)
+      }
+      await page.evaluate(async () => (await import("/scripts/ui-capture/fixtures/dialog-probe.tsx")).mountDialogProbe())
+      await page.getByRole("button", { name: "Open probe", exact: true }).last().click()
+      const busy = page.locator('dialog[aria-label="Outer probe"]')
+      await busy.getByRole("button", { name: "Hold probe" }).click()
+      await busy.evaluate((node) => node.close())
+      await page.waitForTimeout(100)
+      assert.equal(await busy.evaluate((node) => node.matches(":modal")), true, "a busy sheet reconciles native closure")
+      await busy.getByRole("button", { name: "Finish probe" }).click()
+      await page.mouse.click(1, 1)
+      await busy.waitFor({ state: "detached" })
+      await page.getByRole("button", { name: "Open probe", exact: true }).last().click()
+      await page.getByRole("button", { name: "Open destination probe", exact: true }).click()
+      assert.equal(await page.getByRole("textbox", { name: "Destination probe", exact: true }).evaluate((node) => node === document.activeElement), true)
+
       assert.deepEqual(verificationErrors(report), [])
       await context.close()
     }

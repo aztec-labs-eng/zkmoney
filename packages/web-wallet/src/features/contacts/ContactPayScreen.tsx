@@ -256,7 +256,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   return (
     <>
       <SendScreen />
-      <Modal variant="bare" label="Send" className="ww-pay" onClose={phase === "working" || phase === "sent" ? undefined : () => (phase === "confirm" && !request ? setPhase("amount") : back())}>
+      <Modal variant="bare" label={title} className="ww-pay" onClose={phase === "working" || phase === "sent" ? undefined : () => (phase === "confirm" && !request ? setPhase("amount") : back())}>
         {phase === "sent" ? (
           <div className="ww-pay__working">
             <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />

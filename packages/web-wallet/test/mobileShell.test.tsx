@@ -1,4 +1,4 @@
-import { act, type ReactNode } from "react"
+import { act, StrictMode, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -48,6 +48,7 @@ vi.mock("../src/ui/LogoutModal", () => ({
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 import { SidebarLayout, useShellActions } from "../src/ui/AppShell"
+import { MobileMenu } from "../src/ui/MobileMenu"
 
 let host: HTMLDivElement
 let root: Root
@@ -280,4 +281,22 @@ describe("phone shell", () => {
     expect(document.documentElement.style.overflow).toBe("")
     expect(state.listeners.size).toBe(0)
   })
+  it("ignores a queued replay close and nested events but reconciles a native menu close", async () => {
+    const close = vi.fn()
+    HTMLDialogElement.prototype.close = function () {
+      if (!this.open) return
+      this.open = false
+      queueMicrotask(() => this.dispatchEvent(new Event("close")))
+    }
+    await act(async () => root.render(
+      <StrictMode><MobileMenu onClose={close}><button aria-label="Close menu" /><dialog aria-label="Nested test" /></MobileMenu></StrictMode>,
+    ))
+    expect(menu()!.open).toBe(true)
+    expect(close).not.toHaveBeenCalled()
+    act(() => host.querySelector('[aria-label="Nested test"]')!.dispatchEvent(new Event("close", { bubbles: true })))
+    expect(close).not.toHaveBeenCalled()
+    await act(async () => menu()!.close())
+    expect(close).toHaveBeenCalledOnce()
+  })
+
 })
