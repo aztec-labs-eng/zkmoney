@@ -56,6 +56,10 @@ test("the config-client leaf reaches every suite that consumes it", () => {
   assert.equal(flags.sbx_e2e, true)
 })
 
+test("core reaches the launch campaign suite, which takes the PRF salt from it", () => {
+  assert.equal(computeFlags(["packages/core/src/constants/index.ts"]).launch_campaign, true)
+})
+
 test("a docs-only change sets neither app nor backend", () => {
   const flags = computeFlags(["README.md", "docs/mobile/README.md"])
 

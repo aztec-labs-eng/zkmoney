@@ -4,6 +4,7 @@ import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
   OXIDE_VERSION_ALLOWLIST,
+  PASSKEY_RP_NAME,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
@@ -35,6 +36,12 @@ export type WebWalletConfig = {
   l1RpcUrl: string
   /** ClaimFPC fee-juice balance (wei) under which the wallet attempts a post-tx `refuel`. */
   fpcRefuelThreshold: bigint
+  /**
+   * The deployment's ClaimFPC, off the profile snapshot. Registration names it as the L2 recipient
+   * oxide's NamePortal reports a claimed name to, which is what admits the account to the
+   * registration-gated rail. Absent only where no snapshot resolved (demo mode).
+   */
+  claimFpcAddress?: string
   accountServiceUrl: string
   /**
    * Launch-campaign API base for the admission check at wallet entry
@@ -260,7 +267,7 @@ export function loadConfig(
     l1Chain: l1ChainFor(l1ChainId),
     // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
     rpId: env.VITE_PASSKEY_RP_ID ?? "localhost",
-    rpName: env.VITE_PASSKEY_RP_NAME ?? "zk.money",
+    rpName: env.VITE_PASSKEY_RP_NAME ?? PASSKEY_RP_NAME,
     l1RpcUrl: runtime.l1RpcUrl ?? env.VITE_L1_RPC_URL ?? "http://localhost:8545",
     // Whole fee-juice units (1 FJ = 1e18 wei).
     fpcRefuelThreshold: env.VITE_FPC_REFUEL_THRESHOLD
@@ -345,6 +352,7 @@ function mergeProfileConfig(
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL || accountServiceFrom(boot, base),
     xmtpEnv: env.VITE_XMTP_ENV ? base.xmtpEnv : boot.profile.shared.xmtpEnv,
     oxideProfile,
+    claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
   }
 }
 

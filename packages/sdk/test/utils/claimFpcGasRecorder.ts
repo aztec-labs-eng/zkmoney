@@ -43,7 +43,8 @@ function readTable(): Record<string, ClaimFpcMeasuredTx> {
   return JSON.parse(literal.trim())
 }
 
-/** Emit the literal in prettier's style so regeneration leaves a format-clean tree. */
+/** The statement is `prettier-ignore`d (shape keys outrun the print width), so this hand-emits
+ * prettier's style and regeneration still reads like the rest of the tree. */
 function writeTable(table: Record<string, ClaimFpcMeasuredTx>) {
   const src = readFileSync(TABLE_PATH, "utf8")
   const start = src.indexOf(TABLE_START)
@@ -98,4 +99,25 @@ export function withClaimFpcGasCapture<T>(
 export function withClaimFpcGasRecord<T>(flavor: string, payload: ExecutionPayload, opts: T): T {
   if (!enabled()) return opts
   return withClaimFpcGasCapture(payload, opts, (gas) => record(flavor, gas))
+}
+
+/**
+ * Record every send `wallet` issues while `run` executes, under `flavor` — for legs the sdk builds
+ * and sends internally, where the caller never holds the payload. Identity when the recorder is off.
+ */
+export async function withRecordedSends<T>(
+  wallet: object,
+  flavor: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (!enabled()) return run()
+  const target = wallet as { sendTx: (payload: ExecutionPayload, opts: object) => Promise<unknown> }
+  const original = target.sendTx
+  target.sendTx = (payload, opts) =>
+    original.call(wallet, payload, withClaimFpcGasRecord(flavor, payload, opts))
+  try {
+    return await run()
+  } finally {
+    target.sendTx = original
+  }
 }

@@ -56,6 +56,13 @@ jobs:
             build_core: true
             run: node scripts/verify-core-isolation.mjs
 
+          # ── PRF salt pin ─────────────────────────────────────────────────
+          # The label and 32 bytes every wallet master key derives from live in
+          # core; this pins them, and their SHA-256 relationship, from the built output.
+          - name: core-prf-salt
+            build_core: true
+            run: pnpm --filter @obsidion/core test
+
           # ── SDK Transfer.meta codec ──────────────────────────────────────
           # Sandbox-free wire-format guard: the TLV encode/decode unit suite.
           # needs_oxide only so the root install resolves the sdk's workspace deps.

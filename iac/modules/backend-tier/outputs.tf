@@ -60,26 +60,11 @@ output "secret_path_prefixes" {
   value       = { for k, m in module.secrets : k => m.path_prefix }
 }
 
-# ─── Address registry ────────────────────────────────────────────────────────
+# ─── Deploy state ────────────────────────────────────────────────────────────
 
-output "address_registry_bucket" {
-  description = "Address-registry S3 bucket — frozen addresses/*.json for released pre-profile builds and the v4 exit, plus the deploy's bridge-claim resume state under deploy-state/."
-  value       = module.address_registry.bucket_id
-}
-
-output "address_registry_url" {
-  description = "ADDRESS_REGISTRY_URL for services (raw CloudFront domain; also reachable at https://addresses.<zone>/)."
-  value       = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
-}
-
-output "address_registry_distribution_domain" {
-  description = "Public CDN domain for addresses/<version>.json."
-  value       = module.address_registry.distribution_domain
-}
-
-output "address_registry_distribution_id" {
-  description = "CloudFront distribution ID — for cache invalidations after publishing addresses."
-  value       = module.address_registry.distribution_id
+output "deploy_state_bucket" {
+  description = "Private bucket holding the contracts deploy's bridge-claim resume state (<network>/state.json, <network>/passwordFpcBootstrap.json)."
+  value       = aws_s3_bucket.deploy_state.id
 }
 
 # ─── Services ────────────────────────────────────────────────────────────────

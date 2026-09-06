@@ -23,10 +23,8 @@ import {
   pickPrfSlot,
 } from "../../src/platform/passkey/mskPrf"
 
-// Cross-realm parity: @obsidion/sdk holds the canonical copy of this module
-// (consumed by the web wallet); the mobile wrapper/module-realm split makes
-// runtime sharing impractical, so this realm keeps its own copy and both
-// suites assert the same fixture — the copies cannot drift silently.
+// Core owns the salt constants; this fixture pins the contextualization and provider-slot behavior
+// this module duplicates from @obsidion/sdk.
 const fixture = JSON.parse(
   readFileSync(resolve(__dirname, "../../../../sdk/scripts/fixtures/mskPrfParity.json"), "utf8"),
 ) as {

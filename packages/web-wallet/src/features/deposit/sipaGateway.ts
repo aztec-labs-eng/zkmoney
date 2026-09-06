@@ -24,8 +24,6 @@
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Fr } from "@aztec/aztec.js/fields"
-import type { FunctionCall } from "@aztec/stdlib/abi"
-import type { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   encodeFunctionData,
@@ -40,27 +38,25 @@ import {
 import { quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  buildAccountBatchCall,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaBroadcast,
   chainEpochDay,
   claimFpcSponsoredFee,
-  computeIntentsOnlySignatureHash,
+  ContractService,
   fetchSipaResolverOperators,
   getSipaBroadcasterArtifact,
+  type ObsidionAccount,
+  type ObsidionWallet,
   readDepositFee,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   SELF_BROADCAST_RESWEEPABLE,
-  SipaSelfResolver,
-  SIPABroadcasterContract,
-  ContractService,
-  type ClassWitnessInput,
-  type ObsidionAccount,
-  type ObsidionWallet,
   type SelfResolvedSipa,
+  SIPABroadcasterContract,
   type SipaResolverOperatorRecord,
+  SipaSelfResolver,
+  authorizeSponsoredBatch,
   type TokenService,
 } from "@obsidion/sdk"
 import {
@@ -80,6 +76,8 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { accountNeedsInit, claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { RegistrationPendingError } from "../onboarding/registrationRail"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
@@ -382,7 +380,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (this.resolverRecord) return this.resolverRecord
     const records = await fetchSipaResolverOperators(
       this.publicClient,
-      requireTupleField(tuple, "registry") as Address,
+      requireTupleField(tuple, "accountMetadataRegistry") as Address,
     )
     this.resolverRecord = selectManifestResolverOperator(records, {
       pool: requireTupleField(tuple, "pool"),
@@ -561,6 +559,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         appendToSipaPool(cacheKey, { ...entry, published: true })
       }
     } catch (err) {
+      // A registration message the rollup has not imported yet is the one error that resolves on
+      // its own, and the route gate already holds sponsored flows on it. Cooling down would make a
+      // freshly registered wallet sit out the whole window before its first address, so the next
+      // sync tick retries instead.
+      if (err instanceof RegistrationPendingError) return
       // ponytail: flat 5-min cooldown; the sync loop retries after it. No backoff ladder.
       console.warn("[sipaGateway] SIPA pool refill failed", err)
       this.refillBlockedUntil = Date.now() + 5 * 60_000
@@ -586,7 +589,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const stealth = deriveStealthKey(keys.msk)
     const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
     const user = keys.account.getAddress()
-    const { sipaAddress: address, sipaArgs, intent, resolution } = await selfResolver.resolveAddress({
+    const {
+      sipaAddress: address,
+      sipaArgs,
+      intent,
+      resolution,
+    } = await selfResolver.resolveAddress({
       user,
       day,
       nonce,
@@ -687,17 +695,30 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
 
-    // The setup call's WebAuthn assertion has to happen while the click that started this is still
-    // recent — browsers only honour `credentials.get()` inside a live user-activation window — so
-    // the subscribe leg is collected before anything slow.
-    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
-      wallet,
-      account: keys.account,
-      contractService,
-    })
-    const batch = subscribe?.setupPubkey
-      ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
-      : undefined
+    // The account call's WebAuthn assertion has to happen while the click that started this is
+    // still recent — browsers only honour `credentials.get()` inside a live user-activation window —
+    // so the subscribe leg is collected before anything slow.
+    const sponsor = await claimSponsorContext(
+      { wallet, account: keys.account, contractService },
+      RAIL_REGISTERED,
+    )
+    const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+    // A broadcast that also initializes the account carries the account call. Only the account's
+    // own passkey can enable itself — the lone signature the SIPA rail ever needs, on the first
+    // broadcast from a still-uninitialized account.
+    let authorized: Awaited<ReturnType<typeof authorizeSponsoredBatch>> | undefined
+    if (subscribe?.setupPubkey) {
+      const authProvider = await getAuthService().getAuthProvider()
+      if (!authProvider) throw new Error("wallet is locked — cannot initialize the account")
+      authorized = await authorizeSponsoredBatch(
+        wallet,
+        contractService,
+        sponsor,
+        user,
+        authProvider,
+        [],
+      )
+    }
 
     onStage?.("broadcasting")
     const broadcaster = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster"))
@@ -725,20 +746,22 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const common = {
       fpcAddress,
       fpcArtifact,
+      railId,
       policy,
       user,
-      innerCalls: [...(batch ? [batch.call] : []), broadcastCall],
+      innerCalls: [...(authorized ? [authorized.accountCall.call] : []), broadcastCall],
       // The broadcast matches by address or the `ByAny` entry — no class witness; only the account
       // call needs one, and it leads the batch when present.
-      classWitnesses: batch ? [batch.classWitness] : [],
-      combinedAuthWitness: batch?.authWitness,
+      classWitnesses: authorized ? [authorized.accountCall.classWitness] : [],
+      intentHashes: authorized?.intentHashes,
+      combinedAuthWitness: authorized?.combinedAuthWitness,
     }
     const payload = subscribe
-      ? await buildClaimSubscribePayload({ ...common, claim: subscribe.claim })
+      ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
       : await buildClaimSponsorPayload(common)
 
     // NO_FROM: the entrypoint's subscription is the eligibility — no user account signature beyond
-    // the setup assertion above. The SIPANote is self-tagged so this PXE discovers what it just
+    // the account call's assertion above. The SIPANote is self-tagged so this PXE discovers what it just
     // minted.
     await wallet.sendTx(payload, {
       from: NO_FROM,
@@ -746,7 +769,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       additionalScopes: [user],
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
     })
-    if (subscribe) noteSubscribed(keys.account, fpcAddress)
+    if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
   }
 
@@ -765,34 +788,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       nonce: sipa.resolution.nonce,
       published: false,
     })
-  }
-
-  /**
-   * The account's `entrypoint_setup_intents_only` call, initializing it inside the broadcast tx.
-   * The lone signature the SIPA rail ever needs, and only on a still-uninitialized account: the
-   * account has to enable its own passkey, and only that key can authorize it. No execution
-   * intents ride the batch, so the assertion is over the empty intents-only hash.
-   */
-  private async accountSetupCall(
-    wallet: ObsidionWallet,
-    contractService: ContractService,
-    account: ObsidionAccount,
-    setupPubkey: { x: number[]; y: number[] },
-  ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput; authWitness: AuthWitness }> {
-    const authProvider = await getAuthService().getAuthProvider()
-    if (!authProvider) throw new Error("wallet is locked — cannot set the account up")
-    const { call, classWitness } = await buildAccountBatchCall(
-      wallet,
-      contractService,
-      account.getAddress(),
-      [],
-      setupPubkey,
-    )
-    return {
-      call,
-      classWitness,
-      authWitness: await authProvider.createAuthWit(await computeIntentsOnlySignatureHash([])),
-    }
   }
 
   async deposit(

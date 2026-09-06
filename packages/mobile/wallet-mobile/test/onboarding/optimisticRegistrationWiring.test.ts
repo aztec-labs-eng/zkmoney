@@ -33,6 +33,7 @@ const OXIDE_ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 const OTHER_ACCOUNT = "0x00000000000000000000000000000000000000bb" as Address
 const SIPA_ADDRESS = "0x00000000000000000000000000000000000000cc" as Address
 const FEE_TOKEN = "0x00000000000000000000000000000000000000dd" as Address
+const METADATA_REGISTRY = "0x00000000000000000000000000000000000000ee" as Address
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
 
 const ENV: OxideRegistrationEnv = {
@@ -44,6 +45,7 @@ const ENV: OxideRegistrationEnv = {
   rollupVersion: 3n,
   l1ChainId: 11155111,
   feeToken: FEE_TOKEN,
+  namePortalRecipient: `0x${"00".repeat(32)}`,
 }
 
 /** Chain reads as built with the wallet locked: public RPC, no secret. */
@@ -51,10 +53,13 @@ function makeL1(owner: Address = zeroAddress) {
   return {
     predictAccountAddress: vi.fn(async () => OXIDE_ACCOUNT),
     readUserAddress: vi.fn(async () => owner),
-    getUser: vi.fn(async () => ({
-      nameHash: `0x${"00".repeat(32)}` as Hex,
+    readNameOf: vi.fn(async () => `0x${"00".repeat(32)}` as Hex),
+    readAccountMetadataRegistry: vi.fn(async () => METADATA_REGISTRY),
+    readUserRecord: vi.fn(async () => ({
       l2Address: REG_L2_ADDRESS,
       rollupVersion: 3n,
+      publicKey: { x: 1n, y: 2n },
+      resolverOperator: ENV.resolverOperator,
     })),
   }
 }

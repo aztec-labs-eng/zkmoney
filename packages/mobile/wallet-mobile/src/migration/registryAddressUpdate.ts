@@ -1,7 +1,7 @@
 /**
  * The migration's pre-exit registry self-heal. Builds a `updateRegistryAddress()` thunk from the
  * migration wiring site's already-resolved context and lands a gasless, r1-signed
- * `updateUserL2Address` through the account-service so the resolver record names the v5 L2 address
+ * `updateL2Address` through the account-service so the resolver record names the v5 L2 address
  * + canonical rollup. Runs from `resolveOwnSipaAddress` BEFORE the exit resolves its SIPA
  * recipient — the record's l2Address is what the refund's SIPA binds to.
  *
@@ -81,8 +81,10 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     if (!accountServiceUrl) throw new Error("registry address update requires ACCOUNT_SERVICE_URL")
 
     const { tuple } = extractOxideEnvTuple(await fetchManifest(manifestUrl), manifestVersion)
-    if (!tuple.registry || !tuple.entryPoint) {
-      throw new Error("registry address update: oxide manifest lacks registry/entryPoint")
+    if (!tuple.accountMetadataRegistry || !tuple.entryPoint) {
+      throw new Error(
+        "registry address update: oxide manifest lacks accountMetadataRegistry/entryPoint",
+      )
     }
     // Mainnet ships a zero accountFactory until oxide's ERC-4337 stack lands there — a zero is
     // truthy, so it must be rejected here or the prediction below is silently wrong.
@@ -113,7 +115,7 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     )
 
     await runUpdate({
-      registry: tuple.registry as Address,
+      accountMetadataRegistry: tuple.accountMetadataRegistry as Address,
       entryPoint: tuple.entryPoint as Address,
       oxideAccount,
       l2Address: l2Address as Hex,

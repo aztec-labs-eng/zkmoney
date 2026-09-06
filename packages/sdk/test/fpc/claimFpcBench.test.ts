@@ -22,6 +22,7 @@ import { keccak256, toBytes, type Hex } from "viem"
 import { TestTokenContract, claimFpcOverheadGas } from "@obsidion/contracts"
 import {
   type ClaimFpcMeasuredTx,
+  type ClaimFpcRailPolicy,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
 } from "../../src/feePaymentMethod/index.js"
@@ -34,7 +35,10 @@ import {
   type ClaimFPCFixture,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
-  byAnyEntry,
+  fixtureRail,
+  nameClaimGate,
+  openRailSpec,
+  TEST_RAIL_REGISTERED,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
@@ -52,6 +56,7 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
   let user: ObsidionAccount
   let token: TestTokenContract
   let fpc: ClaimFPCFixture
+  let rail: ClaimFpcRailPolicy
   let noopCall: FunctionCall
 
   beforeAll(async () => {
@@ -80,9 +85,10 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
       wallet,
       admin,
       sponsoredFeePaymentMethod,
-      // Production-shaped open policy: the noop batches all dispatch through the one entry.
-      await makeTestClaimFpcConfig([byAnyEntry()]),
+      // Production-shaped open rail: the noop batches all dispatch through its one entry.
+      await makeTestClaimFpcConfig([openRailSpec()]),
     )
+    rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
   }, TIMEOUT)
 
   afterAll(async () => {
@@ -163,19 +169,20 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
   }
 
   it(
-    "subscribe_with_name_claim[noop]",
+    "subscribe[noop]",
     async () => {
       const bootstrapPk = ("0x" + Fr.random().toBuffer().toString("hex")) as Hex
       const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, bootstrapPk)
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
+        railId: rail.railId,
+        policy: rail.policy,
         user: user.getAddress(),
         innerCalls: [noopCall],
-        claim: witness,
+        gate: nameClaimGate(witness),
       })
-      await benchCase("subscribe_with_name_claim[noop]", payload)
+      await benchCase("subscribe[noop]", payload)
     },
     TIMEOUT,
   )
@@ -187,7 +194,8 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
         const payload = await buildClaimSponsorPayload({
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
-          policy: fpc.policy,
+          railId: rail.railId,
+          policy: rail.policy,
           user: user.getAddress(),
           innerCalls: Array(callCount).fill(noopCall),
         })

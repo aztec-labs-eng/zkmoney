@@ -3,7 +3,8 @@
  * append-only tables: clients fire-and-forget POST /events (allowlisted analytics), the error
  * modal's Report button POSTs full diagnostics to /error-reports, and the paylink lifecycle funnel
  * POSTs to /paylink-events. Reads are plain SQL, except paylink_events, which is read only through
- * its k-anonymous views. With POSTHOG_API_KEY set, the service dual-writes to PostHog server-side:
+ * its k-anonymous views. /feedback (the settings feedback + bug-report sheets) is email-only: it
+ * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With POSTHOG_API_KEY set, the service dual-writes to PostHog server-side:
  * /events rows pass through near-realtime; paylink rows ship only as a delayed, further-coarsened
  * copy (src/posthog/). Postgres stays authoritative either way.
  *
@@ -23,8 +24,10 @@ import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"
 import { createPool } from "./src/db/pool.js"
 import { createPosthogForwarder } from "./src/posthog/forwarder.js"
 import { resolvePosthogPaylinkPepper, startPaylinkForwardJob } from "./src/posthog/paylinkForward.js"
+import { resolveMailer } from "./src/mailgun.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
+import { createFeedbackRouter } from "./src/routes/feedback.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
 
 dotenv.config({ path: [".env", "../.env"] })
@@ -57,9 +60,15 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
     else console.warn("[posthog] POSTHOG_PAYLINK_PEPPER unset; paylink copy disabled")
   }
 
+  // Optional: without the Mailgun vars the route stays mounted and answers 503, so a
+  // misconfigured tier fails visibly in the client instead of dropping submissions.
+  const mailer = resolveMailer()
+  if (!mailer) console.warn("[feedback] Mailgun not configured; /feedback disabled")
+
   // Ingest lives under /v1/usage — the service's namespace on the shared api.<domain> host.
   app.use("/v1/usage/events", ingestGate, createEventsRouter(pool, posthog ?? undefined))
   app.use("/v1/usage/error-reports", ingestGate, createErrorReportsRouter(pool))
+  app.use("/v1/usage/feedback", ingestGate, createFeedbackRouter(mailer))
   app.use("/v1/usage/paylink-events", ingestGate, createPaylinkEventsRouter(pool, pepper, pepperVersion))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.

@@ -3,24 +3,34 @@
  * still holds residual funds on a retired oxide deployment (`probeAccountResiduals`). Mounted
  * inside WalletGate (post-PXE, post-unlock) because the probes need the wallet + account.
  *
+ * Paylinks still inside their claim window cannot be refunded yet; `probeAccountResiduals` hands
+ * them to `PendingPaylinkMigrationService`, which waits out the window and mints a reclaim
+ * notification once chain time passes it.
+ *
  * Close is a SESSION dismiss only — funds on a retired deployment stay detectable, so the modal
  * returns next boot until they are migrated. Detection failures are swallowed: this must never
  * break the wallet's boot. Migrate runs `IntraRollupMigrationService` for a private-balance residual.
  */
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
+  checkSpentViaPaylinkService,
   useAccountContext,
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { IntraRollupMigrationError } from "@obsidion/sdk"
+import { IntraRollupMigrationError, PaylinkService } from "@obsidion/sdk"
 import { showReportableError } from "../../errors/errorModal"
 import { shortAddr } from "../../ui/format"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals } from "./probeAccountResiduals"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
+
+function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
+  const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
+  return new Date(latest * 1000).toLocaleDateString()
+}
 
 export function MigrationDetectionMount() {
   const { obsidionWallet } = useAztecContext()
@@ -34,9 +44,21 @@ export function MigrationDetectionMount() {
   const [migrating, setMigrating] = useState(false)
   const [phase, setPhase] = useState("")
 
+  // Same nullifier read the claim reconciler uses; absent until the asset/contract services exist.
+  // Memoized: it keys the probe effect, and a fresh identity per render would re-run it forever.
+  const checkSpent = useMemo(
+    () =>
+      obsidionWallet && obsidionAccount && tokenService && contractService
+        ? checkSpentViaPaylinkService(
+            new PaylinkService(obsidionWallet, obsidionAccount, tokenService, contractService),
+          )
+        : undefined,
+    [obsidionWallet, obsidionAccount, tokenService, contractService],
+  )
+
   const refresh = useCallback(async () => {
     if (!obsidionWallet || !obsidionAccount) return
-    const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+    const found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
     if (!found) {
       setResiduals([])
       return
@@ -44,13 +66,13 @@ export function MigrationDetectionMount() {
     setCurrent(found.current)
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
-  }, [obsidionWallet, obsidionAccount])
+  }, [obsidionWallet, obsidionAccount, checkSpent])
 
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount) return
     let cancelled = false
     void (async () => {
-      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
       if (cancelled || !found) return
       setCurrent(found.current)
       setResiduals(found.residuals)
@@ -59,7 +81,7 @@ export function MigrationDetectionMount() {
     return () => {
       cancelled = true
     }
-  }, [obsidionWallet, obsidionAccount])
+  }, [obsidionWallet, obsidionAccount, checkSpent])
 
   const migratable = residuals.find((r) => r.balance > 0n)
 
@@ -122,6 +144,11 @@ export function MigrationDetectionMount() {
             {r.sweptDeposits > 0 ? ` · ${r.sweptDeposits} unclaimed deposit(s)` : ""}
             {r.inTransitDeposits > 0 ? ` · ${r.inTransitDeposits} deposit(s) in transit` : ""}
             {r.paylinkEscrows > 0 ? ` · ${r.paylinkEscrows} open paylink(s)` : ""}
+            {r.lockedPaylinks.length > 0
+              ? ` · ${r.lockedPaylinks.length} paylink(s) locked until ${lockedUntilLabel(
+                  r.lockedPaylinks,
+                )} — we'll notify you when they can be reclaimed`
+              : ""}
           </p>
         ))}
         {pendingWithdrawals > 0 ? (

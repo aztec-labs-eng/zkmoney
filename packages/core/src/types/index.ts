@@ -59,10 +59,7 @@ export interface ContractServiceOptions {
    * compilation (the dual-stack mobile app supplies its vendored v4 set).
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
-  onL1AddressesLoaded?: (addresses: {
-    token: string
-    portal: string
-  }) => void
+  onL1AddressesLoaded?: (addresses: { token: string; portal: string }) => void
 }
 
 // ── Oxide env-registry ───────────────────────────────────────────────
@@ -145,9 +142,13 @@ export interface OxideEnvTuple {
    * Schema-v2 `shared` account-abstraction + ENS block — present on `dev.json`,
    * absent on `staging.json`, sourced `shared ?? current` (so `undefined` when
    * the block is absent). The a1 gasless-onboarding path is the first consumer;
-   * `entryPoint` echoes the canonical ERC-4337 EntryPoint.
+   * `entryPoint` echoes the canonical ERC-4337 EntryPoint. `registry` is the L1
+   * NameRegistry — the permanent name store the metadata registry hangs off.
    */
   registry?: string
+  /** L1 AccountMetadataRegistry — the replaceable per-user metadata and resolver-operator store the
+   *  NameRegistry points at. */
+  accountMetadataRegistry?: string
   accountFactory?: string
   paymaster?: string
   entryPoint?: string
@@ -159,13 +160,17 @@ export interface OxideEnvTuple {
    * redeploy — and are read from `current` only.
    */
   sipaFactory?: string
-  /** The latest CCIP resolution module (`AccountRegistry.latestResolver`) — the `resolve` target. */
+  /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
   depositFeeStore?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration
    *  schedule immutables and verifying SignedTerms; absent on pre-split pins, where the schedule
    *  lives on the registry itself. */
   registrationController?: string
+  /** The NamePortal — sends the L1->L2 message attesting that an account holds a name. ClaimFPC's
+   *  registration rail pins it as the only sender it accepts; absent on pins that predate it, where
+   *  no such message is ever emitted. */
+  namePortal?: string
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
   pool?: string
@@ -186,7 +191,6 @@ export interface OxideEnvTuple {
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
 }
-
 
 /**
  * What a ContractService needs from storage in every mode: a per-process memo for artifact
@@ -210,7 +214,6 @@ export interface ILocalLedgerStorage extends IContractServiceStorage {
   getContractAddress(name: ContractName): Promise<AztecAddress | null>
   setContractAddress(name: ContractName, address: AztecAddress): Promise<void>
 }
-
 
 // ── Auth ─────────────────────────────────────────────────────────────
 

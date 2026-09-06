@@ -1,5 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { p256 } from "@noble/curves/p256"
+import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import {
   DOMAIN_SEPARATORS,
   deriveKeyFromSecret,
@@ -153,7 +154,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
     this.identityMap = new WebPasskeyIdentityMap(options.storage, options.rpId)
     this.rpId = options.rpId
-    this.rpName = options.rpName ?? "zk.money"
+    this.rpName = options.rpName ?? PASSKEY_RP_NAME
     this.posture = options.posture ?? currentDevicePosture
     this.laptopHints =
       options.laptopHints === null ? undefined : options.laptopHints ?? DEFAULT_LAPTOP_HINTS

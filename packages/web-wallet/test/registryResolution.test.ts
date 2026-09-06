@@ -8,6 +8,7 @@ import { GENERATIONS } from "@obsidion/core/constants"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
+const METADATA_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f56360"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}`
@@ -27,15 +28,15 @@ vi.mock("viem", async (importOriginal) => {
     ...actual,
     createPublicClient: () => ({
       readContract: async ({ functionName }: { functionName: string }) => {
-        if (functionName === "userByNameHash") return state.account
-        if (functionName === "getUser")
+        if (functionName === "ownerOf") return state.account
+        if (functionName === "hasUserRecord") return state.account !== ZERO
+        if (functionName === "getUserRecord")
           return {
-            nameHash: "0x00",
             l2Address: L2_ADDRESS,
             rollupVersion: state.recordRollupVersion,
             // Registry field name; the resolver re-exposes it as `sipaStealthPublicKey`.
             publicKey: { x: 1n, y: 2n },
-            resolver: state.account,
+            resolverOperator: state.account,
           }
         if (functionName === "getData") return "0x"
         throw new Error(`unexpected read: ${functionName}`)
@@ -60,7 +61,8 @@ vi.stubGlobal("fetch", async (url: string) => {
             l2Token: L2_ADDRESS,
             enclaveUrl: "http://localhost:9999",
             rollupVersion: state.manifestRollupVersion,
-            registry: REGISTRY,
+            nameRegistry: REGISTRY,
+            accountMetadataRegistry: METADATA_REGISTRY,
             ensDomain: "oxidestaging.eth",
           },
         },

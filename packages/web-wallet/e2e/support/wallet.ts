@@ -76,10 +76,21 @@ export const SIPA_POOL_TARGET = 5
  * so nothing of its own is in flight.
  */
 export async function waitForDepositPool(page: Page, depth = 1) {
+  // Mines between reads, on the same split cadence as {@link pollBalance}. A refill publishes on
+  // the registered rail, whose gate consumes the NamePortal's L1->L2 message, and that message is
+  // consumable only once a block has imported it. Under `--no-ticker` a caller that reaches here
+  // without having mined — straight off `onboard()` — has nothing else producing blocks, so the
+  // refill keeps failing on a pending registration and the pool never fills.
+  const mineEvery = CHAIN_MINE_INTERVAL_MS
+  let lastMined = 0
   await expect
     .poll(
-      () =>
-        page.evaluate(
+      async () => {
+        if (Date.now() - lastMined >= mineEvery) {
+          lastMined = Date.now()
+          await mineBlocks(1)
+        }
+        return page.evaluate(
           (want) =>
             Object.keys(localStorage)
               .filter((k) => k.startsWith("webwallet.sipa.address.") && k.endsWith(".pool"))
@@ -87,8 +98,9 @@ export async function waitForDepositPool(page: Page, depth = 1) {
                 (k) => (JSON.parse(localStorage.getItem(k) ?? "[]") as unknown[]).length >= want,
               ),
           depth,
-        ),
-      { timeout: 300_000, intervals: [3_000] },
+        )
+      },
+      { timeout: 300_000, intervals: [1_000] },
     )
     .toBe(true)
 }

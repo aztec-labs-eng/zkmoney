@@ -44,7 +44,8 @@ import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   predictAccountAddress,
   buildNameClaimTypedData,
-  getUser,
+  getUserRecord,
+  readNameOf,
   readUserAddress,
 } from "@oxide/l1-contracts"
 import {
@@ -123,6 +124,7 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
     async () => {
       const { tuple } = extractOxideEnvTuple(manifest, VERSION)
       const registry = tuple.registry as Address
+      const metadataRegistry = tuple.accountMetadataRegistry as Address
       const factory = tuple.accountFactory as Address
       const pool = tuple.pool as Address
       const feeStore = tuple.depositFeeStore as Address
@@ -213,14 +215,14 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
         )
         const consentSig = await bootstrap.sign({ hash: consentDigest })
         const deadline = 9_999_999_999n
-        // Domain-owner nonces are a global single-use set (AccountRegistry.usedDomainOwnerNonces);
+        // Domain-owner nonces are a global single-use set (NameRegistry.usedDomainOwnerNonces);
         // a fresh value per run keeps repeated runs against one deployment from colliding.
         const claimNonce =
           BigInt(Date.now()) * 1_000_000n + BigInt(Math.floor(Math.random() * 1_000_000))
         const claimSig = await domainOwner.signTypedData(
           buildNameClaimTypedData({
             chainId,
-            accountRegistry: registry,
+            nameRegistry: registry,
             nameHash,
             userAddress: owner,
             nonce: claimNonce,
@@ -294,9 +296,11 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
 
         // register()'s outcomes, verified on L1.
         expect(eqAddr(await readUserAddress(publicClient, registry, nameHash), owner)).toBe(true)
-        const user = await getUser(publicClient, registry, owner)
-        expect(user.nameHash.toLowerCase()).toBe(nameHash.toLowerCase())
-        expect(eqAddr(user.l2Address, l2Recipient.toString())).toBe(true)
+        expect((await readNameOf(publicClient, registry, owner)).toLowerCase()).toBe(
+          nameHash.toLowerCase(),
+        )
+        const record = await getUserRecord(publicClient, metadataRegistry, owner)
+        expect(eqAddr(record.l2Address, l2Recipient.toString())).toBe(true)
         const beneficiaryAfter = (await publicClient.readContract({
           address: token,
           abi: tokenAbi,

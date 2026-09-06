@@ -1,4 +1,4 @@
-import { createPublicClient, parseAbi, type Address, type PublicClient } from "viem"
+import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
@@ -38,10 +38,10 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   return cached.tuple
 }
 
-// TEMPORARY — remove once oxide's manifest carries registrationController. A manifest published
-// before oxide added the field omits a controller the registry already has blessed; without it the
-// schedule reads fall back to the registry, which no longer holds them. The manifest value wins when
-// present; a zero or failed read leaves the tuple as loaded.
+// TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract
+// the NameRegistry points at that the manifest schema does not publish, so the registration
+// schedule has nowhere else to look. The manifest value wins when present; a zero or failed read
+// leaves the tuple as loaded.
 const REGISTRY_CONTROLLER_ABI = parseAbi([
   "function registrationController() view returns (address)",
 ])
@@ -65,7 +65,7 @@ async function withRegistryController(
     return isAllZeroHex(controller) ? tuple : { ...tuple, registrationController: controller }
   } catch (err) {
     console.warn(
-      "registrationController read from the registry failed; manifest tuple used as is",
+      "registrationController read from the name registry failed; manifest tuple used as is",
       err,
     )
     return tuple
@@ -96,6 +96,25 @@ export function l1PublicClient(config: WebWalletConfig): PublicClient {
 }
 
 /**
+ * The L2 address a registration asks oxide's NamePortal to report the claimed name to: this
+ * deployment's ClaimFPC, whose registration rail consumes that message. It is committed into the
+ * registration intent, so it is also part of the derived SIPA address — every path that re-derives
+ * one (claim, sweep, seed, resume) reads it from here so they all reproduce the same address.
+ *
+ * A registration that named nobody would succeed and emit no message, leaving the rail permanently
+ * closed to the account with nothing to show why, so an absent address fails the claim instead.
+ */
+function namePortalRecipient(config: WebWalletConfig): Hex {
+  if (!config.claimFpcAddress) {
+    throw new Error(
+      "the config profile carries no claimFpc address — a registration would name no recipient " +
+        "for the name message, and the sponsored rail would never admit this account",
+    )
+  }
+  return config.claimFpcAddress as Hex
+}
+
+/**
  * The resolved oxide env plus the L1 client it was read through — the preamble
  * every onboarding rail (claim, detection, recovery) builds.
  */
@@ -112,6 +131,7 @@ export async function oxideEnvFor(config: WebWalletConfig): Promise<{
     resolverOperator,
     l1ChainId: config.l1ChainId,
     accountFactory,
+    namePortalRecipient: namePortalRecipient(config),
   })
   return { tuple, env, publicClient }
 }

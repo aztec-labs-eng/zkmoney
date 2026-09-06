@@ -59,6 +59,22 @@ describe("extractOxideEnvTuple — shared AA/ENS block", () => {
     expect(tuple.token).toBe(SHARED_AA.token)
   })
 
+  // The deploy refuses to bind a ClaimFPC whose registration rail has no sender to accept, so an
+  // unread namePortal is not a missing convenience — it blocks every deploy against the manifest.
+  it("reads the namePortal the registration rail pins as its only accepted L1 sender", () => {
+    const namePortal = "0x1f0e5b3a9c6d47e2b8a10f3c5d7e9b2a4c6f8013"
+    expect(
+      extractOxideEnvTuple(manifest({ ...SHARED_AA, namePortal }), "v4").tuple.namePortal,
+    ).toBe(namePortal)
+    expect(
+      extractOxideEnvTuple(
+        { schemaVersion: "2", shared: SHARED_AA, versions: { v4: { current: { ...VALID_CURRENT, namePortal } } } },
+        "v4",
+      ).tuple.namePortal,
+    ).toBe(namePortal)
+    expect(extractOxideEnvTuple(manifest(SHARED_AA), "v4").tuple.namePortal).toBeUndefined()
+  })
+
   it("drops a malformed (non-string) shared.registry without throwing", () => {
     const { tuple } = extractOxideEnvTuple(
       manifest({ token: SHARED_AA.token, registry: 12345 }),
