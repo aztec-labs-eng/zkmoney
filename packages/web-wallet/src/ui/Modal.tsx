@@ -82,6 +82,8 @@ export function ModalFrame({ label, role = "dialog", onClose, children }: {
       aria-label={label}
       className="ww-modal-overlay"
       onKeyDown={onKeyDown}
+      // A top sheet must not trigger an underlying panel’s document outside-click listener.
+      onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}
       onCancel={(e: SyntheticEvent) => {
         e.preventDefault()

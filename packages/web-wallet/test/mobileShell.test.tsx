@@ -23,6 +23,7 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   Toast: () => null,
   Spinner: () => null,
+  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => <button aria-label={ariaLabel} onClick={onClick} />,
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock("../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
