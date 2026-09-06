@@ -21,6 +21,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
+import { OXIDE_L1_BOOTSTRAP_KEY_LABEL } from "@obsidion/core/constants"
 
 import { consentDigest } from "./oxideRegistrationData"
 
@@ -58,7 +59,7 @@ function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bi
 
 /** The secp256k1 bootstrap EOA that owns the L1 account before the R1 handover and signs the upgrade digest. */
 export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
-  return privateKeyToAccount(bytes32(deriveScalar(masterSecret, "oxide:l1-bootstrap", secp256k1.CURVE.n)))
+  return privateKeyToAccount(bytes32(deriveScalar(masterSecret, OXIDE_L1_BOOTSTRAP_KEY_LABEL, secp256k1.CURVE.n)))
 }
 
 /**

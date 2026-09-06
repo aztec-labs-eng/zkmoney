@@ -17,10 +17,11 @@
 import { recoverAddress } from "viem"
 import type { Hex } from "viem"
 import type { Request } from "express"
+import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
 
 import type { CredentialKind, CredentialVerifier } from "./credential.js"
 
-export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
+export { BOOTSTRAP_SIGNATURE_HEADER }
 
 export class BootstrapKeyCredential implements CredentialVerifier {
   readonly kind: CredentialKind = "bootstrap-key"
