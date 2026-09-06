@@ -118,9 +118,8 @@
     },
     {
       "action": "reachable",
-      "role": "button",
-      "name": "Deposit",
-      "exact": true
+      "selector": ".ww-chat__foot button",
+      "nth": 0
     },
     {
       "action": "screenshot",
@@ -129,9 +128,8 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Withdraw",
-      "exact": true
+      "selector": ".ww-chat__foot button",
+      "nth": 1
     },
     {
       "action": "waitFor",
