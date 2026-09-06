@@ -1,13 +1,18 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { createServer } from "node:http"
-import { mkdtemp, rm } from "node:fs/promises"
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { chromium } from "@playwright/test"
-import { PHONE_PRESETS, selectedViewports, outputPath, externalOutputDir } from "../plan.mjs"
+import { PHONE_PRESETS, selectedViewports } from "../plan.mjs"
+import { externalOutputDir, outputDirectory, outputPath, writeOutputFile } from "../output.mjs"
 import { installCaptureGuard, verificationErrors, localBaseUrl } from "../capture-support.mjs"
-import { finishVideo, videoDimensions } from "../video.mjs"
+import { startVideo, videoDimensions } from "../video.mjs"
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
+
+const exec = promisify(execFile)
 
 const listen = async (server) => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
@@ -22,12 +27,50 @@ test("phone batch includes the short viewport and rejects ambiguous dimensions",
   assert.throws(() => selectedViewports("phone"))
 })
 
-test("generated paths cannot escape their output directory or enter source", async () => {
+test("invalid source destinations create no directories, including through ancestor symlinks", async () => {
   assert.throws(() => outputPath("/tmp/capture", "../source.png"))
   assert.throws(() => outputPath("/tmp/capture", "/tmp/elsewhere.png"))
   const directory = await mkdtemp(path.join(tmpdir(), "capture-path-test-"))
+  const source = path.join(directory, "source")
   try {
-    await assert.rejects(externalOutputDir(path.join(directory, "source/output"), path.join(directory, "source")))
+    await mkdir(source)
+    await symlink(source, path.join(directory, "source-link"))
+    for (const ancestor of [source, path.join(directory, "source-link")]) {
+      await assert.rejects(externalOutputDir(path.join(ancestor, "new/output"), source), /outside the repository/)
+      await assert.rejects(access(path.join(source, "new")))
+    }
+    const output = await externalOutputDir(path.join(directory, "new/output"), source)
+    await writeOutputFile(output, "report.json", "report")
+    await assert.rejects(externalOutputDir(output, source), /empty directory/)
+    assert.equal(await readFile(path.join(output, "report.json"), "utf8"), "report")
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test("generated files reject preset, nested-directory and file symlinks without overwriting targets", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "capture-symlink-test-"))
+  const source = path.join(directory, "source")
+  const output = path.join(directory, "output")
+  try {
+    await mkdir(source)
+    await mkdir(output)
+    const original = path.join(source, "original")
+    await writeFile(original, "unchanged")
+    await symlink(source, path.join(output, "390x844"))
+    await assert.rejects(externalOutputDir(output, source), /empty directory/)
+    await assert.rejects(outputDirectory(output, "390x844"), /symlink/)
+    await assert.rejects(writeOutputFile(output, "390x844/shot.png", "invalid"), /symlink/)
+    await assert.rejects(access(path.join(source, "shot.png")))
+    const run = await outputDirectory(output, "390x667")
+    await symlink(source, path.join(run, "nested"))
+    await assert.rejects(writeOutputFile(run, "nested/shot.png", "invalid"), /symlink/)
+    for (const file of ["shot.png", "failure.png", "report.json", "recording.webm"]) {
+      await symlink(original, path.join(run, file))
+      await assert.rejects(writeOutputFile(run, file, "invalid"), { code: "EEXIST" })
+    }
+    assert.equal(await readFile(original, "utf8"), "unchanged")
+    await writeOutputFile(run, "clean/shot.png", "first capture")
+    await assert.rejects(writeOutputFile(run, "clean/shot.png", "replacement"), { code: "EEXIST" })
+    assert.equal(await readFile(path.join(run, "clean/shot.png"), "utf8"), "first capture")
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
 
@@ -80,24 +123,53 @@ test("guard prevents external, proxied, redirected and websocket requests from r
   }
 })
 
-test("all phone recordings retain exact viewport dimensions, including odd heights", async () => {
+test("recordings preserve decoded bottom and right edge pixels at phone and odd-width viewports", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "capture-video-test-"))
   const browser = await chromium.launch()
   try {
-    for (const viewport of selectedViewports("all")) {
-      const context = await browser.newContext({
-        viewport,
-        recordVideo: { dir: directory, size: { width: Math.ceil(viewport.width / 2) * 2, height: Math.ceil(viewport.height / 2) * 2 } },
-      })
+    for (const viewport of [...selectedViewports("all"), { width: 391, height: 667 }]) {
+      const context = await browser.newContext({ viewport })
       const page = await context.newPage()
-      await page.setContent('<style>body { margin: 0; background: #123456 } footer { position:fixed; bottom:0; height:1px; width:100%; background:red }</style><footer></footer>')
+      await page.setContent('<style>body { margin: 0; height: 2000px; background: #123456 } footer { position:fixed; bottom:0; height:1px; width:100%; background:red } aside { position:fixed; top:0; right:0; height:100%; width:1px; background:lime }</style><footer></footer><aside></aside>')
+      const video = await startVideo(page, viewport)
+      await page.screenshot({ fullPage: true })
+      await page.evaluate(() => window.scrollTo(0, 500))
       await page.waitForTimeout(250)
-      const video = page.video()
+      const output = await outputDirectory(directory, `${viewport.width}x${viewport.height}`)
+      const result = await video.finish(output)
+      assert.deepEqual(await videoDimensions(result.file), viewport)
+      assert.equal(result.method, "viewport-png")
+      assert.ok(result.frames >= 2)
+      const { stdout: pixels } = await exec("ffmpeg", [
+        "-v", "error", "-sseof", "-0.1", "-i", result.file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+      ], { encoding: "buffer", maxBuffer: viewport.width * viewport.height * 4 })
+      assert.equal(pixels.length, viewport.width * viewport.height * 3)
+      const near = (x, y, expected) => {
+        const index = (y * viewport.width + x) * 3
+        const actual = [...pixels.subarray(index, index + 3)]
+        assert.ok(actual.every((v, i) => Math.abs(v - expected[i]) <= 3), `Pixel ${x},${y} was ${actual}, expected ${expected}`)
+      }
+      near(Math.floor(viewport.width / 2), viewport.height - 1, [255, 0, 0])
+      near(viewport.width - 1, Math.floor(viewport.height / 2), [0, 255, 0])
+      near(Math.floor(viewport.width / 2), viewport.height - 2, [18, 52, 86])
       await context.close()
-      const output = path.join(directory, `${viewport.width}x${viewport.height}.webm`)
-      await finishVideo(await video.path(), output, viewport)
-      assert.deepEqual(await videoDimensions(output), viewport)
     }
+  } finally {
+    await browser.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test("a closed recording page fails without publishing a partial video", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "capture-video-failure-"))
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 667 } })
+    const video = await startVideo(page, { width: 390, height: 667 })
+    await page.close()
+    await assert.rejects(video.finish(directory), /closed/)
+    await assert.rejects(access(path.join(directory, "recording.webm")))
+    await assert.rejects(startVideo(page, { width: 390, height: 667 }))
   } finally {
     await browser.close()
     await rm(directory, { recursive: true, force: true })

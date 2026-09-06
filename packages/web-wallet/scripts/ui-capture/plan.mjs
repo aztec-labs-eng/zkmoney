@@ -1,5 +1,3 @@
-import { mkdir, realpath } from "node:fs/promises"
-import path from "node:path"
 import { urlAtOrigin, viewportFrom } from "./capture-support.mjs"
 
 export const PHONE_PRESETS = ["390x844", "402x879", "390x667"]
@@ -25,24 +23,6 @@ export function locatorFor(page, step) {
   else throw new Error(`${step.action ?? "readiness"} requires a locator`)
   if (step.nth !== undefined) return locator.nth(step.nth)
   return step.first ? locator.first() : locator
-}
-
-export function outputPath(root, file) {
-  const target = path.resolve(root, file)
-  if (!target.startsWith(`${path.resolve(root)}${path.sep}`)) {
-    throw new Error(`Output path escapes its directory: ${file}`)
-  }
-  return target
-}
-
-export async function externalOutputDir(directory, repo) {
-  await mkdir(directory, { recursive: true })
-  const target = await realpath(directory)
-  const source = await realpath(repo)
-  if (target === source || target.startsWith(`${source}${path.sep}`)) {
-    throw new Error("Generated capture output must be outside the repository")
-  }
-  return target
 }
 
 export async function settle(page) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util"
-import { mkdir, readFile, writeFile, mkdtemp, rm } from "node:fs/promises"
+import { readFile, mkdtemp } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { createRequire } from "node:module"
@@ -9,8 +9,9 @@ import path from "node:path"
 import { performance } from "node:perf_hooks"
 import { startCaptureServer, walletDir } from "./server.mjs"
 import { loadChromium, localBaseUrl, urlAtOrigin, installCaptureGuard, verificationErrors } from "./capture-support.mjs"
-import { externalOutputDir, selectedViewports, FIXTURE_TIME, locatorFor, outputPath, runStep, settle } from "./plan.mjs"
-import { finishVideo, requireVideoTools } from "./video.mjs"
+import { selectedViewports, FIXTURE_TIME, locatorFor, runStep, settle } from "./plan.mjs"
+import { startVideo, requireVideoTools } from "./video.mjs"
+import { externalOutputDir, outputDirectory, writeOutputFile } from "./output.mjs"
 
 const HELP = `Capture the web wallet with local demo fixtures (no sandbox or personal skills).
 
@@ -92,8 +93,7 @@ async function main() {
     browser = await chromium.launch({ headless: !args.headed, args: ["--disable-dev-shm-usage"] })
     for (const viewport of viewports) {
       const preset = `${viewport.width}x${viewport.height}`
-      const runDir = path.join(outputDir, preset)
-      await mkdir(runDir, { recursive: true })
+      const runDir = await outputDirectory(outputDir, preset)
       const report = {
         ok: false, evidence: "demo rendering and navigation", commit, cssHash,
         browser: browser.version(), scenario, plan: planFile, viewport, colorScheme, fixtureTime,
@@ -105,11 +105,9 @@ async function main() {
       let page
       const started = performance.now()
       try {
-        const videoSize = { width: Math.ceil(viewport.width / 2) * 2, height: Math.ceil(viewport.height / 2) * 2 }
         context = await browser.newContext({
           viewport, deviceScaleFactor: 1, colorScheme, reducedMotion: "reduce",
           locale: "en-US", timezoneId: "UTC", serviceWorkers: "block",
-          ...(record ? { recordVideo: { dir: path.join(runDir, "raw-video"), size: videoSize } } : {}),
         })
         await context.grantPermissions(["local-network-access"], { origin: base.origin })
         await installCaptureGuard(context, base, report, plan.blockedProxyPrefixes ?? [])
@@ -133,7 +131,7 @@ async function main() {
           })
         })
         page = await context.newPage()
-        video = page.video()
+        if (record) video = await startVideo(page, viewport)
         const network = await context.newCDPSession(page)
         await network.send("Network.enable")
         if (insets) await network.send("Emulation.setSafeAreaInsetsOverride", { insets })
@@ -161,9 +159,10 @@ async function main() {
         await locatorFor(page, ready).waitFor({ state: "visible" })
         const shot = async (file, state, fullPage = args["full-page"] ?? plan.fullPage ?? false) => {
           await settle(page)
-          const target = outputPath(runDir, file)
-          await mkdir(path.dirname(target), { recursive: true })
-          await page.screenshot({ path: target, fullPage, animations: "disabled", caret: "hide" })
+          const extension = path.extname(file).toLowerCase()
+          if (![".png", ".jpg", ".jpeg"].includes(extension)) throw new Error("Screenshot files must use .png, .jpg or .jpeg")
+          const pixels = await page.screenshot({ type: extension === ".png" ? "png" : "jpeg", fullPage, animations: "disabled", caret: "hide" })
+          const target = await writeOutputFile(runDir, file, pixels)
           const geometry = await page.evaluate(() => ({
             scrollWidth: document.documentElement.scrollWidth,
             viewportWidth: innerWidth,
@@ -193,23 +192,20 @@ async function main() {
         report.ok = verificationErrors(report).length === 0
       } catch (error) {
         report.flowError = error.stack ?? String(error)
-        if (page) await page.screenshot({ path: path.join(runDir, "failure.png") }).catch(() => {})
+        if (page) await page.screenshot().then((pixels) => writeOutputFile(runDir, "failure.png", pixels)).catch(() => {})
       } finally {
-        await context?.close()
         if (video) {
           try {
-            const file = path.join(runDir, "recording.webm")
-            const size = await finishVideo(await video.path(), file, viewport)
-            report.videos.push({ file, size })
-            await rm(path.join(runDir, "raw-video"), { recursive: true, force: true })
+            report.videos.push({ ...await video.finish(runDir), at: (video.startedAt - started) / 1000 })
           } catch (error) {
             report.videoError = String(error)
             report.ok = false
           }
         }
+        await context?.close()
         report.verificationErrors = verificationErrors(report)
         if (report.verificationErrors.length) report.ok = false
-        await writeFile(path.join(runDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`)
+        await writeOutputFile(runDir, "report.json", `${JSON.stringify(report, null, 2)}\n`)
         process.stdout.write(`${preset}: ${report.ok ? "OK" : "FAILED"} ${path.join(runDir, "report.json")}\n`)
         if (!report.ok) process.exitCode = 1
       }
@@ -217,7 +213,7 @@ async function main() {
   } finally {
     await browser?.close()
     await server.close()
-    await writeFile(path.join(outputDir, "report.json"), `${JSON.stringify({ ok: reports.length === viewports.length && reports.every((r) => r.ok), reports }, null, 2)}\n`)
+    await writeOutputFile(outputDir, "report.json", `${JSON.stringify({ ok: reports.length === viewports.length && reports.every((r) => r.ok), reports }, null, 2)}\n`)
   }
 }
 
