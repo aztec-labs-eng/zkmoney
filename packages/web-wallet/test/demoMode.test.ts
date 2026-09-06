@@ -175,6 +175,28 @@ describe("explorer links", () => {
 })
 
 describe("seeded session", () => {
+  it("keeps onboarding identity-free without replacing the provider or fetch", async () => {
+    const provider = { request: vi.fn() }
+    const originalProvider = Object.getOwnPropertyDescriptor(window, "ethereum")
+    Object.defineProperty(window, "ethereum", { value: provider, configurable: true })
+    try {
+      const fetchBefore = globalThis.fetch
+      await seed("onboarding")
+      const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
+      const { getOxideTuple } = await import("../src/config/oxideTuple")
+      const { getConfig } = await import("../src/config/env")
+      const { DEMO_OXIDE_TUPLE } = await import("../src/dev/demoFixtures")
+      expect(loadWalletIdentity()).toBeNull()
+      expect(window.ethereum).toBe(provider)
+      expect(globalThis.fetch).toBe(fetchBefore)
+      expect(await getOxideTuple(getConfig())).toEqual(DEMO_OXIDE_TUPLE)
+      expect(provider.request).not.toHaveBeenCalled()
+    } finally {
+      if (originalProvider) Object.defineProperty(window, "ethereum", originalProvider)
+      else delete window.ethereum
+    }
+  })
+
   it.each(["recovery", "activity", "fresh"])(
     "opens the wallet route gate for the %s scenario",
     async (scenario) => {

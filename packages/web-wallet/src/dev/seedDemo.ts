@@ -175,6 +175,7 @@ const SCENARIO_HELP: Partial<Record<DemoScenario, string>> = {
     "deposits in every recovery state; the Recover / Sweep manually / Finalize flows run end to end against the fake wallet",
   activity: "the full mixed feed: transfers, payment links, requests, deposits, withdrawals",
   fresh: "an onboarded wallet with an empty feed",
+  onboarding: "identity-free onboarding; combine with /claim?mock=create|claiming|deposit|funded",
 }
 
 /** Every URL query demo mode understands, keyed off the scenario list so the two cannot drift. */
@@ -217,6 +218,8 @@ export async function seedDemo(scenario: DemoScenario): Promise<void> {
 
   resetWalletStorage()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
+  // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
+  if (scenario === "onboarding") return
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
 
   await seedIdentity(config.rpId)

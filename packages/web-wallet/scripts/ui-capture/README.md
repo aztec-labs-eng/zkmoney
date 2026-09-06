@@ -1,0 +1,85 @@
+# Web-wallet UI captures
+
+`pnpm ui:capture` runs a dedicated Vite development server and captures the real wallet routes with local demo fixtures. It requires the repository dependencies, built workspace packages and a Playwright Chromium installation. It does not require a personal skill installation, a config service, or a sandbox. The existing `pnpm test:e2e` command continues to run a production build against the live sandbox.
+
+From `packages/web-wallet`, prepare dependencies using the repository's normal contract/artifact setup, then build `../sdk`, `../config-client`, and `../front-core` with `pnpm build`. Install the browser with `pnpm exec playwright install chromium` if it is not already present. Use `--browser-cache /path/to/ms-playwright` to select an existing cache when `PLAYWRIGHT_BROWSERS_PATH` points elsewhere.
+
+```sh
+pnpm ui:capture --path / --scenario activity --preset 390x844
+pnpm ui:capture --plan scripts/ui-capture/plans/drawer.json --preset all
+pnpm ui:capture --plan scripts/ui-capture/plans/registration.json --preset all --record
+pnpm ui:capture --plan scripts/ui-capture/plans/create.json --viewport 600x844
+pnpm ui:capture --plan scripts/ui-capture/plans/home.json --viewport 1280x832
+pnpm ui:capture --plan scripts/ui-capture/plans/registration.json --safe-area 20,12,34,12
+```
+
+The command owns its loopback server and stops it afterward. Port 5499 is the default; choose another with `--port`. An occupied port fails rather than reusing an unrelated server. Local `.env` files and ambient `VITE_*` settings are excluded. The server serves a synthetic config profile through the normal config-client validation path, and its `/svc/*` proxies are disabled.
+
+## Viewports and output
+
+The phone presets are **390×844**, **402×879**, and **390×667** CSS pixels. `--preset all` runs each in a separate clean browser context. `--viewport WIDTHxHEIGHT` supports breakpoint and desktop checks. These dimensions describe the browser content viewport. They do not include a device frame, address bar, share strip, browser toolbar, or report captions.
+
+Screenshots capture the visible viewport by default. Use `--full-page`, plan `fullPage: true`, or screenshot-step `fullPage: true` for supplemental scroll content. This does not change the viewport recorded in the report. Each viewport has its own directory containing screenshots and `report.json`; the parent `report.json` collects the batch. The default output is a unique directory under the system temporary directory. `--output-dir` must point outside the repository.
+
+`--record` requires `ffmpeg` and `ffprobe`. The final WebM dimensions match the CSS viewport exactly, including odd heights. Playwright first records to a padded even size; the runner crops only the extra edge pixels and encodes VP9 with 4:4:4 chroma, then checks the resulting dimensions. It does not resize app content or insert captions into the page. Report screenshot and step timestamps provide an approximate interaction timeline outside the measured app area.
+
+For a Figma comparison, crop the reference to its app-content region and record the corresponding CSS content viewport separately. Keep the three presets as responsive regression checks. Do not compare an entire Figma device frame directly to a CSS viewport screenshot or subtract a fixed browser-toolbar height from production layout.
+
+## Fixture and interaction plans
+
+`activity`, `fresh`, and `recovery` use the existing typed store fixtures. `onboarding` primes the local Oxide config without seeding an identity or installing a wallet provider. Combine it with the existing `/claim?mock=create|claiming|deposit|funded` states. The checked-in plans capture Home, the drawer, the create variant and educational banner, the paylink amount sheet, registration's scrollable card, standard claim retry and transaction detail. `phone.json` runs the core phone sequence; `responsive.json` omits drawer actions for wider viewports; `insets.json` adds the remaining sheet variants and nonzero inset overrides. They use real controls and page components. Paylink submission and real registration remain integration checks.
+
+All demo activation remains guarded by `import.meta.env.DEV`. The runner fixes browser `Date` to `2026-09-01T12:00:00.000Z`, uses UTC and `en-US`, waits for the expected content and loaded fonts/images, and captures with a hidden caret and completed CSS animations. `--fixture-time` can select another fixed instant; it is recorded in the report. Timers continue running so navigation and mock transitions work.
+
+A plan is a JSON object. CLI values override corresponding plan values:
+
+```json
+{
+  "scenario": "activity",
+  "path": "/links/new",
+  "ready": { "label": "Amount" },
+  "steps": [
+    { "action": "fill", "label": "Amount", "value": "12" },
+    { "action": "screenshot", "file": "amount.png", "state": "Paylink amount entered" },
+    { "action": "reachable", "role": "button", "name": "Next", "exact": true }
+  ],
+  "finalScreenshot": false
+}
+```
+
+Supported plan fields: `scenario`, `bootstrap`, `path`, `ready`, `steps`, `preset` or `viewport`, `state`, `finalScreenshot`, `fullPage`, `record`, `colorScheme`, `fixtureTime`, `safeArea`, `timeout`, `rejectingExtension`, and `blockedProxyPrefixes`. `safeArea` is a comma-separated top/right/bottom/left pixel string, matching the CLI. `ready` is a locator required before any steps run; `--ready` accepts a CSS selector for direct captures. Screenshot `state` identifies the interaction state in the report.
+
+Locators support `role` with optional `name`, `label`, `text`, `testId`, `placeholder`, or `selector`. Add `exact`, `first`, or `nth` when needed. Prefer accessible roles and labels.
+
+Actions: `goto` (`path`), `reload`, `back`, `click`, `fill` (`value`), `press` (`key`), `hover`, `check`, `uncheck`, `select` (`value`), `waitFor` (optional visibility `state`), `waitForUrl` (`url`), `wait` (`ms`), `scroll` (`top`, a number or `"end"`), `reachable`, and `screenshot` (`file`, `state`, optional `fullPage`). `reachable` scrolls a control into view and performs Playwright's trial-click checks without activating it. Viewport changes inside a plan are rejected; run a separate capture for each size.
+
+The browser guard blocks external HTTP, unmocked `/svc/*` requests, external/proxied WebSockets, service workers, and server redirects. It permits local assets and Vite HMR. A blocked service attempt is a fixture failure: fix the fixture at the existing service boundary, do not treat the aborted request as a successful capture. Reports must have `ok: true` and empty verification-error arrays. Console errors, page errors, request errors and failed steps also fail the command. Browser guards do not isolate Node-side plugin behavior; the capture server uses the repository's asset/build plugins and does not start backend processes.
+
+## Phone CSS conventions
+
+Phone means viewport width **≤640px**, expressed with ordinary `@media (max-width: 640px)` rules in `src/ui/shell.css`. The 960px onboarding and 1180px wider-layout cutovers retain their existing behavior. CSS custom properties are not used in media-query conditions.
+
+Shared `--ww-safe-area-top`, `--ww-safe-area-right`, `--ww-safe-area-bottom`, and `--ww-safe-area-left` tokens read the browser's `env(safe-area-inset-*, 0px)` values. Each surface owns its own inset; do not add a body-level inset and then add it again to a fixed overlay. `viewport-fit=cover` is already declared in `index.html`.
+
+| Surface | Ownership |
+| --- | --- |
+| Standard sheet | Shared modal owns base bottom padding plus the bottom token. |
+| Create, payment, transaction detail | Keep their `--sheet-pad-bottom` base override; shared modal adds the bottom token once. |
+| Registration | Inner card owns base content padding and scrolling. Outer sheet owns only the bottom inset, keeps `overflow: hidden`, and preserves its specialized height cap. |
+| Activity | The retained `.ww-activity-modal` CSS owns its inset and list scrolling; no current route mounts that legacy class. Its specialized height constraint remains unchanged. |
+| Phase 2 header | Apply the top token once at the outer header and horizontal tokens at the content edges. Avoid repeating them in the identity/search rows. |
+| Phase 2 primary menu | The independent fixed menu owns its top/right/bottom/left tokens; its content does not inherit a second inset from the page. |
+
+Phase 1 defines all four tokens and converts the existing sheet inset. Header/menu placement and any additional edge treatment belong to phase 2. The browser's bottom toolbar is outside the wallet: no fixed toolbar allowance or new app bottom navigation is introduced.
+
+Viewport-dependent sheet heights use `dvh`. Preserve standard desktop/phone caps and specialized activity/registration constraints; do not replace every sheet's height with the same value. Search uses `60dvh`. Static screenshots and `dvh` do not prove that an open keyboard leaves controls reachable.
+
+## Verification
+
+Use the same fixture clock, state, and viewport for before/after comparisons. Capture Home, drawer, create/paylink and registration at all three presets; test widths 559, 560, 561, 600, 639, 640, and 641px, plus desktop at 1280×832. The intended spacing changes above 560px through 640px are create padding from `40px 64px` to `32px 24px` and educational-banner padding from `10px 66px` to `10px 24px`. Registration removes duplicate outer base padding while preserving the inner card's base padding. Record any other intended safe-area or dynamic-viewport correction with the evidence.
+
+Repeat representative captures with `--safe-area 20,12,34,12`. This overrides the shared CSS tokens and Chromium's underlying `env(safe-area-inset-*)` values, so the same command can compare older direct `env()` rules with token-based rules. Reports include each sheet's computed padding, height constraint and scroll dimensions, which help identify doubled padding. Check standard, create, payment, transaction-detail, activity, and registration variants; scroll to the final controls and verify their reachability. Repeat under `--color-scheme light` and `dark`; the product remains dark-only.
+
+Run `pnpm test:ui-capture` to check request isolation, output paths and exact-size recordings. It requires Chromium, ffmpeg and ffprobe. Run the focused demo tests and `pnpm build` after changing demo integration or product CSS.
+
+On actual iOS Safari and Android Chrome, record device model, OS/browser version, orientation, visible content dimensions, keyboard open/closed behavior, expanded/collapsed browser toolbar, scrolling, final-control reachability, and close/back/focus behavior. These results are separate from headless demo evidence and transaction integration. Record unavailable checks as pending, not passed. Defects requiring later layout work need an explicit owning phase and remain part of ULT-779's final sign-off; acceptance-blocking defects must be resolved and rechecked.
