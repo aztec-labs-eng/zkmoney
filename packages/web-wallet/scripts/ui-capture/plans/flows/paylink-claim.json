@@ -48,9 +48,7 @@
     },
     {
       "action": "reachable",
-      "role": "button",
-      "name": "Dismiss",
-      "exact": true
+      "selector": ".ww-claim-toast .zkm-toast__dismiss"
     },
     {
       "action": "screenshot",
@@ -59,9 +57,7 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Dismiss",
-      "exact": true
+      "selector": ".ww-claim-toast .zkm-toast__dismiss"
     },
     {
       "action": "waitFor",
