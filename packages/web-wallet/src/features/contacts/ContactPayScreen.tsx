@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
@@ -255,67 +256,65 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   return (
     <>
       <SendScreen />
-      <div className="ww-modal-overlay">
-        <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
-          {phase === "sent" ? (
-            <div className="ww-pay__working">
-              <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-              <span className="ww-pay__title">Request sent</span>
-            </div>
-          ) : phase === "working" ? (
-            <PayWorking
-              beat={beat}
-              onCancel={
-                stage === "resolving"
-                  ? () => {
-                      cancelled.current = true
-                    }
-                  : undefined
-              }
+      <Modal variant="bare" label="Send" className="ww-pay" onClose={phase === "working" || phase === "sent" ? undefined : () => (phase === "confirm" && !request ? setPhase("amount") : back())}>
+        {phase === "sent" ? (
+          <div className="ww-pay__working">
+            <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
+            <span className="ww-pay__title">Request sent</span>
+          </div>
+        ) : phase === "working" ? (
+          <PayWorking
+            beat={beat}
+            onCancel={
+              stage === "resolving"
+                ? () => {
+                    cancelled.current = true
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <>
+            <PayModalChrome
+              title={title}
+              subtitle={`@${handle}.zk.money`}
+              name={handle}
+              onClose={() => (phase === "confirm" && !request ? setPhase("amount") : back())}
             />
-          ) : (
-            <>
-              <PayModalChrome
-                title={title}
-                subtitle={`@${handle}.zk.money`}
-                name={handle}
-                onClose={() => (phase === "confirm" && !request ? setPhase("amount") : back())}
+            {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
+            {!isSend && <MessagingBanner />}
+
+            {notFound && <div className="ww-pay__handle">Contact not found.</div>}
+
+            {!notFound && phase === "amount" && (
+              <PayAmountForm
+                amount={amount}
+                note={note}
+                isSend={isSend}
+                walletBalance={walletBalance}
+                maxBalance={walletAsset?.balance}
+                overspent={overspent}
+                validAmount={validAmount}
+                onAmount={setAmount}
+                onNote={setNote}
+                onContinue={toConfirm}
               />
-              {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
-              {!isSend && <MessagingBanner />}
+            )}
 
-              {notFound && <div className="ww-pay__handle">Contact not found.</div>}
-
-              {!notFound && phase === "amount" && (
-                <PayAmountForm
-                  amount={amount}
-                  note={note}
-                  isSend={isSend}
-                  walletBalance={walletBalance}
-                  maxBalance={walletAsset?.balance}
-                  overspent={overspent}
-                  validAmount={validAmount}
-                  onAmount={setAmount}
-                  onNote={setNote}
-                  onContinue={toConfirm}
-                />
-              )}
-
-              {!notFound && phase === "confirm" && (
-                <PayConfirmForm
-                  title={title}
-                  amount={parsed}
-                  note={note}
-                  ready={ready}
-                  overspent={overspent}
-                  isSend={isSend}
-                  onConfirm={submit}
-                />
-              )}
-            </>
-          )}
-        </div>
-      </div>
+            {!notFound && phase === "confirm" && (
+              <PayConfirmForm
+                title={title}
+                amount={parsed}
+                note={note}
+                ready={ready}
+                overspent={overspent}
+                isSend={isSend}
+                onConfirm={submit}
+              />
+            )}
+          </>
+        )}
+      </Modal>
     </>
   )
 }
