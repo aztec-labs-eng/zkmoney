@@ -1,10 +1,10 @@
 variable "environment" {
-  description = "Which environment's zone this run shapes. Dev's zone was created here; staging's pre-dates Terraform and is adopted via terraform import (see README). Prod (apex zk.money) stays out until its campaign domains are decided."
+  description = "Which environment this run shapes. Dev's zone is created here (no iac/accounts/dev root yet); staging's is owned by iac/accounts/staging and read by name. Prod (apex zk.money) stays out until its campaign domains are decided."
   type        = string
 
   validation {
     condition     = contains(["dev", "staging"], var.environment)
-    error_message = "environment must be \"dev\" or \"staging\"; the prod zone is managed out-of-band."
+    error_message = "environment must be \"dev\" or \"staging\"; prod's zone is iac/accounts/prod."
   }
 }
 
@@ -42,18 +42,6 @@ variable "launch_web_vercel_target" {
   description = "CNAME target Vercel assigns for the front-end domain (the dashboard shows it when adding the domain to the project)."
   type        = string
   default     = "cname.vercel-dns.com"
-}
-
-variable "download_web_domain" {
-  description = "Hostname of the Vercel-hosted desktop download page. Null uses the per-env default (download.staging.zk.money; dev has none, so the record is skipped there); an empty string skips the record."
-  type        = string
-  default     = null
-}
-
-variable "download_web_vercel_target" {
-  description = "CNAME target Vercel assigns for the download domain (the desktop-download-web project's Domains tab shows it)."
-  type        = string
-  default     = "1390e39e9fac466c.vercel-dns-016.com"
 }
 
 variable "expected_account_ids" {

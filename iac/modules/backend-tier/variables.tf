@@ -18,7 +18,7 @@ variable "azs" {
 }
 
 variable "service_domain_zone" {
-  description = "Hosted-zone apex where service DNS records live. The zone is provisioned out-of-band; its ID is discovered via data source. Also the wildcard-cert SAN."
+  description = "Hosted-zone apex where service DNS records live. The zone belongs to the account root (iac/accounts/<tier>); its ID is discovered via data source. Also the wildcard-cert SAN."
   type        = string
 }
 
