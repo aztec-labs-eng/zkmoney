@@ -11,8 +11,7 @@ CI does all of this on every push to `next` that touches the campaign paths (`de
 - **Backend code**: `pnpm deploy:backend staging` builds both bundles, updates both Lambdas, and runs the migrations. `pnpm db:migrate:aws staging` reruns migrations alone.
 - **Front end**: `pnpm deploy:frontend staging` pulls the staging env, builds, deploys `--prebuilt --target=staging`, and aliases the deployment to launch.staging.zk.money.
 - **Secrets**: edit `.env.secrets.staging`, then `pnpm secrets:push staging` (fills the API and push-worker secrets and recycles both Lambdas).
-- **Infra changes**: build the bundles (`pnpm build:api-lambda && pnpm build:push-lambda`; Terraform reads the zips), then apply from the repo root. After proxy enablement, every apply must retain `-var rds_proxy_enabled=true`.
-- **RDS Proxy changes**: follow [launch-campaign-rds-proxy-rollout.md](launch-campaign-rds-proxy-rollout.md), and retain `-var rds_proxy_enabled=true` after enablement.
+- **Infra changes**: build the bundles (`pnpm build:api-lambda && pnpm build:push-lambda`; Terraform reads the zips), then from the repo root `./iac/scripts/tf.sh staging launch-campaign apply`.
 - **API logs**: `AWS_PROFILE=zkmoney-staging aws logs tail /aws/lambda/launch-campaign-api-staging --since 15m --follow`
 - **Ad-hoc psql**: `pnpm db:tunnel staging` opens the bastion tunnel (leave it running), then psql against `127.0.0.1:15432`.
 

@@ -48,9 +48,9 @@ export async function createDb(env: DbEnv): Promise<Db> {
       ssl: { rejectUnauthorized: true },
       application_name: env.rdsProxy.applicationName,
       max: 2,
-      connectionTimeoutMillis: 4_000,
+      connectionTimeoutMillis: 10_000,
       idleTimeoutMillis: 60_000,
-      maxLifetimeSeconds: 82_800,
+      maxLifetimeSeconds: 23 * 60 * 60,
     })
     // An idle client's network failure is otherwise an unhandled EventEmitter error.
     pool.on("error", (error) => console.error("[db] idle proxy client error", error))

@@ -98,15 +98,25 @@ variable "rds_deletion_protection" {
 }
 
 variable "rds_proxy_enabled" {
-  description = "Enables the staging/prod RDS Proxy after its credential secret is bootstrapped. False still creates the empty secret metadata for the safe two-step rollout."
+  description = "Creates the staging/prod RDS Proxy after its credential secret is populated. Keep true after creation; database_connection_mode controls routing."
   type        = bool
   default     = false
 }
 
-variable "rds_proxy_alarm_sns_topic_arn" {
-  description = "Optional SNS topic receiving RDS Proxy alarm and recovery notifications. Alarms and the dashboard exist without it."
+variable "database_connection_mode" {
+  description = "Selects the Lambda database path. Pass this and rds_proxy_enabled together after creating the proxy."
   type        = string
-  default     = null
+  default     = "direct"
+
+  validation {
+    condition     = contains(["direct", "rds-proxy-iam"], var.database_connection_mode)
+    error_message = "database_connection_mode must be \"direct\" or \"rds-proxy-iam\"."
+  }
+
+  validation {
+    condition     = var.database_connection_mode != "rds-proxy-iam" || (var.rds_proxy_enabled && var.environment != "dev")
+    error_message = "rds-proxy-iam requires rds_proxy_enabled=true in staging or prod."
+  }
 }
 
 variable "github_repo" {

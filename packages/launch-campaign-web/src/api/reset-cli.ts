@@ -1,5 +1,5 @@
-// `pnpm db:reset` — full reset of the database selected by env (DATABASE_URL if set, the local
-// SQLite file otherwise): drops every table with a proper cascade, then re-runs all migrations.
+// `pnpm db:reset` resets the configured direct, RDS Proxy, or SQLite database.
+// It drops every table with a proper cascade, then re-runs all migrations.
 // Deliberately unautomatable: it takes no flags and refuses to run without an interactive
 // terminal, so the only way through is typing the confirmation by hand.
 import readline from "node:readline/promises"

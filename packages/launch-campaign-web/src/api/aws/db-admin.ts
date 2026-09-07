@@ -28,7 +28,7 @@ export async function runDbAdminTask(event: DbAdminInvokeEvent): Promise<unknown
   await loadSecretsIntoEnv(arn)
   const dbEnv = loadDbEnv()
   if (!dbEnv.databaseUrl && !dbEnv.rdsProxy) {
-    throw new Error("database configuration missing from the campaign secret")
+    throw new Error("database configuration is missing")
   }
   const db = await createDb(dbEnv)
   try {

@@ -3,8 +3,8 @@
 // polling, nothing long-running, scale-to-zero. Partial batch responses map the app's "retry"
 // outcome onto SQS redelivery.
 //
-// Bundle with `pnpm build:push-lambda`. Secret config includes the database mode and VAPID keys;
-// Terraform supplies infrastructure-derived proxy details directly on the function.
+// Bundle with `pnpm build:push-lambda`. The secret contains DATABASE_URL and VAPID keys. Terraform
+// supplies the connection mode and proxy details directly on the function.
 import createDebug from "debug"
 import { loadSecretsIntoEnv } from "./aws/secrets"
 import { createDb, type Db } from "./db"

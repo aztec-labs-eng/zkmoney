@@ -7,7 +7,7 @@ export interface DbEnv {
   /** Direct PostgreSQL connection; SQLite is selected when this and rdsProxy are unset. */
   databaseUrl: string | undefined
   sqlitePath: string
-  /** AWS-managed proxy connection; presence selects IAM authentication over DATABASE_URL. */
+  /** AWS-managed connection used when DATABASE_CONNECTION_MODE selects IAM authentication. */
   rdsProxy?: {
     host: string
     port: number
@@ -92,13 +92,13 @@ export function loadDbEnv(env: NodeJS.ProcessEnv = process.env): DbEnv {
 
   const values = {
     host: env.DATABASE_PROXY_HOST?.trim(),
-    database: env.DATABASE_PROXY_NAME?.trim(),
+    database: env.DATABASE_PROXY_DATABASE?.trim(),
     username: env.DATABASE_PROXY_USER?.trim(),
     region: env.DATABASE_PROXY_AWS_REGION?.trim(),
   }
   const required = [
     ["DATABASE_PROXY_HOST", values.host],
-    ["DATABASE_PROXY_NAME", values.database],
+    ["DATABASE_PROXY_DATABASE", values.database],
     ["DATABASE_PROXY_USER", values.username],
     ["DATABASE_PROXY_AWS_REGION", values.region],
   ] as const

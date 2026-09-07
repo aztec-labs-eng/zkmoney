@@ -1,5 +1,4 @@
-// `pnpm db:migrate` — applies pending migrations to the database selected by
-// env: DATABASE_URL (PostgreSQL) if set, the local SQLite file otherwise.
+// `pnpm db:migrate` applies migrations through the configured direct, RDS Proxy, or SQLite path.
 import { closeDb, createDb } from "./db"
 import { loadDbEnv } from "./env"
 import { migrate } from "./migrate"

@@ -34,13 +34,5 @@ trap cleanup EXIT
 terraform fmt -check -diff -recursive iac/
 
 for root in iac/deployment iac/accounts/dev iac/accounts/staging iac/accounts/prod iac/launch-campaign; do
-  (
-    tf_data_dir="$(mktemp -d)"
-    cleanup_tf_data() { rm -rf -- "${tf_data_dir}"; }
-    trap cleanup_tf_data EXIT
-    export TF_DATA_DIR="${tf_data_dir}"
-    cd "${root}"
-    terraform init -backend=false -input=false
-    terraform validate
-  )
+  (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done

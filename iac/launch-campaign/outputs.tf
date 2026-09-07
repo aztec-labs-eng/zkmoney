@@ -49,18 +49,13 @@ output "rds_master_secret_arn" {
 }
 
 output "rds_proxy_auth_secret_name" {
-  description = "Bootstrap this secret before enabling the staging/prod proxy; null on dev."
+  description = "Secret to populate manually with the database username and password; null on dev."
   value       = local.rds_enabled ? aws_secretsmanager_secret.db_proxy_auth[0].name : null
 }
 
 output "rds_proxy_endpoint" {
-  description = "IAM-authenticated RDS Proxy endpoint; null until rds_proxy_enabled is true."
+  description = "IAM-authenticated endpoint when the proxy exists; its presence does not indicate active traffic."
   value       = local.rds_proxy_enabled ? aws_db_proxy.campaign[0].endpoint : null
-}
-
-output "rds_proxy_dashboard_name" {
-  description = "CloudWatch dashboard for proxy health and capacity; null until enabled."
-  value       = local.rds_proxy_enabled ? aws_cloudwatch_dashboard.db_proxy[0].dashboard_name : null
 }
 
 output "ci_deploy_role_arn" {

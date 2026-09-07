@@ -15,11 +15,13 @@ import { LambdaClient, UpdateFunctionConfigurationCommand } from "@aws-sdk/clien
 import { PutSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
 import { defaultRegion, selectAwsProfile } from "./aws-profile"
 
-// Never part of any deployed secret: the Lambda roles cover S3/SQS, SQLite and VITE_* are
-// local-only, PUSH_SQS_* is broadcast-CLI config, Terraform sets the OG bucket/region/CDN
-// base directly on the function (which wins over secret keys anyway), and BASIC_AUTH_* is
-// Vercel-middleware-only (the API runs ungated).
+// Never part of any deployed secret: Terraform owns infrastructure configuration, Lambda roles
+// cover AWS access, and the remaining patterns are local or Vercel-only.
 const DROP = [
+  /^DATABASE_CONNECTION_MODE$/,
+  /^DATABASE_PROXY_/,
+  /^DATABASE_APPLICATION_NAME$/,
+  /^NODE_EXTRA_CA_CERTS$/,
   /^OG_IMAGE_S3_ACCESS_KEY_/,
   /^OG_IMAGE_(BUCKET|S3_REGION|PUBLIC_BASE_URL)$/,
   /^SQLITE_PATH$/,
@@ -30,7 +32,6 @@ const DROP = [
 
 // What the push worker reads (push-lambda.ts); everything else stays API-only.
 const WORKER_KEYS = [
-  "DATABASE_CONNECTION_MODE",
   "DATABASE_URL",
   "VAPID_PUBLIC_KEY",
   "VAPID_PRIVATE_KEY",

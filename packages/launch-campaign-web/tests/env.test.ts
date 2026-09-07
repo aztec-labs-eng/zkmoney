@@ -10,7 +10,7 @@ describe("loadServerEnv", () => {
     const db = loadDbEnv({
       DATABASE_CONNECTION_MODE: "rds-proxy-iam",
       DATABASE_PROXY_HOST: "proxy.example.rds.amazonaws.com",
-      DATABASE_PROXY_NAME: "launch_campaign",
+      DATABASE_PROXY_DATABASE: "launch_campaign",
       DATABASE_PROXY_USER: "campaign_app",
       DATABASE_PROXY_AWS_REGION: "eu-west-2",
     })
@@ -184,7 +184,7 @@ describe("loadServerEnv", () => {
       ACCOUNT_SERVICE_URL: "https://account.zk.money",
       DATABASE_CONNECTION_MODE: "rds-proxy-iam",
       DATABASE_PROXY_HOST: "proxy.example.rds.amazonaws.com",
-      DATABASE_PROXY_NAME: "launch_campaign",
+      DATABASE_PROXY_DATABASE: "launch_campaign",
       DATABASE_PROXY_USER: "campaign_app",
       DATABASE_PROXY_AWS_REGION: "eu-west-2",
     })

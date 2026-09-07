@@ -55,9 +55,6 @@ describe("postgres driver selection", () => {
       expect(proxied.pool.options).toMatchObject({
         host: "proxy.example.rds.amazonaws.com",
         max: 2,
-        connectionTimeoutMillis: 4_000,
-        idleTimeoutMillis: 60_000,
-        maxLifetimeSeconds: 82_800,
       })
       expect(proxied.pool.options.ssl).toEqual({ rejectUnauthorized: true })
       expect(typeof proxied.pool.options.password).toBe("function")

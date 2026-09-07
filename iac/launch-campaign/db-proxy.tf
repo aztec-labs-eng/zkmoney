@@ -1,16 +1,17 @@
-# Staging and prod use RDS Proxy to absorb Lambda connection bursts. PR1 keeps the direct
-# Lambda-to-RDS rule as an explicit rollback path; DATABASE_CONNECTION_MODE controls cutover.
+# Staging and prod can route database traffic through RDS Proxy. The direct security-group path
+# remains available for rollback; DATABASE_CONNECTION_MODE selects the active path.
 
 locals {
-  rds_proxy_enabled = local.rds_enabled && var.rds_proxy_enabled
+  rds_proxy_enabled   = local.rds_enabled && var.rds_proxy_enabled
+  db_application_user = "campaign_app"
   # aws_db_proxy does not expose ResourceId. Its ARN ends in the required prx-* identifier.
-  db_proxy_resource_id = local.rds_proxy_enabled ? element(split(":", aws_db_proxy.campaign[0].arn), 6) : null
+  db_proxy_resource_id = local.rds_proxy_enabled ? regex("prx-[^:]+$", aws_db_proxy.campaign[0].arn) : null
 }
 
 data "aws_partition" "current" {}
 
-# Metadata exists before the proxy is enabled. The bootstrap helper writes only campaign_app's
-# username and password; Terraform never reads or stores the value.
+# Metadata exists before the proxy is enabled. An operator writes the username and password;
+# Terraform never reads or stores the value.
 resource "aws_secretsmanager_secret" "db_proxy_auth" {
   count = local.rds_enabled ? 1 : 0
   name  = "launch-campaign-db-proxy-${var.environment}"
@@ -52,7 +53,7 @@ resource "aws_iam_role_policy" "db_proxy" {
         Condition = {
           StringEquals = {
             "kms:CallerAccount" = data.aws_caller_identity.current.account_id
-            "kms:ViaService"    = "secretsmanager.${var.aws_region}.amazonaws.com"
+            "kms:ViaService"    = "secretsmanager.${local.region}.amazonaws.com"
           }
         }
       },
@@ -149,7 +150,7 @@ resource "aws_iam_role_policy" "api_db_proxy_connect" {
     Statement = [{
       Effect   = "Allow"
       Action   = "rds-db:connect"
-      Resource = "arn:${data.aws_partition.current.partition}:rds-db:${var.aws_region}:${data.aws_caller_identity.current.account_id}:dbuser:${local.db_proxy_resource_id}/campaign_app"
+      Resource = "arn:${data.aws_partition.current.partition}:rds-db:${local.region}:${data.aws_caller_identity.current.account_id}:dbuser:${local.db_proxy_resource_id}/${local.db_application_user}"
     }]
   })
 }
@@ -163,7 +164,7 @@ resource "aws_iam_role_policy" "push_db_proxy_connect" {
     Statement = [{
       Effect   = "Allow"
       Action   = "rds-db:connect"
-      Resource = "arn:${data.aws_partition.current.partition}:rds-db:${var.aws_region}:${data.aws_caller_identity.current.account_id}:dbuser:${local.db_proxy_resource_id}/campaign_app"
+      Resource = "arn:${data.aws_partition.current.partition}:rds-db:${local.region}:${data.aws_caller_identity.current.account_id}:dbuser:${local.db_proxy_resource_id}/${local.db_application_user}"
     }]
   })
 }
