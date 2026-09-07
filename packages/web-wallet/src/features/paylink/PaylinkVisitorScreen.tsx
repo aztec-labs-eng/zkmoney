@@ -116,6 +116,7 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
           <ClaimToL1Modal
             link={link}
             ready={true}
+            allowSwap={false}
             onClose={() => setCashOut(false)}
             // No passkey in this flow, so the signing hand-off never fires; the modal closes when
             // the burn resolves and the page behind it carries the withdrawal from there.

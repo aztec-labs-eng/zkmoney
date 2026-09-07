@@ -35,8 +35,8 @@ vi.mock("../src/features/onboarding/OnboardingScreen", () => ({
   ),
 }))
 vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({
-  ClaimToL1Modal: ({ onClose }: { onClose: () => void }) => (
-    <div data-testid="cash-out">
+  ClaimToL1Modal: ({ onClose, allowSwap }: { onClose: () => void; allowSwap?: boolean }) => (
+    <div data-testid="cash-out" data-allow-swap={String(allowSwap)}>
       <button onClick={onClose}>close</button>
     </div>
   ),
@@ -140,6 +140,7 @@ describe("PaylinkVisitorScreen", () => {
 
     act(() => button("Withdraw to Ethereum")!.click())
     expect(testId("cash-out")).toBeTruthy()
+    expect(testId("cash-out")!.getAttribute("data-allow-swap")).toBe("false")
     expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", { choice: "ethereum" })
 
     act(() => button("close")!.click())

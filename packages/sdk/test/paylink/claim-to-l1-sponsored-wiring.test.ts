@@ -42,7 +42,11 @@ vi.mock("../../src/services/claimSponsor.js", () => ({
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
   registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),
-  buildAccountBatchCall: vi.fn(async () => ({ __fake: "accountCall" })),
+  authorizeSponsoredBatch: vi.fn(async () => ({
+    accountCall: { __fake: "accountCall" },
+    intentHashes: [Fr.fromString("0xa11ce")],
+    combinedAuthWitness: { __fake: "authwit" },
+  })),
 }))
 
 vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
@@ -64,6 +68,7 @@ vi.mock("@aztec/aztec.js/authorization", () => ({
   computeAuthWitMessageHash: vi.fn(async () => Fr.fromString("0xa11ce")),
 }))
 
+import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
@@ -105,9 +110,11 @@ function makeService() {
   return { service, sendTx }
 }
 
-const sponsor = {
+const sponsor: ClaimSponsorContext = {
   fpcAddress: FPC_ADDR,
   fpcArtifact: { __fake: "fpcArtifact" } as any,
+  railId: 1,
+  gate: "nameClaim",
   policy: { __fake: "policy" } as any,
 }
 
@@ -142,6 +149,8 @@ describe("claimSponsoredPaylinkToL1 wiring", () => {
     expect(result).toEqual({ txHash: "0xabc", blockNumber: 7 })
     expect(claimToL1Spy).toHaveBeenCalledWith(ESCROW, 7n, 0n)
     const args = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
+    expect(args.railId).toBe(sponsor.railId)
+    expect(args.policy).toBe(sponsor.policy)
     expect(args.teeUnsignedInteractions).toEqual([BROADCAST])
     expect(args.operations).toMatchObject([
       { kind: "outerCall", interaction: { __fake: "claimToL1Interaction" } },

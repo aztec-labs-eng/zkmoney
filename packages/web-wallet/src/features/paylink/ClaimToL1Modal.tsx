@@ -49,6 +49,7 @@ export interface ClaimToL1Choice {
 export function ClaimToL1Modal({
   link,
   ready,
+  allowSwap = true,
   onClose,
   onHandOff,
   onConfirm,
@@ -56,6 +57,8 @@ export function ClaimToL1Modal({
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
   ready: boolean
+  /** False for voucher cash-outs, which only support a direct DAI withdrawal. */
+  allowSwap?: boolean
   onClose: () => void
   /**
    * The passkey ceremony ended: the burn now runs with no UI attached and the notifications panel
@@ -70,7 +73,7 @@ export function ClaimToL1Modal({
   const saved = useSavedL1Wallets()
   const [recipient, setRecipient] = useState("")
   const [walletName, setWalletName] = useState("")
-  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
+  const [selectedReceiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
   const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
   const [stage, setStage] = useState<WithdrawStage>("building")
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
@@ -85,6 +88,7 @@ export function ClaimToL1Modal({
 
   useProvingOutcome(phase === "working", "paylink-claim-l1", stage)
 
+  const receiveAsset = allowSwap ? selectedReceiveAsset : "DAI"
   const amountAtomic = parseUnits(link.amount, DEFAULT_DECIMALS)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   // A swap route must leave the escrow something to swap once the tips and the portal's FPC cut
@@ -326,7 +330,14 @@ export function ClaimToL1Modal({
                     Ethereum (ERC20)
                   </b>
                 </div>
-                <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
+                {allowSwap ? (
+                  <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
+                ) : (
+                  <div className="ww-deposit__fact">
+                    <span>Receive as</span>
+                    <b>DAI</b>
+                  </div>
+                )}
                 <div className="ww-deposit__fact">
                   <span>Paylink amount</span>
                   <b>{usdFigure(link.amount)}</b>

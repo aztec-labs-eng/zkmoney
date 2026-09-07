@@ -9,6 +9,7 @@
  *   create: [authorize_intents(pull), deposit, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
+import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -638,7 +639,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         undefined,
         teeSigner,
       )
-      const sponsor = {
+      const sponsor: ClaimSponsorContext = {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: rail.railId,
@@ -818,10 +819,12 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
     async () => {
       const { wallet, node, tokenContract, teeSigner, contractService } = sandbox
       const { publicClient, relayerWallet, l1Deployment } = sandbox.oxideStack
-      const sponsor = {
+      const sponsor: ClaimSponsorContext = {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
+        railId: rail.railId,
+        gate: rail.gate,
+        policy: rail.policy,
       }
 
       const userTokenService = await TokenService.create(
