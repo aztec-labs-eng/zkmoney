@@ -1,21 +1,9 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { provingProgress } from "@obsidion/proving-progress"
 
 vi.mock("@obsidion/web-ds", () => ({
-  ActivityListRow: ({
-    counterparty,
-    timestamp,
-    amount,
-  }: {
-    counterparty: string
-    timestamp: string
-    amount: string
-  }) => (
-    <div>
-      {counterparty} · {timestamp} · {amount}
-    </div>
-  ),
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       <span>{label}</span>
@@ -28,29 +16,6 @@ vi.mock("@obsidion/web-ds", () => ({
     <button onClick={onClick}>{title}</button>
   ),
   StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
-  Toast: ({
-    kind,
-    message,
-    actionLabel,
-    onAction,
-    onDismiss,
-  }: {
-    kind: string
-    message: string
-    actionLabel?: string
-    onAction?: () => void
-    onDismiss?: () => void
-  }) => (
-    <div data-toast={kind}>
-      <span>{message}</span>
-      {actionLabel && (
-        <button type="button" onClick={onAction}>
-          {actionLabel}
-        </button>
-      )}
-      {onDismiss && <button type="button" aria-label="Dismiss toast" onClick={onDismiss} />}
-    </div>
-  ),
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
     <button aria-label="Close" onClick={onClick} />
   ),
@@ -68,7 +33,7 @@ type Stage = (s: string) => void
 const decodeLink = vi.fn()
 const viewLink = vi.fn()
 const claimSponsoredLink = vi.fn(
-  async (_deps: unknown, _fragment: string, _setStage: Stage, _proof?: unknown) => {},
+  async (_deps: unknown, _fragment: string, _setStage: Stage, _proof?: unknown) => "0xclaimtx",
 )
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   decodeLink: (f: string) => decodeLink(f),
@@ -114,6 +79,13 @@ vi.mock("../src/errors/errorModal", () => ({
   showReportableError: (...a: unknown[]) => showReportableError(...a),
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
+const openPanel = vi.fn()
+vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => openPanel() }))
+const progress = { stage: vi.fn(), done: vi.fn(), fail: vi.fn() }
+const trackClaimProgress = vi.fn((_summary: string) => progress)
+vi.mock("../src/features/notifications/txProgress", () => ({
+  trackClaimProgress: (summary: string) => trackClaimProgress(summary),
+}))
 
 const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
   "../src/features/paylink/useClaimLinkFlow"
@@ -134,14 +106,7 @@ const directLink = {
 }
 
 function Harness({ fragment, onDone }: { fragment: string | null; onDone: () => void }) {
-  const flow = useClaimLinkFlow(fragment, onDone)
-  return (
-    <div>
-      <div data-testid="toast">{flow.toast}</div>
-      <div data-testid="pending">{flow.pendingRow?.node}</div>
-      {flow.modal}
-    </div>
-  )
+  return <div>{useClaimLinkFlow(fragment, onDone).modal}</div>
 }
 
 describe("useClaimLinkFlow", () => {
@@ -155,6 +120,7 @@ describe("useClaimLinkFlow", () => {
     document.body.appendChild(container)
     root = createRoot(container)
     decodeLink.mockReturnValue(directLink)
+    claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
     paylinkDeps = undefined
     chainNowRef.now = undefined
     resetRunningClaimsForTests()
@@ -168,7 +134,6 @@ describe("useClaimLinkFlow", () => {
 
   const button = (title: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === title)
-  const toast = () => container.querySelector<HTMLElement>("[data-toast]")
 
   async function render(fragment: string | null = "frag") {
     await act(async () => {
@@ -220,7 +185,7 @@ describe("useClaimLinkFlow", () => {
     decodeLink.mockReturnValue({ ...directLink, flavor: "email", email: "satoshi@gmail.com" })
     await render()
     expect(container.textContent).toContain(
-      "Confirm your email to securely receive funds in your account",
+      "Confirm satoshi@gmail.com to securely receive funds in your account",
     )
     expect(container.textContent).toContain("or")
     expect(button("Claim with Google")).toBeDefined()
@@ -231,14 +196,14 @@ describe("useClaimLinkFlow", () => {
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
-  it("collapses to the rail toast when proving starts, reopens, and lands as success", async () => {
+  it("hands off to the notification bar when the passkey ceremony ends", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
-    let resolveClaim!: () => void
+    let resolveClaim!: (hash: string) => void
     claimSponsoredLink.mockImplementation(
       async (_deps: unknown, _fragment: string, advance: Stage) => {
         advance("building")
         advance("proving")
-        await new Promise<void>((r) => {
+        return new Promise<string>((r) => {
           resolveClaim = r
         })
       },
@@ -246,37 +211,48 @@ describe("useClaimLinkFlow", () => {
 
     await render()
     await act(async () => button("Accept")?.click())
-    // Auto-collapsed: progress toast + pending row, no sheet.
-    expect(toast()?.dataset.toast).toBe("progress")
-    expect(container.textContent).toContain("Preparing...")
-    expect(container.textContent).toContain("Receiving via paylink")
-    expect(container.textContent).toContain("+$100")
-    expect(container.textContent).not.toContain("Claim your payment")
-
-    await act(async () => button("Open")?.click())
-    expect(container.textContent).toContain("Proving — this can take a minute")
+    // The sheet holds the user through the beats that need them (never the proof); the row
+    // mirrors each stage.
+    expect(container.textContent).toContain("Preparing transaction...")
+    expect(container.textContent).not.toContain("Proving")
     expect(container.textContent).toContain("Don't close this screen")
-    await act(async () => button("Cancel")?.click())
-    expect(toast()?.dataset.toast).toBe("progress")
-
-    await act(async () => resolveClaim())
-    expect(toast()?.dataset.toast).toBe("success")
-    expect(container.textContent).toContain("All set, receiving now.")
-    expect(clearClaimStash).toHaveBeenCalledOnce()
-    expect(container.textContent).not.toContain("Receiving via paylink")
+    expect(container.textContent).not.toContain("Claim your payment")
+    expect(trackClaimProgress).toHaveBeenCalledWith("$100 via paylink")
+    expect(progress.stage.mock.calls.map(([s]) => s)).toEqual(["building", "proving"])
     expect(onDone).not.toHaveBeenCalled()
 
-    const dismiss = container.querySelector<HTMLButtonElement>('button[aria-label="Dismiss toast"]')
-    await act(async () => dismiss?.click())
+    await act(async () => provingProgress.emitSigningStart())
+    expect(container.textContent).toContain("Confirm with passkey")
+    await act(async () => provingProgress.emitSigningEnd())
+    expect(openPanel).toHaveBeenCalledOnce()
     expect(onDone).toHaveBeenCalledOnce()
+
+    // The proof finishes with no UI attached; the row settles on the tx.
+    await act(async () => root.render(<Harness fragment={null} onDone={onDone} />))
+    await act(async () => resolveClaim("0xclaimtx"))
+    expect(progress.done).toHaveBeenCalledWith("0xclaimtx")
+    expect(clearClaimStash).toHaveBeenCalledOnce()
+    expect(openPanel).toHaveBeenCalledOnce()
+    expect(onDone).toHaveBeenCalledOnce()
+  })
+
+  it("a claim that never signs hands off when it lands", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    await render()
+    await act(async () => button("Accept")?.click())
+    await act(async () => new Promise((r) => setTimeout(r)))
+    expect(progress.done).toHaveBeenCalledWith("0xclaimtx")
+    expect(openPanel).toHaveBeenCalledOnce()
+    expect(onDone).toHaveBeenCalledOnce()
+    expect(clearClaimStash).toHaveBeenCalledOnce()
   })
 
   it("a second Accept in the same batch does not start a second claim", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
-    let resolveClaim!: () => void
+    let resolveClaim!: (hash: string) => void
     claimSponsoredLink.mockImplementation(
       () =>
-        new Promise<void>((r) => {
+        new Promise<string>((r) => {
           resolveClaim = r
         }),
     )
@@ -286,17 +262,18 @@ describe("useClaimLinkFlow", () => {
       button("Accept")?.click()
     })
     expect(claimSponsoredLink).toHaveBeenCalledOnce()
-    await act(async () => resolveClaim())
-    expect(toast()?.dataset.toast).toBe("success")
+    expect(trackClaimProgress).toHaveBeenCalledOnce()
+    await act(async () => resolveClaim("0xclaimtx"))
+    expect(progress.done).toHaveBeenCalledOnce()
   })
 
-  it("a remount during an in-flight claim attaches to it instead of re-prompting", async () => {
+  it("a remount during an in-flight claim shows nothing instead of re-prompting", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
-    let resolveClaim!: () => void
+    let resolveClaim!: (hash: string) => void
     let advance!: Stage
     claimSponsoredLink.mockImplementation(
       (_deps: unknown, _fragment: string, onStage: Stage) =>
-        new Promise<void>((r) => {
+        new Promise<string>((r) => {
           advance = onStage
           resolveClaim = r
         }),
@@ -304,34 +281,35 @@ describe("useClaimLinkFlow", () => {
     await render()
     await act(async () => button("Accept")?.click())
     await act(async () => advance("building"))
-    expect(button("Cancel")).toBeDefined()
+    expect(container.textContent).toContain("Preparing transaction...")
 
     // Leave Home and come back while the stash still holds the fragment.
     await act(async () => root.unmount())
     root = createRoot(container)
+    onDone.mockClear()
     await render()
     expect(button("Accept")).toBeUndefined()
-    expect(toast()?.dataset.toast).toBe("progress")
-    expect(container.textContent).toContain("Receiving via paylink")
+    expect(container.textContent).not.toContain("Claiming payment")
+    expect(onDone).toHaveBeenCalledOnce()
 
-    // The new mount follows the stages and the outcome of the original call.
+    // The original call keeps feeding the row.
     await act(async () => advance("submitting"))
-    await act(async () => button("Open")?.click())
-    expect(container.textContent).toContain("Submitting to the network")
-    await act(async () => resolveClaim())
+    await act(async () => resolveClaim("0xclaimtx"))
     expect(claimSponsoredLink).toHaveBeenCalledOnce()
-    expect(toast()?.dataset.toast).toBe("success")
+    expect(progress.stage).toHaveBeenLastCalledWith("submitting")
+    expect(progress.done).toHaveBeenCalledWith("0xclaimtx")
   })
 
   it("a claim that outlives its prompt clears only its own stash entry", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
-    let resolveClaim!: () => void
+    let resolveClaim!: (hash: string) => void
     claimSponsoredLink.mockImplementation(
       async (_deps: unknown, _fragment: unknown, setStage: unknown) => {
-        await new Promise<void>((r) => {
+        const hash = await new Promise<string>((r) => {
           resolveClaim = r
         })
         ;(setStage as (s: string) => void)("submitting")
+        return hash
       },
     )
     await render("fragA")
@@ -344,26 +322,25 @@ describe("useClaimLinkFlow", () => {
     expect(container.textContent).toContain("$7")
     expect(container.textContent).toContain("Accept to receive money")
 
-    await act(async () => resolveClaim())
+    await act(async () => resolveClaim("0xclaimtx"))
     expect(clearClaimStash).toHaveBeenCalledWith("fragA")
     expect(clearClaimStash).not.toHaveBeenCalledWith("fragB")
-    // B's prompt is untouched by A settling: no stage label, no success toast.
-    expect(toast()).toBeNull()
+    // B's prompt is untouched by A settling.
     expect(container.textContent).not.toContain("Submitting to the network")
     expect(button("Accept")).toBeDefined()
     expect(onDone).not.toHaveBeenCalled()
   })
 
-  it("a failed claim reopens the prompt behind an error toast", async () => {
+  it("a claim that fails before the hand-off reopens the prompt and fails the row", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
     claimSponsoredLink.mockRejectedValueOnce(new Error("boom"))
     await render()
     await act(async () => button("Accept")?.click())
-    expect(toast()?.dataset.toast).toBe("error")
-    expect(container.textContent).toContain("Something went wrong!")
+    expect(progress.fail).toHaveBeenCalledWith("boom")
     expect(button("Accept")).toBeDefined()
     expect(showReportableError).not.toHaveBeenCalled()
     expect(clearClaimStash).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
   })
 
   it("an already-claimed link offers no claim actions", async () => {

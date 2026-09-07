@@ -15,6 +15,6 @@ set -euo pipefail
 
 terraform fmt -check -diff -recursive iac/
 
-for root in iac/deployment iac/accounts/staging iac/accounts/prod; do
+for root in iac/deployment iac/accounts/dev iac/accounts/staging iac/accounts/prod; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done

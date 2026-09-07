@@ -43,7 +43,6 @@ import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@azt
 import { epochDay } from "../utils/helper.js"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
-import type { DepositArg } from "./paylink/processors/BasePaylinkProcessor.js"
 import {
   CommitmentInput,
   ClaimInput,
@@ -128,7 +127,11 @@ export type PaylinkInitParams = {
 export type PaylinkParams = {
   secret: Fr
   initHash: Fr
-  txHash: string
+  /**
+   * The funding tx. Absent on a link minted before its deposit was submitted — the claim then
+   * anchors on the escrow note's own creation tx.
+   */
+  txHash?: string
   paylinkType: string
   amount: bigint
   commitment?: FieldLike
@@ -142,6 +145,13 @@ export type PaylinkParams = {
   // Sponsored creates only: the ECDH point behind the escrow note's `(creator -> escrow)` tag,
   // which is what lets a claimer find that note. See `computeEscrowTagSecret`.
   escrowTagSecret?: PublicKey
+}
+
+/** A link whose deposit has landed: what `createPaylinkContract` / `createSponsoredPaylink` return. */
+export type SettledPaylinkParams = PaylinkParams & { txHash: string }
+
+function depositTxHashOf(params: PaylinkParams): TxHash | undefined {
+  return params.txHash ? TxHash.fromString(params.txHash) : undefined
 }
 
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
@@ -192,7 +202,7 @@ export class PaylinkService extends ServiceBase {
   private buildClaimSubmitContext(args: {
     paylinkInstance: ContractInstanceWithAddress
     paylinkKeys: PaylinkKeyMaterial
-    depositTxHash: TxHash
+    depositTxHash?: TxHash
     feePaymentMethod?: FeePaymentMethod
   }): ClaimSubmitContext {
     return {
@@ -242,7 +252,7 @@ export class PaylinkService extends ServiceBase {
    * @param args - The paylink deposit parameters
    * @returns Array of deposit arguments in the correct order
    */
-  public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): DepositArg[] {
+  public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): FieldLike[] {
     // TODO: we can probs do the same here for the other paylink types to make it cleaner.
     // with the paylink type as a key
     // Validate input parameters
@@ -375,7 +385,7 @@ export class PaylinkService extends ServiceBase {
     const submitContext = this.buildClaimSubmitContext({
       paylinkInstance: instance,
       paylinkKeys,
-      depositTxHash: new TxHash(Fr.fromString(claimParams.txHash)),
+      depositTxHash: depositTxHashOf(claimParams),
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
     })
 
@@ -424,7 +434,7 @@ export class PaylinkService extends ServiceBase {
     secret: Fr,
     initHash: Fr,
     taggingSecret: Fr,
-    txHash: TxHash,
+    txHash: TxHash | undefined,
     options?: MethodOptions,
   ) {
     // Only the depositor holds the tagging secret — off the local paylink row, or re-derived from
@@ -648,7 +658,7 @@ export class PaylinkService extends ServiceBase {
       "paylink key material lacks a tagging key — pass taggingPublicKey or taggingSecret",
     )
 
-    const paylinkParams: PaylinkParams = {
+    const paylinkParams: SettledPaylinkParams = {
       secret: secret,
       initHash: instance.initializationHash,
       txHash: txHash,
@@ -1025,8 +1035,16 @@ export class PaylinkService extends ServiceBase {
       voucher?: { railId: number }
     },
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
-  ): Promise<PaylinkParams> {
+    options?: {
+      operationId?: string
+      /**
+       * Receives everything the link carries except the funding tx, before the passkey ceremony —
+       * the share URL can exist while the deposit is still proving. Awaited, so a caller can persist
+       * it before the tx moves on.
+       */
+      onPrepared?: (params: PaylinkParams) => void | Promise<void>
+    },
+  ): Promise<SettledPaylinkParams> {
     assert(
       args.token.equals(this.tokenService.tokenAddress),
       `paylink token ${args.token.toString()} does not match the wallet's token ${this.tokenService.tokenAddress.toString()}`,
@@ -1074,6 +1092,23 @@ export class PaylinkService extends ServiceBase {
 
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
+
+    const prepared: PaylinkParams = {
+      secret: paylinkKeys.secretKey,
+      initHash: instance.initializationHash,
+      paylinkType,
+      amount: args.amount,
+      commitment,
+      email: args.email?.address,
+      taggingPublicKey: paylinkKeys.taggingPublicKey,
+      taggingSecret: paylinkKeys.taggingSecret,
+      escrowTagSecret: await computeEscrowTagSecret({
+        instance,
+        keyMaterial: paylinkKeys,
+        creator: user,
+      }),
+    }
+    await options?.onPrepared?.(prepared)
 
     // One passkey signature covers the funding-pull intent AND unlocks the session.
     const pull = token.methods.transfer!(
@@ -1159,22 +1194,7 @@ export class PaylinkService extends ServiceBase {
     ).receipt?.txHash?.toString()
     if (!txHash) throw new Error("sponsored paylink create returned no tx hash")
 
-    return {
-      secret: paylinkKeys.secretKey,
-      initHash: instance.initializationHash,
-      txHash,
-      paylinkType,
-      amount: args.amount,
-      commitment,
-      email: args.email?.address,
-      taggingPublicKey: paylinkKeys.taggingPublicKey,
-      taggingSecret: paylinkKeys.taggingSecret,
-      escrowTagSecret: await computeEscrowTagSecret({
-        instance,
-        keyMaterial: paylinkKeys,
-        creator: user,
-      }),
-    }
+    return { ...prepared, txHash }
   }
 
   /**
@@ -1349,7 +1369,7 @@ export class PaylinkService extends ServiceBase {
         buildOperationCall,
         resolveSpendMetadata: makePaylinkSpendMetadataResolver(
           instance,
-          TxHash.fromString(claimParams.txHash),
+          depositTxHashOf(claimParams),
           {
             secretKey: claimParams.secret,
             publicKeys: instance.publicKeys,
@@ -1451,7 +1471,7 @@ export class PaylinkService extends ServiceBase {
         buildOperationCall,
         resolveSpendMetadata: makePaylinkSpendMetadataResolver(
           instance,
-          TxHash.fromString(claimParams.txHash),
+          depositTxHashOf(claimParams),
           {
             secretKey: claimParams.secret,
             publicKeys: instance.publicKeys,

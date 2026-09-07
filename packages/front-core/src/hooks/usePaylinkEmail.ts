@@ -552,6 +552,12 @@ export const usePaylinkEmail = () => {
         // Claim only RECEIVES notes; no spend-metadata resolver needed
         // (the SDK's claim path doesn't go through buildTeeOperation
         // with nullified notes).
+        await patchClaimRowMemo(
+          paylinkService,
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+          queueId,
+        )
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams,
@@ -564,7 +570,6 @@ export const usePaylinkEmail = () => {
         )
 
         const txHash = (await result.txHash).toString()
-        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkEmail, paylinkParams, queueId)
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
 
         const txResult = await result.txPromise
@@ -703,6 +708,12 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
+        await patchClaimRowMemo(
+          paylinkService,
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+          queueId,
+        )
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams,
@@ -715,7 +726,6 @@ export const usePaylinkEmail = () => {
         )
 
         const txHash = (await result.txHash).toString()
-        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkEmail, paylinkParams, queueId)
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
 
         const txResult = await result.txPromise
@@ -887,7 +897,7 @@ export const usePaylinkEmail = () => {
           paylinkParams.secret,
           paylinkParams.initHash,
           paylinkParams.taggingSecret,
-          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          paylinkParams.txHash ? new TxHash(Fr.fromString(paylinkParams.txHash)) : undefined,
           {
             operationId,
             kind: "paylink-refund",

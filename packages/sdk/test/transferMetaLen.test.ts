@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { PAYLINK_MEMO_LEN, TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { TRANSFER_META_LEN } from "@obsidion/core/constants"
 
 async function metaParamLength(artifact: ContractArtifact): Promise<number> {
   const transfer = artifact.functions.find((f) => f.name === "transfer")
@@ -65,12 +65,11 @@ const ESCROWS: Array<[string, () => Promise<{ default: unknown }>]> = [
   ],
 ]
 
-describe("PAYLINK_MEMO_LEN", () => {
-  it.each(ESCROWS)("matches %s.deposit's memo array length", async (_name, load) => {
+describe("paylink memo", () => {
+  it.each(ESCROWS)("%s.deposit escrows the memo as one field", async (_name, load) => {
     const artifact = loadContractArtifact((await load()).default as NoirCompiledContract)
     const deposit = artifact.functions.find((f) => f.name === "deposit")
     const memo = deposit?.parameters.find((p) => p.name === "memo")
-    expect(memo?.type.kind).toBe("array")
-    expect((memo!.type as unknown as { length: number }).length).toBe(PAYLINK_MEMO_LEN)
+    expect(memo?.type.kind).toBe("field")
   })
 })

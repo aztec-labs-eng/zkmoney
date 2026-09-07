@@ -86,8 +86,8 @@ export class PaylinkDirectContract extends ContractBase {
     /** claim_to_l1(l1_recipient: struct, processor_tip: integer, prover_tip: integer) */
     claim_to_l1: ((l1_recipient: EthAddressLike, processor_tip: (bigint | number), prover_tip: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** deposit(amount: integer, from_claimable: integer, until_claimable: integer, refundable_until: integer, token_address: struct, sender: struct, memo: array) */
-    deposit: ((amount: (bigint | number), from_claimable: (bigint | number), until_claimable: (bigint | number), refundable_until: (bigint | number), token_address: AztecAddressLike, sender: AztecAddressLike, memo: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** deposit(amount: integer, from_claimable: integer, until_claimable: integer, refundable_until: integer, token_address: struct, sender: struct, memo: field) */
+    deposit: ((amount: (bigint | number), from_claimable: (bigint | number), until_claimable: (bigint | number), refundable_until: (bigint | number), token_address: AztecAddressLike, sender: AztecAddressLike, memo: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

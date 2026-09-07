@@ -47,16 +47,16 @@ pub struct PaylinkNote {
     pub oidc_key_registry: AztecAddress,   // zero for direct
     pub vkey_hash: Field,                  // zero for direct
     pub token_address: AztecAddress,       // per-link token
-    pub memo: [Field; MEMO_LEN],           // creator's memo, TLV-encoded meta prefix
+    pub memo: Field,                       // creator's memo, TLV-encoded meta prefix
 }
 ```
 
-`memo` is the creator's memo, stored already encoded as the leading `MEMO_LEN` fields of a `Transfer.meta`
-stream (the wallet's TLV format, sdk `transferMeta.ts`; `buildPaylinkMemo` / `decodePaylinkMemo`). A link
-holder reads it back with `sync_note`. Claim and refund forward it into the payout's `Transfer.meta`
-(`memo_to_meta`: memo fields first, zero fill after), so the payout event carries it too; the funding transfer
-carries an empty meta. The contract never parses the memo. `MEMO_LEN` is what fits beside the other seven note
-fields in one private log (`MAX_NOTE_PACKED_LEN`), which `memo_to_meta` asserts at compile time.
+`memo` is the creator's memo, stored already encoded as the leading field of a `Transfer.meta` stream (the
+wallet's TLV format, sdk `transferMeta.ts`; `buildPaylinkMemo` / `decodePaylinkMemo`). A link holder reads it
+back with `sync_note`. Claim and refund forward it into the payout's `Transfer.meta` (`memo_to_meta`: memo
+first, zero fill after), so the payout event carries it too; the funding transfer carries an empty meta. The
+contract never parses the memo. One field is all that fits beside the other seven note fields in one private
+log (`MAX_NOTE_PACKED_LEN` is 8), which `memo_to_meta` asserts at compile time.
 
 The email-only bindings are zeroed for a direct paylink. Each deposit supplies `token_address`, and
 the note stores it. Claim and refund therefore transfer the token selected for that link; there is
@@ -85,7 +85,7 @@ Both contracts use these functions from `paylink_note`:
 | Function                   | What it does                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------ |
 | `transfer`                 | Calls the per-link `OxideToken::transfer(from, to, amount, meta, 0)`.                             |
-| `memo_to_meta`             | Expands the note's memo fields into a full `Transfer.meta` (zero-filled).                        |
+| `memo_to_meta`             | Expands the note's memo field into a full `Transfer.meta` (zero-filled).                         |
 | `_get_note`                | Reads the note **and pushes a nullifier** `Poseidon2([this_address, storage_slot], 2)`.            |
 | `get_note_and_unpack_data` | Reads/nullifies the note, checks the commitment, and unpacks amount plus claim-window timestamps. |
 | `enforce_window`           | Gates `[from, until]` from the tx's anchor block with no public call: asserts the anchor timestamp is at or past `from` and sets the tx expiry to `until`. |
@@ -121,7 +121,7 @@ fn deposit(
     refundable_until: u64,
     token_address: AztecAddress,
     sender: AztecAddress,
-    memo: [Field; MEMO_LEN],
+    memo: Field,
 )
 
 // PaylinkEmail
@@ -135,7 +135,7 @@ fn deposit(
     refundable_until: u64,
     token_address: AztecAddress,
     sender: AztecAddress,
-    memo: [Field; MEMO_LEN],
+    memo: Field,
 )
 ```
 

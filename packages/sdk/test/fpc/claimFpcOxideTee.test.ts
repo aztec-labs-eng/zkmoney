@@ -72,7 +72,7 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
-import { emptyPaylinkMemo, emptyTransferMeta } from "@obsidion/core/constants"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))
@@ -180,7 +180,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         untilClaimable,
         tokenContract.address,
         userAddr,
-        emptyPaylinkMemo(),
+        0,
       ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
@@ -375,7 +375,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         untilClaimable,
         tokenContract.address,
         userAddr,
-        emptyPaylinkMemo(),
+        0,
       ]
       const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
         salt: new Fr(0n),

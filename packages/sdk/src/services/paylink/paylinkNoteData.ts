@@ -22,8 +22,8 @@ export type RawPaylinkNote = {
   oidc_key_registry: AztecAddress
   vkey_hash: Fr
   token_address: AztecAddress
-  /** Leading `Transfer.meta` fields (`PAYLINK_MEMO_LEN`), forwarded on claim/refund. */
-  memo: Fr[]
+  /** Leading `Transfer.meta` field, forwarded on claim/refund. */
+  memo: Fr
 }
 
 /** Display-ready paylink note — output of `PaylinkService.sync_notes`. `memo` is the decoded text. */

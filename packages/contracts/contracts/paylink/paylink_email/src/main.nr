@@ -25,7 +25,7 @@ pub contract PaylinkEmail {
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
         assert_windows, execute_claim, execute_claim_to_l1, execute_refund,
-        get_note_and_unpack_data, memo_to_meta, MEMO_LEN, pack_data, PaylinkNote, transfer,
+        get_note_and_unpack_data, memo_to_meta, pack_data, PaylinkNote, transfer,
         TRANSFER_META_LEN,
     };
     use poseidon::poseidon2::Poseidon2;
@@ -56,7 +56,7 @@ pub contract PaylinkEmail {
         refundable_until: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
-        memo: [Field; MEMO_LEN],
+        memo: Field,
     ) {
         assert(!sender.is_zero(), "sender required");
         assert_windows(from_claimable, until_claimable, refundable_until);

@@ -15,11 +15,6 @@ use poseidon::poseidon2::Poseidon2;
 /// `Transfer.meta` width. The claim and refund payouts carry the note's memo in it.
 pub global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 
-/// Memo fields in the note, stored already encoded as the leading fields of a `Transfer.meta` stream
-/// (the wallet's TLV format) so the payouts forward them untouched. Bounded by what fits beside the
-/// other seven note fields in one private log.
-pub global MEMO_LEN: u32 = 1;
-
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
@@ -27,7 +22,7 @@ pub global MEMO_LEN: u32 = 1;
 /// - refundable_until: end of the creator refund window, which opens at creation
 /// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email
 ///   paylinks set these to zero.
-/// - memo: leading `Transfer.meta` fields, forwarded on claim/refund
+/// - memo: the leading `Transfer.meta` field (the wallet's TLV format), forwarded on claim/refund
 #[derive(Eq, Packable, Serialize, Deserialize)]
 #[note]
 pub struct PaylinkNote {
@@ -38,17 +33,15 @@ pub struct PaylinkNote {
     pub oidc_key_registry: AztecAddress,
     pub vkey_hash: Field,
     pub token_address: AztecAddress,
-    pub memo: [Field; MEMO_LEN],
+    pub memo: Field,
 }
 
-/// Expands the note's memo into a full `Transfer.meta`: memo fields first, zero fill after.
-pub fn memo_to_meta(memo: [Field; MEMO_LEN]) -> [Field; TRANSFER_META_LEN] {
-    std::static_assert(7 + MEMO_LEN <= MAX_NOTE_PACKED_LEN, "PaylinkNote exceeds the private log");
-    std::static_assert(MEMO_LEN <= TRANSFER_META_LEN, "memo must fit in Transfer.meta");
+/// Expands the note's memo into a full `Transfer.meta`: memo first, zero fill after. One field is all
+/// that fits beside the other seven note fields in one private log.
+pub fn memo_to_meta(memo: Field) -> [Field; TRANSFER_META_LEN] {
+    std::static_assert(8 <= MAX_NOTE_PACKED_LEN, "PaylinkNote exceeds the private log");
     let mut meta: [Field; TRANSFER_META_LEN] = [0; TRANSFER_META_LEN];
-    for i in 0..MEMO_LEN {
-        meta[i] = memo[i];
-    }
+    meta[0] = memo;
     meta
 }
 
@@ -295,9 +288,9 @@ fn test_pack_unpack_timestamp_like_values() {
 
 #[test]
 fn test_memo_to_meta_prefix_and_zero_fill() {
-    let meta = memo_to_meta([7]);
+    let meta = memo_to_meta(7);
     assert_eq(meta[0], 7);
-    for i in MEMO_LEN..TRANSFER_META_LEN {
+    for i in 1..TRANSFER_META_LEN {
         assert_eq(meta[i], 0);
     }
 }

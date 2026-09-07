@@ -50,6 +50,21 @@ export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
 }
 
+/**
+ * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
+ * deposit rail's exit surface routes on this: a registration SIPA's create2 binds the registration
+ * intent (registration implementation, non-resweepable), so only the registration sweep can ever
+ * move it — the plain deposit sweep fails its address parity check by construction.
+ */
+export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
+  const needle = sipaAddress.toLowerCase()
+  return (
+    getPendingStore()
+      .list()
+      .find((r) => r.sipaAddress.toLowerCase() === needle) ?? null
+  )
+}
+
 function getNameClaimStore(): NameClaimStore {
   return NameClaimStore.get(webStorage)
 }

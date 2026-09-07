@@ -582,6 +582,12 @@ export const usePaylink = () => {
         // a `resolveSpendMetadata` resolver. Required-resolver flows
         // (sendToken, exitToL1Private, createPaylinkContract via
         // prepareDepositSubmit) are wired in their own call sites.
+        await patchClaimRowMemo(
+          paylinkService,
+          DEFAULT_CONTRACTS.paylinkDirect,
+          paylinkParams,
+          queueId,
+        )
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkDirect,
           paylinkParams,
@@ -594,7 +600,6 @@ export const usePaylink = () => {
         )
 
         const txHash = (await result.txHash).toString()
-        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkDirect, paylinkParams, queueId)
         // Replaces the historical `recordTransaction(...)` post-submit write:
         // `_addTransaction` does not dedup by queueId, so a second insert
         // would create a duplicate row alongside the pre-submit synth row.
@@ -795,7 +800,7 @@ export const usePaylink = () => {
           paylinkParams.secret,
           paylinkParams.initHash,
           paylinkParams.taggingSecret,
-          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          paylinkParams.txHash ? new TxHash(Fr.fromString(paylinkParams.txHash)) : undefined,
           {
             operationId,
             kind: "paylink-refund",

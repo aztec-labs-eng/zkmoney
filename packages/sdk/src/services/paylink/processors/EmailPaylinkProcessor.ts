@@ -1,4 +1,4 @@
-import { BasePaylinkProcessor, DepositArg, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
+import { BasePaylinkProcessor, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
 import {
   PROOF_FIELD_COUNT,
   ZKJWT_PUBLIC_INPUT_COUNT,
@@ -56,7 +56,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
    * Get constructor arguments for paylinkEmail contract
    * Includes registry_address for email verification
    */
-  getConstructorArgs(args: PaylinkConstructorArgs): DepositArg[] {
+  getConstructorArgs(args: PaylinkConstructorArgs): FieldLike[] {
     // Matches PaylinkEmail.deposit(amount, oidc_key_registry, vkey_hash, emailhash, from_claimable,
     // until_claimable, refundable_until, token_address, sender, memo). registry + vkey are per-paylink
     // init args; token is per-paylink and read from the note at claim; sender is the funding
