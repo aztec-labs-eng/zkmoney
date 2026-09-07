@@ -8,7 +8,9 @@ export type RefusalRow = { title: string; retry: boolean; message?: string }
 
 /** One row per policy error, keyed by the error's stable name. */
 export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
-  PhoneRequiredError: { title: "Use your phone", retry: true },
+  // Named for both routes: a refusal is raised after the ceremony, where the browser's answer
+  // about reaching a phone is no longer at hand, and both routes are open on every laptop.
+  PhoneRequiredError: { title: "Use your phone or a security key", retry: true },
   LocalPasskeyRequiredError: { title: "Use this phone's own passkey", retry: true },
   DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },
   NoPrfError: { title: "Try a different passkey manager", retry: true },
@@ -41,6 +43,14 @@ export const PHONE_STEPS_COPY = {
     "otherwise on your phone.",
   continueLabel: "Continue with your phone",
   cancelLabel: "Cancel",
+  /** Replaces the steps above where the browser reports no way to reach another device. */
+  noPhone: {
+    steps: ["Plug in your security key.", "Choose it in the browser's passkey sheet."],
+    caption:
+      "This computer can't reach another device, so use a security key. It holds the only copy " +
+      "of the key to this wallet: lose the key and the wallet goes with it.",
+    continueLabel: "Continue with your security key",
+  },
 } as const
 
 /** A warning, never a block, for a phone whose browser claims an iOS below the passkey floor. */

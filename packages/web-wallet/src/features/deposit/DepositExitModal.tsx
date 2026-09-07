@@ -335,7 +335,7 @@ export function DepositExitModal({
         )}
 
         {phase === "working" && gateState.kind === "awaiting-action" && (
-          <PhoneSteps onContinue={gateState.proceed} onCancel={cancelGate} />
+          <PhoneSteps onContinue={gateState.proceed} onCancel={cancelGate} reach={gateState.reach} />
         )}
         {phase === "working" && gateState.kind !== "awaiting-action" && (
           <div style={{ padding: "24px 0" }}>

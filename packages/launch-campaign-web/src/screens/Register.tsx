@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import {
+  type PhoneReach,
   PhoneUnreachableError,
   currentDevicePosture,
   currentPhoneReach,
   isPasskeyPolicyError,
+  mayStartLaptopCeremony,
 } from "@obsidion/passkey-web"
 import iconFeatureAt from "../assets/icon-feature-at.svg"
 import iconInstall from "../assets/icon-install.svg"
@@ -39,7 +41,7 @@ type From = "pick" | "explain"
 type Step =
   | { id: "pick" }
   | { id: "explain" }
-  | { id: "phoneSteps"; from: From }
+  | { id: "phoneSteps"; from: From; reach: PhoneReach }
   | { id: "busy"; label: string; cancellable?: boolean }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
@@ -241,13 +243,13 @@ export function Register({ onClose }: { onClose: () => void }) {
       reach = "unknown"
     }
     if (!mounted.current || probeToken.current !== token) return
-    if (reach === "no-hybrid" || reach === "below-floor") {
+    if (!mayStartLaptopCeremony(reach)) {
       const err = new PhoneUnreachableError()
       resume.current = () => void beginEntry(entry, from)
       setStep({ id: "refused", reason: { name: err.name, message: err.message }, from })
       return
     }
-    setStep({ id: "phoneSteps", from })
+    setStep({ id: "phoneSteps", from, reach })
   }
 
   const cancelProbe = () => {
@@ -291,7 +293,11 @@ export function Register({ onClose }: { onClose: () => void }) {
     return (
       <Modal onClose={() => setStep({ id: from })}>
         <div className="lcw-sheet-form">
-          <PhoneSteps onContinue={() => void runSelectAndReserve()} onCancel={() => setStep({ id: from })} />
+          <PhoneSteps
+            onContinue={() => void runSelectAndReserve()}
+            onCancel={() => setStep({ id: from })}
+            reach={step.reach}
+          />
         </div>
       </Modal>
     )
@@ -329,7 +335,8 @@ export function Register({ onClose }: { onClose: () => void }) {
             </li>
             <li>
               <img src={iconInstall} alt="" width={20} height={20} />
-              Backed up automatically. Nothing to write down or remember.
+              Synced by your passkey manager, so there&rsquo;s nothing to write down. A security key
+              keeps the only copy.
             </li>
           </ul>
           <IosFloorNotice />

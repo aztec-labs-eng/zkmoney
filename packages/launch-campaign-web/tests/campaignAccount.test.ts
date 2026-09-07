@@ -223,6 +223,54 @@ describe("reserveName binds the claim to the wallet's subject", () => {
   })
 })
 
+describe("a wallet whose key lives on a security key", () => {
+  /** A roaming key on a laptop: another device's answer over USB, and no backup by design. */
+  const keyFake = (over = {}) =>
+    new FakePasskeyCeremony({
+      manager: "security-key",
+      route: "cross-device",
+      transports: ["usb"],
+      backupEligible: false,
+      ...over,
+    })
+
+  it("creates an identity the backup gate would otherwise refuse, bound to the first slot", async () => {
+    stubApi()
+    __setCeremonyForTests(keyFake())
+    __setPostureForTests("laptop")
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.slot).toBe("first")
+    expect(identity.candidates.first).toMatch(/^0x[0-9a-f]{64}$/)
+  })
+
+  it("signs the same key back in, still reporting no backup", async () => {
+    const fake = keyFake()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("laptop")
+    stubApi()
+    const created = await selectCampaignIdentity("create", "alice")
+
+    stubApi({ known: [created.address.toLowerCase()] })
+    const entered = await selectCampaignIdentity("passkey", "alice")
+    expect(entered.address).toBe(created.address)
+  })
+
+  it("opens nothing when the campaign knows no candidate, whatever the backup flag says", async () => {
+    const fake = keyFake()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("laptop")
+    stubApi()
+    await selectCampaignIdentity("create", "alice")
+
+    const seen = stubApi({ known: [] })
+    await expect(selectCampaignIdentity("passkey", "alice")).rejects.toBeInstanceOf(
+      NoWalletForPasskeyError,
+    )
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(seen.reserveBody).toBeUndefined()
+  })
+})
+
 describe("sign-in over QR anchors on the campaign's own record", () => {
   it("signs in as the created key when only its address is known to the campaign", async () => {
     // Create on the phone, then assert the same credential from a laptop over QR: the cross-device

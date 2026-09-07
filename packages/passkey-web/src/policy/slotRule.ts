@@ -9,6 +9,25 @@ export type { PrfSlot }
 export const slotForAttachment = (attachment: PasskeyAttachment): PrfSlot =>
   attachment === "platform" ? "second" : "first"
 
+/** How a roaming hardware key is reached. A phone over QR reports `hybrid` instead. */
+const PHYSICAL_TRANSPORTS: ReadonlySet<string> = new Set(["usb", "nfc", "ble", "smart-card"])
+
+/**
+ * A security key: another device's authenticator that the browser says is reached only over a
+ * physical transport. Everything else is treated as a phone — a list naming a transport this code
+ * does not know, an empty list, no list at all, or a local answer — so a key the browser described
+ * poorly meets the backup gate and is refused rather than quietly exempted.
+ */
+export function isSecurityKey(response: {
+  authenticatorAttachment?: PasskeyAttachment
+  transports?: readonly string[]
+}): boolean {
+  if (response.authenticatorAttachment !== "cross-platform") return false
+  const { transports } = response
+  if (!transports?.length) return false
+  return transports.every((transport) => PHYSICAL_TRANSPORTS.has(transport))
+}
+
 /** A laptop must have been answered by a phone; a phone, at creation, by itself. */
 export function checkRoute(
   posture: DevicePosture,

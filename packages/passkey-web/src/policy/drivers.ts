@@ -10,13 +10,19 @@ import type { DevicePosture } from "./devicePosture.js"
 import { evidenceOf, isComplete, prfOutputFor } from "./evidence.js"
 import { UnsupportedProviderError } from "./passkeyErrors.js"
 import { type UnsupportedProvider, unsupportedProviderFor } from "./passkeyProviders.js"
-import { checkRoute, hintsFor, requestedAttachment, slotForAttachment } from "./slotRule.js"
+import {
+  checkRoute,
+  hintsFor,
+  isSecurityKey,
+  requestedAttachment,
+  slotForAttachment,
+} from "./slotRule.js"
 
 /**
  * The two ceremony sequences both web fronts run, written once. Every raw result reaches the
  * consumer's `observe` before any check, so a refused ceremony is still recorded; the checks then
- * run in one order: route, provider, slot, the chained assertion when the evidence is incomplete,
- * and the gates.
+ * run in one order: route, authenticator class, provider, slot, the chained assertion when the
+ * evidence is incomplete, and the gates.
  */
 
 export type ObservedCeremony =
@@ -49,6 +55,8 @@ export type PasskeyCreation = {
   chained?: PasskeyAssertResult
   slot: PrfSlot
   prfOutput: Uint8Array
+  /** A hardware key answered, so this wallet's only copy of the key lives on it. */
+  securityKey: boolean
 }
 
 /** Create a passkey under the route rule and return the PRF output the account binds to. */
@@ -69,7 +77,9 @@ export async function runPasskeyCreation(
   })
   await options.observe?.({ phase: "created", result: created })
   checkRoute(posture, created.authenticatorAttachment, true)
-  // Only the creation response carries the provider id; the chained assertion below does not.
+  // Only the creation response carries the transports and the provider id; the chained assertion
+  // below carries neither, so both are read here and the class is reused for its evidence.
+  const securityKey = isSecurityKey(created)
   const unsupported = unsupportedProviderFor(created.aaguid, options.unsupportedProviders)
   if (unsupported) throw new UnsupportedProviderError(unsupported.name)
   // The route check leaves exactly the attachment the posture asked for.
@@ -94,7 +104,7 @@ export async function runPasskeyCreation(
     evidence = evidenceOf(chained)
   }
 
-  return { created, chained, slot, prfOutput: prfOutputFor(evidence, slot) }
+  return { created, chained, slot, securityKey, prfOutput: prfOutputFor(evidence, slot, securityKey) }
 }
 
 export type PasskeyAssertionOptions = {

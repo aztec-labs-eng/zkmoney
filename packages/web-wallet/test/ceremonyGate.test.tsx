@@ -76,18 +76,36 @@ describe("useCeremonyGate", () => {
     expect(container.textContent).toBe("idle")
   })
 
-  it.each(["no-hybrid", "below-floor"])(
-    "a browser that cannot reach a phone (%s) refuses",
-    async (reach) => {
-      h.probePhoneReach.mockResolvedValue(reach)
-      await mount("laptop")
-      let error: unknown
-      await act(async () => handle.gate().catch((e) => (error = e)))
-      await flush()
-      expect(error).toMatchObject({ name: "PhoneUnreachableError" })
-      expect(container.textContent).toBe("idle")
-    },
-  )
+  it("a browser below the floor refuses", async () => {
+    h.probePhoneReach.mockResolvedValue("below-floor")
+    await mount("laptop")
+    let error: unknown
+    await act(async () => handle.gate().catch((e) => (error = e)))
+    await flush()
+    expect(error).toMatchObject({ name: "PhoneUnreachableError" })
+    expect(container.textContent).toBe("idle")
+  })
+
+  it("a browser that cannot reach a phone holds for a security key instead", async () => {
+    h.probePhoneReach.mockResolvedValue("no-hybrid")
+    await mount("laptop")
+    let settled = false
+    let promise!: Promise<void>
+    await act(async () => {
+      promise = handle.gate().then(() => {
+        settled = true
+      })
+    })
+    await flush()
+    expect(container.textContent).toBe("awaiting-action")
+    const state = handle.state
+    if (state.kind !== "awaiting-action") throw new Error("expected the steps")
+    // The steps read this to name the route this browser actually has.
+    expect(state.reach).toBe("no-hybrid")
+    await act(async () => state.proceed())
+    await promise
+    expect(settled).toBe(true)
+  })
 
   it("cancel rejects the waiter with a cancel and resets", async () => {
     await mount("laptop")

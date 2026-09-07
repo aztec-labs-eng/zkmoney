@@ -239,7 +239,9 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   }
 
   if (gateState.kind === "awaiting-action") {
-    return <PhoneSteps onContinue={gateState.proceed} onCancel={cancelGate} />
+    return (
+      <PhoneSteps onContinue={gateState.proceed} onCancel={cancelGate} reach={gateState.reach} />
+    )
   }
 
   return (

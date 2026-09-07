@@ -3,9 +3,9 @@ import { type UserAgentInfo, currentUserAgentInfo, versionBelow } from "./userAg
 
 /**
  * Whether this browser can hand a passkey ceremony to a phone at all. Asked on a laptop before the
- * phone explainer is shown, so a browser without the cross-device route gets a plain refusal
- * instead of a QR code that leads nowhere. `false` from the browser means unsupported; an absent
- * answer means unknown and proceeds.
+ * explainer is shown, so the steps can name a route that exists instead of a QR code that leads
+ * nowhere. `false` from the browser means unsupported; an absent answer means unknown and proceeds.
+ * Reaching no phone is not the same as reaching no authenticator — see `mayStartLaptopCeremony`.
  */
 export type PhoneReach = "ok" | "no-hybrid" | "below-floor" | "unknown"
 
@@ -28,8 +28,8 @@ const DESKTOP_FLOORS: {
 
 export function probePhoneReach(input: PhoneReachInput): PhoneReach {
   if (input.posture !== "laptop") return "ok"
-  const hybrid = input.capabilities?.hybridTransport
-  if (hybrid === false) return "no-hybrid"
+  // The floors decide first. A browser below one is refused whatever it claims about hybrid, and
+  // browsers below these floors do report the capability, so reading it first would hide them.
   const { osFamily, browserFamily, browserVersionReported } = input.userAgent
   for (const { os, browser, floor } of DESKTOP_FLOORS) {
     if (
@@ -40,8 +40,16 @@ export function probePhoneReach(input: PhoneReachInput): PhoneReach {
       return "below-floor"
     }
   }
+  const hybrid = input.capabilities?.hybridTransport
+  if (hybrid === false) return "no-hybrid"
   return hybrid === true ? "ok" : "unknown"
 }
+
+/**
+ * Whether a laptop ceremony may start at all. Only a browser below the floor is refused: one that
+ * reports no route to a phone can still reach a security key over USB, and the steps say so.
+ */
+export const mayStartLaptopCeremony = (reach: PhoneReach): boolean => reach !== "below-floor"
 
 type CapabilitiesStatic = { getClientCapabilities?: () => Promise<Record<string, boolean>> }
 

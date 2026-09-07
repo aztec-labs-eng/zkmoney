@@ -96,10 +96,12 @@ for (const [posture, attachment] of [
     await addVirtualAuthenticator(context, page, posture)
     await page.goto("/claim")
     const observed = await createAndGet(page, undefined)
+    // A roaming key holds the only copy of its credential; a phone's passkey syncs.
+    const backedUp = posture === "phone"
     for (const ceremony of [observed.create, observed.get]) {
       expect(ceremony.attachment).toBe(attachment)
-      expect(ceremony.backupEligible).toBe(true)
-      expect(ceremony.backupState).toBe(true)
+      expect(ceremony.backupEligible).toBe(backedUp)
+      expect(ceremony.backupState).toBe(backedUp)
     }
     // Both salts come back from an assertion; creation may or may not evaluate PRF, and when it
     // does each result is exactly 32 bytes. The wallet's chained assertion covers a create that

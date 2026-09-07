@@ -193,14 +193,29 @@ describe("UnlockGate under the phone policy", () => {
     expect(h.unlock).not.toHaveBeenCalled()
   })
 
-  it("a browser that cannot reach a phone refuses before any QR", async () => {
+  it("a browser below the floor refuses before any ceremony", async () => {
     h.wallet = new FakeWallet()
-    h.probePhoneReach.mockResolvedValue("no-hybrid")
+    h.probePhoneReach.mockResolvedValue("below-floor")
     await render()
     await clickUnlock()
     expect(byTestId("unlock-refused")?.dataset.reason).toBe("PhoneUnreachableError")
     expect(container.textContent).toContain("can't reach your phone")
     expect(h.unlock).not.toHaveBeenCalled()
+  })
+
+  it("a browser that cannot reach a phone offers a security key instead of a QR code", async () => {
+    h.wallet = new FakeWallet()
+    h.probePhoneReach.mockResolvedValue("no-hybrid")
+    await render()
+    await clickUnlock()
+    expect(byTestId("unlock-refused")).toBeNull()
+    const steps = byTestId("phone-steps")!.textContent ?? ""
+    expect(steps).toMatch(/security key/i)
+    // Neither is reachable from this browser, so neither may be named.
+    expect(steps).not.toMatch(/phone|QR/i)
+
+    await clickContinue()
+    expect(h.unlock).toHaveBeenCalledTimes(1)
   })
 
   it("a policy refusal renders in place with a retry and the chooser exit", async () => {

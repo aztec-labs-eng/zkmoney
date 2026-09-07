@@ -205,6 +205,7 @@ export function EnterAppScreen() {
             toClaim()
           }}
           cancelLabel="Cancel sign-in"
+          reach={gateState.reach}
         />
       </InvitationChrome>
     )

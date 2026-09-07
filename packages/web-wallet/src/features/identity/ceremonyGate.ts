@@ -4,6 +4,7 @@ import {
   type PhoneReach,
   PhoneUnreachableError,
   currentDevicePosture,
+  mayStartLaptopCeremony,
 } from "@obsidion/passkey-web"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 
@@ -17,7 +18,8 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 export type GateState =
   | { kind: "idle" }
   | { kind: "probing" }
-  | { kind: "awaiting-action"; proceed: () => void }
+  /** `reach` is what the browser said about reaching another device, so the steps can name one. */
+  | { kind: "awaiting-action"; proceed: () => void; reach: PhoneReach }
 
 export type CeremonyGate = () => Promise<void>
 
@@ -72,7 +74,7 @@ export function useCeremonyGate(posture: () => DevicePosture = currentDevicePost
     setState({ kind: "probing" })
     const reach = await Promise.race([probe(), cancelled])
     if (pending.current !== attempt) throw new GateCancelledError()
-    if (reach === "no-hybrid" || reach === "below-floor") {
+    if (!mayStartLaptopCeremony(reach)) {
       pending.current = undefined
       setState(IDLE)
       throw new PhoneUnreachableError()
@@ -81,6 +83,7 @@ export function useCeremonyGate(posture: () => DevicePosture = currentDevicePost
       attempt.reject = reject
       setState({
         kind: "awaiting-action",
+        reach,
         proceed: () => {
           // A button from an earlier render must not release a later call's waiter.
           if (pending.current !== attempt) return

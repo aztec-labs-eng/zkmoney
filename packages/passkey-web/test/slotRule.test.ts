@@ -3,6 +3,7 @@ import {
   DEFAULT_LAPTOP_HINTS,
   checkRoute,
   hintsFor,
+  isSecurityKey,
   requestedAttachment,
   slotForAttachment,
 } from "../src/policy/slotRule.js"
@@ -16,6 +17,33 @@ describe("the slot rule", () => {
   it("asks a phone for its own passkey and a laptop for a phone's", () => {
     expect(requestedAttachment("phone")).toBe("platform")
     expect(requestedAttachment("laptop")).toBe("cross-platform")
+  })
+})
+
+describe("telling a security key from a phone", () => {
+  it("takes another device answering over physical transports only", () => {
+    for (const transports of [["usb"], ["nfc", "usb"], ["ble"], ["smart-card"]]) {
+      expect(isSecurityKey({ authenticatorAttachment: "cross-platform", transports })).toBe(true)
+    }
+  })
+
+  it("treats anything less certain as a phone, so the backup gate still applies", () => {
+    const notKeys = [
+      ["hybrid"],
+      ["hybrid", "internal"],
+      ["usb", "hybrid"],
+      ["usb", "internal"],
+      // A transport this code has never heard of says nothing about how the answer arrived.
+      ["usb", "something-new"],
+      ["something-new"],
+      [],
+    ]
+    for (const transports of notKeys) {
+      expect(isSecurityKey({ authenticatorAttachment: "cross-platform", transports })).toBe(false)
+    }
+    expect(isSecurityKey({ authenticatorAttachment: "cross-platform" })).toBe(false)
+    expect(isSecurityKey({ authenticatorAttachment: "platform", transports: ["usb"] })).toBe(false)
+    expect(isSecurityKey({ transports: ["usb"] })).toBe(false)
   })
 })
 
