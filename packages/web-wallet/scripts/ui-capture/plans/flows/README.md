@@ -17,8 +17,8 @@ These captures show the production components, route guards, navigation, packet 
 | `withdraw-swap.json`, `withdraw-quote-states.json` | Output asset selection, illustrative quote, amount/review, simulated withdrawal handoff, loading and unavailable estimate. |
 | `receive.json` | Create a request link from Receive, persist its real request row, and inspect share/details and final controls. |
 | `request-contact.json` | Contact request confirmation, simulated delivery, and real navigation to the conversation. |
-| `paylinks.json` | Amount, note, options, voucher check, confirmation and simulated link creation. The result uses the real SDK codec and a typed public-store row to open share details and the cancel-link recovery sheet. |
-| `paylink-claim.json` | Real signed-in `/link` to Home handoff, claim prompt, simulated claim service and background/result presentation. |
+| `paylinks.json` | Amount, note, options, voucher check, confirmation and simulated link creation. The prepared hashless link opens pending details before signing finishes; the same public-store row later supplies the illustrative funding hash and settled URL. The cancel-link recovery sheet remains reachable. |
+| `paylink-claim.json` | Real signed-in `/link` to Home handoff, claim prompt, simulated signing, Receiving/Received notifications and terminal transaction details using the stored claim hash. |
 | `visitor.json` | Identity-free `/link`, voucher choice, accountless ClaimToL1 recipient/review/working, persisted withdrawal display, claimed/no-voucher/email variants. |
 | `requests-public.json` | Identity-free `/request`, external-wallet sheet and nested QR, retry, warning, terminal error, expired/wrong-network/wrong-token, legacy/malformed and any-amount packets, and loading. |
 | `requests-wallet-problems.json` | Wallet loading, expired/wrong-network/wrong-token/malformed packets and network lookup error. |
@@ -45,11 +45,13 @@ The capture server installs `flow-fixtures.mjs`; normal Vite development and pro
 
 | Value | Service behavior |
 | --- | --- |
-| `success` | Delayed successful response. Send/withdraw emit simulated signing events and update the public transaction/withdrawal store. |
+| `success` | Delayed successful response. Send, withdrawal, paylink creation and claim emit simulated signing events and update public stores. |
 | `retry` | The first named operation fails; the next succeeds. Feedback and accountless request resolution use the same first-failure behavior. |
 | `post-signing-failure` | Fail submission after simulated signing ends, so the production notification handoff has already occurred. |
 | `failure` | Operations fail before simulated signing. |
 | `signing` | Hold the simulated signing step open. |
+| `signing-failure`, `signing-retry` | Emit a failed signing-end event and reject; the retry variant succeeds on the next named attempt. The production failed-signing guard keeps the prompt available. |
+| `no-signing` | Finish without a signing ceremony, exercising the production settlement fallback. |
 | `pending` | Hold the operation after signing, with the real notification handoff visible. |
 | `loading` | Hold public request network lookup or paylink status/voucher lookup. The production voucher timeout still applies. |
 | `no-voucher` | Return zero cash-out uses and an unavailable create voucher. |
@@ -63,9 +65,13 @@ The capture server installs `flow-fixtures.mjs`; normal Vite development and pro
 
 `quoteFixture=ready|loading|unavailable` injects the existing withdrawal quote request callback. The production debounce, stale-response handling, and estimate display still run. Ready quotes use illustrative fixed exchange rates. `networkFixture=unavailable` makes the request landing’s node lookup fail. These controls require an active `flowFixture` and demo mode.
 
+The operation adapter uses the public `provingProgress.emitSigningStart(operationId)` and `emitSigningEnd(operationId, failed)` methods. Its preparation callback runs after the cancellation boundary and before signing. Creation persists its prepared URL before calling `onLink`, then advances that row to the settled URL and synthetic funding hash. Claim returns a distinct synthetic claim hash and stores that exact hash on its claim row. Failed attempts keep separate row identities; these hashes do not identify real chain transactions.
+
+The claim plan uses exact Receiving/Received notification titles. Selecting a pending row closes Notifications without navigation or dismissal; selecting a terminal row dismisses it and opens transaction details by its stored claim hash. The capture-only `capturePaylinkRows()` helper reads operation-owned rows for these assertions and requires an active fixture.
+
 ## Validation boundaries
 
-`scripts/ui-capture/test/dialog.test.mjs` checks native modal focus, nested Escape, nondismissible state and scroll ownership in Chromium. Existing behavior tests include `test/withdrawToWalletModal.test.tsx`, `test/paylinkCashOut.test.ts`, `test/requestLandingScreen.test.tsx`, `test/onboardingPendingStep.test.tsx`, and `test/requestContactModal.test.tsx`. Their mocked collaborators test behavior, not chain completion. The request landing suite covers StrictMode replay, one resolution per exact packet/attempt, retry, unmount, fragment replacement, stale success/failure suppression, and validation before resolution.
+`scripts/ui-capture/test/dialog.test.mjs` checks native modal focus, nested Escape, nondismissible state and scroll ownership in Chromium. `test/flowCaptureFixtures.test.ts` checks public signing payloads, prepared-link ordering, retry identities and claim hashes against the real codec and in-memory TransactionStorage. `test/contactPayNote.test.ts` distinguishes early cancellation before row creation from a later service rejection that fails only its matching row. Existing behavior tests include `test/withdrawToWalletModal.test.tsx`, `test/paylinkCashOut.test.ts`, `test/requestLandingScreen.test.tsx`, `test/onboardingPendingStep.test.tsx`, and `test/requestContactModal.test.tsx`. Their mocked collaborators test behavior, not chain completion. The request landing suite covers StrictMode replay, one resolution per exact packet/attempt, retry, unmount, fragment replacement, stale success/failure suppression, and validation before resolution.
 
 The seeded activity/recovery scenarios supply existing settled and recovery rows. Their stored records are display fixtures; this harness does not certify their historical transaction completion. Claim/create/recover service results use the real packet codec but do not establish chain receipts. Send and withdrawal wrappers update the public stores so production notifications react to those changes. The contexts expose only the readiness values needed by named screen consumers; provider setup and route guards continue using the original modules. Type assertions in those deliberately partial context/node/detection doubles are limited to the capture directory. Unmocked contract calls still fail.
 

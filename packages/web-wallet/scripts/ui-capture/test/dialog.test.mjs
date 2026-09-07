@@ -199,39 +199,80 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
   }
 })
 
-test("phone claim toast fits its container and keeps Open and Dismiss reachable", { timeout: 120_000 }, async () => {
+function claimNotification(page, title) {
+  return page.getByRole("dialog", { name: "Notifications", exact: true })
+    .locator(`.ww-notifications__item:has(.ww-notifications__title:text-is("${title}"))`)
+}
+
+async function capturedPaylinkRows(page) {
+  return page.evaluate(async () => (await import("/scripts/ui-capture/fixtures/paylinks.ts")).capturePaylinkRows())
+}
+
+async function assertNotificationBounds(page, viewport, control) {
+  await control.scrollIntoViewIfNeeded()
+  await control.click({ trial: true })
+  const sheet = await page.locator(".ww-modal.ww-notifications").boundingBox()
+  const button = await control.boundingBox()
+  assert.ok(sheet && button)
+  assert.ok(sheet.x >= 0 && sheet.x + sheet.width <= viewport.width + 1)
+  assert.ok(sheet.y >= 0 && sheet.y + sheet.height <= viewport.height + 1)
+  assert.ok(sheet.width >= viewport.width - 1, "phone Notifications keeps its full sheet width")
+  assert.ok(button.x >= 0 && button.x + button.width <= viewport.width)
+  assert.ok(button.y >= 0 && button.y + button.height <= viewport.height)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "claim handoff has no horizontal overflow")
+}
+
+test("phone claim notification opens the stored claim transaction, including no-signing completion", { timeout: 120_000 }, async () => {
   const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5784))
   const browser = await loadChromium(path.resolve(walletDir, "../.."), process.env.PLAYWRIGHT_BROWSERS_PATH).launch({ headless: true })
   try {
-    for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 879 }, { width: 390, height: 667 }]) {
+    const cases = [
+      { width: 390, height: 844, fixture: "success" },
+      { width: 402, height: 879, fixture: "success" },
+      { width: 390, height: 667, fixture: "success" },
+      { width: 390, height: 667, fixture: "no-signing" },
+    ]
+    for (const { fixture, ...viewport } of cases) {
       const context = await browser.newContext({ viewport, serviceWorkers: "block" })
-      const report = {}
-      await context.grantPermissions(["local-network-access"], { origin })
-      await installCaptureGuard(context, localBaseUrl(origin), report)
-      const page = await context.newPage()
-      await page.goto(`${origin}/link?demo=activity&flowFixture=success&flowEntry=visitor`)
-      await page.getByRole("dialog", { name: "Claim your payment", exact: true }).getByRole("button", { name: "Accept", exact: true }).click()
-      const toast = page.locator(".ww-claim-toast")
-      const check = async (name) => {
-        const control = toast.getByRole("button", { name, exact: true })
-        await control.scrollIntoViewIfNeeded()
-        await control.click({ trial: true })
-        const bounds = await toast.boundingBox()
-        const container = await toast.evaluate((node) => node.parentElement.getBoundingClientRect().toJSON())
-        assert.ok(bounds.x >= container.x - 1 && bounds.x + bounds.width <= container.x + container.width + 1, "toast stays inside its container")
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "claim handoff has no horizontal document overflow")
-        return control
+      try {
+        const report = {}
+        await context.grantPermissions(["local-network-access"], { origin })
+        await installCaptureGuard(context, localBaseUrl(origin), report)
+        const page = await context.newPage()
+        await page.goto(`${origin}/link?demo=activity&flowFixture=${fixture}&flowEntry=visitor`)
+        const prompt = page.getByRole("dialog", { name: "Claim your payment", exact: true })
+        await prompt.waitFor()
+        const fundingHash = await page.evaluate(async () => {
+          const { demoClaimFragments } = await import("/src/dev/demoFixtures.ts")
+          const { decodeLink } = await import("/scripts/ui-capture/fixtures/paylinks.ts")
+          return decodeLink(demoClaimFragments().direct).txHash
+        })
+        await prompt.getByRole("button", { name: "Accept", exact: true }).click()
+        const working = page.getByRole("dialog", { name: "Claiming payment", exact: true })
+        await working.waitFor()
+        assert.equal(await working.getByRole("button", { name: /^(Close|Cancel)$/ }).count(), 0)
+        const received = claimNotification(page, "Received")
+        await received.waitFor()
+        await working.waitFor({ state: "detached" })
+        const rows = (await capturedPaylinkRows(page)).filter((row) => row.kind === "paylink-claim")
+        assert.equal(rows.length, 1, "claim has one canonical receive row")
+        assert.equal(rows[0].status, "success")
+        assert.equal(rows[0].amount, 100)
+        assert.match(rows[0].txHash, /^0x[0-9a-f]{64}$/)
+        assert.notEqual(rows[0].txHash, fundingHash, "claim result must not reuse its funding hash")
+        await assertNotificationBounds(page, viewport, received.locator(".ww-notifications__row"))
+        await received.locator(".ww-notifications__row").click()
+        await page.getByRole("dialog", { name: "Notifications", exact: true }).waitFor({ state: "detached" })
+        const detail = page.locator(".ww-txd")
+        await detail.waitFor()
+        assert.ok((await detail.locator(".ww-txd__hash").getAttribute("href")).endsWith(rows[0].txHash), "notification selects the exact stored claim transaction")
+        await detail.getByRole("button", { name: "Close", exact: true }).click()
+        await page.getByRole("button", { name: "Notifications", exact: true }).click()
+        await claimNotification(page, "Received").waitFor({ state: "detached" })
+        assert.deepEqual(verificationErrors(report), [])
+      } finally {
+        await context.close()
       }
-      const open = await check("Open")
-      await open.click()
-      const expanded = page.getByRole("dialog", { name: "Claiming payment", exact: true })
-      await expanded.getByRole("button", { name: "Cancel", exact: true }).click()
-      await expanded.waitFor({ state: "detached" })
-      const dismiss = await check("Dismiss")
-      await dismiss.click()
-      await toast.waitFor({ state: "detached" })
-      assert.deepEqual(verificationErrors(report), [])
-      await context.close()
     }
   } finally {
     await browser.close()
@@ -239,6 +280,134 @@ test("phone claim toast fits its container and keeps Open and Dismiss reachable"
   }
 })
 
+test("claim signing, pending and failure fixtures preserve notification and busy-dialog guards", { timeout: 120_000 }, async () => {
+  const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5784))
+  const browser = await loadChromium(path.resolve(walletDir, "../.."), process.env.PLAYWRIGHT_BROWSERS_PATH).launch({ headless: true })
+  const viewport = { width: 390, height: 667 }
+  try {
+    for (const fixture of ["signing", "pending", "signing-retry", "post-signing-failure"]) {
+      const context = await browser.newContext({ viewport, serviceWorkers: "block" })
+      try {
+        const report = {}
+        await context.grantPermissions(["local-network-access"], { origin })
+        await installCaptureGuard(context, localBaseUrl(origin), report)
+        const page = await context.newPage()
+        await page.goto(`${origin}/link?demo=activity&flowFixture=${fixture}&flowEntry=visitor`)
+        const prompt = page.getByRole("dialog", { name: "Claim your payment", exact: true })
+        await prompt.getByRole("button", { name: "Accept", exact: true }).click()
+        const working = page.getByRole("dialog", { name: "Claiming payment", exact: true })
+        await working.waitFor()
+        if (fixture === "signing") {
+          await working.getByText("Confirm with passkey...", { exact: true }).waitFor()
+          assert.equal(await working.getByRole("button", { name: /^(Close|Cancel)$/ }).count(), 0)
+          await page.keyboard.press("Escape")
+          assert.equal(await working.evaluate((node) => node.matches(":modal")), true)
+          await working.evaluate((node) => node.close())
+          await page.waitForFunction(() => document.querySelector('dialog[aria-label="Claiming payment"]')?.matches(":modal"))
+          assert.equal(await page.getByRole("dialog", { name: "Notifications", exact: true }).count(), 0)
+        } else if (fixture === "pending") {
+          const item = claimNotification(page, "Receiving")
+          await item.waitFor()
+          assert.equal(await item.locator(".ww-notifications__dismiss").count(), 0)
+          await assertNotificationBounds(page, viewport, item.locator(".ww-notifications__row"))
+          const beforeUrl = page.url()
+          await item.locator(".ww-notifications__row").click()
+          await page.getByRole("dialog", { name: "Notifications", exact: true }).waitFor({ state: "detached" })
+          assert.equal(page.url(), beforeUrl, "a pending notification has no hash-specific route")
+          assert.equal(await page.locator(".ww-txd").count(), 0)
+          await page.getByRole("button", { name: "Notifications", exact: true }).click()
+          await item.waitFor()
+          const rows = await capturedPaylinkRows(page)
+          assert.equal(rows.length, 1)
+          assert.equal(rows[0].status, "pending")
+          assert.equal(rows[0].txHash, "")
+        } else if (fixture === "signing-retry") {
+          await prompt.waitFor()
+          assert.equal(await page.getByRole("dialog", { name: "Notifications", exact: true }).count(), 0, "failed signing does not hand off")
+          const failed = await capturedPaylinkRows(page)
+          assert.equal(failed.length, 1)
+          assert.equal(failed[0].status, "failed")
+          assert.equal(failed[0].txHash, "")
+          await prompt.getByRole("button", { name: "Accept", exact: true }).click()
+          await claimNotification(page, "Received").waitFor()
+          const retried = await capturedPaylinkRows(page)
+          assert.equal(retried.length, 2)
+          assert.equal(new Set(retried.map((row) => row.operationId)).size, 2)
+          assert.equal(retried.filter((row) => row.status === "success").length, 1)
+        } else {
+          const item = claimNotification(page, "Claim failed")
+          await item.waitFor()
+          await working.waitFor({ state: "detached" })
+          assert.equal(await prompt.count(), 0, "a late failure is owned by Notifications")
+          const rows = await capturedPaylinkRows(page)
+          assert.equal(rows.length, 1)
+          assert.equal(rows[0].status, "failed")
+          assert.equal(rows[0].txHash, "")
+          const dismiss = item.locator(".ww-notifications__dismiss")
+          await assertNotificationBounds(page, viewport, dismiss)
+          await dismiss.click()
+          await item.waitFor({ state: "detached" })
+        }
+        const expectedError = fixture === "signing-retry"
+          ? "paylink claim failed Error: The signing request was declined. Try again."
+          : fixture === "post-signing-failure"
+            ? "paylink claim failed Error: The transaction could not be submitted. Try again."
+            : null
+        assert.equal(report.consoleErrors.length, expectedError ? 1 : 0)
+        if (expectedError) assert.equal(report.consoleErrors[0].split("\n")[0], expectedError)
+        assert.deepEqual(verificationErrors(report, { failOnConsoleError: false }), [])
+      } finally {
+        await context.close()
+      }
+    }
+  } finally {
+    await browser.close()
+    await server.close()
+  }
+})
+
+test("prepared creator link opens pending details and settles in the same sheet", { timeout: 60_000 }, async () => {
+  const plan = JSON.parse(await readFile(new URL("../plans/flows/paylinks.json", import.meta.url), "utf8"))
+  const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5784))
+  const browser = await loadChromium(path.resolve(walletDir, "../.."), process.env.PLAYWRIGHT_BROWSERS_PATH).launch({ headless: true })
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 667 }, serviceWorkers: "block" })
+    try {
+      const report = {}
+      await context.grantPermissions(["local-network-access"], { origin })
+      await installCaptureGuard(context, localBaseUrl(origin), report)
+      const page = await context.newPage()
+      await page.goto(`${origin}/links/new?demo=activity&flowFixture=success`)
+      for (const step of plan.steps) {
+        await runStep(page, step, { timeout: 30_000, base: localBaseUrl(origin), shot: async () => {} })
+        if (step.action === "click" && step.name === "Create paylink") break
+      }
+      await page.locator(".ww-txd__notice--live").waitFor()
+      const card = await page.locator(".ww-txd").elementHandle()
+      const pending = (await capturedPaylinkRows(page)).find((row) => row.kind === "paylink-create")
+      assert.equal(pending.status, "pending")
+      assert.equal(pending.txHash, "")
+      const preparedHash = await page.evaluate(async (url) => {
+        const { decodeLink } = await import("/scripts/ui-capture/fixtures/paylinks.ts")
+        return decodeLink(new URL(url).hash.slice(1)).txHash
+      }, pending.paylink)
+      assert.equal(preparedHash, undefined)
+      await page.waitForFunction(async () => (await (await import("/scripts/ui-capture/fixtures/paylinks.ts")).capturePaylinkRows()).some((row) => row.kind === "paylink-create" && row.status === "success"))
+      await page.locator(".ww-txd__notice--live").waitFor({ state: "detached" })
+      const settled = (await capturedPaylinkRows(page)).find((row) => row.operationId === pending.operationId)
+      assert.equal(settled.secret, pending.secret)
+      assert.notEqual(settled.paylink, pending.paylink)
+      assert.equal(await card.evaluate((node) => node.isConnected), true)
+      assert.ok((await page.locator(".ww-txd__hash").getAttribute("href")).endsWith(settled.txHash))
+      assert.deepEqual(verificationErrors(report), [])
+    } finally {
+      await context.close()
+    }
+  } finally {
+    await browser.close()
+    await server.close()
+  }
+})
 test("phone paylink details keep the expiry information inside the sheet gutter", { timeout: 120_000 }, async () => {
   const plan = JSON.parse(await readFile(new URL("../plans/flows/paylinks.json", import.meta.url), "utf8"))
   const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5784))

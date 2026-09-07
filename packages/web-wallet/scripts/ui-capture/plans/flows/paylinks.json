@@ -49,8 +49,18 @@
       "state": "signing"
     },
     {
-      "action": "wait",
-      "ms": 5500
+      "action": "waitFor",
+      "selector": ".ww-txd__notice--live"
+    },
+    {
+      "action": "screenshot",
+      "file": "prepared.png",
+      "state": "prepared hashless paylink details while simulated funding is pending"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-txd__notice--live",
+      "state": "hidden"
     },
     {
       "action": "waitFor",

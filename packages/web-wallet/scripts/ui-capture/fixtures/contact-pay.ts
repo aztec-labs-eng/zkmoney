@@ -24,15 +24,21 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
   const store = TransactionStorage.get(webStorage)
   const entry = (await ContactStorage.get().getEntries()).find((entry) => entry.tag === args.tag)
   const id = `capture-send-${++sequence}`
-  await store.addTokenTransaction("send", { ...TOKEN_INFO, amount: Number(args.amountDisplay), price: 1, logo: "" }, "pending", undefined, entry?.address ?? args.tag, id, undefined, args.note)
+  let rowCreated = false
   onStage("resolving")
   try {
-    await operation("send", onStage, true)
+    await operation("send", onStage, true, {
+      operationId: id,
+      onPrepared: async () => {
+        await store.addTokenTransaction("send", { ...TOKEN_INFO, amount: Number(args.amountDisplay), price: 1, logo: "" }, "pending", undefined, entry?.address ?? args.tag, id, undefined, args.note)
+        rowCreated = true
+      },
+    })
     await store.updateTransaction((tx) => tx.queueId === id, (tx) => { tx.status = "success"; tx.txHash = TX_HASH })
     if (args.request) await RequestStorage.get().applyStatus(args.request.id, "fulfilled")
     return { txHash: TX_HASH }
   } catch (error) {
-    await store.updateTransaction((tx) => tx.queueId === id, (tx) => { tx.status = "failed"; tx.error = String(error) })
+    if (rowCreated) await store.updateTransaction((tx) => tx.queueId === id, (tx) => { tx.status = "failed"; tx.error = String(error) })
     throw error
   }
 }

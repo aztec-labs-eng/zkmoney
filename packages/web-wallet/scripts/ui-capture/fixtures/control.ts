@@ -1,7 +1,7 @@
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { provingProgress } from "@obsidion/proving-progress"
 
-const STATES = ["success", "post-signing-failure", "retry", "pending", "signing", "failure", "loading", "no-voucher", "claimed", "terminal", "warning"] as const
+const STATES = ["success", "post-signing-failure", "retry", "pending", "signing", "signing-failure", "signing-retry", "no-signing", "failure", "loading", "no-voucher", "claimed", "terminal", "warning"] as const
 type FixtureState = (typeof STATES)[number]
 const KEY = "ui-capture.flow-state"
 
@@ -23,8 +23,14 @@ export function fixtureState(): FixtureState | null {
 export const pause = (ms = 900) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 const attempts = new Map<string, number>()
 
+interface OperationOptions {
+  operationId?: string
+  /** Persist a prepared result after the cancellation boundary, before any signing event. */
+  onPrepared?: () => void | Promise<void>
+}
+
 /** A pending fixture deliberately never settles; closing its context releases its timers. */
-export async function operation(name: string, onStage?: (stage: "proving" | "submitting") => void, signing = false) {
+export async function operation(name: string, onStage?: (stage: "proving" | "submitting") => void, signing = false, options: OperationOptions = {}) {
   const state = fixtureState()
   const attempt = (attempts.get(name) ?? 0) + 1
   attempts.set(name, attempt)
@@ -33,11 +39,14 @@ export async function operation(name: string, onStage?: (stage: "proving" | "sub
     throw new Error("The connection was interrupted. Try again.")
   }
   onStage?.("proving")
-  if (signing) {
-    provingProgress.emit("signing-start", undefined)
+  await options.onPrepared?.()
+  if (signing && state !== "no-signing") {
+    provingProgress.emitSigningStart(options.operationId)
     if (state === "signing") await new Promise<void>(() => {})
     await pause(1400)
-    provingProgress.emit("signing-end", undefined)
+    const failed = state === "signing-failure" || (state === "signing-retry" && attempt === 1)
+    provingProgress.emitSigningEnd(options.operationId, failed)
+    if (failed) throw new Error("The signing request was declined. Try again.")
   }
   if (state === "pending") await new Promise<void>(() => {})
   await pause(2400)

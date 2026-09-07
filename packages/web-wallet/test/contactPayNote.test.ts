@@ -148,3 +148,51 @@ describe("contact pay note", () => {
     await vi.waitFor(() => expect(h.markRequestPaidById).toHaveBeenCalledWith(REQ, "0xhash"))
   })
 })
+
+describe("contact send cancellation and failure identity", () => {
+  const send = {
+    mode: "send" as const,
+    deps: {
+      tokenService: token as never,
+      account: { makeSpendMetadataResolver: async () => () => {} } as never,
+      wallet: {} as never,
+      contractService: {} as never,
+    },
+    tag: "alice",
+    senderTag: "bob",
+    amountDisplay: "5",
+  }
+
+  it("an early Cancel exits before allocating or failing a transaction row", async () => {
+    vi.clearAllMocks()
+    const cancelled = new Error("cancelled at the stage boundary")
+    await expect(runContactPay(send, (stage) => {
+      if (stage === "proving") throw cancelled
+    })).rejects.toBe(cancelled)
+    expect(h.addTokenTransaction).not.toHaveBeenCalled()
+    expect(h.sendTokenSponsored).not.toHaveBeenCalled()
+    expect(h.updateTransaction).not.toHaveBeenCalled()
+  })
+
+  it("a later service rejection fails only the row keyed by its operation id", async () => {
+    vi.clearAllMocks()
+    const rejection = new Error("passkey rejected")
+    h.sendTokenSponsored.mockRejectedValueOnce(rejection)
+    await expect(runContactPay(send, () => {})).rejects.toBe(rejection)
+    expect(h.addTokenTransaction).toHaveBeenCalledOnce()
+    const pendingArgs = h.addTokenTransaction.mock.calls[0]
+    expect(pendingArgs[2]).toBe("pending")
+    const operationId = pendingArgs[5]
+    expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({ operationId })
+    expect(h.updateTransaction).toHaveBeenCalledOnce()
+    const [matches, update] = h.updateTransaction.mock.calls[0] as [
+      (row: { queueId: unknown }) => boolean,
+      (row: { status: string; txHash?: string; detailedStatus?: string; error?: string }) => void,
+    ]
+    expect(matches({ queueId: operationId })).toBe(true)
+    expect(matches({ queueId: "unrelated-operation" })).toBe(false)
+    const row = { status: "pending" }
+    update(row)
+    expect(row).toEqual({ status: "failed", detailedStatus: "failed", error: rejection.message })
+  })
+})
