@@ -29,7 +29,14 @@ const DROP = [
 ]
 
 // What the push worker reads (push-lambda.ts); everything else stays API-only.
-const WORKER_KEYS = ["DATABASE_URL", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "DEBUG"]
+const WORKER_KEYS = [
+  "DATABASE_CONNECTION_MODE",
+  "DATABASE_URL",
+  "VAPID_PUBLIC_KEY",
+  "VAPID_PRIVATE_KEY",
+  "VAPID_SUBJECT",
+  "DEBUG",
+]
 
 const [env = "dev", file = `.env.secrets.${env}`] = process.argv.slice(2)
 if (!["dev", "staging", "prod"].includes(env)) {

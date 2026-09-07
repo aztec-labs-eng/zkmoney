@@ -13,11 +13,11 @@ for (const file of [".env", ".env.local"]) {
 }
 
 const env = loadDbEnv()
-// Prefer a direct (unpooled) URL when the env offers one, like Neon's
-// DATABASE_URL_UNPOOLED: the runner's session advisory lock needs one
-// backend for the whole run, which a transaction-mode pooler can't promise.
-const databaseUrl = process.env.DATABASE_URL_UNPOOLED?.trim() || env.databaseUrl
-const db = await createDb({ ...env, databaseUrl })
+// Prefer an explicitly supplied unpooled URL. RDS Proxy safely pins the session advisory lock.
+const unpooledUrl = process.env.DATABASE_URL_UNPOOLED?.trim()
+const db = await createDb(
+  unpooledUrl ? { ...env, databaseUrl: unpooledUrl, rdsProxy: undefined } : env,
+)
 try {
   const ran = await migrate(db)
   console.log(

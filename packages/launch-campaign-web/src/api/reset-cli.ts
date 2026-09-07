@@ -24,11 +24,14 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
   process.exit(1)
 }
 
-// Same URL preference as db:migrate: the advisory lock needs a direct connection.
+// Same explicit unpooled override as db:migrate.
 const env = loadDbEnv()
-const databaseUrl = process.env.DATABASE_URL_UNPOOLED?.trim() || env.databaseUrl
+const unpooledUrl = process.env.DATABASE_URL_UNPOOLED?.trim()
+const databaseUrl = unpooledUrl || env.databaseUrl
 
 function describeTarget(): string {
+  if (!unpooledUrl && env.rdsProxy)
+    return `postgres proxy ${env.rdsProxy.host}/${env.rdsProxy.database}`
   if (!databaseUrl) return `sqlite ${env.sqlitePath}`
   try {
     const url = new URL(databaseUrl)
@@ -49,7 +52,9 @@ if (answer?.trim() !== "reset") {
   process.exit(1)
 }
 
-const db = await createDb({ ...env, databaseUrl })
+const db = await createDb(
+  unpooledUrl ? { ...env, databaseUrl: unpooledUrl, rdsProxy: undefined } : env,
+)
 try {
   const dropped = await dropAllTables(db)
   console.log(dropped.length > 0 ? `dropped: ${dropped.join(", ")}` : "no tables to drop")

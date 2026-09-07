@@ -97,6 +97,18 @@ variable "rds_deletion_protection" {
   default     = true
 }
 
+variable "rds_proxy_enabled" {
+  description = "Enables the staging/prod RDS Proxy after its credential secret is bootstrapped. False still creates the empty secret metadata for the safe two-step rollout."
+  type        = bool
+  default     = false
+}
+
+variable "rds_proxy_alarm_sns_topic_arn" {
+  description = "Optional SNS topic receiving RDS Proxy alarm and recovery notifications. Alarms and the dashboard exist without it."
+  type        = string
+  default     = null
+}
+
 variable "github_repo" {
   description = "GitHub org/repo whose Actions runs may assume the CI deploy role (oidc.tf)."
   type        = string
