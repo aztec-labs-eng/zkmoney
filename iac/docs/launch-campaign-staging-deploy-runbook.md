@@ -56,13 +56,9 @@ sso_registration_scopes = sso:account:access
 
 ### 3. DNS root
 
-Staging's zone pre-dates Terraform, so a fresh state adopts it by import first (the `TF_VAR` opt-outs dodge the unknown-cert `for_each`; already done for the current state, so re-runs skip straight to the apply):
+Staging's zone belongs to `iac/accounts/staging`, applied first from its own directory (see its README); this root looks the zone up by name.
 
 ```sh
-TF_VAR_launch_api_domain="" TF_VAR_launch_cdn_domain="" ./iac/scripts/tf.sh staging dns import aws_route53_zone.env \
-  "$(AWS_PROFILE=zkmoney-staging aws route53 list-hosted-zones-by-name \
-      --dns-name staging.zk.money --query 'HostedZones[0].Id' --output text | sed 's|/hostedzone/||')"
-
 ./iac/scripts/tf.sh staging dns apply
 ```
 

@@ -1,11 +1,6 @@
-# Route 53 zone for a campaign environment, plus the ACM certificates launch-campaign needs (the
-# API's regional one and the CDN's us-east-1 one; validation records live in the same zone).
-# Dev's zone was created here, delegated manually (NS record set in the parent zk.money zone,
-# prod account, holding the name_servers output). Staging's zone pre-dates Terraform and is
-# adopted with terraform import before the first apply (see README). Prod (apex zk.money) stays
-# out until its campaign domains are decided. Certificates only validate once the zone resolves
-# publicly, so a first apply on an undelegated zone blocks on aws_acm_certificate_validation
-# until delegation lands.
+# Per-environment DNS for launch-campaign: its ACM certificates, the CAA records that let ACM issue
+# beneath a Vercel CNAME, and the front end's CNAME. Dev's zone is created here (no iac/accounts
+# root); staging's belongs to iac/accounts/staging and is read by name. Prod stays out for now.
 #
 #   terraform init \
 #     -backend-config=bucket=<state-bucket-in-that-account> \
@@ -72,12 +67,13 @@ data "aws_caller_identity" "current" {
 locals {
   zone_name = { dev = "dev.zk.money", staging = "staging.zk.money" }[var.environment]
 
+  # Environments with no iac/accounts root yet; this root creates their zone instead of reading it.
+  zone_owned_here = var.environment == "dev"
+  zone_id         = local.zone_owned_here ? aws_route53_zone.env[0].zone_id : data.aws_route53_zone.env[0].zone_id
+
   default_api_domains = { dev = "api.launch.dev.zk.money", staging = "api.launch.staging.zk.money" }
   default_cdn_domains = { dev = "cdn.launch.dev.zk.money", staging = "cdn.launch.staging.zk.money" }
   default_web_domains = { dev = "launch.dev.zk.money", staging = "launch.staging.zk.money" }
-
-  # Staging only: the desktop-download-web Vercel project has no dev deployment.
-  default_download_domains = { staging = "download.staging.zk.money" }
 
   launch_api_domain = var.launch_api_domain == "" ? null : (
     var.launch_api_domain != null ? var.launch_api_domain : lookup(local.default_api_domains, var.environment, null)
@@ -88,13 +84,21 @@ locals {
   launch_web_domain = var.launch_web_domain == "" ? null : (
     var.launch_web_domain != null ? var.launch_web_domain : lookup(local.default_web_domains, var.environment, null)
   )
-  download_web_domain = var.download_web_domain == "" ? null : (
-    var.download_web_domain != null ? var.download_web_domain : lookup(local.default_download_domains, var.environment, null)
-  )
 }
 
 resource "aws_route53_zone" "env" {
-  name = local.zone_name
+  count = local.zone_owned_here ? 1 : 0
+  name  = local.zone_name
+
+  # Delegated by hand from the parent zone; recreating it breaks resolution until re-delegated.
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+data "aws_route53_zone" "env" {
+  count = local.zone_owned_here ? 0 : 1
+  name  = local.zone_name
 }
 
 # Certificate for the launch-campaign API custom domain (iac/launch-campaign consumes the ARN).
@@ -121,7 +125,7 @@ resource "aws_route53_record" "launch_api_validation" {
     }
   } : {}
 
-  zone_id         = aws_route53_zone.env.zone_id
+  zone_id         = local.zone_id
   name            = each.value.name
   type            = each.value.type
   ttl             = 60
@@ -140,11 +144,11 @@ resource "aws_acm_certificate_validation" "launch_api" {
 # hostnames short-circuits the climb so issuance and managed renewal keep working.
 resource "aws_route53_record" "launch_caa" {
   for_each = toset([for d in [local.launch_api_domain, local.launch_cdn_domain] : d if d != null])
-  zone_id  = aws_route53_zone.env.zone_id
+  zone_id  = local.zone_id
   name     = each.value
   type     = "CAA"
   ttl      = 300
-  # The staging zone is adopted with pre-existing hand-created records; take them over.
+  # Take over a hand-created record at the same name.
   allow_overwrite = true
   records = [
     "0 issue \"amazon.com\"",
@@ -179,7 +183,7 @@ resource "aws_route53_record" "launch_cdn_validation" {
     }
   } : {}
 
-  zone_id         = aws_route53_zone.env.zone_id
+  zone_id         = local.zone_id
   name            = each.value.name
   type            = each.value.type
   ttl             = 60
@@ -199,25 +203,11 @@ resource "aws_acm_certificate_validation" "launch_cdn" {
 # one, override launch_web_vercel_target with it.
 resource "aws_route53_record" "launch_web" {
   count   = local.launch_web_domain != null ? 1 : 0
-  zone_id = aws_route53_zone.env.zone_id
+  zone_id = local.zone_id
   name    = local.launch_web_domain
   type    = "CNAME"
   ttl     = 300
-  # The staging zone is adopted with pre-existing hand-created records; take them over.
+  # Take over a hand-created record at the same name.
   allow_overwrite = true
   records         = [var.launch_web_vercel_target]
-}
-
-# The desktop download page (desktop-download-web Vercel project). This specific record wins over
-# the *.staging.zk.money wildcard the backend tier points at the wallet preview CloudFront (see
-# aws_route53_record.web_wallet_previews in iac/modules/backend-tier/web-wallet.tf).
-resource "aws_route53_record" "download_web" {
-  count   = local.download_web_domain != null ? 1 : 0
-  zone_id = aws_route53_zone.env.zone_id
-  name    = local.download_web_domain
-  type    = "CNAME"
-  ttl     = 300
-  # The staging zone is adopted with pre-existing hand-created records; take them over.
-  allow_overwrite = true
-  records         = [var.download_web_vercel_target]
 }
