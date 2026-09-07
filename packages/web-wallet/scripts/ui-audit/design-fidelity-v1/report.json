@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "title": "Phone web-wallet design fidelity: two audit epochs",
+  "title": "Web wallet: design corrections",
   "referencePolicy": "Only web-wallet phone and desktop Figma frames and web UI guidelines. Never native app design, SwiftUI, mobile app screenshots or navigation conventions.",
   "historicalCaptureSource": "18c3c2c934b2bbe6f22ca3639f8cada047437415",
   "coverageNote": "Keep the 435-cell historical audit and new affected-flow aggregate separate. Never infer current full-wallet acceptance or merge source identities.",
@@ -158,7 +158,8 @@
         "home",
         "menu",
         "contacts",
-        "share"
+        "share",
+        "scan"
       ],
       "before": [
         {
@@ -366,7 +367,7 @@
       "id": 6,
       "title": "Match Home identity pill, phone Share subtitle/buttons, menu colours/separators/spacing",
       "checks": [
-        "Shared phone header identity pill50px, menu fills/separators/spacing; Share phone subtitle Let other users find you,16px/1.3, filled48px Share/Copy link controls with8px gap. Keep accessible names, confirmations, complete payload and retry."
+        "The shared phone header uses a 50px identity pill. Header icon controls remain 40px, a separate retained reference difference. Check menu fills, separators and spacing; the Share phone subtitle Let other users find you at 16px/1.3; and filled 48px Share/Copy link controls with an 8px gap. Keep accessible names, confirmations, complete payload and retry."
       ],
       "referenceIds": [
         "home",
