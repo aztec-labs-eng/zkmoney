@@ -14,8 +14,8 @@
 # WEB_WALLET_* vars/secrets are ENVIRONMENT-scoped (staging / production hold different values —
 # network, node URL, RP ID). The Predicate API key is NOT baked: the CDN's /svc proxy injects it
 # from SSM (web-wallet/PREDICATE_API_KEY). VITE_ZKMONEY_API_URL is the same-origin /svc/usage
-# path here; the desktop release bakes the absolute URL instead (its loopback server has no
-# analytics proxy).
+# path here; desktop builds use the same path through the launcher's Node proxy to the
+# selected tier's hosted wallet.
 name: Deploy Web Wallet
 
 on:

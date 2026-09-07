@@ -11,8 +11,10 @@ All events collected before public release belong to staging. Keep the existing 
 | Hosted wallet, including error reports and paylink lifecycle events | Same-origin `/svc/usage`, through the staging proxy to staging `zkmoney-api` and its Postgres database | Same-origin `/svc/usage`, through the production proxy to production `zkmoney-api` and its Postgres database |
 | Campaign browser pings and reports | `https://wallet.staging.zk.money/svc/usage` | `https://wallet.zk.money/svc/usage` |
 | Paylink landing beacon | Every host except `paylink.zk.money` uses the staging wallet proxy | `paylink.zk.money` uses the production wallet proxy |
-| Desktop wallet | Manual CI builds send `/svc/usage` through the launcher’s Node proxy to the hosted staging wallet proxy; local analytics remain disabled unless configured | Tagged release builds use the same local path through Node to the hosted production wallet proxy |
+| Desktop wallet | Manual CI builds and prerelease tags send `/svc/usage` through the launcher’s Node proxy to the hosted staging wallet proxy; local analytics remain disabled unless configured | Stable release tags use the same local path through Node to the hosted production wallet proxy |
 | Campaign facts | Dev and staging campaign databases forward to staging PostHog when enabled | The production campaign database forwards new facts to production PostHog |
+
+Desktop bundle and installer jobs read the GitHub `staging` environment for manual builds and prerelease tags, and `production` for stable tags. Configure each environment’s `WEB_WALLET_*` values before enabling desktop releases. Packaging requires the matching wallet hostname or its parent RP ID (`wallet.zk.money` / `zk.money` for production, `wallet.staging.zk.money` / `staging.zk.money` for staging). Promote a prerelease by building a new stable tag; changing a GitHub release checkbox cannot change a built bundle’s destination.
 
 Desktop forwarding runs in Node so Chrome’s mapping of the wallet hostname to loopback does not redirect the upstream request. While the staging wallet’s basic-auth gate is enabled, campaign pings, paylink landing beacons, and desktop metrics cannot reach its hosted proxy. Disarm that gate for their end-to-end rollout verification. Authenticated same-origin hosted wallet requests continue to work with the gate enabled.
 

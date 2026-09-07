@@ -207,11 +207,13 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
 `.github/workflows/release-web-wallet-desktop.yml` builds the bundle once on Linux (same
 `WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
 macos/windows/ubuntu matrix (composing `config/default.json` for the tier — hostname from
-`WEB_WALLET_PASSKEY_RP_ID`, no enclave proxy), and attaches them — plus a `SHA256SUMS` file and
+`WEB_WALLET_PASSKEY_RP_ID`, a `/svc/usage` metrics proxy to the hosted wallet, no enclave proxy), and attaches them — plus a `SHA256SUMS` file and
 electron-updater's `latest*.yml` metadata — to a draft GitHub release. Trigger: push a `desktop-v*`
 tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a
 release. **Currently disabled**: it no-ops until the repo variable
 `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
+
+Stable tags read `WEB_WALLET_*` values from the GitHub `production` environment. Prerelease tags and manual builds use `staging`. Configure both environments before enabling releases. Packaging rejects a hostname/RP ID that does not match the selected metrics tier; see [Metrics environments](../../docs/analytics/environments.md).
 
 **GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download
 either from the releases page directly or through the download page's stable permalinks
@@ -228,9 +230,7 @@ explicit `--arm64`/`--x64` flags in the release workflow's matrix, so it cannot 
 `releases/latest` permalinks resolve to it immediately. Publishing it as a **pre-release** is the
 staging channel: GitHub excludes pre-releases from `latest`, so permalinks and (later) default
 updaters never see it — testers install it from the release page itself. A hyphenated tag
-(`desktop-v1.2.3-rc1`) drafts as pre-release automatically; the checkbox can still be toggled before
-publishing. Promoting to prod is publishing a full release of its own tag, not re-flagging the
-pre-release.
+(`desktop-v1.2.3-rc1`) drafts as pre-release automatically and uses staging configuration. To promote it, build a new stable tag with production configuration; changing the checkbox cannot change the installed bundle’s metrics or network settings.
 
 **macOS signing + notarization** activates automatically when these repo secrets exist (absent →
 deterministic unsigned build, so releases never block on credentials):

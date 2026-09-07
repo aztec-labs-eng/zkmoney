@@ -21,7 +21,8 @@ name: Release Web Wallet Desktop
 # Launcher config: the committed config/default.json is the local-sandbox
 # pairing; the compose step rewrites it for the tier — hostname from
 # WEB_WALLET_PASSKEY_RP_ID (the SAME var the bundle bakes as VITE_PASSKEY_RP_ID,
-# so host ≡ RP ID by construction). A tier build composes NO enclave proxy: the
+# so host ≡ RP ID by construction). Metrics use /svc/usage through the Node proxy
+# to the selected hosted wallet. A tier build composes NO enclave proxy: the
 # wallet dials the manifest's own enclaveUrl, exactly as the hosted slot does, so
 # the launcher needs no TEE host of its own. A retarget from the settings page
 # still works — with no proxy to rewrite, the launcher injects enclaveUrl into
@@ -30,8 +31,8 @@ name: Release Web Wallet Desktop
 # it asserts that committed sandbox pairing.
 #
 # Trigger: push a tag like `desktop-v0.1.0` (the version after `desktop-v`
-# becomes the installer version via extraMetadata). workflow_dispatch builds
-# the same artifacts without creating a release.
+# becomes the installer version via extraMetadata). Stable tags use production settings;
+# prerelease tags use staging. workflow_dispatch uses staging and creates no release.
 # ─────────────────────────────────────────────────────────────────────────────
 
 on:
@@ -51,9 +52,25 @@ concurrency:
 
 jobs:
   gate:
-    # Kill switch + config presence check (mirrors deploy-web-wallet.yml).
+    # Select the build target before reading environment-scoped configuration.
     if: vars.WEB_WALLET_DESKTOP_RELEASE_ENABLED == 'true'
+    outputs:
+      environment: ${{ steps.target.outputs.environment }}
+      slot: ${{ steps.target.outputs.slot }}
+      prerelease: ${{ steps.target.outputs.prerelease }}
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select release channel
+        id: target
+        run: node scripts/metrics/desktop.mjs --release-target "$GITHUB_EVENT_NAME" "$GITHUB_REF_TYPE" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+  bundle:
+    # Build the platform-independent wallet bundle (web/) once.
+    needs: gate
+    environment: ${{ needs.gate.outputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Check deploy config presence
         env:
@@ -72,12 +89,6 @@ jobs:
             exit 1
           fi
 
-  bundle:
-    # Build the platform-independent wallet bundle (web/) once.
-    needs: gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
       - uses: actions/checkout@v4
 
       - name: Init oxide submodule
@@ -189,7 +200,7 @@ jobs:
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-          VITE_METRICS_ENVIRONMENT: ${{ github.event_name == 'push' && 'production' || 'staging' }}
+          VITE_METRICS_ENVIRONMENT: ${{ needs.gate.outputs.environment }}
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: ./packages/web-wallet-desktop/scripts/build-web.sh
@@ -206,6 +217,7 @@ jobs:
 
   installers:
     needs: [gate, bundle]
+    environment: ${{ needs.gate.outputs.environment }}
     # Architectures are passed explicitly: electron-builder otherwise targets the runner's own
     # arch, which would make the published asset names (mac/linux artifactName carry ${arch}) a
     # function of whichever image the `*-latest` label points at, and the download page's
@@ -255,7 +267,7 @@ jobs:
       - name: Compose launcher config for the tier
         env:
           WW_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-          METRICS_SLOT: ${{ github.event_name == 'push' && 'prod' || 'staging' }}
+          METRICS_SLOT: ${{ needs.gate.outputs.slot }}
         run:
           node ../../scripts/metrics/desktop.mjs config/default.json web/metrics-target.json
           "$METRICS_SLOT" "$WW_RP_ID"
@@ -377,8 +389,8 @@ jobs:
 
   release:
     # Draft release with the installers attached; publishing stays a human act.
-    needs: installers
-    if: github.ref_type == 'tag'
+    needs: [gate, installers]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -399,16 +411,18 @@ jobs:
       # package.json `build`) resolve to it; publishing as a PRE-RELEASE is the staging 
       # channel — GitHub excludes pre-releases from `latest`, so permalinks and default 
       # updaters never see it. A hyphenated version (desktop-v1.2.3-rc1) drafts as 
-      # pre-release automatically; the human can still toggle the box before publishing.
+      # pre-release automatically. Promotion requires a new stable-tag build; changing
+      # the release checkbox cannot retarget the bundle’s metrics or network settings.
       # latest*.yml are electron-updater's metadata (auto-update is a follow-up; attaching
       # them now means already-shipped releases update once the app gains the updater).
       - name: Create draft release + upload assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.gate.outputs.prerelease }}
         run: |
           PRERELEASE_FLAG=()
-          [[ "${TAG#desktop-v}" != *-* ]] || PRERELEASE_FLAG=(--prerelease)
+          [[ "$PRERELEASE" != "true" ]] || PRERELEASE_FLAG=(--prerelease)
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --draft --verify-tag --title "$TAG" "${PRERELEASE_FLAG[@]}" \
               --notes "Desktop wallet installers (macOS dmg/zip, Windows nsis, Linux AppImage) + SHA256SUMS. If the macOS build was produced without signing credentials, right-click → Open on first launch."
