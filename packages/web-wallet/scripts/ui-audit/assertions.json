@@ -15,7 +15,7 @@
     "originalAssertions": 274,
     "phase0Regressions": 13,
     "withCaptureStates": 215,
-    "withFocusedTests": 214
+    "withFocusedTests": 216
   },
   "testFiles": [
     {
@@ -265,6 +265,10 @@
     {
       "path": "packages/web-wallet/test/demoUnlockGate.test.tsx",
       "sha256": "2c37bb13a39aae9edcf5bd79eb38220d339a622683c6f6c5a08290a71150aa70"
+    },
+    {
+      "path": "packages/web-wallet/scripts/ui-capture/test/registration.test.mjs",
+      "sha256": "41d7b5f1e221054781ee48542fbeaf028df4f55d6bbbad5a4fce65c8c21a9235"
     }
   ],
   "assertions": [
@@ -4975,6 +4979,12 @@
           "line": 1348,
           "declaration": "it(\"quotes the terms and the campaign's benefits, then goes on to the passkey\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
+        },
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/registration.test.mjs",
+          "line": 53,
+          "declaration": "test(\"registration keeps phone Close outside scrolling text and preserves paid and terms gates\", { timeout: 300_000 }, async () => {",
+          "scope": "Actual browser geometry and native dismissal with existing demo fixtures: free, paid pending and paid terms at three phone sizes, simulated insets and desktop. No free pre-passkey, live registration or device proof."
         }
       ],
       "externalGateIds": [],
@@ -5000,6 +5010,12 @@
           "line": 1348,
           "declaration": "it(\"quotes the terms and the campaign's benefits, then goes on to the passkey\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
+        },
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/registration.test.mjs",
+          "line": 53,
+          "declaration": "test(\"registration keeps phone Close outside scrolling text and preserves paid and terms gates\", { timeout: 300_000 }, async () => {",
+          "scope": "Actual browser geometry and native dismissal with existing demo fixtures: free, paid pending and paid terms at three phone sizes, simulated insets and desktop. No free pre-passkey, live registration or device proof."
         }
       ],
       "externalGateIds": [],
@@ -5095,7 +5111,14 @@
           ]
         }
       ],
-      "focusedTests": [],
+      "focusedTests": [
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/registration.test.mjs",
+          "line": 53,
+          "declaration": "test(\"registration keeps phone Close outside scrolling text and preserves paid and terms gates\", { timeout: 300_000 }, async () => {",
+          "scope": "Actual browser geometry and native dismissal with existing demo fixtures: free, paid pending and paid terms at three phone sizes, simulated insets and desktop. No free pre-passkey, live registration or device proof."
+        }
+      ],
       "externalGateIds": [],
       "limits": "Current capture fixtures and focused tests cover the named presentation or behavior; no real operation or physical device result is implied.",
       "inheritedLimits": "",
@@ -5113,7 +5136,14 @@
           ]
         }
       ],
-      "focusedTests": [],
+      "focusedTests": [
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/registration.test.mjs",
+          "line": 53,
+          "declaration": "test(\"registration keeps phone Close outside scrolling text and preserves paid and terms gates\", { timeout: 300_000 }, async () => {",
+          "scope": "Actual browser geometry and native dismissal with existing demo fixtures: free, paid pending and paid terms at three phone sizes, simulated insets and desktop. No free pre-passkey, live registration or device proof."
+        }
+      ],
       "externalGateIds": [],
       "limits": "Current capture fixtures and focused tests cover the named presentation or behavior; no real operation or physical device result is implied.",
       "inheritedLimits": "",

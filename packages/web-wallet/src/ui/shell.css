@@ -1648,6 +1648,15 @@
     --modal-pad-y: 32px;
     --modal-pad-x: 24px;
   }
+  /* Reserve a separate close row so registration text cannot scroll beneath the button. */
+  .ww-modal.ww-reg-sheet > .ww-modal__close {
+    position: static;
+    flex: none;
+    padding: 20px 20px 0;
+  }
+  .ww-reg-sheet > .ww-modal__close + .ww-reg-sheet__card {
+    padding-top: 12px;
+  }
 }
 .ww-invite-modal-badge {
   display: flex;
