@@ -75,7 +75,8 @@
     "packages/web-wallet/test/flowCaptureFixtures.test.ts",
     "packages/web-wallet/test/contactPayNote.test.ts",
     "packages/web-wallet/test/newLinkScreen.test.tsx",
-    "packages/web-wallet/scripts/ui-audit/design-fidelity-v1/historical-18c3-states.json"
+    "packages/web-wallet/scripts/ui-audit/design-fidelity-v1/historical-18c3-states.json",
+    "packages/web-wallet/test/browser/contactsGeometry.browser.mjs"
   ],
   "runtimeInputRoots": [
     "packages/core/dist",

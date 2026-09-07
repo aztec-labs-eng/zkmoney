@@ -4431,7 +4431,7 @@
     object-fit: none;
     object-position: calc(50% + 41.12px) 71.36px;
   }
-  .ww-contacts__head {
+  .ww-panel.ww-contacts .ww-contacts__head {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) 44px;
     align-items: center;

@@ -25,6 +25,7 @@
     "test:e2e:migration": "playwright test migration/",
     "ui:capture": "node scripts/ui-capture/capture.mjs",
     "test:ui-capture": "node --test --test-concurrency=1 scripts/ui-capture/test/*.test.mjs",
+    "test:contacts-layout": "node --test --test-concurrency=1 test/browser/contactsGeometry.browser.mjs",
     "test:qr": "vitest run --config vitest.qr.config.ts"
   },
   "dependencies": {
