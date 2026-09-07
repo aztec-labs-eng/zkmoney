@@ -47,6 +47,8 @@ import {
   MockCurve3PoolAbi,
   MockCurve3PoolBytecode,
   MockV3AggregatorAbi,
+  MockCurve3PoolAbi,
+  MockCurve3PoolBytecode,
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
   MockV3AggregatorBytecode,
@@ -427,6 +429,8 @@ async function etchRelayerPriceFeed(
 // Mock output per 1e18 DAI in: 0.99 tokens (off parity so a rate mixup shows in amounts) and
 // 1/3000 ETH (the price-feed stub's $3,000).
 const SWAP_STABLE_RATE = 99n * 10n ** 16n
+/** The escrow's ETH/USD feed answer, 8-decimal Chainlink scale — the $3,000 SWAP_ETH_RATE assumes. */
+const SWAP_ETH_USD_PRICE = 3000_00000000n
 const SWAP_ETH_RATE = 10n ** 18n / 3000n
 const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
 // Sized off the deployment's own ceiling: 100 ETH covered only 300k DAI of cumulative ETH-route

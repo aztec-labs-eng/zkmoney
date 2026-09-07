@@ -196,9 +196,9 @@ function isAlreadyClaimedError(err: unknown): boolean {
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
   const { tuple } = deps
-  if (!tuple.sipaFactory || !tuple.portal) {
+  if (!tuple.sipaFactory || !tuple.pool || !tuple.portal) {
     throw new Error(
-      "oxide manifest lacks the SIPA surface (sipaFactory / portal) — " +
+      "oxide manifest lacks the SIPA surface (sipaFactory / pool / portal) — " +
         "SIPA deposit sync requires a dev.json-shaped deployment",
     )
   }
@@ -221,15 +221,15 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   }
 
   // A received deposit is the deposit intent, so its clone delegates to the factory's deposit
-  // implementation; the offline address derivation needs it. The version pointer is read rather
-  // than the tuple's `depositSIPAImplementation` on purpose: this rail follows the live generation,
-  // and the pointer is what the deposit-address side sent the payer to. Retired generations are the
+  // implementation; the offline address derivation needs it. The pool pointer is read rather than
+  // the tuple's `depositSIPAImplementation` on purpose: this rail follows the live generation, and
+  // the pointer is what the deposit-address side sent the payer to. Retired generations are the
   // historic probe's job, and it must not read this pointer at all.
   const depositImplementation = EthAddress.fromString(
     await depositSipaImplementation(
       deps.publicClient,
       tuple.sipaFactory as Address,
-      BigInt(tuple.rollupVersion),
+      tuple.pool as Address,
     ),
   )
 

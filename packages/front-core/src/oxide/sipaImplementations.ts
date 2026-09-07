@@ -1,14 +1,15 @@
 /**
- * The intent implementations a rollup version's SIPAs clone, memoized.
+ * The intent implementations a deposit pool's SIPAs clone, memoized.
  *
- * One `SIPAFactory` serves every rollup version, so the version is part of the key: another
- * version's implementation derives the wrong address and prices the wrong fee. The factory pointer
- * — not the manifest's `depositSIPAImplementation` / `registrationSIPAImplementation` — is what a
- * new derivation follows, so a fee read against it can never disagree with the sweep the address it
- * priced will get. Retired generations are the historic probe's job and must not read these.
+ * `SIPAFactory` keys its pointers on the pool and writes each slot once, so the answer is fixed for
+ * as long as the pool lives and one read serves every caller. The pool — not the manifest's
+ * `depositSIPAImplementation` / `registrationSIPAImplementation` — is what a new derivation follows,
+ * so a fee read against it can never disagree with the sweep the address it priced will get.
+ * Retired generations are the historic probe's job and must not read these.
  *
  * A failed read is evicted: a settled rejection kept here would wedge every later caller on one
- * transient RPC error.
+ * transient RPC error. A pool with no implementation throws rather than resolving zero (the sdk
+ * reads fail closed), so nothing here caches an address a deposit could never be swept from.
  */
 
 import type { Address, PublicClient } from "viem"
@@ -17,16 +18,16 @@ import { readDepositSIPAImplementation, readRegistrationSIPAImplementation } fro
 type Read = (
   publicClient: PublicClient,
   sipaFactory: Address,
-  rollupVersion: bigint,
+  depositPool: Address,
 ) => Promise<Address>
 
 function memoize(read: Read): Read {
   const cache = new Map<string, Promise<Address>>()
-  return (publicClient, sipaFactory, rollupVersion) => {
-    const key = `${sipaFactory.toLowerCase()}:${rollupVersion}`
+  return (publicClient, sipaFactory, depositPool) => {
+    const key = `${sipaFactory.toLowerCase()}:${depositPool.toLowerCase()}`
     const cached = cache.get(key)
     if (cached) return cached
-    const pending = read(publicClient, sipaFactory, rollupVersion)
+    const pending = read(publicClient, sipaFactory, depositPool)
     pending.catch(() => {
       if (cache.get(key) === pending) cache.delete(key)
     })
@@ -35,10 +36,8 @@ function memoize(read: Read): Read {
   }
 }
 
-/** `SIPAFactory.depositImplementationFor(rollupVersion)`. */
-export const depositSipaImplementation = memoize(readDepositSIPAImplementation as unknown as Read)
+/** `SIPAFactory.depositImplementationFor(pool)`. */
+export const depositSipaImplementation = memoize(readDepositSIPAImplementation)
 
-/** `SIPAFactory.registrationImplementationFor(rollupVersion)`. */
-export const registrationSipaImplementation = memoize(
-  readRegistrationSIPAImplementation as unknown as Read,
-)
+/** `SIPAFactory.registrationImplementationFor(pool)`. */
+export const registrationSipaImplementation = memoize(readRegistrationSIPAImplementation)

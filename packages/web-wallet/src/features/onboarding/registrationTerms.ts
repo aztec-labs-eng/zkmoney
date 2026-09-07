@@ -299,7 +299,7 @@ export function useDepositSkim(config: WebWalletConfig, token: string | undefine
         registrationSipaImplementation(
           publicClient,
           requireTupleField(tuple, "sipaFactory") as Address,
-          BigInt(requireTupleField(tuple, "rollupVersion")),
+          requireTupleField(tuple, "pool") as Address,
         ),
       )
       .then((implementation) => readDepositFee(publicClient, implementation))

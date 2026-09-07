@@ -71,6 +71,9 @@ export function canSelfSweep(
 /** The manifest surface the derivation and the sweep bind to. */
 export interface SweepManifest {
   sipaFactory: Address
+  /** The pool the factory serves this generation's implementations under. */
+  pool: Address
+  /** Part of the CREATE2 preimage, so it stays even though the implementation is keyed on the pool. */
   rollupVersion: bigint
   token: Address
 }
@@ -201,6 +204,7 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
   }
   return {
     sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+    pool: requireTupleField(tuple, "pool") as Address,
     rollupVersion: BigInt(rollupVersion),
     token: requireTupleField(tuple, "token") as Address,
   }
@@ -263,7 +267,7 @@ export async function selfSweep(
   const implementation = await readDepositSIPAImplementation(
     publicClient,
     manifest.sipaFactory,
-    manifest.rollupVersion,
+    manifest.pool,
   )
   const channel = await sweepChannel({ config, record, publicClient, opts })
 

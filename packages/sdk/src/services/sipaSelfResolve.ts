@@ -87,6 +87,8 @@ export class SipaSelfResolver {
     publicClient: PublicClient
     /** The permanent CREATE2 deployer every SIPA address commits to. */
     sipaFactory: Address
+    /** The pool the factory serves this generation's implementations under. */
+    depositPool: Address
     rollupVersion: bigint
   }): Promise<SelfResolvedSipa> {
     const resolution = await this.resolve(args.user, args.day, args.nonce)
@@ -94,7 +96,7 @@ export class SipaSelfResolver {
     const implementation = await readDepositSIPAImplementation(
       args.publicClient,
       args.sipaFactory,
-      args.rollupVersion,
+      args.depositPool,
     )
     const intent = buildDepositIntent({
       implementation,

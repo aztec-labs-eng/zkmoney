@@ -121,7 +121,7 @@ export async function buildWebDetectionDeps(
       registrationImplementation: await registrationSipaImplementation(
         publicClient,
         requireTupleField(tuple, "sipaFactory") as `0x${string}`,
-        BigInt(requireTupleField(tuple, "rollupVersion")),
+        requireTupleField(tuple, "pool") as `0x${string}`,
       ),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core

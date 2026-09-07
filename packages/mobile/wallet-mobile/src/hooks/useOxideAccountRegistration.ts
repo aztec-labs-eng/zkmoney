@@ -80,8 +80,10 @@ async function loadRegistrationEnv(): Promise<{
     // Mobile has no rail gated on the name message.
     namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
   })
-  if (!tuple.sipaFactory) {
-    throw new Error("oxide manifest lacks sipaFactory — the resume tick's deposit reads need it")
+  if (!tuple.sipaFactory || !tuple.pool) {
+    throw new Error(
+      "oxide manifest lacks sipaFactory / pool — the resume tick's deposit reads need them",
+    )
   }
   return {
     env,
@@ -91,7 +93,7 @@ async function loadRegistrationEnv(): Promise<{
       registrationImplementation: await registrationSipaImplementation(
         publicClient,
         tuple.sipaFactory as Address,
-        BigInt(tuple.rollupVersion),
+        tuple.pool as Address,
       ),
       registry: env.registry,
     }),

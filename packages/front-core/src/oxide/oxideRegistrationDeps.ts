@@ -225,7 +225,7 @@ export function createRegistrationSipaDeriver(deps: {
     const implementation = await readRegistrationSIPAImplementation(
       deps.publicClient,
       sipaFactory,
-      deps.env.rollupVersion,
+      pool as Address,
     )
     const recoveryAddress = resolution.recoveryAddress.toString() as Address
     const sipaArgs: SipaDeployArgs = {

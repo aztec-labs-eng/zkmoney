@@ -362,13 +362,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return this.meta
   }
 
-  /** This rollup version's deposit implementation — the one every address this gateway hands out
-   *  clones, and whose `depositFee()` their sweep pays. */
+  /** This pool's deposit implementation — the one every address this gateway hands out clones, and
+   *  whose `depositFee()` their sweep pays. */
   private async depositImplementation(tuple: OxideEnvTuple): Promise<Address> {
     return depositSipaImplementation(
       this.publicClient,
       requireTupleField(tuple, "sipaFactory") as Address,
-      BigInt(requireTupleField(tuple, "rollupVersion")),
+      requireTupleField(tuple, "pool") as Address,
     )
   }
 
@@ -606,6 +606,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       nonce,
       publicClient: this.publicClient,
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+      depositPool: requireTupleField(tuple, "pool") as Address,
       rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     })
     return {

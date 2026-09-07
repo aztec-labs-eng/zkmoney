@@ -193,11 +193,11 @@ export function useReceiveFromEth({
         const resolved = await loadOxideManifestTuple()
         if (cancelled) return
         setTuple(resolved)
-        if (resolved.sipaFactory && resolved.token) {
+        if (resolved.sipaFactory && resolved.pool && resolved.token) {
           const implementation = await depositSipaImplementation(
             publicClient as never,
             resolved.sipaFactory as Address,
-            BigInt(resolved.rollupVersion),
+            resolved.pool as Address,
           )
           const fee = await readDepositFee(publicClient as never, implementation)
           if (!cancelled) {

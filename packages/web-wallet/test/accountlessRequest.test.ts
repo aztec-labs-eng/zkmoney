@@ -39,6 +39,7 @@ const tuple = {
   sipaResolver: `0x${"66".repeat(20)}`,
   ensDomain: "sandbox.oxide",
   sipaFactory: `0x${"55".repeat(20)}`,
+  pool: `0x${"66".repeat(20)}`,
   rollupVersion: "4127419662",
 } as OxideEnvTuple
 

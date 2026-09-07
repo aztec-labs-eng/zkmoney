@@ -47,6 +47,8 @@ export interface IntraRollupMigrationDeps {
   to: {
     portal: Hex
     sipaFactory: Hex
+    /** The pool the factory serves this deployment's implementations under. */
+    pool: Hex
   }
   /** Read-only L1 client — the service never signs an L1 transaction. */
   publicClient: PublicClient
@@ -260,12 +262,12 @@ export class IntraRollupMigrationService {
 
     const amount = args.amount ?? (await fromTokenService.getBalance(args.account))
     // The fee floor and the address must price off the same implementation, so resolve it once
-    // here and hand it to both — the factory read is keyed by the live rollup version.
+    // here and hand it to both — the factory read is keyed by the destination pool.
     const rollupVersion = BigInt((await node.getNodeInfo()).rollupVersion)
     const implementation = await readDepositSIPAImplementation(
       publicClient as unknown as PublicClient,
       to.sipaFactory as Address,
-      rollupVersion,
+      to.pool as Address,
     )
     const underlying = await this.assertMigratable(amount, implementation)
 
@@ -282,6 +284,7 @@ export class IntraRollupMigrationService {
       nonce: args.nonce,
       publicClient,
       sipaFactory: to.sipaFactory as Address,
+      depositPool: to.pool as Address,
       rollupVersion,
     })
     const { sipaAddress, sipaArgs, resolution } = resolved

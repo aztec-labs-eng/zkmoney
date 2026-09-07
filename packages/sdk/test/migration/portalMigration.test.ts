@@ -303,6 +303,7 @@ describe("same-rollup portal migration: A → B → C", () => {
       to: {
         portal: to.stack.l1Deployment.tokenPortal as Hex,
         sipaFactory: to.stack.l1Deployment.sipaFactory as Hex,
+        pool: to.stack.l1Deployment.pool as Hex,
       },
       publicClient: from.stack.publicClient,
     })
@@ -391,6 +392,7 @@ describe("same-rollup portal migration: A → B → C", () => {
       nonce: 1,
       publicClient: A.stack.publicClient,
       sipaFactory: A.stack.l1Deployment.sipaFactory as Address,
+      depositPool: A.stack.l1Deployment.pool as Address,
       rollupVersion,
     })
     await buildSipaBroadcast(broadcaster, {

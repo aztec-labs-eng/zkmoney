@@ -50,7 +50,7 @@ export async function resolveAccountlessRequest(
   const implementation = await depositSipaImplementation(
     deps.publicClient,
     requireTupleField(deps.tuple, "sipaFactory") as Address,
-    BigInt(requireTupleField(deps.tuple, "rollupVersion")),
+    requireTupleField(deps.tuple, "pool") as Address,
   )
   const feeAtomic = quotedDepositFee(
     await readDepositFee(deps.publicClient, implementation),

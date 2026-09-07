@@ -25,7 +25,7 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Pinned at vendor/oxide 32cda9f0. The broadcast metadata dropped `deposit_fee_store` with the
+// Pinned at vendor/oxide 7f946bb0. The broadcast metadata dropped `deposit_fee_store` with the
 // DepositFeeStore itself — SIPA_INTENT_BROADCAST_METADATA_FIELDS went 6 to 5, with `implementation`
 // already carrying what the relayer needs. The class id commits to the private function signatures,
 // so losing an argument moves it. The tier sizes (8 / 80 / 800 payload fields) are unchanged.

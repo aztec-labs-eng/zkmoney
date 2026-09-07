@@ -138,6 +138,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       nonce,
       publicClient: sandbox.oxideStack.publicClient,
       sipaFactory,
+      depositPool: pool,
       rollupVersion: sandbox.rollupVersion,
     })
   }

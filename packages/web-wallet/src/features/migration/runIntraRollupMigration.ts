@@ -78,6 +78,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     to: {
       portal: requireTupleField(params.current, "portal") as Hex,
       sipaFactory: requireTupleField(params.current, "sipaFactory") as Hex,
+      pool: requireTupleField(params.current, "pool") as Hex,
     },
     publicClient,
   })

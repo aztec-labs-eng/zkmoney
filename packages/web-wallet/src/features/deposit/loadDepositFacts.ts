@@ -57,7 +57,7 @@ export async function loadDepositDisplayFacts(): Promise<{ fee: string; token: A
     depositSipaImplementation(
       publicClient,
       requireTupleField(tuple, "sipaFactory") as Address,
-      BigInt(requireTupleField(tuple, "rollupVersion")),
+      requireTupleField(tuple, "pool") as Address,
     ).then((implementation) => readDepositFee(publicClient, implementation)),
   ])
   return { fee: formatUnits(quotedDepositFee(fee, config.network), decimals), token }
