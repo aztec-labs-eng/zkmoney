@@ -1,0 +1,131 @@
+{
+  "scenario": "activity",
+  "path": "/contacts/0xf0de1000000000000000000000000000000fd0e1",
+  "ready": {
+    "selector": ".ww-chat__head"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "selector": ".ww-chat__head-actions [aria-label=\"Edit name\"]"
+    },
+    {
+      "action": "waitFor",
+      "label": "Name",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "edit-name.png",
+      "state": "L1 contact name form"
+    },
+    {
+      "action": "fill",
+      "label": "Name",
+      "exact": true,
+      "value": ""
+    },
+    {
+      "action": "screenshot",
+      "file": "empty-name.png",
+      "state": "Empty alias falls back to the address"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Cancel",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "selector": ".ww-chat__who [aria-label=\"Edit name\"]"
+    },
+    {
+      "action": "fill",
+      "label": "Name",
+      "exact": true,
+      "value": "Weekend savings and travel expenses wallet with a deliberately long local name"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Save",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "long-name-form.png",
+      "state": "Long local name ready to save"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Save",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-chat__who:has-text(\"Weekend savings and travel expenses wallet with a deliberately long local name\")"
+    },
+    {
+      "action": "screenshot",
+      "file": "renamed.png",
+      "state": "Long local name saved in demo contact store"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Delete contact",
+      "exact": true
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Delete",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "delete-confirm.png",
+      "state": "Long L1 contact deletion confirmation"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Keep",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "kept.png",
+      "state": "L1 contact retained after Keep"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Delete contact",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Delete",
+      "exact": true
+    },
+    {
+      "action": "waitForUrl",
+      "url": "**/contacts"
+    },
+    {
+      "action": "waitFor",
+      "label": "Search @tag",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "deleted.png",
+      "state": "L1 contact removed from local demo store"
+    }
+  ],
+  "finalScreenshot": false
+}

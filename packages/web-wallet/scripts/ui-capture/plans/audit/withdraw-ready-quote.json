@@ -1,0 +1,88 @@
+{
+  "scenario": "activity",
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Receive as",
+      "exact": false
+    },
+    {
+      "action": "reachable",
+      "role": "option",
+      "name": "ETH Ether",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "asset-options-last-reachable.png",
+      "state": "last receive-asset option reachable"
+    },
+    {
+      "action": "screenshot",
+      "file": "asset-options.png",
+      "state": "asset options"
+    },
+    {
+      "action": "click",
+      "role": "option",
+      "name": "USDC",
+      "exact": false
+    },
+    {
+      "action": "fill",
+      "placeholder": "Enter or paste address",
+      "value": "0x7777777777777777777777777777777777777777"
+    },
+    {
+      "action": "fill",
+      "label": "Wallet name (optional)",
+      "value": "Weekend savings wallet"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Continue",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-fund__amount input"
+    },
+    {
+      "action": "fill",
+      "selector": ".ww-fund__amount input",
+      "value": "24"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-withdraw__estimate[data-quote-state=\"ready\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "amount.png",
+      "state": "Ready illustrative USDC quote on amount form; no transaction submitted"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Withdraw money",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-withdraw__estimate[data-quote-state=\"ready\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "review.png",
+      "state": "Ready illustrative USDC quote on review; no transaction submitted"
+    }
+  ],
+  "finalScreenshot": false,
+  "path": "/withdraw?flowFixture=success",
+  "recordHoldMs": 0,
+  "ready": {
+    "selector": ".ww-withdraw"
+  }
+}

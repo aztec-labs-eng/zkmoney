@@ -1,0 +1,74 @@
+{
+  "scenario": "onboarding",
+  "path": "/claim?demo=onboarding&mock=carousel&handle=averylongwalletname",
+  "ready": {
+    "testId": "onboarding-slide-1"
+  },
+  "steps": [
+    {
+      "action": "waitFor",
+      "testId": "onboarding-slide-1"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Next \u2192",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "testId": "onboarding-slide-2"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Next \u2192",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "testId": "onboarding-slide-3"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Let's go!",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-consent-dialog"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "No thanks",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "consent.png",
+      "state": "Native analytics consent; escape branch"
+    },
+    {
+      "action": "press",
+      "selector": ".ww-consent-dialog",
+      "key": "Escape"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-consent-dialog",
+      "state": "hidden"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-invite"
+    },
+    {
+      "action": "screenshot",
+      "file": "consent-dismissed.png",
+      "state": "Consent dismissed; identity-free mock returns through the route guard"
+    }
+  ],
+  "finalScreenshot": false
+}

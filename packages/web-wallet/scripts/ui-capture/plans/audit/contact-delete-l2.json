@@ -1,0 +1,64 @@
+{
+  "scenario": "activity",
+  "path": "/contacts/ada",
+  "ready": {
+    "selector": ".ww-chat__head"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Delete contact",
+      "exact": true
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Delete",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "delete-confirm.png",
+      "state": "L2 contact deletion confirmation"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Keep",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "kept.png",
+      "state": "L2 contact retained after Keep"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Delete contact",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Delete",
+      "exact": true
+    },
+    {
+      "action": "waitForUrl",
+      "url": "**/contacts"
+    },
+    {
+      "action": "waitFor",
+      "label": "Search @tag",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "deleted.png",
+      "state": "L2 contact removed from local demo store"
+    }
+  ],
+  "finalScreenshot": false
+}

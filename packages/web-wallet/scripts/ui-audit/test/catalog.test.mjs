@@ -1,0 +1,80 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { mkdtemp, mkdir, writeFile, rm, readFile, symlink } from "node:fs/promises"
+import { execFileSync } from "node:child_process"
+import path from "node:path"
+import { freezeManifest, verifySource, expandCells, expectedShots } from "../catalog.mjs"
+import { hash, jsonBytes, runtimeInputs, writeNewJson } from "../io.mjs"
+
+async function repoFixture(t) {
+  const root = await mkdtemp("/tmp/ui-audit-source-test-")
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const worktree = path.join(root, "worktree")
+  await mkdir(worktree)
+  const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.name=Audit test", "-c", "user.email=audit-test@example.invalid", ...args], { cwd: worktree, stdio: "pipe" })
+  git("init", "-q")
+  const definition = { scenario: "activity", steps: [{ action: "screenshot", file: "screen.png" }], finalScreenshot: false }
+  await writeFile(path.join(worktree, "plan.json"), jsonBytes(definition))
+  await writeFile(path.join(worktree, "fixture.txt"), "synthetic fixture input")
+  await writeFile(path.join(worktree, ".gitignore"), "dist/\n")
+  git("add", ".")
+  git("commit", "-qm", "Create synthetic audit test source")
+  const spec = {
+    scope: "pre-final-implementation", fixtureTime: "2026-09-01T12:00:00.000Z",
+    plans: [{ id: "test", path: "plan.json", evidenceClass: "fixture-ui", limitations: "Synthetic test only." }],
+    inputPaths: ["fixture.txt", "plan.json"], runtimeInputRoots: ["dist"],
+    matrices: [{ planIds: ["test"], environments: [{ id: "phone", viewport: { width: 390, height: 667 }, colorScheme: "dark", safeArea: null, record: false }] }],
+    assertions: [], externalGates: [{ id: "device", title: "Device", owner: "TBD" }],
+  }
+  const specFile = path.join(root, "spec.json")
+  await writeFile(specFile, jsonBytes(spec))
+  return { root, worktree, spec, specFile, git }
+}
+
+test("freeze pins exact committed source, fixture bytes and an explicit matrix", async (t) => {
+  const f = await repoFixture(t)
+  const manifest = await freezeManifest(f.specFile, f.worktree)
+  assert.equal(manifest.cells[0].id, "test/phone")
+  assert.equal(manifest.source.commit, f.git("rev-parse", "HEAD").toString().trim())
+  assert.equal(manifest.inputs.find((input) => input.path === "fixture.txt").sha256, hash("synthetic fixture input"))
+  assert.equal(manifest.plans[0].sha256, hash(await readFile(path.join(f.worktree, "plan.json"))))
+  await verifySource(manifest, f.worktree)
+  await writeFile(path.join(f.worktree, "fixture.txt"), "changed")
+  await assert.rejects(() => verifySource(manifest, f.worktree), /clean worktree/)
+  await assert.rejects(() => freezeManifest(f.specFile, f.worktree), /clean worktree/)
+})
+
+test("untracked changes and changed commits cannot reuse a frozen catalog", async (t) => {
+  const f = await repoFixture(t)
+  const manifest = await freezeManifest(f.specFile, f.worktree)
+  await writeFile(path.join(f.worktree, "extra.txt"), "new input")
+  await assert.rejects(() => verifySource(manifest, f.worktree), /clean worktree/)
+  f.git("add", ".")
+  f.git("commit", "-qm", "Change synthetic source")
+  await assert.rejects(() => verifySource(manifest, f.worktree), /frozen source/)
+})
+
+test("runtime records hash private generated files and reject symlinks", async (t) => {
+  const f = await repoFixture(t)
+  await mkdir(path.join(f.worktree, "dist"))
+  await writeFile(path.join(f.worktree, "dist/main.js"), "compiled synthetic test")
+  const records = await runtimeInputs(f.worktree, ["dist"])
+  assert.equal(records[0].sha256, hash("compiled synthetic test"))
+  await symlink(path.join(f.worktree, "fixture.txt"), path.join(f.worktree, "dist/link"))
+  await assert.rejects(() => runtimeInputs(f.worktree, ["dist"]), /private copy/)
+})
+
+test("output cannot overwrite an artifact or write inside the checkout", async (t) => {
+  const f = await repoFixture(t)
+  const out = path.join(f.root, "out.json")
+  await writeNewJson(out, { value: 1 })
+  await assert.rejects(() => writeNewJson(out, { value: 2 }), /EEXIST/)
+  await assert.rejects(() => writeNewJson(path.join(f.worktree, "out.json"), {}), /outside a repository/)
+})
+
+test("plans cannot overwrite states or put media above their output root", () => {
+  assert.throws(() => expectedShots({ steps: [{ action: "screenshot", file: "final.png" }] }), /Duplicate screenshot/)
+  assert.throws(() => expectedShots({ steps: [{ action: "screenshot", file: "../outside.png" }] }), /relative file/)
+  const cells = expandCells({ matrices: [{ planIds: ["a", "b"], environments: [{ id: "short-dark", record: true }, { id: "short-light", record: false }] }] })
+  assert.deepEqual(cells.map((cell) => cell.record), [true, false, true, false])
+})

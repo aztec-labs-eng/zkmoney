@@ -1,0 +1,211 @@
+{
+  "scenario": "recovery",
+  "path": "/activity",
+  "ready": {
+    "selector": ".ww-activity__list"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open deposit details\"]:has(.zkm-activity-row__amount:text-is(\"$0.40\"))"
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit details",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "below-fee-detail.png",
+      "state": "Below-fee deposit detail"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Recover",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "below-fee-detail-controls.png",
+      "state": "Below-fee deposit detail final controls"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Recover",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit recovery",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit details",
+      "exact": true,
+      "state": "hidden"
+    },
+    {
+      "action": "screenshot",
+      "file": "below-fee-form.png",
+      "state": "Below-fee deposit manual recovery form; operation not submitted"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-modal",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "below-fee-form-controls.png",
+      "state": "Below-fee deposit recovery choices; operation not submitted"
+    },
+    {
+      "action": "press",
+      "role": "dialog",
+      "name": "Deposit recovery",
+      "exact": true,
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open deposit details\"]:has(.zkm-activity-row__amount:text-is(\"$4200\"))"
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit details",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "above-cap-detail.png",
+      "state": "Above-cap deposit detail"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Recover",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "above-cap-detail-controls.png",
+      "state": "Above-cap deposit detail final controls"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Recover",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit recovery",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit details",
+      "exact": true,
+      "state": "hidden"
+    },
+    {
+      "action": "screenshot",
+      "file": "above-cap-form.png",
+      "state": "Above-cap deposit manual recovery form; operation not submitted"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-modal",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "above-cap-form-controls.png",
+      "state": "Above-cap deposit recovery choices; operation not submitted"
+    },
+    {
+      "action": "press",
+      "role": "dialog",
+      "name": "Deposit recovery",
+      "exact": true,
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open deposit details\"]:has(.zkm-activity-row__amount:text-is(\"$18\"))"
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit details",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "stuck-sweep-detail.png",
+      "state": "Stuck sweepable deposit detail"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Sweep manually",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "stuck-sweep-detail-controls.png",
+      "state": "Stuck sweepable deposit detail final controls"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Sweep manually",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit recovery",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit details",
+      "exact": true,
+      "state": "hidden"
+    },
+    {
+      "action": "screenshot",
+      "file": "stuck-sweep-form.png",
+      "state": "Stuck sweepable deposit manual recovery form; operation not submitted"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-modal",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "stuck-sweep-form-controls.png",
+      "state": "Stuck sweepable deposit recovery choices; operation not submitted"
+    },
+    {
+      "action": "press",
+      "role": "dialog",
+      "name": "Deposit recovery",
+      "exact": true,
+      "key": "Escape"
+    }
+  ],
+  "finalScreenshot": false
+}

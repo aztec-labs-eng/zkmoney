@@ -1,0 +1,70 @@
+# Local UI audit inputs
+
+This directory freezes required capture cells, records provenance around the existing `ui:capture` command, and builds report inputs from explicit run roots. It does not publish artifacts. The committed `bounded-spec.json` covers ULT-786 tooling and plan implementation checks on the approved ULT-784 base. It is not the final integrated acceptance catalog.
+
+Use a clean worktree with private dependencies, compiled workspace packages and contract artifacts. Install with the approved lockfile and build the workspace dependencies as described in `../ui-capture/README.md`. Inspect realpaths before builds that remove generated output. Do not run a final integrated matrix until the manager releases the reviewed ULT-785 base.
+
+## Freeze, capture, inspect and aggregate
+
+Run these commands from `packages/web-wallet`. Every output must be a new file or run directory outside a repository under `/tmp`.
+
+```sh
+node scripts/ui-audit/cli.mjs freeze \
+  --spec scripts/ui-audit/bounded-spec.json \
+  --worktree /tmp/obsidion-ult-786 \
+  --output /tmp/ult786-bounded-v1/manifest.json
+
+node scripts/ui-audit/cli.mjs run \
+  --manifest /tmp/ult786-bounded-v1/manifest.json \
+  --cell withdraw-ready-quote/390x667-dark \
+  --worktree /tmp/obsidion-ult-786 --port 5786 \
+  --browser-cache /mnt/user-data/theo/.cache/ms-playwright \
+  --output /tmp/ult786-bounded-v1/ready-quote
+
+node scripts/ui-audit/cli.mjs aggregate \
+  --manifest /tmp/ult786-bounded-v1/manifest.json \
+  --run-root /tmp/ult786-bounded-v1/ready-quote \
+  --output /tmp/ult786-bounded-v1/report-inputs-pending.json \
+  --template /tmp/ult786-bounded-v1/inspections.json
+```
+
+The example runs one cell. Aggregation exits 1 because the other cells and visual inspection are missing. This is expected. The JSON lists each missing cell and gives a pending inspection template for media that passed runtime and geometry validation. Inspect the actual screenshots and recordings before changing a template entry to `pass`. Record the reviewer, inspection time and concrete notes. A failed or uninspected item must remain `fail` or `pending`. Rerun aggregation with `--inspections FILE` and a new output filename.
+
+Repeat `--run-root` for every cell, including cells captured by another operator in another worktree. There is no ownership inference from directory names or ports. Both worktrees must match the frozen commit, tree, plans and fixture inputs. A run retains its own worktree path, branch, timestamps, command, generated input hashes, report hash and media hashes. Only explicitly supplied roots participate; there is no recursive discovery of old captures.
+
+The runner invokes `scripts/ui-capture/capture.mjs` in the supplied worktree. It records a clean source snapshot and hashes generated runtime inputs before and after that process. `audit-start.json` reserves the output root. `audit-run.json` records completion or failure. A failed run cannot be accepted, and its files cannot be silently overwritten. Choose a new root for a retry and submit only the intended successful run. Keep excluded attempts in the report's historical context when they explain a defect or fix.
+
+## Catalog and acceptance rules
+
+A specification lists plans, fixture/input paths, generated runtime input roots, assertions, external gates and required environments. `matrices` expands plan IDs across named environments; `cells` can add explicit representative boundary, inset or desktop cases. The frozen manifest contains the complete explicit cell list, source commit/tree, specification hash, original plan definitions, plan hashes, input hashes and required screenshot names/states. A cell fixes viewport, browser color preference, safe-area overrides and recording requirement. Required screenshot coverage is independent of recording coverage. The bounded catalog records only the short-phone dark cell for each plan.
+
+Freezing requires a clean worktree. Final integrated scope additionally requires a `sourceApproval` object with the exact `commit`, an `owner` and a `reference` to the manager's release/review record. The tool records this supplied approval; it does not independently approve a source or prove that an external reviewer is authorized. Freeze a new manifest after any source, fixture, plan or matrix change. Previous run and inspection receipts cannot satisfy a new manifest.
+
+Aggregation rejects missing, duplicate or unexpected cells; failed steps; missing isolation arrays or attempted external/service requests; changed source, fixture environment, report or media hashes; missing states; document overflow; and sheets outside the recorded viewport. It verifies all required screenshots, not only `report.ok`. It also checks recorded video size and duration. A byte hash establishes artifact identity; it does not establish that an image is legible or a recording shows the expected behavior.
+
+Each screenshot and required recording needs a separate inspection entry bound to its cell, report hash, receipt hash and media hash. Review timestamps must follow capture completion. Review records are explicit attestations: the tool cannot prove that someone actually viewed the media. Document width and sheet bounds are only geometry checks. Review content, clipping, readable text, controls, focus, navigation and state interpretation through actual visual inspection and focused behavioral evidence.
+
+`localEvidenceComplete` means every required capture and inspection record passed these checks. `finalAcceptance` also requires `final-integrated` scope and every external gate to pass. A pre-final implementation check can never produce final acceptance. External gate passes require a named owner, exact `sourceCommit`, `checkedAt`, notes and hashed local evidence files. Device, design, deployed origin, effective camera policy, preview workflow, live transaction requirements and Randy-owned ULT-826 report publication remain pending until their actual evidence exists. A successful workflow that skipped deployment is not a deployed preview. An unauthenticated foundation-preview 401 response is not evidence of the authenticated final app's camera policy.
+
+Historical owner evidence is linked under `historicalEvidence` and never counted as a newly run cell. Preserve the original capture commits and hashes even when the code was later rebased. The original ULT-784 manifest contains mixed fbecb/d27/f901 source identities. The ready-quote plan records its original manager input hash and f901 source, but its final audit cell must use the new committed plan on the final released source.
+
+## New plan scope
+
+| Plan | Evidence and limits |
+| --- | --- |
+| `deposit-recovery` | Below-fee, above-cap and stuck deposits; detail-to-recovery handoff and final controls. No recovery or sweep submission. |
+| `withdrawal-recovery` | Delayed and already-submitted withdrawal details; manual finalization form and trial hit testing. No finalization submission. |
+| `contact-edit-delete`, `contact-delete-l2` | Real local demo-store edits, long alias, Keep and Delete. No registry or chain completion. |
+| `carousel-consent-decline`, `carousel-consent-allow`, `carousel-consent-escape` | Existing post-signup mock and real local consent choices. Identity-free route guard after dismissal; no signup completion or telemetry delivery. |
+| `rating-feedback` | Separate rating modal, Good/Bad, optional note, simulated failure/retry/success and dismissal. No feedback is transmitted. |
+| `withdraw-ready-quote` | Waits for the existing ready estimate before amount/review captures; exact last ETH option reachability. Illustrative quote only; no swap execution or recipient credit. |
+
+Browser deposit recovery uses the connected wallet as the paid address. The typed destination field belongs to the desktop bridge flow and is outside these phone plans. Existing operation tests can support recovery/finalization behavior; their titles or simulated capture results do not prove live transaction completion. Preserve the ULT-784 interpretations: visitor `working.png` already shows confirmation wait, ordinary withdrawal result is `Confirming on Aztec`, and ordinary `withdraw-swap` screenshots show loading estimates. Only the separate ready-quote plan waits for the settled illustrative estimate.
+
+## Tool tests
+
+```sh
+node --test scripts/ui-audit/test/*.test.mjs
+```
+
+Tests use explicitly synthetic files under temporary directories. They do not launch the wallet, inspect real images or claim device, design or transaction acceptance.

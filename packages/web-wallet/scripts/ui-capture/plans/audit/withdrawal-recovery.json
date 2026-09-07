@@ -1,0 +1,109 @@
+{
+  "scenario": "activity",
+  "path": "/activity",
+  "ready": {
+    "selector": ".ww-activity__list"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open withdrawal details\"]:has(.zkm-activity-row__amount:text-is(\"-210 DAI\"))"
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Withdrawal details",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "delayed-detail.png",
+      "state": "Seeded delayed withdrawal detail"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-modal",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "delayed-detail-controls.png",
+      "state": "Seeded delayed withdrawal detail final controls"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Finalize manually",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Withdrawal recovery",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Withdrawal details",
+      "exact": true,
+      "state": "hidden"
+    },
+    {
+      "action": "screenshot",
+      "file": "manual-form.png",
+      "state": "Manual finalization form; operation not submitted"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Finalize this withdrawal",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "manual-form-controls.png",
+      "state": "Manual finalization control reachable without submission"
+    },
+    {
+      "action": "press",
+      "role": "dialog",
+      "name": "Withdrawal recovery",
+      "exact": true,
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open withdrawal details\"]:has(.zkm-activity-row__amount:text-is(\"-48 DAI\"))"
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Withdrawal details",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "submitted-detail.png",
+      "state": "Seeded submitted withdrawal detail"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-modal",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "submitted-detail-controls.png",
+      "state": "Seeded submitted withdrawal detail final controls"
+    },
+    {
+      "action": "press",
+      "role": "dialog",
+      "name": "Withdrawal details",
+      "exact": true,
+      "key": "Escape"
+    }
+  ],
+  "finalScreenshot": false
+}
