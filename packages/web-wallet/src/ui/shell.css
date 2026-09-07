@@ -4340,14 +4340,14 @@
     width: 44px;
     height: 44px;
     border-radius: 50%;
-    color: #fff;
+    color: rgba(255, 255, 255, 0.6);
   }
   .ww-share-tag__close::before {
     content: "";
     position: absolute;
     inset: 7px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.12);
   }
   .ww-share-tag-modal .ww-share-tag__head {
     padding-inline: 20px;
