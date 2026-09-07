@@ -4,8 +4,14 @@ import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/brow
 /**
  * The passkey policy on a real Chromium ceremony. A laptop asks a roaming authenticator (the
  * phone's stand-in) and binds the account to slot `first`; a phone keeps its own and binds to
- * `second`; a laptop answered locally, or a phone answered by another device, is refused before
- * anything is written. Only the creation step runs — the claim behind it is another spec's job.
+ * `second`; a phone answered by another device is refused before anything is written. Only the
+ * creation step runs — the claim behind it is another spec's job.
+ *
+ * The mirror case, a laptop answered by its own platform authenticator, is not here: Chromium
+ * filters authenticators by the requested attachment, so a cross-device request is never offered
+ * the internal one and the sheet waits for a device that will not arrive — the wallet's refusal
+ * never runs, and nothing fails either. That route check is covered against the ceremony's own
+ * responses in the passkey route matrix.
  */
 
 const IDENTITY_MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
@@ -69,17 +75,6 @@ test.describe("laptop", () => {
     forwardBrowserProblems(page)
     await startCreation(page)
     await expectRecordedSlot(page, "first")
-  })
-
-  test("a passkey answered locally is refused and nothing is written", async ({
-    context,
-    page,
-  }) => {
-    test.setTimeout(120_000)
-    await addVirtualAuthenticator(context, page, "phone")
-    forwardBrowserProblems(page)
-    await startCreation(page)
-    await expectRefused(page, /Use your phone/)
   })
 })
 
