@@ -15,9 +15,15 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const h = vi.hoisted(() => ({ probePhoneReach: vi.fn(async () => "unknown") }))
+const h = vi.hoisted(() => ({
+  probePhoneReach: vi.fn(async () => "unknown"),
+  useLaptopRoute: vi.fn(),
+}))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ probePhoneReach: h.probePhoneReach }),
+  getAuthService: () => ({
+    probePhoneReach: h.probePhoneReach,
+    useLaptopRoute: h.useLaptopRoute,
+  }),
 }))
 
 const { useCeremonyGate, isGateCancelled } = await import("../src/features/identity/ceremonyGate")
@@ -37,6 +43,7 @@ const mount = (posture: DevicePosture) =>
 
 beforeEach(() => {
   h.probePhoneReach.mockReset().mockResolvedValue("unknown")
+  h.useLaptopRoute.mockReset()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -52,6 +59,8 @@ describe("useCeremonyGate", () => {
     await act(async () => handle.gate())
     expect(h.probePhoneReach).not.toHaveBeenCalled()
     expect(container.textContent).toBe("idle")
+    // Its own passkey is the only route a phone can take, so nothing steers its sheet.
+    expect(h.useLaptopRoute).not.toHaveBeenCalled()
   })
 
   it("a laptop probes, waits for the user, and resolves on proceed", async () => {
@@ -70,10 +79,24 @@ describe("useCeremonyGate", () => {
 
     const state = handle.state
     if (state.kind !== "awaiting-action") throw new Error("expected the phone steps")
-    await act(async () => state.proceed())
+    await act(async () => state.proceed("hybrid"))
     await promise
     expect(settled).toBe(true)
     expect(container.textContent).toBe("idle")
+  })
+
+  it("hands the picked route to the service, so the browser opens on that device", async () => {
+    await mount("laptop")
+    let promise!: Promise<void>
+    await act(async () => {
+      promise = handle.gate()
+    })
+    await flush()
+    const state = handle.state
+    if (state.kind !== "awaiting-action") throw new Error("expected the phone steps")
+    await act(async () => state.proceed("security-key"))
+    await promise
+    expect(h.useLaptopRoute).toHaveBeenCalledWith(["security-key"])
   })
 
   it("a browser below the floor refuses", async () => {
@@ -102,7 +125,7 @@ describe("useCeremonyGate", () => {
     if (state.kind !== "awaiting-action") throw new Error("expected the steps")
     // The steps read this to name the route this browser actually has.
     expect(state.reach).toBe("no-hybrid")
-    await act(async () => state.proceed())
+    await act(async () => state.proceed("hybrid"))
     await promise
     expect(settled).toBe(true)
   })
@@ -193,13 +216,13 @@ describe("useCeremonyGate", () => {
     })
     await flush()
     expect(isGateCancelled(first)).toBe(true)
-    await act(async () => stale.proceed())
+    await act(async () => stale.proceed("hybrid"))
     await flush()
     expect(second).toBe(false)
     expect(container.textContent).toBe("awaiting-action")
     const live = handle.state
     if (live.kind !== "awaiting-action") throw new Error("expected the second waiter")
-    await act(async () => live.proceed())
+    await act(async () => live.proceed("hybrid"))
     await flush()
     expect(second).toBe(true)
   })

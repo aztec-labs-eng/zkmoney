@@ -68,15 +68,22 @@ describe("refusalFor", () => {
 })
 
 describe("copy", () => {
-  it("carries the two steps, a caption and both labels, naming both routes", () => {
+  it("carries the two steps, a caption and a cancel, naming both routes", () => {
     expect(PHONE_STEPS_COPY.steps).toHaveLength(2)
-    expect(PHONE_STEPS_COPY.steps[1]).toContain("QR code")
     expect(PHONE_STEPS_COPY.caption).toContain("passkey")
     expect(PHONE_STEPS_COPY.cancelLabel).toBe("Cancel")
     // A laptop cannot tell where the passkey lives, so neither route may be the only one offered.
     const shown = [...PHONE_STEPS_COPY.steps, PHONE_STEPS_COPY.caption].join(" ")
     expect(shown).toMatch(/phone/i)
     expect(shown).toMatch(/security key/i)
+  })
+
+  it("offers one button per route a laptop may take, each with the hint that opens it", () => {
+    expect(PHONE_STEPS_COPY.routes.map((route) => route.hint)).toEqual(["hybrid", "security-key"])
+    expect(PHONE_STEPS_COPY.routes[0]!.label).toMatch(/QR/i)
+    expect(PHONE_STEPS_COPY.routes[1]!.label).toMatch(/security key/i)
+    // The browser this cannot reach a phone has one route, so it gets one button.
+    expect(PHONE_STEPS_COPY.noPhone.routes.map((route) => route.hint)).toEqual(["security-key"])
   })
 
   it("names the iOS floor", () => {
@@ -88,7 +95,11 @@ describe("copy", () => {
     expect(noPhone.steps).toHaveLength(2)
     // What the user is told to do may not name a route this browser lacks; the caption may still
     // explain why the phone is out.
-    const todo = [noPhone.hero.title, ...noPhone.steps, noPhone.continueLabel].join(" ")
+    const todo = [
+      noPhone.hero.title,
+      ...noPhone.steps,
+      ...noPhone.routes.map((route) => route.label),
+    ].join(" ")
     expect(todo).toMatch(/security key/i)
     expect(todo).not.toMatch(/scan|QR|phone/i)
     expect(noPhone.caption).toMatch(/only copy/i)

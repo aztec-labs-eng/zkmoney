@@ -34,10 +34,7 @@ import {
 } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import {
-  getActiveCredentialId,
-  getActiveStorageId,
-} from "../../platform/storage/activeStorage"
+import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
   buildRetrySignDeps,
   claimTag,
@@ -1279,7 +1276,7 @@ export function OnboardingScreen({
           actions={
             termsBusy && gateState.kind === "awaiting-action" ? (
               <PhoneSteps
-                onContinue={gateState.proceed}
+                onChoose={gateState.proceed}
                 onCancel={cancelModalOp}
                 reach={gateState.reach}
               />
@@ -1365,7 +1362,7 @@ export function OnboardingScreen({
             <>
               {gateState.kind === "awaiting-action" && (
                 <PhoneSteps
-                  onContinue={gateState.proceed}
+                  onChoose={gateState.proceed}
                   onCancel={cancelGate}
                   reach={gateState.reach}
                 />

@@ -1265,6 +1265,23 @@ button {
   margin-top: 4px;
 }
 
+/* The second route: a quieter button, so the phone stays the obvious answer. */
+.lcw-phone-steps__alt {
+  width: 100%;
+  padding: 14px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius-full, 9999px);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.lcw-phone-steps__alt:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+}
+
 .lcw-ios-notice {
   margin: 0;
   font-size: 12px;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import {
+  type PasskeyHint as WebAuthnHint,
   type PhoneReach,
   PhoneUnreachableError,
   currentDevicePosture,
@@ -203,17 +204,21 @@ export function Register({ onClose }: { onClose: () => void }) {
     await runComplete()
   }
 
-  /** Runs the ceremony `attempt` names, then reserves; a policy refusal or a cancel is caught. */
-  const runSelectAndReserve = async () => {
+  /**
+   * Runs the ceremony `attempt` names on the route the user picked, then reserves; a policy refusal
+   * or a cancel is caught. A phone picks no route: its own passkey is the only one it can use.
+   */
+  const runSelectAndReserve = async (laptopHints?: readonly WebAuthnHint[]) => {
     const a = attempt.current
     if (!a) return
     setStep({
       id: "busy",
-      label: a.entry === "create" ? "Creating account with passkey…" : "Entering with your passkey…",
+      label:
+        a.entry === "create" ? "Creating account with passkey…" : "Entering with your passkey…",
     })
     ping("campaign_reserve_started")
     try {
-      await selectCampaignIdentity(a.entry, a.handle)
+      await selectCampaignIdentity(a.entry, a.handle, laptopHints)
     } catch (err) {
       onCeremonyError(err, a.from)
       return
@@ -294,7 +299,7 @@ export function Register({ onClose }: { onClose: () => void }) {
       <Modal onClose={() => setStep({ id: from })}>
         <div className="lcw-sheet-form">
           <PhoneSteps
-            onContinue={() => void runSelectAndReserve()}
+            onChoose={(hint) => void runSelectAndReserve([hint])}
             onCancel={() => setStep({ id: from })}
             reach={step.reach}
           />
@@ -346,7 +351,10 @@ export function Register({ onClose }: { onClose: () => void }) {
             </GradientButton>
             <p className="lcw-sheet-form__alt">
               Already have an account?{" "}
-              <button className="lcw-textlink" onClick={() => void beginEntry("passkey", "explain")}>
+              <button
+                className="lcw-textlink"
+                onClick={() => void beginEntry("passkey", "explain")}
+              >
                 Show passkeys
               </button>
             </p>
@@ -476,7 +484,10 @@ export function Register({ onClose }: { onClose: () => void }) {
               Tag not available.{" "}
               {/* The holder (no session: expired, cleared, another browser) refreshes it with the
                   same passkey; the claim server only refuses a DIFFERENT key. */}
-              <button className="lcw-field__link" onClick={() => void beginEntry("passkey", "pick")}>
+              <button
+                className="lcw-field__link"
+                onClick={() => void beginEntry("passkey", "pick")}
+              >
                 Yours? Enter with your passkey
               </button>
             </p>
