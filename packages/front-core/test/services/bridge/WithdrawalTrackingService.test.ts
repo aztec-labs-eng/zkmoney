@@ -93,6 +93,7 @@ function makeEscrowReader(overrides: Partial<SwapEscrowReader> = {}): SwapEscrow
     isDeployed: vi.fn(async () => false),
     deploySimulates: vi.fn(async () => true),
     executedTxHash: vi.fn(async () => undefined),
+    recoveredTxHash: vi.fn(async () => undefined),
     ...overrides,
   }
 }
@@ -791,27 +792,26 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(store.get("w1")?.phase).toBe("swapping")
     })
 
-    it("a recoverable escrow emptied after a recovery was sent is recovered, log or not", async () => {
+    it("a recoverable escrow emptied by a recovery is recovered, from the escrow's log", async () => {
       const store = await seedStore()
       const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
       const tracker = await releasedSwap(store, reader)
-      await store.patch(L2TX_1, {
-        phase: "recoverable",
-        recoveryTxHash: EXEC_TX,
-        recoveryTarget: RECIPIENT,
-      })
       ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
       ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      ;(reader.recoveredTxHash as ReturnType<typeof vi.fn>).mockResolvedValue({
+        txHash: EXEC_TX,
+        target: RECIPIENT,
+      })
       await tracker.syncOnce()
       const recovered = store.get("w1")!
       expect(recovered.phase).toBe("recovered")
       expect(recovered.recoveryTxHash).toBe(EXEC_TX)
       expect(recovered.recoveryTarget).toBe(RECIPIENT)
       expect(recovered.endTime).toBeGreaterThan(0)
-      expect(reader.executedTxHash).not.toHaveBeenCalled()
+      expect(reader.recoveredTxHash).toHaveBeenCalledWith(ESCROW)
     })
 
-    it("a recoverable escrow emptied with no recovery sent ran its swap, even without a log", async () => {
+    it("a recoverable escrow emptied with no log of either kind settles done", async () => {
       const store = await seedStore()
       const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
       const tracker = await releasedSwap(store, reader)
@@ -911,11 +911,8 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(canSelfExecuteSwap({ ...swapping(), phase: "finalizing_l1" }, now)).toBe(false)
     })
 
-    it("offers recovery on a parked recoverable record with args, until one is submitted", () => {
+    it("offers recovery on a parked recoverable record with args", () => {
       expect(canRecoverSwap({ ...swapping(), phase: "recoverable" })).toBe(true)
-      expect(canRecoverSwap({ ...swapping(), phase: "recoverable", recoveryTxHash: EXEC_TX })).toBe(
-        false,
-      )
       expect(canRecoverSwap({ ...swapping(), phase: "recoverable", swapNonce: undefined })).toBe(
         false,
       )

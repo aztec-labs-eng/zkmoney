@@ -13,7 +13,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { SwapEscrowFactoryAbi, type SwapEscrowArgs } from "@oxide/l1-contracts"
+import { SwapEscrowAbi, SwapEscrowFactoryAbi, type SwapEscrowArgs } from "@oxide/l1-contracts"
 
 export interface SwapEscrowReader {
   /** DAI held at the escrow. Zero once the swap ran or the DAI was recovered. */
@@ -30,6 +30,16 @@ export interface SwapEscrowReader {
    * RPC failure throws so the caller retries rather than reading it as "no swap".
    */
   executedTxHash(factory: Address, escrow: Address): Promise<Hex | undefined>
+  /**
+   * The escrow's `SwapEscrowRecovered` log: which tx moved the DAI out, and where. Undefined when none
+   * is in the lookback window; an RPC failure throws.
+   */
+  recoveredTxHash(escrow: Address): Promise<SwapEscrowRecovery | undefined>
+}
+
+export interface SwapEscrowRecovery {
+  txHash: Hex
+  target: Address
 }
 
 export interface SwapEscrowReaderConfig {
@@ -92,22 +102,45 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
   }
 
   async executedTxHash(factory: Address, escrow: Address): Promise<Hex | undefined> {
+    const hit = await this.findLog((fromBlock, toBlock) =>
+      this.client.getContractEvents({
+        address: factory,
+        abi: SwapEscrowFactoryAbi,
+        eventName: "SwapEscrowExecuted",
+        args: { escrow },
+        fromBlock,
+        toBlock,
+        strict: true,
+      }),
+    )
+    return hit?.transactionHash
+  }
+
+  async recoveredTxHash(escrow: Address): Promise<SwapEscrowRecovery | undefined> {
+    const hit = await this.findLog((fromBlock, toBlock) =>
+      this.client.getContractEvents({
+        address: escrow,
+        abi: SwapEscrowAbi,
+        eventName: "SwapEscrowRecovered",
+        fromBlock,
+        toBlock,
+        strict: true,
+      }),
+    )
+    return hit ? { txHash: hit.transactionHash, target: hit.args.target } : undefined
+  }
+
+  /** The first mined log `fetch` yields, scanning the lookback window in bounded chunks. */
+  private async findLog<T extends { transactionHash: Hex | null }>(
+    fetch: (fromBlock: bigint, toBlock: bigint) => Promise<T[]>,
+  ): Promise<(T & { transactionHash: Hex }) | undefined> {
     const toBlock = await this.client.getBlockNumber()
     const fromBlock = toBlock > this.maxLookbackBlocks ? toBlock - this.maxLookbackBlocks : 0n
     for (let start = fromBlock; start <= toBlock; start += this.logRangeBlocks) {
       const end =
         start + this.logRangeBlocks - 1n < toBlock ? start + this.logRangeBlocks - 1n : toBlock
-      const logs = await this.client.getContractEvents({
-        address: factory,
-        abi: SwapEscrowFactoryAbi,
-        eventName: "SwapEscrowExecuted",
-        args: { escrow },
-        fromBlock: start,
-        toBlock: end,
-        strict: true,
-      })
-      const hit = logs.find((log) => log.transactionHash)
-      if (hit?.transactionHash) return hit.transactionHash
+      const hit = (await fetch(start, end)).find((log) => log.transactionHash)
+      if (hit) return hit as T & { transactionHash: Hex }
     }
     return undefined
   }

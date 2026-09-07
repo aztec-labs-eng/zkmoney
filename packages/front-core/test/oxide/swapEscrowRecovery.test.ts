@@ -161,7 +161,6 @@ describe("runSwapEscrowRecovery", () => {
     })
     expect(channel.sendTransaction).toHaveBeenCalledWith(ESCROW, "0xfeedface")
     expect(store.patch.mock.calls).toEqual([
-      [L2TX, { phase: "recoverable", recoveryTxHash: HASH, recoveryTarget: TARGET, reorgEpoch: 2 }],
       [L2TX, { phase: "recovered", recoveryTxHash: HASH, recoveryTarget: TARGET, reorgEpoch: 2 }],
     ])
   })
@@ -189,12 +188,10 @@ describe("runSwapEscrowRecovery", () => {
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
-  it("keeps the phase when the transaction reverts, with the sent tx on the record", async () => {
+  it("leaves the record alone when the transaction reverts", async () => {
     const { deps, store, channel } = makeDeps()
     channel.waitForReceipt.mockResolvedValue(false)
     await expect(runSwapEscrowRecovery(deps)).rejects.toThrow(/reverted/)
-    expect(store.patch.mock.calls).toEqual([
-      [L2TX, { phase: "recoverable", recoveryTxHash: HASH, recoveryTarget: TARGET, reorgEpoch: 2 }],
-    ])
+    expect(store.patch).not.toHaveBeenCalled()
   })
 })

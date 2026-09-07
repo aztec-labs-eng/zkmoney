@@ -12,7 +12,7 @@
  *
  *   finalizing_l1 → swapping → done            (escrow emptied by the swap)
  *                 → swapping → recoverable       (funded, and `deployAndExecute` reverts: the route cannot deliver)
- *                            → recovered         (the user's recoverERC20 emptied it; written by the recovery)
+ *                            → recovered         (the user's recoverERC20 emptied it: the `SwapEscrowRecovered` log)
  *
  * The hook (`useWithdrawFlow`) writes the pre-mine `submitting` row, submits the
  * burn, then `markMined` + `watch(record)` to arm this service. From there each
@@ -159,11 +159,7 @@ export function canSelfExecuteSwap(
 
 /** Whether the escrow's DAI can be signed back out: parked `recoverable`, with rebuildable args. */
 export function canRecoverSwap(record: WithdrawalRecord): boolean {
-  return (
-    record.phase === "recoverable" &&
-    swapEscrowTarget(record) !== undefined &&
-    !record.recoveryTxHash
-  )
+  return record.phase === "recoverable" && swapEscrowTarget(record) !== undefined
 }
 
 /**
@@ -500,9 +496,8 @@ export class WithdrawalTrackingService {
 
   /**
    * The escrow leg of a swap record. The escrow's DAI is the ground truth: gone from a deployed
-   * escrow means the swap ran, or the user's recovery did — the recovery stamps its tx on the
-   * record before waiting for the receipt, so that stamp is what tells the two apart; still there
-   * means nobody has run it, and a `deployAndExecute` simulation says whether anybody can.
+   * escrow means the swap ran or the user's recovery did, and the logs tell the two apart; still
+   * there means nobody has run it, and a `deployAndExecute` simulation says whether anybody can.
    */
   private async stepSwap(record: WithdrawalRecord): Promise<void> {
     const reader = this.swapEscrowReader
@@ -516,13 +511,21 @@ export class WithdrawalTrackingService {
 
     if (balance === 0n) {
       if (!deployed) return // release not indexed yet, or balance read raced it — defer
-      if (record.recoveryTxHash) {
-        await this.store.patch(l2TxHash, { phase: "recovered", reorgEpoch: record.reorgEpoch })
-        return
-      }
       // A failed log read throws and the tick retries: read as "no log" it would misreport.
       const factory = target?.factory ?? record.swapEscrowFactory
-      const executed = factory ? await reader.executedTxHash(factory, record.swapEscrow) : undefined
+      const [executed, recovered] = await Promise.all([
+        factory ? reader.executedTxHash(factory, record.swapEscrow) : undefined,
+        reader.recoveredTxHash(record.swapEscrow),
+      ])
+      if (recovered && !executed) {
+        await this.store.patch(l2TxHash, {
+          phase: "recovered",
+          recoveryTxHash: recovered.txHash,
+          recoveryTarget: recovered.target,
+          reorgEpoch: record.reorgEpoch,
+        })
+        return
+      }
       await this.store.patch(l2TxHash, {
         phase: "done",
         swapExecuteTxHash: executed ?? record.swapExecuteTxHash,

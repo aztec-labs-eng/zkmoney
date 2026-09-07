@@ -157,14 +157,6 @@ export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promi
   )
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   logger.log(`[swapEscrow] recovery tx ${hash} sent — awaiting receipt`)
-  // Stamped before the receipt: the tracker settles an emptied escrow from this stamp, and an
-  // interrupted wait would otherwise leave it unable to tell a recovery from a swap.
-  await deps.store.patch(recordKey(record), {
-    phase: record.phase,
-    recoveryTxHash: hash,
-    recoveryTarget: deps.target,
-    reorgEpoch: record.reorgEpoch,
-  })
   if (!(await deps.channel.waitForReceipt(hash))) {
     throw new Error(`recovery transaction ${hash} reverted`)
   }
