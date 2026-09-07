@@ -14,7 +14,8 @@
  * All canonical-side: a v5-band CCIP read. No v4 realm, no ambient-toolchain flip.
  */
 import type { Address, Chain, PublicClient } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import type { Network } from "@obsidion/core/constants"
+import { extractPinnedOxideEnvTuple, pinnedEntryPolicy } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { GENERATIONS } from "@obsidion/core/constants"
 import { RegistryTagResolver, type RegistryTagResolution } from "@obsidion/front-core"
@@ -31,9 +32,11 @@ export interface ReclaimDepsPrimitives {
   userTag: string
   /** The v5 account the app discovers/claims SIPA deposits with — the record must name it. */
   v5Account: string
-  /** The canonical oxide manifest URL + version (config's `getOxideEnvProfile()`). */
+  /** The canonical oxide manifest URL + portal (config's `getOxideEnvProfile()`). */
   manifestUrl: string
-  manifestVersion: string
+  portal: string
+  network: Network
+  expectedGitSha?: string
   /** CCIP-capable L1 read client for the resolve. */
   publicClient: PublicClient
   /** L1 chain (its id gates the Registry read). */
@@ -99,9 +102,11 @@ export function assertRecipientIsSelf(
 /** Load + validate the canonical oxide tuple (both registries, ensDomain). */
 async function loadCanonicalTuple(
   p: ReclaimDepsPrimitives,
-): Promise<OxideEnvTuple & { registry: string; accountMetadataRegistry: string; ensDomain: string }> {
+): Promise<
+  OxideEnvTuple & { registry: string; accountMetadataRegistry: string; ensDomain: string }
+> {
   const manifest = await (await fetch(p.manifestUrl)).json()
-  const { tuple } = extractOxideEnvTuple(manifest, p.manifestVersion)
+  const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: p.portal }, pinnedEntryPolicy(p))
   const { registry, accountMetadataRegistry, ensDomain } = tuple
   if (!registry || !accountMetadataRegistry || !ensDomain) {
     throw new Error(

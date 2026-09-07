@@ -6,7 +6,7 @@
  * `--inliner-aggressiveness 0` flag oxide's deploy pipeline uses.
  *
  * `VERIFY_ONCHAIN_CLASS_ID=1` is the check that matters: it resolves the live instance from the
- * staging manifest's `v5.current.l2SipaBroadcaster` and compares the class the wallet's PXE would
+ * entry `OXIDE_PORTAL` pins in `OXIDE_MANIFEST_URL` and compares the class the wallet's PXE would
  * have to register against. A divergence there means every SIPA boot fails with "No artifact
  * registered for contract class".
  *

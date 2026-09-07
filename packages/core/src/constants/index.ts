@@ -299,8 +299,8 @@ export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META
  * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
 export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 
-/** Fixed sandbox configure-password (sandbox chains are disposable; its hash is baked into the
- * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
+/** Fixed sandbox configure-password (sandbox chains are disposable). Other tiers hold theirs in
+ * SSM (`deploy/CLAIM_FPC_PASSWORD`). */
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"
 
 /** Fixed sandbox PasswordFPC password, so the self-funded bootstrap can be exercised on a sandbox
@@ -324,47 +324,6 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_000_000
-
-/** Deploy salts, ASCII `claim_fpc_v<n>` packed as one field. Held per network by the fallback entries
- *  below, so one network needing a fresh instance cannot move another's counterfactual. */
-export const CLAIM_FPC_SALT_V3 =
-  "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
-export const CLAIM_FPC_SALT_V4 =
-  "0x0000000000000000000000000000000000000000636c61696d5f6670635f7634"
-
-/**
- * Fallback counterfactual ClaimFPC addresses per network: the deploy salt, the poseidon2 hash of
- * the tier's configure password, and the address those two fix together with the current claim_fpc
- * class. Oxide seeds the salt and publishes `(fpcBeneficiary, fpcBeneficiarySalt)` in their env
- * manifest, and `resolveClaimFpcPin` (backend) prefers that pair; these entries cover manifests
- * predating it. Guarded twice: the sdk's `claimFpcAddressPin` test recomputes each entry from the
- * freshly built artifact (a contract, salt or password change moves the address and fails it), and
- * both deploy paths refuse a counterfactual that diverges from whichever source they resolved.
- */
-export const CLAIM_FPC_ADDRESS_PINS: Partial<
-  Record<Network, { salt: string; passwordHash: string; address: string }>
-> = {
-  [Network.SANDBOX]: {
-    salt: CLAIM_FPC_SALT_V3,
-    passwordHash: "0x25f049a9a0822bed12e1ebee30d3d36497e7c6fe5befbd4075f5fc5a04ef22fa",
-    address: "0x07df4c876e4f73006384b33ffe22d5c3a520371ab566363d72d605cc983a1fe4",
-  },
-  // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this). On v4 because oxide moved
-  // the staging AccountRegistry + OxideAccountFactory, and the eligibility constants ClaimFPC
-  // binds to them are immutable once configured.
-  [Network.TESTNET]: {
-    salt: CLAIM_FPC_SALT_V4,
-    passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x301e0d78cb62589b90783f89035e54228a868cadb47fc9e01d8b85df945e2b8f",
-  },
-  // Mainnet reuses the staging password but keeps its own salt: the address preimage carries no
-  // chain id, so a shared salt makes every staging redeploy move mainnet's counterfactual too.
-  [Network.MAINNET]: {
-    salt: CLAIM_FPC_SALT_V3,
-    passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x05ac477bf41097536a2279570bbe38a536bf2666c916f0efe422c2f03797bb1c",
-  },
-}
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -529,31 +488,8 @@ export const AZTEC_API_KEY_HEADER = "x-api-key"
 export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 
 // ── Oxide env-registry ───────────────────────────────────────────────
-// The oxide pointer (manifest URL + pinned version key) arrives via the config
-// profile's version — or an explicit env selector in wallet-mobile — and the
-// oxide-owned values behind it (enclaveUrl, portal, token, l2Token) roll at
-// runtime, fetched as one atomic tuple by OxideEnvRegistryClient in
-// @obsidion/contracts.
-//
-// "v1" is the prod stream deployed from oxide `main` (its tuple's rollupVersion
-// matches the canonical GENERATIONS entry); "v5" is the stream the wallet ran
-// before it; "v4" is the frozen band's stream, still read by the migration exit.
-// The manifest's other keys (vtest, mitch, alvaro) are personal dev streams:
-// never pin those, and never follow "latest".
-//
-// The `versions.*` stack key `deploySandboxOxide.ts` writes into the local sandbox.json —
-// oxide's stack name, unrelated to the wallet's rollup generation. Every sandbox consumer
-// (ClaimFPC deploy, fund/enclave/roll scripts, the relayer runner's OXIDE_VERSION default)
-// must look up the same key or fail with `no entry for pinned version`.
-export const OXIDE_SANDBOX_VERSION_KEY = "v4"
-//
-// dev.json must NEVER ship in a released binary — wallet-mobile's release
-// guard throws on it in non-dev builds. It is reachable only via the
-// EXPO_PUBLIC_OXIDE_ENV=dev selector plus the local-smoke escape hatch in
-// wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
-export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v1", "v3", "v4", "v5"]
 
-// Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
+// Mainnet a1 values the app supplies itself — the prod.v4.json entry leaves them zero/empty by
 // design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on
 // every chain); ensDomain is the naming domain the wallet composes tags under.
 // Deployment-invariant, so safe to pin here; the tradeoff is one-way — a change

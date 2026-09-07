@@ -13,8 +13,7 @@ export interface RegistryTagResolutionOpts {
   publicClient: PublicClient
   /** Pinned manifest URL. */
   manifestUrl: string
-  /** Manifest schema version (e.g. "v4"). */
-  version: string
+  portal: string
   /** Network — MAINNET gates the manifest load. */
   network: Network
   /** L1 chain the accounts live on — scopes the XMTP binding signature. */
@@ -42,7 +41,7 @@ async function buildResolver(
     opts.tuple ??
     (await loadOxideManifestTuple({
       manifestUrl: opts.manifestUrl,
-      version: opts.version,
+      portal: opts.portal,
       network: opts.network,
       expectedGitSha: opts.expectedGitSha,
     }))

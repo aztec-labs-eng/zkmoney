@@ -8,18 +8,12 @@ import { z } from "zod"
  */
 
 const HEX_FIELD = /^0x[0-9a-fA-F]{64}$/
-const HEX_L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
 const classId = z.string().regex(HEX_FIELD, "must be a 32-byte hex field")
 const l2Address = z.string().regex(HEX_FIELD, "must be a 32-byte hex address")
 
 const instanceEntry = z.looseObject({ address: l2Address, classId })
 const classOnlyEntry = z.strictObject({ classId })
-// No current writer emits an L1 entry; kept so a legacy envelope's accountFactory (and a future
-// obsidion-owned L1 contract) still parses through the catchall union.
-const l1Entry = z.strictObject({
-  address: z.string().regex(HEX_L1_ADDRESS, "must be a 20-byte hex address"),
-})
 
 /**
  * Rail slots one ClaimFPC deployment holds — claim_fpc's `MAX_RAILS`. A manifest declaring more
@@ -55,7 +49,7 @@ const claimFpcEntry = z.looseObject({
   }),
 })
 
-const envelopeEntry = z.union([instanceEntry, classOnlyEntry, l1Entry])
+const envelopeEntry = z.union([instanceEntry, classOnlyEntry])
 
 export const manifestEnvelopeSchema = z.strictObject({
   network: z.string().min(1),
@@ -63,7 +57,7 @@ export const manifestEnvelopeSchema = z.strictObject({
   gitSha: z.string().regex(/^[0-9a-f]{40}$/, "must be a full lowercase commit sha"),
   oxide: z.strictObject({
     manifestUrl: z.string().min(1),
-    stack: z.string().min(1),
+    portal: z.string().regex(/^0x[0-9a-fA-F]{40}$/, "must be a 20-byte 0x-hex L1 address"),
     timestamp: z
       .string()
       .refine((value) => !Number.isNaN(Date.parse(value)), "must be a parseable instant"),

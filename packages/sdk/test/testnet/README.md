@@ -30,8 +30,8 @@ The oxide manifest pointer is required env: the token overlay and the
 TEE signer resolve through it.
 
 ```bash
-export OXIDE_MANIFEST_URL=https://<oxide-env-registry>/staging.json
-export OXIDE_VERSION=v5
+export OXIDE_MANIFEST_URL=https://<oxide-env-registry>/staging.v4.json
+export OXIDE_PORTAL=0x<pinned-portal>
 ```
 
 Without the pair, `setupTestnet()` errors out at `beforeAll`.
@@ -51,7 +51,7 @@ pre-funded keys, no manual onboarding.**
 
 ## Running
 
-Pre-req: `OXIDE_MANIFEST_URL` + `OXIDE_VERSION` exported (see above).
+Pre-req: `OXIDE_MANIFEST_URL` + `OXIDE_PORTAL` exported (see above).
 
 ```bash
 # Always-on smoke tests (~30-60s each — setup tx + build-path prove)
@@ -82,7 +82,7 @@ forks / staging. `TESTNET_PROFILE_PATH` overrides the profile document
 | Var | Default | Purpose |
 |---|---|---|
 | `TESTNET_SKIP` | unset | `1` skips every testnet suite. Set in CI. |
-| `OXIDE_MANIFEST_URL` / `OXIDE_VERSION` | **required** | The oxide manifest pointer (token overlay + TEE signer). |
+| `OXIDE_MANIFEST_URL` / `OXIDE_PORTAL` | **required** | The oxide manifest pointer (token overlay + TEE signer). |
 | `OXIDE_EXPECTED_GIT_SHA` | unset | Same-sha drift pin for the manifest. |
 | `TESTNET_NODE_URL_OVERRIDE` | unset | Override the canonical testnet node URL (forks, staging). |
 | `TESTNET_PROFILE_PATH` | the committed staging document | Override the profile document path. |

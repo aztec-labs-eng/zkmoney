@@ -45,9 +45,7 @@ const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"] as 
  */
 const INSTANCE_ENTRIES: ReadonlySet<string> = new Set([
   "adminAccount",
-  ...CATALOG_ENTRIES.filter(
-    (name) => !(CLASS_ONLY as readonly string[]).includes(name),
-  ),
+  ...CATALOG_ENTRIES.filter((name) => !(CLASS_ONLY as readonly string[]).includes(name)),
 ])
 
 /** Every manifest entry's artifact, keyed by manifest name. */
@@ -137,7 +135,7 @@ export interface ManifestSlice {
 /** Provenance of the oxide read this deployment bound itself to. */
 export interface ManifestOxideProvenance {
   manifestUrl: string
-  stack: string
+  portal: string
   timestamp: string
   /** The entry's commit, only when it names one — oxide's local builds publish a placeholder. */
   gitSha?: string
@@ -147,15 +145,16 @@ const FULL_GIT_SHA = /^[0-9a-f]{40}$/
 
 export function manifestOxideProvenance(read: {
   manifestUrl: string
-  stack: string
-  tuple: { timestamp: string; gitSha: string }
+  tuple: { timestamp: string; gitSha: string; portal: string }
 }): ManifestOxideProvenance {
-  const { manifestUrl, stack, tuple } = read
+  const { manifestUrl, tuple } = read
   return {
     manifestUrl,
-    stack,
+    portal: tuple.portal,
     timestamp: tuple.timestamp,
-    ...(FULL_GIT_SHA.test(tuple.gitSha) ? { gitSha: tuple.gitSha } : {}),
+    ...(FULL_GIT_SHA.test(tuple.gitSha) && !/^0{40}$/.test(tuple.gitSha)
+      ? { gitSha: tuple.gitSha }
+      : {}),
   }
 }
 

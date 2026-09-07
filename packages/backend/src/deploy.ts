@@ -93,10 +93,10 @@ import {
   writeManifestEnvelope,
   type ManifestEnvelope,
 } from "./manifestSlice.js"
-import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
 import { bootstrapPasswordFpcForDeploy } from "./fpc/bootstrapPasswordFpcForDeploy.js"
+import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -377,11 +377,10 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
       : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
-  const {
-    tuple: oxideTuple,
-    manifestUrl: oxideManifestUrl,
-    stack: oxideStack,
-  } = await loadOxideTupleForDeploy(network, SANDBOX_OXIDE_MANIFEST_PATH)
+  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
+    network,
+    SANDBOX_OXIDE_MANIFEST_PATH,
+  )
   const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
   // Oxide owns the account factory on every network and their manifest is the only source.
   // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
@@ -434,19 +433,14 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying anywhere
   // else would fund nothing. Rederiving from the salt and comparing catches an artifact or password
   // that drifted from what oxide seeded.
-  const claimFpcPin = resolveClaimFpcPin(network, oxideTuple)
+  const claimFpcPin = requireClaimFpcPin(network, oxideTuple)
   const claimFpcSalt = Fr.fromHexString(claimFpcPin.salt)
   const claimFpcCounterfactual = await getClaimFpcInstance(
     claimFpcArtifact,
     claimFpcPwHash,
     claimFpcSalt,
   )
-  if (claimFpcCounterfactual.address.toString() !== claimFpcPin.address) {
-    throw new Error(
-      `ClaimFPC counterfactual ${claimFpcCounterfactual.address.toString()} diverges from the ` +
-        `${network} address ${claimFpcPin.address} (${claimFpcPin.source}, salt ${claimFpcPin.salt})`,
-    )
-  }
+  assertClaimFpcPin(network, claimFpcPin, claimFpcCounterfactual.address.toString())
 
   // PublicChecks: the canonical instance, required by paylink claim and other public-kernel paths.
   const publicChecks = await getStandardPublicChecks()
@@ -703,11 +697,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         network,
         slot: version,
         gitSha: manifestHandoff.gitSha,
-        oxide: manifestOxideProvenance({
-          manifestUrl: oxideManifestUrl,
-          stack: oxideStack,
-          tuple: oxideTuple,
-        }),
+        oxide: manifestOxideProvenance({ manifestUrl: oxideManifestUrl, tuple: oxideTuple }),
         ...buildManifestSlice({
           classIds,
           addresses,

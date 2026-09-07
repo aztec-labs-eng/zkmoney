@@ -1,6 +1,7 @@
 import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 
 export const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
+export const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 
 /** A valid sandbox profile with one version; tests mutate a copy. */
 export function sandboxProfile(): any {
@@ -27,8 +28,7 @@ export function sandboxProfile(): any {
         paylinkDomain: "http://profile-paylink.test",
         oxide: {
           manifestUrl: "http://profile-oxide.test/sandbox.json",
-          stack: "v5",
-          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
+          portal: PORTAL,
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
@@ -54,7 +54,10 @@ export function testnetProfile(): any {
     accountServiceUrl: "https://account.example",
     zkmoneyApiUrl: "https://api.example",
     paylinkDomain: "https://paylink.example",
-    oxide: { ...profile.versions["0.0.1"].oxide, manifestUrl: "https://manifest.example/staging.json" },
+    oxide: {
+      ...profile.versions["0.0.1"].oxide,
+      manifestUrl: "https://manifest.example/staging.v4.json",
+    },
   }
   return profile
 }

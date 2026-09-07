@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { resolveProfileConfig } from "../src/profileBoot.js"
 import { configProfile, routedFetch } from "./fixtures/configProfile.js"
-import { MANIFEST_SHARED, oxideManifest } from "./fixtures/oxideManifest.js"
+import { MANIFEST_ENTRY, oxideManifest } from "./fixtures/oxideManifest.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 
@@ -30,8 +30,8 @@ describe("resolveProfileConfig", () => {
       readRegistrationController,
     })
 
-    expect(config.registry).toBe(MANIFEST_SHARED.nameRegistry)
-    expect(config.registrationController).toBe(MANIFEST_SHARED.registrationController)
+    expect(config.registry).toBe(MANIFEST_ENTRY.nameRegistry)
+    expect(config.registrationController).toBe(MANIFEST_ENTRY.registrationController)
     expect(config.chainId).toBe(11155111n)
     expect(config.l1RpcUrl).toBe("https://sepolia.staging.example/rpc")
     expect(config.provenance.registrationControllerSource).toBe("manifest")
@@ -47,7 +47,7 @@ describe("resolveProfileConfig", () => {
       const config = await resolveProfileConfig(env(), {
         fetchImpl: bothDocuments(
           configProfile(),
-          oxideManifest({ shared: { registrationController: value } }),
+          oxideManifest({ entry: { registrationController: value } }),
         ),
         readRegistrationController: noController,
       })
@@ -62,7 +62,7 @@ describe("resolveProfileConfig", () => {
     const config = await resolveProfileConfig(env({ OXIDE_ACCOUNT_L1_RPC_URL: " " }), {
       fetchImpl: bothDocuments(
         configProfile(),
-        oxideManifest({ shared: { registrationController: undefined } }),
+        oxideManifest({ entry: { registrationController: undefined } }),
       ),
       readRegistrationController,
     })
@@ -71,7 +71,7 @@ describe("resolveProfileConfig", () => {
     expect(config.provenance.registrationControllerSource).toBe("registry")
     // A blank env endpoint counts as unset: the profile's node is dialed.
     expect(readRegistrationController).toHaveBeenCalledWith(
-      MANIFEST_SHARED.nameRegistry,
+      MANIFEST_ENTRY.nameRegistry,
       "https://sepolia.staging.example/rpc",
       11155111n,
     )
@@ -82,13 +82,13 @@ describe("resolveProfileConfig", () => {
     await resolveProfileConfig(env({ OXIDE_ACCOUNT_L1_RPC_URL: "https://keyed.example/rpc" }), {
       fetchImpl: bothDocuments(
         configProfile(),
-        oxideManifest({ shared: { registrationController: undefined } }),
+        oxideManifest({ entry: { registrationController: undefined } }),
       ),
       readRegistrationController,
     })
 
     expect(readRegistrationController).toHaveBeenCalledWith(
-      MANIFEST_SHARED.nameRegistry,
+      MANIFEST_ENTRY.nameRegistry,
       "https://keyed.example/rpc",
       11155111n,
     )
@@ -98,7 +98,7 @@ describe("resolveProfileConfig", () => {
     const config = await resolveProfileConfig(env(), {
       fetchImpl: bothDocuments(
         configProfile(),
-        oxideManifest({ shared: { registrationController: undefined } }),
+        oxideManifest({ entry: { registrationController: undefined } }),
       ),
       readRegistrationController: async () => {
         throw new Error("rpc down")
@@ -117,7 +117,7 @@ describe("resolveProfileConfig", () => {
       versionId: "0.0.2",
       network: "testnet",
       profileUrl: PROFILE_URL,
-      manifestUrl: "https://manifest.example/staging.json",
+      manifestUrl: "https://manifest.example/staging.v4.json",
       manifestGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
       registrationControllerSource: "manifest",
     })
@@ -151,22 +151,19 @@ describe("resolveProfileConfig — refusals", () => {
 
   it("resolves mainnet like any tier", async () => {
     const profile = configProfile({ top: { network: "mainnet" }, shared: { l1ChainId: 1 } })
-    const manifest = oxideManifest({ shared: { chainId: "1" } })
+    const manifest = oxideManifest({ entry: { chainId: "1" } })
 
     const config = await resolveProfileConfig(env({ NETWORK: "mainnet" }), {
       fetchImpl: bothDocuments(profile, manifest),
     })
 
     expect(config.chainId).toBe(1n)
-    expect(config.registry).toBe(MANIFEST_SHARED.nameRegistry)
+    expect(config.registry).toBe(MANIFEST_ENTRY.nameRegistry)
   })
 
   it("refuses a mainnet manifest off the profile's pinned sha", async () => {
     const profile = configProfile({ top: { network: "mainnet" }, shared: { l1ChainId: 1 } })
-    const manifest = oxideManifest({
-      shared: { chainId: "1" },
-      current: { gitSha: "f".repeat(40) },
-    })
+    const manifest = oxideManifest({ entry: { chainId: "1", gitSha: "f".repeat(40) } })
 
     await expect(
       resolveProfileConfig(env({ NETWORK: "mainnet" }), {
@@ -196,16 +193,16 @@ describe("resolveProfileConfig — refusals", () => {
   it.each([
     ["registry", { nameRegistry: undefined }, /registry/],
     ["a zero registry", { nameRegistry: `0x${"0".repeat(40)}` }, /registry/],
-  ])("refuses a manifest missing %s, naming the field", async (_label, shared, pattern) => {
+  ])("refuses a manifest missing %s, naming the field", async (_label, entry, pattern) => {
     await expect(
       resolveProfileConfig(env(), {
-        fetchImpl: bothDocuments(configProfile(), oxideManifest({ shared })),
+        fetchImpl: bothDocuments(configProfile(), oxideManifest({ entry })),
       }),
     ).rejects.toThrow(pattern)
   })
 
   it("refuses when the profile and manifest disagree about the chain", async () => {
-    const manifest = oxideManifest({ shared: { chainId: "1" } })
+    const manifest = oxideManifest({ entry: { chainId: "1" } })
 
     await expect(
       resolveProfileConfig(env(), { fetchImpl: bothDocuments(configProfile(), manifest) }),
@@ -217,7 +214,7 @@ describe("resolveProfileConfig — refusals", () => {
       resolveProfileConfig(env(), {
         fetchImpl: bothDocuments(
           configProfile(),
-          oxideManifest({ shared: { registrationController: "0xnot-an-address" } }),
+          oxideManifest({ entry: { registrationController: "0xnot-an-address" } }),
         ),
       }),
     ).rejects.toThrow(/registrationController/)
@@ -228,7 +225,7 @@ describe("resolveProfileConfig — refusals", () => {
       fetchImpl: bothDocuments(),
       readRegistrationController: noController,
     })
-    expect(config.accountFactory).toBe(MANIFEST_SHARED.accountFactory)
+    expect(config.accountFactory).toBe(MANIFEST_ENTRY.accountFactory)
   })
 
   it.each([
@@ -238,7 +235,7 @@ describe("resolveProfileConfig — refusals", () => {
     const config = await resolveProfileConfig(env(), {
       fetchImpl: bothDocuments(
         configProfile(),
-        oxideManifest({ shared: { accountFactory: value } }),
+        oxideManifest({ entry: { accountFactory: value } }),
       ),
       readRegistrationController: noController,
     })
@@ -250,7 +247,7 @@ describe("resolveProfileConfig — refusals", () => {
       resolveProfileConfig(env(), {
         fetchImpl: bothDocuments(
           configProfile(),
-          oxideManifest({ shared: { accountFactory: "0xnot-an-address" } }),
+          oxideManifest({ entry: { accountFactory: "0xnot-an-address" } }),
         ),
         readRegistrationController: noController,
       }),

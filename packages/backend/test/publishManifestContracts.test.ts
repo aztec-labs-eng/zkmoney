@@ -25,8 +25,8 @@ const TARGET = "staging"
 const NETWORK = "testnet"
 const SLOT = "0.0.3"
 const SHA = "a".repeat(40)
-const MANIFEST_URL = "https://env-registry.example/staging.json"
-const STACK = "v5"
+const MANIFEST_URL = "https://env-registry.example/staging.v4.json"
+const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
 
@@ -34,7 +34,7 @@ const envelope = (overrides: Record<string, unknown> = {}) => ({
   network: NETWORK,
   slot: SLOT,
   gitSha: SHA,
-  oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP },
+  oxide: { manifestUrl: MANIFEST_URL, portal: PORTAL, timestamp: TIMESTAMP },
   contracts: {
     accountFactory: { address: "0x" + "f1".repeat(20) },
     claimFpc: {
@@ -64,7 +64,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
     MANIFEST_DIR: outDir,
     MANIFEST_SLICE_PATH: slicePath,
     OXIDE_MANIFEST_URL: MANIFEST_URL,
-    OXIDE_STACK: STACK,
+    OXIDE_PORTAL: PORTAL,
     READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
     PATH: `${join(dir, "bin")}:${process.env.PATH}`,
     ...overrides,
@@ -128,11 +128,11 @@ describe("contracts publish: the envelope must have contracts in it", () => {
     ["vkeys empty", envelope({ vkeys: {} })],
     ["vkeys a string", envelope({ vkeys: "0x" + "2e".repeat(32) })],
     ["a vkey hash that is not 32 bytes", envelope({ vkeys: { zkJwtVkeyHash: "0xdeadbeef" } })],
-    ["oxide.timestamp absent", envelope({ oxide: { manifestUrl: MANIFEST_URL, stack: STACK } })],
+    ["oxide.timestamp absent", envelope({ oxide: { manifestUrl: MANIFEST_URL, portal: PORTAL } })],
     [
       "oxide.gitSha not a full sha",
       envelope({
-        oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP, gitSha: "local" },
+        oxide: { manifestUrl: MANIFEST_URL, portal: PORTAL, timestamp: TIMESTAMP, gitSha: "local" },
       }),
     ],
     [
@@ -200,12 +200,15 @@ describe("contracts publish: the envelope must describe this deployment", () => 
       {
         oxide: {
           manifestUrl: "https://elsewhere.example/x.json",
-          stack: STACK,
+          portal: PORTAL,
           timestamp: TIMESTAMP,
         },
       },
     ],
-    ["oxide.stack", { oxide: { manifestUrl: MANIFEST_URL, stack: "v4", timestamp: TIMESTAMP } }],
+    [
+      "oxide.portal",
+      { oxide: { manifestUrl: MANIFEST_URL, portal: "0x" + "1".repeat(40), timestamp: TIMESTAMP } },
+    ],
   ]
 
   for (const [field, override] of foreign) {
@@ -229,27 +232,27 @@ describe("contracts publish: composition", () => {
     const version = composed().versions["0.1.0"]
     expect(version.contracts).toEqual(envelope().contracts)
     expect(version.vkeys).toEqual(envelope().vkeys)
-    expect(version.oxide).toEqual({
-      manifestUrl: MANIFEST_URL,
-      stack: STACK,
-      expectedEntryTimestamp: TIMESTAMP,
-    })
+    expect(version.oxide).toEqual({ manifestUrl: MANIFEST_URL, portal: PORTAL })
   })
 
   it("pins the entry's commit too when the envelope names one", () => {
     const oxideSha = "b".repeat(40)
     write(
       envelope({
-        oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP, gitSha: oxideSha },
+        oxide: {
+          manifestUrl: MANIFEST_URL,
+          portal: PORTAL,
+          timestamp: TIMESTAMP,
+          gitSha: oxideSha,
+        },
       }),
     )
     const { status, stderr } = runPublish()
     expect(status, stderr).toBe(0)
     expect(composed().versions["0.1.0"].oxide).toEqual({
       manifestUrl: MANIFEST_URL,
-      stack: STACK,
+      portal: PORTAL,
       expectedGitSha: oxideSha,
-      expectedEntryTimestamp: TIMESTAMP,
     })
   })
 
@@ -281,13 +284,14 @@ describe("contracts publish: composition", () => {
 })
 
 describe("finalize: the store accepts only what the validator accepts", () => {
-  const runFinalize = () => {
+  const runFinalize = (overrides: Record<string, string | undefined> = {}) => {
     const merged: Record<string, string | undefined> = {
       ...process.env,
       MANIFEST_AZTEC_VERSION: "v5",
       MANIFEST_DIR: outDir,
       READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
       PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+      ...overrides,
     }
     const env: Record<string, string> = {}
     for (const [key, value] of Object.entries(merged)) {
@@ -309,6 +313,100 @@ describe("finalize: the store accepts only what the validator accepts", () => {
     expect(status).not.toBe(0)
     expect(stderr).toContain("refusing to publish")
   })
+
+  describe("the store write is compare-and-swap on the object it read", () => {
+    const fullProfile = () => ({
+      profileId: `${TARGET}-v5`,
+      network: NETWORK,
+      publishedAt: "2026-08-13T00:00:00Z",
+      shared: { l1ChainId: 11155111, xmtpEnv: "dev", rollupVersion: "1821665230" },
+      current: "0.1.0",
+      versions: {
+        "0.1.0": {
+          schemaVersion: "1",
+          gitSha: SHA,
+          deployedAt: "2026-08-19T08:11:59Z",
+          nodeUrl: "https://node.example",
+          l1RpcUrl: "https://l1.example",
+          accountServiceUrl: "https://account.example",
+          zkmoneyApiUrl: "https://api.example",
+          paylinkDomain: "https://paylink.example",
+          oxide: { manifestUrl: MANIFEST_URL, portal: PORTAL },
+          contracts: {
+            claimFpc: envelope().contracts.claimFpc,
+            paylinkDirect: envelope().contracts.paylinkDirect,
+          },
+          vkeys: envelope().vkeys,
+        },
+      },
+    })
+    const putArgs = () => readFileSync(join(dir, "put-args"), "utf8")
+
+    const stubStore = (store: "present" | "absent", put: "ok" | "conflict" | "denied") => {
+      mkdirSync(outDir, { recursive: true })
+      writeFileSync(join(dir, "store.json"), JSON.stringify(fullProfile()))
+      stub(join(dir, "bin", "read-ssm-facts.sh"), "echo test-bucket\necho DIST1")
+      stub(
+        join(dir, "bin", "aws"),
+        `case "$1 $2" in
+  "s3api get-object")
+    if [ "${store}" = present ]; then cp "${join(
+          dir,
+          "store.json",
+        )}" "\${@: -1}"; echo '{"ETag":"\\"etag-1\\""}'; exit 0; fi
+    echo "An error occurred (NoSuchKey) when calling the GetObject operation" >&2; exit 254 ;;
+  "s3api put-object")
+    printf '%s\n' "$@" > "${join(dir, "put-args")}"
+    if [ "${put}" = conflict ]; then echo "An error occurred (PreconditionFailed) when calling the PutObject operation: At least one of the pre-conditions you specified did not hold" >&2; exit 254; fi
+    if [ "${put}" = denied ]; then echo "An error occurred (AccessDenied) when calling the PutObject operation: Access Denied" >&2; exit 254; fi ;;
+  "cloudfront create-invalidation") ;;
+  *) echo "unexpected aws call: $*" >&2; exit 1 ;;
+esac`,
+      )
+      writeFileSync(join(outDir, PROFILE), JSON.stringify(fullProfile()))
+    }
+
+    it("writes with If-Match on the ETag it read", () => {
+      stubStore("present", "ok")
+      const { status, stderr } = runFinalize()
+      expect(status, stderr).toBe(0)
+      expect(putArgs()).toContain('--if-match\n"etag-1"')
+    })
+
+    it("refuses when the object moved between the read and the write, and asks for a re-run", () => {
+      stubStore("present", "conflict")
+      const { status, stderr } = runFinalize()
+      expect(status).not.toBe(0)
+      expect(stderr).toContain("changed since it was read; re-run")
+    })
+
+    it("refuses a version key the store already holds for another commit, before any write", () => {
+      stubStore("present", "ok")
+      const taken = fullProfile()
+      taken.versions["0.1.0"].gitSha = "b".repeat(40)
+      writeFileSync(join(dir, "store.json"), JSON.stringify(taken))
+      const { status, stderr } = runFinalize()
+      expect(status).not.toBe(0)
+      expect(stderr).toContain("already holds 0.1.0")
+      expect(stderr).toContain("recompose")
+      expect(existsSync(join(dir, "put-args"))).toBe(false)
+    })
+
+    it("keeps every other store error fatal, as itself", () => {
+      stubStore("present", "denied")
+      const { status, stderr } = runFinalize()
+      expect(status).not.toBe(0)
+      expect(stderr).toContain("AccessDenied")
+      expect(stderr).not.toContain("changed since it was read")
+    })
+
+    it("creates the object only when the store still has none", () => {
+      stubStore("absent", "ok")
+      const { status, stderr } = runFinalize()
+      expect(status, stderr).toBe(0)
+      expect(putArgs()).toContain("--if-none-match\n*")
+    })
+  })
 })
 
 describe("the handoff the deploy and the publish share", () => {
@@ -319,6 +417,8 @@ describe("the handoff the deploy and the publish share", () => {
     const contractsDeploy = read(".github/scripts/contracts-deploy.sh")
     const publishManifest = read(".github/scripts/publish-manifest.sh")
     const deployCli = read("packages/backend/scripts/deploy.ts")
+    const factoryGate = read(".github/scripts/check-manifest-factory.sh")
+    const tupleRead = read("packages/backend/src/oxideEnv.ts")
 
     for (const source of [deployctl, contractsDeploy, deployCli, publishManifest]) {
       expect(source).toContain("MANIFEST_SLICE_PATH")
@@ -326,12 +426,14 @@ describe("the handoff the deploy and the publish share", () => {
     for (const source of [deployctl, contractsDeploy, deployCli]) {
       expect(source).toContain("DEPLOY_SOURCE_COMMIT")
     }
-    // The deploy's own tuple read has to resolve the stack the profile records, or the envelope
-    // and the composed oxide block come from different reads. The pin must be UNCONDITIONAL
-    // (a pre-set OXIDE_VERSION surviving would validate one tuple and publish against another),
-    // with divergence rejected rather than resolved by precedence.
-    expect(contractsDeploy).toMatch(/export OXIDE_VERSION="\$\{OXIDE_STACK\}"/)
-    expect(contractsDeploy).toMatch(/OXIDE_VERSION.*OXIDE_STACK.*disagree/)
+    // The gate, the deploy's tuple read and the publish all pin by the one OXIDE_PORTAL, so the
+    // envelope and the composed oxide block can only come from the same entry.
+    for (const source of [factoryGate, tupleRead, publishManifest]) {
+      expect(source).toContain("OXIDE_PORTAL")
+    }
+    for (const source of [contractsDeploy, factoryGate, tupleRead, publishManifest]) {
+      expect(source).not.toContain("OXIDE_VERSION")
+    }
   })
 
   it("allocates the run directory before anything writes into it", () => {
@@ -339,5 +441,36 @@ describe("the handoff the deploy and the publish share", () => {
 
     expect(deployctl.indexOf("mkdir -p")).toBeLessThan(deployctl.indexOf("mktemp -d"))
     expect(deployctl).toContain("trap 'rm -rf \"${run_dir}\"' EXIT")
+  })
+})
+
+describe("contracts publish: portal pin", () => {
+  it("compares the pinned portal case-insensitively and records the envelope's spelling", () => {
+    write(envelope())
+    const { status, stderr } = runPublish({ OXIDE_PORTAL: PORTAL.toLowerCase() })
+    expect(status, stderr).toBe(0)
+    expect(composed().versions["0.1.0"].oxide.portal).toBe(PORTAL)
+  })
+
+  it("aborts when the envelope's portal is not the pinned one", () => {
+    write(envelope())
+    const { status, stderr } = runPublish({ OXIDE_PORTAL: "0x" + "1".repeat(40) })
+    expect(status).toBe(1)
+    expect(stderr).toContain("oxide.portal")
+  })
+
+  it("aborts when the envelope carries no portal", () => {
+    const { oxide, ...rest } = envelope()
+    write({ ...rest, oxide: { manifestUrl: MANIFEST_URL, timestamp: TIMESTAMP } })
+    const { status, stderr } = runPublish()
+    expect(status).toBe(1)
+    expect(stderr).toContain("malformed contracts envelope")
+  })
+
+  it("refuses to run without OXIDE_PORTAL", () => {
+    write(envelope())
+    const { status, stderr } = runPublish({ OXIDE_PORTAL: undefined })
+    expect(status).toBe(1)
+    expect(stderr).toContain("OXIDE_PORTAL")
   })
 })

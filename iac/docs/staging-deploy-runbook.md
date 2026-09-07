@@ -586,7 +586,7 @@ new material, new Ethereum address — so it's a short ceremony, in this order:
 3. **Registry-authorize the new address** (AS-4's derive + authorize) — until
    then every NameClaim the new key signs is rejected on-chain.
 4. **Re-bind ClaimFPC.** The deployed ClaimFPC pins the OLD pubkey immutably.
-   Bump `CLAIM_FPC_PASSWORD` (or `CLAIM_FPC_SALT`) and re-run the contracts
+   Bump `CLAIM_FPC_PASSWORD` (the salt is oxide's published `fpcBeneficiarySalt`) and re-run the contracts
    deploy: the config-drift gate throws on the in-place instance by design,
    and the bump is what moves the address so a fresh instance deploys bound
    to the KMS pubkey.
