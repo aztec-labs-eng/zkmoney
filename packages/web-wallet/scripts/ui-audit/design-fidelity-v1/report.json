@@ -309,6 +309,10 @@
           "file": "contacts.png"
         },
         {
+          "planId": "shell",
+          "file": "menu.png"
+        },
+        {
           "planId": "scan-reciprocal",
           "file": "menu-share.png"
         },
@@ -430,6 +434,10 @@
         {
           "planId": "share-tag",
           "file": "share-ready.png"
+        },
+        {
+          "planId": "share-tag-long",
+          "file": "share-ready.png"
         }
       ],
       "after": [
@@ -444,6 +452,10 @@
         {
           "planId": "contacts",
           "file": "contacts.png"
+        },
+        {
+          "planId": "share-tag",
+          "file": "share-ready.png"
         },
         {
           "planId": "share-tag-long",
@@ -488,6 +500,10 @@
         {
           "planId": "shell",
           "file": "home.png"
+        },
+        {
+          "planId": "home-empty",
+          "file": "empty.png"
         },
         {
           "planId": "shell",

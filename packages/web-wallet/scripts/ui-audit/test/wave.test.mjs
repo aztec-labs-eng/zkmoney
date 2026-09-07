@@ -100,7 +100,11 @@ test("preparation without a current aggregate leaves after links pending with no
 
 test("epochs preserve separate source, errors, pending gates and media inspection status", async (t) => {
   const f = await fixture(t)
+  f.current.manifest.data = { runtimeInputs: [{ before: ["synthetic inventory"], after: ["synthetic inventory"] }] }
+  await writeFile(f.currentFile, jsonBytes(f.current))
   const result = await prepareEpochIndex({ ...f.args, currentFile: f.currentFile, currentSource: nextCommit })
+  assert.deepEqual(result.epochs.current.manifest, { path: f.current.manifest.path, sha256: f.current.manifest.sha256 })
+  assert.deepEqual((await read(f.currentFile)).manifest.data, f.current.manifest.data)
   assert.equal(result.epochs.historical.localEvidenceComplete, true)
   assert.equal(result.epochs.current.localEvidenceComplete, false)
   assert.deepEqual(result.epochs.current.errors, f.current.errors)

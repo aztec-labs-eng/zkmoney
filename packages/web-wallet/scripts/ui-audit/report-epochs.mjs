@@ -12,7 +12,8 @@ export function describeEpoch(id, input, expectedCommit) {
   requireThat(typeof value.localEvidenceComplete === "boolean" && typeof value.finalAcceptance === "boolean" && Array.isArray(value.externalGates) && Array.isArray(value.errors), `${id}: missing aggregate decisions`)
   return {
     id, aggregate: { path: input.path, sha256: input.sha256 }, source: value.source,
-    scope: value.scope, specification: value.specification, manifest: value.manifest,
+    scope: value.scope, specification: value.specification,
+    manifest: { path: value.manifest.path, sha256: value.manifest.sha256 },
     counts: value.counts, localEvidenceComplete: value.localEvidenceComplete,
     finalAcceptance: value.finalAcceptance, errors: value.errors, externalGates: value.externalGates,
     coverage: id === "historical" ? "Historical full audit at its original capture source" : "Current affected-flow coverage only; not a rerun of the full historical audit",
