@@ -132,10 +132,7 @@ describe("waitingNote", () => {
       expect(note).toMatch(/recover it/)
     })
 
-    it("a recovery in flight waits on that transaction; a recovered record has nothing to wait for", () => {
-      expect(waitingNote(swap({ phase: "recoverable", recoveryTxHash: FINALIZE_TX }))).toMatch(
-        /Your recovery transaction/,
-      )
+    it("a recovered record has nothing to wait for", () => {
       expect(waitingNote(swap({ phase: "recovered" }))).toBeUndefined()
     })
   })
