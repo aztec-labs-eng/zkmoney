@@ -192,6 +192,28 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         report.cases.push({ name: `payload-${kind}`, payload, passed: true })
       } finally { await context.close() }
     }
+    for (const state of ["nameless", "pending"]) {
+      const { context, page } = await contextFor(phones[0])
+      try {
+        await page.evaluate((state) => {
+          const identity = JSON.parse(localStorage.getItem("webwallet.identity"))
+          if (state === "nameless") delete identity.handle
+          else identity.pending = true
+          localStorage.setItem("webwallet.identity", JSON.stringify(identity))
+        }, state)
+        await button(page, "Open menu").click()
+        await page.getByRole("dialog", { name: "Wallet menu", exact: true }).getByRole("button", { name: "Contacts", exact: true }).click()
+        await page.waitForURL("**/contacts")
+        assert.equal(await button(page, "Scan QR code").count(), 0)
+        await button(page, "Share @tag").click()
+        await share(page).waitFor()
+        assert.equal(await button(page, "Searching someone? Scan instead").count(), 0)
+        await page.keyboard.press("Escape")
+        await shot(page, "guard-" + state + "-contacts")
+        assert.equal((await cameraStep(page, { operation: "assertStopped" })).requests, 0)
+        report.cases.push({ name: "guard-" + state + "-contacts", passed: true })
+      } finally { await context.close() }
+    }
     for (const [width, launcher] of [[640, false], [641, false], [1280, false], [390, true]]) {
       const { context, page } = await contextFor({ width, height: 832 }, "light", "live", launcher)
       try {

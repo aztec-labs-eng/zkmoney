@@ -4468,6 +4468,8 @@
   .ww-contacts__search .ww-search input::placeholder { font-size: 14px; }
   .ww-contacts__label { line-height: 18px; }
   .ww-contacts__group .zkm-contact-row__subtitle { line-height: 1.35; }
+  .ww-contacts__head:has(> .ww-contacts__head-actions) { grid-template-columns: 88px minmax(0, 1fr) 88px; }
+  .ww-contacts__head-actions { display: flex; gap: var(--space-8); margin-left: auto; }
   .ww-contacts > .ww-panel__scroll {
     flex: none;
     overflow: visible;

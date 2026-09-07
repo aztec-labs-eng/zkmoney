@@ -64,14 +64,16 @@ export function ContactsScreen() {
         <GradientText size={24} weight={700}>
           Contacts
         </GradientText>
-        {phone && scannerAvailable && (
+        {phone && (
           <div className="ww-contacts__head-actions">
             <button type="button" className="zkm-btn-reset ww-iconbtn" aria-label="Share @tag" onClick={openShareTag}>
               <Icon name="qr-code" size={24} />
             </button>
-            <button type="button" className="zkm-btn-reset ww-iconbtn" aria-label="Scan QR code" onClick={openScanner}>
-              <Icon name="scan" size={24} />
-            </button>
+            {scannerAvailable && (
+              <button type="button" className="zkm-btn-reset ww-iconbtn" aria-label="Scan QR code" onClick={openScanner}>
+                <Icon name="scan" size={24} />
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -213,8 +213,3 @@
   .ww-scan__share { gap: var(--space-8); }
   .ww-scan__preview { min-height: 180px; }
 }
-
-@media (max-width: 640px) {
-  .ww-contacts__head:has(> .ww-contacts__head-actions) { grid-template-columns: 88px minmax(0, 1fr) 88px; }
-  .ww-contacts__head-actions { display: flex; gap: var(--space-8); margin-left: auto; }
-}
