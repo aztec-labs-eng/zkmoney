@@ -99,20 +99,20 @@ export function useLinkVoucher(link: PaymentLink | null | undefined): {
       stale = true
       setError("We couldn't check Ethereum withdrawal availability. Please try again.")
     }
+    // The deadline bounds the chain read, not the wallet boot that precedes it.
+    if (!readDeps) return
     const timer = setTimeout(fail, VOUCHER_ANSWER_MS)
-    if (readDeps) {
-      void linkVoucherUses(readDeps, fragment).then(
-        (n) => {
-          if (stale) return
-          clearTimeout(timer)
-          setUses(n)
-        },
-        () => {
-          clearTimeout(timer)
-          fail()
-        },
-      )
-    }
+    void linkVoucherUses(readDeps, fragment).then(
+      (n) => {
+        if (stale) return
+        clearTimeout(timer)
+        setUses(n)
+      },
+      () => {
+        clearTimeout(timer)
+        fail()
+      },
+    )
     return () => {
       stale = true
       clearTimeout(timer)

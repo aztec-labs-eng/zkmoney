@@ -64,3 +64,12 @@ it("keeps an ambiguous transport failure and ignores unrelated operations", asyn
   provingProgress.emitStageStart(ProvingStage.Mining, "op", `0x${"33".repeat(32)}`)
   expect(store.get("test")?.l2TxHash).toBe(hash)
 })
+
+it("does not fail a mined burn when persisting the broadcast hash fails", async () => {
+  const patch = vi.spyOn(store, "patch").mockRejectedValueOnce(new Error("Storage unavailable"))
+  const monitor = trackPaylinkSubmission(store, "test", "op")
+  provingProgress.emitStageStart(ProvingStage.Mining, "op", hash)
+  await expect(monitor.stop()).resolves.toBeUndefined()
+  patch.mockRestore()
+  expect(isPaylinkSubmissionActive("test")).toBe(false)
+})

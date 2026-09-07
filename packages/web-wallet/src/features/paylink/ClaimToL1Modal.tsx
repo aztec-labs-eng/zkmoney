@@ -193,7 +193,6 @@ export function ClaimToL1Modal({
       setPhase("confirm")
     } finally {
       submitting.current = false
-      setZkProof(undefined)
     }
   }
   // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.

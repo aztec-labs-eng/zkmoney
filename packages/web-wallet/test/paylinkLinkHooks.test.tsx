@@ -25,7 +25,10 @@ vi.mock("../src/features/paylink/paylinkExit", () => ({
 const CTX = {
   account: { obsidionAccount: undefined },
   asset: { tokenService: undefined, teeSigner: { _id: "signer" } as { _id: string } | undefined },
-  aztec: { obsidionWallet: { _id: "wallet" }, rollupAddress: "0xrollup" },
+  aztec: {
+    obsidionWallet: { _id: "wallet" } as { _id: string } | undefined,
+    rollupAddress: "0xrollup",
+  },
   cs: { contractService: { _id: "cs" } },
 }
 vi.mock("@obsidion/front-core", () => ({
@@ -49,6 +52,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   CTX.asset.teeSigner = { _id: "signer" }
+  CTX.aztec.obsidionWallet = { _id: "wallet" }
   records.list = []
   linkVoucherUses.mockReset()
   linkVoucherUses.mockReturnValue(new Promise<number>(() => {}))
@@ -174,6 +178,16 @@ describe("the voucher uses a link's escrow holds", () => {
     await act(async () => h.seen.at(-1)!.retry())
     expect(h.seen.at(-1)?.uses).toBe(1)
     expect(h.seen.at(-1)?.error).toBeUndefined()
+  })
+
+  it("does not report an error while the wallet is still booting", async () => {
+    vi.useFakeTimers()
+    CTX.aztec.obsidionWallet = undefined
+    const h = harness((f) => useLinkVoucher(link(f)))
+    h.render("frag-a")
+    await act(async () => void vi.advanceTimersByTime(12_000))
+    expect(h.seen.at(-1)?.error).toBeUndefined()
+    expect(linkVoucherUses).not.toHaveBeenCalled()
   })
 
   it.each(["direct", "email"])(

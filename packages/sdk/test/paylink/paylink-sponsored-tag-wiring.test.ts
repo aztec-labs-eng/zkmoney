@@ -74,7 +74,6 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
 }))
 
 vi.mock("../../src/services/claimSponsor.js", () => ({
-  authorizeSponsoredBatch: vi.fn(async () => ({})),
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
   registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),

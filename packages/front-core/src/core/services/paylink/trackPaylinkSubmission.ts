@@ -31,8 +31,11 @@ export function trackPaylinkSubmission(
     if (event.operationId !== operationId || event.stage !== ProvingStage.Mining || !event.txHash)
       return
     txHash = event.txHash as Hex
-    write = store.patch(localId, { phase: "submitting", l2TxHash: txHash }).then(() => {})
-    void write.catch(() => {})
+    // Best-effort: a storage failure must not fail a burn that is already on chain.
+    write = store.patch(localId, { phase: "submitting", l2TxHash: txHash }).then(
+      () => {},
+      () => {},
+    )
   }
   provingProgress.on("stage-start", onMining)
   return {
