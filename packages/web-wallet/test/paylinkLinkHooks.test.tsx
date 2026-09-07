@@ -24,7 +24,7 @@ vi.mock("../src/features/paylink/paylinkExit", () => ({
 // re-run the read effect on every render it caused.
 const CTX = {
   account: { obsidionAccount: undefined },
-  asset: { tokenService: undefined, teeSigner: { _id: "signer" } },
+  asset: { tokenService: undefined, teeSigner: { _id: "signer" } as { _id: string } | undefined },
   aztec: { obsidionWallet: { _id: "wallet" }, rollupAddress: "0xrollup" },
   cs: { contractService: { _id: "cs" } },
 }
@@ -35,12 +35,10 @@ vi.mock("@obsidion/front-core", () => ({
   useContractServiceContext: () => CTX.cs,
 }))
 
-const { useLinkVoucher, useLinkWithdrawal } = await import(
-  "../src/features/paylink/usePaylinkDeps"
-)
+const { useLinkVoucher, useLinkWithdrawal } = await import("../src/features/paylink/usePaylinkDeps")
 
 const link = (fragment: string, over: Record<string, unknown> = {}) =>
-  ({ fragment, status: "unclaimed", flavor: "direct", ...over }) as never
+  ({ fragment, status: "unclaimed", flavor: "direct", ...over } as never)
 
 let container: HTMLDivElement
 let root: Root
@@ -50,6 +48,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  CTX.asset.teeSigner = { _id: "signer" }
   records.list = []
   linkVoucherUses.mockReset()
   linkVoucherUses.mockReturnValue(new Promise<number>(() => {}))
@@ -164,21 +163,57 @@ describe("the voucher uses a link's escrow holds", () => {
     expect(h.seen.at(-1)).toBe(0)
   })
 
-  it("settles a link whose read never answers on no voucher, and re-arms for the next one", async () => {
+  it("reports an unknown voucher on timeout, and lets the visitor retry", async () => {
     vi.useFakeTimers()
-    const h = harness((f) => useLinkVoucher(link(f)).uses)
+    const h = harness((f) => useLinkVoucher(link(f)))
     h.render("frag-a")
-
-    expect(h.seen.at(-1)).toBeUndefined()
     await act(async () => void vi.advanceTimersByTime(12_000))
-    expect(h.seen.at(-1)).toBe(0)
+    expect(h.seen.at(-1)?.uses).toBeUndefined()
+    expect(h.seen.at(-1)?.error).toBeTruthy()
+    linkVoucherUses.mockResolvedValue(1)
+    await act(async () => h.seen.at(-1)!.retry())
+    expect(h.seen.at(-1)?.uses).toBe(1)
+    expect(h.seen.at(-1)?.error).toBeUndefined()
+  })
 
-    // The next fragment gets its own deadline. Without one it inherits the fired timer and, with
-    // its own answer cleared, never settles — the page holds its buttons forever.
-    h.render("frag-b")
-    expect(h.seen.at(-1)).toBeUndefined()
+  it.each(["direct", "email"])(
+    "reads a %s voucher without an account or connected signer",
+    async (flavor) => {
+      CTX.asset.teeSigner = undefined
+      linkVoucherUses.mockResolvedValue(1)
+      const h = harness((f) => useLinkVoucher(link(f, { flavor })))
+      await h.renderAsync("frag-a")
+      expect(h.seen.at(-1)?.uses).toBe(1)
+      expect(h.seen.at(-1)?.deps).toBeUndefined()
+      expect(linkVoucherUses.mock.calls[0][0]).not.toHaveProperty("account")
+      expect(linkVoucherUses.mock.calls[0][0]).not.toHaveProperty("teeSigner")
+    },
+  )
+
+  it("does not mistake a failed voucher read for an unfunded email link", async () => {
+    linkVoucherUses.mockRejectedValue(new Error("RPC unavailable"))
+    const h = harness((f) => useLinkVoucher(link(f, { flavor: "email" })))
+    await h.renderAsync("frag-a")
+    expect(h.seen.at(-1)?.uses).toBeUndefined()
+    expect(h.seen.at(-1)?.error).toBeTruthy()
+  })
+
+  it("ignores a timed-out answer after a successful retry", async () => {
+    vi.useFakeTimers()
+    let finishOld!: (n: number) => void
+    linkVoucherUses.mockReturnValue(
+      new Promise<number>((resolve) => {
+        finishOld = resolve
+      }),
+    )
+    const h = harness((f) => useLinkVoucher(link(f, { flavor: "email" })))
+    h.render("frag-a")
     await act(async () => void vi.advanceTimersByTime(12_000))
-    expect(h.seen.at(-1)).toBe(0)
+    linkVoucherUses.mockResolvedValue(1)
+    await act(async () => h.seen.at(-1)!.retry())
+    await act(async () => finishOld(0))
+    expect(h.seen.at(-1)?.uses).toBe(1)
+    expect(h.seen.at(-1)?.error).toBeUndefined()
   })
 
   it("answers 0 for a claimed link, without reading the chain", () => {
