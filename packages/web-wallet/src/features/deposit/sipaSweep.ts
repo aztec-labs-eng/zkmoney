@@ -81,7 +81,7 @@ export interface SweepManifest {
 export interface SweepDeps {
   channel: L1ExitChannel
   manifest: SweepManifest
-  /** This rollup version's deposit implementation (`SIPAFactory.depositImplementationFor`). */
+  /** The deposit implementation this pool is served by (`SIPAFactory.implementationFor`). */
   implementation: Address
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>

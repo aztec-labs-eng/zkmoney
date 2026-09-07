@@ -135,8 +135,8 @@ describe("probeAccountResiduals — historic SIPA derivation", () => {
 
     const args = h.derive.mock.calls[0]![0]
     expect(args.tuple).toBe(tuple)
-    // A version-keyed `depositImplementationFor` read names the newest generation on the version,
-    // not this one's — the derivation must have no way to reach for it.
+    // The tuple names the generation. The derivation must have no way to reach past it for a live
+    // factory read, which could answer for a different pool than these notes were selected under.
     expect(args).not.toHaveProperty("readSipaImplementation")
   })
 })

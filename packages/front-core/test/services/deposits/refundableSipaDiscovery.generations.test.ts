@@ -4,7 +4,7 @@
  * the shape a sandbox portal roll produces and the shape that hid a funded deposit: the two
  * generations share a factory, a rollup version and a note set, and differ only in the deposit
  * implementation they published. Deriving both against a single implementation collapses them onto
- * the same addresses, which is what a version-keyed `depositImplementationFor` read would do.
+ * the same addresses, which is what taking one generation's implementation for the other would do.
  */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec/aztec.js/addresses"

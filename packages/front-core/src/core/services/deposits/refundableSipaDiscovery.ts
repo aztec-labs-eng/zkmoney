@@ -18,7 +18,7 @@ import type { RefundableSipaNote, RefundableSipaSource } from "./refundableDepos
  * This helper is intentionally intra-rollup: the notes, tuple, deposit implementation and address
  * formula must all belong to the same deployed version.
  *
- * The implementation comes from the tuple and nowhere else. `SIPAFactory.depositImplementationFor`
+ * The implementation comes from the tuple and nowhere else. `SIPAFactory.implementationFor`
  * is keyed by rollup version, and several generations share one version, so it names the newest
  * generation's implementation rather than the one a retired generation's addresses commit to —
  * reading it here would derive an address no deposit was ever sent to. A tuple that publishes no

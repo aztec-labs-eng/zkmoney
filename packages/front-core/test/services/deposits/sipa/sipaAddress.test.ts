@@ -4,7 +4,7 @@
  *  1. the derivation matches an independent viem reconstruction of the OZ 5.6.1
  *     clone init code (a different code path from the Buffer assembly under test),
  *  2. (LIVE_OXIDE=1) the derivation matches the deployed `Registry.predictSIPA`
- *     on Sepolia, using that factory's own `depositImplementationFor` and the
+ *     on Sepolia, using that factory's own `implementationFor` and the
  *     deposit intentHash — deployer = the Registry. The local-Solidity equivalent
  *     runs in `sipaAddress.anvil.test.ts`.
  */
@@ -22,7 +22,7 @@ import {
 } from "viem"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
-import { predictSIPA } from "@obsidion/sdk"
+import { predictSIPA, readDepositSIPAImplementation } from "@obsidion/sdk"
 import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
 
 const INPUTS = {
@@ -132,16 +132,6 @@ const LIVE_MANIFEST_URL =
   process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
 const LIVE_PORTAL = process.env.OXIDE_PORTAL
 
-const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
-  {
-    type: "function",
-    name: "depositImplementationFor",
-    stateMutability: "view",
-    inputs: [{ type: "uint256" }],
-    outputs: [{ type: "address" }],
-  },
-] as const
-
 describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => {
   it("offline derivation equals the deployed SIPAFactory.predictSIPA", async () => {
     if (!LIVE_PORTAL) throw new Error("LIVE_OXIDE=1 needs OXIDE_PORTAL")
@@ -154,12 +144,11 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
       transport: http(process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com"),
     }) as PublicClient
 
-    const implementation = await client.readContract({
-      address: tuple.sipaFactory as `0x${string}`,
-      abi: DEPOSIT_SIPA_IMPLEMENTATION_ABI,
-      functionName: "depositImplementationFor",
-      args: [BigInt(tuple.rollupVersion)],
-    })
+    const implementation = await readDepositSIPAImplementation(
+      client,
+      tuple.sipaFactory as `0x${string}`,
+      tuple.pool as `0x${string}`,
+    )
     const inputs = {
       ...INPUTS,
       sipaFactory: EthAddress.fromString(tuple.sipaFactory),

@@ -36,8 +36,7 @@ const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
   depositFee: toFunctionSelector("depositFee()"),
-  depositImplementationFor: toFunctionSelector("depositImplementationFor(uint256)"),
-  registrationImplementationFor: toFunctionSelector("registrationImplementationFor(uint256)"),
+  implementationFor: toFunctionSelector("implementationFor(address,uint8)"),
   predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,address,uint256,bool)"),
   isWithdrawalSpent: toFunctionSelector("$isWithdrawalSpent(bytes32)"),
   decimals: toFunctionSelector("decimals()"),
@@ -78,8 +77,8 @@ function randomHex(bytes: number): Hex {
 function contractRead(data?: Hex): Hex {
   const selector = data?.slice(0, 10)
   if (selector === SELECTOR.depositFee) return word(DEMO_DEPOSIT_FEE)
-  if (selector === SELECTOR.depositImplementationFor) return word(DEMO_SIPA_IMPLEMENTATION)
-  if (selector === SELECTOR.registrationImplementationFor) return word(DEMO_SIPA_IMPLEMENTATION)
+  // The demo serves one implementation for every intent, so the intent argument is not read.
+  if (selector === SELECTOR.implementationFor) return word(DEMO_SIPA_IMPLEMENTATION)
   if (selector === SELECTOR.decimals) return word(BigInt(DEMO_TOKEN_DECIMALS))
   // A `string` return is head+tail, not a bare word — the balance default would decode as garbage.
   if (selector === SELECTOR.symbol) {

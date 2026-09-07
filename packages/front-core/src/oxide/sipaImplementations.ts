@@ -36,8 +36,8 @@ function memoize(read: Read): Read {
   }
 }
 
-/** `SIPAFactory.depositImplementationFor(pool)`. */
+/** `SIPAFactory.implementationFor(pool, Deposit)`. */
 export const depositSipaImplementation = memoize(readDepositSIPAImplementation)
 
-/** `SIPAFactory.registrationImplementationFor(pool)`. */
+/** `SIPAFactory.implementationFor(pool, Registration)`. */
 export const registrationSipaImplementation = memoize(readRegistrationSIPAImplementation)

@@ -18,8 +18,8 @@ import {
   encodeIntentPayload,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
-  readDepositSIPAImplementation as readOxideDepositImplementation,
-  readRegistrationSIPAImplementation as readOxideRegistrationImplementation,
+  readSIPAImplementation,
+  SipaIntent as OxideSipaIntent,
   type DomainAuthArg,
   type RegistrationIntent,
   type SignedTermsArg,
@@ -34,7 +34,7 @@ import type { SIPABroadcasterContract } from "@obsidion/contracts"
  * against it would quote zero, which reads as "everything is sweepable". Fail closed instead.
  *
  * The reads themselves come from `@oxide/l1-contracts` rather than a local ABI: the pointers are
- * keyed on the pool, and a hand-kept copy of that key is exactly what goes silently wrong when
+ * keyed on the pool and the intent, and a hand-kept copy of that key is exactly what goes silently wrong when
  * oxide re-keys them.
  */
 function requireBlessedImplementation(
@@ -48,13 +48,18 @@ function requireBlessedImplementation(
   return implementation
 }
 
-/** The deposit implementation `depositPool` is served by (`SIPAFactory.depositImplementationFor`). */
+/** The deposit implementation `depositPool` is served by (`SIPAFactory.implementationFor`). */
 export async function readDepositSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
   depositPool: Address,
 ): Promise<Address> {
-  const implementation = await readOxideDepositImplementation(publicClient, sipaFactory, depositPool)
+  const implementation = await readSIPAImplementation(
+    publicClient,
+    sipaFactory,
+    depositPool,
+    OxideSipaIntent.Deposit,
+  )
   return requireBlessedImplementation(implementation, "deposit", depositPool)
 }
 
@@ -64,10 +69,11 @@ export async function readRegistrationSIPAImplementation(
   sipaFactory: Address,
   depositPool: Address,
 ): Promise<Address> {
-  const implementation = await readOxideRegistrationImplementation(
+  const implementation = await readSIPAImplementation(
     publicClient,
     sipaFactory,
     depositPool,
+    OxideSipaIntent.Registration,
   )
   return requireBlessedImplementation(implementation, "registration", depositPool)
 }
@@ -86,7 +92,7 @@ export interface SipaIntent {
 
 /**
  * The deposit intent: forward the whole balance to an L2 recipient, no fee, no side effect.
- * `implementation` is the pool's `SIPAFactory.depositImplementationFor`.
+ * `implementation` is the pool's `SIPAFactory.implementationFor`.
  */
 export function buildDepositIntent(params: { implementation: Address; recipientCommitment: Hex }): SipaIntent {
   const intentData = encodeDepositIntentData(params.recipientCommitment)
@@ -95,7 +101,7 @@ export function buildDepositIntent(params: { implementation: Address; recipientC
 
 /**
  * The registration intent: register the identity record, fee to the beneficiary, remainder to the
- * owner. `implementation` is the pool's `SIPAFactory.registrationImplementationFor`.
+ * owner. `implementation` is the pool's `SIPAFactory.implementationFor`.
  */
 export function buildRegistrationIntent(params: {
   implementation: Address
