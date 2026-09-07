@@ -191,6 +191,28 @@ describe("NewLinkScreen", () => {
     })
   })
 
+  it("a cancelled passkey keeps the review, even with the link already prepared", async () => {
+    let rejectCreate!: (e: Error) => void
+    createSponsoredLink.mockImplementation(
+      (_deps: unknown, _amount: string, _onStage: Stage, opts: Opts) => {
+        opts.onLink?.(link)
+        return new Promise((_, reject) => {
+          rejectCreate = reject
+        }) as never
+      },
+    )
+    await reachCreate()
+    await act(async () => button("Create paylink")?.click())
+    await act(async () => provingProgress.emitSigningStart())
+    await act(async () => provingProgress.emitSigningEnd(undefined, true))
+    expect(navigate).not.toHaveBeenCalled()
+
+    await act(async () => rejectCreate(new Error("NotAllowedError")))
+    expect(progress.fail).toHaveBeenCalledWith("NotAllowedError")
+    expect(showReportableError).toHaveBeenCalled()
+    expect(button("Create paylink")).toBeDefined()
+  })
+
   it("a failure before the hand-off fails the row and reopens the review", async () => {
     createSponsoredLink.mockRejectedValueOnce(new Error("boom"))
     await reachCreate()

@@ -82,11 +82,12 @@ export function ClaimToL1Modal({
   useEffect(() => {
     if (phase !== "working") return
     const onSigning = () => setBeat("signing")
+    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
     provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", handOff)
+    provingProgress.on("signing-end", onSigned)
     return () => {
       provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", handOff)
+      provingProgress.off("signing-end", onSigned)
     }
   }, [phase, handOff])
 

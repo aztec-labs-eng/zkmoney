@@ -156,11 +156,12 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       openNotificationsPanel()
       onDone()
     }
+    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
     provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", handOff)
+    provingProgress.on("signing-end", onSigned)
     return () => {
       provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", handOff)
+      provingProgress.off("signing-end", onSigned)
     }
   }, [claiming, onDone])
 
