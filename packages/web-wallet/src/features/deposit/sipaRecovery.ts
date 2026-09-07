@@ -26,6 +26,7 @@ import { predictSIPA, readDepositSIPAImplementation } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1ChainFor, type WebWalletConfig } from "../../config/env"
 import {
+  getOxideGenerations,
   getOxideTuple,
   l1PublicClient,
   oxideEnvFor,
@@ -264,45 +265,63 @@ export async function recoverDeposit(
     chainId: config.l1ChainId,
     token,
     readBalance: (sipa, tok) => readSipaTokenBalance(publicClient, sipa, tok),
-    deployment: await recoveryDeployment(publicClient, record, tuple),
+    // The pinned tuple alone cannot reproduce a pre-roll deposit; fall back to it only if the
+    // manifest re-read fails, since it is already in hand.
+    deployment: await recoveryDeployment(
+      publicClient,
+      record,
+      await getOxideGenerations(config).catch(() => [tuple]),
+    ),
     store: SIPADepositStore.get(new WebStorageAdapter()),
     stealthKey: webStealthKey,
   })
 }
 
 /**
- * Deploy capability for the current manifest tuple: an unswept deposit is counterfactual, so
- * recovery must be able to deploy it. The implementation read is best-effort — an unreadable
- * factory yields no deposit candidates and the recovery fails closed instead of submitting a no-op.
+ * Deploy capability over every generation on the rollup: an unswept deposit is counterfactual, so
+ * recovery must be able to deploy it, and the address commits to the pool of the generation it was
+ * created under. Reconstructing from the pinned tuple alone strands every deposit taken before a
+ * roll. The implementation read is best-effort and memoized per factory — an unreadable factory
+ * contributes no candidates and recovery fails closed rather than submitting a no-op.
  */
-async function recoveryDeployment(
+export async function recoveryDeployment(
   publicClient: PublicClient,
   record: SIPADepositRecord,
-  tuple: OxideEnvTuple,
+  generations: OxideEnvTuple[],
 ): Promise<SipaRecoveryDeps["deployment"]> {
-  let deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
-  if (
-    tuple.sipaFactory &&
-    tuple.pool &&
-    tuple.depositFeeStore &&
-    /^\d+$/.test(tuple.rollupVersion ?? "")
-  ) {
-    const implementation = await readDepositSIPAImplementation(
-      publicClient,
-      tuple.sipaFactory as Address,
-    ).catch(() => null)
-    if (implementation) {
-      deployments = [
-        {
-          sipaFactory: tuple.sipaFactory as Address,
-          pool: tuple.pool as Address,
-          depositFeeStore: tuple.depositFeeStore as Address,
-          rollupVersion: BigInt(tuple.rollupVersion!),
-          implementation,
-        },
-      ]
+  const implementations = new Map<string, Promise<Address | null>>()
+  const readImplementation = (factory: Address) => {
+    const key = factory.toLowerCase()
+    if (!implementations.has(key)) {
+      implementations.set(
+        key,
+        readDepositSIPAImplementation(publicClient, factory).catch(() => null),
+      )
     }
+    return implementations.get(key)!
   }
+
+  const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
+  for (const tuple of generations) {
+    if (
+      !tuple.sipaFactory ||
+      !tuple.pool ||
+      !tuple.depositFeeStore ||
+      !/^\d+$/.test(tuple.rollupVersion ?? "")
+    ) {
+      continue
+    }
+    const implementation = await readImplementation(tuple.sipaFactory as Address)
+    if (!implementation) continue
+    deployments.push({
+      sipaFactory: tuple.sipaFactory as Address,
+      pool: tuple.pool as Address,
+      depositFeeStore: tuple.depositFeeStore as Address,
+      rollupVersion: BigInt(tuple.rollupVersion!),
+      implementation,
+    })
+  }
+
   const registration = await registrationCandidate(record)
   return {
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),

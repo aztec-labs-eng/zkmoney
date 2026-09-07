@@ -3,6 +3,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
   fetchSignupResolverOperator,
+  loadOxideManifestGenerations,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
@@ -10,6 +11,7 @@ import {
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
+let cachedGenerations: { key: string; tuples: Promise<OxideEnvTuple[]> } | undefined
 
 const cacheKey = (config: WebWalletConfig) =>
   `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
@@ -36,6 +38,26 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
     })
   }
   return cached.tuple
+}
+
+/**
+ * Every generation on the pinned rollup, newest first. Recovery needs these: a SIPA address commits
+ * to the pool of the generation it was created under, so a deposit taken before a roll cannot be
+ * reproduced from the pinned tuple alone. Cached beside the pinned tuple and retried the same way.
+ */
+export function getOxideGenerations(config: WebWalletConfig): Promise<OxideEnvTuple[]> {
+  const key = cacheKey(config)
+  if (cachedGenerations?.key !== key) {
+    const tuples = loadOxideManifestGenerations({
+      ...config.oxideProfile,
+      network: config.network,
+    })
+    cachedGenerations = { key, tuples }
+    tuples.catch(() => {
+      if (cachedGenerations?.tuples === tuples) cachedGenerations = undefined
+    })
+  }
+  return cachedGenerations.tuples
 }
 
 // TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract
