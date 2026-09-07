@@ -32,9 +32,7 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Finalize manually",
-      "exact": true
+      "selector": "dialog[open][aria-label=\"Withdrawal details\"] button:text-is(\"Finalize manually\")"
     },
     {
       "action": "waitFor",

@@ -16,7 +16,8 @@
     "packages/front-core/dist",
     "packages/proving-progress/dist",
     "packages/config-client/dist",
-    "packages/contracts/src/artifacts/target"
+    "packages/contracts/src/artifacts/target",
+    "packages/design-system/dist"
   ],
   "plans": [
     {
@@ -160,7 +161,7 @@
   "assertions": [
     {
       "id": "carousel-consent-allow",
-      "description": "Existing post-signup mock with no identity. Consent choices use the real local settings path; the resulting route guard is not proof of signup. Demo analytics remain disabled.",
+      "description": "Consent allows anonymous data locally, closes and reaches the identity-free claim landing.",
       "cellIds": [
         "carousel-consent-allow/390x844-dark",
         "carousel-consent-allow/390x844-light",
@@ -172,7 +173,7 @@
     },
     {
       "id": "carousel-consent-decline",
-      "description": "Existing post-signup mock with no identity. Consent choices use the real local settings path; the resulting route guard is not proof of signup. Demo analytics remain disabled.",
+      "description": "All three carousel slides and consent controls fit; declining reaches the claim landing.",
       "cellIds": [
         "carousel-consent-decline/390x844-dark",
         "carousel-consent-decline/390x844-light",
@@ -184,7 +185,7 @@
     },
     {
       "id": "carousel-consent-escape",
-      "description": "Existing post-signup mock with no identity. Consent choices use the real local settings path; the resulting route guard is not proof of signup. Demo analytics remain disabled.",
+      "description": "Escape declines consent and reaches the identity-free claim landing.",
       "cellIds": [
         "carousel-consent-escape/390x844-dark",
         "carousel-consent-escape/390x844-light",
@@ -196,7 +197,7 @@
     },
     {
       "id": "contact-delete-l2",
-      "description": "Keep and Delete mutate only the fresh local demo contact store.",
+      "description": "Keep retains the L2 contact; Delete returns to the Contacts search page.",
       "cellIds": [
         "contact-delete-l2/390x844-dark",
         "contact-delete-l2/390x844-light",
@@ -208,7 +209,7 @@
     },
     {
       "id": "contact-edit-delete",
-      "description": "Public local contact store mutations in a fresh demo context. Long alias, Keep and Delete; no registry or chain claim.",
+      "description": "The long L1 alias is saved, Keep retains it, and Delete returns to Contacts without runtime errors.",
       "cellIds": [
         "contact-edit-delete/390x844-dark",
         "contact-edit-delete/390x844-light",
@@ -220,7 +221,7 @@
     },
     {
       "id": "deposit-recovery",
-      "description": "Seeded floor/cap/stuck records and manual form traversal only. No Connect wallet, Sweep now or Recover submission. Browser targets the connected wallet; desktop typed-address flow is outside this plan.",
+      "description": "Each seeded deposit opens the correct detail and recovery form; final controls remain inside the sheet.",
       "cellIds": [
         "deposit-recovery/390x844-dark",
         "deposit-recovery/390x844-light",
@@ -232,7 +233,7 @@
     },
     {
       "id": "rating-feedback",
-      "description": "Existing capture-only feedback adapter fails once then succeeds. No real feedback is transmitted.",
+      "description": "Both ratings and a note are reachable; the recoverable error can be retried to simulated success and dismissed.",
       "cellIds": [
         "rating-feedback/390x844-dark",
         "rating-feedback/390x844-light",
@@ -244,7 +245,7 @@
     },
     {
       "id": "withdraw-ready-quote",
-      "description": "Existing capture-only success fixture supplies an illustrative quote. The plan waits for ready amount/review estimates. It does not sign, finalize, execute the swap or establish recipient credit.",
+      "description": "The final ETH option is reachable and both amount/review screenshots wait for the ready estimate.",
       "cellIds": [
         "withdraw-ready-quote/390x844-dark",
         "withdraw-ready-quote/390x844-light",
@@ -256,7 +257,7 @@
     },
     {
       "id": "withdrawal-recovery",
-      "description": "Seeded delayed and already-submitted withdrawal details. Finalize this withdrawal is hit-tested only; no manual operation is submitted.",
+      "description": "The delayed withdrawal offers a reachable manual finalization form; the submitted record retains its detail state.",
       "cellIds": [
         "withdrawal-recovery/390x844-dark",
         "withdrawal-recovery/390x844-light",

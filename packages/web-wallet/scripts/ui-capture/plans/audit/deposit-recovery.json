@@ -22,9 +22,7 @@
     },
     {
       "action": "reachable",
-      "role": "button",
-      "name": "Recover",
-      "exact": true
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Recover\")"
     },
     {
       "action": "screenshot",
@@ -33,9 +31,7 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Recover",
-      "exact": true
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Recover\")"
     },
     {
       "action": "waitFor",
@@ -89,9 +85,7 @@
     },
     {
       "action": "reachable",
-      "role": "button",
-      "name": "Recover",
-      "exact": true
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Recover\")"
     },
     {
       "action": "screenshot",
@@ -100,9 +94,7 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Recover",
-      "exact": true
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Recover\")"
     },
     {
       "action": "waitFor",
@@ -156,9 +148,7 @@
     },
     {
       "action": "reachable",
-      "role": "button",
-      "name": "Sweep manually",
-      "exact": true
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Sweep manually\")"
     },
     {
       "action": "screenshot",
@@ -167,9 +157,7 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Sweep manually",
-      "exact": true
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Sweep manually\")"
     },
     {
       "action": "waitFor",

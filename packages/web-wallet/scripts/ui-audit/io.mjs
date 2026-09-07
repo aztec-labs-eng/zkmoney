@@ -51,6 +51,28 @@ export function trackedInputs(root, prefixes) {
 }
 
 // Compiled workspace packages are ignored by git, so their bytes need a separate record.
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical)
+  if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]))
+  return value
+}
+
+export function runtimeIdentity(bytes, file) {
+  const sha256 = hash(bytes)
+  if (file.endsWith(".json")) {
+    const value = JSON.parse(bytes)
+    if (value && typeof value === "object" && typeof value.noir_version === "string" && value.file_map && typeof value.file_map === "object" && !Array.isArray(value.file_map)) {
+      // Noir diagnostic paths embed the build checkout. Preserve sources, bytecode and every
+      // other field; retain the unmodified file hash alongside this portable comparison hash.
+      for (const entry of Object.values(value.file_map)) if (entry && typeof entry === "object") delete entry.path
+      return { identitySha256: hash(JSON.stringify(canonical(value))), normalization: "noir-file-map-paths-v1" }
+    }
+  }
+  return { identitySha256: sha256, normalization: "none" }
+}
+
+export const runtimeIdentities = (records) => records.map(({ path, identitySha256, normalization }) => ({ path, identitySha256, normalization })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+
 export async function runtimeInputs(root, prefixes) {
   const files = []
   async function walk(relative) {
@@ -64,7 +86,7 @@ export async function runtimeInputs(root, prefixes) {
       for (const name of entries.sort()) await walk(`${relative}/${name}`)
     } else {
       requireThat(stat.isFile(), `Unsupported runtime input: ${relative}`)
-      files.push(await pinnedFile(root, relative))
+      files.push({ ...await pinnedFile(root, relative), ...runtimeIdentity(await readFile(entry), relative) })
     }
   }
   for (const prefix of prefixes) await walk(prefix)
@@ -84,10 +106,20 @@ export async function writeNewJson(file, value) {
   requireThat(ancestor === "/tmp" || ancestor.startsWith("/tmp/"), "Audit output must be under /tmp")
   // Check before creating directories, including when the checkout itself lives under /tmp.
   let inRepo = false
-  try { execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: ancestor, stdio: "ignore" }); inRepo = true } catch {}
+  try { execFileSync("git", ["rev-parse", "--absolute-git-dir"], { cwd: ancestor, stdio: "ignore" }); inRepo = true } catch {}
   requireThat(!inRepo, "Audit output must be outside a repository")
   await mkdir(path.dirname(file), { recursive: true })
   const parent = await realpath(path.dirname(file))
   requireThat(parent === ancestor || parent.startsWith(`${ancestor}${path.sep}`), "Output parent changed while creating directories")
   await writeFile(path.join(parent, path.basename(file)), jsonBytes(value), { flag: "wx" })
+}
+
+export async function externalFileRecord(file) {
+  requireThat(path.isAbsolute(file), "External evidence requires an absolute path")
+  const record = await fileRecord(file)
+  requireThat(record.path.startsWith("/tmp/"), "External evidence must be under /tmp")
+  let inRepo = false
+  try { execFileSync("git", ["rev-parse", "--absolute-git-dir"], { cwd: path.dirname(record.path), stdio: "ignore" }); inRepo = true } catch {}
+  requireThat(!inRepo, "External evidence must be outside a repository")
+  return record
 }

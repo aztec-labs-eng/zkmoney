@@ -1,7 +1,7 @@
 import path from "node:path"
 import { realpath } from "node:fs/promises"
 import { ERROR_ARRAYS, same, validateManifest } from "./catalog.mjs"
-import { fileRecord, isHash, nonempty, readJson, requireThat } from "./io.mjs"
+import { externalFileRecord, fileRecord, hash, jsonBytes, isHash, nonempty, readJson, requireThat, runtimeIdentities } from "./io.mjs"
 
 export function validateReport(report, cell, plan, manifest, receipt) {
   requireThat(report.ok === true && !report.flowError && !report.videoError, "Runtime report failed")
@@ -54,9 +54,11 @@ function validateReceipt(receipt, catalog, cell) {
   requireThat(Number.isFinite(start) && Number.isFinite(end) && start >= Date.parse(manifest.createdAt) && end >= start, "Capture timing is missing or predates the frozen catalog")
   const inputs = receipt.runtimeInputs
   requireThat(Array.isArray(inputs?.before) && inputs.before.length > 0 && same(inputs.before, inputs.after), "Runtime inputs missing or changed during capture")
+  requireThat(same(runtimeIdentities(inputs.before), runtimeIdentities(manifest.runtimeInputs)), "Compiled runtime inputs differ from the frozen manifest")
   const paths = new Set()
   for (const input of inputs.before) {
-    requireThat(nonempty(input.path) && isHash(input.sha256) && !paths.has(input.path), "Missing or duplicate runtime input hash")
+    requireThat(nonempty(input.path) && isHash(input.sha256) && isHash(input.identitySha256) && !paths.has(input.path), "Missing or duplicate runtime input hash")
+    requireThat(input.normalization !== "none" || input.identitySha256 === input.sha256, "Raw runtime identity does not match its file hash")
     paths.add(input.path)
   }
   for (const root of manifest.runtimeInputRoots) requireThat(inputs.before.some((input) => input.path === root || input.path.startsWith(`${root}/`)), `Missing runtime input root: ${root}`)
@@ -121,7 +123,7 @@ export async function aggregate({ manifestFile, runRoots, inspectionsFile }) {
         if (!inspected) problem("visual", cellId, `Uninspected, failed, or stale inspection: ${file}`)
         media.push({ ...item, ...actual, inspection: inspection ?? null, visualStatus: inspected ? "pass" : "pending_or_failed" })
       }
-      runs.push({ cell, evidenceClass: plan.evidenceClass, limitations: plan.limitations, root, receipt: { ...receipt, path: receiptInput.path, sha256: receiptInput.sha256 }, report: { path: reportInput.path, sha256: reportInput.sha256, data: report }, media, runtimeStatus: "pass", geometryStatus: "pass" })
+      runs.push({ cell, evidenceClass: plan.evidenceClass, limitations: plan.limitations, root, runtimeIdentitySha256: hash(jsonBytes(runtimeIdentities(receipt.runtimeInputs.before))), receipt: { ...receipt, path: receiptInput.path, sha256: receiptInput.sha256 }, report: { path: reportInput.path, sha256: reportInput.sha256, data: report }, media, runtimeStatus: "pass", geometryStatus: "pass" })
     } catch (error) { problem("capture", cellId, String(error)) }
   }
   for (const cell of manifest.cells) if (!seenCells.has(cell.id)) problem("coverage", cell.id, "Missing required cell")
@@ -139,7 +141,7 @@ export async function aggregate({ manifestFile, runRoots, inspectionsFile }) {
       try {
         requireThat(entries.length === 1 && entry.sourceCommit === manifest.source.commit && nonempty(entry.owner) && entry.owner !== "TBD" && nonempty(entry.notes) && Number.isFinite(Date.parse(entry.checkedAt)) && Array.isArray(entry.evidence) && entry.evidence.length > 0, `Incomplete external acceptance: ${gate.id}`)
         records = await Promise.all(entry.evidence.map(async (record) => {
-          const actual = await fileRecord(record.path)
+          const actual = await externalFileRecord(record.path)
           requireThat(actual.sha256 === record.sha256, `External evidence hash differs: ${gate.id}`)
           return actual
         }))

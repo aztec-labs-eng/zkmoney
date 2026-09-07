@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { realpath } from "node:fs/promises"
 import path from "node:path"
 import { same, validateManifest, verifySource, WALLET } from "./catalog.mjs"
-import { fileRecord, readJson, requireThat, runtimeInputs, writeNewJson } from "./io.mjs"
+import { fileRecord, readJson, requireThat, runtimeInputs, runtimeIdentities, writeNewJson } from "./io.mjs"
 
 export async function runCell({ manifestFile, cellId, worktree, output, port, browserCache }) {
   const catalog = await readJson(manifestFile)
@@ -14,6 +14,7 @@ export async function runCell({ manifestFile, cellId, worktree, output, port, br
   const root = await realpath(worktree)
   const sourceBefore = await verifySource(manifest, root)
   const before = await runtimeInputs(root, manifest.runtimeInputRoots)
+  requireThat(same(runtimeIdentities(before), runtimeIdentities(manifest.runtimeInputs)), "Compiled runtime inputs differ from the frozen manifest")
   const startedAt = new Date().toISOString()
   const captureRoot = path.join(output, "capture")
   const args = [path.join(root, WALLET, "scripts/ui-capture/capture.mjs"), "--plan", path.join(root, plan.path), "--viewport", `${cell.viewport.width}x${cell.viewport.height}`, "--color-scheme", cell.colorScheme, "--fixture-time", manifest.fixtureTime, "--output-dir", captureRoot, "--port", String(port)]

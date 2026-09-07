@@ -61,8 +61,12 @@
       "state": "hidden"
     },
     {
+      "action": "waitForUrl",
+      "url": "**/claim"
+    },
+    {
       "action": "waitFor",
-      "selector": ".ww-invite"
+      "testId": "early-access-pill"
     },
     {
       "action": "screenshot",

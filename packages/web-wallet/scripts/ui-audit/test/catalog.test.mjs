@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm, readFile, symlink } from "node:fs/promis
 import { execFileSync } from "node:child_process"
 import path from "node:path"
 import { freezeManifest, verifySource, expandCells, expectedShots } from "../catalog.mjs"
-import { hash, jsonBytes, runtimeInputs, writeNewJson } from "../io.mjs"
+import { hash, jsonBytes, runtimeInputs, runtimeIdentity, externalFileRecord, writeNewJson } from "../io.mjs"
 
 async function repoFixture(t) {
   const root = await mkdtemp("/tmp/ui-audit-source-test-")
@@ -17,6 +17,8 @@ async function repoFixture(t) {
   await writeFile(path.join(worktree, "plan.json"), jsonBytes(definition))
   await writeFile(path.join(worktree, "fixture.txt"), "synthetic fixture input")
   await writeFile(path.join(worktree, ".gitignore"), "dist/\n")
+  await mkdir(path.join(worktree, "dist"))
+  await writeFile(path.join(worktree, "dist/main.js"), "compiled synthetic test")
   git("add", ".")
   git("commit", "-qm", "Create synthetic audit test source")
   const spec = {
@@ -56,7 +58,7 @@ test("untracked changes and changed commits cannot reuse a frozen catalog", asyn
 
 test("runtime records hash private generated files and reject symlinks", async (t) => {
   const f = await repoFixture(t)
-  await mkdir(path.join(f.worktree, "dist"))
+  await mkdir(path.join(f.worktree, "dist"), { recursive: true })
   await writeFile(path.join(f.worktree, "dist/main.js"), "compiled synthetic test")
   const records = await runtimeInputs(f.worktree, ["dist"])
   assert.equal(records[0].sha256, hash("compiled synthetic test"))
@@ -70,6 +72,9 @@ test("output cannot overwrite an artifact or write inside the checkout", async (
   await writeNewJson(out, { value: 1 })
   await assert.rejects(() => writeNewJson(out, { value: 2 }), /EEXIST/)
   await assert.rejects(() => writeNewJson(path.join(f.worktree, "out.json"), {}), /outside a repository/)
+  await assert.rejects(() => writeNewJson(path.join(f.worktree, ".git/out.json"), {}), /outside a repository/)
+  await assert.rejects(() => externalFileRecord("relative.json"), /absolute path/)
+  await assert.rejects(() => externalFileRecord(path.join(f.worktree, "fixture.txt")), /outside a repository/)
 })
 
 test("plans cannot overwrite states or put media above their output root", () => {
@@ -77,4 +82,18 @@ test("plans cannot overwrite states or put media above their output root", () =>
   assert.throws(() => expectedShots({ steps: [{ action: "screenshot", file: "../outside.png" }] }), /relative file/)
   const cells = expandCells({ matrices: [{ planIds: ["a", "b"], environments: [{ id: "short-dark", record: true }, { id: "short-light", record: false }] }] })
   assert.deepEqual(cells.map((cell) => cell.record), [true, false, true, false])
+})
+
+
+test("portable Noir identities omit only diagnostic paths and retain code/source changes", () => {
+  const artifact = { noir_version: "test", bytecode: "compiled-code", file_map: { 1: { source: "fn main() {}", path: "/tmp/first/src/main.nr" } } }
+  const before = runtimeIdentity(Buffer.from(JSON.stringify(artifact)), "artifact.json")
+  artifact.file_map[1].path = "/tmp/second/src/main.nr"
+  const relocated = runtimeIdentity(Buffer.from(JSON.stringify(artifact)), "artifact.json")
+  assert.deepEqual(before, relocated)
+  artifact.bytecode = "different-code"
+  assert.notEqual(before.identitySha256, runtimeIdentity(Buffer.from(JSON.stringify(artifact)), "artifact.json").identitySha256)
+  artifact.bytecode = "compiled-code"
+  artifact.file_map[1].source = "fn changed() {}"
+  assert.notEqual(before.identitySha256, runtimeIdentity(Buffer.from(JSON.stringify(artifact)), "artifact.json").identitySha256)
 })

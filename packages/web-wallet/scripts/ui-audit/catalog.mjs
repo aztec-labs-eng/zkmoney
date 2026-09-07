@@ -1,11 +1,10 @@
 import { realpath } from "node:fs/promises"
 import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import { gitSource, isCommit, isHash, nonempty, pinnedFile, readJson, relativeFile, requireThat, trackedInputs } from "./io.mjs"
+import { gitSource, isCommit, isHash, nonempty, pinnedFile, readJson, relativeFile, requireThat, runtimeInputs, trackedInputs } from "./io.mjs"
 
 export const same = isDeepStrictEqual
 export const WALLET = "packages/web-wallet"
-export const PHONES = [{ width: 390, height: 844 }, { width: 402, height: 879 }, { width: 390, height: 667 }]
 export const ERROR_ARRAYS = ["externalRequests", "proxyRequests", "blockedWebSockets", "blockedRedirects", "requestErrors", "pageErrors", "consoleErrors", "serviceInitiators", "verificationErrors"]
 
 function unique(entries, label) {
@@ -85,7 +84,7 @@ export function validateManifest(manifest) {
   for (const cell of manifest.cells) {
     validateEnvironment(cell)
     requireThat(planIds.has(cell.planId), `Unknown cell plan: ${cell.planId}`)
-    const combination = JSON.stringify([cell.planId, cell.viewport.width, cell.viewport.height, cell.colorScheme, cell.safeArea && [cell.safeArea.top, cell.safeArea.right, cell.safeArea.bottom, cell.safeArea.left], cell.record])
+    const combination = JSON.stringify([cell.planId, cell.viewport.width, cell.viewport.height, cell.colorScheme, cell.safeArea && [cell.safeArea.top, cell.safeArea.right, cell.safeArea.bottom, cell.safeArea.left]])
     requireThat(!combinations.has(combination), `Duplicate plan/environment cell: ${cell.id}`)
     combinations.add(combination)
   }
@@ -98,6 +97,15 @@ export function validateManifest(manifest) {
   }
   requireThat(Array.isArray(manifest.runtimeInputRoots) && manifest.runtimeInputRoots.length > 0, "Declare generated runtime inputs")
   manifest.runtimeInputRoots.forEach(relativeFile)
+  requireThat(Array.isArray(manifest.runtimeInputs) && manifest.runtimeInputs.length > 0, "Freeze built runtime input hashes")
+  const runtimePaths = new Set()
+  for (const input of manifest.runtimeInputs) {
+    relativeFile(input.path)
+    requireThat(isHash(input.sha256) && isHash(input.identitySha256) && ["none", "noir-file-map-paths-v1"].includes(input.normalization) && !runtimePaths.has(input.path), `Invalid or duplicate frozen runtime input: ${input.path}`)
+    requireThat(input.normalization !== "none" || input.sha256 === input.identitySha256, `Invalid raw runtime identity: ${input.path}`)
+    runtimePaths.add(input.path)
+  }
+  for (const root of manifest.runtimeInputRoots) requireThat(manifest.runtimeInputs.some((input) => input.path === root || input.path.startsWith(`${root}/`)), `Missing frozen runtime input root: ${root}`)
   unique(manifest.externalGates, "external gate")
   requireThat(manifest.externalGates.length > 0, "Keep external acceptance gates explicit")
   for (const gate of manifest.externalGates) requireThat(nonempty(gate.title) && nonempty(gate.owner), `External gate needs title and owner (TBD if unassigned): ${gate.id}`)
@@ -123,11 +131,12 @@ export async function freezeManifest(specFile, worktree) {
   }
   const inputs = []
   for (const file of trackedInputs(root, spec.value.inputPaths)) inputs.push(await pinnedFile(root, file))
-  const manifest = { ...spec.value, schemaVersion: 1, createdAt: new Date().toISOString(), specification: { path: spec.path, sha256: spec.sha256 }, source, plans, inputs, cells: expandCells(spec.value) }
+  const manifest = { ...spec.value, schemaVersion: 1, createdAt: new Date().toISOString(), specification: { path: spec.path, sha256: spec.sha256 }, source, plans, inputs, runtimeInputs: await runtimeInputs(root, spec.value.runtimeInputRoots), cells: expandCells(spec.value) }
   delete manifest.matrices
   delete manifest.inputPaths
   validateManifest(manifest)
   requireThat(same(source, gitSource(root)), "Source changed while freezing the manifest")
+  requireThat(same(manifest.runtimeInputs, await runtimeInputs(root, manifest.runtimeInputRoots)), "Runtime inputs changed while freezing the manifest")
   return manifest
 }
 

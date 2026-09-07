@@ -19,7 +19,7 @@ async function fixture(t, count = 1) {
   const manifest = {
     schemaVersion: 1, scope: "pre-final-implementation", source: { commit, tree }, createdAt: "2026-09-01T10:00:00.000Z", fixtureTime: "2026-09-01T12:00:00.000Z",
     plans: [{ id: "home", path: "packages/web-wallet/scripts/ui-capture/plans/home.json", sha256: digest, definition, screenshots: expectedShots(definition), evidenceClass: "fixture-ui", limitations: "Synthetic unit-test records; not wallet evidence." }],
-    inputs: [{ path: "fixture.ts", sha256: digest }], runtimeInputRoots: ["dist"],
+    inputs: [{ path: "fixture.ts", sha256: digest }], runtimeInputRoots: ["dist"], runtimeInputs: [{ path: "dist/main.js", sha256: digest, identitySha256: digest, normalization: "none", bytes: 10 }],
     cells: Array.from({ length: count }, (_, i) => ({ id: `home-${i}`, planId: "home", viewport: { width: 390 + i, height: 667 }, colorScheme: "dark", safeArea: null, record: false })),
     assertions: [], externalGates: [{ id: "device", title: "Physical device", owner: "TBD" }], historicalEvidence: [{ title: "Old owner capture; context only", source: "d".repeat(40) }],
   }
@@ -43,7 +43,7 @@ async function fixture(t, count = 1) {
     const reportFile = path.join(runRoot, "report.json")
     await save(reportFile, report)
     const source = { commit, tree, branch: `independent-branch-${i}` }
-    const runtimeInputs = [{ path: "dist/main.js", sha256: digest, bytes: 10 }]
+    const runtimeInputs = manifest.runtimeInputs
     const receipt = { schemaVersion: 1, cellId: cell.id, manifestSha256: manifestHash, scope: manifest.scope, plan: { path: manifest.plans[0].path, sha256: manifest.plans[0].sha256 }, sourceInputs: manifest.inputs, exitCode: 0, startedAt: "2026-09-01T10:01:00.000Z", finishedAt: "2026-09-01T10:02:00.000Z", worktree: { path: `/independent/worktree-${i}`, sourceBefore: source, sourceAfter: source }, runtimeInputs: { before: runtimeInputs, after: runtimeInputs }, report: await fileRecord(reportFile), media: [await fileRecord(mediaPath)] }
     await save(path.join(runRoot, "audit-run.json"), receipt)
   }
@@ -156,6 +156,7 @@ test("receipt must bind both source snapshots, runtime inputs and fresh capture 
   for (const edit of [
     (r) => { r.worktree.sourceAfter.commit = "f".repeat(40) },
     (r) => { r.runtimeInputs.after = [] },
+    (r) => { r.runtimeInputs.before[0].sha256 = "f".repeat(64); r.runtimeInputs.before[0].identitySha256 = "f".repeat(64); r.runtimeInputs.after = structuredClone(r.runtimeInputs.before) },
     (r) => { r.startedAt = "2025-01-01T00:00:00Z" },
     (r) => { r.manifestSha256 = "f".repeat(64) },
     (r) => { r.exitCode = 1 },
@@ -172,6 +173,7 @@ test("receipt must bind both source snapshots, runtime inputs and fresh capture 
 test("manifest rejects empty, duplicate and unknown required cells", async (t) => {
   const f = await fixture(t)
   assert.throws(() => validateManifest({ ...f.manifest, cells: [] }), /no required cells/)
+  assert.throws(() => validateManifest({ ...f.manifest, cells: [f.manifest.cells[0], { ...f.manifest.cells[0], id: "recording-only-duplicate", record: true }] }), /Duplicate plan\/environment cell/)
   assert.throws(() => validateManifest({ ...f.manifest, cells: [f.manifest.cells[0], f.manifest.cells[0]] }), /duplicate cell ID/)
   assert.throws(() => validateManifest({ ...f.manifest, cells: [{ ...f.manifest.cells[0], planId: "missing" }] }), /Unknown cell plan/)
   assert.throws(() => validateManifest({ ...f.manifest, scope: "final-integrated" }), /explicit approval/)

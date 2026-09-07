@@ -28,7 +28,7 @@
     {
       "action": "screenshot",
       "file": "empty-name.png",
-      "state": "Empty alias falls back to the address"
+      "state": "Empty name field with fallback hint; not saved"
     },
     {
       "action": "click",
