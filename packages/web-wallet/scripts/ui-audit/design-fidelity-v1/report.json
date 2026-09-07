@@ -152,7 +152,7 @@
       "title": "Match web-Figma phone icon glyphs, weight and size",
       "checks": [
         "Inspect opt-in glyph silhouette, weight, size and alignment against the referenced web-phone nodes. Verify unaffected desktop glyphs by comparison.",
-        "785 compares menu Scan, Scanner Close, Show my QR and capability-gated torch against original web references. Change only mismatches; controlled torch-visible screenshot if changed."
+        "Compare menu Scan, Scanner Close, Show my QR and controlled torch against the original web references. Scanner Close uses the existing web menu x asset at 60% white: the Scan frame has a text symbol, not an exported Close SVG. The retained 44px consumer control differs from the 42px reference; neither is a native-app inference."
       ],
       "referenceIds": [
         "home",
@@ -199,6 +199,14 @@
         {
           "planId": "scan-reciprocal",
           "file": "scan-live.png"
+        },
+        {
+          "planId": "scan-torch",
+          "file": "torch-off.png"
+        },
+        {
+          "planId": "scan-torch",
+          "file": "torch-on.png"
         }
       ],
       "status": "pending; resolve evidence links from the separate epoch outputs"
@@ -591,6 +599,8 @@
   "limitations": [
     "A linked inspected screenshot supports only its pictured state; it does not prove history, successful live operations or external acceptance.",
     "Fixture data, full copied packets, QR contrast, capability controls and deliberate scrolling retain the accepted functional differences.",
-    "A current aggregate may be absent during preparation. In that case every after link is pending and no current counts exist."
+    "A current aggregate may be absent during preparation. In that case every after link is pending and no current counts exist.",
+    "The controlled torch records UI capability and simulated track cleanup, not physical illumination. The historical audit had no torch-visible fixture, so this state has no like-for-like historical torch image.",
+    "The original 270px long packet failed both raw jsQR and the unchanged production fallback. The measured 17/18px padding window and passing 15-phone producer corpus are DPR1 evidence, not physical or DPR2/3 proof or an established decode margin. Fresh final-source evidence keeps that limitation."
   ]
 }

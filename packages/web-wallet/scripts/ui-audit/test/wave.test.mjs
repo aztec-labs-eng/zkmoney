@@ -16,9 +16,9 @@ const nextCommit = "2".repeat(40)
 test("wave catalog keeps six affected phone environments and external source approval", async () => {
   const spec = await read(path.join(audit, "design-fidelity-v1/spec.json"))
   const cells = expandCells(spec)
-  assert.equal(cells.length, 347)
-  assert.equal(new Set(cells.map((cell) => cell.id)).size, 347)
-  assert.equal(cells.filter((cell) => cell.record).length, 54)
+  assert.equal(cells.length, 351)
+  assert.equal(new Set(cells.map((cell) => cell.id)).size, 351)
+  assert.equal(cells.filter((cell) => cell.record).length, 55)
   assert.equal(spec.matrices[0].planIds.length, 53)
   assert.equal(spec.matrices[0].environments.length, 6)
   assert.equal(spec.externalGates.length, 9)
@@ -28,6 +28,12 @@ test("wave catalog keeps six affected phone environments and external source app
     const definition = JSON.parse(bytes)
     return { ...entry, definition, sha256: hash(bytes), screenshots: expectedShots(definition) }
   }))
+  assert.equal(cells.reduce((count, cell) => count + plans.find((plan) => plan.id === cell.planId).screenshots.length, 0), 1879)
+  const torch = plans.find((plan) => plan.id === "scan-torch")
+  assert.deepEqual(torch.definition.camera, { state: "live", torch: true })
+  assert.equal(cells.filter((cell) => cell.planId === "scan-torch").length, 3)
+  const qr270 = cells.find((cell) => cell.id === "share-tag-long/390x667-dark-qr270-insets")
+  assert.deepEqual(qr270.safeArea, { top: 20, right: 12, bottom: 34, left: 12 })
   // Synthetic metadata checks structure only; no actual source is frozen or approved.
   const manifest = {
     ...spec, plans, cells, schemaVersion: 1, createdAt: "2026-09-01T12:00:00Z",

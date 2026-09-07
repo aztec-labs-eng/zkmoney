@@ -495,6 +495,12 @@
       "path": "packages/web-wallet/scripts/ui-capture/plans/design-fidelity-v1/scan-contacts-reciprocal.json",
       "evidenceClass": "fixture-ui",
       "limitations": "Controlled live canvas camera and deterministic contact lookup. Actual scanner/Share controller and local focus paths; no physical camera, external service, chain completion or design sign-off. The focused scanner browser tests separately prove route history and successful unsaved destination behavior."
+    },
+    {
+      "id": "scan-torch",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/design-fidelity-v1/scan-torch.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Controlled canvas media advertises torch capability through the approved capture-only option. Real production capability gate and scanner/Share controller; simulated light, not physical hardware. The plan checks pressed states and stopped tracks; camera/App tests separately assert torchChanges and activeTorchTracks."
     }
   ],
   "matrices": [
@@ -992,6 +998,60 @@
         "left": 6
       },
       "record": false
+    },
+    {
+      "id": "scan-torch/390x667-dark",
+      "planId": "scan-torch",
+      "viewport": {
+        "width": 390,
+        "height": 667
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": true
+    },
+    {
+      "id": "scan-torch/402x678-dark-figma-content",
+      "planId": "scan-torch",
+      "viewport": {
+        "width": 402,
+        "height": 678
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "scan-torch/390x667-light-insets",
+      "planId": "scan-torch",
+      "viewport": {
+        "width": 390,
+        "height": 667
+      },
+      "colorScheme": "light",
+      "safeArea": {
+        "top": 20,
+        "right": 12,
+        "bottom": 34,
+        "left": 12
+      },
+      "record": false
+    },
+    {
+      "id": "share-tag-long/390x667-dark-qr270-insets",
+      "planId": "share-tag-long",
+      "viewport": {
+        "width": 390,
+        "height": 667
+      },
+      "colorScheme": "dark",
+      "safeArea": {
+        "top": 20,
+        "right": 12,
+        "bottom": 34,
+        "left": 12
+      },
+      "record": false
     }
   ],
   "assertions": [
@@ -1045,7 +1105,10 @@
         "scan-contacts-reciprocal/390x844-light",
         "scan-contacts-reciprocal/402x879-dark",
         "scan-contacts-reciprocal/402x879-light",
-        "scan-contacts-reciprocal/390x667-light"
+        "scan-contacts-reciprocal/390x667-light",
+        "scan-torch/390x667-dark",
+        "scan-torch/402x678-dark-figma-content",
+        "scan-torch/390x667-light-insets"
       ]
     },
     {
@@ -1252,7 +1315,8 @@
         "share-tag-long/390x844-light",
         "share-tag-long/402x879-dark",
         "share-tag-long/402x879-light",
-        "share-tag-long/390x667-light"
+        "share-tag-long/390x667-light",
+        "share-tag-long/390x667-dark-qr270-insets"
       ]
     },
     {
@@ -1292,7 +1356,7 @@
   ],
   "sampling": {
     "referencePolicy": "Only web-wallet phone and desktop Figma frames and web UI guidelines. Never native app design, SwiftUI, mobile app screenshots or navigation conventions.",
-    "recordingScope": "One fresh 390x667-dark recording for each of 52 shell-affected flows, the public requests-wallet-problems Home prelude, and the new Contacts reciprocal flow. No metadata-only video acceptance.",
+    "recordingScope": "One fresh 390x667-dark recording for each of 52 shell-affected flows, the public requests-wallet-problems Home prelude, the Contacts reciprocal flow and the controlled torch flow. No metadata-only video acceptance.",
     "checkpoint": "Run short-dark and 402x678 Figma-content cells first; inspect retained PNGs and recordings before manager releases remaining environments.",
     "historicalReuseCandidates": [
       "carousel-consent-allow",
@@ -1308,14 +1372,15 @@
       "registration-terms",
       "standard"
     ],
-    "conditionalGuard": "guard-and-login starts at guarded /activity. Inspect final scoped diff and entry behavior before exempting historical footage; add an explicit short cell if its pixels are affected.",
+    "conditionalGuard": "guard-and-login uses the onboarding scenario with no identity. WalletGate redirects /activity before SidebarLayout mounts; its claim, confirm-tag and callback states do not render the changed phone shell. Retain its original 18c3 evidence, not a current-source pass. Reopen if a later diff changes these route guards or shared public components.",
     "scopeExpansion": "Shared Icon, TopNavIconButton, Modal or unscoped root CSS changes reopen public/onboarding and desktop coverage. A changed header hidden by scroll or blurred behind a sheet is not permission to relabel old media.",
     "mixedPlans": "Whole affected plans run again; public/onboarding states inside mixed plans retain actual routes and limits. requests-wallet result is /contacts/ada Notifications; all paylink-claim PNGs are Home.",
-    "representatives": "26 retained environment cells: 639/640/641, 1280 baseline/Contacts/Share/panels/Activity, 10 affected insets and 4 Figma-content examples. New empty Home Figma and Contacts reciprocal inset cells are explicit.",
+    "representatives": "26 retained environment cells: 639/640/641, 1280 baseline/Contacts/Share/panels/Activity, 10 affected insets and 4 Figma-content examples. New empty Home Figma and Contacts reciprocal inset cells are explicit. Three bounded torch cells cover short-dark recording, Figma content and short-light insets. One additional long-Share cell uses the exact 20/12/34/12 insets from the earlier 270px QR failure; it does not replace the existing 47/6/34/6 sample.",
     "newPlanOrigins": {
       "empty-surfaces": "Original audit/empty-surfaces.json plus existing Send via paylink traversal.",
       "scan-reciprocal": "Original audit/scan-reciprocal.json plus menu Share origin and focused final dismissal.",
-      "scan-contacts-reciprocal": "New approved Contacts search sibling contract; actual integrated execution pending."
+      "scan-contacts-reciprocal": "Approved integrated Contacts search sibling contract; fresh execution is required on the final reviewed audit source.",
+      "scan-torch": "Approved camera.torch=true fixture; on/off/on, Share cleanup and focus return through the existing scanner controller."
     },
     "retainedPoints": [
       {
@@ -1378,6 +1443,7 @@
         "topic": "Decorative scanner beam",
         "status": "Deferred nonblocking polish"
       }
-    ]
+    ],
+    "historicalReuseJustification": "Public/onboarding reuse candidates remain original-source context: the final wave changes phone SidebarLayout, Contacts, Share and scanner consumers, while shared Icon, TopNavIconButton, Modal and design-system defaults remain unchanged. Optional ContactRow/QR slots affect only opted-in consumers. Mixed plans and any Home bootstrap are recaptured in full. No historical record is counted by the new-source aggregate."
   }
 }
