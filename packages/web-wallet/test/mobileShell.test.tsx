@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const state = vi.hoisted(() => ({
   unlocked: true,
+  handle: "alice" as string | undefined,
+  pending: false,
+  onboarded: true,
+  admitted: true,
+  launcher: false,
   phone: true,
   listeners: new Set<() => void>(),
   markAllRead: vi.fn(),
@@ -28,7 +33,13 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 vi.mock("../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => ({ handle: "alice", address: "0x123" }),
+  loadWalletIdentity: () => ({ handle: state.handle, address: "0x123", pending: state.pending }),
+  loadOnboardedIdentity: () => state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
+}))
+vi.mock("../src/features/identity/admission", () => ({ hasWalletEntry: () => state.admitted }))
+vi.mock("../src/platform/desktopBridge", () => ({ getDesktopL1Bridge: () => state.launcher ? { l1SubmitPath: "/bridge" } : null }))
+vi.mock("../src/features/scan/ScannerModal", () => ({
+  ScannerModal: ({ onClose }: { onClose: () => void }) => <div role="dialog" aria-label="Scan QR code"><button onClick={onClose}>Close scanner</button></div>,
 }))
 vi.mock("../src/features/identity/logout", () => ({ logout: vi.fn() }))
 vi.mock("../src/features/contacts/TagSearchBar", () => ({
@@ -54,12 +65,13 @@ let host: HTMLDivElement
 let root: Root
 function Page() {
   const navigate = useNavigate()
-  const { openMenu, openShareTag } = useShellActions()
+  const { openMenu, openShareTag, openScanner, scannerAvailable } = useShellActions()
   return (
     <>
       <button onClick={() => navigate("/contacts")}>Go to contacts</button>
       <button onClick={openMenu}>Page menu</button>
       <button onClick={openShareTag}>Page Share</button>
+      {scannerAvailable && <button onClick={openScanner}>Page Scan</button>}
     </>
   )
 }
@@ -73,12 +85,12 @@ const click = (label: string) =>
     button(label).click()
   })
 const menu = () => host.querySelector<HTMLDialogElement>("dialog")
-const render = (path = "/", mobilePageHeaderPaths: readonly string[] = [], autoFocusContacts = false) =>
+const render = (path = "/", mobilePageHeaderPaths: readonly string[] = [], autoFocusContacts = false, enablePhoneScan = false) =>
   act(() => {
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route element={<SidebarLayout mobilePageHeaderPaths={mobilePageHeaderPaths} />}>
+          <Route element={<SidebarLayout mobilePageHeaderPaths={mobilePageHeaderPaths} enablePhoneScan={enablePhoneScan} />}>
             <Route path="contacts" element={
               <>
                 {autoFocusContacts && <input aria-label="Contacts search" autoFocus />}
@@ -94,6 +106,11 @@ const render = (path = "/", mobilePageHeaderPaths: readonly string[] = [], autoF
 beforeEach(() => {
   state.phone = true
   state.unlocked = true
+  state.handle = "alice"
+  state.pending = false
+  state.onboarded = true
+  state.admitted = true
+  state.launcher = false
   state.listeners.clear()
   state.markAllRead.mockClear()
   vi.stubGlobal("matchMedia", () => ({
@@ -299,4 +316,33 @@ describe("phone shell", () => {
     expect(close).toHaveBeenCalledOnce()
   })
 
+})
+
+describe("phone scanner entry guards", () => {
+  it("opens from the menu only with the explicit wallet opt-in and returns focus to its viable trigger", () => {
+    render("/", [], false, true)
+    click("Open menu")
+    click("Scan QR code")
+    expect(menu()).toBeNull()
+    expect(host.querySelector('[role="dialog"][aria-label="Scan QR code"]')).not.toBeNull()
+    click("Close scanner")
+    expect(document.activeElement).toBe(button("Open menu"))
+  })
+  it.each(["phone", "unlocked", "onboarded", "admitted", "handle", "pending", "launcher"] as const)("does not expose Scan when %s fails its gate", (gate) => {
+    if (gate === "handle") state.handle = undefined
+    else if (gate === "pending" || gate === "launcher") state[gate] = true
+    else state[gate] = false
+    render("/", [], false, true)
+    if (state.phone) click("Open menu")
+    expect(button("Scan QR code")).toBeUndefined()
+    expect(button("Page Scan")).toBeUndefined()
+  })
+  it("closes an active scanner when the wallet locks", () => {
+    render("/", [], false, true)
+    click("Page Scan")
+    expect(host.querySelector('[aria-label="Scan QR code"]')).not.toBeNull()
+    state.unlocked = false
+    render("/", [], false, true)
+    expect(host.querySelector('[aria-label="Scan QR code"]')).toBeNull()
+  })
 })

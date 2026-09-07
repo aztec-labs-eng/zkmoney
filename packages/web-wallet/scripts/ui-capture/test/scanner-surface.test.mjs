@@ -14,6 +14,24 @@ const wallet = path.resolve(import.meta.dirname, "../../..")
 const repo = path.resolve(wallet, "../..")
 const insets = { top: 47, right: 6, bottom: 34, left: 6 }
 
+async function assertRecoveredFocus(page, label) {
+  const card = page.locator(".ww-modal.ww-scan")
+  const close = page.getByRole("button", { name: "Close scanner", exact: true })
+  const focus = await card.evaluate((node) => ({
+    card: document.activeElement === node,
+    close: document.activeElement === node.querySelector('[aria-label="Close scanner"]'),
+  }))
+  assert(focus.card || focus.close, `${label}: focus recovers to card or Close`)
+  if (focus.card) await page.keyboard.press("Tab")
+  assert.equal(await close.evaluate((node) => node === document.activeElement), true, `${label}: Tab from card reaches Close`)
+  await page.keyboard.press("Shift+Tab")
+  assert.equal(await card.evaluate((node) => node.contains(document.activeElement)), true, `${label}: reverse containment`)
+  await page.keyboard.press("Tab")
+  assert.equal(await close.evaluate((node) => node === document.activeElement), true, `${label}: end wraps to Close`)
+  await page.keyboard.press("Tab")
+  assert.equal(await card.evaluate((node) => node.contains(document.activeElement)), true, `${label}: forward containment`)
+}
+
 test("isolated scanner surface uses controlled media, persistent video and accessible recovery", { timeout: 180_000 }, async () => {
   const output = await mkdtemp(path.join(tmpdir(), "ult-785-isolated-surface-"))
   const report = { evidence: "isolated scanner UI; controlled Chromium media; parent resolution and Share endpoint are fixtures", cases: [], screenshots: [], files: {}, safeArea: insets }
@@ -113,13 +131,13 @@ test("isolated scanner surface uses controlled media, persistent video and acces
               await page.getByRole("button", { name: "Turn flashlight on", exact: true }).focus()
               await page.keyboard.press("Enter")
               await page.getByRole("button", { name: "Turn flashlight on", exact: true }).waitFor({ state: "detached" })
-              assert.equal(await page.getByRole("button", { name: "Close scanner", exact: true }).evaluate((node) => node === document.activeElement), true, "torch failure retains dialog focus")
+              await assertRecoveredFocus(page, "torch failure")
               assert.equal(await page.evaluate(() => window.__walletCaptureCamera.stats().activeTracks), 1)
               await page.evaluate(() => { window.__scannerRejectTorch = false })
               await page.getByLabel("Camera", { exact: true }).focus()
               await page.getByLabel("Camera", { exact: true }).selectOption("fixture-front")
               await page.getByRole("button", { name: "Turn flashlight on", exact: true }).waitFor()
-              assert.equal(await page.getByRole("button", { name: "Close scanner", exact: true }).evaluate((node) => node === document.activeElement), true, "camera switch retains dialog focus")
+              await assertRecoveredFocus(page, "camera switch")
               await page.evaluate(() => {
                 Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" })
                 document.dispatchEvent(new Event("visibilitychange"))
@@ -133,7 +151,7 @@ test("isolated scanner surface uses controlled media, persistent video and acces
               await page.getByRole("button", { name: "Resume camera", exact: true }).focus()
               await page.keyboard.press("Enter")
               await page.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor()
-              assert.equal(await page.getByRole("button", { name: "Close scanner", exact: true }).evaluate((node) => node === document.activeElement), true, "resume retains dialog focus")
+              await assertRecoveredFocus(page, "resume")
               await page.keyboard.press("Tab")
               assert.equal(await modal.evaluate((node) => node.contains(document.activeElement)), true, "Tab remains inside scanner after recovery")
               await page.getByRole("button", { name: "Show my QR code", exact: true }).click()
@@ -148,7 +166,7 @@ test("isolated scanner surface uses controlled media, persistent video and acces
               await page.getByRole("button", { name: "Try camera again", exact: true }).focus()
               await page.keyboard.press("Enter")
               await page.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor()
-              assert.equal(await page.getByRole("button", { name: "Close scanner", exact: true }).evaluate((node) => node === document.activeElement), true, "retry retains dialog focus")
+              await assertRecoveredFocus(page, "retry")
               await cameraStep(page, { operation: "payload", value: "@alice.zk.money" })
               await page.getByText("Isolated destination received", { exact: true }).waitFor()
             } else if (state === "pending") {

@@ -1,0 +1,206 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { mkdtemp, writeFile, readFile } from "node:fs/promises"
+import { createHash } from "node:crypto"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { startCaptureServer, walletDir } from "../server.mjs"
+import { cameraStep, installCameraFixture } from "../camera.mjs"
+import { installCaptureGuard, loadChromium, verificationErrors } from "../capture-support.mjs"
+import { FIXTURE_TIME, settle } from "../plan.mjs"
+
+const repo = path.resolve(walletDir, "../..")
+const insets = { top: 47, right: 6, bottom: 34, left: 6 }
+const phones = [{ width: 390, height: 844 }, { width: 402, height: 879 }, { width: 390, height: 667 }]
+const scanner = (page) => page.getByRole("dialog", { name: "Scan QR code", exact: true })
+const share = (page) => page.getByRole("dialog", { name: "Share @tag", exact: true })
+const button = (page, name) => page.getByRole("button", { name, exact: true })
+async function live(page) { await page.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor() }
+async function openScan(page) { await button(page, "Open menu").click(); await button(page, "Scan QR code").click(); await live(page) }
+async function focusWithin(page, modal) {
+  assert(await modal.evaluate((node) => node.contains(document.activeElement)), "focus belongs to the visible native dialog")
+  await page.keyboard.press("Tab")
+  assert(await modal.evaluate((node) => node.contains(document.activeElement)), "Tab stays in the visible native dialog")
+}
+
+test("actual app scanner transitions, payload routes, guards and dev module worker", { timeout: 360_000 }, async () => {
+  const output = await mkdtemp(path.join(tmpdir(), "ult-785-scanner-app-"))
+  const report = { evidence: "actual App, shell, Modal, Share, classifier and worker; local demo identity/services and controlled media; no device or deployed claims", cases: [], screenshots: [], workerRequests: [], sourceHashes: {} }
+  for (const file of ["src/ui/AppShell.tsx", "src/ui/Modal.tsx", "src/features/scan/useScanShare.ts", "src/features/scan/ScanNavigation.tsx", "src/features/scan/scanner.css", "src/features/scan/decodeQrImage.ts", "vite.config.ts"]) {
+    report.sourceHashes[file] = createHash("sha256").update(await readFile(path.join(walletDir, file))).digest("hex")
+  }
+  const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5785))
+  const base = new URL(origin)
+  let browser
+  try {
+    browser = await loadChromium(repo, process.env.PLAYWRIGHT_BROWSERS_PATH).launch({ headless: true })
+    async function contextFor(viewport, colorScheme = "dark", state = "live", launcher = false) {
+      const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce", serviceWorkers: "block" })
+      await context.grantPermissions(["local-network-access"], { origin })
+      await installCaptureGuard(context, base, report)
+      await installCameraFixture(context, { state })
+      await context.addInitScript(({ edges, launcher }) => {
+        if (launcher) window.__ZKMONEY_DESKTOP_BRIDGE__ = { l1SubmitPath: "/launcher-test" }
+        document.addEventListener("DOMContentLoaded", () => {
+          for (const [edge, value] of Object.entries(edges)) document.documentElement.style.setProperty(`--ww-safe-area-${edge}`, `${value}px`, "important")
+        })
+      }, { edges: insets, launcher })
+      context.on("request", (request) => {
+        if (request.url().includes("qrDecoder.worker") || request.url().includes("jsqr")) report.workerRequests.push(request.url())
+      })
+      const page = await context.newPage()
+      page.setDefaultTimeout(15_000)
+      await page.clock.setFixedTime(new Date(FIXTURE_TIME))
+      await page.goto(`${origin}/?demo=activity`, { waitUntil: "domcontentloaded" })
+      await page.locator(".ww-shell").waitFor()
+      await settle(page)
+      return { context, page }
+    }
+    async function shot(page, name) {
+      await settle(page)
+      await page.screenshot({ path: path.join(output, `${name}.png`), animations: "disabled" })
+      report.screenshots.push(`${name}.png`)
+    }
+    for (const viewport of phones) for (const colorScheme of ["dark", "light"]) {
+      const { context, page } = await contextFor(viewport, colorScheme)
+      const name = `${viewport.width}x${viewport.height}-${colorScheme}`
+      try {
+        const start = await page.evaluate(() => ({ url: location.href, length: history.length }))
+        await openScan(page)
+        const box = await page.locator(".ww-scan").boundingBox()
+        assert(Math.abs(box.height - viewport.height) < 1, "scanner occupies the full viewport")
+        await focusWithin(page, scanner(page))
+        await shot(page, `${name}-scan`)
+        const video = await page.locator("video").elementHandle()
+        await button(page, "Show my QR code").click()
+        await cameraStep(page, { operation: "assertStopped" })
+        assert.equal(await video.evaluate((node) => node.srcObject), null)
+        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
+        await focusWithin(page, share(page))
+        await shot(page, `${name}-share`)
+        await share(page).evaluate((node) => node.dispatchEvent(new Event("cancel", { cancelable: true })))
+        await live(page)
+        await button(page, "Show my QR code").click()
+        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
+        await button(page, "Searching someone? Scan instead").click()
+        await live(page)
+        await page.keyboard.press("Escape")
+        await scanner(page).waitFor({ state: "detached" })
+        assert(await button(page, "Open menu").evaluate((node) => node === document.activeElement), "Scan-origin close restores menu trigger")
+        assert.deepEqual(await page.evaluate(() => ({ url: location.href, length: history.length })), start, "toggles do not navigate or grow history")
+        // Reverse origin: closing Scan returns to a freshly mounted Share.
+        await button(page, "Open menu").click()
+        await button(page, "Share @tag").click()
+        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
+        const first = await page.locator(".ww-share-tag").elementHandle()
+        await button(page, "Searching someone? Scan instead").click()
+        await live(page)
+        await scanner(page).evaluate((node) => node.close())
+        await page.getByLabel("My connect QR code", { exact: true }).waitFor()
+        assert.equal(await first.evaluate((node) => node.isConnected), false, "Share remounts for a fresh mint")
+        await page.keyboard.press("Escape")
+        await share(page).waitFor({ state: "detached" })
+        assert(await button(page, "Open menu").evaluate((node) => node === document.activeElement))
+        assert.equal(await page.evaluate(() => history.length), start.length)
+        // Actual dev worker decodes a camera frame, stops tracks, and seeds existing search once.
+        await openScan(page)
+        await cameraStep(page, { operation: "payload", value: "@newfriend.zk.money" })
+        await page.waitForURL("**/contacts")
+        const input = page.getByRole("searchbox", { name: "Search @tag", exact: true })
+        await input.waitFor()
+        await page.waitForFunction(() => document.querySelector('[aria-label="Search @tag"]')?.value === "newfriend")
+        assert(await input.evaluate((node) => node === document.activeElement), "destination search retains focus")
+        assert.equal(await page.evaluate(() => history.state?.usr?.searchTag), undefined, "one-shot seed consumed")
+        await cameraStep(page, { operation: "assertStopped" })
+        assert.equal(await scanner(page).count(), 0)
+        await input.fill("editedfriend")
+        await page.waitForTimeout(650)
+        assert.equal(await input.inputValue(), "editedfriend", "resolution rerenders preserve edits")
+        for (const control of await page.locator(".ww-contacts__head button").all()) {
+          const bounds = await control.boundingBox()
+          assert(bounds.x >= insets.left && bounds.x + bounds.width <= viewport.width - insets.right, "Contacts actions stay inside insets")
+        }
+        await shot(page, `${name}-contacts`)
+        await button(page, "Scan QR code").click()
+        await live(page)
+        await page.keyboard.press("Escape")
+        assert(await button(page, "Scan QR code").evaluate((node) => node === document.activeElement), "Contacts-origin exit restores Scan")
+        report.cases.push({ name, passed: true, stats: await cameraStep(page, { operation: "assertStopped" }), fullViewport: box })
+      } catch (error) { await shot(page, `${name}-failure`).catch(() => {}); throw error }
+      finally { await context.close() }
+    }
+    for (const state of ["pending", "denied", "unavailable"]) {
+      const { context, page } = await contextFor(phones[2], "dark", state)
+      try {
+        await button(page, "Open menu").click(); await button(page, "Scan QR code").click()
+        await scanner(page).waitFor()
+        if (state !== "pending") await page.getByRole("alert").waitFor()
+        await shot(page, `app-${state}`)
+        await page.getByLabel("Paste a link or @tag", { exact: true }).fill("0x" + "12".repeat(20))
+        await button(page, "Continue").click()
+        await page.getByRole("alert").filter({ hasText: "not a saved contact" }).waitFor()
+        assert.equal(await page.getByLabel("Paste a link or @tag", { exact: true }).getAttribute("aria-invalid"), "true")
+        await page.getByLabel("Paste a link or @tag", { exact: true }).fill("https://wallet.test/connect#bad!")
+        await button(page, "Continue").click()
+        await page.getByRole("alert").filter({ hasText: "connect link is invalid" }).waitFor()
+        await page.getByLabel("Paste a link or @tag", { exact: true }).fill("@ada")
+        await button(page, "Continue").click()
+        await page.waitForURL("**/contacts/ada")
+        if (state === "pending") await cameraStep(page, { operation: "grant" })
+        await page.waitForFunction(() => window.__walletCaptureCamera.stats().activeTracks === 0)
+        assert(await page.locator(".ww-main").evaluate((node) => node.contains(document.activeElement)), "existing contact receives focus")
+        report.cases.push({ name: `manual-${state}`, passed: true, stats: await cameraStep(page, { operation: "assertStopped" }) })
+      } finally { await context.close() }
+    }
+    for (const kind of ["connect", "paylink", "request"]) {
+      const { context, page } = await contextFor(phones[0])
+      try {
+        const inputs = await page.evaluate(async () => {
+          sessionStorage.setItem("ui-capture.flow-state", "success")
+          const fixture = await import("/scripts/ui-capture/fixtures/scanner.ts")
+          return { corpus: await fixture.scannerCorpus(), contacts: await fixture.scannerContacts() }
+        })
+        const payload = inputs.corpus[kind]
+        if (kind === "connect") assert(payload.length > 300, "long connect packet uses the production mint")
+        await openScan(page)
+        const before = await page.evaluate(() => history.length)
+        await cameraStep(page, { operation: "payload", value: payload })
+        await page.waitForURL((url) => url.pathname === (kind === "paylink" ? "/link" : `/${kind}`))
+        await scanner(page).waitFor({ state: "detached" })
+        if (kind === "connect") await button(page, "Add contact").waitFor()
+        else await page.locator(".ww-modal, .ww-panel, .ww-flow").first().waitFor()
+        await settle(page)
+        await cameraStep(page, { operation: "assertStopped" })
+        const contacts = await page.evaluate(async () => (await import("/scripts/ui-capture/fixtures/scanner.ts")).scannerContacts())
+        assert.deepEqual(contacts, inputs.contacts, "scan opens the existing confirmation without adding a contact")
+        assert.equal(await page.evaluate(() => history.length), before + 1, "one destination handoff")
+        assert(await page.locator(".zkm-root").evaluate((node) => node.contains(document.activeElement) && !document.activeElement.closest(".ww-shell-header, .ww-sidebar")), "destination owns focus even when SidebarLayout unmounts")
+        if (kind !== "connect") assert.equal(new URL(page.url()).hash, payload.slice(payload.indexOf("#")), "full packet reaches the existing route")
+        await shot(page, `payload-${kind}`)
+        report.cases.push({ name: `payload-${kind}`, payload, passed: true })
+      } finally { await context.close() }
+    }
+    for (const [width, launcher] of [[640, false], [641, false], [1280, false], [390, true]]) {
+      const { context, page } = await contextFor({ width, height: 832 }, "light", "live", launcher)
+      try {
+        if (width <= 640) await button(page, "Open menu").click()
+        assert.equal(await button(page, "Scan QR code").count(), width <= 640 && !launcher ? 1 : 0)
+        await button(page, "Share @tag").click()
+        await share(page).waitFor()
+        assert.equal(await button(page, "Searching someone? Scan instead").count(), width <= 640 && !launcher ? 1 : 0)
+        await page.keyboard.press("Escape")
+        await shot(page, `guard-${width}-${launcher ? "launcher" : "browser"}`)
+        assert.equal((await cameraStep(page, { operation: "assertStopped" })).requests, 0)
+        report.cases.push({ name: `guard-${width}-${launcher}`, passed: true })
+      } finally { await context.close() }
+    }
+    assert(report.workerRequests.some((url) => url.includes("qrDecoder.worker")), "actual App requested the dev worker")
+    assert(report.workerRequests.every((url) => new URL(url).origin === origin), "worker dependencies stay same-origin")
+    assert.deepEqual(verificationErrors(report), [])
+  } catch (error) { report.error = error.stack ?? String(error); throw error }
+  finally {
+    await browser?.close(); await server.close()
+    await writeFile(path.join(output, "report.json"), JSON.stringify(report, null, 2))
+    console.info(`Integrated scanner evidence: ${output}`)
+  }
+})

@@ -5,8 +5,9 @@ import {
   useContactsDirectory,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
-import { ContactRow, GradientText, avatarColors } from "@obsidion/web-ds"
+import { ContactRow, GradientText, GlassCircleButton, Icon, avatarColors } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
+import { useShellActions } from "../../ui/AppShell"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack } from "../../ui/hooks"
 import { TagSearchBar } from "./TagSearchBar"
@@ -45,6 +46,7 @@ function ContactGroup({ label, contacts, phone }: {
 export function ContactsScreen() {
   const { contacts } = useContactsDirectory()
   const phone = usePhoneLayout()
+  const { openScanner, openShareTag, scannerAvailable } = useShellActions()
   const back = useBack("/")
   const sources = useContactActivity(phone)
   const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
@@ -62,6 +64,16 @@ export function ContactsScreen() {
         <GradientText size={24} weight={700}>
           Contacts
         </GradientText>
+        {phone && scannerAvailable && (
+          <div className="ww-contacts__head-actions">
+            <button type="button" className="zkm-btn-reset ww-iconbtn" aria-label="Share @tag" onClick={openShareTag}>
+              <Icon name="qr-code" size={24} />
+            </button>
+            <button type="button" className="zkm-btn-reset ww-iconbtn" aria-label="Scan QR code" onClick={openScanner}>
+              <Icon name="scan" size={24} />
+            </button>
+          </div>
+        )}
       </div>
       {phone && (
         <div className="ww-contacts__search">

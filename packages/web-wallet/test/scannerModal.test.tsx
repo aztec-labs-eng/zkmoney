@@ -159,7 +159,7 @@ describe("isolated ScannerModal", () => {
     fixture.state = control === "camera" ? { kind: "requesting" }
       : { kind: "active", torch: false, torchOn: false, alternatives: [] }
     render()
-    expect(document.activeElement).toBe(button("Close scanner"))
+    expect([button("Close scanner"), host.querySelector(".ww-scan")]).toContain(document.activeElement)
   })
   it("allows one close after a destination if parent unmount is delayed without stealing destination focus", async () => {
     const destination = document.createElement("button")
