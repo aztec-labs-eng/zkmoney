@@ -37,12 +37,16 @@ export function refusalFor(
   return extraRows?.[error.name] ?? REFUSAL_ROWS[error.name] ?? REFUSAL_FALLBACK
 }
 
+/** The device to fetch, drawn above the steps, and the line that says so for readers who skim. */
+export type StepsHero = { glyph: "phone" | "security-key"; title: string }
+
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
  * phone or on a security key and the screens cannot tell which, so the steps name both routes
  * rather than send half the users after the wrong one.
  */
 export const PHONE_STEPS_COPY = {
+  hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
   steps: [
     "Get the passkey you signed up with: your phone, or your security key.",
     "Scan the QR code with the phone, or plug in the key and pick it in the browser's sheet.",
@@ -53,10 +57,11 @@ export const PHONE_STEPS_COPY = {
   continueLabel: "Continue",
   cancelLabel: "Cancel",
   /**
-   * Replaces the steps above where the browser reports no route to a phone. It cannot know whether
-   * this wallet's passkey is on a key or on a phone, so it says what to do in either case.
+   * Replaces the hero and steps above where the browser reports no route to a phone. It cannot know
+   * whether this wallet's passkey is on a key or on a phone, so it says what to do in either case.
    */
   noPhone: {
+    hero: { glyph: "security-key", title: "Have your security key ready" } as StepsHero,
     steps: [
       "Plug in the security key that holds your passkey.",
       "Choose it in the browser's passkey sheet.",
