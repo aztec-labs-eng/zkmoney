@@ -13,6 +13,8 @@ import {
   deployNitroValidator,
   deployOxidePortal,
   deployPool,
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
   deploySIPAImplementations,
   deployRegistrationController,
   deployUnprocessedDepositRefundVerifier,
@@ -40,10 +42,10 @@ import { deployTestCertManager } from "./deploy_test_cert_manager.js"
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
-/** The sweep fees the two intent implementations pin. Distinct so a test that priced the wrong
- *  family reads as a wrong number rather than passing by coincidence. */
-export const HARNESS_DEPOSIT_FEE = ONE_ETH / 4n
-export const HARNESS_REGISTRATION_FEE = ONE_ETH
+/** The sweep fees the two intent implementations pin — oxide's own defaults, so a harness sweep
+ *  costs what a deployed one does. */
+export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE
+export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
 
 export interface AztecL1Wiring {
   registry: EthAddress

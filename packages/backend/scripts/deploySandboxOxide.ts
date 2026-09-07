@@ -55,6 +55,8 @@ import {
   PoolContract,
   RegistrationControllerAbi,
   EntryPointAbi,
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
   deployEntryPoint,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -986,8 +988,10 @@ export async function deployLocalOxideSandbox(params: {
     await deploySIPAImplementations(walletClient, publicClient, {
       sipaFactory: shared.sipaFactory as Address,
       depositPool: pool.toString() as Address,
-      depositFee: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(ONE_TOKEN / 4n))),
-      registrationFee: BigInt(env("OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE", String(ONE_TOKEN))),
+      depositFee: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
+      registrationFee: BigInt(
+        env("OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE", String(REGISTRATION_SWEEP_FEE)),
+      ),
     })
   const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)

@@ -25,12 +25,12 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Pinned at vendor/oxide 97acbade, which sizes the intent broadcast in tiers: `broadcast_sipa`
-// became `broadcast_sipa_small` (8 payload fields), `broadcast_sipa_large` (80) and
-// `broadcast_sipa_xlarge` (800), so a broadcast only proves the capacity it needs. The class id
-// commits to the private function set, so the split moves it. VERIFY_ONCHAIN_CLASS_ID can't confirm
-// here yet: the tiered broadcaster isn't deployed to staging.
-const EXPECTED_CLASS_ID = "0x0f6c62154258fc52b2b62bf2a6a48a046110441409f55f13101c7575a6b2a898"
+// Pinned at vendor/oxide 32cda9f0. The broadcast metadata dropped `deposit_fee_store` with the
+// DepositFeeStore itself — SIPA_INTENT_BROADCAST_METADATA_FIELDS went 6 to 5, with `implementation`
+// already carrying what the relayer needs. The class id commits to the private function signatures,
+// so losing an argument moves it. The tier sizes (8 / 80 / 800 payload fields) are unchanged.
+// VERIFY_ONCHAIN_CLASS_ID can't confirm here yet: this broadcaster isn't deployed to staging.
+const EXPECTED_CLASS_ID = "0x2f682697bc6741eb42a0d0c38e8deaeda1182e42f45618ac341b62782e1c3787"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 
