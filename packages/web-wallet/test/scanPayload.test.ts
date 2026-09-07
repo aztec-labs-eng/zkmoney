@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
+import { decodePaylinkInline } from "@obsidion/sdk"
 import type { Contact } from "@obsidion/front-core"
 import { scanPayload } from "../src/features/scan/scanPayload"
 import {
   CONNECT_LINK,
   CONNECT_FRAGMENT,
   PAYLINK_FRAGMENT,
+  PREPARED_PAYLINK_FRAGMENTS,
   REQUEST_FRAGMENT,
   PEER_L1,
   PEER_L2,
@@ -44,6 +46,19 @@ describe("scanPayload", () => {
   ])("uses existing validated link routing for %s", async (payload, route) => {
     expect(await scanPayload(payload, identity)).toEqual(destination(route))
   })
+  it.each(Object.entries(PREPARED_PAYLINK_FRAGMENTS))(
+    "preserves a prepared %s paylink without a funding hash",
+    async (flavor, fragment) => {
+      const decoded = decodePaylinkInline(fragment)
+      expect(decoded.txHash).toBeUndefined()
+      expect(decoded.paylinkType).toBe(flavor === "email" ? "paylinkEmail" : "paylinkDirect")
+      if (flavor === "email") expect(decoded.email).toBe("alice@example.com")
+      for (const payload of [fragment, `https://paylink.zk.money/claim#${fragment}`]) {
+        expect(await scanPayload(payload, identity)).toEqual(destination(`/link#${fragment}`))
+      }
+      expect(identity.contacts).toEqual([])
+    },
+  )
   it.each(["@ALICE", "alice.zk.money", "https://alice.zk.money", "zkmoney/pay/me/alice"])(
     "seeds existing search for an unsaved tag without writing: %s",
     async (payload) => {

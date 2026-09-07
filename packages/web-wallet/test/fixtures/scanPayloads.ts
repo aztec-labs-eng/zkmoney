@@ -33,6 +33,25 @@ export const PAYLINK_FRAGMENT = encodePaylinkInline({
   escrowTagSecret: Grumpkin.generator,
 })
 
+const preparedPaylink = {
+  secret: new Fr(4n),
+  initHash: new Fr(5n),
+  amount: 1000000n,
+  paylinkType: "paylinkDirect",
+  taggingPublicKey: Grumpkin.generator,
+  escrowTagSecret: Grumpkin.generator,
+} satisfies Parameters<typeof encodePaylinkInline>[0]
+
+export const PREPARED_PAYLINK_FRAGMENTS = {
+  direct: encodePaylinkInline(preparedPaylink),
+  email: encodePaylinkInline({
+    ...preparedPaylink,
+    paylinkType: "paylinkEmail",
+    email: "alice@example.com",
+    commitment: new Fr(6n),
+  } satisfies Parameters<typeof encodePaylinkInline>[0]),
+}
+
 export async function walletQrCorpus() {
   const longConnect = await mintQRHandshakeShare({
     tag: "a".repeat(MAX_TAG_LENGTH),

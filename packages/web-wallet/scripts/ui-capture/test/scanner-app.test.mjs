@@ -104,7 +104,7 @@ async function connectGeometry(page) {
 test("actual app scanner transitions, payload routes, guards and dev module worker", { timeout: 360_000 }, async () => {
   const output = await mkdtemp(path.join(tmpdir(), "ult-785-scanner-app-"))
   const report = { evidence: "actual App, shell, Modal, Share, classifier and worker; local demo identity/services and controlled media; no device or deployed claims", cases: [], screenshots: [], workerRequests: [], sourceHashes: {} }
-  for (const file of ["src/App.tsx", "src/ui/AppShell.tsx", "src/ui/Modal.tsx", "src/ui/shell.css", "src/ui/PhoneIcon.tsx", "src/features/contacts/ContactsScreen.tsx", "src/features/scan/ScannerModal.tsx", "scripts/ui-capture/camera.mjs", "src/features/contacts/ConnectReceiveScreen.tsx", "src/features/scan/useScanShare.ts", "src/features/scan/ScanNavigation.tsx", "src/features/scan/scanner.css", "src/features/scan/decodeQrImage.ts", "vite.config.ts"]) {
+  for (const file of ["src/App.tsx", "src/ui/AppShell.tsx", "src/ui/Modal.tsx", "src/ui/shell.css", "src/ui/PhoneIcon.tsx", "src/features/contacts/ContactsScreen.tsx", "src/features/scan/ScannerModal.tsx", "scripts/ui-capture/camera.mjs", "scripts/ui-capture/fixtures/scanner.ts", "src/features/contacts/ConnectReceiveScreen.tsx", "src/features/scan/useScanShare.ts", "src/features/scan/ScanNavigation.tsx", "src/features/scan/scanner.css", "src/features/scan/decodeQrImage.ts", "vite.config.ts"]) {
     report.sourceHashes[file] = createHash("sha256").update(await readFile(path.join(walletDir, file))).digest("hex")
   }
   const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5785))
@@ -317,7 +317,7 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         report.cases.push({ name: `manual-${state}`, passed: true, stats: await cameraStep(page, { operation: "assertStopped" }) })
       } finally { await context.close() }
     }
-    for (const [kind, viewport] of [...phones.map((viewport) => ["connect", viewport]), ["paylink", phones[0]], ["request", phones[0]]]) {
+    for (const [kind, viewport] of [...phones.map((viewport) => ["connect", viewport]), ["paylink", phones[0]], ["preparedPaylink", phones[0]], ["request", phones[0]]]) {
       const { context, page } = await contextFor(viewport)
       try {
         const inputs = await page.evaluate(async () => {
@@ -326,6 +326,7 @@ test("actual app scanner transitions, payload routes, guards and dev module work
           return { corpus: await fixture.scannerCorpus(), contacts: await fixture.scannerContacts() }
         })
         const payload = inputs.corpus[kind]
+        const isPaylink = kind === "paylink" || kind === "preparedPaylink"
         if (kind === "connect") assert(payload.length > 300, "long connect packet uses the production mint")
         await openScan(page)
         const before = await page.evaluate(() => {
@@ -336,12 +337,17 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         })
         await cameraStep(page, { operation: "payload", value: payload })
         await page.waitForFunction(() => window.__scannerNavigations.length > 0)
-        const target = "/" + (kind === "paylink" ? "link" : kind) + "#" + payload.split("#")[1]
+        const target = "/" + (isPaylink ? "link" : kind) + "#" + payload.split("#")[1]
         assert.deepEqual(await page.evaluate(() => window.__scannerNavigations), [target], "one handoff preserves the full packet")
-        if (kind === "paylink") {
+        if (isPaylink) {
           // The existing signed-in claim route consumes the fragment and replaces itself with Home.
           await page.getByRole("dialog", { name: "Claim your payment", exact: true }).waitFor()
           await button(page, "Accept").waitFor()
+          if (kind === "preparedPaylink") {
+            const claim = page.getByRole("dialog", { name: "Claim your payment", exact: true })
+            await claim.getByText("--", { exact: true }).waitFor()
+            assert.equal(await claim.getByRole("link").count(), 0, "prepared link has no funding transaction link")
+          }
         } else await page.waitForURL((url) => url.pathname === "/" + kind)
         await scanner(page).waitFor({ state: "detached" })
         if (kind === "connect") await button(page, "Add contact").waitFor()
@@ -358,7 +364,7 @@ test("actual app scanner transitions, payload routes, guards and dev module work
           assert(geometry.lines.length > 1, "the long phone identity wraps across visible lines")
           assert.equal(geometry.style.overflowWrap, "anywhere")
         }
-        const name = kind === "connect" ? `payload-connect-${viewport.width}x${viewport.height}` : `payload-${kind}`
+        const name = kind === "connect" ? `payload-connect-${viewport.width}x${viewport.height}` : kind === "preparedPaylink" ? "payload-prepared-paylink" : `payload-${kind}`
         await shot(page, name)
         report.cases.push({ name, payload, viewport, geometry, passed: true })
       } finally { await context.close() }
