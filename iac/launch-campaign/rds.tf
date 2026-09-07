@@ -241,7 +241,7 @@ resource "aws_db_instance" "campaign" {
 
   backup_retention_period    = 7
   copy_tags_to_snapshot      = true
-  deletion_protection        = true
+  deletion_protection        = var.rds_deletion_protection
   skip_final_snapshot        = false
   final_snapshot_identifier  = "launch-campaign-${var.environment}-final"
   auto_minor_version_upgrade = true

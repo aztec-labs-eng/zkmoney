@@ -37,7 +37,7 @@ region = eu-west-2
 sso_session = obsidion
 sso_account_id = 482881544723
 sso_role_name = AdministratorAccess
-region = eu-west-2
+region = us-east-1
 
 [sso-session obsidion]
 sso_start_url = https://ssoins-82598d979aece739.portal.ap-southeast-2.app.aws

@@ -13,7 +13,7 @@ locals {
   api_function_name = "launch-campaign-api-${var.environment}"
   # Written out by hand (not referenced off the resource) so the role policy can allow the
   # function to async-invoke itself without a resource cycle.
-  api_function_arn = "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.api_function_name}"
+  api_function_arn = "arn:aws:lambda:${local.region}:${data.aws_caller_identity.current.account_id}:function:${local.api_function_name}"
 }
 
 # Rotated CMK backing the API's CryptoAdapter (src/api/aws/kms.ts; X OAuth tokens at rest).
@@ -122,7 +122,7 @@ resource "aws_lambda_function" "api" {
         CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.api.arn
         CAMPAIGN_KMS_KEY_ID  = aws_kms_key.api_crypto.arn
         OG_IMAGE_BUCKET      = aws_s3_bucket.og_images.bucket
-        OG_IMAGE_S3_REGION   = var.aws_region
+        OG_IMAGE_S3_REGION   = local.region
       },
       local.cdn_domain != null ? { OG_IMAGE_PUBLIC_BASE_URL = "https://${local.cdn_domain}" } : {},
     )

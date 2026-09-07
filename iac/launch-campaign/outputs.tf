@@ -5,12 +5,12 @@ output "bucket_name" {
 
 output "bucket_region" {
   description = "Set OG_IMAGE_S3_REGION to this on the Vercel project."
-  value       = var.aws_region
+  value       = local.region
 }
 
 output "public_base_url" {
   description = "What the app derives when OG_IMAGE_PUBLIC_BASE_URL is unset (direct S3); prefer cdn_url where the CDN is enabled."
-  value       = "https://${aws_s3_bucket.og_images.bucket}.s3.${var.aws_region}.amazonaws.com"
+  value       = "https://${aws_s3_bucket.og_images.bucket}.s3.${local.region}.amazonaws.com"
 }
 
 output "cdn_url" {

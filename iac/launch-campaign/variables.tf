@@ -9,9 +9,14 @@ variable "environment" {
 }
 
 variable "aws_region" {
-  description = "Region for the OG image bucket. The app derives the public object URL from bucket + region, so changing it after launch invalidates already-shared preview URLs."
+  description = "Region for every regional resource in this root (API, queue, database, OG bucket). Null uses the per-environment default (main.tf): us-east-1 for staging and prod, whose database holds user emails and IPs that must reside in the US; eu-west-2 for dev, whose data lives in Neon. The app derives the public OG object URL from bucket + region, so changing it after launch invalidates already-shared card URLs wherever the CDN is off."
   type        = string
-  default     = "eu-west-2"
+  default     = null
+
+  validation {
+    condition     = var.aws_region == null || var.environment == "dev" || startswith(var.aws_region, "us-")
+    error_message = "aws_region must be a US region for staging and prod: their campaign database holds user emails and IPs, which must reside in the US."
+  }
 }
 
 variable "aws_profile" {
@@ -54,6 +59,12 @@ variable "rds_instance_class" {
   description = "Instance class for the staging/prod campaign database (rds.tf; dev has no RDS). One value for both so staging mirrors prod."
   type        = string
   default     = "db.t4g.micro"
+}
+
+variable "rds_deletion_protection" {
+  description = "Deletion protection on the campaign database. Pass false only for an apply that is meant to destroy it."
+  type        = bool
+  default     = true
 }
 
 variable "github_repo" {
