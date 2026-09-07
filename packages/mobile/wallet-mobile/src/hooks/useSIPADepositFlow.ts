@@ -195,12 +195,13 @@ export function useSIPADepositFlow({
         const resolved = await loadOxideManifestTuple()
         if (cancelled) return
         setTuple(resolved)
-        if (resolved.depositFeeStore && resolved.token) {
-          const fee = await readDepositFee(
+        if (resolved.sipaFactory && resolved.token) {
+          const implementation = await depositSipaImplementation(
             publicClient as never,
-            resolved.depositFeeStore as Address,
-            resolved.token as Address,
+            resolved.sipaFactory as Address,
+            BigInt(resolved.rollupVersion),
           )
+          const fee = await readDepositFee(publicClient as never, implementation)
           if (!cancelled) {
             setDepositFeeFloor(fee)
             depositFeeFloorRef.current = fee
@@ -648,15 +649,20 @@ export function useSIPADepositFlow({
   useEffect(() => {
     if (!enabled || !depositFlowVisible || !sipaAddress) return
     if (depositStep !== "manual" && depositStep !== "detail") return
-    if (!tuple?.token || !tuple.depositFeeStore) return
+    if (!tuple?.token || !tuple.sipaFactory) return
 
     const interval = setInterval(() => {
       void (async () => {
         try {
+          const implementation = await depositSipaImplementation(
+            publicClient as never,
+            tuple.sipaFactory as never,
+            BigInt(tuple.rollupVersion),
+          )
           const funding = await readSipaFundingStatus(publicClient as never, {
             sipa: sipaAddress as never,
             token: tuple.token as never,
-            depositFeeStore: tuple.depositFeeStore as never,
+            implementation: implementation as never,
           })
           if (funding.balance > 0n) {
             await SIPADepositStore.get(asyncStorageAdapter).upsert(sipaAddress, {
@@ -733,12 +739,11 @@ export function useSIPADepositFlow({
       try {
         const stealthKey = await getStealthKey()
         const deployments =
-          tuple.sipaFactory && tuple.pool && tuple.depositFeeStore && tuple.rollupVersion
+          tuple.sipaFactory && tuple.pool && tuple.rollupVersion
             ? [
                 {
                   sipaFactory: tuple.sipaFactory as Address,
                   pool: tuple.pool as Address,
-                  depositFeeStore: tuple.depositFeeStore as Address,
                   rollupVersion: BigInt(tuple.rollupVersion),
                   implementation: await readDepositSIPAImplementation(
                     publicClient as never,
@@ -802,8 +807,6 @@ export function useSIPADepositFlow({
                 candidate.args.intentHash,
                 candidate.args.recoveryAddress,
                 candidate.args.rollupVersion,
-                candidate.args.depositPool,
-                candidate.args.depositFeeStore,
                 candidate.args.resweepable,
               ),
           },

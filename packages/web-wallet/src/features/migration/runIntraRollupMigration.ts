@@ -55,7 +55,6 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
   )
   const resolver = selectManifestResolverOperator(records, {
     pool: requireTupleField(params.current, "pool"),
-    depositFeeStore: requireTupleField(params.current, "depositFeeStore"),
     resolverGatewayUrl: params.current.resolverGatewayUrl,
     ...resolverSelectionPolicy(config.network),
   })
@@ -79,7 +78,6 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     to: {
       portal: requireTupleField(params.current, "portal") as Hex,
       sipaFactory: requireTupleField(params.current, "sipaFactory") as Hex,
-      depositFeeStore: requireTupleField(params.current, "depositFeeStore") as Hex,
     },
     publicClient,
   })

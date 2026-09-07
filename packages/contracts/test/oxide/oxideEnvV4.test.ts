@@ -74,7 +74,6 @@ describe("parseDeployment", () => {
       ensDomain: V1.ensDomain,
       sipaFactory: V1.sipaFactory,
       sipaResolver: V1.sipaResolver,
-      depositFeeStore: V1.depositFeeStore,
       resolverProofVerifier: V1.resolverProofVerifier,
       resolverGatewayUrl: V1.resolverGatewayUrl,
       pool: V1.pool,

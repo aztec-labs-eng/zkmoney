@@ -249,7 +249,7 @@ describe("readSipaFundingStatus", () => {
   const params = {
     sipa: SIPA,
     token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
-    depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3" as Address,
+    implementation: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3" as Address,
   }
 
   it("balance must strictly exceed the fee to be sweepable (Pool.relayedDeposit floor)", async () => {
@@ -303,20 +303,16 @@ describe("encodeRecoverErc20Call", () => {
 })
 
 describe("readDepositFee", () => {
-  it("reads DepositFeeStore.depositFee(token)", async () => {
+  it("reads depositFee() off the intent implementation, not a clone", async () => {
+    const implementation = "0x6f94c6c6014199ae899e086ec75b6a2245371ce3"
     const client = {
-      readContract: async (params: { functionName: string; args: unknown[] }) => {
+      readContract: async (params: { functionName: string; address: string }) => {
         expect(params.functionName).toBe("depositFee")
+        expect(params.address).toBe(implementation)
         return 250_000n
       },
     } as unknown as PublicClient
-    expect(
-      await readDepositFee(
-        client,
-        "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
-        "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
-      ),
-    ).toBe(250_000n)
+    expect(await readDepositFee(client, implementation)).toBe(250_000n)
   })
 })
 

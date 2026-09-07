@@ -120,7 +120,6 @@ Wait until Home shows the notes, then run this.`)
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
     pool: outputs.pool as Address,
-    depositFeeStore: outputs.depositFeeStore as Address,
     resolverGatewayUrl,
     adoptingShared: true,
   })

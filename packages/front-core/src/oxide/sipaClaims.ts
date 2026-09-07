@@ -46,7 +46,6 @@ import {
   fetchSipaNotes,
   readDepositFee,
   readDepositMessageKey,
-  readDepositSIPAImplementation,
   readFundingTransfers,
   readSipaFundingStatus,
   readSweepEvents,
@@ -57,6 +56,7 @@ import {
 import { logger } from "src/utils/logger"
 
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import { depositSipaImplementation } from "./sipaImplementations"
 import {
   computeStealthRecipientHash,
   deriveRecoveryAddress,
@@ -193,32 +193,12 @@ function isAlreadyClaimedError(err: unknown): boolean {
   )
 }
 
-// One factory serves every rollup version, so the version is part of the key: another version's
-// implementation derives the wrong address. Memoized across syncs, and evicted when the read
-// fails — a settled rejection kept here would wedge every later sync on one transient RPC error.
-const depositImplementationCache = new Map<string, Promise<Address>>()
-
-function memoizedDepositImplementation(
-  publicClient: PublicClient,
-  sipaFactory: Address,
-  rollupVersion: bigint,
-): Promise<Address> {
-  const key = `${sipaFactory.toLowerCase()}:${rollupVersion}`
-  const cached = depositImplementationCache.get(key)
-  if (cached) return cached
-  const read = readDepositSIPAImplementation(publicClient, sipaFactory, rollupVersion)
-  read.catch(() => {
-    if (depositImplementationCache.get(key) === read) depositImplementationCache.delete(key)
-  })
-  depositImplementationCache.set(key, read)
-  return read
-}
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
   const { tuple } = deps
-  if (!tuple.sipaFactory || !tuple.depositFeeStore || !tuple.portal) {
+  if (!tuple.sipaFactory || !tuple.portal) {
     throw new Error(
-      "oxide manifest lacks the SIPA surface (sipaFactory / depositFeeStore / portal) — " +
+      "oxide manifest lacks the SIPA surface (sipaFactory / portal) — " +
         "SIPA deposit sync requires a dev.json-shaped deployment",
     )
   }
@@ -246,7 +226,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   // and the pointer is what the deposit-address side sent the payer to. Retired generations are the
   // historic probe's job, and it must not read this pointer at all.
   const depositImplementation = EthAddress.fromString(
-    await memoizedDepositImplementation(
+    await depositSipaImplementation(
       deps.publicClient,
       tuple.sipaFactory as Address,
       BigInt(tuple.rollupVersion),
@@ -271,14 +251,11 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const head = await deps.publicClient.getBlockNumber({ cacheTime: 0 })
   const now = Date.now()
 
-  // Per-token, so one read serves the whole run — and none at all if no SIPA reaches the probe.
+  // Priced off the same implementation the addresses derive from, so one read serves the whole
+  // run — and none at all if no SIPA reaches the probe.
   let feeRead: Promise<bigint> | undefined
   const depositFee = () =>
-    (feeRead ??= readDepositFee(
-      deps.publicClient,
-      tuple.depositFeeStore as Address,
-      deps.token.address,
-    ))
+    (feeRead ??= readDepositFee(deps.publicClient, depositImplementation.toString() as Address))
 
   for (const note of notes) {
     const secretHex = note.sharedSecretSalt.toString()
@@ -473,7 +450,7 @@ async function syncOneNote(
     const funding = await readSipaFundingStatus(deps.publicClient as never, {
       sipa: sipaAddress as never,
       token: deps.token.address as never,
-      depositFeeStore: tuple.depositFeeStore as never,
+      implementation: depositImplementation.toString() as never,
       fee: await run.depositFee(),
     })
     // Capture the gross funding + fee here — the third-party flow has no hook

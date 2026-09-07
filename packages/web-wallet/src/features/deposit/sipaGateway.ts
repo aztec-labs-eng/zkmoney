@@ -60,6 +60,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
+  depositSipaImplementation,
   deriveStealthKey,
   setupSipaDiscovery,
   syncSipaDeposits,
@@ -361,13 +362,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return this.meta
   }
 
+  /** This rollup version's deposit implementation — the one every address this gateway hands out
+   *  clones, and whose `depositFee()` their sweep pays. */
+  private async depositImplementation(tuple: OxideEnvTuple): Promise<Address> {
+    return depositSipaImplementation(
+      this.publicClient,
+      requireTupleField(tuple, "sipaFactory") as Address,
+      BigInt(requireTupleField(tuple, "rollupVersion")),
+    )
+  }
+
   async depositFee(): Promise<string> {
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
-    const fee = await readDepositFee(
-      this.publicClient,
-      requireTupleField(tuple, "depositFeeStore") as Address,
-      requireTupleField(tuple, "token") as Address,
-    )
+    const fee = await readDepositFee(this.publicClient, await this.depositImplementation(tuple))
     return formatUnits(quotedDepositFee(fee, this.config.network), meta.decimals)
   }
 
@@ -384,7 +391,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     )
     this.resolverRecord = selectManifestResolverOperator(records, {
       pool: requireTupleField(tuple, "pool"),
-      depositFeeStore: requireTupleField(tuple, "depositFeeStore"),
       resolverGatewayUrl: tuple.resolverGatewayUrl,
       ...resolverSelectionPolicy(this.config.network),
     })
@@ -732,7 +738,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         implementation: EthAddress.fromString(implementation),
         recoveryAddress: resolution.recoveryAddress,
         depositPool: EthAddress.fromString(requireTupleField(tuple, "pool")),
-        depositFeeStore: EthAddress.fromString(requireTupleField(tuple, "depositFeeStore")),
         resweepable: SELF_BROADCAST_RESWEEPABLE,
         intent,
       }).request()
@@ -797,14 +802,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const { address, name, published } = params.target
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
     const token = requireTupleField(tuple, "token") as Address
-    const depositFeeStore = requireTupleField(tuple, "depositFeeStore") as Address
     const amount = parseUnits(params.amountDisplay, meta.decimals)
 
     // Below the quoted fee there is nothing left to credit, and below the relayer half the sweep
     // itself hard-reverts (`Pool.relayedDeposit`) and the funds strand. The quote is the stricter
     // of the two and the only number the user saw, so gate on it.
     const fee = quotedDepositFee(
-      await readDepositFee(this.publicClient, depositFeeStore, token),
+      await readDepositFee(this.publicClient, await this.depositImplementation(tuple)),
       this.config.network,
     )
     if (amount <= fee) {

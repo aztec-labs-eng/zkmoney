@@ -65,11 +65,10 @@ export async function fetchSignupResolverOperator(
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<Address> {
-  const { accountMetadataRegistry, pool, depositFeeStore } = tuple
-  if (!accountMetadataRegistry || !pool || !depositFeeStore) {
+  const { accountMetadataRegistry, pool } = tuple
+  if (!accountMetadataRegistry || !pool) {
     throw new Error(
-      "oxide manifest lacks the resolver-selection surface " +
-        "(accountMetadataRegistry / pool / depositFeeStore) — " +
+      "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / pool) — " +
         "signup needs it to record a live resolver operator",
     )
   }
@@ -79,7 +78,6 @@ export async function fetchSignupResolverOperator(
   )
   const record = selectManifestResolverOperator(records, {
     pool,
-    depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...resolverSelectionPolicy(network),
   })
@@ -174,11 +172,10 @@ export function createRegistrationSipaDeriver(deps: {
   tuple: OxideEnvTuple
   network: Network
 }): RegistrationSipaDeriver {
-  const { pool, depositFeeStore, accountMetadataRegistry } = deps.tuple
-  if (!pool || !depositFeeStore || !accountMetadataRegistry) {
+  const { pool, accountMetadataRegistry } = deps.tuple
+  if (!pool || !accountMetadataRegistry) {
     throw new Error(
-      "oxide manifest lacks pool / depositFeeStore / accountMetadataRegistry — " +
-        "registration SIPA derivation needs them",
+      "oxide manifest lacks pool / accountMetadataRegistry — registration SIPA derivation needs them",
     )
   }
   const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
@@ -191,7 +188,6 @@ export function createRegistrationSipaDeriver(deps: {
     )
     operatorRecord = selectManifestResolverOperator(records, {
       pool,
-      depositFeeStore,
       resolverGatewayUrl: deps.tuple.resolverGatewayUrl,
       ...resolverSelectionPolicy(deps.network),
     })
@@ -290,7 +286,9 @@ const REGISTRATION_IMMUTABLES_ABI = [
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
-  depositFeeStore: Address
+  /** The blessed RegistrationSIPA implementation. Its `depositFee()` is the skim this rail's own
+   *  sweep pays — a heavier one than a plain deposit's, and the reason the two are read apart. */
+  registrationImplementation: Address
   /** NameRegistry — holds the schedule immutables on pre-controller-split pins. */
   registry: Address
   /** The blessed RegistrationController; when present its immutables price the default floor
@@ -335,7 +333,7 @@ export function createRegistrationDepositReader(deps: {
         await readSipaFundingStatus(deps.publicClient, {
           sipa,
           token,
-          depositFeeStore: deps.depositFeeStore,
+          implementation: deps.registrationImplementation,
         })
       ).balance,
     readSweeps: async (sipa) =>
@@ -346,7 +344,7 @@ export function createRegistrationDepositReader(deps: {
         terms
           ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
           : registrationImmutables(),
-        readDepositFee(deps.publicClient, deps.depositFeeStore, token),
+        readDepositFee(deps.publicClient, deps.registrationImplementation),
       ])
       const owed = schedule.min + schedule.fee
       return owed > skim ? owed : skim

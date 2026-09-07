@@ -19,7 +19,6 @@ const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
 const SIPA_FACTORY = EthAddress.fromString("0x" + "11".repeat(20))
 const IMPLEMENTATION = EthAddress.fromString("0x" + "22".repeat(20))
 const POOL = EthAddress.fromString("0x" + "33".repeat(20))
-const FEE_STORE = EthAddress.fromString("0x" + "44".repeat(20))
 const STEALTH_KEY = deriveStealthKey(new Fr(5)).publicKey
 
 const tuple = (over: Record<string, unknown> = {}) => ({
@@ -34,7 +33,6 @@ const tuple = (over: Record<string, unknown> = {}) => ({
   rollupVersion: "5",
   sipaFactory: SIPA_FACTORY.toString(),
   pool: POOL.toString(),
-  depositFeeStore: FEE_STORE.toString(),
   depositSIPAImplementation: IMPLEMENTATION.toString(),
   ...over,
 })

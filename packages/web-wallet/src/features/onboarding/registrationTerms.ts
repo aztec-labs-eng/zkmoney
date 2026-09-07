@@ -3,6 +3,7 @@ import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
 import { readDepositFee } from "@obsidion/sdk"
+import { registrationSipaImplementation } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 
 /**
@@ -281,22 +282,27 @@ export function useRegistrationAmounts(
 }
 
 /**
- * The bridge's per-token deposit fee (the sweep skim), read from the DepositFeeStore; 0n until the
- * read lands. What a registration deposit credits is gross minus the registration fee minus this.
+ * The bridge's deposit fee on a registration sweep (the skim), read off the RegistrationSIPA
+ * implementation this generation blesses; 0n until the read lands. A registration sweep registers
+ * the name on the way through, so its implementation prices a heavier fee than a plain deposit's.
+ * What a registration deposit credits is gross minus the registration fee minus this.
  */
 export function useDepositSkim(config: WebWalletConfig, token: string | undefined): bigint {
   const [skim, setSkim] = useState(0n)
   useEffect(() => {
+    // Gated on the token only because there is nothing to price before the record names one.
     if (!token) return
     let live = true
+    const publicClient = l1PublicClient(config)
     getOxideTuple(config)
       .then((tuple) =>
-        readDepositFee(
-          l1PublicClient(config),
-          requireTupleField(tuple, "depositFeeStore") as Address,
-          token as Address,
+        registrationSipaImplementation(
+          publicClient,
+          requireTupleField(tuple, "sipaFactory") as Address,
+          BigInt(requireTupleField(tuple, "rollupVersion")),
         ),
       )
+      .then((implementation) => readDepositFee(publicClient, implementation))
       .then((fee) => {
         if (live) setSkim(fee)
       })

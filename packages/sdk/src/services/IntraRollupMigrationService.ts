@@ -5,12 +5,7 @@ import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { ViemClient } from "@aztec/ethereum/types"
 import { retryUntil } from "@aztec/foundation/retry"
-import {
-  DepositFeeStoreAbi,
-  OxidePortalContract,
-  type SipaDeployArgs,
-  getSipaSweeps,
-} from "@oxide/l1-contracts"
+import { OxidePortalContract, type SipaDeployArgs, getSipaSweeps } from "@oxide/l1-contracts"
 import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { Network } from "@obsidion/core/constants"
@@ -26,6 +21,8 @@ import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import { epochDay } from "../utils/helper.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import type { ClaimSponsorContext } from "./claimSponsor.js"
+import { readDepositFee } from "./sipaClaim.js"
+import { readDepositSIPAImplementation } from "./sipaIntents.js"
 import { SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
 import type { TokenService } from "./TokenService.js"
 
@@ -50,7 +47,6 @@ export interface IntraRollupMigrationDeps {
   to: {
     portal: Hex
     sipaFactory: Hex
-    depositFeeStore: Hex
   }
   /** Read-only L1 client — the service never signs an L1 transaction. */
   publicClient: PublicClient
@@ -263,7 +259,15 @@ export class IntraRollupMigrationService {
     const deadline = new Date(Date.now() + (args.timeoutMs ?? DEFAULT_TIMEOUT_MS))
 
     const amount = args.amount ?? (await fromTokenService.getBalance(args.account))
-    const underlying = await this.assertMigratable(amount)
+    // The fee floor and the address must price off the same implementation, so resolve it once
+    // here and hand it to both — the factory read is keyed by the live rollup version.
+    const rollupVersion = BigInt((await node.getNodeInfo()).rollupVersion)
+    const implementation = await readDepositSIPAImplementation(
+      publicClient as unknown as PublicClient,
+      to.sipaFactory as Address,
+      rollupVersion,
+    )
+    const underlying = await this.assertMigratable(amount, implementation)
 
     // Self-resolve the deployment-B SIPA — the same helper as the receive flow's deposit
     // addresses, so the address is standard-shaped: derived message secret, derived recovery
@@ -278,7 +282,7 @@ export class IntraRollupMigrationService {
       nonce: args.nonce,
       publicClient,
       sipaFactory: to.sipaFactory as Address,
-      rollupVersion: BigInt((await node.getNodeInfo()).rollupVersion),
+      rollupVersion,
     })
     const { sipaAddress, sipaArgs, resolution } = resolved
     const { nonce, messageSecret } = resolution
@@ -407,7 +411,7 @@ export class IntraRollupMigrationService {
   }
 
   /** Value continuity + fee floor, checked before anything moves. */
-  private async assertMigratable(amount: bigint): Promise<Address> {
+  private async assertMigratable(amount: bigint, implementation: Address): Promise<Address> {
     const { from, to, publicClient } = this.deps
     if (amount <= 0n) throw new Error("IntraRollupMigrationService: nothing to migrate")
 
@@ -425,12 +429,7 @@ export class IntraRollupMigrationService {
     }
     const underlying = underlyingA.toString() as Address
 
-    const fee = (await publicClient.readContract({
-      address: to.depositFeeStore as Address,
-      abi: DepositFeeStoreAbi,
-      functionName: "depositFee",
-      args: [underlying],
-    })) as bigint
+    const fee = await readDepositFee(publicClient as unknown as PublicClient, implementation)
     // A sweep at or below the fee hard-reverts and strands the funds at the SIPA.
     if (amount <= fee) {
       throw new Error(

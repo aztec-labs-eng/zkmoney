@@ -28,6 +28,7 @@ import { ccipRequest, createPublicClient, formatUnits, http, type Address, type 
 import { useWalletConnect } from "../contexts/WalletConnectContext"
 import {
   useAccountContext,
+  depositSipaImplementation,
   SIPADepositStore,
   depositAmounts,
   type SIPADepositRecord,
@@ -192,12 +193,13 @@ export function useReceiveFromEth({
         const resolved = await loadOxideManifestTuple()
         if (cancelled) return
         setTuple(resolved)
-        if (resolved.depositFeeStore && resolved.token) {
-          const fee = await readDepositFee(
+        if (resolved.sipaFactory && resolved.token) {
+          const implementation = await depositSipaImplementation(
             publicClient as never,
-            resolved.depositFeeStore as Address,
-            resolved.token as Address,
+            resolved.sipaFactory as Address,
+            BigInt(resolved.rollupVersion),
           )
+          const fee = await readDepositFee(publicClient as never, implementation)
           if (!cancelled) {
             setDepositFeeFloor(fee)
             depositFeeFloorRef.current = fee

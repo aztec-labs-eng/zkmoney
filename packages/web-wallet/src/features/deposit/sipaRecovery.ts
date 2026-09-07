@@ -284,19 +284,18 @@ async function recoveryDeployment(
   if (
     tuple.sipaFactory &&
     tuple.pool &&
-    tuple.depositFeeStore &&
     /^\d+$/.test(tuple.rollupVersion ?? "")
   ) {
     const implementation = await readDepositSIPAImplementation(
       publicClient,
       tuple.sipaFactory as Address,
+      tuple.pool as Address,
     ).catch(() => null)
     if (implementation) {
       deployments = [
         {
           sipaFactory: tuple.sipaFactory as Address,
           pool: tuple.pool as Address,
-          depositFeeStore: tuple.depositFeeStore as Address,
           rollupVersion: BigInt(tuple.rollupVersion!),
           implementation,
         },
@@ -318,8 +317,6 @@ async function recoveryDeployment(
         candidate.args.intentHash,
         candidate.args.recoveryAddress,
         candidate.args.rollupVersion,
-        candidate.args.depositPool,
-        candidate.args.depositFeeStore,
         candidate.args.resweepable,
       ),
   }

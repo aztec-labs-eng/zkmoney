@@ -27,7 +27,6 @@ export interface SipaResolverOperatorRecord {
   url: string
   /** The TEE portal the operator's SIPAs deposit into, baked into their deposit implementation. */
   oxidePortal: Address
-  depositFeeStore: Address
   /** The operator's stealth-derivation key — the ECDH counterparty a self-resolving
    * recipient derives against, not the recipient's own key. */
   resolverPublicKey: SipaK1Point
@@ -63,10 +62,9 @@ export async function fetchSipaResolverOperators(
         l2Address,
         url,
         oxidePortal,
-        depositFeeStore,
         publicKey: resolverPublicKey,
       } = await readResolverOperator(publicClient, accountMetadataRegistry, owner)
-      return { owner, l2Address, url, oxidePortal, depositFeeStore, resolverPublicKey }
+      return { owner, l2Address, url, oxidePortal, resolverPublicKey }
     }),
   )
   return records.filter((record) => record.url.length > 0)
@@ -125,7 +123,6 @@ export function selectManifestResolverOperator(
   records: SipaResolverOperatorRecord[],
   manifest: {
     pool: string
-    depositFeeStore: string
     resolverGatewayUrl?: string
     preferredOwner?: string
     failOnAmbiguousMatch?: boolean
@@ -134,13 +131,12 @@ export function selectManifestResolverOperator(
   const candidates = records.filter(
     (record) =>
       record.oxidePortal.toLowerCase() === manifest.pool.toLowerCase() &&
-      record.depositFeeStore.toLowerCase() === manifest.depositFeeStore.toLowerCase() &&
       (!manifest.resolverGatewayUrl || record.url === manifest.resolverGatewayUrl),
   )
   if (candidates.length === 0) {
     throw new Error(
-      `no resolver-operator record matches the manifest pool ${manifest.pool} + fee store ` +
-        `${manifest.depositFeeStore} (${records.length} registered operator(s))`,
+      `no resolver-operator record matches the manifest pool ${manifest.pool} ` +
+        `(${records.length} registered operator(s))`,
     )
   }
   const preferred =
@@ -151,9 +147,9 @@ export function selectManifestResolverOperator(
   if (preferred) return preferred
   if (manifest.failOnAmbiguousMatch && candidates.length > 1) {
     throw new Error(
-      `${candidates.length} resolver-operator records match the manifest pool ${manifest.pool} + fee ` +
-        `store ${manifest.depositFeeStore} and no preferred owner disambiguates them — refusing ` +
-        `to first-match (anti-squatter fail-closed).`,
+      `${candidates.length} resolver-operator records match the manifest pool ${manifest.pool} ` +
+        `and no preferred owner disambiguates them — refusing to first-match ` +
+        `(anti-squatter fail-closed).`,
     )
   }
   return candidates[0]!

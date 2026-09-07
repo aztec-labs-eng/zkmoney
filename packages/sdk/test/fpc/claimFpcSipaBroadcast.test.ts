@@ -117,7 +117,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   let resolved: SelfResolvedSipa
   let sipaFactory: Address
   let pool: Address
-  let feeStore: Address
   let fpcContract: Contract
   // What the FIRST tx bundles alongside the broadcast: the NamePortal message's witness and the
   // account's own setup call, plus its ByClass witness and the one passkey assertion it needs.
@@ -152,7 +151,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       implementation: EthAddress.fromString(sipa.sipaArgs.implementation),
       recoveryAddress: sipa.resolution.recoveryAddress,
       depositPool: EthAddress.fromString(pool),
-      depositFeeStore: EthAddress.fromString(feeStore),
       resweepable: SELF_BROADCAST_RESWEEPABLE,
       intent: sipa.intent,
     })
@@ -238,9 +236,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
       foundry,
     )
-    // The harness's own fee store: the Pool binds it, and the blessed implementations were built
-    // over it, so a second one here could not be swept through.
-    feeStore = l1Deployment.depositFeeStore
     // The portal harness already deployed the reward Pool and registered the portal on it.
     pool = l1Deployment.pool
 
@@ -543,8 +538,8 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       const sweeps = await readSweepEvents(publicClient, sipa)
       expect(sweeps).toHaveLength(1)
       expect(sweeps[0]!.blockNumber).toBe(sweepReceipt.blockNumber)
-      // The pool forwards amount minus the DepositFeeStore's fee (paid to the relayer).
-      const fee = await readDepositFee(publicClient, feeStore, l1Deployment.testToken)
+      // The pool forwards amount minus the deposit implementation's fee (paid to the relayer).
+      const fee = await readDepositFee(publicClient, l1Deployment.depositSIPAImplementation)
       expect(sweeps[0]!.amount).toBe(DEPOSIT_AMOUNT - fee)
 
       const messageKey = await readDepositMessageKey(

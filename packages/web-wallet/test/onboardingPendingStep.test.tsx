@@ -224,7 +224,7 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => 
   buildRetrySignDeps: h.buildRetrySignDeps,
 }))
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
-// no L1. The tuple carries pool/depositFeeStore/token/accountMetadataRegistry so the SIPA deriver
+// no L1. The tuple carries pool/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
 // constructs offline.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
@@ -240,7 +240,6 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   oxideEnvFor: vi.fn(async () => ({
     tuple: {
       pool: "0x00000000000000000000000000000000000000e1",
-      depositFeeStore: "0x00000000000000000000000000000000000000e2",
       token: "0x00000000000000000000000000000000000000e3",
       registry: "0x00000000000000000000000000000000000000e4",
       accountMetadataRegistry: "0x00000000000000000000000000000000000000e8",

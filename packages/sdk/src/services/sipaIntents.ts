@@ -135,9 +135,8 @@ export interface SipaBroadcastParams {
   implementation: EthAddress
   recoveryAddress: EthAddress
   /** Published for the relayer alongside the intent. Deployment config, not address preimage: the
-   *  SIPA's four committed words hold neither, and the implementation bakes both in. */
+   *  SIPA's four committed words do not hold it, and the implementation bakes it in. */
   depositPool: EthAddress
-  depositFeeStore: EthAddress
   resweepable: boolean
   intent: Pick<SipaIntent, "intentHash" | "intentData" | "proofs">
 }
@@ -168,7 +167,6 @@ export function buildSipaBroadcast(
     params.implementation,
     params.recoveryAddress,
     params.depositPool,
-    params.depositFeeStore,
     params.resweepable,
     bytesLen,
     fields,

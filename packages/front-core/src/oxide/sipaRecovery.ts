@@ -92,7 +92,6 @@ export function sipaDeployArgCandidates(
   deployments: {
     sipaFactory: Address
     pool: Address
-    depositFeeStore: Address
     rollupVersion: bigint
     /** The factory's `depositSIPAImplementation()` — constant per factory. */
     implementation: Address
@@ -112,7 +111,6 @@ export function sipaDeployArgCandidates(
         recoveryAddress: record.recoveryAddress as Address,
         rollupVersion: d.rollupVersion,
         depositPool: d.pool,
-        depositFeeStore: d.depositFeeStore,
         resweepable,
       },
     }))

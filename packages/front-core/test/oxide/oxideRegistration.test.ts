@@ -192,7 +192,6 @@ const DERIVATION: RegistrationDerivation = {
     recoveryAddress: zeroAddress,
     rollupVersion: ENV.rollupVersion,
     depositPool: zeroAddress,
-    depositFeeStore: zeroAddress,
     resweepable: false,
     registration: registrationCommitment(RECORD),
   },

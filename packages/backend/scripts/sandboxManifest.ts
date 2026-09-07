@@ -27,7 +27,6 @@ export type OxideSandboxOutputs = {
   paymaster: string
   sipaFactory: string
   sipaResolver: string
-  depositFeeStore: string
   resolverProofVerifier: string
   zkTranscriptLib?: string
   certManager?: string
@@ -137,7 +136,6 @@ export function sandboxDeployment(
     namePortal: outputs.namePortal ?? ZERO_L1,
     sipaFactory: outputs.sipaFactory,
     sipaResolver: outputs.sipaResolver,
-    depositFeeStore: outputs.depositFeeStore,
     token: outputs.token,
     resolverProofVerifier: outputs.resolverProofVerifier,
     zkTranscriptLib: outputs.zkTranscriptLib ?? ZERO_L1,

@@ -505,17 +505,11 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 export function resolveClaimFpcPerCallPins(
   tuple: OxideEnvTuple,
 ): Pick<ClaimFpcPerCallPolicyInputs, "token" | "sipa"> {
-  if (
-    !tuple.registry ||
-    !tuple.l2Token ||
-    !tuple.l2SipaBroadcaster ||
-    !tuple.pool ||
-    !tuple.depositFeeStore
-  ) {
+  if (!tuple.registry || !tuple.l2Token || !tuple.l2SipaBroadcaster || !tuple.pool) {
     throw new Error(
       "oxide manifest lacks the per-call policy surface (registry / l2Token / " +
-        "l2SipaBroadcaster / pool / depositFeeStore) — a per-call ClaimFPC policy cannot pin its " +
-        "token and self-broadcast entries without it",
+        "l2SipaBroadcaster / pool) — a per-call ClaimFPC policy cannot pin its token and " +
+        "self-broadcast entries without it",
     )
   }
   return {

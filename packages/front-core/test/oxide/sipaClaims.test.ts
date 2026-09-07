@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   readSipaFundingStatus: vi.fn(),
   readDepositFee: vi.fn(),
   readDepositSIPAImplementation: vi.fn(),
+  readRegistrationSIPAImplementation: vi.fn(),
   computeStealthRecipientHash: vi.fn(),
   deriveRecoveryAddress: vi.fn(),
   computeSIPAAddress: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("@obsidion/sdk", () => ({
   readSipaFundingStatus: mocks.readSipaFundingStatus,
   readDepositFee: mocks.readDepositFee,
   readDepositSIPAImplementation: mocks.readDepositSIPAImplementation,
+  readRegistrationSIPAImplementation: mocks.readRegistrationSIPAImplementation,
 }))
 vi.mock("../../src/core/services/deposits/sipa/sipaAddress", () => ({
   computeSIPAAddress: mocks.computeSIPAAddress,
@@ -65,7 +67,6 @@ const TUPLE = {
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   sipaFactory: "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2",
   pool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
-  depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
   portal: "0x7992CD55908B19b60bc46926dEb9B1f1DFb6E0A9",
   rollupVersion: "4127419662",
 } as unknown as OxideEnvTuple

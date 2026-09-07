@@ -18,7 +18,6 @@ const TYPED = `0x${"55".repeat(20)}` as Address
 const REGISTRY = `0x${"66".repeat(20)}` as Address
 const SIPA_FACTORY = `0x${"77".repeat(20)}` as Address
 const POOL = `0x${"77".repeat(20)}` as Address
-const FEE_STORE = `0x${"88".repeat(20)}` as Address
 const SUBSIDY = `0x${"aa".repeat(20)}` as Address
 const COMMITMENT = `0x${"1f".repeat(32)}` as Hex
 const RECOVERY_ADDRESS = `0x${"bb".repeat(20)}` as Address
@@ -80,7 +79,6 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
 
 const manifest = {
   sipaFactory: SIPA_FACTORY,
-  depositFeeStore: FEE_STORE,
   rollupVersion: 4127419662n,
   token: TUPLE_TOKEN,
 }
@@ -98,7 +96,6 @@ const tuple = {
   registry: REGISTRY,
   sipaFactory: SIPA_FACTORY,
   pool: POOL,
-  depositFeeStore: FEE_STORE,
   subsidyManager: SUBSIDY,
 } satisfies OxideEnvTuple
 
@@ -149,13 +146,13 @@ describe("canSelfSweep", () => {
 })
 
 describe("sweepManifestFrom", () => {
-  it("reads the four fields the derivation and the sweep bind to", () => {
+  it("reads the three fields the derivation and the sweep bind to", () => {
     expect(sweepManifestFrom(tuple)).toEqual(manifest)
   })
 
   it("names the manifest field a thin deployment is missing", () => {
-    const { depositFeeStore: _dropped, ...thin } = tuple
-    expect(() => sweepManifestFrom(thin)).toThrow(/depositFeeStore/)
+    const { sipaFactory: _dropped, ...thin } = tuple
+    expect(() => sweepManifestFrom(thin)).toThrow(/sipaFactory/)
   })
 
   // The sweep no longer takes the subsidy manager — the subsidy is claimed by the manager itself

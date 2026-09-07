@@ -71,7 +71,6 @@ export function canSelfSweep(
 /** The manifest surface the derivation and the sweep bind to. */
 export interface SweepManifest {
   sipaFactory: Address
-  depositFeeStore: Address
   rollupVersion: bigint
   token: Address
 }
@@ -202,7 +201,6 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
   }
   return {
     sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-    depositFeeStore: requireTupleField(tuple, "depositFeeStore") as Address,
     rollupVersion: BigInt(rollupVersion),
     token: requireTupleField(tuple, "token") as Address,
   }
@@ -275,11 +273,7 @@ export async function selfSweep(
     implementation,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
     readFunding: (sipa, token) =>
-      readSipaFundingStatus(publicClient, {
-        sipa,
-        token,
-        depositFeeStore: manifest.depositFeeStore,
-      }),
+      readSipaFundingStatus(publicClient, { sipa, token, implementation }),
     predict: (args) => Promise.resolve(sipaAddressFromArgs(manifest.sipaFactory, args)),
     store: SIPADepositStore.get(new WebStorageAdapter()),
   })

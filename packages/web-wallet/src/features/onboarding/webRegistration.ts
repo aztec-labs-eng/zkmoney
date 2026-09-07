@@ -14,6 +14,7 @@ import {
   createOxideL1Reader,
   createRegistrationDepositReader,
   isRegistrationEscalated,
+  registrationSipaImplementation,
   registrationUiState,
   resumeOxideRegistration,
   type NameClaimRecord,
@@ -117,7 +118,11 @@ export async function buildWebDetectionDeps(
     publicClient,
     deposits: createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: requireTupleField(tuple, "depositFeeStore") as `0x${string}`,
+      registrationImplementation: await registrationSipaImplementation(
+        publicClient,
+        requireTupleField(tuple, "sipaFactory") as `0x${string}`,
+        BigInt(requireTupleField(tuple, "rollupVersion")),
+      ),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
