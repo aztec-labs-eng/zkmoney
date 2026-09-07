@@ -30,6 +30,18 @@ node scripts/ui-audit/cli.mjs aggregate \
 
 The example runs one cell. Aggregation exits 1 because the other cells and visual inspection are missing. This is expected. The JSON lists each missing cell and gives a pending inspection template for media that passed runtime and geometry validation. Inspect the actual screenshots and recordings before changing a template entry to `pass`. Record the reviewer, inspection time and concrete notes. A failed or uninspected item must remain `fail` or `pending`. Rerun aggregation with `--inspections FILE` and a new output filename.
 
+Before freezing the final catalog, compare the two built issue-source worktrees. Use the manager's checkout of the same approved source and vendor pin. Keep a separate latest-trunk integration checkout outside this comparison and catalog.
+
+```sh
+node scripts/ui-audit/cli.mjs preflight \
+  --spec scripts/ui-audit/bounded-spec.json \
+  --worktree /tmp/obsidion-ult-786 \
+  --compare-worktree /tmp/manager-matching-audit-worktree \
+  --output /tmp/ult786-runtime-preflight-v1.json
+```
+
+Use the agreed final specification when available. Preflight checks clean source identity, stable generated inputs and every declared compiled file. It records both raw inventories and reports mismatched paths. It does not build, alter either worktree or approve a source. Resolve behavioral mismatches before freezing; do not remove differing inputs to force a match.
+
 Repeat `--run-root` for every cell, including cells captured by another operator in another worktree. There is no ownership inference from directory names or ports. Both worktrees must match the frozen commit, tree, plans and fixture inputs. A run retains its own worktree path, branch, timestamps, command, generated input hashes, report hash and media hashes. Only explicitly supplied roots participate; there is no recursive discovery of old captures.
 
 The runner invokes `scripts/ui-capture/capture.mjs` in the supplied worktree. It records a clean source snapshot and hashes generated runtime inputs before and after that process. `audit-start.json` reserves the output root. `audit-run.json` records completion or failure. A failed run cannot be accepted, and its files cannot be silently overwritten. Choose a new root for a retry and submit only the intended successful run. Keep excluded attempts in the report's historical context when they explain a defect or fix.

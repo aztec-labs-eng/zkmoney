@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { mkdtemp, mkdir, writeFile, rm, readFile, symlink } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
 import path from "node:path"
+import { compareRuntime } from "../preflight.mjs"
 import { freezeManifest, verifySource, expandCells, expectedShots } from "../catalog.mjs"
 import { hash, jsonBytes, runtimeInputs, runtimeIdentity, externalFileRecord, writeNewJson } from "../io.mjs"
 
@@ -96,4 +97,22 @@ test("portable Noir identities omit only diagnostic paths and retain code/source
   artifact.bytecode = "compiled-code"
   artifact.file_map[1].source = "fn changed() {}"
   assert.notEqual(before.identitySha256, runtimeIdentity(Buffer.from(JSON.stringify(artifact)), "artifact.json").identitySha256)
+})
+
+
+test("preflight accepts matching built inputs and rejects stale compiled code", async (t) => {
+  const f = await repoFixture(t)
+  const other = path.join(f.root, "other")
+  execFileSync("git", ["clone", "-q", f.worktree, other])
+  await mkdir(path.join(other, "dist"))
+  await writeFile(path.join(other, "dist/main.js"), "compiled synthetic test")
+  const args = { specFile: f.specFile, worktree: f.worktree, compareWorktree: other }
+  const matching = await compareRuntime(args)
+  assert.equal(matching.ok, true)
+  assert.equal(matching.snapshots[0].runtimeIdentitySha256, matching.snapshots[1].runtimeIdentitySha256)
+  await writeFile(path.join(other, "dist/main.js"), "stale compiled code")
+  const different = await compareRuntime(args)
+  assert.equal(different.ok, false)
+  assert.equal(different.sameSource, true)
+  assert.equal(different.differences[0].path, "dist/main.js")
 })

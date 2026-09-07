@@ -3,15 +3,17 @@ import { parseArgs } from "node:util"
 import { freezeManifest } from "./catalog.mjs"
 import { aggregate } from "./aggregate.mjs"
 import { runCell } from "./run.mjs"
+import { compareRuntime } from "./preflight.mjs"
 import { requireThat, writeNewJson } from "./io.mjs"
 
 const HELP = `Local wallet audit inputs (no publishing).
 
+  node scripts/ui-audit/cli.mjs preflight --spec FILE --worktree ROOT --compare-worktree ROOT2 --output /tmp/.../runtime-comparison.json
   node scripts/ui-audit/cli.mjs freeze --spec FILE --worktree ROOT --output /tmp/.../manifest.json
   node scripts/ui-audit/cli.mjs run --manifest FILE --cell ID --worktree ROOT --port 5786 --output /tmp/.../CELL [--browser-cache DIR]
   node scripts/ui-audit/cli.mjs aggregate --manifest FILE --run-root /tmp/.../CELL [--run-root /tmp/.../CELL2] --output /tmp/.../report-inputs.json [--template /tmp/.../inspections.json] [--inspections FILE]
 
-Freeze and run require a clean worktree. Run records source and generated inputs before
+Preflight, freeze and run require clean worktrees. Run records source and generated inputs before
 and after the existing ui:capture command. Aggregate accepts explicit roots from any
 worktree at the same frozen source. Outputs must be new files outside a repo under /tmp.
 Aggregate exits 1 for incomplete/invalid capture or visual evidence. External gates stay
@@ -20,15 +22,21 @@ separate; localEvidenceComplete never implies finalAcceptance. See ui-audit/READ
 
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    ...Object.fromEntries(["spec", "worktree", "output", "manifest", "cell", "port", "browser-cache", "template", "inspections"].map((name) => [name, { type: "string" }])),
+    ...Object.fromEntries(["spec", "worktree", "compare-worktree", "output", "manifest", "cell", "port", "browser-cache", "template", "inspections"].map((name) => [name, { type: "string" }])),
     "run-root": { type: "string", multiple: true }, help: { type: "boolean" },
   } })
   if (values.help) { process.stdout.write(HELP); return }
   const [command] = positionals
-  requireThat(positionals.length === 1 && ["freeze", "run", "aggregate"].includes(command), HELP)
+  requireThat(positionals.length === 1 && ["preflight", "freeze", "run", "aggregate"].includes(command), HELP)
   const need = (...keys) => keys.forEach((key) => requireThat(values[key], `Missing --${key}`))
   need("output")
-  if (command === "freeze") {
+  if (command === "preflight") {
+    need("spec", "worktree", "compare-worktree")
+    const result = await compareRuntime({ specFile: values.spec, worktree: values.worktree, compareWorktree: values["compare-worktree"] })
+    await writeNewJson(values.output, result)
+    process.stdout.write(`Runtime inputs match: ${result.ok}; differing files: ${result.differences.length}\n${values.output}\n`)
+    if (!result.ok) process.exitCode = 1
+  } else if (command === "freeze") {
     need("spec", "worktree")
     const manifest = await freezeManifest(values.spec, values.worktree)
     await writeNewJson(values.output, manifest)
