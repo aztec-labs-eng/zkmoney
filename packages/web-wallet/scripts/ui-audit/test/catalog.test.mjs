@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm, readFile, symlink } from "node:fs/promis
 import { execFileSync } from "node:child_process"
 import path from "node:path"
 import { compareRuntime } from "../preflight.mjs"
-import { freezeManifest, verifySource, expandCells, expectedShots } from "../catalog.mjs"
+import { freezeManifest, verifySource, expandCells, expectedShots, validateManifest } from "../catalog.mjs"
 import { hash, jsonBytes, runtimeInputs, runtimeIdentity, externalFileRecord, writeNewJson } from "../io.mjs"
 
 async function repoFixture(t) {
@@ -163,4 +163,22 @@ test("final freeze binds an external approval to the actual clean source", async
   assert.deepEqual(manifest.sourceApproval, approval)
   assert.equal(manifest.sourceApprovalInput.sha256, hash(await readFile(approvalFile)))
   await assert.rejects(() => freezeManifest(f.specFile, f.worktree, path.join(f.worktree, "plan.json")), /outside a repository/)
+})
+
+
+test("source approval cannot be embedded in a specification or lose its input identity", async (t) => {
+  const f = await repoFixture(t)
+  const approval = { commit: f.git("rev-parse", "HEAD").toString().trim(), owner: "fixture manager", reference: "synthetic test only" }
+  const approvalFile = path.join(f.root, "approval.json")
+  await writeFile(approvalFile, jsonBytes(approval))
+  for (const embedded of [{ sourceApproval: approval }, { sourceApprovalInput: { path: approvalFile, sha256: hash(jsonBytes(approval)) } }]) {
+    await writeFile(f.specFile, jsonBytes({ ...f.spec, scope: "final-integrated", ...embedded }))
+    await assert.rejects(() => freezeManifest(f.specFile, f.worktree), /never inside the specification/)
+    await assert.rejects(() => freezeManifest(f.specFile, f.worktree, approvalFile), /never inside the specification/)
+  }
+  await writeFile(f.specFile, jsonBytes({ ...f.spec, scope: "final-integrated" }))
+  const manifest = await freezeManifest(f.specFile, f.worktree, approvalFile)
+  for (const input of [undefined, {}, { path: "relative.json", sha256: hash("x") }, { path: "/var/approval.json", sha256: hash("x") }, { path: "/tmp/../var/approval.json", sha256: hash("x") }, { path: approvalFile, sha256: "wrong" }]) {
+    assert.throws(() => validateManifest({ ...manifest, sourceApprovalInput: input }), /external approval input/)
+  }
 })

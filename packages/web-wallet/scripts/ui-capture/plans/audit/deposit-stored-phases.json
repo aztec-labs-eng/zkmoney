@@ -1,0 +1,131 @@
+{
+  "scenario": "recovery",
+  "steps": [
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open deposit details\"]:has(.zkm-activity-row__amount:text-is(\"+$41\"))"
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit details",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "young-sweep.png",
+      "state": "Stored young sweeping deposit detail; no operation performed"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-sheet--detail",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "young-sweep-bottom.png",
+      "state": "Stored young sweeping detail final controls"
+    },
+    {
+      "action": "press",
+      "selector": "dialog:modal",
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open deposit details\"]:has(.zkm-activity-row__amount:text-is(\"$0.90\"))"
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit details",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "recovered.png",
+      "state": "Stored recovered deposit detail; no operation performed"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-sheet--detail",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "recovered-bottom.png",
+      "state": "Stored recovered detail final controls"
+    },
+    {
+      "action": "press",
+      "selector": "dialog:modal",
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open deposit details\"]:has(.zkm-activity-row__amount:text-is(\"+$249\"))"
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit details",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "claimed.png",
+      "state": "Stored claimed deposit detail; no operation performed"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-sheet--detail",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "claimed-bottom.png",
+      "state": "Stored claimed detail final controls"
+    },
+    {
+      "action": "press",
+      "selector": "dialog:modal",
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open deposit details\"]:has(.zkm-activity-row__amount:text-is(\"+$30\"))"
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Deposit details",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "submitted-sweep.png",
+      "state": "Stored submitted self-sweep awaiting claim deposit detail; no operation performed"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-sheet--detail",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "submitted-sweep-bottom.png",
+      "state": "Stored submitted self-sweep awaiting claim detail final controls"
+    },
+    {
+      "action": "press",
+      "selector": "dialog:modal",
+      "key": "Escape"
+    }
+  ],
+  "finalScreenshot": false,
+  "recordHoldMs": 0,
+  "path": "/activity",
+  "ready": {
+    "selector": ".ww-activity__list"
+  }
+}

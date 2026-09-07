@@ -196,6 +196,7 @@ test("final acceptance requires exact-source external evidence as well as local 
   const f = await fixture(t)
   f.manifest.scope = "final-integrated"
   f.manifest.sourceApproval = { commit, owner: "synthetic manager", reference: "Synthetic unit-test approval only" }
+  f.manifest.sourceApprovalInput = { path: "/tmp/synthetic-approval.json", sha256: hash("synthetic approval") }
   await save(f.options.manifestFile, f.manifest)
   const receiptFile = path.join(f.options.runRoots[0], "audit-run.json")
   const receipt = JSON.parse(await readFile(receiptFile))

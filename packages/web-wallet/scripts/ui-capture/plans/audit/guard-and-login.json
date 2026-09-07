@@ -1,0 +1,50 @@
+{
+  "scenario": "onboarding",
+  "bootstrap": "/activity?demo=onboarding",
+  "ready": {
+    "selector": ".ww-invite"
+  },
+  "steps": [
+    {
+      "action": "waitForUrl",
+      "url": "**/claim"
+    },
+    {
+      "action": "screenshot",
+      "file": "wallet-guard.png",
+      "state": "Wallet route without identity returns to claim through WalletGate"
+    },
+    {
+      "action": "goto",
+      "path": "/enter?demo=onboarding&mock=confirm"
+    },
+    {
+      "action": "waitFor",
+      "label": "Your tag",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "confirm-tag.png",
+      "state": "Existing DEV confirm-tag preview; no passkey prompt or login submitted"
+    },
+    {
+      "action": "fill",
+      "label": "Your tag",
+      "exact": true,
+      "value": "alexandriawithaverylongtag"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Login",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "confirm-tag-controls.png",
+      "state": "Long tag and reachable Login control in the preview; no login submitted"
+    }
+  ],
+  "finalScreenshot": false
+}

@@ -1,0 +1,149 @@
+{
+  "scenario": "activity",
+  "steps": [
+    {
+      "action": "waitFor",
+      "selector": ".ww-deposit-disclaimer"
+    },
+    {
+      "action": "screenshot",
+      "file": "privacy.png",
+      "state": "privacy"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Got it!",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "address.png",
+      "state": "address"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Show",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "one-time-warning.png",
+      "state": "one time warning"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Got it!",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "qr.png",
+      "state": "qr"
+    },
+    {
+      "action": "press",
+      "selector": "dialog:modal",
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Connect your wallet",
+      "exact": false
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Wallet connected",
+      "exact": false
+    },
+    {
+      "action": "fill",
+      "selector": ".ww-fund__amount input",
+      "value": "24"
+    },
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "0.5",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "button:has-text(\"Deposit money\")[disabled]"
+    },
+    {
+      "action": "screenshot",
+      "file": "below-minimum.png",
+      "state": "Funding amount below the minimum; submission disabled"
+    },
+    {
+      "action": "fill",
+      "label": "Amount",
+      "exact": true,
+      "value": "24"
+    },
+    {
+      "action": "screenshot",
+      "file": "amount.png",
+      "state": "amount"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Deposit money",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "review.png",
+      "state": "review"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Confirm deposit",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "role": "alertdialog"
+    },
+    {
+      "action": "screenshot",
+      "file": "funding-error.png",
+      "state": "Simulated service failure; actual error dialog"
+    },
+    {
+      "action": "press",
+      "role": "alertdialog",
+      "key": "Escape"
+    },
+    {
+      "action": "screenshot",
+      "file": "retry-review.png",
+      "state": "Funding error returns to confirmation before any submitted transfer"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Confirm deposit",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-sheet--detail"
+    },
+    {
+      "action": "screenshot",
+      "file": "submitted-detail.png",
+      "state": "Simulated submitted deposit detail after retry; no settled deposit claim"
+    }
+  ],
+  "finalScreenshot": false,
+  "recordHoldMs": 0,
+  "path": "/deposit?flowFixture=retry"
+}

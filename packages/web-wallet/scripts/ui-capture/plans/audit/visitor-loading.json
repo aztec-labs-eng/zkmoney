@@ -1,0 +1,16 @@
+{
+  "scenario": "onboarding",
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "loading.png",
+      "state": "Visitor link validation remains loading under the existing loading fixture"
+    }
+  ],
+  "finalScreenshot": false,
+  "recordHoldMs": 0,
+  "bootstrap": "/link?demo=onboarding&flowFixture=loading&flowEntry=visitor",
+  "ready": {
+    "selector": ".ww-invite"
+  }
+}

@@ -67,7 +67,9 @@ export function validateManifest(manifest) {
   requireThat(nonempty(manifest.fixtureTime) && Number.isFinite(Date.parse(manifest.fixtureTime)), "Manifest requires fixture time")
   if (manifest.scope === "final-integrated") {
     const approval = manifest.sourceApproval
+    const approvalInput = manifest.sourceApprovalInput
     requireThat(approval?.commit === manifest.source.commit && nonempty(approval.owner) && nonempty(approval.reference), "Final manifest requires explicit approval of this source")
+    requireThat(nonempty(approvalInput?.path) && path.isAbsolute(approvalInput.path) && path.normalize(approvalInput.path).startsWith("/tmp/") && isHash(approvalInput.sha256), "Final manifest requires the external approval input path and hash")
   }
   const planIds = unique(manifest.plans, "plan")
   requireThat(planIds.size > 0, "Manifest has no plans")
@@ -120,6 +122,7 @@ export function validateManifest(manifest) {
 export async function freezeManifest(specFile, worktree, approvalFile) {
   const root = await realpath(worktree)
   const spec = await readJson(specFile)
+  requireThat(spec.value.sourceApproval === undefined && spec.value.sourceApprovalInput === undefined, "Pass source approval through an external file, never inside the specification")
   const source = gitSource(root)
   let approval
   if (approvalFile) {

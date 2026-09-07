@@ -1,0 +1,41 @@
+{
+  "scenario": "activity",
+  "steps": [
+    {
+      "action": "waitFor",
+      "selector": ".ww-activity__list"
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Open menu",
+      "exact": true,
+      "state": "hidden"
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Scan QR code",
+      "exact": true,
+      "state": "hidden"
+    },
+    {
+      "action": "screenshot",
+      "file": "activity.png",
+      "state": "Desktop Activity and navigation; phone scanner entry is hidden"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-activity__list",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "activity-bottom.png",
+      "state": "Desktop Activity final rows"
+    }
+  ],
+  "finalScreenshot": false,
+  "recordHoldMs": 0,
+  "path": "/activity"
+}

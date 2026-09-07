@@ -1,0 +1,93 @@
+{
+  "scenario": "activity",
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "settings.png",
+      "state": "Settings groups"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Support ID",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Support ID",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "support-id.png",
+      "state": "Support ID is available synchronously"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Copy ID",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Copied",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "support-copied.png",
+      "state": "Support ID copy feedback"
+    },
+    {
+      "action": "press",
+      "selector": "dialog:modal",
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Open menu",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Logout",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Logout",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "logout.png",
+      "state": "Logout confirmation after menu dismissal"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Cancel",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Logout",
+      "exact": true,
+      "state": "hidden"
+    },
+    {
+      "action": "screenshot",
+      "file": "logout-cancelled.png",
+      "state": "Logout cancelled; current identity retained"
+    }
+  ],
+  "finalScreenshot": false,
+  "recordHoldMs": 0,
+  "path": "/settings"
+}

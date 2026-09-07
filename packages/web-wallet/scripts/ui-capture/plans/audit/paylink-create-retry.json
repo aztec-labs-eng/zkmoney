@@ -1,0 +1,144 @@
+{
+  "scenario": "activity",
+  "steps": [
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "24"
+    },
+    {
+      "action": "fill",
+      "label": "Add note (optional)",
+      "value": "Dinner and groceries for the weekend, including the train tickets home."
+    },
+    {
+      "action": "screenshot",
+      "file": "amount-note.png",
+      "state": "Amount and long note before options"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Next",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Back",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "options-back.png",
+      "state": "Back from options preserves amount and note"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Next",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "options.png",
+      "state": "options"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Confirm",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "review.png",
+      "state": "review"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Create paylink",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "alertdialog"
+    },
+    {
+      "action": "screenshot",
+      "file": "creation-error.png",
+      "state": "Simulated service failure; actual error dialog"
+    },
+    {
+      "action": "press",
+      "role": "alertdialog",
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Create paylink",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-txd"
+    },
+    {
+      "action": "screenshot",
+      "file": "created.png",
+      "state": "Actual stored link after simulated creation retry"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Cancel paylink",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Cancel link",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "alertdialog"
+    },
+    {
+      "action": "screenshot",
+      "file": "recovery-error.png",
+      "state": "Simulated service failure; actual error dialog"
+    },
+    {
+      "action": "press",
+      "role": "alertdialog",
+      "key": "Escape"
+    },
+    {
+      "action": "screenshot",
+      "file": "recovery-retry.png",
+      "state": "Recovery failure returns to confirmation"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Cancel link",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Link cancelled",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "recovered.png",
+      "state": "Simulated recovery result and real local refunded-row update"
+    }
+  ],
+  "finalScreenshot": false,
+  "recordHoldMs": 0,
+  "path": "/links/new?flowFixture=retry"
+}

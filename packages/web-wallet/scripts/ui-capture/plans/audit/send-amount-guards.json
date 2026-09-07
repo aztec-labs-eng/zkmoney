@@ -1,0 +1,77 @@
+{
+  "scenario": "activity",
+  "steps": [
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "0",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "button:has-text(\"Send money\")[disabled]"
+    },
+    {
+      "action": "screenshot",
+      "file": "zero.png",
+      "state": "Zero amount keeps Send money disabled"
+    },
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "not-an-amount",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "button:has-text(\"Send money\")[disabled]"
+    },
+    {
+      "action": "screenshot",
+      "file": "invalid.png",
+      "state": "Invalid amount keeps Send money disabled"
+    },
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "999999999",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Balance not enough",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "insufficient.png",
+      "state": "Insufficient funds error in the amount form"
+    },
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "24",
+      "exact": true
+    },
+    {
+      "action": "fill",
+      "label": "Add note (optional)",
+      "value": "Dinner and groceries for the weekend, including the train tickets home.",
+      "exact": true
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Send money",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "valid.png",
+      "state": "Valid amount and long note; no send submitted"
+    }
+  ],
+  "finalScreenshot": false,
+  "recordHoldMs": 0,
+  "path": "/contacts/ada/send?flowFixture=success"
+}

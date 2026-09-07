@@ -1,0 +1,85 @@
+{
+  "scenario": "activity",
+  "path": "/activity",
+  "ready": {
+    "role": "button",
+    "name": "Open transaction details",
+    "first": true
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Open transaction details",
+      "first": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-txd"
+    },
+    {
+      "action": "screenshot",
+      "file": "transaction.png",
+      "state": "Stored pending 18 DAI transaction status after opening"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-txd",
+      "top": "end"
+    },
+    {
+      "action": "screenshot",
+      "file": "transaction-bottom.png",
+      "state": "Stored pending transaction detail after scrolling; no settled receipt"
+    },
+    {
+      "action": "press",
+      "selector": ".ww-txd",
+      "key": "Escape"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-txd",
+      "state": "detached"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Received",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Open transaction details",
+      "exact": true,
+      "first": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-txd"
+    },
+    {
+      "action": "screenshot",
+      "file": "received.png",
+      "state": "Stored received Bo 120 DAI transaction detail; fixture history only"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "See all transactions",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "received-controls.png",
+      "state": "Stored received transaction final control"
+    },
+    {
+      "action": "press",
+      "selector": ".ww-txd",
+      "key": "Escape"
+    }
+  ],
+  "finalScreenshot": false
+}

@@ -1,0 +1,27 @@
+{
+  "scenario": "onboarding",
+  "bootstrap": "/link?demo=onboarding&flowFixture=success&flowEntry=visitor",
+  "ready": {
+    "role": "button",
+    "name": "Receive in zk.money",
+    "exact": true
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Receive in zk.money",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-invite-field"
+    },
+    {
+      "action": "screenshot",
+      "file": "embedded-signup.png",
+      "state": "Receive opens embedded signup with the stashed visitor link; signup not submitted"
+    }
+  ],
+  "finalScreenshot": false
+}
