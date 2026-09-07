@@ -174,11 +174,11 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          # Seven suites over four runners, balanced by measured duration, so wall time is
+          # Eight suites over four runners, balanced by measured duration, so wall time is
           # the slowest group rather than the sum. Each `groups` token gates its step below
           # via contains(), so tokens have to stay collision-free substrings.
           - { name: "alpha-account + handshake", groups: "alpha-account handshake" }
-          - { name: "oidc + token", groups: "oidc token" }
+          - { name: "oidc + token + sipa-recovery", groups: "oidc token sipa-recovery" }
           - { name: "paylink-email", groups: "paylink-email" }
           - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
 
@@ -238,6 +238,10 @@ jobs:
         if: contains(matrix.shard.groups, 'token')
         # transferMetaLen needs the downloaded contract artifacts, which ci-unit's codec lane lacks.
         run: cd packages/sdk && pnpm test -- token/ transferMetaLen.test.ts
+
+      - name: Run SIPA Recovery Tests
+        if: contains(matrix.shard.groups, 'sipa-recovery')
+        run: cd packages/sdk && pnpm test -- services/sipaRecovery.test.ts
 
       # The only gate that exercises the chain-native receive end to end: a real sandbox, a real
       # PXE, and a first-contact transfer discovered with no offchain hint and no registerSender.
