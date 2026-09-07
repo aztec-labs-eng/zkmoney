@@ -15,6 +15,7 @@ import { createPublicClient, type Address, type Hex, type PublicClient } from "v
 import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
   buildRegistrationSelfSweepCall,
+  createOxideL1Reader,
   createRegistrationSipaDeriver,
   SIPADepositStore,
   type SIPADepositPhase,
@@ -154,11 +155,12 @@ export async function manualRegistrationSweep(
     throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
   }
 
+  // The controller binds the AccountMetadataRegistry it resolves at sweep time, not the NameRegistry.
   const consentSig = await signRegistrationConsent(
     opts.keys.secretKey,
     derivation.recordData,
     env.l1ChainId,
-    env.registry,
+    await createOxideL1Reader(publicClient).readAccountMetadataRegistry(env.registry),
   )
   const signedTerms: SignedTermsArg = claim.terms
     ? {

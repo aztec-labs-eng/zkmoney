@@ -146,6 +146,13 @@ fi
 # this script — and nothing it does at boot touches the chain, so it warms up underneath the
 # deploys and every service below. Registration is what needs contracts, and that stays put.
 PID_ENCLAVE=""
+ENCLAVE_HTTP_PORT=$((5071 + ${PORT_OFFSET:-0}))
+ENCLAVE_TCP_PORT=$((5001 + ${PORT_OFFSET:-0}))
+# A prior run's enclave leftovers must go before ours binds; the port sweep below runs too late for
+# these two and would kill the enclave started here.
+for port in $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
+  lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
+done
 if [ "$WITH_ENCLAVE" = "1" ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
   echo "Starting mock TEE/enclave (registers once the chain is ready)..."
   (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
@@ -255,8 +262,6 @@ PORT_OFFSET="${PORT_OFFSET:-0}"
 ACCOUNT_PORT=$((5060 + PORT_OFFSET))
 CONFIG_PORT=8083
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
-ENCLAVE_HTTP_PORT=$((5071 + PORT_OFFSET))
-ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
 
 # account-service tenant DB (domain_claims / app_attest_keys) —
 # its postgres came up with packages/backend/docker-compose.yml above. Apply migrations
@@ -294,9 +299,8 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
 fi
 echo ""
 
-# Kill any existing processes on these ports (5071/5001 are idempotent even without --with-enclave —
-# harmless if nothing is listening, and cleans up a prior --with-enclave run's leftovers)
-for port in $ACCOUNT_PORT $CONFIG_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
+# Kill any existing processes on these ports (the enclave ports were swept before step 0).
+for port in $ACCOUNT_PORT $CONFIG_PORT $RESOLVER_PORT; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
