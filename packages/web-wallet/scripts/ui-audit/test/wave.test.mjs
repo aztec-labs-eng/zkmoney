@@ -55,6 +55,14 @@ test("eight outcomes bind actual before/after filenames and known web references
   assert.deepEqual(config.points.map((p) => p.id), [1, 2, 3, 4, 5, 6, 7, 8])
   assert.deepEqual(config.retainedPoints.map((p) => p.id), Array.from({ length: 12 }, (_, i) => i + 9))
   const refs = new Set(config.references.map((r) => r.id))
+  const point8 = config.points.find((point) => point.id === 8)
+  assert.deepEqual(point8.before, [...point8.comparisonBefore, ...point8.historicalContextBefore])
+  assert.ok(point8.comparisonBefore.every((state) => ["shell", "home-empty"].includes(state.planId)))
+  assert.deepEqual(point8.comparisonBefore, point8.comparisonAfter)
+  assert.ok(point8.after.every((state) => state.planId !== "paylink-claim"))
+  assert.deepEqual(config.upstreamBehavior[0].before, point8.historicalContextBefore)
+  assert.deepEqual(config.upstreamBehavior[0].after, [])
+  assert.equal(config.implementationAttribution[0].owner, "ULT-781 foundation")
   for (const [key, catalog] of [["before", before], ["after", spec]]) {
     const files = new Map(await Promise.all(catalog.plans.map(async (plan) => [plan.id, expectedShots(await read(path.join(root, plan.path))).map((shot) => shot.file)])))
     for (const point of config.points) {
@@ -136,4 +144,19 @@ test("state links use exact report-relative paths and never borrow neighboring m
   assert.deepEqual(linkStates("current", aggregate, [{ planId: "plan", file: "screen.png" }])[0].matches, [])
   assert.deepEqual(linkStates("current", aggregate, [{ planId: "another", file: "screen.png" }])[0].matches, [])
   assert.throws(() => linkStates("current", aggregate, [{ planId: "plan", file: "../screen.png" }]), /relative file/)
+})
+
+test("upstream behavior keeps historical context separate and leaves unassigned current links empty", async (t) => {
+  const f = await fixture(t)
+  const config = await read(f.args.configFile)
+  config.implementationAttribution = [{ owner: "Synthetic foundation", scope: "Attribution only" }]
+  config.upstreamBehavior = [{ id: "behavior", before: [{ planId: "plan", file: "screen.png" }], after: [] }]
+  await writeFile(f.args.configFile, jsonBytes(config))
+  const result = await prepareEpochIndex({ ...f.args, currentFile: f.currentFile, currentSource: nextCommit })
+  assert.deepEqual(result.implementationAttribution, config.implementationAttribution)
+  assert.equal(result.upstreamBehavior[0].before[0].matches[0].receipt.sha256, "c".repeat(64))
+  assert.deepEqual(result.upstreamBehavior[0].after, [])
+  assert.match(result.upstreamBehavior[0].status, /no behavior or design verdict/)
+  assert.equal(result.epochs.current.localEvidenceComplete, false)
+  assert.equal(Object.hasOwn(result, "localEvidenceComplete"), false)
 })

@@ -70,6 +70,15 @@ export async function prepareEpochIndex({ configFile, referenceRoot, historicalF
     requireThat(Array.isArray(point.referenceIds) && point.referenceIds.every((id) => ids.has(id)), `Unknown reference in point ${point.id}`)
     return { ...point, status: "Evidence links only; no point verdict inferred", before: linkStates("historical", historical.value, point.before), after: linkStates("current", current?.value, point.after) }
   })
+  const behaviorDefinitions = definition.upstreamBehavior ?? []
+  const implementationAttribution = definition.implementationAttribution ?? []
+  requireThat(Array.isArray(behaviorDefinitions), "Upstream behavior must be an array")
+  requireThat(Array.isArray(implementationAttribution), "Implementation attribution must be an array")
+  const upstreamBehavior = behaviorDefinitions.map((entry) => ({
+    ...entry, status: "Behavior evidence links only; no behavior or design verdict inferred",
+    before: linkStates("historical", historical.value, entry.before),
+    after: linkStates("current", current?.value, entry.after),
+  }))
   // Hash again after reading all inputs so the index never describes changing files.
   for (const input of [config, historical, current, ...references.map((r) => r.input)].filter(Boolean)) {
     requireThat((await fileRecord(input.path)).sha256 === input.sha256, `Input changed while preparing epochs: ${input.path}`)
@@ -82,6 +91,7 @@ export async function prepareEpochIndex({ configFile, referenceRoot, historicalF
     epochs: { historical: historySummary, current: currentSummary },
     currentEvidenceStatus: current ? "Read the separate current aggregate decisions" : "Pending; no new-source aggregate supplied",
     references, points, retainedPoints: definition.retainedPoints, limitations: definition.limitations,
+    implementationAttribution, upstreamBehavior,
   }
 }
 

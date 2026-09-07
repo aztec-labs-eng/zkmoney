@@ -477,7 +477,7 @@
       "id": 8,
       "title": "Exclude placeholder Invite friends and iOS promotional banner on phone; replace automatic rail duplication with existing navigation access for paylink/Share, preserving required notices",
       "checks": [
-        "Phone Home omits placeholder Invite friends/iOS promotions and duplicate paylink/Share rail cards. Required claim toast, pending registration/recovery notices remain. Verify Open/Dismiss and existing Send -> paylink and menu Share access. Desktop unchanged."
+        "Compare matching populated Home, empty Home and menu states against their original web Figma frames. Phone placeholder Invite friends/iOS promotions and duplicate paylink/Share rail cards are omitted; existing Send -> paylink and menu Share access remain. Preserve registration/recovery notices. Claim Notifications and signing changes are upstream behavior evidence, not a like-for-like toast design comparison. Desktop comparisons retain their actual scope."
       ],
       "referenceIds": [
         "home",
@@ -521,7 +521,24 @@
         {
           "planId": "empty-surfaces",
           "file": "send-paylink.png"
+        }
+      ],
+      "status": "pending; resolve evidence links from the separate epoch outputs",
+      "comparisonBefore": [
+        {
+          "planId": "shell",
+          "file": "home.png"
         },
+        {
+          "planId": "home-empty",
+          "file": "empty.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        }
+      ],
+      "historicalContextBefore": [
         {
           "planId": "paylink-claim",
           "file": "claim-background.png"
@@ -531,7 +548,27 @@
           "file": "claim-result.png"
         }
       ],
-      "status": "pending; resolve evidence links from the separate epoch outputs"
+      "comparisonAfter": [
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "home-empty",
+          "file": "empty.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        }
+      ],
+      "supportingAfter": [
+        {
+          "planId": "empty-surfaces",
+          "file": "send-paylink.png"
+        }
+      ],
+      "presentationNote": "Use comparisonBefore/comparisonAfter for the point 8 before/Figma/after view. The complete before array stays unchanged for historical provenance; historicalContextBefore belongs to the separately labelled upstream-behavior context. Supporting navigation is not a matching Figma state."
     }
   ],
   "retainedPoints": [
@@ -602,5 +639,42 @@
     "A current aggregate may be absent during preparation. In that case every after link is pending and no current counts exist.",
     "The controlled torch records UI capability and simulated track cleanup, not physical illumination. The historical audit had no torch-visible fixture, so this state has no like-for-like historical torch image.",
     "The original 270px long packet failed both raw jsQR and the unchanged production fallback. The measured 17/18px padding window and passing 15-phone producer corpus are DPR1 evidence, not physical or DPR2/3 proof or an established decode margin. Fresh final-source evidence keeps that limitation."
+  ],
+  "implementationAttribution": [
+    {
+      "id": "capture-profile-compatibility",
+      "owner": "ULT-781 foundation",
+      "promotedCommit": "d082c97217bf0cfd7e13816bdc83705cb76f82c8",
+      "originalImplementationCommit": "b57bbff6bdba297c79be9748fb7ad638869933ca",
+      "helperSha256": "f86004a72c0bdbd499e316e0a8a8f65775a37bb3958fcf9bd3846742fd363bbf",
+      "testSha256": "ce073eb5153e6580a9083cceef97b550ac8bb7b713680a6506e92616a0c639c4",
+      "scope": "Public config-profile schema and manifest parser selection for capture boot; no copied validator or production guard bypass. The duplicate audit patch was dropped after promotion. Audit documentation and original b57/current proof identities remain historical context, not new-source browser acceptance."
+    }
+  ],
+  "upstreamBehavior": [
+    {
+      "id": "claim-notifications-and-signing",
+      "title": "Upstream claim Notifications and signing behavior",
+      "sourceCommit": "2e7335c2e2c09d9bf7ba027fdee96f538128b5fa",
+      "relationship": "Preserve newly upstream behavior during integration; separate from user-requested design corrections 1\u20138.",
+      "before": [
+        {
+          "planId": "paylink-claim",
+          "file": "claim-background.png"
+        },
+        {
+          "planId": "paylink-claim",
+          "file": "claim-result.png"
+        }
+      ],
+      "after": [],
+      "mappingStatus": "Pending validated ULT-784 adapters, exact plan states and actual terminal destinations. Proposed signing-failure/signing-retry/no-signing controls are not available in this provisional source.",
+      "limits": [
+        "Old toast images retain their 18c3 source and semantics; equal filenames in later plans do not imply equal UI states.",
+        "transfer.pending has no route: clicking the pending notification closes the panel without per-item Dismiss. Terminal transfer.txDetail must select the returned claim transaction hash, not the inbound funding hash.",
+        "Creator prepared-link detail precedes funding hash and follows its stable secret. Final evidence mapping remains held until owner validation.",
+        "Simulated notifications, signing and transaction detail navigation do not prove a live claim. Seeded SIPA forms remain layout-only, not deployment/recovery evidence."
+      ]
+    }
   ]
 }
