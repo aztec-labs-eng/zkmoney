@@ -48,9 +48,11 @@ export type PasskeyCreateResult = {
   aaguid?: string
   /**
    * The transports the client believes this authenticator supports, as it reported them. Undefined
-   * when the browser offers no answer; the policy layer decides what a given list means.
+   * when the browser offers no answer; the policy layer decides what a given list means. Always
+   * present as a key, so a result that carries no transports at all (an assertion) is a type error
+   * where the class is decided.
    */
-  transports?: readonly string[]
+  transports: readonly string[] | undefined
 }
 
 export type PasskeyAssertRequest = {
@@ -268,9 +270,7 @@ function readBackupEligible(authenticatorData: Uint8Array | undefined): boolean 
 }
 
 /** Older browsers declare no `getTransports`, and it may throw; both mean the browser said nothing. */
-function readTransports(
-  response: AuthenticatorAttestationResponse,
-): readonly string[] | undefined {
+function readTransports(response: AuthenticatorAttestationResponse): readonly string[] | undefined {
   if (typeof response.getTransports !== "function") return undefined
   try {
     return response.getTransports()

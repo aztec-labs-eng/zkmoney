@@ -175,7 +175,7 @@ describe("EnterAppScreen refusals", () => {
     gatedEntry({ entered: false, reason: "unknown" })
     await render()
     expect(byTestId("phone-steps")).not.toBeNull()
-    expect(container.textContent).toContain("Open your phone.")
+    expect(container.textContent).toContain("Get the passkey you signed up with")
     expect(refused()).toBeNull()
 
     await act(async () => byTestId("phone-steps-continue")!.click())

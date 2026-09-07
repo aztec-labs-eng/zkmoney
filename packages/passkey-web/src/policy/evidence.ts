@@ -42,11 +42,7 @@ function checkBackup(evidence: Evidence, exempt: boolean): void {
  * slot only is a provider that evaluated one salt, and it is not the one this route binds to.
  * `securityKey` exempts a hardware key from the backup gate; creation decides it from transports.
  */
-export function prfOutputFor(
-  evidence: Evidence,
-  slot: PrfSlot,
-  securityKey = false,
-): Uint8Array {
+export function prfOutputFor(evidence: Evidence, slot: PrfSlot, securityKey = false): Uint8Array {
   checkBackup(evidence, securityKey)
   const prfOutput = prfOf(evidence, slot)
   if (!prfOutput) {

@@ -76,9 +76,10 @@ export default defineConfig({
     // (creation rejects otherwise). paylink.spec.ts mirrors both numbers.
     env: {
       VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
-      // Product specs drive Chromium's virtual authenticators, which the hybrid hint is for
-      // steering a real sheet away from; the preflight spec exercises the hint on its own.
-      VITE_E2E_SUPPRESS_PASSKEY_HINTS: "true",
+      // Product specs drive Chromium's virtual authenticators: the hybrid hint is for steering a
+      // real sheet away from them (the preflight spec exercises the hint on its own), and their
+      // fixed provider id has to be admitted on top of the measured set.
+      VITE_E2E_VIRTUAL_AUTHENTICATORS: "true",
       VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "1200",
       VITE_E2E_PAYLINK_GRACE_SECONDS: "600",
       ...bootModeEnv,

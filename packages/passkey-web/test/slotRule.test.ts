@@ -41,7 +41,9 @@ describe("telling a security key from a phone", () => {
     for (const transports of notKeys) {
       expect(isSecurityKey({ authenticatorAttachment: "cross-platform", transports })).toBe(false)
     }
-    expect(isSecurityKey({ authenticatorAttachment: "cross-platform" })).toBe(false)
+    expect(
+      isSecurityKey({ authenticatorAttachment: "cross-platform", transports: undefined }),
+    ).toBe(false)
     expect(isSecurityKey({ authenticatorAttachment: "platform", transports: ["usb"] })).toBe(false)
     expect(isSecurityKey({ transports: ["usb"] })).toBe(false)
   })

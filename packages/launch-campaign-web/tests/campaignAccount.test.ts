@@ -10,11 +10,12 @@ import {
   SingleSaltProviderError,
   UnsupportedProviderError,
 } from "@obsidion/passkey-web"
+import { GPM_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { FakePasskeyCeremony } from "../../passkey-web/test/support/fakePasskeyCeremony"
 import {
   __setCeremonyForTests,
   __setPostureForTests,
-  __setUnsupportedProvidersForTests,
+  __setExtraProvidersForTests,
   completeReservation,
   currentCampaignIdentity,
   reserveName,
@@ -112,13 +113,13 @@ const laptopFake = (over = {}) =>
 beforeEach(() => {
   installLocalStorage()
   vi.stubGlobal("window", { location: { host: "localhost:3000", origin: "http://localhost:3000" } })
-  __setUnsupportedProvidersForTests(undefined)
+  __setExtraProvidersForTests(undefined)
 })
 afterEach(() => {
   vi.unstubAllGlobals()
   __setCeremonyForTests(new FakePasskeyCeremony())
   __setPostureForTests(undefined)
-  __setUnsupportedProvidersForTests(undefined)
+  __setExtraProvidersForTests(undefined)
   delete (globalThis as { localStorage?: unknown }).localStorage
 })
 
@@ -164,23 +165,44 @@ describe("creation route and gate refusals leave no identity", () => {
   })
 })
 
-describe("the provider list is a test seam; production passes none", () => {
-  it("refuses a listed provider id, naming it", async () => {
+describe("only measured providers may create a campaign account", () => {
+  const UNMEASURED = "01020304-0506-0708-090a-0b0c0d0e0f10"
+
+  it("refuses an unmeasured provider, naming it where it can", async () => {
     stubApi()
-    __setCeremonyForTests(phoneFake({ aaguid: "01020304-0506-0708-090a-0b0c0d0e0f10" }))
+    __setCeremonyForTests(phoneFake({ aaguid: "d548826e-79b4-db40-a3d8-11116f7e8349" }))
     __setPostureForTests("phone")
-    __setUnsupportedProvidersForTests([
-      { aaguid: "01020304-0506-0708-090a-0b0c0d0e0f10", name: "Acme Keys", source: "test" },
-    ])
-    await expect(selectCampaignIdentity("create", "alice")).rejects.toThrow(/Acme Keys/)
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toBeInstanceOf(
+      UnsupportedProviderError,
+    )
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toThrow(/Bitwarden/)
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
   })
 
-  it("admits the same id when no list is passed (the production default is empty)", async () => {
+  it("admits a measured manager and an all-zero id", async () => {
     stubApi()
-    __setCeremonyForTests(phoneFake({ aaguid: "01020304-0506-0708-090a-0b0c0d0e0f10" }))
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
     __setPostureForTests("phone")
-    const identity = await selectCampaignIdentity("create", "alice")
-    expect(identity.address).toMatch(/^0x[0-9a-fA-F]{40}$/)
+    expect((await selectCampaignIdentity("create", "alice")).address).toMatch(/^0x[0-9a-fA-F]{40}$/)
+
+    stubApi()
+    __setCeremonyForTests(phoneFake({ aaguid: ZERO_AAGUID }))
+    expect((await selectCampaignIdentity("create", "alice")).address).toMatch(/^0x[0-9a-fA-F]{40}$/)
+  })
+
+  it("admits an id only when the seam lists it; production lists none", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake({ aaguid: UNMEASURED }))
+    __setPostureForTests("phone")
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toThrow(
+      /can't protect a wallet/,
+    )
+
+    __setExtraProvidersForTests([UNMEASURED])
+    stubApi()
+    __setCeremonyForTests(phoneFake({ aaguid: UNMEASURED }))
+    expect((await selectCampaignIdentity("create", "alice")).address).toMatch(/^0x[0-9a-fA-F]{40}$/)
   })
 })
 
@@ -237,6 +259,15 @@ describe("a wallet whose key lives on a security key", () => {
   it("creates an identity the backup gate would otherwise refuse, bound to the first slot", async () => {
     stubApi()
     __setCeremonyForTests(keyFake())
+    __setPostureForTests("laptop")
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.slot).toBe("first")
+    expect(identity.candidates.first).toMatch(/^0x[0-9a-f]{64}$/)
+  })
+
+  it("creates from the chained assertion, which is where a key usually returns its key material", async () => {
+    stubApi()
+    __setCeremonyForTests(keyFake({ prfAtCreate: false }))
     __setPostureForTests("laptop")
     const identity = await selectCampaignIdentity("create", "alice")
     expect(identity.slot).toBe("first")

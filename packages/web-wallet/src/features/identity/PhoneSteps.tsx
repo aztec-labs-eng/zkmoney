@@ -1,10 +1,9 @@
-import { PHONE_STEPS_COPY, type PhoneReach } from "@obsidion/passkey-web"
+import { PHONE_STEPS_COPY, type PhoneReach, stepsCopyFor } from "@obsidion/passkey-web"
 import { NumberedStepRow, PrimaryGradientButton } from "@obsidion/web-ds"
 
 /**
- * The two things a laptop user does next, shown before every ceremony. A browser that reports no
- * way to reach another device gets the security-key steps instead: pointing it at a phone or a QR
- * code would name a route it cannot take.
+ * The two things a laptop user does next, shown before every ceremony. `reach` is required so a new
+ * call site cannot silently show a browser the phone steps for a route it just said it lacks.
  */
 export function PhoneSteps({
   onContinue,
@@ -15,9 +14,9 @@ export function PhoneSteps({
   onContinue?: () => void
   onCancel?: () => void
   cancelLabel?: string
-  reach?: PhoneReach
+  reach: PhoneReach
 }) {
-  const copy = reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
+  const copy = stepsCopyFor(reach)
   return (
     <div className="ww-invite-spinner ww-phone-steps" data-testid="phone-steps">
       <NumberedStepRow index={1}>{copy.steps[0]}</NumberedStepRow>

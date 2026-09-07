@@ -60,7 +60,7 @@ describe("refusalFor", () => {
       expect(row.title).not.toBe(refusalFor({ name: "SomethingElse" }).title)
       titles.add(row.title)
     }
-    expect(refusalFor(new errors.UnsupportedProviderError("Acme")).title).toContain(
+    expect(refusalFor(new errors.UnsupportedProviderError("manager")).title).toContain(
       "isn't supported",
     )
     // Raised by onboarding, not the auth service, so keyed by name like every other row.

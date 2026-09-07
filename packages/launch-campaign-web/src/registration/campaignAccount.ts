@@ -33,7 +33,6 @@ import {
   type DevicePosture,
   type PasskeyCeremony,
   type PrfSlot,
-  type UnsupportedProvider,
 } from "@obsidion/passkey-web"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -109,7 +108,7 @@ export function passkeyHandoffHint(): PasskeyHint | null {
 let cached: CampaignIdentity | undefined
 let ceremony: PasskeyCeremony = new BrowserPasskeyCeremony()
 let posture: () => DevicePosture = currentDevicePosture
-let unsupportedProviders: readonly UnsupportedProvider[] | undefined
+let extraProviders: readonly string[] | undefined
 
 /** The identity this page selected, if it has: a reloaded page has none. */
 export function currentCampaignIdentity(): CampaignIdentity | undefined {
@@ -117,7 +116,7 @@ export function currentCampaignIdentity(): CampaignIdentity | undefined {
 }
 
 /** Test-only seams: a fake ceremony instead of `navigator.credentials`, a fixed posture instead of
- * the user agent's, a provider list instead of the package's default. */
+ * the user agent's, and provider ids admitted on top of the measured set. */
 export function __setCeremonyForTests(fake: PasskeyCeremony): void {
   ceremony = fake
   cached = undefined
@@ -127,8 +126,8 @@ export function __setPostureForTests(fixed: DevicePosture | undefined): void {
   posture = fixed ? () => fixed : currentDevicePosture
 }
 
-export function __setUnsupportedProvidersForTests(list?: readonly UnsupportedProvider[]): void {
-  unsupportedProviders = list
+export function __setExtraProvidersForTests(list?: readonly string[]): void {
+  extraProviders = list
 }
 
 /** "create" mints a new passkey; "passkey" asserts an existing one the OS sheet lets the user pick. */
@@ -159,7 +158,7 @@ async function createIdentity(handle: string, device: DevicePosture): Promise<Ca
     rpName: PASSKEY_RP_NAME,
     // The passkey's display name, as the wallet names its own: the tag it will register.
     userName: handle,
-    unsupportedProviders,
+    extraProviders,
     challengeForChained: freshChallenge,
     observe: ({ phase, result }) => {
       if (phase !== "created") return

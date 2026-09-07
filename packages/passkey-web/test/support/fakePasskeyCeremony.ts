@@ -154,7 +154,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       authenticatorAttachment: this.attachment(false),
       backupEligible: this.opts.createAuthData ?? true ? this.backupEligible() : undefined,
       ...(this.opts.aaguid ? { aaguid: this.opts.aaguid } : {}),
-      ...(this.opts.transports ? { transports: this.opts.transports } : {}),
+      transports: this.opts.transports,
     }
   }
 

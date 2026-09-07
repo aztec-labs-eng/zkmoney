@@ -4,6 +4,8 @@ import {
   useAztecContext,
   type UseAuthenticator,
 } from "@obsidion/front-core"
+import { Network } from "@obsidion/core/constants"
+import { CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID } from "@obsidion/passkey-web"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../storage/WebStorageAdapter"
@@ -15,13 +17,23 @@ let singleton: WebAlphaAuthService | undefined
 export function getAuthService(): WebAlphaAuthService {
   if (!singleton) {
     const config = getConfig()
+    // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
+    // away from them, and they report a fixed provider id the allowlist would otherwise refuse.
+    // Nothing else sets this flag, so production sends the hint and admits no extra id. Admitting
+    // an id widens a gate on the key a funded wallet derives, so mainnet refuses the flag outright,
+    // as it does for the other build flags that relax a check.
+    const virtualAuthenticators = import.meta.env.VITE_E2E_VIRTUAL_AUTHENTICATORS === "true"
+    if (virtualAuthenticators && config.network === Network.MAINNET) {
+      throw new Error(
+        "VITE_E2E_VIRTUAL_AUTHENTICATORS widens the passkey provider allowlist — not valid on mainnet",
+      )
+    }
     singleton = new WebAlphaAuthService({
       storage: webStorage,
       rpId: config.rpId,
       rpName: config.rpName,
-      // The e2e build drives Chromium's virtual authenticators, which the hybrid hint can steer
-      // the sheet away from; nothing else sets this.
-      laptopHints: import.meta.env.VITE_E2E_SUPPRESS_PASSKEY_HINTS === "true" ? null : undefined,
+      laptopHints: virtualAuthenticators ? null : undefined,
+      extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
     })
   }
   return singleton

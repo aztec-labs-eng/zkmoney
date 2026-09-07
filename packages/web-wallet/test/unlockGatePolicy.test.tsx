@@ -168,7 +168,7 @@ describe("UnlockGate under the phone policy", () => {
   it("on a laptop the phone steps hold the ceremony until Continue, then unlocks through a closure over the wallet", async () => {
     h.wallet = new FakeWallet()
     await render()
-    expect(container.textContent).toContain("Unlock with the phone that holds your passkey")
+    expect(container.textContent).toContain("Unlock with the passkey you signed up with")
     await clickUnlock()
     expect(byTestId("phone-steps")).not.toBeNull()
     expect(h.probePhoneReach).toHaveBeenCalledTimes(1)
@@ -211,8 +211,8 @@ describe("UnlockGate under the phone policy", () => {
     expect(byTestId("unlock-refused")).toBeNull()
     const steps = byTestId("phone-steps")!.textContent ?? ""
     expect(steps).toMatch(/security key/i)
-    // Neither is reachable from this browser, so neither may be named.
-    expect(steps).not.toMatch(/phone|QR/i)
+    // The route this browser lacks may be explained, never given as the instruction.
+    expect(steps).not.toMatch(/scan|QR/i)
 
     await clickContinue()
     expect(h.unlock).toHaveBeenCalledTimes(1)

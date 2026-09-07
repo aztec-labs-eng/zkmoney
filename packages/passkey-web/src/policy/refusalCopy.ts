@@ -1,3 +1,5 @@
+import type { PhoneReach } from "./passkeyCapabilities.js"
+
 /**
  * The words a screen shows for a refusal, the phone steps, and the iOS floor notice. Data only:
  * each consumer renders it with its own components, so both web fronts say the same thing.
@@ -15,7 +17,7 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },
   NoPrfError: { title: "Try a different passkey manager", retry: true },
   SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
-  UnsupportedProviderError: { title: "That passkey manager isn't supported", retry: true },
+  UnsupportedProviderError: { title: "That passkey provider isn't supported", retry: true },
   PhoneUnreachableError: { title: "This browser can't reach your phone", retry: true },
   NoWalletForPasskeyError: { title: "No wallet for this passkey", retry: true },
   RotatedCredentialError: { title: "This passkey's key changed", retry: false },
@@ -35,23 +37,44 @@ export function refusalFor(
   return extraRows?.[error.name] ?? REFUSAL_ROWS[error.name] ?? REFUSAL_FALLBACK
 }
 
-/** The two things a laptop user does next, shown before every phone ceremony. */
+/**
+ * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
+ * phone or on a security key and the screens cannot tell which, so the steps name both routes
+ * rather than send half the users after the wrong one.
+ */
 export const PHONE_STEPS_COPY = {
-  steps: ["Open your phone.", "Scan the QR code with the phone that holds your passkey."],
+  steps: [
+    "Get the passkey you signed up with: your phone, or your security key.",
+    "Scan the QR code with the phone, or plug in the key and pick it in the browser's sheet.",
+  ],
   caption:
     "Transactions are approved with your passkey: on this computer when it holds a synced copy, " +
-    "otherwise on your phone.",
-  continueLabel: "Continue with your phone",
+    "otherwise on the phone or security key that holds it.",
+  continueLabel: "Continue",
   cancelLabel: "Cancel",
-  /** Replaces the steps above where the browser reports no way to reach another device. */
+  /**
+   * Replaces the steps above where the browser reports no route to a phone. It cannot know whether
+   * this wallet's passkey is on a key or on a phone, so it says what to do in either case.
+   */
   noPhone: {
-    steps: ["Plug in your security key.", "Choose it in the browser's passkey sheet."],
+    steps: [
+      "Plug in the security key that holds your passkey.",
+      "Choose it in the browser's passkey sheet.",
+    ],
     caption:
-      "This computer can't reach another device, so use a security key. It holds the only copy " +
-      "of the key to this wallet: lose the key and the wallet goes with it.",
+      "This computer can't reach a phone, so a security key is the only passkey it can use, and a " +
+      "key keeps the only copy of what it holds. If a phone holds your passkey, open zk.money on a " +
+      "computer that can reach it.",
     continueLabel: "Continue with your security key",
   },
 } as const
+
+/**
+ * The steps to show for what the browser said about reaching a phone. Both fronts call this rather
+ * than matching on the reach themselves, so the two never drift.
+ */
+export const stepsCopyFor = (reach: PhoneReach) =>
+  reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
 
 /** A warning, never a block, for a phone whose browser claims an iOS below the passkey floor. */
 export const IOS_FLOOR_COPY =
