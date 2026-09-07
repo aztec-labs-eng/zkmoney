@@ -55,9 +55,6 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 }))
 vi.mock("../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 vi.mock("../src/ui/PxeBoot", () => ({ BootSplash: () => <div>boot splash</div> }))
-vi.mock("../src/ui/ForgetBrowserModal", () => ({
-  ForgetBrowserModal: () => <div data-testid="forget-browser-modal">forget modal</div>,
-}))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "err" }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -201,7 +198,7 @@ describe("UnlockGate under the phone policy", () => {
     expect(h.unlock).not.toHaveBeenCalled()
   })
 
-  it("a policy refusal renders in place with a retry and the two exits", async () => {
+  it("a policy refusal renders in place with a retry and the chooser exit", async () => {
     const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
@@ -218,17 +215,6 @@ describe("UnlockGate under the phone policy", () => {
     expect(h.clear).toHaveBeenCalledTimes(1)
     expect(getActiveCredentialId()).toBeNull()
     expect(h.assign).toHaveBeenCalledWith("/enter?choose=1")
-  })
-
-  it("Forget this browser opens the confirmation from the refusal", async () => {
-    const { DeviceBoundPasskeyError } = await import("../src/platform/auth/passkeyErrors")
-    h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(new DeviceBoundPasskeyError())
-    await render()
-    await clickUnlock()
-    await clickContinue()
-    await act(async () => byTestId("unlock-forget-browser")!.click())
-    expect(byTestId("forget-browser-modal")).not.toBeNull()
   })
 
   it("no record for the active passkey goes straight to /enter", async () => {
