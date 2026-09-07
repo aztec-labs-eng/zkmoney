@@ -1,8 +1,16 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { createPublicClient, custom, toHex, type PublicClient } from "viem"
+import {
+  createPublicClient,
+  custom,
+  encodeAbiParameters,
+  toEventSelector,
+  toHex,
+  type PublicClient,
+} from "viem"
 import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { HistoricResidualSummary } from "../src/features/migration/historicResiduals"
 
 const HEAD = 25_000n
 const CHUNK = 10_000n
@@ -20,7 +28,27 @@ interface CountingClient {
   getLogs: LogRange[]
 }
 
-function countingClient(): CountingClient {
+interface Chain {
+  sweeps: { address: string; block: bigint }[]
+}
+
+const SWEEP_TOPIC = toEventSelector("Sweep(uint256,uint256)")
+
+function sweepLog(address: string, block: bigint) {
+  return {
+    address,
+    topics: [SWEEP_TOPIC],
+    data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [7n, 100n]),
+    blockNumber: toHex(block),
+    blockHash: "0x" + "1".repeat(64),
+    transactionHash: "0x" + "2".repeat(64),
+    transactionIndex: "0x0",
+    logIndex: "0x0",
+    removed: false,
+  }
+}
+
+function countingClient(chain: Chain): CountingClient {
   const calls: Record<string, number> = {}
   const getLogs: LogRange[] = []
   const transport = custom({
@@ -36,7 +64,14 @@ function countingClient(): CountingClient {
           fromBlock: filter.fromBlock,
           toBlock: filter.toBlock,
         })
-        return []
+        return chain.sweeps
+          .filter(
+            (s) =>
+              s.address.toLowerCase() === filter.address.toLowerCase() &&
+              s.block >= BigInt(filter.fromBlock) &&
+              s.block <= BigInt(filter.toBlock),
+          )
+          .map((s) => sweepLog(s.address, s.block))
       }
       throw new Error(`unmocked JSON-RPC method ${method}`)
     },
@@ -75,6 +110,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   fetchSipaNotes: async () => [],
   isSipaDepositClaimed: async () => false,
   readDepositSIPAImplementation: async () => "0x" + "dd".repeat(20),
+  readDepositMessageKey: async () => ({ toString: () => "0x" + "ab".repeat(32) }),
   SIPABroadcasterContract: { at: () => ({}) },
   TokenService: { create: async () => ({ getBalance: async () => 0n }) },
 }))
@@ -145,12 +181,13 @@ async function boot(
   condition: string,
   historic: OxideEnvTuple[],
   sources: number,
-): Promise<CountingClient> {
-  const l1 = countingClient()
+  chain: Chain = { sweeps: [] },
+): Promise<{ l1: CountingClient; residuals: HistoricResidualSummary[] }> {
+  const l1 = countingClient(chain)
   h.active.current = l1
   h.detect.mockResolvedValue({ current, historic })
   h.sources.mockImplementation(async () => sourcesOf(sources))
-  await probeAccountResiduals(wallet, account)
+  const found = await probeAccountResiduals(wallet, account)
   rows.push({
     condition,
     historic: historic.length,
@@ -159,34 +196,34 @@ async function boot(
     firstGetLogs: l1.getLogs[0],
     lastGetLogs: l1.getLogs.at(-1),
   })
-  return l1
+  return { l1, residuals: found?.residuals ?? [] }
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
 })
 
-const ARTIFACT = "test-artifacts/l1-rpc-budget.json"
+const ARTIFACT = "test-artifacts/migration-scan-budget.json"
 
 beforeAll(() => {
   rmSync(ARTIFACT, { force: true })
 })
 
-describe("L1 JSON-RPC budget of one wallet boot (migration probe)", () => {
+describe("migration sweep-scan budget of one wallet boot", () => {
   it("no historic entry: no L1 call", async () => {
-    const l1 = await boot("no-historic", [], 0)
+    const { l1 } = await boot("no-historic", [], 0)
     expect(l1.calls).toEqual({})
   })
 
   it("one historic entry, 0 sources: one eth_blockNumber and no eth_getLogs", async () => {
-    const l1 = await boot("historic-1-sources-0", [tuple(1)], 0)
+    const { l1 } = await boot("historic-1-sources-0", [tuple(1)], 0)
     expect(l1.calls).toEqual({ eth_blockNumber: 1 })
   })
 
   it.each([1, 5, 20])(
     "one historic entry, %i sources: chunks from genesis per source",
     async (sources) => {
-      const l1 = await boot(`historic-1-sources-${sources}`, [tuple(1)], sources)
+      const { l1 } = await boot(`historic-1-sources-${sources}`, [tuple(1)], sources)
       expect(l1.calls.eth_getLogs).toBe(sources * CHUNKS_FROM_GENESIS)
       expect(l1.calls.eth_call).toBe(sources)
       expect(l1.getLogs[0]).toMatchObject({ fromBlock: "0x0", toBlock: toHex(CHUNK - 1n) })
@@ -195,7 +232,7 @@ describe("L1 JSON-RPC budget of one wallet boot (migration probe)", () => {
   )
 
   it("two historic entries, 5 sources each: both walk from genesis", async () => {
-    const l1 = await boot("historic-2-sources-5", [tuple(1), tuple(2)], 5)
+    const { l1 } = await boot("historic-2-sources-5", [tuple(1), tuple(2)], 5)
     expect(l1.calls.eth_getLogs).toBe(2 * 5 * CHUNKS_FROM_GENESIS)
     expect(
       l1.getLogs.every((r) => r.fromBlock === "0x0" || BigInt(r.fromBlock) % CHUNK === 0n),
@@ -203,22 +240,45 @@ describe("L1 JSON-RPC budget of one wallet boot (migration probe)", () => {
   })
 
   it("after migration, notes still present: the scan costs the same as before", async () => {
-    const l1 = await boot("drained-sources-5", [tuple(1)], 5)
+    const { l1 } = await boot("drained-sources-5", [tuple(1)], 5)
     expect(l1.calls.eth_getLogs).toBe(5 * CHUNKS_FROM_GENESIS)
   })
 
   it("second boot in the same session: nothing is persisted, the cost repeats", async () => {
     const first = await boot("second-boot-a-sources-5", [tuple(1)], 5)
     const second = await boot("second-boot-b-sources-5", [tuple(1)], 5)
-    expect(second.calls).toEqual(first.calls)
+    expect(second.l1.calls).toEqual(first.l1.calls)
+  })
+
+  it("a sweep at block 12 000 on the first source is found and reported as swept", async () => {
+    const { residuals } = await boot("sweep-at-12000-sources-1", [tuple(1)], 1, {
+      sweeps: [{ address: sourcesOf(1)[0]!.sipaAddress, block: 12_000n }],
+    })
+    expect(residuals).toHaveLength(1)
+    expect(residuals[0]).toMatchObject({ sweptDeposits: 1, hasResiduals: true })
   })
 
   it("writes the budget artifact once every condition has run", () => {
-    expect(rows).toHaveLength(9)
+    expect(rows).toHaveLength(10)
     mkdirSync("test-artifacts", { recursive: true })
     writeFileSync(
       ARTIFACT,
-      JSON.stringify({ head: HEAD.toString(), chunkBlocks: CHUNK.toString(), rows }, null, 2),
+      JSON.stringify(
+        {
+          scope:
+            "probeAccountResiduals sweep scan: eth_blockNumber, balanceOf eth_call, Sweep eth_getLogs",
+          outside: [
+            "setupSipaDiscovery: one eth_getLogs over the AccountMetadataRegistry plus one eth_call per operator, per historic tuple",
+            "readDepositSIPAImplementation: one eth_call per SIPA factory",
+            "readDepositMessageKey: one eth_getTransactionReceipt per sweep found",
+          ],
+          head: HEAD.toString(),
+          chunkBlocks: CHUNK.toString(),
+          rows,
+        },
+        null,
+        2,
+      ),
     )
   })
 })
