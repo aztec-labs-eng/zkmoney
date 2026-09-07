@@ -140,6 +140,9 @@ export interface WithdrawalRecord {
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance
 
+  /** The escrow a `source: "paylink"` burn spent (`PaylinkParams.initHash`): how the link page finds this record again. */
+  paylinkInitHash?: string
+
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string
 

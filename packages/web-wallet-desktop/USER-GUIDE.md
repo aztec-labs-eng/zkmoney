@@ -7,7 +7,8 @@ passkey** that you normally use on zk.money. Your wallet, your accounts and your
 the same — the only difference is that the website is served from your own computer instead of the
 internet.
 
-This means you can always reach your funds, even if the zk.money website is ever unavailable.
+This means you can still open your wallet even if the zk.money website is unavailable — it still
+needs the network services listed under Troubleshooting to do its work.
 
 Curious how the app makes your passkey work without the real website? See
 [HOW-IT-WORKS.md](./HOW-IT-WORKS.md) for more details.
@@ -181,6 +182,15 @@ restarts with the new address. Each field shows the app's built-in address as a 
 a field empty means "use the built-in one".
 
 Only use addresses you got from a source you trust. Never paste anything a stranger sent you.
+
+---
+
+### A banner says the configuration service could not be reached
+
+The wallet also fetches a small configuration file from zk.money when it opens. If that service
+cannot be reached, the wallet still opens, on the configuration built into this release, and shows a
+banner saying so. That configuration may be outdated, so anything that talks to the network may fail
+until the service is back — press **Reload** on the banner to try again before sending anything. No settings change is needed, and the settings page cannot point this service elsewhere.
 
 ---
 

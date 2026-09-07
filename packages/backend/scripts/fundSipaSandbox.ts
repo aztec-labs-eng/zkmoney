@@ -1,8 +1,6 @@
-import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import { parseArgs } from "util"
 import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createPublicClient,
@@ -19,7 +17,8 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
-import { createAztecDeploymentWallet, DEFAULT_VERSION } from "./deploySandboxOxide.js"
+import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
+import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
@@ -61,8 +60,8 @@ Options:
                             Exactly one of --tag / --sipa is required.
   --amount <amount>         Human token amount, using token decimals (default: 1000)
   --manifestPath <path>     Sandbox manifest file (default: ${DEFAULT_MANIFEST_PATH})
-  --version <version>       Manifest versions.* key (default: v4; pass v5 with the dual-band
-                            launcher's own --manifestPath for the canonical band)
+  --portal <address>        Deployment to fund (default: OXIDE_PORTAL, else the pin the sandbox
+                            oxide deploy wrote to oxide-relayer/.env.sandbox)
   --l1RpcUrl <url>          Local L1 RPC URL (default: ${DEFAULT_L1_RPC_URL})
   --aztecNodeUrl <url>      Local Aztec node URL, used to advance L2 blocks after the sweep
                             (default: ${DEFAULT_AZTEC_NODE_URL})
@@ -80,16 +79,6 @@ function requirePrivateKey(value: string): Hex {
   return value as Hex
 }
 
-function loadManifest(manifestPath: string): unknown {
-  const path = resolve(manifestPath)
-  if (!existsSync(path)) {
-    throw new Error(
-      `sandbox manifest not found at ${path} — run the sandbox oxide deploy first, or pass --manifestPath`,
-    )
-  }
-  return JSON.parse(readFileSync(path, "utf8"))
-}
-
 /**
  * Sender-side CCIP resolve of `<tag>.<ensDomain>` to a deposit address. The resolver derives the
  * address itself, so — unlike one the wallet derives locally — it is already watched and needs no
@@ -100,8 +89,8 @@ async function resolveTag(
   tuple: OxideEnvTuple,
   tag: string,
 ): Promise<Address> {
-  if (!tuple.registry) {
-    throw new Error("sandbox manifest is missing shared.accountRegistry")
+  if (!tuple.sipaResolver) {
+    throw new Error("sandbox manifest is missing shared.sipaResolver")
   }
   if (!tuple.ensDomain) {
     throw new Error("sandbox manifest is missing shared.ensDomain")
@@ -109,10 +98,14 @@ async function resolveTag(
   const name = `${tag}.${tuple.ensDomain}`
   try {
     // The sdk builds against the @aztec/viem fork; same duck type, incompatible nominal types.
-    return await resolveSipaAddress(publicClient as never, tuple.registry as Address, name)
+    return await resolveSipaAddress(publicClient as never, tuple.sipaResolver as Address, name)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (message.includes("AccountRegistry__UserNotFound")) {
+    // The resolver rejects an unowned name; the metadata registry rejects an owner with no record.
+    if (
+      message.includes("Resolver__UserNotFound") ||
+      message.includes("AccountMetadataRegistry__UserRecordNotFound")
+    ) {
       throw new Error(`no wallet is registered as "${name}" — onboard it first, or pass --sipa`)
     }
     throw error
@@ -129,7 +122,7 @@ async function main(): Promise<void> {
       sipa: { type: "string" },
       amount: { type: "string" },
       manifestPath: { type: "string" },
-      version: { type: "string" },
+      portal: { type: "string" },
       l1RpcUrl: { type: "string" },
       aztecNodeUrl: { type: "string" },
       privateKey: { type: "string" },
@@ -155,15 +148,14 @@ async function main(): Promise<void> {
   }
 
   const amountText = values.amount ?? (tag ? positionals[0] : positionals[1]) ?? "1000"
-  const version = values.version ?? env("OXIDE_VERSION", DEFAULT_VERSION)
+  const portal = values.portal ?? sandboxPortal()
   const manifestPath = values.manifestPath ?? env("OXIDE_SANDBOX_MANIFEST_PATH", DEFAULT_MANIFEST_PATH)
   const l1RpcUrl = values.l1RpcUrl ?? env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
   const privateKey = requirePrivateKey(values.privateKey ?? env("L1_PRIVATE_KEY", DEFAULT_MINTER_KEY))
 
-  const manifest = loadManifest(manifestPath)
-  const { tuple } = extractOxideEnvTuple(manifest, version)
+  const tuple = sandboxTuple(readSandboxManifest(manifestPath), portal)
   if (!tuple.depositFeeStore) {
-    throw new Error("sandbox manifest is missing shared.depositFeeStore")
+    throw new Error("sandbox manifest is missing depositFeeStore")
   }
 
   const account = privateKeyToAccount(privateKey)

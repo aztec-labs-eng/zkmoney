@@ -55,6 +55,7 @@ import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/o
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
@@ -264,7 +265,7 @@ async function submitSponsoredWithdrawalFlow(
   }
 
   const token = await deps.tokenService.fetchTokenInformation()
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   const operationId = nextOperationId("withdraw")
   const localId = newWithdrawalLocalId()
 
@@ -302,7 +303,7 @@ async function submitSponsoredWithdrawalFlow(
         ...(swap ? { teeUnsignedInteractions: [swap.broadcast] } : {}),
       },
     )
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage("submitting")
     const mined = await store.markMined(

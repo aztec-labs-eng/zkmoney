@@ -1,79 +1,69 @@
-/**
- * The band-invariant L1 contracts a v5 sandbox band adopts from the v4 band's manifest, and the
- * pure reader that extracts + validates them (plan U1). Kept dependency-free so the deploy script
- * and its test both consume it without the heavy @aztec/@oxide deploy imports.
- *
- * registry, sipaFactory, sipaResolver, and resolverProofVerifier are ONE deploy group (the resolver
- * module binds the verifier and the registry binds the resolver) — adopt or deploy them together,
- * never split. Only `sipaResolver` is optional in the adopt path, for the same reason
- * `registrationController` is: a v4 band's manifest predates the split and carries neither. Sharing token + registry
- * across bands is what makes the migration reclaim work: the exited v4 token IS the v5 portal's
- * underlying, and the user's registry record is flipped in place rather than re-created.
- */
+import { newestPortal } from "./sandboxManifest.js"
 
 export const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
 export interface SharedAddresses {
   token: string
   registry: string
+  accountMetadataRegistry: string
   accountFactory: string
   paymaster: string
   sipaFactory: string
+  sipaResolver: string
   depositFeeStore: string
   resolverProofVerifier: string
-  zkTranscriptLib?: string
   nitroValidator: string
-  /** RegistrationController blessed on the registry. Absent when adopting a v4 band (pre-controller). */
+  zkTranscriptLib?: string
   registrationController?: string
-  /** The CCIP resolution module the registry points at through `latestResolver`. Absent when
-   *  adopting a v4 band, whose registry predates the resolver split and resolves in-place. */
-  sipaResolver?: string
+  namePortal?: string
 }
 
-const SHARED_ADOPT_FIELDS = [
-  "token",
-  "registry",
-  "accountFactory",
-  "paymaster",
-  "sipaFactory",
-  "depositFeeStore",
-  "resolverProofVerifier",
-  "nitroValidator",
-] as const
+const REQUIRED_FIELDS = {
+  token: "token",
+  registry: "nameRegistry",
+  accountMetadataRegistry: "accountMetadataRegistry",
+  accountFactory: "accountFactory",
+  paymaster: "paymaster",
+  sipaFactory: "sipaFactory",
+  sipaResolver: "sipaResolver",
+  depositFeeStore: "depositFeeStore",
+  resolverProofVerifier: "resolverProofVerifier",
+  nitroValidator: "nitroValidator",
+} as const
 
-function isZeroAddress(value: string): boolean {
-  return /^0x0+$/i.test(value)
+const OPTIONAL_FIELDS = ["zkTranscriptLib", "registrationController", "namePortal"] as const
+
+const isLiveAddress = (value: unknown): value is string =>
+  typeof value === "string" && L1_ADDRESS.test(value) && !/^0x0+$/i.test(value)
+
+function entryOf(manifest: unknown, portal: string | undefined): Record<string, unknown> {
+  const deployments = (manifest as { deployments?: unknown } | null)?.deployments
+  if (!Array.isArray(deployments)) {
+    throw new Error("adopt-shared: manifest has no `deployments` array")
+  }
+  const pin = portal ?? newestPortal(manifest)
+  const entry = deployments.find(
+    (d) => typeof d?.portal === "string" && d.portal.toLowerCase() === pin.toLowerCase(),
+  )
+  if (!entry) throw new Error(`adopt-shared: manifest has no deployment ${pin}`)
+  return entry as Record<string, unknown>
 }
 
-/**
- * Read the shared L1 addresses from a band manifest's `shared` block. Every shared field must be
- * a present, non-zero L1 address — a missing one fails loudly rather than silently deploying a
- * fresh (band-diverging) copy of a contract that must be shared. The registry slot reads both the
- * schema-v3 `accountRegistry` key and the schema-v2 `registry` key (the frozen v4 band publishes
- * v2).
- */
-export function extractSharedAddresses(manifest: unknown): SharedAddresses {
-  const root = manifest as { shared?: Record<string, unknown> } | null
-  const shared = root && typeof root === "object" ? root.shared : undefined
-  if (!shared || typeof shared !== "object") {
-    throw new Error("adopt-shared: manifest has no `shared` block")
-  }
-  const out: Record<string, string> = {}
-  for (const field of SHARED_ADOPT_FIELDS) {
-    const value =
-      field === "registry"
-        ? ((shared as Record<string, unknown>).accountRegistry ??
-          (shared as Record<string, unknown>).registry)
-        : (shared as Record<string, unknown>)[field]
-    if (typeof value !== "string" || !L1_ADDRESS.test(value) || isZeroAddress(value)) {
-      throw new Error(
-        `adopt-shared: shared.${field} is missing or not a non-zero L1 address (got ${JSON.stringify(value)})`,
-      )
-    }
-    out[field] = value
-  }
-  const zk = (shared as Record<string, unknown>).zkTranscriptLib
-  const zkTranscriptLib =
-    typeof zk === "string" && L1_ADDRESS.test(zk) && !isZeroAddress(zk) ? zk : undefined
-  return { ...(out as unknown as SharedAddresses), zkTranscriptLib }
+export function extractSharedAddresses(manifest: unknown, portal?: string): SharedAddresses {
+  const entry = entryOf(manifest, portal)
+  const required = Object.fromEntries(
+    Object.entries(REQUIRED_FIELDS).map(([out, key]) => {
+      const value = entry[key]
+      if (!isLiveAddress(value)) {
+        throw new Error(
+          `adopt-shared: ${key} is missing or not a non-zero L1 address (got ${JSON.stringify(value)})`,
+        )
+      }
+      return [out, value]
+    }),
+  ) as Pick<SharedAddresses, keyof typeof REQUIRED_FIELDS>
+  const optional = Object.fromEntries(
+    OPTIONAL_FIELDS.filter((key) => isLiveAddress(entry[key])).map((key) => [key, entry[key]]),
+  ) as Pick<SharedAddresses, (typeof OPTIONAL_FIELDS)[number]>
+  return { ...required, ...optional }
 }

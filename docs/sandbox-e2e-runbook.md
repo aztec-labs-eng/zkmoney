@@ -120,7 +120,7 @@ Expect roughly, in order: the resolver logs `broadcast sipa 0x…`, the relayer 
 Verify the credit:
 
 ```shell
-TOKEN=$(jq -r '.shared.token' packages/backend/address-registry/sandbox.json)
+TOKEN=$(jq -r '.deployments[-1].token' packages/backend/config-service/generated/oxide/sandbox.json)
 cast call "$TOKEN" 'balanceOf(address)(uint256)' <SIPA_ADDRESS> --rpc-url http://127.0.0.1:8545  # 0 once swept
 ```
 
@@ -173,7 +173,7 @@ The authoritative check is the execution itself, and it holds for any recipient:
 
 ```shell
 RPC=http://127.0.0.1:8545
-FACTORY=$(jq -r '.versions.v4.current.swapEscrowFactory' packages/backend/address-registry/sandbox.json)
+FACTORY=$(jq -r '.deployments[-1].swapEscrowFactory' packages/backend/config-service/generated/oxide/sandbox.json)
 
 # Did the swap run at all, and against which escrow?
 cast logs --from-block 0 --address "$FACTORY" 'SwapEscrowExecuted(address,address)' --rpc-url $RPC

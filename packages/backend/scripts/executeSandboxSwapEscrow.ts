@@ -15,10 +15,9 @@
  * out of local storage transcribes straight onto the command line.
  * Output line to parse: `SWAP_OUTPUT_DELTA: <raw units>`
  */
-import { readFileSync } from "fs"
 import { resolve } from "path"
 import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import {
   SWAP_ON_WITHDRAW_OUTPUTS,
@@ -39,7 +38,6 @@ import { foundry } from "viem/chains"
 const HERE = resolve(new URL(".", import.meta.url).pathname)
 const MANIFEST_JSON = resolve(HERE, "../config-service/generated/oxide/sandbox.json")
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
-const VERSION = process.env.OXIDE_VERSION || "v4"
 
 // The SwapEscrow getter naming each route's output token. ETH holds WETH, which the leg unwraps.
 const OUTPUT_TOKEN_GETTER: Record<SwapOnWithdrawOutput, "USDC" | "USDT" | "WETH"> = {
@@ -72,8 +70,7 @@ async function main(): Promise<void> {
     nonce: nonceArg as Hex,
   }
 
-  const manifest = JSON.parse(readFileSync(MANIFEST_JSON, "utf8"))
-  const { tuple } = extractOxideEnvTuple(manifest, VERSION)
+  const tuple = sandboxTuple(readSandboxManifest(MANIFEST_JSON), sandboxPortal())
   const factory = tuple.swapEscrowFactory as Address
   if (!factory) throw new Error("manifest lacks swapEscrowFactory")
 

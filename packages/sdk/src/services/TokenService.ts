@@ -11,12 +11,11 @@ import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
 import {
-  buildAccountBatchCall,
+  type ClaimSponsorContext,
+  authorizeSponsoredBatch,
   chainInfoFields,
   registerSponsorFpc,
-  type ClaimSponsorContext,
 } from "./claimSponsor.js"
-import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCall.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import {
   DEFAULT_CONTRACTS,
@@ -831,15 +830,13 @@ export class TokenService extends ServiceContractBase {
       { caller: sponsor.fpcAddress, action: transferInteraction },
       { chainId, version },
     )
-    const combinedWitness = await userAccount
-      .getAuthProvider()
-      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
-    const accountCall = await buildAccountBatchCall(
+    const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
+      sponsor,
       user,
+      userAccount.getAuthProvider(),
       [intentHash],
-      sponsor.subscribe?.setupPubkey,
     )
 
     const op = await buildSponsoredTeeOperation(
@@ -847,6 +844,7 @@ export class TokenService extends ServiceContractBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract,
@@ -858,10 +856,8 @@ export class TokenService extends ServiceContractBase {
         resolveDepositSpendMetadata,
         // `transfer` matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
-        accountCall,
-        intentHashes: [intentHash],
-        combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        ...authorized,
+        gate: sponsor.subscribe?.gate,
       },
     )
 
@@ -966,15 +962,13 @@ export class TokenService extends ServiceContractBase {
       { caller: sponsor.fpcAddress, action: withdrawInteraction },
       { chainId, version },
     )
-    const combinedWitness = await userAccount
-      .getAuthProvider()
-      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
-    const accountCall = await buildAccountBatchCall(
+    const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
+      sponsor,
       user,
+      userAccount.getAuthProvider(),
       [intentHash],
-      sponsor.subscribe?.setupPubkey,
     )
 
     const op = await buildSponsoredTeeOperation(
@@ -987,6 +981,7 @@ export class TokenService extends ServiceContractBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract,
@@ -998,11 +993,9 @@ export class TokenService extends ServiceContractBase {
         resolveDepositSpendMetadata,
         // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
-        accountCall,
+        ...authorized,
         teeUnsignedInteractions: options?.teeUnsignedInteractions,
-        intentHashes: [intentHash],
-        combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        gate: sponsor.subscribe?.gate,
       },
     )
 

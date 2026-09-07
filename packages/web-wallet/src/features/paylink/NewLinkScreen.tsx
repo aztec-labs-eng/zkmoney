@@ -20,6 +20,7 @@ import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
   hasPendingDeposits,
+  voucherAvailable,
 } from "./sponsoredPaylink"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
@@ -53,6 +54,8 @@ export function NewLinkScreen() {
   const [email, setEmail] = useState("")
   const [stage, setStage] = useState<PayStage>("resolving")
   const [failedOnce, setFailedOnce] = useState(false)
+  // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
+  const [voucher, setVoucher] = useState<boolean>()
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
 
@@ -80,6 +83,18 @@ export function NewLinkScreen() {
   const canConfirm = !protectEnabled || validEmail
   // The asset layer connects async after mount; the CTA waits for the full deps set.
   const ready = !!deps
+  // Resolved on the review sheet, so the row promises exactly what the create will do.
+  const voucherRow = !emailLocked
+  useEffect(() => {
+    if (phase !== "confirm" || !voucherRow || !deps) return
+    let stale = false
+    setVoucher(undefined)
+    void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
+    return () => {
+      stale = true
+    }
+  }, [phase, voucherRow, deps])
+  const voucherKnown = !voucherRow || voucher !== undefined
 
   // Input complete (amount + options), review sheet next — email_locked is decided by here.
   const toConfirm = () => {
@@ -107,6 +122,7 @@ export function NewLinkScreen() {
           email: emailLocked ? trimmedEmail : undefined,
           expiryDays,
           memo: note.trim() || undefined,
+          voucher: voucherRow && voucher === true,
         },
       )
       // The created link's detail sheet is the success screen.
@@ -280,6 +296,18 @@ export function NewLinkScreen() {
                       <ConfirmationSheetDetailRow label="Validation" value={trimmedEmail} />
                     )}
                     {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
+                    {voucherRow && (
+                      <ConfirmationSheetDetailRow
+                        label="Cash out to Ethereum"
+                        value={
+                          voucher === undefined
+                            ? "Checking…"
+                            : voucher
+                            ? "No account needed"
+                            : "Not on this link"
+                        }
+                      />
+                    )}
                     <hr className="ww-divider" />
                     <ConfirmationSheetDetailRow label="Charged amount" value={usd(parsed)} />
                   </div>
@@ -287,8 +315,8 @@ export function NewLinkScreen() {
                   {overspent && <span className="ww-pay__error">Balance not enough</span>}
                   <PrimaryGradientButton
                     testId="paylink-create"
-                    title={ready ? "Create paylink" : "Connecting…"}
-                    isDisabled={!ready || overspent}
+                    title={ready && voucherKnown ? "Create paylink" : "Connecting…"}
+                    isDisabled={!ready || !voucherKnown || overspent}
                     onClick={create}
                   />
                 </div>

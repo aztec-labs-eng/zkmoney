@@ -167,13 +167,13 @@ MANIFEST_PATH="$BACKEND_DIR/config-service/generated/oxide/sandbox.json"
 NEEDS_DEPLOY=0
 if [ ! -f "$MANIFEST_PATH" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   NEEDS_DEPLOY=1
-elif ! node -e "const v = require('$MANIFEST_PATH').shared?.nitroValidator; process.exit(v && !/^0x0+$/i.test(v) ? 0 : 1)" 2>/dev/null; then
+elif ! node -e "const v = require('$MANIFEST_PATH').deployments?.at(-1)?.nitroValidator; process.exit(v && !/^0x0+$/i.test(v) ? 0 : 1)" 2>/dev/null; then
   echo "Existing sandbox.json predates resolver-service/oxide-relayer/mock-tee support; redeploying."
   NEEDS_DEPLOY=1
 else
   # Chain-liveness probe: the manifest outlives a sandbox/harness reset. If its
   # L1 nitroValidator has no code on the live chain, every address in it is stale.
-  NV=$(node -e "process.stdout.write(require('$MANIFEST_PATH').shared.nitroValidator || '')")
+  NV=$(node -e "process.stdout.write(require('$MANIFEST_PATH').deployments.at(-1).nitroValidator || '')")
   L1_CODE=$(curl -s -X POST "${L1_RPC_URL:-http://localhost:8545}" -H 'Content-Type: application/json' \
     -d "{\"jsonrpc\":\"2.0\",\"method\":\"eth_getCode\",\"params\":[\"$NV\",\"latest\"],\"id\":1}" \
     | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).result||'0x')}catch{process.stdout.write('0x')}})")
@@ -187,7 +187,7 @@ fi
 # manifest can point at a dead deployment. Probe the manifest's portal for L1 code and redeploy
 # when it's gone. Skipped when L1 isn't answering — the deploy itself will fail loudly then.
 if [ "$NEEDS_DEPLOY" = "0" ]; then
-  PORTAL=$(node -e "process.stdout.write(require('$MANIFEST_PATH').versions?.[process.env.OXIDE_VERSION || 'v5']?.current?.portal ?? '')" 2>/dev/null)
+  PORTAL=$(node -e "process.stdout.write(require('$MANIFEST_PATH').deployments?.at(-1)?.portal ?? '')" 2>/dev/null)
   if [ -n "$PORTAL" ]; then
     PORTAL_CODE=$(curl -s -m 3 -X POST http://localhost:8545 -H 'Content-Type: application/json' \
       -d "{\"jsonrpc\":\"2.0\",\"method\":\"eth_getCode\",\"params\":[\"$PORTAL\",\"latest\"],\"id\":1}" \
@@ -325,7 +325,7 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 if ! config_service_ready; then
-  echo "config-service is not serving BOTH /profiles/sandbox.json and /oxide/sandbox.json on :$CONFIG_PORT"
+  echo "config-service is not serving /profiles/sandbox.json and /oxide/sandbox.json on :$CONFIG_PORT"
   kill $PID_CONFIG 2>/dev/null || true
   exit 1
 fi

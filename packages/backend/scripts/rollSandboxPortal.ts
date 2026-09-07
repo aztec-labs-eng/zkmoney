@@ -1,13 +1,14 @@
 /**
  * Same-rollup sandbox deployment roll: portal A → portal B on a running chain.
  *
- * Adopts shared L1 (token / registry / factories) from the live sandbox.json, deploys a fresh
- * per-generation stack (portal, pool, l2Token, broadcaster), pushes the retiring current into
- * history, snapshots A as sandbox.historic.json, registers the live mock enclave on B, redeploys
- * ClaimFPC, then replaces the running relayer with two detached ones (historic: finalizes burns on
- * A; current: sweeps into B). Does NOT restart mock-oxide-tee (its keys stay registered on token A).
+ * Adopts shared L1 (token / registry / factories) from the pinned entry of the live sandbox
+ * manifest, deploys a fresh per-generation stack (portal, pool, l2Token, broadcaster), appends B
+ * to `deployments[]`, snapshots A alone as sandbox.historic.json, registers the live mock enclave
+ * on B, redeploys ClaimFPC, moves the sandbox pin to B, then replaces the running relayer with two
+ * detached ones (historic: finalizes burns on A; current: sweeps into B). Does NOT restart
+ * mock-oxide-tee (its keys stay registered on token A).
  *
- * Fund notes on A *before* this runs — fund-asserted / fund-sipa read the live current tuple.
+ * Fund notes on A *before* this runs — fund-asserted / fund-sipa read the pinned tuple.
  *
  * Usage: pnpm oxide:sandbox:roll-portal [--no-relayers]
  */
@@ -16,48 +17,46 @@ import { existsSync, mkdirSync, openSync, readFileSync } from "fs"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { CONTRACT_SERVICE_VERSION, SERVICE_PORTS } from "@obsidion/core/constants"
+import dotenv from "dotenv"
 import type { Address } from "viem"
 import { extractSharedAddresses } from "./sharedAddresses.js"
 import {
   DEFAULT_AZTEC_NODE_URL,
   DEFAULT_L1_RPC_URL,
   DEFAULT_MANIFEST_PATH,
-  DEFAULT_VERSION,
   atomicWrite,
   deployLocalOxideSandbox,
   ensureSandboxResolver,
-  sandboxCurrentFromOutputs,
 } from "./deploySandboxOxide.js"
 import { registerSandboxEnclaveFromManifest } from "./registerSandboxEnclave.js"
+import { selectDeployment } from "@obsidion/core/oxide"
+import {
+  nextSandboxLabel,
+  readSandboxManifest,
+  sandboxDeployment,
+  sandboxManifest,
+  sandboxPortal,
+  sandboxTuple,
+  upsertDeployment,
+} from "./sandboxManifest.js"
 
 const DEFAULT_HISTORIC_PATH = "config-service/generated/oxide/sandbox.historic.json"
+const RELAYER_ENV_PATH = "oxide-relayer/.env.sandbox"
 
-/** KEY=value lines of a dotenv file (the backend's .env holds ADMIN_SECRET_KEY for run:deploy). */
-function dotenvLines(path: string): Record<string, string> {
-  if (!existsSync(path)) return {}
-  return Object.fromEntries(
-    readFileSync(path, "utf8")
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith("#") && l.includes("="))
-      .map((l) => {
-        const i = l.indexOf("=")
-        return [
-          l.slice(0, i).trim(),
-          l
-            .slice(i + 1)
-            .trim()
-            .replace(/^["']|["']$/g, ""),
-        ]
-      }),
+function withDotenvValue(path: string, key: string, value: string): string {
+  const lines = existsSync(path) ? readFileSync(path, "utf8").split("\n") : []
+  const kept = lines.filter((l) => !l.startsWith(`${key}=`))
+  return [...kept.filter((l, i) => l !== "" || i < kept.length - 1), `${key}=${value}`, ""].join(
+    "\n",
   )
 }
 
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
 }
+
+const str = (value: unknown): string => (typeof value === "string" ? value : "")
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -66,7 +65,7 @@ async function main(): Promise<void> {
     options: {
       manifestPath: { type: "string", default: DEFAULT_MANIFEST_PATH },
       historicPath: { type: "string", default: DEFAULT_HISTORIC_PATH },
-      version: { type: "string", default: env("OXIDE_SANDBOX_VERSION", DEFAULT_VERSION) },
+      portal: { type: "string" },
       relayers: { type: "boolean", default: true },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -74,10 +73,11 @@ async function main(): Promise<void> {
 
   if (values.help) {
     console.log(`Usage:
-  pnpm oxide:sandbox:roll-portal
+  pnpm oxide:sandbox:roll-portal [--portal <retiring portal>]
 
-Deploys a new oxide portal stack on the running sandbox (same ERC20), moves the live current
-into versions.<v>.history[], and writes sandbox.historic.json for a second relayer.
+Deploys a new oxide portal stack on the running sandbox (same ERC20), appends it to
+deployments[], writes sandbox.historic.json for a second relayer and moves the sandbox pin
+(OXIDE_PORTAL in oxide-relayer/.env.sandbox) to the new portal.
 
 Fund a private balance on portal A *before* rolling:
   pnpm oxide:sandbox:fund-sipa --sipa <addr> --amount <tokens>
@@ -85,97 +85,75 @@ Wait until Home shows the notes, then run this.`)
     return
   }
 
-  const version = String(values.version)
   const manifestPath = resolve(String(values.manifestPath))
   const historicPath = resolve(String(values.historicPath))
   const l1RpcUrl = env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
   const aztecNodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
 
-  if (!existsSync(manifestPath)) {
-    throw new Error(`No sandbox manifest at ${manifestPath} — start the sandbox first.`)
-  }
-
-  const live = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-    schemaVersion?: string
-    shared?: Record<string, unknown>
-    versions?: Record<string, { current?: Record<string, unknown>; history?: unknown[] }>
-  }
-  const versionBlock = live.versions?.[version]
-  const oldCurrent = versionBlock?.current
-  if (
-    !versionBlock ||
-    !oldCurrent?.portal ||
-    !oldCurrent.l2Token ||
-    !oldCurrent.enclaveUrl ||
-    !oldCurrent.pcr0
-  ) {
-    throw new Error(
-      `sandbox.json versions.${version}.current is missing portal/l2Token/enclaveUrl/pcr0`,
-    )
-  }
-
-  extractOxideEnvTuple(live, version)
-  const oldHistory = Array.isArray(versionBlock.history) ? versionBlock.history : []
+  const live = readSandboxManifest(manifestPath)
+  const retiringPortal = values.portal ?? sandboxPortal()
+  const retiringTuple = sandboxTuple(live, retiringPortal)
+  const retiring = selectDeployment(live, { portal: retiringPortal })
 
   console.log(
-    `Rolling portal ${oldCurrent.portal} → new stack. Fund notes on A before this, or detection is a no-op.`,
+    `Rolling portal ${retiringTuple.portal} → new stack. Fund notes on A before this, or detection is a no-op.`,
   )
 
   atomicWrite(
     historicPath,
     `${JSON.stringify(
-      {
-        ...live,
-        versions: {
-          ...live.versions,
-          [version]: { current: oldCurrent, history: [] },
-        },
-      },
+      sandboxManifest([{ ...retiring, portal: retiringTuple.portal }]),
       null,
       2,
     )}\n`,
   )
   console.log(`Wrote historic relayer manifest: ${historicPath}`)
 
-  const adoptShared = extractSharedAddresses(live)
+  const adoptShared = extractSharedAddresses(live, retiringPortal)
   const outputs = await deployLocalOxideSandbox({ l1RpcUrl, aztecNodeUrl, adoptShared })
 
-  const resolverGatewayUrl = String(live.shared?.resolverGatewayUrl ?? "")
+  const resolverGatewayUrl = str(retiring.resolverGatewayUrl)
   if (!resolverGatewayUrl) {
-    throw new Error("live sandbox.json shared.resolverGatewayUrl is missing")
+    throw new Error("the retiring sandbox deployment carries no resolverGatewayUrl")
   }
   await ensureSandboxResolver({
     l1RpcUrl,
-    registry: outputs.registry as Address,
+    accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
     pool: outputs.pool as Address,
     depositFeeStore: outputs.depositFeeStore as Address,
     resolverGatewayUrl,
     adoptingShared: true,
   })
 
-  const newCurrent = sandboxCurrentFromOutputs(outputs, {
-    version,
-    enclaveUrl: String(oldCurrent.enclaveUrl),
-    pcr0: String(oldCurrent.pcr0),
+  const rolledIn = sandboxDeployment(outputs, {
+    label: nextSandboxLabel(live),
+    enclaveUrl: retiringTuple.enclaveUrl,
+    pcr0: retiringTuple.pcr0,
+    chainId: str(retiring.chainId),
+    gitSha: env("OXIDE_SANDBOX_GIT_SHA"),
+    entryPoint: str(retiring.entryPoint),
+    ensDomain: str(retiring.ensDomain),
+    ensNode: str(retiring.ensNode),
+    resolverGatewayUrl,
+    accountServiceUrl: str(retiring.accountServiceUrl),
+    fpcBeneficiary: str(retiring.fpcBeneficiary),
+    fpcBeneficiarySalt: str(retiring.fpcBeneficiarySalt),
   })
-  const rolled = {
-    ...live,
-    versions: {
-      ...live.versions,
-      [version]: {
-        current: newCurrent,
-        history: [...oldHistory, oldCurrent],
-      },
-    },
-  }
-  extractOxideEnvTuple(rolled, version)
+  const rolled = upsertDeployment(live, rolledIn)
+  sandboxTuple(rolled, rolledIn.portal)
   atomicWrite(manifestPath, `${JSON.stringify(rolled, null, 2)}\n`)
+  atomicWrite(
+    resolve(RELAYER_ENV_PATH),
+    withDotenvValue(resolve(RELAYER_ENV_PATH), "OXIDE_PORTAL", rolledIn.portal),
+  )
   console.log(`Wrote rolled sandbox manifest: ${manifestPath}`)
-  console.log(`  current portal ${newCurrent.portal}`)
-  console.log(`  historic portal ${oldCurrent.portal} (history[${oldHistory.length}])`)
+  console.log(`  current portal ${rolledIn.portal}`)
+  console.log(
+    `  historic portal ${retiringTuple.portal} (deployments[${rolled.deployments.length - 1}])`,
+  )
 
   try {
-    await registerSandboxEnclaveFromManifest(manifestPath)
+    await registerSandboxEnclaveFromManifest(manifestPath, rolledIn.portal)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.warn(
@@ -190,12 +168,13 @@ Wait until Home shows the notes, then run this.`)
   // succeeds. Nothing refuels the retired FPC on sandbox — it runs migration burns on its float.
   try {
     const backendDir = resolve(fileURLToPath(import.meta.url), "../..")
+    const backendEnv = resolve(backendDir, ".env")
     const redeploy = () =>
       execFileSync("pnpm", ["run:deploy", "-n", "sandbox", "--version", CONTRACT_SERVICE_VERSION], {
         stdio: "inherit",
         cwd: backendDir,
         env: {
-          ...dotenvLines(resolve(backendDir, ".env")),
+          ...(existsSync(backendEnv) ? dotenv.parse(readFileSync(backendEnv, "utf8")) : {}),
           GOOGLE_CLIENT_ID_SANDBOX: "local-sandbox-google-client-id",
           // The envelope pair makes the deploy emit its manifest slice — the profile's input.
           MANIFEST_SLICE_PATH: resolve(backendDir, ".deploy-state/sandbox/manifest-slice.json"),
@@ -203,6 +182,7 @@ Wait until Home shows the notes, then run this.`)
             .toString()
             .trim(),
           ...process.env,
+          OXIDE_PORTAL: rolledIn.portal,
         },
       })
     try {
@@ -219,27 +199,28 @@ Wait until Home shows the notes, then run this.`)
   } catch {
     console.warn(
       "ClaimFPC redeploy failed — sponsored calls on portal B will be rejected. Retry with: " +
-        `cd packages/backend && pnpm run:deploy -n sandbox --version ${CONTRACT_SERVICE_VERSION}`,
+        `cd packages/backend && OXIDE_PORTAL=${rolledIn.portal} pnpm run:deploy -n sandbox --version ${CONTRACT_SERVICE_VERSION}`,
     )
   }
 
-  // The served profile pins the oxide entry it was generated against; config-service refuses to
-  // serve a manifest whose `current` timestamp drifted from that pin. Regenerate so the roll is
-  // visible through /oxide/sandbox.json at all (profiles are read per request — no restart).
+  // The served profile pins the entry the deploy envelope names; regenerate it so the wallet boots
+  // into B (profiles are read per request — no restart).
   execFileSync("pnpm", ["generate:sandbox"], {
     stdio: "inherit",
     cwd: resolve(fileURLToPath(import.meta.url), "../../config-service"),
   })
 
   const portOffset = Number(env("PORT_OFFSET", "0"))
-  const configServiceUrl = `${env("OXIDE_SANDBOX_HOST_URL", "http://localhost")}:${SERVICE_PORTS.configService + portOffset}`
+  const configServiceUrl = `${env("OXIDE_SANDBOX_HOST_URL", "http://localhost")}:${
+    SERVICE_PORTS.configService + portOffset
+  }`
   if (values.relayers) {
-    restartRelayers(configServiceUrl)
+    restartRelayers(configServiceUrl, { historic: retiringTuple.portal, current: rolledIn.portal })
   } else {
     console.log(`
 Relayers not restarted (--no-relayers). Start them by hand:
-  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.historic.json OXIDE_RELAYER_MODES=deposits,withdrawals ./oxide-relayer/run.sh
-  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.json OXIDE_RELAYER_MODES=deposits,withdrawals ./oxide-relayer/run.sh`)
+  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.historic.json OXIDE_PORTAL=${retiringTuple.portal} OXIDE_RELAYER_MODES=deposits,withdrawals ./oxide-relayer/run.sh
+  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.json OXIDE_PORTAL=${rolledIn.portal} OXIDE_RELAYER_MODES=deposits,withdrawals ./oxide-relayer/run.sh`)
   }
   console.log(`
 Reload the web wallet in a fresh tab (a live tab caches the pre-roll FPC record; detection is boot-only).
@@ -247,7 +228,10 @@ Do not restart mock-oxide-tee. Do not re-run oxide:sandbox:deploy.`)
 }
 
 /** Kill the pre-roll relayer and start two detached: historic (finalizes burns on A) + current (sweeps into B). */
-function restartRelayers(registryUrl: string): void {
+function restartRelayers(
+  registryUrl: string,
+  portals: { historic: string; current: string },
+): void {
   const relayerDir = resolve(fileURLToPath(import.meta.url), "../../oxide-relayer")
   const logDir = env("SANDBOX_LOG_DIR", "/tmp/webwallet-sandbox-logs")
   mkdirSync(logDir, { recursive: true })
@@ -256,9 +240,9 @@ function restartRelayers(registryUrl: string): void {
   } catch {
     // nothing running
   }
-  for (const [name, manifest] of [
-    ["historic", "sandbox.historic.json"],
-    ["current", "sandbox.json"],
+  for (const [name, manifest, portal] of [
+    ["historic", "sandbox.historic.json", portals.historic],
+    ["current", "sandbox.json", portals.current],
   ]) {
     const log = openSync(resolve(logDir, `oxide-relayer.${name}.log`), "a")
     const child = spawn("./run.sh", [], {
@@ -268,6 +252,7 @@ function restartRelayers(registryUrl: string): void {
       env: {
         ...process.env,
         OXIDE_ENV_REGISTRY_URL: `${registryUrl}/oxide/${manifest}`,
+        OXIDE_PORTAL: portal,
         OXIDE_RELAYER_MODES: "deposits,withdrawals",
       },
     })

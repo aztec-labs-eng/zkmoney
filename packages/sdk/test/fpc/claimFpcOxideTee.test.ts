@@ -34,10 +34,12 @@ import {
 } from "../../src/index.js"
 import { readPublishedL1Claim } from "../utils/paylinkL1Claim.js"
 import {
-  type ClassWitnessInput,
   buildClaimSubscribePayload,
+  claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
+  type ClaimFpcRailPolicy,
+  type ClassWitnessInput,
 } from "../../src/feePaymentMethod/index.js"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
 import type { Operation } from "../../src/oxide/index.js"
@@ -74,7 +76,10 @@ import {
   classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
-  byAnyEntry,
+  fixtureRail,
+  nameClaimGate,
+  openRailSpec,
+  TEST_RAIL_REGISTERED,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
@@ -87,6 +92,7 @@ const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))
 describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
+  let rail: ClaimFpcRailPolicy
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let accountArtifact: ContractArtifact
@@ -124,13 +130,14 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
     // create/claim + short-window create/refund + direct grace create/cancel + direct
     // short-window create/reclaim + transfer + withdraw + swap-claim create/claim_to_l1
     // = 15 sponsored batches.
-    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 16 })
+    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 16 })])
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
       config,
     )
+    rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
   }, TIMEOUT)
 
   it(
@@ -154,25 +161,24 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const subscribePayload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
+        railId: rail.railId,
+        policy: rail.policy,
         user: userAddr,
         innerCalls: [setupCall],
         classWitnesses: [accountWitness],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
           await computeIntentsOnlySignatureHash([]),
         ),
-        claim: witness,
+        gate: nameClaimGate(witness),
       })
-      const subscribeFlavor = "subscribe[account_setup]"
-      await wallet.sendTx(
-        subscribePayload,
-        withClaimFpcGasRecord(subscribeFlavor, subscribePayload, {
-          from: NO_FROM,
-          sendMessagesAs: userAddr,
-          additionalScopes: [userAddr],
-          fee: sponsoredFeeFor(fpc.policy, subscribeFlavor),
-        }),
-      )
+      // Not recorded: a NameClaim subscribe carrying setup is fixture plumbing (the shipped
+      // NameClaim rail admits `broadcast_sipa` alone); the table prices the registration shape.
+      await wallet.sendTx(subscribePayload, {
+        from: NO_FROM,
+        sendMessagesAs: userAddr,
+        additionalScopes: [userAddr],
+        fee: claimFpcSponsoredFee(rail.policy, []),
+      })
 
       // ── Sponsored CREATE on the oxide token ─────────────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
@@ -231,7 +237,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
-          policy: fpc.policy,
+          railId: rail.railId,
+          policy: rail.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -287,7 +294,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
-          policy: fpc.policy,
+          railId: rail.railId,
+          policy: rail.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -415,7 +423,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
-          policy: fpc.policy,
+          railId: rail.railId,
+          policy: rail.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -486,7 +495,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
-          policy: fpc.policy,
+          railId: rail.railId,
+          policy: rail.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -572,7 +582,13 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           },
           masterSecret: Fr.random(),
         },
-        { fpcAddress: fpc.fpcAddress, fpcArtifact: fpc.fpcArtifact, policy: fpc.policy },
+        {
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          railId: rail.railId,
+          gate: rail.gate,
+          policy: rail.policy,
+        },
       )
       await waitForPaylinkDepositMined(node, shortParams)
       expect(await creatorBalance()).toBe(balBeforeShort - PAYLINK_AMOUNT)
@@ -587,7 +603,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const refundTx = await paylinkService.refundSponsoredPaylink(shortParams, {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
+        railId: rail.railId,
+        gate: rail.gate,
+        policy: rail.policy,
       })
       expect(refundTx).toBeTruthy()
       expect(await creatorBalance()).toBe(balBeforeShort)
@@ -623,7 +641,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const sponsor = {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
+        railId: rail.railId,
+        gate: rail.gate,
+        policy: rail.policy,
       }
       const creatorBalance = async () =>
         BigInt(
@@ -724,7 +744,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           {
             fpcAddress: fpc.fpcAddress,
             fpcArtifact: fpc.fpcArtifact,
-            policy: fpc.policy,
+            railId: rail.railId,
+            policy: rail.policy,
             user: userAddr,
             tokenContract: tokenContract as unknown as Contract,
             signer: teeSigner,

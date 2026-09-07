@@ -273,10 +273,31 @@ jobs:
           jobs -p | xargs -r kill || true
 
   fpc-helpers:
-    name: FPC Deploy Helpers + Claim FPC
+    name: FPC (${{ matrix.group.name }})
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    # Proving is the most core-sensitive work in the repo — the two zkJWT paylink tests were 104s
+    # and 86s on four cores — and this job stands up a bare `aztec start`, not a full oxide
+    # bring-up, so its fixed cost is ~2 min and a narrower group is cheap.
+    runs-on: gantry-aztec-8cpu
+    # Under the pool's 15-minute job ceiling: over it the runner reclaims the job mid-step, with
+    # no failing step to point at.
+    timeout-minutes: 14
     if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
+    strategy:
+      fail-fast: false
+      matrix:
+        # Balanced by measured file time: claimFpc alone was 295s of the suite's 575s attributed,
+        # and claimFpcOxideTee 166s. The rest are seconds apiece and ride with the helpers.
+        group:
+          - name: claim
+            sdk: "fpc/claimFpc.test.ts"
+            backend: ""
+          - name: tee + refuel
+            sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend"
+            backend: ""
+          - name: helpers + bench
+            sdk: "fpc/claimFpcBench fpc/transferBench fpc/claimFpcSipaBroadcast"
+            backend: "test:fpc"
 
     steps:
       - uses: actions/checkout@v4
@@ -324,7 +345,12 @@ jobs:
 
       # Sandbox-free, but they need the contract artifacts and the built sdk this runner
       # already has: the ClaimFPC config-fingerprint cases.
+      - name: Build @obsidion/config-client
+        if: matrix.group.name == 'helpers + bench'
+        run: pnpm --filter @obsidion/config-client build
+
       - name: Run backend unit tests
+        if: matrix.group.name == 'helpers + bench'
         env:
           CI: true
         run: cd packages/backend && pnpm test:unit
@@ -333,27 +359,29 @@ jobs:
       # TS metering derivation == the measured table) plus the declared-limits arithmetic, which the
       # sandbox suites below CANNOT catch — sandbox fees are ~200,000x under testnet's, so a limit
       # that overshoots a whitelist ceiling still sails through there.
+      # One group, not all three: it is unrelated to the fpc/ split and cheap enough to ride along.
       - name: Run ClaimFPC gas inventory tests
+        if: matrix.group.name == 'helpers + bench'
         env:
           CI: true
         run: cd packages/sdk && pnpm test -- feePaymentMethod/
 
       - name: Run FPC helper tests
+        if: matrix.group.backend != ''
         env:
           CI: true
-        run: cd packages/backend && pnpm test:fpc
+        run: cd packages/backend && pnpm ${{ matrix.group.backend }}
 
-      # Here rather than in the sdk-tests matrix: same sandbox and sdk build, and this
-      # runner otherwise holds a single suite.
+      # Here rather than in the sdk-tests matrix: same sandbox and sdk build.
       - name: Run Claim FPC Tests
-        run: cd packages/sdk && pnpm test -- fpc/
+        run: cd packages/sdk && pnpm test -- ${{ matrix.group.sdk }}
 
       # claimFpcBench.test.ts (part of the fpc/ run above) writes gates + metered gas +
       # mined fee per batch shape; render its table in the job summary and keep the raw
       # results for diffing against the committed baseline.
       - name: Report ClaimFPC benchmark
         id: claim-fpc-bench
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.group.name == 'helpers + bench' }}
         run: |
           dir=packages/sdk/benchmark/claim-fpc-merkle
           # The report is committed, so its mere presence proves nothing — publish only what this
@@ -782,8 +810,10 @@ jobs:
         run: pnpm test:e2e ${{ matrix.shard.specs }}
         working-directory: packages/web-wallet
 
+      # always(), not !cancelled(): the 14-minute cap above cancels the job, so a shard that
+      # runs long is exactly the one that needs its report and would otherwise upload nothing.
       - name: Upload Playwright report + sandbox logs
-        if: ${{ !cancelled() }}
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: web-wallet-e2e-report-${{ matrix.shard.name }}

@@ -22,6 +22,7 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { claimSponsorContext } from "../onboarding/accountSetup"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { runUserFlow } from "../provingGate"
 import { historicSponsorTargets, historicTokenContext } from "./historicTokenContext"
@@ -50,7 +51,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
 
   const records = await fetchSipaResolverOperators(
     publicClient,
-    requireTupleField(params.current, "registry") as Hex,
+    requireTupleField(params.current, "accountMetadataRegistry") as Hex,
   )
   const resolver = selectManifestResolverOperator(records, {
     pool: requireTupleField(params.current, "pool"),
@@ -98,6 +99,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     sponsor: () =>
       claimSponsorContext(
         { wallet: params.wallet, account: params.account, contractService: params.contractService },
+        RAIL_REGISTERED,
         { targets: historicSponsorTargets(params.historic) },
       ),
     resolveSpendMetadata,
