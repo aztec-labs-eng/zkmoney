@@ -5,7 +5,7 @@ The `staging.zk.money` hosted zone and its account-level records (`dns.tf`), its
 the Non-Production account, separate from the service layer in `iac/deployment`.
 
 Other roots write their own hostnames into the zone after looking it up by name: `iac/deployment`
-(the backend tier), `iac/dns` and `iac/launch-campaign` (the campaign). A record that belongs to no
+(the backend tier) and `iac/launch-campaign` (the campaign). A record that belongs to no
 service goes in `dns.tf`'s record maps. `download.staging.zk.money` is one: a CNAME to the
 `desktop-download-web` Vercel project, which also needs the domain attached to its `staging` custom
 environment so `next` deploys land on it. A custom domain doesn't lift Vercel's SSO gate; relax

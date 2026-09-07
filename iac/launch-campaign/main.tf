@@ -1,7 +1,7 @@
-# S3 bucket for the launch campaign's invite-link OG card images (packages/launch-campaign-web).
-# One root, three environments: `-var environment=dev|staging|prod` selects the bucket name. Each
-# environment lives in its own AWS account, so every run pairs that account's credentials with its
-# own injected backend state:
+# The launch campaign's AWS resources (packages/launch-campaign-web): API, OG bucket + CDN, push
+# queue + worker, database, and their DNS. One root, three environments: `-var environment=dev|
+# staging|prod`. Each lives in its own AWS account, so every run pairs that account's credentials
+# with its own injected backend state:
 #   terraform init \
 #     -backend-config=bucket=<state-bucket-in-that-account> \
 #     -backend-config=key=iac/envs/<env>/launch-campaign/terraform.tfstate
