@@ -12,9 +12,7 @@ import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 const h = vi.hoisted(() => ({
   adoptKnownPasskey: vi.fn(),
   recoverPasskey: vi.fn(),
-  recoverFromHandoffMaterial: vi.fn(),
   recoverFromCache: vi.fn(),
-  awaitHandoffMaterial: vi.fn(),
   commitSecret: vi.fn(),
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
@@ -26,15 +24,10 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
     rpId: "localhost",
     adoptKnownPasskey: h.adoptKnownPasskey,
     recoverPasskey: h.recoverPasskey,
-    recoverFromHandoffMaterial: h.recoverFromHandoffMaterial,
     recoverFromCache: h.recoverFromCache,
     commitSecret: h.commitSecret,
     recordRecoveryMetadata: h.recordRecoveryMetadata,
   }),
-}))
-vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/platform/storage/handoffMaterial")>()),
-  awaitHandoffMaterial: h.awaitHandoffMaterial,
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
@@ -90,7 +83,6 @@ const tier = (name: string, probe: CandidateProbe): AnchorTier => ({ name, probe
 beforeEach(() => {
   vi.clearAllMocks()
   h.adoptKnownPasskey.mockResolvedValue(recovered())
-  h.awaitHandoffMaterial.mockResolvedValue(null)
   h.recoverFromCache.mockResolvedValue(undefined)
   h.tiers = []
 })
@@ -173,57 +165,6 @@ describe("resolveHandoff", () => {
       }),
     ]
     await expect(resolveHandoff(wallet, config, hints, gate)).rejects.toThrow(/campaign down/)
-  })
-
-  it("bridge material for the hinted credential is adopted with no ceremony", async () => {
-    const material = {
-      v: 1,
-      derivedAt: 1,
-      rpId: "localhost",
-      credentialId: "cred",
-      pubkeyHex: "0xab",
-      candidates: {},
-    }
-    h.awaitHandoffMaterial.mockResolvedValue(material)
-    h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
-    h.tiers = [tier("registry", anchoring(SECOND_ADDR))]
-    const resolved = await resolveHandoff(wallet, config, hints, gate)
-    expect(resolved.slot).toBe("second")
-    expect(h.awaitHandoffMaterial).toHaveBeenCalledWith("cred", "localhost", 2_000)
-    expect(h.recoverFromHandoffMaterial).toHaveBeenCalledWith(material)
-    expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
-    expect(h.recoverPasskey).not.toHaveBeenCalled()
-  })
-
-  it("material no anchor names is spent once, then the ceremony decides", async () => {
-    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
-    h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
-    let probes = 0
-    h.tiers = [
-      tier("registry", async (_msk, address) =>
-        ++probes > 2 && address === FIRST_ADDR ? "anchored" : "absent",
-      ),
-    ]
-    const resolved = await resolveHandoff(wallet, config, hints, gate)
-    expect(resolved.slot).toBe("first")
-    expect(h.awaitHandoffMaterial).toHaveBeenCalledTimes(1)
-    expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
-    expect(h.adoptKnownPasskey).toHaveBeenCalledWith(hints)
-  })
-
-  it("material that does not derive this browser's own record is spent, then the ceremony decides", async () => {
-    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
-    // The campaign evaluated one slot; this browser recorded the account under the other.
-    h.recoverFromHandoffMaterial.mockResolvedValue(
-      recovered({ candidates: { first }, expectedAddress: SECOND_ADDR }),
-    )
-    h.adoptKnownPasskey.mockResolvedValue(recovered({ expectedAddress: SECOND_ADDR }))
-    const registry = vi.fn(absent)
-    h.tiers = [tier("registry", registry)]
-    const resolved = await resolveHandoff(wallet, config, hints, gate)
-    expect(resolved.slot).toBe("second")
-    expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
-    expect(registry).not.toHaveBeenCalled()
   })
 
   it("the session's own key serves a hand-off for the same passkey with no ceremony", async () => {
