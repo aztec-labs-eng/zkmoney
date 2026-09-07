@@ -191,11 +191,12 @@ CERT="$(AWS_PROFILE=zkmoney-staging aws acm list-certificates --region us-east-1
 ./iac/scripts/tf.sh staging launch-campaign apply -var site_certificate_arn="$CERT" -var 'site_aliases=["launch.staging.zk.money"]'
 # 2. The Vercel CNAME goes; cached answers (TTL 300) keep landing on Vercel for a few minutes.
 ./iac/scripts/tf.sh staging launch-campaign apply -var site_certificate_arn="$CERT" -var 'site_aliases=["launch.staging.zk.money"]' -var web_domain=""
-# 3. launch.staging becomes the site; launch-aws stays as an alias until nothing references it.
-./iac/scripts/tf.sh staging launch-campaign apply -var site_certificate_arn="$CERT" -var site_domain=launch.staging.zk.money -var 'site_aliases=["launch-aws.staging.zk.money"]' -var web_domain=""
+# 3. launch.staging becomes the site. The A/AAAA records follow site_domain, so launch-aws stops
+#    resolving here; site_aliases adds CloudFront aliases and certificate names only, never DNS.
+./iac/scripts/tf.sh staging launch-campaign apply -var site_certificate_arn="$CERT" -var site_domain=launch.staging.zk.money -var web_domain=""
 ```
 
-Then bake the new values as that environment's defaults (`default_site_domains`, `web_domain`), so the `-var`s disappear, and drop the old alias when convenient. `BETTER_AUTH_URL`, `VITE_SITE_ORIGIN`, cookies, passkeys and push subscriptions all keep working: the origin string never changed. Rollback is the reverse: put `web_domain` back and `site_domain` on the parallel name.
+Then bake the new values as that environment's defaults (`default_site_domains`, `web_domain`), so the `-var`s disappear, and take the parallel name out of the API secret's `TRUSTED_ORIGINS`. `BETTER_AUTH_URL`, `VITE_SITE_ORIGIN`, cookies, passkeys and push subscriptions all keep working: the origin string never changed. Rollback is the reverse: put `web_domain` back and `site_domain` on the parallel name. Once the CNAME is gone, an apply without `site_certificate_arn` issues the root's own certificate again (the CAA climb now stops at the zone) and moves the distributions onto it.
 
 ### Retiring Vercel
 

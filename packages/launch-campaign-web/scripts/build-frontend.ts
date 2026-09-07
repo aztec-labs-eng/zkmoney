@@ -4,13 +4,14 @@
 //   pnpm build:frontend <dev|staging|prod>        # then pnpm publish:frontend <env>
 
 import { execFileSync, execSync } from "node:child_process"
+import { githubEnvironment } from "./aws-profile"
 
 const [env] = process.argv.slice(2)
 if (!env || !["dev", "staging", "prod"].includes(env)) {
   console.error("Usage: pnpm build:frontend <dev|staging|prod>")
   process.exit(1)
 }
-const environment = `launch-campaign-${env}`
+const environment = githubEnvironment(env)
 const listed = JSON.parse(
   execFileSync("gh", ["variable", "list", "--env", environment, "--json", "name,value"], {
     encoding: "utf8",

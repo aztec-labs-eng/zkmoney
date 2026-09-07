@@ -62,7 +62,7 @@ variable "site_domain" {
 }
 
 variable "site_aliases" {
-  description = "Extra hostnames on the front-end distribution, covered by the certificate in use. The cutover knob: add the Vercel hostname here (with site_certificate_arn) before its CNAME moves, so CloudFront already accepts the Host when DNS flips. Nothing is issued for them here; with the root's own certificate they must pass the CAA climb on their own."
+  description = "Extra hostnames on the front-end distribution, covered by the certificate in use. The cutover knob: add the Vercel hostname here (with site_certificate_arn) before its CNAME moves, so CloudFront already accepts the Host when DNS flips. CloudFront aliases and certificate names only: no DNS records are created for them (the A/AAAA records follow site_domain), and with the root's own certificate they must pass the CAA climb on their own."
   type        = list(string)
   default     = []
 }
