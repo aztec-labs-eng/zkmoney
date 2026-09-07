@@ -194,11 +194,13 @@ export function computeFlags(rawFiles) {
         "packages/front-core/src/oxide/",
       ),
 
-    // Self-contained (no @obsidion workspace deps); its tests carry their own fresh-start
+    // Routes core, whose PRF salt the campaign takes. Its tests carry their own fresh-start
     // migration coverage for both SQL dialects (ci-launch-campaign.yml). tests/walletBridge.test.ts
     // proves its bridge message against the wallet's own validator and fixtures by relative path,
     // so a change there must run this suite too.
-    launch_campaign: all || any("packages/launch-campaign-web/", "packages/web-wallet/src/bridge/"),
+    launch_campaign:
+      all ||
+      any("packages/launch-campaign-web/", "packages/core/", "packages/web-wallet/src/bridge/"),
 
     // Any terraform change. Wider than the root CI applies, because `check` validates the
     // account roots too — credential-free, and the only coverage they get.
