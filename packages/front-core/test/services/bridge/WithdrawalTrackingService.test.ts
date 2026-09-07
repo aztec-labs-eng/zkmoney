@@ -791,7 +791,27 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(store.get("w1")?.phase).toBe("swapping")
     })
 
-    it("a recoverable escrow emptied with no executed log was recovered", async () => {
+    it("a recoverable escrow emptied after a recovery was sent is recovered, log or not", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
+      const tracker = await releasedSwap(store, reader)
+      await store.patch(L2TX_1, {
+        phase: "recoverable",
+        recoveryTxHash: EXEC_TX,
+        recoveryTarget: RECIPIENT,
+      })
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      await tracker.syncOnce()
+      const recovered = store.get("w1")!
+      expect(recovered.phase).toBe("recovered")
+      expect(recovered.recoveryTxHash).toBe(EXEC_TX)
+      expect(recovered.recoveryTarget).toBe(RECIPIENT)
+      expect(recovered.endTime).toBeGreaterThan(0)
+      expect(reader.executedTxHash).not.toHaveBeenCalled()
+    })
+
+    it("a recoverable escrow emptied with no recovery sent ran its swap, even without a log", async () => {
       const store = await seedStore()
       const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
       const tracker = await releasedSwap(store, reader)
@@ -799,8 +819,27 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
       ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
       await tracker.syncOnce()
-      expect(store.get("w1")?.phase).toBe("recovered")
-      expect(store.get("w1")?.endTime).toBeGreaterThan(0)
+      expect(store.get("w1")?.phase).toBe("done")
+      expect(store.get("w1")?.swapExecuteTxHash).toBeUndefined()
+    })
+
+    it("a failed executed-log read defers the verdict to the next tick", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
+      const tracker = await releasedSwap(store, reader)
+
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+        new Error("rpc down"),
+      )
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("recoverable")
+      expect(warnSpy).toHaveBeenCalled()
+      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("done")
+      expect(store.get("w1")?.swapExecuteTxHash).toBe(EXEC_TX)
     })
 
     it("a recoverable escrow emptied by an execution after all is done", async () => {

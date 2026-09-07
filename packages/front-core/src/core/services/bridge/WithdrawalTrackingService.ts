@@ -500,9 +500,9 @@ export class WithdrawalTrackingService {
 
   /**
    * The escrow leg of a swap record. The escrow's DAI is the ground truth: gone from a deployed
-   * escrow means the swap ran (or, from `recoverable`, the user's recovery did — the recovery
-   * stamps its own tx, so a missing executed log settles that side); still there means nobody has
-   * run it, and a `deployAndExecute` simulation says whether anybody can.
+   * escrow means the swap ran, or the user's recovery did — the recovery stamps its tx on the
+   * record before waiting for the receipt, so that stamp is what tells the two apart; still there
+   * means nobody has run it, and a `deployAndExecute` simulation says whether anybody can.
    */
   private async stepSwap(record: WithdrawalRecord): Promise<void> {
     const reader = this.swapEscrowReader
@@ -516,16 +516,13 @@ export class WithdrawalTrackingService {
 
     if (balance === 0n) {
       if (!deployed) return // release not indexed yet, or balance read raced it — defer
-      const factory = target?.factory ?? record.swapEscrowFactory
-      const executed = factory ? await reader.executedTxHash(factory, record.swapEscrow) : undefined
-      if (record.phase === "recoverable" && !executed) {
-        await this.store.patch(l2TxHash, {
-          phase: "recovered",
-          recoveryTxHash: record.recoveryTxHash,
-          reorgEpoch: record.reorgEpoch,
-        })
+      if (record.recoveryTxHash) {
+        await this.store.patch(l2TxHash, { phase: "recovered", reorgEpoch: record.reorgEpoch })
         return
       }
+      // A failed log read throws and the tick retries: read as "no log" it would misreport.
+      const factory = target?.factory ?? record.swapEscrowFactory
+      const executed = factory ? await reader.executedTxHash(factory, record.swapEscrow) : undefined
       await this.store.patch(l2TxHash, {
         phase: "done",
         swapExecuteTxHash: executed ?? record.swapExecuteTxHash,

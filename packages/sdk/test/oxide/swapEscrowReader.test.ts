@@ -18,11 +18,13 @@ const ARGS = {
   nonce: `0x${"11".repeat(32)}`,
 } as const
 
-const client = (simulate: () => Promise<unknown>) =>
+const client = (simulate: () => Promise<unknown>, getContractEvents?: () => Promise<unknown>) =>
   ({
     simulateContract: vi.fn(simulate),
     readContract: vi.fn(async () => 7n),
     getCode: vi.fn(async () => "0x363d"),
+    getBlockNumber: vi.fn(async () => 100n),
+    getContractEvents: vi.fn(getContractEvents ?? (async () => [])),
   } as never)
 
 describe("L1SwapEscrowReader.deploySimulates", () => {
@@ -58,6 +60,36 @@ describe("L1SwapEscrowReader.deploySimulates", () => {
       { dai: DAI },
     )
     await expect(reader.deploySimulates(FACTORY, ARGS)).rejects.toThrow(/socket hang up/)
+  })
+})
+
+describe("L1SwapEscrowReader.executedTxHash", () => {
+  it("is undefined when no SwapEscrowExecuted log is in the window", async () => {
+    const reader = new L1SwapEscrowReader(
+      client(async () => ({})),
+      { dai: DAI },
+    )
+    await expect(reader.executedTxHash(FACTORY, ESCROW)).resolves.toBeUndefined()
+  })
+
+  it("returns the log's tx", async () => {
+    const c = client(
+      async () => ({}),
+      async () => [{ transactionHash: `0x${"ab".repeat(32)}` }],
+    )
+    const reader = new L1SwapEscrowReader(c, { dai: DAI })
+    await expect(reader.executedTxHash(FACTORY, ESCROW)).resolves.toBe(`0x${"ab".repeat(32)}`)
+  })
+
+  it("lets an RPC failure through instead of reading it as no log", async () => {
+    const c = client(
+      async () => ({}),
+      async () => {
+        throw new HttpRequestError({ url: "http://rpc", details: "socket hang up" })
+      },
+    )
+    const reader = new L1SwapEscrowReader(c, { dai: DAI })
+    await expect(reader.executedTxHash(FACTORY, ESCROW)).rejects.toThrow(/socket hang up/)
   })
 })
 
