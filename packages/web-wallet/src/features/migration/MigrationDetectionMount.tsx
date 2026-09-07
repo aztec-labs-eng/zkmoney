@@ -12,7 +12,7 @@ import { Modal } from "../../ui/Modal"
  * returns next boot until they are migrated. Detection failures are swallowed: this must never
  * break the wallet's boot. Migrate runs `IntraRollupMigrationService` for a private-balance residual.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   checkSpentViaPaylinkService,
   useAccountContext,
@@ -58,20 +58,19 @@ export function MigrationDetectionMount() {
         : undefined,
     [obsidionWallet, obsidionAccount, tokenService, contractService],
   )
-  const checkSpentRef = useRef(checkSpent)
-  checkSpentRef.current = checkSpent
 
   const refresh = useCallback(async () => {
     if (!obsidionWallet || !obsidionAccount) return
     setRefreshing(true)
     let found: Awaited<ReturnType<typeof probeAccountResiduals>>
     try {
-      found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpentRef.current)
+      found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
     } catch (error) {
       console.warn("[migration] re-probe failed:", error)
       return
     } finally {
       setRefreshing(false)
+      setScanRevision((n) => n + 1)
     }
     if (!found) {
       setResiduals([])
@@ -82,17 +81,11 @@ export function MigrationDetectionMount() {
     setPendingWithdrawals(found.pendingWithdrawals)
   }, [obsidionWallet, obsidionAccount])
 
-  // The L1 scan runs once per wallet + account. The spent check may resolve later; the reconcile
-  // effect below picks it up, and re-runs after the scan records the rows it found.
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount) return
     let cancelled = false
     void (async () => {
-      const found = await probeAccountResiduals(
-        obsidionWallet,
-        obsidionAccount,
-        checkSpentRef.current,
-      )
+      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
       if (cancelled) return
       setScanRevision((n) => n + 1)
       if (!found) return
@@ -106,7 +99,7 @@ export function MigrationDetectionMount() {
   }, [obsidionWallet, obsidionAccount])
 
   useEffect(() => {
-    if (!obsidionWallet || !checkSpent) return
+    if (!obsidionWallet) return
     void reconcilePendingPaylinks(obsidionWallet, checkSpent).catch((error) =>
       console.warn("[migration] paylink reconcile failed:", error),
     )
