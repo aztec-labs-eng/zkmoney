@@ -9,10 +9,9 @@
  * `localStorage`.
  *
  * Adapters never read the pointers per call: every tab binds its session once, in the boot path,
- * and changes it only through its own commit or sign-out, so another tab flipping the pointers can
- * never retarget this tab's writes or wipes before the storage event reaches it. Every write of the
- * tuple, and every read-then-remove of it, runs under one origin-wide lock, so a cleanup in one tab
- * cannot land between another tab's pointer and cache writes.
+ * and changes it only through its own commit or sign-out. The PXE's OPFS store admits one tab per
+ * origin, so writes here do not race another tab; only the browser-wide forget takes the session
+ * lock, to sweep its many keys without interleaving its own reads and removes.
  */
 import { withWebLock } from "./webLock"
 
@@ -22,8 +21,7 @@ const MSK_KEY = "webwallet.msk"
 const SESSION_LOCK = "webwallet.session"
 const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
 
-export const SESSION_POINTER_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY]
-/** The whole tuple: written and removed only under the session lock. */
+/** The whole tuple: the browser-wide forget removes it under the session lock. */
 export const SESSION_TUPLE_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY, MSK_KEY]
 
 const store = () => (typeof localStorage === "undefined" ? undefined : localStorage)
@@ -139,7 +137,7 @@ export function bindSessionFromPointers(): SessionBinding | null {
 export function boundSession(): SessionBinding | null {
   if (binding !== UNINITIALIZED) return binding
   if (isDevOrTest()) {
-    throw new Error("storage read before the session binding was initialised (initSessionBinding)")
+    throw new Error("storage read before the session binding was initialised (bindSessionFromPointers)")
   }
   const storageId = getActiveStorageId()
   return storageId ? { storageId, credentialId: getActiveCredentialId() } : null

@@ -5,7 +5,7 @@ import bakedProfile from "virtual:baked-config-profile"
 import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { BootSplash } from "./ui/PxeBoot"
 import { demoScenario } from "./dev/demoFlag"
-import { initSessionBinding } from "./features/identity/sessionPointerGuard"
+import { bindSessionFromPointers } from "./platform/storage/activeStorage"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too).
@@ -51,7 +51,8 @@ let bootAttempt: Promise<WebBootConfig> | undefined
  */
 async function resolveAndSeed(): Promise<WebBootConfig> {
   const resolved = await resolveBootConfig({ bakedProfile })
-  initSessionBinding()
+  // Bind this tab to the session the pointers name, once, before anything scoped is built.
+  bindSessionFromPointers()
   const scenario = import.meta.env.DEV ? demoScenario() : null
   if (scenario) {
     const { seedDemo } = await import("./dev/seedDemo")

@@ -13,13 +13,10 @@ import {
   clearActiveCredentialId,
   clearActiveStorage,
   clearCachedMsk,
-  getActiveCredentialId,
-  getActiveStorageId,
   readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
   storageIdFromSecret,
-  withSessionLock,
   writeCachedMsk,
   type CachedMsk,
   type SessionBinding,
@@ -131,16 +128,6 @@ export type StoredAccountSnapshot =
 const hexBytes = (hex: string) => new Uint8Array(Buffer.from(hex.replace(/^0x/i, ""), "hex"))
 const sameHex = (a: string, b: string) =>
   a.replace(/^0x/i, "").toLowerCase() === b.replace(/^0x/i, "").toLowerCase()
-const sameCache = (a: CachedMsk, b: CachedMsk) =>
-  a.storageId === b.storageId && a.credentialId === b.credentialId && a.msk === b.msk
-const sameSession = (a: SessionBinding | null, b: SessionBinding | null) =>
-  a === b || (!!a && !!b && a.storageId === b.storageId && a.credentialId === b.credentialId)
-/** Whether the pointers on disk name `session` right now (none at all, for no session). */
-const pointersName = (session: SessionBinding | null) =>
-  session
-    ? getActiveStorageId() === session.storageId && getActiveCredentialId() === session.credentialId
-    : getActiveStorageId() === null && getActiveCredentialId() === null
-
 export type WebAlphaAuthServiceOptions = {
   storage: IStorageAdapter
   /** Production: `"auth.zk.money"` (via related-origins). Dev/e2e: `"localhost"`. */
@@ -382,7 +369,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (this.epoch !== epoch) return
     if (proof.kind === "unknown") return
     if (proof.kind === "invalid") {
-      await this.dropInvalidCache(cache, session, epoch)
+      this.dropInvalidCache(cache, session)
       return
     }
     this.msk = proof.msk
@@ -391,30 +378,22 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Compare-and-remove under the session lock: the tuple goes only while the pointers still name
-   * this tab's own session (none, for an unbound tab) and the cache is still the one this restore
-   * read. A tuple another tab committed is that tab's, and the pointer guard settles it.
+   * Drop a cache that failed its proof. When the failed tuple names this tab's own bound session
+   * the whole session goes (the account it points at is not this key's); otherwise only the blob
+   * goes. One tab per origin, so a plain removal is enough — no cross-tab compare-and-remove.
    */
-  private dropInvalidCache(
-    cache: CachedMsk,
-    session: SessionBinding | null,
-    epoch: number,
-  ): Promise<void> {
-    return withSessionLock(async () => {
-      const now = readCachedMsk()
-      if (this.epoch !== epoch || !pointersName(session) || !now || !sameCache(now, cache)) return
-      if (
-        session &&
-        cache.storageId === session.storageId &&
-        cache.credentialId === session.credentialId
-      ) {
-        clearActiveStorage()
-        bindSession(null)
-      } else {
-        // A blob for another session, or one with no session at all: the blob goes, nothing else.
-        clearCachedMsk()
-      }
-    })
+  private dropInvalidCache(cache: CachedMsk, session: SessionBinding | null): void {
+    if (
+      session &&
+      cache.storageId === session.storageId &&
+      cache.credentialId === session.credentialId
+    ) {
+      clearActiveStorage()
+      bindSession(null)
+    } else {
+      // A blob for another session, or one with no session at all: the blob goes, nothing else.
+      clearCachedMsk()
+    }
   }
 
   /**
@@ -574,37 +553,36 @@ export class WebAlphaAuthService implements AlphaAuthService {
     await this.commit(input)
   }
 
-  /** `stillOwns`, checked under the lock, lets a ceremony that outlived its session write nothing. */
+  /** `stillOwns` lets a ceremony that outlived its session (a commit or clear landed while its
+   * prompt was open) write nothing. The writes are synchronous, so one tab needs no lock. */
   private async commit(input: CommitSecretInput, stillOwns?: () => boolean): Promise<boolean> {
     const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
     const credentialId = this.providerCredential.get(input.authProvider)
-    return withSessionLock(async () => {
-      if (stillOwns && !stillOwns()) return false
-      this.epoch++
-      this.restoreSuppressed = false
-      this.msk = input.secretKey
-      this.authProvider = input.authProvider
-      this.derivedKeys.clear()
-      bindSession({ storageId, credentialId: credentialId ?? null })
-      try {
-        setActiveStorageId(storageId)
-        if (credentialId) {
-          setActiveCredentialId(credentialId)
-          writeCachedMsk({ v: 1, storageId, credentialId, msk: input.secretKey.toString() })
-        } else {
-          clearActiveCredentialId()
-          clearCachedMsk()
-        }
-      } catch (err) {
-        try {
-          clearActiveStorage()
-        } catch {
-          // The store refused the writes; it refuses the removals too.
-        }
-        console.warn("session not persisted; the key stays in memory for this tab only", err)
+    if (stillOwns && !stillOwns()) return false
+    this.epoch++
+    this.restoreSuppressed = false
+    this.msk = input.secretKey
+    this.authProvider = input.authProvider
+    this.derivedKeys.clear()
+    bindSession({ storageId, credentialId: credentialId ?? null })
+    try {
+      setActiveStorageId(storageId)
+      if (credentialId) {
+        setActiveCredentialId(credentialId)
+        writeCachedMsk({ v: 1, storageId, credentialId, msk: input.secretKey.toString() })
+      } else {
+        clearActiveCredentialId()
+        clearCachedMsk()
       }
-      return true
-    })
+    } catch (err) {
+      try {
+        clearActiveStorage()
+      } catch {
+        // The store refused the writes; it refuses the removals too.
+      }
+      console.warn("session not persisted; the key stays in memory for this tab only", err)
+    }
+    return true
   }
 
   isUnlocked(): boolean {
@@ -644,7 +622,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const msk = await selectRecoveredMsk(recovered, deriveAddress)
     const committed = await this.commit(
       { secretKey: msk, authProvider: recovered.authProvider },
-      () => this.epoch === epoch && sameSession(boundSession(), session) && pointersName(session),
+      () => this.epoch === epoch,
     )
     if (!committed) throw new SessionChangedError()
   }
