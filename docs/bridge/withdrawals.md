@@ -78,7 +78,7 @@ submitting → l2_mined → awaiting_proven → finalizing_l1 → done
 | `finalizing_l1` | The L2 receipt is proven or finalized and the client is polling the L1 Portal for release. | Proven/finalized L2 receipt. |
 | `swapping` | Swap-on-withdraw only. The Portal released the DAI to the withdrawal's swap escrow and the client is watching the escrow for a relayer's `SwapEscrowFactory.deploy`. | `$isWithdrawalSpent == true` on a record that burned to an escrow; the escrow still holds DAI. |
 | `recoverable` | Swap-on-withdraw only. The escrow holds DAI its route cannot deliver: a `deployAndExecute` simulation reverts (the fill would miss the slippage floor, or the ETH recipient rejects ETH). `recoverERC20` is the exit. Returns to `swapping` if a later simulation fills. | Escrow DAI balance above zero and `eth_call factory.deployAndExecute(args)` reverting. |
-| `recovered` | Swap-on-withdraw only. The user's `recoverERC20` moved the escrow's DAI to the address they chose. Terminal. | Confirmed recovery receipt, or an emptied deployed escrow with no `SwapEscrowExecuted` log. |
+| `recovered` | Swap-on-withdraw only. The user's `recoverERC20` moved the escrow's DAI to the address they chose. Terminal. | Confirmed recovery receipt, or an emptied deployed escrow with a `SwapEscrowRecovered` log. |
 | `done` | The L1 payout completed: the Portal reports the withdrawal id spent on a direct withdrawal, or the escrow ran its swap on a swap-on-withdraw. The L1 release transaction hash is attached only when it can be resolved unambiguously. | `OxidePortal.$isWithdrawalSpent(withdrawalId) == true`, plus an emptied deployed escrow (`SwapEscrowExecuted`) on a swap. |
 
 The tracker derives the finalization key lazily because the burn's indexed effect can lag its mined

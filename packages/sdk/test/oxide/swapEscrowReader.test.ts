@@ -93,6 +93,42 @@ describe("L1SwapEscrowReader.executedTxHash", () => {
   })
 })
 
+describe("L1SwapEscrowReader.recoveredTxHash", () => {
+  it("is undefined when no SwapEscrowRecovered log is in the window", async () => {
+    const reader = new L1SwapEscrowReader(
+      client(async () => ({})),
+      { dai: DAI },
+    )
+    await expect(reader.recoveredTxHash(ESCROW)).resolves.toBeUndefined()
+  })
+
+  it("returns the log's tx and target, read from the escrow itself", async () => {
+    const c = client(
+      async () => ({}),
+      async () => [{ transactionHash: `0x${"ab".repeat(32)}`, args: { target: ARGS.recipient } }],
+    )
+    const reader = new L1SwapEscrowReader(c, { dai: DAI })
+    await expect(reader.recoveredTxHash(ESCROW)).resolves.toEqual({
+      txHash: `0x${"ab".repeat(32)}`,
+      target: ARGS.recipient,
+    })
+    expect(c.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ address: ESCROW, eventName: "SwapEscrowRecovered" }),
+    )
+  })
+
+  it("lets an RPC failure through instead of reading it as no log", async () => {
+    const c = client(
+      async () => ({}),
+      async () => {
+        throw new HttpRequestError({ url: "http://rpc", details: "socket hang up" })
+      },
+    )
+    const reader = new L1SwapEscrowReader(c, { dai: DAI })
+    await expect(reader.recoveredTxHash(ESCROW)).rejects.toThrow(/socket hang up/)
+  })
+})
+
 describe("L1SwapEscrowReader reads", () => {
   it("reads the escrow's DAI balance and code presence", async () => {
     const c = client(async () => ({}))

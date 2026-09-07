@@ -34,9 +34,6 @@ const RUN_IT_YOURSELF = "It's taking longer than usual, so you can run the swap 
 const AWAITING_OWN_SWAP =
   "Your swap transaction has been sent. Waiting for it to confirm and for the recipient to be paid."
 
-const AWAITING_OWN_RECOVERY =
-  "Your recovery transaction has been sent. Waiting for it to confirm and for the DAI to reach the address you chose."
-
 /** Undefined where there is no wait left to explain: a released withdrawal, or one with no error to show. */
 export function waitingNote(record: WithdrawalRecord): string | undefined {
   switch (record.phase) {
@@ -57,7 +54,7 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
       if (record.swapExecuteTxHash) return AWAITING_OWN_SWAP
       return canSelfExecuteSwap(record) ? `${AWAITING_SWAP} ${RUN_IT_YOURSELF}` : AWAITING_SWAP
     case "recoverable":
-      return record.recoveryTxHash ? AWAITING_OWN_RECOVERY : unswappableCopy(record)
+      return unswappableCopy(record)
     case "failed":
       return record.error
     case "done":
