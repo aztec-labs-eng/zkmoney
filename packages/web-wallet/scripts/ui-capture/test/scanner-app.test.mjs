@@ -23,6 +23,39 @@ async function focusWithin(page, modal) {
   assert(await modal.evaluate((node) => node.contains(document.activeElement)), "Tab stays in the visible native dialog")
 }
 
+async function pixelDifference(page, current, original) {
+  return page.evaluate(async ({ current, original }) => {
+    const decode = async (encoded) => {
+      const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }))
+      const canvas = document.createElement("canvas")
+      canvas.width = bitmap.width; canvas.height = bitmap.height
+      const context = canvas.getContext("2d")
+      context.drawImage(bitmap, 0, 0)
+      bitmap.close()
+      return context.getImageData(0, 0, canvas.width, canvas.height)
+    }
+    const [a, b] = await Promise.all([decode(current), decode(original)])
+    const dimensions = { current: { width: a.width, height: a.height }, original: { width: b.width, height: b.height } }
+    if (a.width !== b.width || a.height !== b.height) return { dimensions, dimensionMismatch: true }
+    let count = 0, maxChannelDelta = 0, left = a.width, top = a.height, right = -1, bottom = -1
+    for (let i = 0; i < a.data.length; i += 4) {
+      let differs = false
+      for (let channel = 0; channel < 4; channel++) {
+        const delta = Math.abs(a.data[i + channel] - b.data[i + channel])
+        maxChannelDelta = Math.max(maxChannelDelta, delta)
+        differs ||= delta !== 0
+      }
+      if (differs) {
+        count++
+        const x = (i / 4) % a.width, y = Math.floor(i / 4 / a.width)
+        left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y)
+      }
+    }
+    return { dimensions, differentPixels: count, maxChannelDelta, bounds: count ? { x: left, y: top, width: right - left + 1, height: bottom - top + 1 } : null }
+  }, { current: current.toString("base64"), original: original.toString("base64") })
+}
+
 async function connectGeometry(page) {
   await page.evaluate(() => document.fonts.ready)
   const geometry = await page.locator(".ww-connect__identity").evaluate((node) => {
@@ -255,18 +288,26 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         assert.equal(geometry.lines.length, 1, "desktop identity keeps its existing single line")
         assert.equal(geometry.style.overflowWrap, "normal")
         const title = await page.locator(".ww-connect__identity").elementHandle()
-        const current = await page.screenshot({ animations: "disabled" })
+        // Exclude the unrelated shell search edge, whose antialiasing varies on unchanged DOM.
+        const clip = await page.locator(".ww-flow").filter({ has: page.locator(".ww-connect__identity") }).boundingBox()
+        const current = await page.screenshot({ clip, animations: "disabled" })
         await title.evaluate((node) => node.removeAttribute("class"))
         const originalStyle = await title.evaluate((node) => {
           const style = getComputedStyle(node)
           return { overflowWrap: style.overflowWrap, overflow: style.overflow, whiteSpace: style.whiteSpace, textOverflow: style.textOverflow }
         })
-        const original = await page.screenshot({ animations: "disabled" })
+        const original = await page.screenshot({ clip, animations: "disabled" })
+        await writeFile(path.join(output, "desktop-parity-current.png"), current)
+        await writeFile(path.join(output, "desktop-parity-original.png"), original)
+        report.screenshots.push("desktop-parity-current.png", "desktop-parity-original.png")
+        const parity = { region: "connect destination", clip, difference: await pixelDifference(page, current, original), currentSha256: createHash("sha256").update(current).digest("hex"), originalSha256: createHash("sha256").update(original).digest("hex") }
+        report.desktopParity = parity
+        await writeFile(path.join(output, "desktop-parity.json"), JSON.stringify(parity, null, 2))
         assert.deepEqual(geometry.style, originalStyle, "desktop computed identity styling is unchanged")
-        assert(current.equals(original), "desktop destination pixels match the original classless markup")
+        assert(current.equals(original), "desktop destination-region pixels match the original classless markup")
         await title.evaluate((node) => node.className = "ww-connect__identity")
         await shot(page, "payload-connect-desktop")
-        report.cases.push({ name: "payload-connect-desktop", passed: true, geometry, desktopSha256: createHash("sha256").update(current).digest("hex"), originalSha256: createHash("sha256").update(original).digest("hex") })
+        report.cases.push({ name: "payload-connect-desktop", passed: true, geometry, parity })
       } finally { await context.close() }
     }
     for (const state of ["nameless", "pending"]) {
