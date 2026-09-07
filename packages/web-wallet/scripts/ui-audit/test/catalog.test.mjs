@@ -182,3 +182,31 @@ test("source approval cannot be embedded in a specification or lose its input id
     assert.throws(() => validateManifest({ ...manifest, sourceApprovalInput: input }), /external approval input/)
   }
 })
+
+
+test("reconciliation binds original assertions to real states and pinned focused tests", async (t) => {
+  const f = await repoFixture(t)
+  const data = {
+    schemaVersion: 1, counts: { originalAssertions: 1, phase0Regressions: 0 },
+    testFiles: [{ path: "fixture.txt", sha256: hash("synthetic fixture input") }],
+    assertions: [{ id: "original-1", description: "Synthetic original assertion", limits: "No actual wallet evidence", status: "planned_not_verified", captureStates: [{ planId: "test", files: ["screen.png"] }], focusedTests: [{ path: "fixture.txt" }], externalGateIds: ["device"] }],
+    phase0Regressions: [],
+  }
+  await writeFile(path.join(f.worktree, "assertions.json"), jsonBytes(data))
+  f.git("add", "assertions.json")
+  f.git("commit", "-qm", "Add synthetic reconciliation")
+  await writeFile(f.specFile, jsonBytes({ ...f.spec, reconciliationPath: "assertions.json", inputPaths: [...f.spec.inputPaths, "assertions.json"], assertions: [{ id: "original-1", description: "Synthetic assertion", cellIds: ["test/phone"] }] }))
+  const manifest = await freezeManifest(f.specFile, f.worktree)
+  assert.deepEqual(manifest.reconciliation.data, data)
+  for (const mutate of [
+    (m) => { m.reconciliation.data.assertions[0].captureStates[0].files = ["absent.png"] },
+    (m) => { m.reconciliation.data.testFiles[0].sha256 = hash("changed test") },
+    (m) => { m.reconciliation.data.assertions[0].status = "pass" },
+    (m) => { m.reconciliation.data.assertions.push(m.reconciliation.data.assertions[0]); m.reconciliation.data.counts.originalAssertions++ },
+    (m) => { m.assertions = [] },
+  ]) {
+    const changed = structuredClone(manifest)
+    mutate(changed)
+    assert.throws(() => validateManifest(changed), /capture state|Focused test|declare acceptance|Duplicate reconciliation|assertion cells/)
+  }
+})

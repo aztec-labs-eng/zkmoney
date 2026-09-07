@@ -1,3 +1,4 @@
+import { validateReconciliation } from "./reconciliation.mjs"
 import { realpath } from "node:fs/promises"
 import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
@@ -116,6 +117,7 @@ export function validateManifest(manifest) {
     requireThat(nonempty(assertion.description) && Array.isArray(assertion.cellIds) && assertion.cellIds.length > 0, `Assertion requires a description and cell references: ${assertion.id}`)
     for (const id of assertion.cellIds) requireThat(cellIds.has(id), `Unknown assertion cell: ${id}`)
   }
+  validateReconciliation(manifest)
   return manifest
 }
 
@@ -132,6 +134,13 @@ export async function freezeManifest(specFile, worktree, approvalFile) {
     requireThat(parsed.sha256 === record.sha256, "Source approval changed while reading")
     approval = { sourceApproval: parsed.value, sourceApprovalInput: record }
   }
+  let reconciliation
+  if (spec.value.reconciliationPath !== undefined) {
+    const record = await pinnedFile(root, spec.value.reconciliationPath)
+    const parsed = await readJson(path.join(root, record.path))
+    requireThat(record.sha256 === parsed.sha256, "Reconciliation changed while reading")
+    reconciliation = { ...record, data: parsed.value }
+  }
   const plans = []
   for (const entry of spec.value.plans) {
     const record = await pinnedFile(root, entry.path)
@@ -142,7 +151,7 @@ export async function freezeManifest(specFile, worktree, approvalFile) {
   }
   const inputs = []
   for (const file of trackedInputs(root, spec.value.inputPaths)) inputs.push(await pinnedFile(root, file))
-  const manifest = { ...spec.value, ...approval, schemaVersion: 1, createdAt: new Date().toISOString(), specification: { path: spec.path, sha256: spec.sha256 }, source, plans, inputs, runtimeInputs: await runtimeInputs(root, spec.value.runtimeInputRoots), cells: expandCells(spec.value) }
+  const manifest = { ...spec.value, ...approval, ...(reconciliation ? { reconciliation } : {}), schemaVersion: 1, createdAt: new Date().toISOString(), specification: { path: spec.path, sha256: spec.sha256 }, source, plans, inputs, runtimeInputs: await runtimeInputs(root, spec.value.runtimeInputRoots), cells: expandCells(spec.value) }
   delete manifest.matrices
   delete manifest.inputPaths
   validateManifest(manifest)

@@ -44,6 +44,20 @@
       "action": "screenshot",
       "file": "confirm-tag-controls.png",
       "state": "Long tag and reachable Login control in the preview; no login submitted"
+    },
+    {
+      "action": "goto",
+      "path": "/auth/google/callback?demo=onboarding"
+    },
+    {
+      "action": "waitFor",
+      "text": "Sign-in complete \u2014 you can close this window.",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "callback-without-popup.png",
+      "state": "Direct callback with no token or active popup; no Google sign-in or valid authentication result"
     }
   ],
   "finalScreenshot": false

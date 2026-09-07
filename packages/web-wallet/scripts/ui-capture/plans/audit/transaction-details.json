@@ -79,6 +79,45 @@
       "action": "press",
       "selector": ".ww-txd",
       "key": "Escape"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "All",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Reclaim funds",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Recover payment",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "reclaim-confirmation.png",
+      "state": "Stored expired creator link reclaim confirmation; no recovery submitted"
+    },
+    {
+      "action": "reachable",
+      "selector": "dialog[open][aria-label=\"Recover payment\"] button:has-text(\"Reclaim funds\")"
+    },
+    {
+      "action": "screenshot",
+      "file": "reclaim-control.png",
+      "state": "Stored creator reclaim control; demo packet is not used for an operation"
+    },
+    {
+      "action": "press",
+      "role": "dialog",
+      "name": "Recover payment",
+      "exact": true,
+      "key": "Escape"
     }
   ],
   "finalScreenshot": false

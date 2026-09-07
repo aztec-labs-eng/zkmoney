@@ -26,8 +26,12 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-activity__list",
+      "selector": ".ww-panel__scroll",
       "top": "end"
+    },
+    {
+      "action": "reachable",
+      "selector": ".ww-activity__list > .ww-contacts__section:last-child .ww-activity__group > :last-child"
     },
     {
       "action": "screenshot",
