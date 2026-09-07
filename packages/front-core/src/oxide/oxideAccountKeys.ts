@@ -62,7 +62,9 @@ function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bi
 
 /** The secp256k1 bootstrap EOA that owns the L1 account before the R1 handover and signs the upgrade digest. */
 export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
-  return privateKeyToAccount(bytes32(deriveScalar(masterSecret, OXIDE_L1_BOOTSTRAP_KEY_LABEL, secp256k1.CURVE.n)))
+  return privateKeyToAccount(
+    bytes32(deriveScalar(masterSecret, OXIDE_L1_BOOTSTRAP_KEY_LABEL, secp256k1.CURVE.n)),
+  )
 }
 
 /**
@@ -109,12 +111,6 @@ export function deriveStealthKey(masterSecret: FieldLike): { scalar: bigint; pub
   }
 }
 
-/**
- * The recovery key committed in one swap-on-withdraw escrow. The escrow args, `swapNonce` included,
- * are public in the L1-operation broadcast, so the master secret is the only hidden input: without
- * it no two escrows' recovery addresses can be related (an additive tweak of the stealth key, as a
- * SIPA uses, would be invertible here). Re-derivable from the record's `swapNonce`; never persisted.
- */
 export function deriveSwapEscrowRecoveryKey(
   masterSecret: FieldLike,
   swapNonce: Hex,
