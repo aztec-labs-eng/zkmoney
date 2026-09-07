@@ -386,7 +386,7 @@ export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
  * gas for a deploy-and-swap; that calibration is due when oxide first publishes `swapEscrowFactory`
  * in a mainnet manifest, which is the only thing that can offer the route there.
  *
- * TODO(benesjan): Configure this for mainnet!
+ * TODO(benesjan): Configure this for mainnet! https://linear.app/aztec-labs/issue/OX-1609
  */
 export const SWAP_ON_WITHDRAW_RELAYER_TIP = 5_000_000_000_000_000_000n
 
