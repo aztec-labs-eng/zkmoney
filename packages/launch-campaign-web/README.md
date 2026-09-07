@@ -324,9 +324,10 @@ being a Vercel team member. A push to `main` hits the project's production slot;
 deploys to the `staging` custom environment; PRs touching this package get a preview from
 ready-for-review (drafts and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR
 into previews, and removing and re-adding it re-triggers a deploy on any PR (the path filter still
-applies). The `launch-campaign-dev` label does the same and additionally aliases each of that PR's
-preview deploys to `launch.dev.zk.money`, the dev tier (last labeled PR deployed wins; the domain
-lives in `iac/launch-campaign/dns.tf`). For uncommitted work, `pnpm deploy:frontend <dev|staging|prod>` does the same
+applies). The auto dev tier is retired: `launch.dev.zk.money` is no longer deployed on a label
+(only one PR ever used it). Dev is hand-deployed when needed — `pnpm deploy:backend dev` and
+`pnpm publish:frontend dev` (AWS) — and a staging-backed preview covers per-PR review. For
+uncommitted work, `pnpm deploy:frontend <dev|staging|prod>` does the same
 from a laptop: pull that environment's env, build, deploy prebuilt, re-point its domain (dev is
 the preview environment + launch.dev.zk.money, staging the staging custom environment +
 launch.staging.zk.money, prod the production slot). Build/output settings and the external `/api` rewrites are pinned in `vercel.ts`, which
