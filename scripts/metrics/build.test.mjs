@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { checkMetricsArtifact, metricsBuildTarget } from "./build.mjs"
+import { checkMetricsArtifact, metricsBuildPlugin, metricsBuildTarget } from "./build.mjs"
 
 test("production build mode alone never selects production metrics", () => {
   assert.equal(
@@ -17,7 +17,7 @@ test("production build mode alone never selects production metrics", () => {
   )
 })
 
-test("the explicit deployment target controls hosted and desktop destinations", () => {
+test("the explicit deployment target controls hosted destinations", () => {
   assert.equal(
     metricsBuildTarget(
       { VITE_METRICS_ENVIRONMENT: "production", VITE_ZKMONEY_API_URL: "/svc/usage" },
@@ -118,9 +118,69 @@ test("Playwright's reserved ingest works in staging tests but cannot be publishe
   const dir = mkdtempSync(join(tmpdir(), "metrics-e2e-"))
   const file = join(dir, "metrics-target.json")
   try {
-    assert.throws(() => checkMetricsArtifact(file, "preview"), /update or rebase.*rebuild/)
+    assert.throws(() => checkMetricsArtifact(file, "preview"), /VITE_METRICS_ENVIRONMENT.*rebuild/)
     writeFileSync(file, JSON.stringify(metricsBuildTarget(env, "wallet")))
     assert.throws(() => checkMetricsArtifact(file, "preview"), /hosted wallet proxy/)
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test("wallet builds without a metrics target keep their endpoint but cannot be published", () => {
+  const dir = mkdtempSync(join(tmpdir(), "metrics-untargeted-"))
+  const file = join(dir, "metrics-target.json")
+  const env = { VITE_ZKMONEY_API_URL: "https://configured.example/v1/usage" }
+  try {
+    const plugin = metricsBuildPlugin("wallet")
+    plugin.configResolved({ env, command: "build" })
+    plugin.generateBundle.call({
+      emitFile(asset) {
+        writeFileSync(join(dir, asset.fileName), asset.source)
+      },
+    })
+    assert.equal(env.VITE_ZKMONEY_API_URL, "https://configured.example/v1/usage")
+    for (const slot of ["staging", "prod", "preview"]) {
+      assert.throws(() => checkMetricsArtifact(file, slot), /VITE_METRICS_ENVIRONMENT.*rebuild/)
+    }
+    assert.throws(
+      () =>
+        metricsBuildPlugin("wallet").configResolved({
+          env: { ...env, VITE_METRICS_ENVIRONMENT: "staging" },
+          command: "build",
+        }),
+      /Analytics URL/,
+    )
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test("targeted wallet builds and default campaign builds emit validated publish metadata", () => {
+  const dir = mkdtempSync(join(tmpdir(), "metrics-targeted-"))
+  const file = join(dir, "metrics-target.json")
+  try {
+    for (const [app, env, slot] of [
+      [
+        "wallet",
+        { VITE_METRICS_ENVIRONMENT: "staging", VITE_ZKMONEY_API_URL: "/svc/usage" },
+        "staging",
+      ],
+      [
+        "wallet",
+        { VITE_METRICS_ENVIRONMENT: "production", VITE_ZKMONEY_API_URL: "/svc/usage" },
+        "prod",
+      ],
+      ["campaign", {}, "staging"],
+    ]) {
+      const plugin = metricsBuildPlugin(app)
+      plugin.configResolved({ env, command: "build" })
+      plugin.generateBundle.call({
+        emitFile(asset) {
+          writeFileSync(join(dir, asset.fileName), asset.source)
+        },
+      })
+      assert.equal(checkMetricsArtifact(file, slot), slot === "prod" ? "production" : "staging")
+    }
   } finally {
     rmSync(dir, { recursive: true })
   }

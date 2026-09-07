@@ -249,7 +249,8 @@ values under the same names; retargeting is a settings change plus a redeploy.
 
 There is no Predicate API key setting — the key lives in SSM and the proxy injects it
 (`resolvePredicateConfig` arms key-less on hash+chain). `VITE_ZKMONEY_API_URL` is pinned to
-`/svc/usage` by the workflows; the desktop launcher proxies that same path to the tier’s hosted wallet. `VITE_PREDICATE_BASE_URL` stays at its
+`/svc/usage` by the workflows (the desktop release bakes the absolute URL instead, since its
+loopback server has no analytics proxy), and `VITE_PREDICATE_BASE_URL` stays at its
 `/svc/predicate` default. The deploy job's first step fails the run when any required setting is
 unset for the environment: an empty value does not fall back to the table's default (`loadConfig`
 coalesces only on undefined) but bakes an empty string, which the bundle grep cannot catch either.

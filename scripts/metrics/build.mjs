@@ -61,9 +61,15 @@ export function metricsBuildPlugin(app) {
   return {
     name: "metrics-environment",
     configResolved(config) {
+      // Only explicitly targeted wallet builds participate in hosted publish checks.
+      // Other consumers of the wallet build keep their existing endpoint configuration.
+      if (app === "wallet" && config.command === "build" && !config.env.VITE_METRICS_ENVIRONMENT) {
+        return
+      }
       target = metricsBuildTarget(config.env, app, config.command)
     },
     generateBundle() {
+      if (!target) return
       this.emitFile({
         type: "asset",
         fileName: "metrics-target.json",
@@ -79,7 +85,7 @@ export function checkMetricsArtifact(file, slot) {
   const expected = ["prod", "production"].includes(slot) ? "production" : "staging"
   if (!existsSync(file)) {
     throw new Error(
-      "Metrics artifact missing: update or rebase the branch to include scripts/metrics, then rebuild the bundle",
+      "Metrics artifact missing: set VITE_METRICS_ENVIRONMENT to staging or production and rebuild",
     )
   }
   const target = JSON.parse(readFileSync(file, "utf8"))

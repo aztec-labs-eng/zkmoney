@@ -1,6 +1,6 @@
 # Metrics environments
 
-Metrics have two destinations: staging for development, previews, and staging deployments; production for released products. Wallet, campaign, and paylink-page metrics share one PostHog project within each destination. The selected blockchain network and Vite's production build mode do not determine the metrics environment.
+Hosted wallet and campaign metrics have two destinations: staging for development, previews, and staging deployments; production for released products. Wallet, campaign, and paylink-page metrics share one PostHog project within each destination. The selected blockchain network and Vite's production build mode do not determine the metrics environment.
 
 All existing data belongs to staging. Production starts with separate databases and a separate PostHog project. Environment separation is based on deployment configuration; event timestamps do not select or exclude an environment.
 
@@ -11,12 +11,9 @@ All existing data belongs to staging. Production starts with separate databases 
 | Hosted wallet, including error reports and paylink lifecycle events | Same-origin `/svc/usage`, through the staging proxy to staging `zkmoney-api` and its Postgres database | Same-origin `/svc/usage`, through the production proxy to production `zkmoney-api` and its Postgres database |
 | Campaign browser pings and reports | `https://wallet.staging.zk.money/svc/usage` | `https://wallet.zk.money/svc/usage` |
 | Paylink landing beacon | Every host except `paylink.zk.money` uses the staging wallet proxy | `paylink.zk.money` uses the production wallet proxy |
-| Desktop wallet | Manual CI builds and prerelease tags send `/svc/usage` through the launcher’s Node proxy to the hosted staging wallet proxy; local analytics remain disabled unless configured | Stable release tags use the same local path through Node to the hosted production wallet proxy |
 | Campaign facts | Dev and staging campaign databases forward to staging PostHog when enabled | The production campaign database forwards facts to production PostHog |
 
-Desktop bundle and installer jobs read the GitHub `staging` environment for manual builds and prerelease tags, and `production` for stable tags. Configure each environment’s `WEB_WALLET_*` values before enabling desktop releases. Packaging requires the matching wallet hostname or its parent RP ID (`wallet.zk.money` / `zk.money` for production, `wallet.staging.zk.money` / `staging.zk.money` for staging). Promote a prerelease by building a new stable tag; changing a GitHub release checkbox cannot change a built bundle’s destination.
-
-Desktop forwarding runs in Node so Chrome’s mapping of the wallet hostname to loopback does not redirect the upstream request. While the staging wallet’s basic-auth gate is enabled, campaign pings, paylink landing beacons, and desktop metrics cannot reach its hosted proxy. Disarm that gate for their end-to-end rollout verification. Authenticated same-origin hosted wallet requests continue to work with the gate enabled.
+While the staging wallet’s basic-auth gate is enabled, campaign pings and paylink landing beacons cannot reach its hosted proxy. Disarm that gate for their end-to-end rollout verification. Authenticated same-origin hosted wallet requests continue to work with the gate enabled.
 
 Campaign databases remain operational databases for their respective deployments. This change does not combine their users, invitations, or credentials. Error reports remain in the appropriate analytics Postgres database and are never forwarded to PostHog. Wallet consent, demo suppression, anonymous IDs, event/property allowlists, paylink peppers, and the delayed/coarsened paylink export still apply.
 
@@ -32,14 +29,14 @@ The API derives its destination from `OBSIDION_TIER`: only `prod` selects produc
 | `POSTHOG_STAGING_HOST`, `POSTHOG_PRODUCTION_HOST` | Optional environment-specific overrides of the capture host. |
 | `POSTHOG_STAGING_PROJECT_ID` | Staging project ID for verification and dashboard seeding. |
 | `POSTHOG_PRODUCTION_PROJECT_ID` | New production project ID for verification and dashboard seeding. |
-| `VITE_METRICS_ENVIRONMENT` | `staging` or `production`, selected by deployment tooling. Defaults to staging. |
-| `VITE_ZKMONEY_API_URL` | Wallet analytics endpoint; absent keeps wallet analytics disabled. Hosted wallets use `/svc/usage`. Absolute overrides must use the selected tier's wallet proxy, or a localhost proxy for development. The reserved `http://analytics.e2e.invalid` endpoint is accepted only for staging wallet tests and cannot be published. |
+| `VITE_METRICS_ENVIRONMENT` | `staging` or `production`, selected explicitly by hosted wallet deployment tooling. Campaign builds default to staging. |
+| `VITE_ZKMONEY_API_URL` | Wallet analytics endpoint; absent keeps wallet analytics disabled. Hosted wallets use `/svc/usage`. Builds with an explicit metrics environment require absolute overrides to use that tier's wallet proxy, or a localhost proxy for development. The reserved `http://analytics.e2e.invalid` endpoint is accepted only for staging wallet tests and cannot be published. |
 
 Store API values under `/obsidion/<staging|prod>/zkmoney-api/` in SSM. Store campaign values in the corresponding `launch-campaign-api-<dev|staging|prod>` Secrets Manager document. Within an environment, both services must use the same capture token and host. Tokens stay server-side. The project IDs are not credentials.
 
 Both PostHog senders stamp `metrics_environment` from deployment configuration. Client properties cannot override it. Forwarding uses the selected environment’s records and normal cursors, without a release-date filter. Campaign `--reset` replays that environment’s facts. Paylink exports keep their privacy delay and day-truncated timestamps.
 
-The Vite plugin validates the resolved environment, including dotenv overrides, and emits `metrics-target.json`. Publish commands check this file before uploading a bundle, including cached PR artifacts. A staging bundle cannot be published as production, and a production bundle cannot be published as a preview. Local development rejects a production metrics target. The campaign also requires `VITE_CAMPAIGN_ENV=prod` for a production metrics build.
+For wallet builds with an explicit `VITE_METRICS_ENVIRONMENT`, the Vite plugin validates the resolved environment, including dotenv overrides, and emits `metrics-target.json`. Wallet builds without that setting retain their configured analytics URL and emit no metrics metadata; they cannot pass hosted publish checks. This preserves the existing desktop build configuration. Campaign builds always apply the checks. Publish commands check this file before uploading a bundle, including cached PR artifacts. A staging bundle cannot be published as production, and a production bundle cannot be published as a preview. Local development rejects a production metrics target. The campaign also requires `VITE_CAMPAIGN_ENV=prod` for a production metrics build.
 
 ## Deployment and verification
 

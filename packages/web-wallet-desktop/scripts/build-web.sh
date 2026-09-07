@@ -66,7 +66,7 @@ fi
 # shell env so the vite build reads exactly what the deploy workflow would.
 BAKE_KEYS=("${REQUIRED_KEYS[@]}" VITE_APP_VERSION)
 # Optional keys, baked only when set — mirrors deploy-web-wallet.yml's optional block.
-for optional in VITE_ACCOUNT_SERVICE_URL VITE_ZKMONEY_API_URL VITE_METRICS_ENVIRONMENT VITE_GOOGLE_CLIENT_ID \
+for optional in VITE_ACCOUNT_SERVICE_URL VITE_ZKMONEY_API_URL VITE_GOOGLE_CLIENT_ID \
                 VITE_NODE_API_KEY; do
   [[ -n "${!optional:-}" ]] && BAKE_KEYS+=("$optional")
 done
