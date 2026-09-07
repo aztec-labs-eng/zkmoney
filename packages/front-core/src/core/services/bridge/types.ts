@@ -110,12 +110,6 @@ export interface WithdrawalRecord {
   /** The counterfactual SwapEscrow the burn pays into — the on-chain release recipient. */
   swapEscrow?: Address
 
-  /**
-   * Wallet randomness the escrow address commits to. With `recipient`, `swapOutput`,
-   * `swapRecoveryAddress` and `swapRelayerTip` it rebuilds the escrow args (`swapEscrowArgs`) for a
-   * self-run swap or a recovery, and the recovery key is derived from it. Written BEFORE the burn
-   * signs.
-   */
   swapNonce?: Hex
 
   /**

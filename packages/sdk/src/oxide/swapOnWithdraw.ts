@@ -102,8 +102,8 @@ export function planSwapOnWithdraw(args: {
   /** DAI the escrow pays whoever completes the swap. */
   relayerTip: bigint
   /**
-   * Fresh wallet randomness, what makes each escrow unlinkable. The caller draws it because the
-   * recovery key is derived from it before the plan exists.
+   * Per-withdrawal value the escrow address and the recovery key commit to; the caller allocates
+   * it because the recovery key is derived from it before the plan exists.
    */
   nonce: Hex
 }): SwapOnWithdrawPlan {
