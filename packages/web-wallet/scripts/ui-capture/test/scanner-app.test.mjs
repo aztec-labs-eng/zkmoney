@@ -163,9 +163,21 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         const payload = inputs.corpus[kind]
         if (kind === "connect") assert(payload.length > 300, "long connect packet uses the production mint")
         await openScan(page)
-        const before = await page.evaluate(() => history.length)
+        const before = await page.evaluate(() => {
+          window.__scannerNavigations = []
+          const push = history.pushState.bind(history)
+          history.pushState = (state, unused, url) => { window.__scannerNavigations.push(String(url)); return push(state, unused, url) }
+          return history.length
+        })
         await cameraStep(page, { operation: "payload", value: payload })
-        await page.waitForURL((url) => url.pathname === (kind === "paylink" ? "/link" : `/${kind}`))
+        await page.waitForFunction(() => window.__scannerNavigations.length > 0)
+        const target = "/" + (kind === "paylink" ? "link" : kind) + "#" + payload.split("#")[1]
+        assert.deepEqual(await page.evaluate(() => window.__scannerNavigations), [target], "one handoff preserves the full packet")
+        if (kind === "paylink") {
+          // The existing signed-in claim route consumes the fragment and replaces itself with Home.
+          await page.getByRole("dialog", { name: "Claim your payment", exact: true }).waitFor()
+          await button(page, "Accept").waitFor()
+        } else await page.waitForURL((url) => url.pathname === "/" + kind)
         await scanner(page).waitFor({ state: "detached" })
         if (kind === "connect") await button(page, "Add contact").waitFor()
         else await page.locator(".ww-modal, .ww-panel, .ww-flow").first().waitFor()
@@ -175,7 +187,7 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         assert.deepEqual(contacts, inputs.contacts, "scan opens the existing confirmation without adding a contact")
         assert.equal(await page.evaluate(() => history.length), before + 1, "one destination handoff")
         assert(await page.locator(".zkm-root").evaluate((node) => node.contains(document.activeElement) && !document.activeElement.closest(".ww-shell-header, .ww-sidebar")), "destination owns focus even when SidebarLayout unmounts")
-        if (kind !== "connect") assert.equal(new URL(page.url()).hash, payload.slice(payload.indexOf("#")), "full packet reaches the existing route")
+        if (kind === "request") assert.equal(new URL(page.url()).hash, payload.slice(payload.indexOf("#")), "request keeps its packet after the handoff")
         await shot(page, `payload-${kind}`)
         report.cases.push({ name: `payload-${kind}`, payload, passed: true })
       } finally { await context.close() }
