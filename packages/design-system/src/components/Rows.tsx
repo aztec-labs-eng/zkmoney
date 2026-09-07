@@ -59,11 +59,13 @@ export interface ContactRowProps {
   isL1?: boolean
   colors?: readonly [string, string]
   onClick?: () => void
+  /** Custom trailing content; defaults to the row chevron. */
+  trailing?: ReactNode
   className?: string
 }
 
 /** Contact list row: gradient initial avatar, gradient handle, muted subtitle, trailing chevron. */
-export function ContactRow({ tag, name, isL1 = false, colors, onClick, className }: ContactRowProps) {
+export function ContactRow({ tag, name, isL1 = false, colors, onClick, trailing, className }: ContactRowProps) {
   const hasLabel = isL1 && !!name && name.trim() !== "" && name !== "External Wallet"
   const title = isL1 ? (hasLabel ? name! : tag) : `@${tag.replace(/^@/, "").split(".")[0]}`
   const subtitle = isL1 ? (hasLabel ? tag : "Ethereum wallet") : "zk.money"
@@ -78,7 +80,7 @@ export function ContactRow({ tag, name, isL1 = false, colors, onClick, className
         <span className="zkm-contact-row__subtitle">{subtitle}</span>
       </span>
       <span className="zkm-row-spacer" />
-      <RowChevron />
+      {trailing ?? <RowChevron />}
     </button>
   )
 }
