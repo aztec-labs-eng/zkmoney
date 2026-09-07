@@ -9,6 +9,7 @@ import glow from "../assets/home/glow.svg"
 import { BrandLockup } from "./BrandLockup"
 import { LogoutModal } from "./LogoutModal"
 import { MobileMenu } from "./MobileMenu"
+import { PhoneIcon, type PhoneIconName } from "./PhoneIcon"
 import { usePhoneLayout } from "./usePhoneLayout"
 import {
   NotificationsPanel,
@@ -41,7 +42,7 @@ export function AppShell({ notice }: { notice?: ReactNode }) {
   )
 }
 
-type NavItem = { label: string; icon: string; path: string }
+type NavItem = { label: string; icon: PhoneIconName; path: string }
 
 const NAV_MAIN: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
@@ -51,6 +52,15 @@ const NAV_MAIN: NavItem[] = [
   { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
+]
+const NAV_PHONE = [
+  NAV_MAIN[0],
+  NAV_MAIN[1],
+  NAV_MAIN[2],
+  NAV_MAIN[4],
+  NAV_MAIN[3],
+  NAV_MAIN[5],
+  NAV_MAIN[6],
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 
@@ -149,7 +159,7 @@ export function SidebarLayout({
       aria-current={active === item.path ? "page" : undefined}
       onClick={() => go(item)}
     >
-      <Icon name={item.icon} size={24} />
+      {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
       <span>{item.label}</span>
     </button>
   )
@@ -168,7 +178,11 @@ export function SidebarLayout({
             aria-label="Share @tag"
             onClick={openShareTag}
           >
-            <Icon name="qr-code" size={24} color="#fff" />
+            {phone ? (
+              <PhoneIcon name="qr-code" color="#fff" />
+            ) : (
+              <Icon name="qr-code" size={24} color="#fff" />
+            )}
           </button>
           <button
             type="button"
@@ -176,13 +190,13 @@ export function SidebarLayout({
             aria-label="Close menu"
             onClick={() => setOpen(false)}
           >
-            <Icon name="x" size={24} />
+            {phone ? <PhoneIcon name="x" color="#fff" /> : <Icon name="x" size={24} />}
           </button>
         </div>
       </div>
       <hr className="ww-divider" />
       <div className="ww-sidebar__menu">
-        {NAV_MAIN.map(navButton)}
+        {(phone ? NAV_PHONE : NAV_MAIN).map(navButton)}
         <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>
@@ -196,7 +210,7 @@ export function SidebarLayout({
           setLogoutPrompt(true)
         }}
       >
-        <Icon name="logout" size={24} />
+        {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}
         <span>Logout</span>
       </button>
     </nav>
@@ -213,7 +227,12 @@ export function SidebarLayout({
       }
       onClick={() => navigate("/settings")}
     >
-      <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
+      <GradientInitialAvatar
+        name={identity.handle ?? identity.address}
+        size={40}
+        ringed={!phone}
+        style={phone ? { padding: 1, boxShadow: "inset 0 0 0 1px #9c04ff" } : undefined}
+      />
       <span className="ww-account__meta">
         {identity.handle ? (
           <>
@@ -232,7 +251,7 @@ export function SidebarLayout({
 
   return (
     <ShellActionsContext.Provider value={shellActions}>
-      <div className="ww-shell">
+      <div className={phone && location.pathname === "/" ? "ww-shell ww-shell--home" : "ww-shell"}>
         <img className="ww-shell__glow" src={glow} alt="" aria-hidden />
         {phone
           ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>
@@ -273,7 +292,7 @@ export function SidebarLayout({
                               setSearchOpen(!searchOpen)
                             }}
                           >
-                            <Icon name={searchOpen ? "x" : "search"} size={20} />
+                            <PhoneIcon name={searchOpen ? "x" : "search"} size={30} color="#fff" />
                           </button>
                         )}
                         <button
@@ -285,7 +304,7 @@ export function SidebarLayout({
                           aria-controls={open ? "wallet-menu" : undefined}
                           onClick={openMenu}
                         >
-                          <Icon name="menu" size={24} />
+                          <PhoneIcon name="menu" size={30} color="#fff" />
                         </button>
                       </>
                     )}
@@ -310,6 +329,7 @@ export function SidebarLayout({
 
 /** Bell + dropdown. Closing by any route marks everything read (mobile parity). */
 function NotificationsBell() {
+  const phone = usePhoneLayout()
   const navigate = useNavigate()
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
@@ -380,7 +400,7 @@ function NotificationsBell() {
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
       >
-        <Icon name="bell" size={24} />
+        {phone ? <PhoneIcon name="bell" color="#fff" /> : <Icon name="bell" size={24} />}
         {unreadCount > 0 && <span className="ww-notifications__bell-dot" />}
       </button>
       {open && <NotificationsPanel onClose={close} />}

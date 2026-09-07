@@ -120,6 +120,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe("phone shell", () => {
+  it.each([true, false])("keeps the correct primary action order when phone=%s", (phone) => {
+    state.phone = phone
+    render()
+    if (phone) click("Open menu")
+    expect([...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent)).toEqual([
+      "Home", "Contacts", "Deposit", ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
+      "Withdraw", "Activity", "Settings",
+    ])
+  })
+  it("scopes the new Home composition to the exact phone Home route", () => {
+    render("/send")
+    expect(host.querySelector(".ww-shell--home")).toBeNull()
+  })
   it("focuses expanded search and returns to its trigger on Escape", () => {
     render()
     expect(host.querySelector("input")).toBeNull()

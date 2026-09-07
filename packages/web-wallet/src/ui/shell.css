@@ -1025,15 +1025,34 @@
     position: static;
     width: min(402px, 100%);
     height: 100%;
-    padding: calc(40px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
-      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
+    padding: calc(40px + var(--ww-safe-area-top)) calc(40px + var(--ww-safe-area-right))
+      calc(24px + var(--ww-safe-area-bottom)) calc(40px + var(--ww-safe-area-left));
     border-right: 0;
-    background: var(--surface-sheet);
+    background: #131313;
     overscroll-behavior: contain;
+    gap: 24px;
   }
   .ww-sidebar__head-actions {
     display: flex;
-    gap: 12px;
+    gap: 20px;
+  }
+  .ww-sidebar__head-actions:has(> :nth-child(3)) {
+    gap: 8px;
+  }
+  .ww-menu-dialog .ww-sidebar > * {
+    flex-shrink: 0;
+  }
+  .ww-menu-dialog .ww-divider {
+    overflow: visible;
+    position: relative;
+    height: 0;
+  }
+  .ww-menu-dialog .ww-divider::after {
+    content: "";
+    position: absolute;
+    inset: -1px 0 auto;
+    height: 1px;
+    background: rgba(255, 255, 255, 0.1);
   }
   .ww-sidebar__menu {
     flex: none;
@@ -1086,16 +1105,21 @@
   }
   .ww-topbar .ww-account {
     margin-right: auto;
-    gap: 8px;
-    height: 44px;
-    padding-left: 2px;
-    background: transparent;
-    box-shadow: none;
+    gap: 12px;
+    height: 50px;
+    padding: 0 12px 0 5px;
+    background: var(--surface-faint);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   }
   .ww-topbar .ww-account__meta {
     flex-direction: column;
     align-items: flex-start;
     font-size: 14px;
+    gap: 2px;
+  }
+  .ww-topbar .ww-account__meta span:last-child {
+    font-size: 12px;
+    letter-spacing: 1px;
   }
   .ww-topbar .ww-account__meta span {
     max-width: 100%;
@@ -1110,25 +1134,128 @@
     max-width: none;
     padding: 14px 16px;
   }
+  .ww-shell--home > .ww-shell__glow {
+    object-fit: none;
+    object-position: calc(50% + 41.12px) 71.36px;
+  }
+  .ww-shell--home .ww-content {
+    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
+      calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
+    gap: 39px;
+  }
   .ww-home {
     flex-direction: column;
     gap: 24px;
   }
   .ww-home__wallet {
-    padding: 8px 0 0;
+    padding: 0;
     gap: 24px;
     background: none;
     box-shadow: none;
   }
-  .ww-home__wallet .zkm-quick-actions {
-    gap: 12px;
+  .ww-home__wallet .ww-home__phone-actions {
+    gap: clamp(12px, calc((100vw - 330px) / 3), 24px);
+  }
+  .ww-home__phone-actions .zkm-quick-action {
+    min-width: 0;
+  }
+  .ww-home__phone-actions .zkm-quick-action__tile {
+    width: 100%;
+    height: 70.5px;
+    color: var(--text-secondary);
+  }
+  .ww-home__balance-label {
+    line-height: normal;
   }
   .ww-home__balance-value {
-    font-size: clamp(32px, 12vw, 50px);
+    font-size: 50px;
     overflow-wrap: anywhere;
   }
   .ww-home__cta {
-    padding: 24px 16px;
+    min-height: 300px;
+    padding: 24px 32px;
+    justify-content: center;
+    background: var(--surface-faint);
+  }
+  .ww-home__deposit-art {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+  }
+  .ww-home__deposit-coins {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1253 / 582;
+    margin-bottom: -40px;
+    overflow: hidden;
+  }
+  .ww-home__cta .ww-home__deposit-coins img {
+    position: absolute;
+    top: -49.48%;
+    left: -6.23%;
+    width: 111.89%;
+    max-width: none;
+    height: 192.78%;
+  }
+  .ww-home__deposit-token {
+    position: relative;
+    flex: none;
+    margin: 3.462px 0;
+    transform: rotate(-2.11deg);
+    display: flex;
+    align-items: center;
+    gap: 5.593px;
+    box-sizing: border-box;
+    width: 188.966px;
+    height: 50.603px;
+    padding: 11.187px;
+    border: 0.744px solid rgba(189, 189, 189, 0.05);
+    border-radius: 11.187px;
+    background: rgba(132, 132, 132, 0.2);
+    /* Web Figma 10881:33998: zero-refraction glass with a 51.386px blur radius. */
+    backdrop-filter: blur(51.386px);
+    box-shadow: inset -0.744px 0 11.907px rgba(255, 255, 255, 0.25);
+  }
+  .ww-home__deposit-token-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 30.85px;
+    height: 30.85px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.2);
+  }
+  .ww-home__cta .ww-home__deposit-token-icon img {
+    width: 16px;
+    height: 16px;
+  }
+  .ww-home__deposit-token-label {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+    color: var(--text-secondary);
+    font-size: 9.772px;
+  }
+  .ww-home__deposit-token-label strong {
+    font-size: 12.437px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .ww-home__deposit-token-label small {
+    display: inline-flex;
+    align-items: center;
+    height: 14.213px;
+    padding: 0 3.553px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.1);
+    font-size: 6.31px;
+    color: #fff;
+  }
+  .ww-home > .zkm-toast {
+    width: 100%;
+    box-sizing: border-box;
   }
   .ww-home-txns {
     padding: 16px;
@@ -1139,11 +1266,6 @@
   }
   .ww-home-txns__tabs {
     gap: 20px;
-  }
-  .ww-home__rail {
-    display: flex;
-    flex: none;
-    width: 100%;
   }
   .ww-modal-overlay {
     align-items: flex-end;
