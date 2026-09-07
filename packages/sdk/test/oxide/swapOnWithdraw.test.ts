@@ -58,7 +58,7 @@ describe("planSwapOnWithdraw", () => {
       abi: SwapEscrowFactoryAbi,
       data: result.deployCalldata,
     }) as { functionName: string; args: readonly [Record<string, unknown>] }
-    expect(decoded.functionName).toBe("deploy")
+    expect(decoded.functionName).toBe("deployAndExecute")
     expect(decoded.args[0]).toMatchObject({
       route: SwapRoute.USDT,
       recipient: expect.stringMatching(new RegExp(RECIPIENT, "i")),
@@ -170,8 +170,9 @@ describe("sandboxSwapOnWithdrawQuote", () => {
 describe("swap escrow self-execution and recovery calls", () => {
   const SIG = `0x${"ab".repeat(65)}` as const
   const TARGET = "0x000000000000000000000000000000000000d00d"
+  const DEADLINE = 1_800_000_000n
 
-  it("execute is the same factory.deploy the broadcast carries", () => {
+  it("execute is the same factory.deployAndExecute the broadcast carries", () => {
     const result = plan()
     const call = buildSwapEscrowExecuteCall(FACTORY, result.escrowArgs)
     expect(call).toEqual({ to: FACTORY, data: result.deployCalldata })
@@ -188,16 +189,16 @@ describe("swap escrow self-execution and recovery calls", () => {
       target: TARGET,
       token: DAI,
       nonce: OTHER_NONCE,
+      deadline: DEADLINE,
     })
     expect(call.to).toBe(result.escrow)
     const decoded = decodeFunctionData({ abi: SwapEscrowAbi, data: call.data })
     expect(decoded.functionName).toBe("recoverERC20")
-    expect((decoded.args as readonly string[]).map((a) => a.toLowerCase())).toEqual([
-      SIG,
-      TARGET,
-      DAI,
-      OTHER_NONCE,
-    ])
+    expect(
+      (decoded.args as readonly (string | bigint)[]).map((a) =>
+        typeof a === "string" ? a.toLowerCase() : a,
+      ),
+    ).toEqual([SIG, TARGET, DAI, OTHER_NONCE, DEADLINE])
   })
 
   it("deploys an escrow without code first, atomically, through Multicall3", () => {
@@ -211,6 +212,7 @@ describe("swap escrow self-execution and recovery calls", () => {
       target: TARGET,
       token: DAI,
       nonce: OTHER_NONCE,
+      deadline: DEADLINE,
     })
     expect(call.to).toBe(MULTICALL3_ADDRESS)
     const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data }) as {
@@ -222,7 +224,7 @@ describe("swap escrow self-execution and recovery calls", () => {
     expect(deployLeg!.target.toLowerCase()).toBe(FACTORY)
     expect(deployLeg!.allowFailure).toBe(false)
     const deploy = decodeFunctionData({ abi: SwapEscrowFactoryAbi, data: deployLeg!.callData })
-    expect(deploy.functionName).toBe("deployEscrow")
+    expect(deploy.functionName).toBe("deploy")
     expect(recoverLeg!.target.toLowerCase()).toBe(result.escrow.toLowerCase())
     expect(recoverLeg!.allowFailure).toBe(false)
     expect(

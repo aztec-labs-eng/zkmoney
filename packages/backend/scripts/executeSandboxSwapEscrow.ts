@@ -1,11 +1,11 @@
 /**
  * Complete a sandbox swap-on-withdraw by hand: deploy the escrow and run the swap through
- * `SwapEscrowFactory.deploy`, then report the recipient's output-token delta.
+ * `SwapEscrowFactory.deployAndExecute`, then report the recipient's output-token delta.
  *
- * This is the permissionless self-execution path the factory documents — anyone may call `deploy`
- * and keep the tip. The e2e needs it because the sandbox relayer cannot complete a swap at the
+ * This is the permissionless self-execution path the factory documents — anyone may call
+ * `deployAndExecute` and keep the tip. The e2e needs it because the sandbox relayer cannot complete a swap at the
  * current vendor pin: with `--allow-unprofitable` its L1-operation submitter accepts a zero-payout
- * quote, so it fires `deploy` while the escrow is still unfunded, that call no-ops, and the
+ * quote, so it fires `deployAndExecute` while the escrow is still unfunded, that call no-ops, and the
  * operation is marked `executed` for good. Fixing the ordering is an upstream oxide change
  * (https://linear.app/aztec-labs/issue/OX-905) that has a fix in review (oxide#418) but not yet at
  * the vendor pin; once it lands, this script should be revisited.
@@ -114,13 +114,13 @@ async function main(): Promise<void> {
   const hash = await walletClient.writeContract({
     address: factory,
     abi: SwapEscrowFactoryAbi,
-    functionName: "deploy",
+    functionName: "deployAndExecute",
     args: [args],
     chain: foundry,
     account,
   } as never)
   const receipt = await publicClient.waitForTransactionReceipt({ hash })
-  if (receipt.status !== "success") throw new Error(`factory.deploy reverted (${hash})`)
+  if (receipt.status !== "success") throw new Error(`factory.deployAndExecute reverted (${hash})`)
   const after = await balanceOf()
 
   console.log(`DEPLOY_TX: ${hash}`)

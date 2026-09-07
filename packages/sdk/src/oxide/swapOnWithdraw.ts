@@ -11,7 +11,7 @@ import {
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { encodeFunctionData, isAddressEqual, multicall3Abi, zeroAddress } from "viem"
+import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
@@ -37,10 +37,10 @@ export interface SwapOnWithdrawPlan {
   /** The counterfactual escrow the withdrawal must burn to. */
   escrow: Address
   /** The values the escrow address commits to. Persist them with the withdrawal record: they
-   *  rebuild the factory `deploy` call if the broadcast ever has to be re-sent by hand (relayers
-   *  only retain its calldata for the submitted→finalized window). */
+   *  rebuild the factory `deployAndExecute` call if the broadcast ever has to be re-sent by hand
+   *  (relayers only retain its calldata for the submitted→finalized window). */
   escrowArgs: SwapEscrowArgs
-  /** `SwapEscrowFactory.deploy(escrowArgs)` calldata — the broadcast payload. */
+  /** `SwapEscrowFactory.deployAndExecute(escrowArgs)` calldata — the broadcast payload. */
   deployCalldata: Hex
 }
 
@@ -107,9 +107,6 @@ export function planSwapOnWithdraw(args: {
    */
   nonce: Hex
 }): SwapOnWithdrawPlan {
-  if (isAddressEqual(args.recoveryAddress, zeroAddress)) {
-    throw new Error("planSwapOnWithdraw: recoveryAddress must be nonzero")
-  }
   // The factory executes only once the escrow balance EXCEEDS the tip, so a swap input at or below
   // zero leaves the operation deferring forever.
   const swapInput = swapInputAmount(args.amount, args)
@@ -140,18 +137,18 @@ export interface SwapEscrowCall {
   data: Hex
 }
 
-/** `SwapEscrowFactory.deploy(args)`: run the swap and keep the tip — the permissionless self-execution path. */
+/** `SwapEscrowFactory.deployAndExecute(args)`: run the swap and keep the tip — the permissionless self-execution path. */
 export function buildSwapEscrowExecuteCall(factory: Address, args: SwapEscrowArgs): SwapEscrowCall {
   return { to: factory, data: encodeSwapEscrowDeploy(args) }
 }
 
 /**
- * `SwapEscrow.recoverERC20(signature, target, token, nonce)`, the escape hatch for DAI the committed
- * route cannot deliver. A reverting `deploy` unwinds the clone, so an escrow whose swap never ran has
- * no code: the deploy-only `deployEscrow` leg and the recovery then ride one Multicall3 `aggregate3`,
- * all-or-nothing, the way {@link buildSipaSweepCall} deploys and sweeps a SIPA. The signature comes
- * from the derived recovery key (front-core `signSipaRecovery` over the same digest as a SIPA);
- * any EOA can submit.
+ * `SwapEscrow.recoverERC20(signature, target, token, nonce, deadline)`, the escape hatch for DAI the
+ * committed route cannot deliver. A reverting `deployAndExecute` unwinds the clone, so an escrow
+ * whose swap never ran has no code: the deploy-only `deploy` leg and the recovery then ride one
+ * Multicall3 `aggregate3`, all-or-nothing, the way {@link buildSipaSweepCall} deploys and sweeps a
+ * SIPA. The signature comes from the derived recovery key (front-core
+ * `buildSwapEscrowRecoverErc20Digest` + `signSipaRecovery`); any EOA can submit.
  */
 export function buildSwapEscrowRecoverCall(params: {
   /** Whether the escrow already has code (`getCode` non-empty). */
@@ -163,12 +160,14 @@ export function buildSwapEscrowRecoverCall(params: {
   target: Address
   token: Address
   nonce: Hex
+  /** Unix seconds after which the escrow refuses the signature. */
+  deadline: bigint
   multicall3?: Address
 }): SwapEscrowCall {
   const recoverData = encodeFunctionData({
     abi: SwapEscrowAbi,
     functionName: "recoverERC20",
-    args: [params.signature, params.target, params.token, params.nonce],
+    args: [params.signature, params.target, params.token, params.nonce, params.deadline],
   })
   if (params.deployed) {
     return { to: params.escrow, data: recoverData }
@@ -179,7 +178,7 @@ export function buildSwapEscrowRecoverCall(params: {
       allowFailure: false,
       callData: encodeFunctionData({
         abi: SwapEscrowFactoryAbi,
-        functionName: "deployEscrow",
+        functionName: "deploy",
         args: [params.args],
       }),
     },
@@ -262,7 +261,7 @@ export async function sandboxSwapOnWithdrawQuote(
 
 /**
  * The L1-operation broadcast completing a swap plan: `SwapEscrowFactory` is the target, the
- * withdrawn token is the relayer's payout, the escrow `deploy` calldata is the payload. The
+ * withdrawn token is the relayer's payout, the escrow `deployAndExecute` calldata is the payload. The
  * encoder owns the tier→method mapping; dispatching on `tier.method` is the same call
  * oxide-client's `broadcastL1Operation` makes.
  */

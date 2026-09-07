@@ -6,12 +6,12 @@
  *   submitting → l2_mined → awaiting_proven → finalizing_l1 → done
  *
  * A swap-on-withdraw has one more leg: the release funds a counterfactual escrow and a relayer
- * runs the swap. The relayer is headless here too (it drops an operation whose `deploy` keeps
+ * runs the swap. The relayer is headless here too (it drops an operation whose `deployAndExecute` keeps
  * reverting and says nothing), so the tracker watches the escrow through the injected
  * `SwapEscrowReader`:
  *
  *   finalizing_l1 → swapping → done            (escrow emptied by the swap)
- *                 → swapping → recoverable       (funded, and `deploy` reverts: the route cannot deliver)
+ *                 → swapping → recoverable       (funded, and `deployAndExecute` reverts: the route cannot deliver)
  *                            → recovered         (the user's recoverERC20 emptied it; written by the recovery)
  *
  * The hook (`useWithdrawFlow`) writes the pre-mine `submitting` row, submits the
@@ -24,7 +24,7 @@
  *   - poll the injected `WithdrawalFinalizationReader.isSpent(withdrawalId)` — the
  *     authoritative L1 release signal — then best-effort resolve the L1 tx hash for
  *     the explorer link,
- *   - on a swap record, poll the escrow's DAI balance and code, and simulate `deploy`
+ *   - on a swap record, poll the escrow's DAI balance and code, and simulate `deployAndExecute`
  *     while it stays funded.
  *
  * `failed` is reachable from a pre-mine local error (owned by the hook /
@@ -138,7 +138,7 @@ export function canSelfFinalizeWithdrawal(
 }
 
 /**
- * Whether the user may run a swap record's escrow themselves. `deploy` is permissionless and
+ * Whether the user may run a swap record's escrow themselves. `deployAndExecute` is permissionless and
  * pays its caller the tip, so once the escrow has waited past `SWAP_STUCK_THRESHOLD_MS` with no
  * relayer the user is the relayer. A record that cannot rebuild its escrow args has nothing to
  * run.
@@ -502,7 +502,7 @@ export class WithdrawalTrackingService {
    * The escrow leg of a swap record. The escrow's DAI is the ground truth: gone from a deployed
    * escrow means the swap ran (or, from `recoverable`, the user's recovery did — the recovery
    * stamps its own tx, so a missing executed log settles that side); still there means nobody has
-   * run it, and a `deploy` simulation says whether anybody can.
+   * run it, and a `deployAndExecute` simulation says whether anybody can.
    */
   private async stepSwap(record: WithdrawalRecord): Promise<void> {
     const reader = this.swapEscrowReader

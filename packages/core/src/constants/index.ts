@@ -390,7 +390,7 @@ export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
  *
  * A wallet constant, like WITHDRAW_PROCESSOR_TIP: both are flat amounts agreed with oxide out of
  * band, and neither belongs in the deployment manifest. Under-pricing degrades rather than strands
- * — `deploy` is permissionless and pays its caller, so the user can always self-execute and keep
+ * — `deployAndExecute` is permissionless and pays its caller, so the user can always self-execute and keep
  * the tip.
  *
  * Sized for the sandbox, whose anvil break-even is a few DAI. Mainnet needs a value priced off L1

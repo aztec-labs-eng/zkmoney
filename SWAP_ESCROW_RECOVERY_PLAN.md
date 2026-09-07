@@ -1,6 +1,6 @@
 # Swap escrow recovery — implementation plan
 
-Oxide PR [#661](https://github.com/aztec-labs-eng/oxide/pull/661) (branch `jan/ox-1509-swapescrow-zero-amountoutminimum-lets-anyone-sandwich-a-swap`, head `c552f1aabd55cc8c19224dbfec2e6a26cbc740bf`) commits a `recoveryAddress` into `SwapEscrow.Args`, adds `recoverERC20` / `recoverETH` signed exactly like `SIPABase`, and adds `SwapEscrowFactory.deployEscrow` so a clone whose swap can never succeed still gets code. This plan wires the wallet to that: choose the recovery key at withdraw time, notice when an escrow is not being relayed, and offer the same exit sheet the SIPA deposit flow already has.
+Oxide PR [#661](https://github.com/aztec-labs-eng/oxide/pull/661) (merged to oxide `main` as `cfa1f799c161535cd7643eed77a15673a4490671`, the current pin) commits a `recoveryAddress` into `SwapEscrow.Args`, adds `recoverERC20` / `recoverETH` signed like `SIPABase` plus a signature deadline, and splits the factory into `deployAndExecute` (deploy and run the swap) and a deploy-only `deploy`, so a clone whose swap can never succeed still gets code. The plan below was written against the PR branch, where those were `deploy` and `deployEscrow` and the digest had no deadline; the as-built table records the merged names. This plan wires the wallet to that: choose the recovery key at withdraw time, notice when an escrow is not being relayed, and offer the same exit sheet the SIPA deposit flow already has.
 
 The two facts that shape it:
 
@@ -14,15 +14,15 @@ Every step names its tests. Steps 1–4 are pure TS and can proceed in parallel 
 | Step | Commit | Delta from the plan below |
 | -- | -- | -- |
 | 0 repin + port | `chore(oxide): repin to oxide #661 and adapt the swap-on-withdraw port` | The escrow prices its ETH floor from the sandbox's `$3,000` `MockV3Aggregator` (`priceFeed`), not the `$1` stub etched for the relayer, so the mock router's `1/3000` ETH rate clears the 200 bps floor as is. The ETH quote is now `0.99 × 1/3000` per DAI because the 3pool hop comes first. |
-| 1 sdk | same commit | `buildSwapEscrowRecoverCall` rides `deployEscrow` and `recoverERC20` through one Multicall3 `aggregate3` when the clone has no code (the same shape as `buildSipaSweepCall`), so recovery is one signature and one tx. The upstream factory helper below is therefore optional. |
+| 1 sdk | same commit | `buildSwapEscrowRecoverCall` rides the deploy-only `deploy` and `recoverERC20` (with its deadline) through one Multicall3 `aggregate3` when the clone has no code (the same shape as `buildSipaSweepCall`), so recovery is one signature and one tx. The upstream factory helper below is therefore optional. |
 | 2 key + record | `feat(withdraw): recovery key, escrow watch, and exits for swap-on-withdraw` | `swapEscrowTarget(record)` rebuilds `{ factory, escrow, args }`; the quote path never predicts an address, so no placeholder was needed. |
-| 3 tracker | same commit | As planned. A `recoverable` record whose `deploy` fills again returns to `swapping`. |
-| 4 orchestrators | same commit | No `deploying` stage; the digest helper's argument is now `contract`. |
+| 3 tracker | same commit | As planned. A `recoverable` record whose `deployAndExecute` fills again returns to `swapping`. |
+| 4 orchestrators | same commit | No `deploying` stage. The escrow's digest commits a deadline (one hour from signing), so it has its own builder, `buildSwapEscrowRecoverErc20Digest`, beside the SIPA one. |
 | 5 web | `feat(web-wallet): swap escrow exits in the withdrawal row and detail` | A sibling `SwapExitModal` rather than a third action on `WithdrawalExitModal`. The recovery destination is a text field in both modes, prefilled with the recipient. |
 | 6 mobile | same commit | Mobile plans no swap withdrawals, so only its phase projections changed; no exits were added. |
 | 7 docs + e2e | same commit | The swap e2e keeps the operator script for the "nobody ran it" branch (the Playwright browser has no injected L1 wallet), reads `swapping` as the release, and asserts `done` whoever ran the swap. Not done: the second (unswappable → recover) spec, and the runbook §6 sandbox walk, which needs a running sandbox. |
 
-Still open: the pin gate (`pin-pre-merge` until oxide #661 merges, then repin to the merge SHA); the second e2e spec; a sandbox walk of both exits.
+Still open: the second e2e spec; a sandbox walk of both exits.
 
 ## 0. Vendor oxide from the PR branch
 
@@ -158,7 +158,6 @@ that runs `_cloneIfAbsent` and forwards to the escrow would do the same without 
 
 ## Risks and open points
 
-- **Pin gate.** The wallet PR cannot merge to `next` until #661 is on oxide `main`; the `pin-pre-merge` label records that. A second repin to the merge SHA is a one-line follow-up.
 - **Quote path.** `withdrawQuote.tsx` predicts the escrow address for display only; with `recoveryAddress` in the args it needs either the real derived address (a passkey prompt at quote time) or a documented placeholder. Prefer the placeholder and derive only at submit.
 - **Sandbox ETH route.** The min-out is priced from the etched feed; the mock router's ETH rate has to clear it or every sandbox ETH-route withdrawal turns `recoverable`. That is also the cheapest way to exercise the recovery e2e.
 - **Pre-repin records.** Escrows committed without a recovery address are unrecoverable by construction; the UI must show the "details not stored" note rather than a dead button.
