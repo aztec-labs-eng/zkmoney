@@ -251,14 +251,34 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
     })
   })
 
-  it("opens a wallet whose key lives on a security key, which reports no backup", async () => {
-    const { service, ceremony } = laptop({ manager: "security-key", transports: ["usb"] })
-    const created = await service.createPasskey("@alice")
-    expect(created.prfSlot).toBe("first")
-    await record(service, created, "0xabc")
-    ceremony.opts.backupEligible = false
-    const recovered = await service.recoverPasskey(created.credentialId)
-    expect(recovered.candidates.first?.toString()).toBe(created.secretKey.toString())
+  it("creates and opens a wallet on a key that reports no backup from the first ceremony", async () => {
+    // A real key reports no backup at creation too, and usually returns its key material only on
+    // the chained assertion; both are set here so the whole path runs as it would in the field.
+    const { service } = laptop({
+      manager: "security-key",
+      transports: ["usb"],
+      backupEligible: false,
+      prfAtCreate: false,
+    })
+    const restore = stubLocalStorage()
+    try {
+      const created = await service.createPasskey("@alice")
+      expect(created.prfSlot).toBe("first")
+      await record(service, created, "0xabc")
+      const recovered = await service.recoverPasskey(created.credentialId)
+      expect(recovered.candidates.first?.toString()).toBe(created.secretKey.toString())
+
+      // "Opens" has to mean the anchored unlock commits it, not just that candidates came back.
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      await service.unlock(deriveFor(created.secretKey, "0xabc"))
+      expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+    } finally {
+      restore()
+    }
   })
 
   it("fails closed on a rotated (non-MSK-root) credential", async () => {
@@ -356,8 +376,8 @@ describe("WebAlphaAuthService.unlock", () => {
   it("a passkey that cannot be backed up and matches no record opens nothing", async () => {
     const restore = stubLocalStorage()
     try {
-      // The sign-in gate now lets another device's device-bound answer through, so the anchor is
-      // the only thing standing between it and a committed key. It has to be enough.
+      // At sign-in another device's answer is exempt from the backup gate, so the anchor is the
+      // only thing standing between it and a committed key. It has to be enough.
       const { service, ceremony } = laptop()
       const created = await service.createPasskey("@alice")
       await record(service, created, "0xacct")
@@ -617,9 +637,12 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
   })
 
   it("adoptKnownPasskey accepts a security key, which reports no backup", async () => {
-    const { service, ceremony } = laptop({ manager: "security-key", transports: ["usb"] })
+    const { service } = laptop({
+      manager: "security-key",
+      transports: ["usb"],
+      backupEligible: false,
+    })
     const created = await service.createPasskey("@alice")
-    ceremony.opts.backupEligible = false
     const adopted = await service.adoptKnownPasskey({
       credentialId: created.credentialId,
       pubkeyHex: created.pubkey,
@@ -1234,8 +1257,8 @@ describe("the wallet's own checks around the shared ceremony sequence", () => {
   })
 
   it("a rotated credential is refused before the gates, on recovery and on adoption", async () => {
-    // A false flag no longer refuses another device's answer, so the gate this ordering has to
-    // beat is the unreadable one.
+    // Another device's answer is exempt from the backup gate, so the gate this ordering has to
+    // beat is the unreadable-flag one.
     for (const gap of [{ prfAtAssert: false }, { backupEligible: "unknown" as const }]) {
       const { service, ceremony } = laptop()
       const created = await service.createPasskey("@alice")

@@ -147,8 +147,11 @@ name.
 
 **Campaign account** (`src/registration/campaignAccount.ts`). A WebAuthn passkey, run through
 `@obsidion/passkey-web` — the same leaf the wallet runs its passkey rules from, so both fronts apply
-one policy: which device may answer a ceremony (a laptop asks a phone over the cross-device route, a
-phone answers itself), which PRF slot becomes the master key, and the backup and provider gates. The
+one policy: which device may answer a ceremony (a laptop asks another device, a phone answers
+itself), which PRF slot becomes the master key, and the backup and provider gates. Only the
+providers the wallet has measured may create an account, and the backup gate applies to phone
+passkeys only, so a hardware security key is accepted: it holds the only copy of what it stores, and
+a laptop whose browser cannot reach a phone is offered one instead of a QR code. The
 slot's PRF output is reduced to the master key by the package's `deriveMskHexFromPrf` (pinned to
 `@obsidion/sdk`'s `Fr` derivation by shared vectors), and from that a secp256k1 "bootstrap" key is
 derived in plain `viem` (`src/registration/campaignKeys.ts`) under the `oxide:l1-bootstrap` label —

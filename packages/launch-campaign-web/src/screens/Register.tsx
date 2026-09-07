@@ -223,7 +223,7 @@ export function Register({ onClose }: { onClose: () => void }) {
 
   /**
    * Every explicit entry click starts here. On a laptop the browser is probed for a phone route and
-   * the steps are shown; the ceremony runs only on "Continue with your phone". On a phone it runs at
+   * the steps are shown; the ceremony runs only on the Continue click. On a phone it runs at
    * once. A probe that resolves after a cancel, or on an unmounted screen, is dropped.
    */
   const beginEntry = async (entry: IdentityEntry, from: From) => {

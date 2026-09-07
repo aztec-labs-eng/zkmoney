@@ -12,10 +12,16 @@ The chain is `core → contracts → sdk → front-core → wallet-mobile`. This
 
 | Folder | What it holds |
 | --- | --- |
-| `src/policy/` | No DOM. Device posture, the user-agent parser, the phone-reach probe, the provider list, the refusal errors, the refusal / phone-steps / iOS-floor copy, the environment record, the slot and route rules, the evidence gates, the two ceremony drivers, and the Aztec-free MSK derivation. |
+| `src/policy/` | No DOM. Device posture, the user-agent parser, the phone-reach probe, the provider allowlist and its display names, the refusal errors, the refusal / phone-steps / iOS-floor copy, the environment record, the slot and route rules, the authenticator-class rule, the evidence gates, the two ceremony drivers, and the Aztec-free MSK derivation. |
 | `src/ceremony/` | The DOM. `BrowserPasskeyCeremony` over `navigator.credentials` (both salts, attachment and hints, the tab slot), authenticator-data parsing, public-key recovery, byte helpers. Nothing runs at module load, so the root export is safe to import from a node process. |
 
-A change under `src/policy/` that relaxes a refusal, a gate or the provider list reaches every front that composes it, the funded wallet among them. Judge such a change against every consumer's risk, not only for parity.
+A change under `src/policy/` that relaxes a refusal, a gate or the provider allowlist reaches every front that composes it, the funded wallet among them. Judge such a change against every consumer's risk, not only for parity.
+
+Two rules are worth knowing before reading the code.
+
+**Only measured providers may create a wallet**, the same set the mobile app accepts. The check runs on the id the provider reports, per authenticator class, so a manager id on a hardware key and a key's id on a phone passkey are both refused. An absent or all-zero id passes, because iCloud reports zeros on iOS and Chromium zeros every roaming key's — so on a browser that withholds the id this is steering, not a gate, and the backup, PRF and route gates are what defend the account. `extraProviders` on the creation driver admits ids beyond that set for a consumer's browser tests, whose virtual authenticator reports a fixed id; production passes none.
+
+**The backup gate applies to phone passkeys only.** At creation the response's transports tell a security key, which holds the only copy of its credential by design, from a phone answering over QR; anything the browser describes less certainly counts as a phone and meets the gate. An assertion carries no transports, so at sign-in the gate exempts any answer from another device and the consumer's anchors decide what it opens.
 
 ## Commands
 

@@ -20,7 +20,9 @@ const PHYSICAL_TRANSPORTS: ReadonlySet<string> = new Set(["usb", "nfc", "ble", "
  */
 export function isSecurityKey(response: {
   authenticatorAttachment?: PasskeyAttachment
-  transports?: readonly string[]
+  // Required key, possibly-undefined value: only a creation response carries transports, and an
+  // assertion passed here would silently answer "not a key" on a route that holds one.
+  transports: readonly string[] | undefined
 }): boolean {
   if (response.authenticatorAttachment !== "cross-platform") return false
   const { transports } = response

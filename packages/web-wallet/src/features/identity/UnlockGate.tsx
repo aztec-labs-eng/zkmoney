@@ -131,9 +131,9 @@ export function UnlockGate({ children }: { children: ReactNode }) {
             <p
               style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45, margin: 0 }}
             >
-              Unlock with the phone that holds your passkey. Transactions are approved with the
-              passkey afterwards: on this computer when it holds a synced copy, otherwise on your
-              phone.
+              Unlock with the passkey you signed up with, on the phone or security key that holds
+              it. Transactions are approved with the passkey afterwards: on this computer when it
+              holds a synced copy, otherwise on that phone or key.
             </p>
             <IosFloorNotice />
           </div>

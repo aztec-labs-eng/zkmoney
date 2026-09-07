@@ -59,9 +59,13 @@ engineers who don't need the full harness context.
   mobile app binds the MSK to the slot chosen by the credential's **provider AAGUID**, and a reader
   on another route recovers by evaluating both slots and verifying the derived address. Unrecognized
   providers **fail closed** (wallet creation is refused) rather than risk an unrecoverable wallet.
-- **Supported today:** iCloud Keychain, Google Password Manager, 1Password, recognized FIDO2
-  security keys (YubiKey, iOS 26.4+). **Refused (fail-closed):** everything else — Proton Pass,
-  LastPass, Bitwarden, Dashlane, NordPass, Samsung Pass, Windows Hello, … .
+- **Supported today, on mobile and on the web alike:** iCloud Keychain, Google Password Manager,
+  1Password, recognized FIDO2 security keys (YubiKey; iOS 26.4+ on mobile, a laptop's own sheet on
+  the web). **Refused when the provider surfaces an id we have not measured:** Proton Pass, LastPass,
+  Bitwarden, Dashlane, NordPass, Samsung Pass, Windows Hello, … . The check runs on the id the
+  provider reports, and an absent or all-zero id is admitted, because iCloud reports zeros on iOS
+  and Chromium zeros every roaming key's — so where a browser withholds the id the provider check is
+  steering rather than a gate, and the backup, PRF and route gates carry the weight.
 - **At rest, the MSK is cached on the device that derived it:** in the iOS Keychain behind
   biometry, and on the web in the clear in the wallet origin's `localStorage`, proved against the
   stored account before it is used again (see [Where the MSK lives at rest](#where-the-msk-lives-at-rest)).
@@ -250,12 +254,27 @@ laptop refuses a local answer on every ceremony. A phone refuses another device'
 so a phone user who picks "use another device" in the sheet gets a loud refusal rather than a wrong
 slot; on a read, a phone accepts whichever route answered and lets the anchor decide.
 
-What the browser can attest is the attachment and the backup-eligible flag, so what the wallet
-enforces on a laptop is "a backup-eligible authenticator that is not this device". It cannot prove a
-phone answered; the `hybrid` hint on laptop requests steers the sheet toward one and nothing more.
-Creation also refuses a passkey whose backup flag is unset or unreadable (device-bound: no other
-device could ever read it) and a provider that returns no PRF at all, and a phone-local provider
-that evaluates only one salt. These rules, the gates, the refusals and the WebAuthn wrapper live in
+What the browser can attest is the attachment, the backup-eligible flag and the transports the
+authenticator supports, so what the wallet enforces on a laptop is "an authenticator that is not
+this device, and either backed up or a security key". It cannot prove a phone answered; the `hybrid`
+hint on laptop requests steers the sheet toward one and nothing more.
+
+A security key is told from a phone at creation by those transports: another device's answer listing
+only physical transports (USB, NFC, Bluetooth, smart card) is a key, skips the backup gate because
+it holds the only copy by design, must still return PRF, and binds `first`, the slot mobile binds,
+so a wallet made on either side opens on the other. Anything less certain — a transport the wallet
+does not know, an empty list, no list at all — counts as a phone and meets the gate. An assertion
+carries no transports, so at sign-in a passkey from another device that cannot be backed up is
+accepted when PRF works and the anchors below decide what, if anything, it opens; the device's own
+answer is still refused. Creation refuses a passkey whose backup flag is unreadable, a provider
+outside the measured set (naming it where the id is known), a provider that returns no PRF at all,
+and a phone-local provider that evaluates only one salt.
+
+Before any of that, a laptop is asked whether this browser can reach another device. A browser that
+reports no route to a phone still starts the ceremony, because it can reach a security key over USB,
+and the steps name the key instead of showing a QR code. Only a browser below the desktop floor
+(Safari before 18, Firefox before 139) is refused outright. These rules, the gates, the
+refusals and the WebAuthn wrapper live in
 [`@obsidion/passkey-web`](../../packages/passkey-web/README.md) (`src/policy/`, `src/ceremony/`),
 which the wallet composes: the wallet keeps its anchors, identity map and key cache and takes the
 ceremony sequence and every decision in it from the package.

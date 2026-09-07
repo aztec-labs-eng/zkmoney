@@ -17,7 +17,6 @@ import {
   type PhoneReach,
   type PrfCandidates,
   RotatedCredentialError,
-  type UnsupportedProvider,
   candidatePubkeys,
   candidatesFrom,
   checkRoute,
@@ -108,8 +107,8 @@ export type WebAlphaAuthServiceOptions = {
   posture?: () => DevicePosture
   /** Steering for laptop ceremonies; `null` sends none (the e2e build's virtual authenticators). */
   laptopHints?: readonly PasskeyHint[] | null
-  /** Managers refused at creation by id; defaults to the measured list. */
-  unsupportedProviders?: readonly UnsupportedProvider[]
+  /** Provider ids admitted beyond the measured set; only the e2e build passes any. */
+  extraProviders?: readonly string[]
 }
 
 /**
@@ -137,7 +136,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly rpName: string
   private readonly posture: () => DevicePosture
   private readonly laptopHints: readonly PasskeyHint[] | null | undefined
-  private readonly unsupportedProviders: readonly UnsupportedProvider[] | undefined
+  private readonly extraProviders: readonly string[] | undefined
   private readonly probeEnabled: boolean
 
   private msk?: Fr
@@ -159,7 +158,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
     this.posture = options.posture ?? currentDevicePosture
     this.laptopHints = options.laptopHints
-    this.unsupportedProviders = options.unsupportedProviders
+    this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
   }
 
@@ -411,13 +410,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }> {
     const posture = this.posture()
     updateStatus?.("Creating passkey…")
+    // `securityKey` from the driver is deliberately not persisted: every record this wallet writes
+    // says "platform". Storing the real class turns on front-core's no-anchor commit branch and the
+    // no-backup acknowledgement, which land together with the screen that warns the user.
     const { created, chained, slot, prfOutput } = await runPasskeyCreation(this.ceremony, {
       posture,
       rpId: this.rpId,
       rpName: this.rpName,
       userName: accountName,
       laptopHints: this.laptopHints,
-      unsupportedProviders: this.unsupportedProviders,
+      extraProviders: this.extraProviders,
       // The chained assertion signs the setup message, so the account's first batch costs no
       // further prompt.
       challengeForChained: async () => {

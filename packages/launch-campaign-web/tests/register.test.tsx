@@ -140,7 +140,7 @@ describe("laptop preflight", () => {
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
     expect(account.select).not.toHaveBeenCalled()
 
-    await act(async () => clickText("Continue with your phone"))
+    await act(async () => clickText("Continue"))
     await flush()
     await flush()
     expect(account.select).toHaveBeenCalledWith("create", "alice")
@@ -168,8 +168,8 @@ describe("laptop preflight", () => {
     expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps).toMatch(/security key/i)
-    // This browser can reach neither, so the steps may name neither.
-    expect(steps).not.toMatch(/phone|QR/i)
+    // The route this browser lacks may be explained, never given as the instruction.
+    expect(steps).not.toMatch(/scan|QR/i)
 
     await act(async () => clickText("Continue with your security key"))
     await flush()

@@ -7,6 +7,7 @@ import {
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
   refusalFor,
+  stepsCopyFor,
 } from "../src/policy/refusalCopy.js"
 
 const POLICY_ERRORS = [
@@ -29,7 +30,7 @@ describe("refusalFor", () => {
       expect(row.title).not.toBe(refusalFor({ name: "SomethingElse" }).title)
       titles.add(row.title)
     }
-    expect(refusalFor(new errors.UnsupportedProviderError("Acme")).title).toContain(
+    expect(refusalFor(new errors.UnsupportedProviderError("manager")).title).toContain(
       "isn't supported",
     )
     // NoPrfError and SingleSaltProviderError share one title; every other error has its own.
@@ -39,7 +40,7 @@ describe("refusalFor", () => {
   it("has a row for every policy error name and nothing else", () => {
     const names = [
       ...POLICY_ERRORS.map((Ctor) => new Ctor().name),
-      new errors.UnsupportedProviderError("Acme").name,
+      new errors.UnsupportedProviderError("manager").name,
     ]
     expect(Object.keys(REFUSAL_ROWS).sort()).toEqual(names.sort())
   })
@@ -67,29 +68,62 @@ describe("refusalFor", () => {
 })
 
 describe("copy", () => {
-  it("carries the two phone steps, a caption and both labels", () => {
+  it("carries the two steps, a caption and both labels, naming both routes", () => {
     expect(PHONE_STEPS_COPY.steps).toHaveLength(2)
     expect(PHONE_STEPS_COPY.steps[1]).toContain("QR code")
     expect(PHONE_STEPS_COPY.caption).toContain("passkey")
-    expect(PHONE_STEPS_COPY.continueLabel).toBe("Continue with your phone")
     expect(PHONE_STEPS_COPY.cancelLabel).toBe("Cancel")
+    // A laptop cannot tell where the passkey lives, so neither route may be the only one offered.
+    const shown = [...PHONE_STEPS_COPY.steps, PHONE_STEPS_COPY.caption].join(" ")
+    expect(shown).toMatch(/phone/i)
+    expect(shown).toMatch(/security key/i)
   })
 
   it("names the iOS floor", () => {
     expect(IOS_FLOOR_COPY).toContain("18.4")
   })
 
-  it("offers security-key steps where no other device can be reached", () => {
+  it("offers security-key steps where no phone can be reached", () => {
     const { noPhone } = PHONE_STEPS_COPY
     expect(noPhone.steps).toHaveLength(2)
-    const shown = [...noPhone.steps, noPhone.caption, noPhone.continueLabel].join(" ")
-    expect(shown).toMatch(/security key/i)
-    // Nothing here may send the user to a phone or a QR code: neither is reachable.
-    expect(shown).not.toMatch(/phone|QR/i)
+    // What the user is told to do may not name a route this browser lacks; the caption may still
+    // explain why the phone is out.
+    const todo = [...noPhone.steps, noPhone.continueLabel].join(" ")
+    expect(todo).toMatch(/security key/i)
+    expect(todo).not.toMatch(/scan|QR|phone/i)
+    expect(noPhone.caption).toMatch(/only copy/i)
+    // Says what to do when the passkey is on a phone this computer cannot reach, rather than
+    // claiming a key holds this wallet's key when it may not.
+    expect(noPhone.caption).toMatch(/if a phone holds your passkey/i)
+  })
+
+  it("picks the steps from what the browser said about reaching a phone", () => {
+    expect(stepsCopyFor("no-hybrid")).toBe(PHONE_STEPS_COPY.noPhone)
+    for (const reach of ["ok", "unknown", "below-floor"] as const) {
+      expect(stepsCopyFor(reach)).toBe(PHONE_STEPS_COPY)
+    }
   })
 
   it("names both routes when the wrong device answered", () => {
     expect(REFUSAL_ROWS.PhoneRequiredError!.title).toContain("security key")
     expect(new errors.PhoneRequiredError().message).toMatch(/security key/)
+  })
+
+  it("tells an unsupported key from an unsupported manager", () => {
+    // The orphan a key just wrote lives on the key, so the two refusals cannot share advice.
+    const key = new errors.UnsupportedProviderError("security-key")
+    expect(key.message).toMatch(/YubiKey 5/)
+    expect(key.message).toMatch(/FIDO2/)
+    const manager = new errors.UnsupportedProviderError("manager", {
+      providerName: "Bitwarden",
+      keyOfferable: true,
+    })
+    expect(manager.message).toMatch(/^Bitwarden/)
+    expect(manager.message).toMatch(/security key/)
+    expect(manager.providerName).toBe("Bitwarden")
+    // On a phone no key can be picked, so none is offered.
+    const onPhone = new errors.UnsupportedProviderError("manager", { keyOfferable: false })
+    expect(onPhone.message).toMatch(/^This passkey manager/)
+    expect(onPhone.message).not.toMatch(/security key/)
   })
 })
