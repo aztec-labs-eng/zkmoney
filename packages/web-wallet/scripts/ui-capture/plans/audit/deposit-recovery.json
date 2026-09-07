@@ -133,7 +133,7 @@
     },
     {
       "action": "click",
-      "selector": "[aria-label=\"Open deposit details\"]:has(.zkm-activity-row__amount:text-is(\"$18\"))"
+      "selector": "[aria-label=\"Open deposit details\"]:has(.zkm-activity-row__amount:text-is(\"+$17\"))"
     },
     {
       "action": "waitFor",
