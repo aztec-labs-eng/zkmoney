@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react"
+import { useMemo } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   recentContacts,
@@ -48,7 +48,6 @@ export function ContactsScreen() {
   const phone = usePhoneLayout()
   const { openScanner, scannerAvailable } = useShellActions()
   const back = useBack("/")
-  const scanButton = useRef<HTMLButtonElement>(null)
   const sources = useContactActivity(phone)
   const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
 
@@ -70,7 +69,7 @@ export function ContactsScreen() {
         <div className="ww-contacts__search">
           <TagSearchBar />
           {scannerAvailable && (
-            <button ref={scanButton} type="button" className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
+            <button type="button" className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
               aria-label="Scan QR code" onClick={openScanner}>
               <PhoneIcon name="scan" size={20.16} color="#fff" />
             </button>
