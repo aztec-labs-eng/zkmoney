@@ -278,7 +278,8 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       if (typeof native.peerInboxId !== "function") return []
       const peerInboxId = await native.peerInboxId()
       if (!peerInboxId) return []
-      const states = await this.client.preferences.getInboxStates([peerInboxId])
+      // Sender verification must see identities linked or revoked since the inbox was cached.
+      const states = await this.client.preferences.fetchInboxStates([peerInboxId])
       return (states?.[0]?.accountIdentifiers ?? [])
         .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
         .map((identity) => identity.identifier)

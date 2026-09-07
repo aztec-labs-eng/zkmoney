@@ -368,7 +368,8 @@ export class XmtpClientManager {
 
     const client = this.requireClient()
     try {
-      const states = await client.inboxStates(false, [peerInboxId as InboxId])
+      // Sender verification must see identities linked or revoked since the inbox was cached.
+      const states = await client.inboxStates(true, [peerInboxId as InboxId])
       return (states?.[0]?.identities ?? [])
         .filter((i: any) => i.kind === "ETHEREUM")
         .map((i: any) => i.identifier as string)
