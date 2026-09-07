@@ -280,3 +280,22 @@ resource "aws_cloudfront_distribution" "frontend" {
     }
   }
 }
+
+# The facts bus, campaign flavor of iac/deployment/ssm-facts.tf: what publish-frontend.ts needs to
+# know, resolved from SSM by CI and operators alike instead of being fed in by hand. Non-secret.
+locals {
+  frontend_facts = {
+    "frontend/bucket"                 = aws_s3_bucket.frontend.id
+    "frontend/distribution-id"        = aws_cloudfront_distribution.frontend.id
+    "frontend/site-url"               = "https://${local.site_host}"
+    "frontend/invite-distribution-id" = local.invite_enabled ? aws_cloudfront_distribution.invite[0].id : "NONE"
+  }
+}
+
+resource "aws_ssm_parameter" "frontend_fact" {
+  for_each = local.frontend_facts
+
+  name  = "/launch-campaign/${var.environment}/facts/${each.key}"
+  type  = "String"
+  value = each.value
+}

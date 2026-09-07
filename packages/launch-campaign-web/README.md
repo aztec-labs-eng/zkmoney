@@ -332,10 +332,16 @@ the preview environment + launch.dev.zk.money, staging the staging custom enviro
 launch.staging.zk.money, prod the production slot). Build/output settings and the external `/api` rewrites are pinned in `vercel.ts`, which
 fails the build loudly when `CAMPAIGN_API_ORIGIN` is missing from the pulled environment.
 
-**Front end (AWS, parallel).** `iac/launch-campaign` (`frontend.tf`, `invite.tf`) serves the same
-bundle from S3 + CloudFront at `launch-aws.<env>.zk.money`, proxying `/api/*` and `/invite/*` to
-the API, for validation ahead of any cutover; the iac README has the publish steps and the Vercel
-differences.
+**Front end (AWS).** `iac/launch-campaign` (`frontend.tf`, `invite.tf`) serves the bundle from S3
++ CloudFront (`launch-aws.<env>.zk.money` until the hostnames cut over), proxying `/api/*` and
+`/invite/*` to the API. Build inputs are variables of the GitHub environment
+`launch-campaign-<env>` (the public `VITE_*` values plus `AWS_DEPLOY_ROLE_ARN`); the `publish` job
+in `deploy-launch-campaign.yml` is the twin of the Vercel `deploy` job (same gate, ordering, slots
+and reporting) and runs inside that environment. Operators: `pnpm build:frontend staging` (exports
+the environment's variables via `gh`, then builds) and `pnpm publish:frontend staging`
+(`scripts/publish-frontend.ts`; bucket and distribution from the SSM facts the iac root publishes).
+The iac README has the edge-secret setup, the Vercel differences and the retirement checklist; the
+Vercel path above is legacy until the hostnames move.
 
 **Backend (AWS).** Independent of the Vercel deploys:
 

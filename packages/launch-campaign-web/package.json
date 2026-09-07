@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "pnpm run build:core && vite",
     "build": "pnpm run build:core && vite build",
+    "build:frontend": "tsx scripts/build-frontend.ts",
     "build:core": "pnpm --filter @obsidion/core build",
     "preview": "vite preview",
     "typecheck": "pnpm run build:core && tsc --noEmit",
@@ -21,6 +22,7 @@
     "push:broadcast": "tsx scripts/broadcast-push.ts",
     "secrets:push": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/push-secrets.ts",
     "deploy:frontend": "tsx scripts/deploy-frontend.ts",
+    "publish:frontend": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/publish-frontend.ts",
     "deploy:backend": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/deploy-backend.ts",
     "push:worker": "tsx scripts/push-worker.ts",
     "build:push-lambda": "esbuild src/api/push-lambda.ts --bundle --platform=node --target=node22 --format=cjs --external:pg-native --outfile=dist-lambda/index.js && cd dist-lambda && zip -q -X push-lambda.zip index.js",
@@ -29,11 +31,13 @@
     "build:circuit": "cd circuits/eligibility && nargo compile && cp target/eligibility.json ../../lib/eligibility/circuit/eligibility.json"
   },
   "dependencies": {
+    "@aws-sdk/client-cloudfront": "^3.658.0",
     "@aws-sdk/client-kms": "^3.658.0",
     "@aws-sdk/client-lambda": "^3.658.0",
     "@aws-sdk/client-s3": "^3.658.0",
     "@aws-sdk/client-secrets-manager": "^3.658.0",
     "@aws-sdk/client-sqs": "^3.1109.0",
+    "@aws-sdk/client-ssm": "^3.658.0",
     "@aztec/bb.js": "5.0.0-nightly.20260324",
     "@neondatabase/serverless": "^1.1.0",
     "@noir-lang/noir_js": "1.0.0-beta.20",

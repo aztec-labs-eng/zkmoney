@@ -153,29 +153,17 @@ Rotate the API secret, Vercel, and this key together; a mismatch collapses every
 
 ### Publish a bundle
 
-Build with the same environment-specific `VITE_*` values as Vercel, `VITE_SITE_ORIGIN` included: it must stay on the canonical origin (`BETTER_AUTH_URL`) because the sign-in message names its host. Upload hashed assets first and `index.html` last:
+Every build input is a variable of the GitHub environment `launch-campaign-<env>`: the public `VITE_*` values the bundle reads (`VITE_SITE_ORIGIN` must stay on the API's `BETTER_AUTH_URL` origin, because the sign-in message names its host) and `AWS_DEPLOY_ROLE_ARN`. The `publish` job of `deploy-launch-campaign.yml` runs inside that environment (its OIDC subject, trusted by the role in `oidc.tf`; branch policy `next`), exports the `VITE_*` variables, builds, asserts they are baked in, and runs `scripts/publish-frontend.ts`: hashed assets first, the unhashed root next and `index.html` last, with the right content types and cache headers, then an invalidation; bucket and distribution come from the SSM facts this root publishes (`/launch-campaign/<env>/facts/frontend/*`), so nothing is pasted in, and an `index.html` built for another origin is refused. The dev tier publishes the PR's CI-built artifact, as the Vercel preview did. An operator runs the same two commands, including for prod, which has no CI role yet:
 
 ```shell
 cd packages/launch-campaign-web
-pnpm build
-
-BUCKET="$(../../iac/scripts/tf.sh staging launch-campaign output -raw frontend_bucket_name)"
-DISTRIBUTION="$(../../iac/scripts/tf.sh staging launch-campaign output -raw frontend_distribution_id)"
-
-AWS_PROFILE=zkmoney-staging aws s3 sync dist/assets "s3://$BUCKET/assets" \
-  --exclude '*.wasm' --cache-control 'public,max-age=31536000,immutable'
-AWS_PROFILE=zkmoney-staging aws s3 sync dist/assets "s3://$BUCKET/assets" \
-  --exclude '*' --include '*.wasm' --content-type application/wasm \
-  --cache-control 'public,max-age=31536000,immutable'
-AWS_PROFILE=zkmoney-staging aws s3 sync dist "s3://$BUCKET" \
-  --exclude 'assets/*' --exclude 'index.html' --cache-control 'no-cache,must-revalidate'
-AWS_PROFILE=zkmoney-staging aws s3 cp dist/index.html "s3://$BUCKET/index.html" \
-  --content-type text/html --cache-control 'no-cache,no-store,must-revalidate'
-AWS_PROFILE=zkmoney-staging aws cloudfront create-invalidation \
-  --distribution-id "$DISTRIBUTION" --paths '/index.html' '/push-sw.js' '/og.png'
+pnpm build:frontend staging              # exports launch-campaign-staging's VITE_ variables via gh, then pnpm build
+pnpm publish:frontend staging            # AWS_PROFILE defaults to zkmoney-staging; --dry-run prints the plan
 ```
 
-Hashed assets are intentionally retained: S3 versioning plus retained assets makes restoring an older `index.html` a safe rollback.
+Adding an environment: create the GitHub environment `launch-campaign-<env>` with a `next` deployment-branch policy, set its `VITE_*` variables and `AWS_DEPLOY_ROLE_ARN` (`gh variable set ... --env launch-campaign-<env>`), and apply this root so the role trusts the environment subject.
+
+Nothing is ever deleted from the bucket: older hashed assets keep serving viewers on a cached `index.html`, and with versioning on, restoring a previous `index.html` is a safe rollback.
 
 ### Backend configuration and smoke checks
 
@@ -192,6 +180,16 @@ DEPLOYED_URL="$SITE_URL" DEPLOYED_BASIC_AUTH=user:pass pnpm --filter @obsidion/l
 ```
 
 Verify `Content-Type: application/wasm`, compressed asset responses, sign-in from this host, Better Auth cookies, an invite visit through `$INVITE_URL/<code>` landing back on `$SITE_URL` with its country/city recorded, per-viewer `RateLimit-Remaining` (two browsers must not share a budget), passkey creation, eligibility proving, and Web Push before considering a DNS cutover.
+
+### Retiring Vercel
+
+Once `launch.<env>.zk.money` points at the site distribution (`site_domain` on that hostname, `web_domain=""`; the hostname's certificate cannot issue while the Vercel CNAME exists, because the CAA lookup follows it to Vercel's CA policy, so cut over on the wallet tier's `*.<zone>` certificate or accept a short gap), the Vercel side is dead weight. In order:
+
+1. `deploy-launch-campaign.yml`: set `VERCEL_DEPLOY` to false in the gate, then delete the `deploy` job, the Vercel knobs in its `env` block, and `ci-vercel-pages.yml` (PR previews were Vercel-only; AWS previews are a separate piece of work, see docs/ for the assessment).
+2. `packages/launch-campaign-web`: delete `vercel.ts`, `middleware.ts`, `scripts/deploy-frontend.ts`, the `@vercel/config` dependency and `tests/origin-stamp.test.ts` (the CloudFront function test covers the edge). Drop the `x-vercel-ip-*` fallbacks in `src/api/app.ts`.
+3. This root: remove `web_domain` / `web_vercel_target` and the `web` record; the CAA comments stop mentioning Vercel.
+4. GitHub: delete `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID`. Vercel dashboard: remove the domains, then the project.
+5. Docs: `packages/launch-campaign-web/README.md` (Deploy, Basic auth, Invite links), this README, `iac/README.md`, the staging runbook in `iac/docs/`.
 
 ## Wiring into Vercel
 

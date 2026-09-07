@@ -1,9 +1,25 @@
-name: Deploy Launch Campaign (Vercel)
+name: Deploy Launch Campaign
 
-# Prebuilt Vercel deploy: `vercel build` runs here and `vercel deploy --prebuilt` uploads the
-# result, so Vercel's build container never runs. The Vercel project has no connected Git
-# repository: this workflow is the only deploy path.
+# Two front-end homes during the Vercel -> AWS transition, plus the code-only AWS deploys of the
+# campaign Lambdas. The `publish` (AWS) and `deploy` (Vercel) jobs are twins: same gate, same
+# ordering after the backend deploys, same slots, same reporting; only the hosting steps differ.
 #
+#   AWS (`publish`, the target): the bundle lands in the environment's S3 bucket + CloudFront
+#   (iac/launch-campaign frontend.tf) through scripts/publish-frontend.ts. Every build input is a
+#   variable of the GitHub environment launch-campaign-<env> (VITE_*, AWS_DEPLOY_ROLE_ARN); the job
+#   runs inside that environment, which is also its OIDC subject and carries a `next`-only branch
+#   policy.
+#   - push to `next`        -> launch-campaign-staging, built in-job, after deploy-backend-staging
+#   - push to `main`        -> launch-campaign-production (skips until that environment exists)
+#   - `launch-campaign-deploy-dev` label -> launch-campaign-dev, the PR's prebuilt CI artifact,
+#                              after deploy-backend-dev (the dev tier, last labeled PR wins)
+#   - plain PR preview      -> nothing on AWS (previews stay on Vercel until they move)
+#   Retiring Vercel: flip VERCEL_DEPLOY in the gate to false, then delete the `deploy` job, the
+#   Vercel knobs below, ci-vercel-pages.yml and the Vercel secrets (README "Retiring Vercel").
+#
+#   Vercel (`deploy`, legacy): `vercel build` runs here and `vercel deploy --prebuilt` uploads the
+#   result, so Vercel's build container never runs. The Vercel project has no connected Git
+#   repository: this workflow is its only deploy path.
 #   - push to `main`        -> production slot
 #   - push to `next`        -> `staging` custom environment, preceded by deploy-backend-staging
 #                              (code-only AWS deploy of the staging Lambdas + migrations) and
@@ -255,6 +271,7 @@ jobs:
       run_id: ${{ steps.decide.outputs.run_id }}
       prebuilt: ${{ steps.decide.outputs.prebuilt }}
       dev_alias: ${{ steps.decide.outputs.dev_alias }}
+      vercel: ${{ steps.decide.outputs.vercel }}
     steps:
       - name: Decide target + authorize
         id: decide
@@ -263,6 +280,9 @@ jobs:
           script: |
             const out = (k, v) => core.setOutput(k, v);
             out('deploy', 'false');
+            // The Vercel kill switch: false retires the legacy `deploy` job in one line.
+            const VERCEL_DEPLOY = true;
+            out('vercel', VERCEL_DEPLOY ? 'true' : 'false');
             const skip = (msg) => core.info(`Not deploying: ${msg}`);
 
             // Paths that can change this page's bundle. Kept in step with the `push` paths
@@ -358,6 +378,140 @@ jobs:
             out('prebuilt', 'true');
             out('deploy', 'true');
 
+  # The AWS twin of `deploy` below: same gate, same ordering after the backend deploys, same slot
+  # semantics. Runs inside the GitHub environment the slot maps to, which supplies the build
+  # variables and the deploy role and stamps the deployment record with the live URL.
+  publish:
+    runs-on: ubuntu-latest
+    needs: [gate, deploy-backend-dev, deploy-backend-staging]
+    if: >-
+      !cancelled() && needs.gate.outputs.deploy == 'true' &&
+      (needs.gate.outputs.slot != 'preview' || needs.gate.outputs.dev_alias == 'true') &&
+      (needs.deploy-backend-dev.result == 'success' ||
+      needs.deploy-backend-dev.result == 'skipped') &&
+      (needs.deploy-backend-staging.result == 'success' ||
+      needs.deploy-backend-staging.result == 'skipped')
+    permissions:
+      contents: read
+      id-token: write # OIDC assume of the CI deploy role
+      pull-requests: write # the dev-tier alias on the PR description
+      actions: read # the PR's prebuilt artifact
+    environment:
+      name: launch-campaign-${{ needs.gate.outputs.slot == 'preview' && 'dev' || needs.gate.outputs.slot == 'production' && 'production' || 'staging' }}
+      url: ${{ steps.publish.outputs.site_url }}
+    env:
+      SLOT: ${{ needs.gate.outputs.slot }}
+      # "true" on dev-tier runs, where the bundle arrives as the CI-built artifact instead of being built.
+      PREBUILT: ${{ needs.gate.outputs.prebuilt }}
+      TARGET_ENV: ${{ needs.gate.outputs.slot == 'preview' && 'dev' || needs.gate.outputs.slot == 'production' && 'prod' || 'staging' }}
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+    steps:
+      # An environment without a role has no AWS stack yet (production until its hostnames exist).
+      - name: Check the environment is provisioned
+        id: ready
+        run: |
+          if [ -z "$AWS_DEPLOY_ROLE_ARN" ]; then
+            echo "::notice::launch-campaign-$TARGET_ENV has no AWS_DEPLOY_ROLE_ARN; nothing to publish to"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          # Always a reviewed commit: the PR's base for the dev tier, the pushed commit otherwise.
+          ref: ${{ needs.gate.outputs.trusted_ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        if: steps.ready.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/setup-pnpm
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          install: false
+
+      - name: Install dependencies
+        if: steps.ready.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # The dev tier publishes the bundle CI — Vercel Pages built from PR code holding no secrets,
+      # exactly what the Vercel preview deployed; the PR head is never checked out here.
+      - name: Download the PR bundle
+        if: steps.ready.outputs.ready == 'true' && env.PREBUILT == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: vercel-page-${{ env.PROJECT_NAME }}
+          path: ${{ env.PKG_DIR }}/dist
+          run-id: ${{ needs.gate.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Branch deploys build in-job from the environment's VITE_ variables: every build input the
+      # bundle reads, nothing pulled from a hosting dashboard.
+      - name: Export the environment's build variables
+        if: steps.ready.outputs.ready == 'true' && env.PREBUILT != 'true'
+        env:
+          ENV_VARS: ${{ toJSON(vars) }}
+        run: |
+          echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
+          echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | .key' | sed 's/^/  /'
+
+      - name: Build
+        if: steps.ready.outputs.ready == 'true' && env.PREBUILT != 'true'
+        run: pnpm --filter "$PKG_NAME" build
+
+      # A bundle missing its origin or hand-off config must fail here, not on a viewer.
+      - name: Assert the environment config is baked in
+        if: steps.ready.outputs.ready == 'true' && env.PREBUILT != 'true'
+        run: |
+          baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
+          [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on this environment"; exit 1; }
+          baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
+          [ -z "${VITE_WALLET_URL:-}" ] || baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          [ -z "${VITE_PASSKEY_RP_ID:-}" ] || baked "\"$VITE_PASSKEY_RP_ID\"" VITE_PASSKEY_RP_ID
+          [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
+
+      - name: Assume the deploy role
+        if: steps.ready.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.TARGET_ENV == 'dev' && 'eu-west-2' || 'us-east-1' }}
+
+      # Bucket and distribution come from the SSM facts iac/launch-campaign publishes; the script
+      # refuses an index.html built for another origin and reports the live URL for the record above.
+      - name: Publish to S3 and invalidate CloudFront
+        id: publish
+        if: steps.ready.outputs.ready == 'true'
+        run: pnpm --filter "$PKG_NAME" publish:frontend "$TARGET_ENV"
+
+      # The dev tier's URL on the PR description, once, like the Vercel alias below.
+      - name: Report the dev tier on the PR
+        if: >-
+          steps.ready.outputs.ready == 'true' && needs.gate.outputs.pr_number != '' &&
+          env.PR_DESCRIPTION_ALIAS == 'true'
+        uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
+          SITE_URL: ${{ steps.publish.outputs.site_url }}
+        with:
+          script: |
+            const number = Number(process.env.PR_NUMBER);
+            const url = process.env.SITE_URL;
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner, repo: context.repo.repo, pull_number: number,
+            });
+            if (!(pr.body || '').includes(url)) {
+              await github.rest.pulls.update({
+                owner: context.repo.owner, repo: context.repo.repo, pull_number: number,
+                body: `${pr.body || ''}\n\n---\n🚀 **${process.env.DISPLAY_NAME} dev tier** (\`${pr.head.ref}\`, PR #${pr.number}): ${url}`,
+              });
+            }
+
+  # Legacy Vercel deploy; gated by the VERCEL_DEPLOY switch in the gate.
   deploy:
     runs-on: ubuntu-latest
     # Ordered after whichever backend deploy runs (dev on labeled PRs, staging on pushes to
@@ -366,7 +520,7 @@ jobs:
     # and not at all when it failed.
     needs: [gate, deploy-backend-dev, deploy-backend-staging]
     if: >-
-      !cancelled() && needs.gate.outputs.deploy == 'true' &&
+      !cancelled() && needs.gate.outputs.deploy == 'true' && needs.gate.outputs.vercel == 'true' &&
       (needs.deploy-backend-dev.result == 'success' ||
       needs.deploy-backend-dev.result == 'skipped') &&
       (needs.deploy-backend-staging.result == 'success' ||
