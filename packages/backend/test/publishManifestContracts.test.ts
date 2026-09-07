@@ -436,6 +436,18 @@ describe("the handoff the deploy and the publish share", () => {
     }
   })
 
+  it("parses the seed and computes the carry before anything touches the chain", () => {
+    const deploy = read("packages/backend/src/deploy.ts")
+    const firstChainWrite = deploy.indexOf("bootstrapPasswordFpcForDeploy(")
+    expect(firstChainWrite).toBeGreaterThan(0)
+    expect(deploy.indexOf("readSeedEnvelope(")).toBeGreaterThan(0)
+    expect(deploy.indexOf("readSeedEnvelope(")).toBeLessThan(
+      deploy.indexOf("carryRetiredClaimFpc("),
+    )
+    expect(deploy.indexOf("carryRetiredClaimFpc(")).toBeLessThan(firstChainWrite)
+    expect(firstChainWrite).toBeLessThan(deploy.indexOf("await runDeployment("))
+  })
+
   it("allocates the run directory before anything writes into it", () => {
     const deployctl = read("scripts/deployctl")
 

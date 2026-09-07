@@ -86,12 +86,12 @@ import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
   carryRetiredClaimFpc,
+  readSeedEnvelope,
   manifestArtifacts,
   manifestClassIds,
   manifestOxideProvenance,
   resolveManifestHandoff,
   writeManifestEnvelope,
-  type ManifestEnvelope,
 } from "./manifestSlice.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
@@ -316,6 +316,8 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
  */
 export async function deployContracts(options: DeployOptions): Promise<void> {
   const manifestHandoff = resolveManifestHandoff(options)
+  // The previous generation's envelope, parsed and shape-checked before any chain call.
+  const seedEnvelope = manifestHandoff ? readSeedEnvelope(manifestHandoff.slicePath) : undefined
 
   // patches/@aztec__aztec.patch is load-bearing: without its universal hunk the ClaimFPC step
   // publishes deployer-bound at the wrong address, and without its fee-policy hunk the run
@@ -441,6 +443,12 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     claimFpcSalt,
   )
   assertClaimFpcPin(network, claimFpcPin, claimFpcCounterfactual.address.toString())
+  // The deployment lands at the counterfactual (asserted below), so the carry is known before the
+  // password-FPC bootstrap and the deployment touch the chain.
+  const retiredClaimFpc = carryRetiredClaimFpc(
+    seedEnvelope,
+    claimFpcCounterfactual.address.toString(),
+  )
 
   // PublicChecks: the canonical instance, required by paylink claim and other public-kernel paths.
   const publicChecks = await getStandardPublicChecks()
@@ -682,17 +690,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         addresses[DEFAULT_CONTRACTS.passwordFPC] = passwordFpc.result.instance.address.toString()
       }
       const classIds = await manifestClassIds(manifestArtifacts(artifactByContract))
-      // Displace the still-live previous-generation ClaimFPC before overwriting the envelope.
-      let previousEnvelope: ManifestEnvelope | undefined
-      try {
-        previousEnvelope = JSON.parse(readFileSync(manifestHandoff.slicePath, "utf8"))
-      } catch {
-        previousEnvelope = undefined
-      }
-      const retired = carryRetiredClaimFpc(
-        previousEnvelope,
-        ctx.contract(DEFAULT_CONTRACTS.claimFpc).toString(),
-      )
       writeManifestEnvelope(manifestHandoff.slicePath, {
         network,
         slot: version,
@@ -704,7 +701,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           claimFpcMeta: {
             configHash: claimFpcConfigHash,
             policyManifest: claimFpcPolicyManifest,
-            retired,
+            retired: retiredClaimFpc,
           },
           zkJwtVkeyHash: ZKJWT_VKEY_HASH,
         }),
