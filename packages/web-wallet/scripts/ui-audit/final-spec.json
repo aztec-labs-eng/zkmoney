@@ -1,0 +1,1397 @@
+{
+  "fixtureTime": "2026-09-01T12:00:00.000Z",
+  "inputPaths": [
+    "pnpm-lock.yaml",
+    "packages/web-wallet/package.json",
+    "packages/web-wallet/vite.config.ts",
+    "packages/web-wallet/src/dev",
+    "packages/web-wallet/scripts/ui-capture",
+    "packages/web-wallet/scripts/ui-audit"
+  ],
+  "runtimeInputRoots": [
+    "packages/core/dist",
+    "packages/contracts/dist",
+    "packages/sdk/dist",
+    "packages/front-core/dist",
+    "packages/proving-progress/dist",
+    "packages/config-client/dist",
+    "packages/contracts/src/artifacts/target",
+    "packages/design-system/dist"
+  ],
+  "externalGates": [
+    {
+      "id": "ios-device",
+      "title": "iOS Safari keyboard, toolbars, insets and camera",
+      "owner": "TBD"
+    },
+    {
+      "id": "android-device",
+      "title": "Android Chrome keyboard, toolbars and camera",
+      "owner": "TBD"
+    },
+    {
+      "id": "design",
+      "title": "Design review including inferred phone layouts",
+      "owner": "TBD"
+    },
+    {
+      "id": "deployed-origin",
+      "title": "Actual final stacked preview at the reviewed source",
+      "owner": "ult779-manager"
+    },
+    {
+      "id": "preview-workflow",
+      "title": "Preview workflow permits native Stack bases",
+      "owner": "ult779-manager"
+    },
+    {
+      "id": "camera-policy",
+      "title": "Effective camera policy on the authenticated deployed app",
+      "owner": "TBD"
+    },
+    {
+      "id": "report-hosting",
+      "title": "Durable audit report publication under ULT-826",
+      "owner": "Randy"
+    },
+    {
+      "id": "live-transactions",
+      "title": "Actual transaction completion evidence where required",
+      "owner": "TBD"
+    }
+  ],
+  "historicalEvidence": [
+    {
+      "title": "Approved ULT-784 flow evidence retained as context only",
+      "manifest": "/tmp/ult784-final-d27bbe820/evidence-manifest.json",
+      "limitations": "Original mixed fbecb/d27/f901 capture identities remain in the owner manifest. These are not newly run final audit cells. Visitor working.png is confirmation wait; ordinary withdrawal result is Confirming on Aztec; ordinary withdraw-swap estimates are Loading.",
+      "manifestSha256": "b7e79c4a79efd7611ae89aa7f36d152cdd77e2e2c2ded1a48492d9cb37c7099b",
+      "approvedCodeCommit": "f901d7800b66847500550793fd9a1a6dc309ce79",
+      "captureCommitPrefixes": [
+        "fbecb1cae",
+        "d27bbe820",
+        "f901d7800"
+      ]
+    }
+  ],
+  "scope": "final-integrated",
+  "dependencyBase": "2002117de1d12ee52d867046f03e3f90337b3e2b",
+  "plans": [
+    {
+      "id": "carousel-consent-allow",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/carousel-consent-allow.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing post-signup mock with no identity. Consent choices use the real local settings path; the resulting route guard is not proof of signup. Demo analytics remain disabled."
+    },
+    {
+      "id": "carousel-consent-decline",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/carousel-consent-decline.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing post-signup mock with no identity. Consent choices use the real local settings path; the resulting route guard is not proof of signup. Demo analytics remain disabled."
+    },
+    {
+      "id": "carousel-consent-escape",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/carousel-consent-escape.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing post-signup mock with no identity. Consent choices use the real local settings path; the resulting route guard is not proof of signup. Demo analytics remain disabled."
+    },
+    {
+      "id": "contact-delete-l2",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/contact-delete-l2.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Keep and Delete mutate only the fresh local demo contact store."
+    },
+    {
+      "id": "contact-edit-delete",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/contact-edit-delete.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Public local contact store mutations in a fresh demo context. Long alias, Keep and Delete; no registry or chain claim."
+    },
+    {
+      "id": "deposit-recovery",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/deposit-recovery.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Seeded floor/cap/stuck records and manual form traversal only. No Connect wallet, Sweep now or Recover submission. Browser targets the connected wallet; desktop typed-address flow is outside this plan."
+    },
+    {
+      "id": "rating-feedback",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/rating-feedback.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Existing capture-only feedback adapter fails once then succeeds. No real feedback is transmitted."
+    },
+    {
+      "id": "withdraw-ready-quote",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/withdraw-ready-quote.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Existing capture-only success fixture supplies an illustrative quote. The plan waits for ready amount/review estimates. It does not sign, finalize, execute the swap or establish recipient credit.",
+      "origin": {
+        "sourceCommit": "f901d7800b66847500550793fd9a1a6dc309ce79",
+        "inputPath": "/tmp/ult-779-orchestration/withdraw-ready-plan-v2.json",
+        "inputSha256": "7245d1a3cc65841344578ddf77f0f0e6194fd41c1ca16370b1047270eb08194c",
+        "source": "ULT-784 manager ready-quote supplement; new committed plan must be recaptured on the final source"
+      }
+    },
+    {
+      "id": "withdrawal-recovery",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/withdrawal-recovery.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Seeded delayed and already-submitted withdrawal details. Finalize this withdrawal is hit-tested only; no manual operation is submitted."
+    },
+    {
+      "id": "conversations",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/conversations.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "deposit",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/deposit.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "feedback",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/feedback.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "panels",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/panels.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "paylink-claim",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/paylink-claim.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "paylinks",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/paylinks.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "receive",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/receive.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "registration",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/registration.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "request-contact",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/request-contact.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "requests-public",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/requests-public.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "requests-readiness",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/requests-readiness.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "requests-small",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/requests-small.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "requests-wallet-problems",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/requests-wallet-problems.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "requests-wallet",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/requests-wallet.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "send-cancel",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/send-cancel.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "send-post-signing-failure",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/send-post-signing-failure.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "send-retry",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/send-retry.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "send",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/send.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "visitor",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/visitor.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "withdraw-post-signing-failure",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/withdraw-post-signing-failure.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "withdraw-quote-states",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/withdraw-quote-states.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "withdraw-retry",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/withdraw-retry.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "withdraw-swap",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/withdraw-swap.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "withdraw",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/withdraw.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings."
+    },
+    {
+      "id": "shell",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/shell.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof."
+    },
+    {
+      "id": "home-empty",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/home-empty.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof."
+    },
+    {
+      "id": "contacts-empty",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/contacts-empty.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof."
+    },
+    {
+      "id": "contacts",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/contacts.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof."
+    },
+    {
+      "id": "contact-search",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/contact-search.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof."
+    },
+    {
+      "id": "shell-contact-search",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/shell-contact-search.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof."
+    },
+    {
+      "id": "contact-search-races",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/contact-search-races.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof."
+    },
+    {
+      "id": "share-tag",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/share-tag.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof."
+    },
+    {
+      "id": "share-tag-retry",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/share-tag-retry.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof."
+    },
+    {
+      "id": "share-tag-long",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/share-tag-long.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof."
+    },
+    {
+      "id": "scan-invalid",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/scan-invalid.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending."
+    },
+    {
+      "id": "scan-long-connect",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/scan-long-connect.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending.",
+      "origin": {
+        "sourceCommit": "b57bbff6bdba297c79be9748fb7ad638869933ca",
+        "inputPath": "/tmp/ult786-final-corpus-b57bbff6b/report.json",
+        "inputSha256": "5643c8c46a3387c8dde9f9d6cbded09b6027d835398adb7f0918176c64b458e4",
+        "source": "Production mint from existing scannerCorpus fixture; synthetic packet hostname is not a deployed preview."
+      }
+    },
+    {
+      "id": "scan-manual-denied",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/scan-manual-denied.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending."
+    },
+    {
+      "id": "scan-manual-pending",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/scan-manual-pending.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending."
+    },
+    {
+      "id": "scan-manual-unavailable",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/scan-manual-unavailable.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending."
+    },
+    {
+      "id": "scan-reciprocal",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/scan-reciprocal.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending."
+    },
+    {
+      "id": "scan-tag",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/scan-tag.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending."
+    },
+    {
+      "id": "environment-baseline",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/environment-baseline.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Representative environment or desktop regression with local demo state. Historical baseline keeps its original source identity; browser preference is not a product theme."
+    },
+    {
+      "id": "share-desktop",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/share-desktop.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Representative environment or desktop regression with local demo state. Historical baseline keeps its original source identity; browser preference is not a product theme."
+    }
+  ],
+  "matrices": [
+    {
+      "planIds": [
+        "carousel-consent-allow",
+        "carousel-consent-decline",
+        "carousel-consent-escape",
+        "contact-delete-l2",
+        "contact-edit-delete",
+        "deposit-recovery",
+        "rating-feedback",
+        "withdraw-ready-quote",
+        "withdrawal-recovery",
+        "conversations",
+        "deposit",
+        "feedback",
+        "panels",
+        "paylink-claim",
+        "paylinks",
+        "receive",
+        "registration",
+        "request-contact",
+        "requests-public",
+        "requests-readiness",
+        "requests-small",
+        "requests-wallet-problems",
+        "requests-wallet",
+        "send-cancel",
+        "send-post-signing-failure",
+        "send-retry",
+        "send",
+        "visitor",
+        "withdraw-post-signing-failure",
+        "withdraw-quote-states",
+        "withdraw-retry",
+        "withdraw-swap",
+        "withdraw",
+        "shell",
+        "home-empty",
+        "contacts-empty",
+        "contacts",
+        "contact-search",
+        "shell-contact-search",
+        "contact-search-races",
+        "share-tag",
+        "share-tag-retry",
+        "share-tag-long",
+        "scan-invalid",
+        "scan-long-connect",
+        "scan-manual-denied",
+        "scan-manual-pending",
+        "scan-manual-unavailable",
+        "scan-reciprocal",
+        "scan-tag"
+      ],
+      "environments": [
+        {
+          "id": "390x844-dark",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "colorScheme": "dark",
+          "safeArea": null,
+          "record": false
+        },
+        {
+          "id": "390x844-light",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "colorScheme": "light",
+          "safeArea": null,
+          "record": false
+        },
+        {
+          "id": "402x879-dark",
+          "viewport": {
+            "width": 402,
+            "height": 879
+          },
+          "colorScheme": "dark",
+          "safeArea": null,
+          "record": false
+        },
+        {
+          "id": "402x879-light",
+          "viewport": {
+            "width": 402,
+            "height": 879
+          },
+          "colorScheme": "light",
+          "safeArea": null,
+          "record": false
+        },
+        {
+          "id": "390x667-dark",
+          "viewport": {
+            "width": 390,
+            "height": 667
+          },
+          "colorScheme": "dark",
+          "safeArea": null,
+          "record": true
+        },
+        {
+          "id": "390x667-light",
+          "viewport": {
+            "width": 390,
+            "height": 667
+          },
+          "colorScheme": "light",
+          "safeArea": null,
+          "record": false
+        }
+      ]
+    }
+  ],
+  "cells": [
+    {
+      "id": "environment-baseline/639x832-dark",
+      "planId": "environment-baseline",
+      "viewport": {
+        "width": 639,
+        "height": 832
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "environment-baseline/640x832-dark",
+      "planId": "environment-baseline",
+      "viewport": {
+        "width": 640,
+        "height": 832
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "environment-baseline/641x832-dark",
+      "planId": "environment-baseline",
+      "viewport": {
+        "width": 641,
+        "height": 832
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "environment-baseline/1180x832-dark",
+      "planId": "environment-baseline",
+      "viewport": {
+        "width": 1180,
+        "height": 832
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "environment-baseline/1181x832-dark",
+      "planId": "environment-baseline",
+      "viewport": {
+        "width": 1181,
+        "height": 832
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "environment-baseline/1280x832-dark",
+      "planId": "environment-baseline",
+      "viewport": {
+        "width": 1280,
+        "height": 832
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "environment-baseline/1280x832-light",
+      "planId": "environment-baseline",
+      "viewport": {
+        "width": 1280,
+        "height": 832
+      },
+      "colorScheme": "light",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "contacts/1280x832-dark",
+      "planId": "contacts",
+      "viewport": {
+        "width": 1280,
+        "height": 832
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "contacts/1280x832-light",
+      "planId": "contacts",
+      "viewport": {
+        "width": 1280,
+        "height": 832
+      },
+      "colorScheme": "light",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "share-desktop/1280x832-dark",
+      "planId": "share-desktop",
+      "viewport": {
+        "width": 1280,
+        "height": 832
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "share-desktop/1280x832-light",
+      "planId": "share-desktop",
+      "viewport": {
+        "width": 1280,
+        "height": 832
+      },
+      "colorScheme": "light",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "panels/1280x832-dark",
+      "planId": "panels",
+      "viewport": {
+        "width": 1280,
+        "height": 832
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "panels/1280x832-light",
+      "planId": "panels",
+      "viewport": {
+        "width": 1280,
+        "height": 832
+      },
+      "colorScheme": "light",
+      "safeArea": null,
+      "record": false
+    },
+    {
+      "id": "shell/390x667-dark-insets",
+      "planId": "shell",
+      "viewport": {
+        "width": 390,
+        "height": 667
+      },
+      "colorScheme": "dark",
+      "safeArea": {
+        "top": 47,
+        "right": 6,
+        "bottom": 34,
+        "left": 6
+      },
+      "record": false
+    },
+    {
+      "id": "contacts/390x667-dark-insets",
+      "planId": "contacts",
+      "viewport": {
+        "width": 390,
+        "height": 667
+      },
+      "colorScheme": "dark",
+      "safeArea": {
+        "top": 47,
+        "right": 6,
+        "bottom": 34,
+        "left": 6
+      },
+      "record": false
+    },
+    {
+      "id": "share-tag-long/390x667-dark-insets",
+      "planId": "share-tag-long",
+      "viewport": {
+        "width": 390,
+        "height": 667
+      },
+      "colorScheme": "dark",
+      "safeArea": {
+        "top": 47,
+        "right": 6,
+        "bottom": 34,
+        "left": 6
+      },
+      "record": false
+    },
+    {
+      "id": "registration/390x667-dark-insets",
+      "planId": "registration",
+      "viewport": {
+        "width": 390,
+        "height": 667
+      },
+      "colorScheme": "dark",
+      "safeArea": {
+        "top": 47,
+        "right": 6,
+        "bottom": 34,
+        "left": 6
+      },
+      "record": false
+    },
+    {
+      "id": "panels/390x667-dark-insets",
+      "planId": "panels",
+      "viewport": {
+        "width": 390,
+        "height": 667
+      },
+      "colorScheme": "dark",
+      "safeArea": {
+        "top": 47,
+        "right": 6,
+        "bottom": 34,
+        "left": 6
+      },
+      "record": false
+    },
+    {
+      "id": "scan-reciprocal/390x667-dark-insets",
+      "planId": "scan-reciprocal",
+      "viewport": {
+        "width": 390,
+        "height": 667
+      },
+      "colorScheme": "dark",
+      "safeArea": {
+        "top": 47,
+        "right": 6,
+        "bottom": 34,
+        "left": 6
+      },
+      "record": false
+    }
+  ],
+  "assertions": [
+    {
+      "id": "carousel-consent-allow",
+      "description": "Consent allows anonymous data locally, closes and reaches the identity-free claim landing.",
+      "cellIds": [
+        "carousel-consent-allow/390x844-dark",
+        "carousel-consent-allow/390x844-light",
+        "carousel-consent-allow/402x879-dark",
+        "carousel-consent-allow/402x879-light",
+        "carousel-consent-allow/390x667-dark",
+        "carousel-consent-allow/390x667-light"
+      ]
+    },
+    {
+      "id": "carousel-consent-decline",
+      "description": "All three carousel slides and consent controls fit; declining reaches the claim landing.",
+      "cellIds": [
+        "carousel-consent-decline/390x844-dark",
+        "carousel-consent-decline/390x844-light",
+        "carousel-consent-decline/402x879-dark",
+        "carousel-consent-decline/402x879-light",
+        "carousel-consent-decline/390x667-dark",
+        "carousel-consent-decline/390x667-light"
+      ]
+    },
+    {
+      "id": "carousel-consent-escape",
+      "description": "Escape declines consent and reaches the identity-free claim landing.",
+      "cellIds": [
+        "carousel-consent-escape/390x844-dark",
+        "carousel-consent-escape/390x844-light",
+        "carousel-consent-escape/402x879-dark",
+        "carousel-consent-escape/402x879-light",
+        "carousel-consent-escape/390x667-dark",
+        "carousel-consent-escape/390x667-light"
+      ]
+    },
+    {
+      "id": "contact-delete-l2",
+      "description": "Keep retains the L2 contact; Delete returns to the Contacts search page.",
+      "cellIds": [
+        "contact-delete-l2/390x844-dark",
+        "contact-delete-l2/390x844-light",
+        "contact-delete-l2/402x879-dark",
+        "contact-delete-l2/402x879-light",
+        "contact-delete-l2/390x667-dark",
+        "contact-delete-l2/390x667-light"
+      ]
+    },
+    {
+      "id": "contact-edit-delete",
+      "description": "The long L1 alias is saved, Keep retains it, and Delete returns to Contacts without runtime errors.",
+      "cellIds": [
+        "contact-edit-delete/390x844-dark",
+        "contact-edit-delete/390x844-light",
+        "contact-edit-delete/402x879-dark",
+        "contact-edit-delete/402x879-light",
+        "contact-edit-delete/390x667-dark",
+        "contact-edit-delete/390x667-light"
+      ]
+    },
+    {
+      "id": "deposit-recovery",
+      "description": "Each seeded deposit opens the correct detail and recovery form; final controls remain inside the sheet.",
+      "cellIds": [
+        "deposit-recovery/390x844-dark",
+        "deposit-recovery/390x844-light",
+        "deposit-recovery/402x879-dark",
+        "deposit-recovery/402x879-light",
+        "deposit-recovery/390x667-dark",
+        "deposit-recovery/390x667-light"
+      ]
+    },
+    {
+      "id": "rating-feedback",
+      "description": "Both ratings and a note are reachable; the recoverable error can be retried to simulated success and dismissed.",
+      "cellIds": [
+        "rating-feedback/390x844-dark",
+        "rating-feedback/390x844-light",
+        "rating-feedback/402x879-dark",
+        "rating-feedback/402x879-light",
+        "rating-feedback/390x667-dark",
+        "rating-feedback/390x667-light"
+      ]
+    },
+    {
+      "id": "withdraw-ready-quote",
+      "description": "The final ETH option is reachable and both amount/review screenshots wait for the ready estimate.",
+      "cellIds": [
+        "withdraw-ready-quote/390x844-dark",
+        "withdraw-ready-quote/390x844-light",
+        "withdraw-ready-quote/402x879-dark",
+        "withdraw-ready-quote/402x879-light",
+        "withdraw-ready-quote/390x667-dark",
+        "withdraw-ready-quote/390x667-light"
+      ]
+    },
+    {
+      "id": "withdrawal-recovery",
+      "description": "The delayed withdrawal offers a reachable manual finalization form; the submitted record retains its detail state.",
+      "cellIds": [
+        "withdrawal-recovery/390x844-dark",
+        "withdrawal-recovery/390x844-light",
+        "withdrawal-recovery/402x879-dark",
+        "withdrawal-recovery/402x879-light",
+        "withdrawal-recovery/390x667-dark",
+        "withdrawal-recovery/390x667-light"
+      ]
+    },
+    {
+      "id": "conversations",
+      "description": "Inspect every declared conversations state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "conversations/390x844-dark",
+        "conversations/390x844-light",
+        "conversations/402x879-dark",
+        "conversations/402x879-light",
+        "conversations/390x667-dark",
+        "conversations/390x667-light"
+      ]
+    },
+    {
+      "id": "deposit",
+      "description": "Inspect every declared deposit state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "deposit/390x844-dark",
+        "deposit/390x844-light",
+        "deposit/402x879-dark",
+        "deposit/402x879-light",
+        "deposit/390x667-dark",
+        "deposit/390x667-light"
+      ]
+    },
+    {
+      "id": "feedback",
+      "description": "Inspect every declared feedback state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "feedback/390x844-dark",
+        "feedback/390x844-light",
+        "feedback/402x879-dark",
+        "feedback/402x879-light",
+        "feedback/390x667-dark",
+        "feedback/390x667-light"
+      ]
+    },
+    {
+      "id": "panels",
+      "description": "Inspect every declared panels state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "panels/390x844-dark",
+        "panels/390x844-light",
+        "panels/402x879-dark",
+        "panels/402x879-light",
+        "panels/390x667-dark",
+        "panels/390x667-light",
+        "panels/1280x832-dark",
+        "panels/1280x832-light",
+        "panels/390x667-dark-insets"
+      ]
+    },
+    {
+      "id": "paylink-claim",
+      "description": "Inspect every declared paylink-claim state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "paylink-claim/390x844-dark",
+        "paylink-claim/390x844-light",
+        "paylink-claim/402x879-dark",
+        "paylink-claim/402x879-light",
+        "paylink-claim/390x667-dark",
+        "paylink-claim/390x667-light"
+      ]
+    },
+    {
+      "id": "paylinks",
+      "description": "Inspect every declared paylinks state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "paylinks/390x844-dark",
+        "paylinks/390x844-light",
+        "paylinks/402x879-dark",
+        "paylinks/402x879-light",
+        "paylinks/390x667-dark",
+        "paylinks/390x667-light"
+      ]
+    },
+    {
+      "id": "receive",
+      "description": "Inspect every declared receive state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "receive/390x844-dark",
+        "receive/390x844-light",
+        "receive/402x879-dark",
+        "receive/402x879-light",
+        "receive/390x667-dark",
+        "receive/390x667-light"
+      ]
+    },
+    {
+      "id": "registration",
+      "description": "Inspect every declared registration state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "registration/390x844-dark",
+        "registration/390x844-light",
+        "registration/402x879-dark",
+        "registration/402x879-light",
+        "registration/390x667-dark",
+        "registration/390x667-light",
+        "registration/390x667-dark-insets"
+      ]
+    },
+    {
+      "id": "request-contact",
+      "description": "Inspect every declared request-contact state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "request-contact/390x844-dark",
+        "request-contact/390x844-light",
+        "request-contact/402x879-dark",
+        "request-contact/402x879-light",
+        "request-contact/390x667-dark",
+        "request-contact/390x667-light"
+      ]
+    },
+    {
+      "id": "requests-public",
+      "description": "Inspect every declared requests-public state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "requests-public/390x844-dark",
+        "requests-public/390x844-light",
+        "requests-public/402x879-dark",
+        "requests-public/402x879-light",
+        "requests-public/390x667-dark",
+        "requests-public/390x667-light"
+      ]
+    },
+    {
+      "id": "requests-readiness",
+      "description": "Inspect every declared requests-readiness state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "requests-readiness/390x844-dark",
+        "requests-readiness/390x844-light",
+        "requests-readiness/402x879-dark",
+        "requests-readiness/402x879-light",
+        "requests-readiness/390x667-dark",
+        "requests-readiness/390x667-light"
+      ]
+    },
+    {
+      "id": "requests-small",
+      "description": "Inspect every declared requests-small state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "requests-small/390x844-dark",
+        "requests-small/390x844-light",
+        "requests-small/402x879-dark",
+        "requests-small/402x879-light",
+        "requests-small/390x667-dark",
+        "requests-small/390x667-light"
+      ]
+    },
+    {
+      "id": "requests-wallet-problems",
+      "description": "Inspect every declared requests-wallet-problems state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "requests-wallet-problems/390x844-dark",
+        "requests-wallet-problems/390x844-light",
+        "requests-wallet-problems/402x879-dark",
+        "requests-wallet-problems/402x879-light",
+        "requests-wallet-problems/390x667-dark",
+        "requests-wallet-problems/390x667-light"
+      ]
+    },
+    {
+      "id": "requests-wallet",
+      "description": "Inspect every declared requests-wallet state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "requests-wallet/390x844-dark",
+        "requests-wallet/390x844-light",
+        "requests-wallet/402x879-dark",
+        "requests-wallet/402x879-light",
+        "requests-wallet/390x667-dark",
+        "requests-wallet/390x667-light"
+      ]
+    },
+    {
+      "id": "send-cancel",
+      "description": "Inspect every declared send-cancel state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "send-cancel/390x844-dark",
+        "send-cancel/390x844-light",
+        "send-cancel/402x879-dark",
+        "send-cancel/402x879-light",
+        "send-cancel/390x667-dark",
+        "send-cancel/390x667-light"
+      ]
+    },
+    {
+      "id": "send-post-signing-failure",
+      "description": "Inspect every declared send-post-signing-failure state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "send-post-signing-failure/390x844-dark",
+        "send-post-signing-failure/390x844-light",
+        "send-post-signing-failure/402x879-dark",
+        "send-post-signing-failure/402x879-light",
+        "send-post-signing-failure/390x667-dark",
+        "send-post-signing-failure/390x667-light"
+      ]
+    },
+    {
+      "id": "send-retry",
+      "description": "Inspect every declared send-retry state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "send-retry/390x844-dark",
+        "send-retry/390x844-light",
+        "send-retry/402x879-dark",
+        "send-retry/402x879-light",
+        "send-retry/390x667-dark",
+        "send-retry/390x667-light"
+      ]
+    },
+    {
+      "id": "send",
+      "description": "Inspect every declared send state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "send/390x844-dark",
+        "send/390x844-light",
+        "send/402x879-dark",
+        "send/402x879-light",
+        "send/390x667-dark",
+        "send/390x667-light"
+      ]
+    },
+    {
+      "id": "visitor",
+      "description": "Inspect every declared visitor state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "visitor/390x844-dark",
+        "visitor/390x844-light",
+        "visitor/402x879-dark",
+        "visitor/402x879-light",
+        "visitor/390x667-dark",
+        "visitor/390x667-light"
+      ]
+    },
+    {
+      "id": "withdraw-post-signing-failure",
+      "description": "Inspect every declared withdraw-post-signing-failure state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "withdraw-post-signing-failure/390x844-dark",
+        "withdraw-post-signing-failure/390x844-light",
+        "withdraw-post-signing-failure/402x879-dark",
+        "withdraw-post-signing-failure/402x879-light",
+        "withdraw-post-signing-failure/390x667-dark",
+        "withdraw-post-signing-failure/390x667-light"
+      ]
+    },
+    {
+      "id": "withdraw-quote-states",
+      "description": "Inspect every declared withdraw-quote-states state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "withdraw-quote-states/390x844-dark",
+        "withdraw-quote-states/390x844-light",
+        "withdraw-quote-states/402x879-dark",
+        "withdraw-quote-states/402x879-light",
+        "withdraw-quote-states/390x667-dark",
+        "withdraw-quote-states/390x667-light"
+      ]
+    },
+    {
+      "id": "withdraw-retry",
+      "description": "Inspect every declared withdraw-retry state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "withdraw-retry/390x844-dark",
+        "withdraw-retry/390x844-light",
+        "withdraw-retry/402x879-dark",
+        "withdraw-retry/402x879-light",
+        "withdraw-retry/390x667-dark",
+        "withdraw-retry/390x667-light"
+      ]
+    },
+    {
+      "id": "withdraw-swap",
+      "description": "Inspect every declared withdraw-swap state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "withdraw-swap/390x844-dark",
+        "withdraw-swap/390x844-light",
+        "withdraw-swap/402x879-dark",
+        "withdraw-swap/402x879-light",
+        "withdraw-swap/390x667-dark",
+        "withdraw-swap/390x667-light"
+      ]
+    },
+    {
+      "id": "withdraw",
+      "description": "Inspect every declared withdraw state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "withdraw/390x844-dark",
+        "withdraw/390x844-light",
+        "withdraw/402x879-dark",
+        "withdraw/402x879-light",
+        "withdraw/390x667-dark",
+        "withdraw/390x667-light"
+      ]
+    },
+    {
+      "id": "shell",
+      "description": "Inspect every declared shell state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "shell/390x844-dark",
+        "shell/390x844-light",
+        "shell/402x879-dark",
+        "shell/402x879-light",
+        "shell/390x667-dark",
+        "shell/390x667-light",
+        "shell/390x667-dark-insets"
+      ]
+    },
+    {
+      "id": "home-empty",
+      "description": "Inspect every declared home-empty state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "home-empty/390x844-dark",
+        "home-empty/390x844-light",
+        "home-empty/402x879-dark",
+        "home-empty/402x879-light",
+        "home-empty/390x667-dark",
+        "home-empty/390x667-light"
+      ]
+    },
+    {
+      "id": "contacts-empty",
+      "description": "Inspect every declared contacts-empty state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "contacts-empty/390x844-dark",
+        "contacts-empty/390x844-light",
+        "contacts-empty/402x879-dark",
+        "contacts-empty/402x879-light",
+        "contacts-empty/390x667-dark",
+        "contacts-empty/390x667-light"
+      ]
+    },
+    {
+      "id": "contacts",
+      "description": "Inspect every declared contacts state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "contacts/390x844-dark",
+        "contacts/390x844-light",
+        "contacts/402x879-dark",
+        "contacts/402x879-light",
+        "contacts/390x667-dark",
+        "contacts/390x667-light",
+        "contacts/1280x832-dark",
+        "contacts/1280x832-light",
+        "contacts/390x667-dark-insets"
+      ]
+    },
+    {
+      "id": "contact-search",
+      "description": "Inspect every declared contact-search state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "contact-search/390x844-dark",
+        "contact-search/390x844-light",
+        "contact-search/402x879-dark",
+        "contact-search/402x879-light",
+        "contact-search/390x667-dark",
+        "contact-search/390x667-light"
+      ]
+    },
+    {
+      "id": "shell-contact-search",
+      "description": "Inspect every declared shell-contact-search state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "shell-contact-search/390x844-dark",
+        "shell-contact-search/390x844-light",
+        "shell-contact-search/402x879-dark",
+        "shell-contact-search/402x879-light",
+        "shell-contact-search/390x667-dark",
+        "shell-contact-search/390x667-light"
+      ]
+    },
+    {
+      "id": "contact-search-races",
+      "description": "Inspect every declared contact-search-races state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "contact-search-races/390x844-dark",
+        "contact-search-races/390x844-light",
+        "contact-search-races/402x879-dark",
+        "contact-search-races/402x879-light",
+        "contact-search-races/390x667-dark",
+        "contact-search-races/390x667-light"
+      ]
+    },
+    {
+      "id": "share-tag",
+      "description": "Inspect every declared share-tag state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "share-tag/390x844-dark",
+        "share-tag/390x844-light",
+        "share-tag/402x879-dark",
+        "share-tag/402x879-light",
+        "share-tag/390x667-dark",
+        "share-tag/390x667-light"
+      ]
+    },
+    {
+      "id": "share-tag-retry",
+      "description": "Inspect every declared share-tag-retry state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "share-tag-retry/390x844-dark",
+        "share-tag-retry/390x844-light",
+        "share-tag-retry/402x879-dark",
+        "share-tag-retry/402x879-light",
+        "share-tag-retry/390x667-dark",
+        "share-tag-retry/390x667-light"
+      ]
+    },
+    {
+      "id": "share-tag-long",
+      "description": "Inspect every declared share-tag-long state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "share-tag-long/390x844-dark",
+        "share-tag-long/390x844-light",
+        "share-tag-long/402x879-dark",
+        "share-tag-long/402x879-light",
+        "share-tag-long/390x667-dark",
+        "share-tag-long/390x667-light",
+        "share-tag-long/390x667-dark-insets"
+      ]
+    },
+    {
+      "id": "scan-invalid",
+      "description": "Inspect every declared scan-invalid state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "scan-invalid/390x844-dark",
+        "scan-invalid/390x844-light",
+        "scan-invalid/402x879-dark",
+        "scan-invalid/402x879-light",
+        "scan-invalid/390x667-dark",
+        "scan-invalid/390x667-light"
+      ]
+    },
+    {
+      "id": "scan-long-connect",
+      "description": "The complete 32-character recipient tag wraps visibly; each text line and document remain within bounds, packet identity is preserved and Add contact/Dismiss are reachable without adding a contact. Existing scanner-app browser checks verify identity, line bounds, focus and single handoff.",
+      "cellIds": [
+        "scan-long-connect/390x844-dark",
+        "scan-long-connect/390x844-light",
+        "scan-long-connect/402x879-dark",
+        "scan-long-connect/402x879-light",
+        "scan-long-connect/390x667-dark",
+        "scan-long-connect/390x667-light"
+      ]
+    },
+    {
+      "id": "scan-manual-denied",
+      "description": "Inspect every declared scan-manual-denied state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "scan-manual-denied/390x844-dark",
+        "scan-manual-denied/390x844-light",
+        "scan-manual-denied/402x879-dark",
+        "scan-manual-denied/402x879-light",
+        "scan-manual-denied/390x667-dark",
+        "scan-manual-denied/390x667-light"
+      ]
+    },
+    {
+      "id": "scan-manual-pending",
+      "description": "Inspect every declared scan-manual-pending state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "scan-manual-pending/390x844-dark",
+        "scan-manual-pending/390x844-light",
+        "scan-manual-pending/402x879-dark",
+        "scan-manual-pending/402x879-light",
+        "scan-manual-pending/390x667-dark",
+        "scan-manual-pending/390x667-light"
+      ]
+    },
+    {
+      "id": "scan-manual-unavailable",
+      "description": "Inspect every declared scan-manual-unavailable state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "scan-manual-unavailable/390x844-dark",
+        "scan-manual-unavailable/390x844-light",
+        "scan-manual-unavailable/402x879-dark",
+        "scan-manual-unavailable/402x879-light",
+        "scan-manual-unavailable/390x667-dark",
+        "scan-manual-unavailable/390x667-light"
+      ]
+    },
+    {
+      "id": "scan-reciprocal",
+      "description": "Inspect every declared scan-reciprocal state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "scan-reciprocal/390x844-dark",
+        "scan-reciprocal/390x844-light",
+        "scan-reciprocal/402x879-dark",
+        "scan-reciprocal/402x879-light",
+        "scan-reciprocal/390x667-dark",
+        "scan-reciprocal/390x667-light",
+        "scan-reciprocal/390x667-dark-insets"
+      ]
+    },
+    {
+      "id": "scan-tag",
+      "description": "Inspect every declared scan-tag state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "scan-tag/390x844-dark",
+        "scan-tag/390x844-light",
+        "scan-tag/402x879-dark",
+        "scan-tag/402x879-light",
+        "scan-tag/390x667-dark",
+        "scan-tag/390x667-light"
+      ]
+    },
+    {
+      "id": "environment-baseline",
+      "description": "Inspect every declared environment-baseline state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "environment-baseline/639x832-dark",
+        "environment-baseline/640x832-dark",
+        "environment-baseline/641x832-dark",
+        "environment-baseline/1180x832-dark",
+        "environment-baseline/1181x832-dark",
+        "environment-baseline/1280x832-dark",
+        "environment-baseline/1280x832-light"
+      ]
+    },
+    {
+      "id": "share-desktop",
+      "description": "Inspect every declared share-desktop state for readable content, horizontal bounds, scroll reachability and accurate fixture interpretation.",
+      "cellIds": [
+        "share-desktop/1280x832-dark",
+        "share-desktop/1280x832-light"
+      ]
+    }
+  ]
+}

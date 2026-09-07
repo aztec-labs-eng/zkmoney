@@ -1,0 +1,77 @@
+{
+  "scenario": "activity",
+  "camera": {
+    "state": "live"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Open menu",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Scan QR code",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Scan QR code",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Point your camera at a wallet QR code.",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "live.png",
+      "state": "Live controlled camera before long connect scan"
+    },
+    {
+      "action": "camera",
+      "operation": "payload",
+      "value": "https://previewpreviewpreviewpreviewpreviewpreviewpreviewpreviewpreview.branchbranchbranchbranchbranchbranchbranchbranchbranchbranch.zk.money/connect#2QEDqAEBAgADAATYQFQwIRzE3vOl0OulVxNaRpJe5PB2QAXYQFAAAAAAAABAAIAAAAAAAAABB9hAWCAXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFwj7QnoFzXKgAAAJeCBhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQ"
+    },
+    {
+      "action": "waitForUrl",
+      "url": "**/connect#*"
+    },
+    {
+      "action": "waitFor",
+      "text": "@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "exact": true
+    },
+    {
+      "action": "camera",
+      "operation": "assertStopped"
+    },
+    {
+      "action": "screenshot",
+      "file": "connect.png",
+      "state": "Complete32-character tag in existing connect confirmation; no contact added"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Add contact",
+      "exact": true
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Dismiss",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "connect-controls.png",
+      "state": "Long identity and reachable confirmation controls; no contact added"
+    }
+  ],
+  "finalScreenshot": false
+}

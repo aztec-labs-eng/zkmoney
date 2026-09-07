@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises"
 import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import { gitSource, isCommit, isHash, nonempty, pinnedFile, readJson, relativeFile, requireThat, runtimeInputs, trackedInputs } from "./io.mjs"
+import { gitSource, isCommit, isHash, nonempty, pinnedFile, readJson, relativeFile, requireThat, runtimeInputs, trackedInputs, externalFileRecord } from "./io.mjs"
 
 export const same = isDeepStrictEqual
 export const WALLET = "packages/web-wallet"
@@ -117,10 +117,18 @@ export function validateManifest(manifest) {
   return manifest
 }
 
-export async function freezeManifest(specFile, worktree) {
+export async function freezeManifest(specFile, worktree, approvalFile) {
   const root = await realpath(worktree)
   const spec = await readJson(specFile)
   const source = gitSource(root)
+  let approval
+  if (approvalFile) {
+    requireThat(spec.value.scope === "final-integrated", "Source approval applies only to final-integrated scope")
+    const record = await externalFileRecord(approvalFile)
+    const parsed = await readJson(record.path)
+    requireThat(parsed.sha256 === record.sha256, "Source approval changed while reading")
+    approval = { sourceApproval: parsed.value, sourceApprovalInput: record }
+  }
   const plans = []
   for (const entry of spec.value.plans) {
     const record = await pinnedFile(root, entry.path)
@@ -131,7 +139,7 @@ export async function freezeManifest(specFile, worktree) {
   }
   const inputs = []
   for (const file of trackedInputs(root, spec.value.inputPaths)) inputs.push(await pinnedFile(root, file))
-  const manifest = { ...spec.value, schemaVersion: 1, createdAt: new Date().toISOString(), specification: { path: spec.path, sha256: spec.sha256 }, source, plans, inputs, runtimeInputs: await runtimeInputs(root, spec.value.runtimeInputRoots), cells: expandCells(spec.value) }
+  const manifest = { ...spec.value, ...approval, schemaVersion: 1, createdAt: new Date().toISOString(), specification: { path: spec.path, sha256: spec.sha256 }, source, plans, inputs, runtimeInputs: await runtimeInputs(root, spec.value.runtimeInputRoots), cells: expandCells(spec.value) }
   delete manifest.matrices
   delete manifest.inputPaths
   validateManifest(manifest)

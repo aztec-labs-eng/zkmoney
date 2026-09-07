@@ -1,0 +1,72 @@
+{
+  "scenario": "activity",
+  "camera": {
+    "state": "live"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Open menu",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Scan QR code",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Scan QR code",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Point your camera at a wallet QR code.",
+      "exact": true
+    },
+    {
+      "action": "camera",
+      "operation": "payload",
+      "value": "https://wallet.test/connect#bad!"
+    },
+    {
+      "action": "waitFor",
+      "text": "This connect link is invalid.",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "camera-invalid.png",
+      "state": "Real QR decoder rejects a malformed connect packet"
+    },
+    {
+      "action": "fill",
+      "label": "Paste a link or @tag",
+      "exact": true,
+      "value": "@ada"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Continue",
+      "exact": true
+    },
+    {
+      "action": "waitForUrl",
+      "url": "**/contacts/ada"
+    },
+    {
+      "action": "camera",
+      "operation": "assertStopped"
+    },
+    {
+      "action": "screenshot",
+      "file": "recovered.png",
+      "state": "Manual valid tag reaches existing contact after camera error"
+    }
+  ],
+  "finalScreenshot": false
+}

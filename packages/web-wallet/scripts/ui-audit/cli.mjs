@@ -9,7 +9,7 @@ import { requireThat, writeNewJson } from "./io.mjs"
 const HELP = `Local wallet audit inputs (no publishing).
 
   node scripts/ui-audit/cli.mjs preflight --spec FILE --worktree ROOT --compare-worktree ROOT2 --output /tmp/.../runtime-comparison.json
-  node scripts/ui-audit/cli.mjs freeze --spec FILE --worktree ROOT --output /tmp/.../manifest.json
+  node scripts/ui-audit/cli.mjs freeze --spec FILE --worktree ROOT --output /tmp/.../manifest.json [--approval /tmp/.../source-approval.json]
   node scripts/ui-audit/cli.mjs run --manifest FILE --cell ID --worktree ROOT --port 5786 --output /tmp/.../CELL [--browser-cache DIR]
   node scripts/ui-audit/cli.mjs aggregate --manifest FILE --run-root /tmp/.../CELL [--run-root /tmp/.../CELL2] --output /tmp/.../report-inputs.json [--template /tmp/.../inspections.json] [--inspections FILE]
 
@@ -22,7 +22,7 @@ separate; localEvidenceComplete never implies finalAcceptance. See ui-audit/READ
 
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    ...Object.fromEntries(["spec", "worktree", "compare-worktree", "output", "manifest", "cell", "port", "browser-cache", "template", "inspections"].map((name) => [name, { type: "string" }])),
+    ...Object.fromEntries(["spec", "worktree", "compare-worktree", "output", "manifest", "cell", "port", "browser-cache", "template", "inspections", "approval"].map((name) => [name, { type: "string" }])),
     "run-root": { type: "string", multiple: true }, help: { type: "boolean" },
   } })
   if (values.help) { process.stdout.write(HELP); return }
@@ -38,7 +38,7 @@ async function main() {
     if (!result.ok) process.exitCode = 1
   } else if (command === "freeze") {
     need("spec", "worktree")
-    const manifest = await freezeManifest(values.spec, values.worktree)
+    const manifest = await freezeManifest(values.spec, values.worktree, values.approval)
     await writeNewJson(values.output, manifest)
     process.stdout.write(`${manifest.scope}: ${manifest.cells.length} required cells at ${manifest.source.commit}\n${values.output}\n`)
   } else if (command === "run") {

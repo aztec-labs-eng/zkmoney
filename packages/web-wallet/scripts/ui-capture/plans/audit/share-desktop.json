@@ -1,0 +1,28 @@
+{
+  "scenario": "activity",
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Share @tag",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "label": "My connect QR code",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "share-ready.png",
+      "state": "Desktop Share QR and existing controls"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close",
+      "exact": true
+    }
+  ],
+  "finalScreenshot": false
+}

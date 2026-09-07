@@ -1,0 +1,105 @@
+{
+  "scenario": "activity",
+  "camera": {
+    "state": "denied"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Open menu",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Scan QR code",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Scan QR code",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "alert"
+    },
+    {
+      "action": "screenshot",
+      "file": "camera-denied.png",
+      "state": "Controlled camera denied"
+    },
+    {
+      "action": "fill",
+      "label": "Paste a link or @tag",
+      "exact": true,
+      "value": "0x1212121212121212121212121212121212121212"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Continue",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "This address is not a saved contact. Scan a wallet link or registered @tag instead.",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "unknown-address.png",
+      "state": "Manual unsaved address error; no navigation"
+    },
+    {
+      "action": "fill",
+      "label": "Paste a link or @tag",
+      "exact": true,
+      "value": "https://wallet.test/connect#bad!"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Continue",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "This connect link is invalid. Use the complete wallet connect link.",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "invalid-connect.png",
+      "state": "Malformed manual connect packet is rejected"
+    },
+    {
+      "action": "fill",
+      "label": "Paste a link or @tag",
+      "exact": true,
+      "value": "@ada"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Continue",
+      "exact": true
+    },
+    {
+      "action": "waitForUrl",
+      "url": "**/contacts/ada"
+    },
+    {
+      "action": "camera",
+      "operation": "assertStopped"
+    },
+    {
+      "action": "screenshot",
+      "file": "existing-contact.png",
+      "state": "Existing contact destination; controlled camera stopped"
+    }
+  ],
+  "finalScreenshot": false
+}

@@ -1,0 +1,75 @@
+{
+  "scenario": "activity",
+  "camera": {
+    "state": "live"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Open menu",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Scan QR code",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "dialog",
+      "name": "Scan QR code",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "text": "Point your camera at a wallet QR code.",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "live.png",
+      "state": "Live controlled camera before tag scan"
+    },
+    {
+      "action": "camera",
+      "operation": "payload",
+      "value": "@newfriend.zk.money"
+    },
+    {
+      "action": "waitForUrl",
+      "url": "**/contacts"
+    },
+    {
+      "action": "waitFor",
+      "label": "Search @tag",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "tag-destination.png",
+      "state": "Scanned unsaved tag seeds Contacts search"
+    },
+    {
+      "action": "camera",
+      "operation": "assertStopped"
+    },
+    {
+      "action": "fill",
+      "label": "Search @tag",
+      "exact": true,
+      "value": "ada"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-search__results"
+    },
+    {
+      "action": "screenshot",
+      "file": "edited-search.png",
+      "state": "Editing the one-shot scanned tag displays local contact results"
+    }
+  ],
+  "finalScreenshot": false
+}

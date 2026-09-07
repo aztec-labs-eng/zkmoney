@@ -40,7 +40,7 @@ node scripts/ui-audit/cli.mjs preflight \
   --output /tmp/ult786-runtime-preflight-v1.json
 ```
 
-Use the agreed final specification when available. Preflight checks clean source identity, stable generated inputs and every declared compiled file. It records both raw inventories and reports mismatched paths. It does not build, alter either worktree or approve a source. Resolve behavioral mismatches before freezing; do not remove differing inputs to force a match.
+Use the agreed final specification when available. For `final-integrated` scope, pass `freeze --approval /tmp/source-approval.json` with the manager's `{ "commit": "<exact SHA>", "owner": "<name>", "reference": "<release or review record>" }`. This external record avoids putting a self-referential commit hash in the committed catalog. Freeze binds its raw hash and rejects a different source. Preflight checks clean source identity, stable generated inputs and every declared compiled file. It records both raw inventories and reports mismatched paths. It does not build, alter either worktree or approve a source. Resolve behavioral mismatches before freezing; do not remove differing inputs to force a match.
 
 Repeat `--run-root` for every cell, including cells captured by another operator in another worktree. There is no ownership inference from directory names or ports. Both worktrees must match the frozen commit, tree, plans and fixture inputs. A run retains its own worktree path, branch, timestamps, command, generated input hashes, report hash and media hashes. Only explicitly supplied roots participate; there is no recursive discovery of old captures.
 

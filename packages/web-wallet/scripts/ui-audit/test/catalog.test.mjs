@@ -147,3 +147,20 @@ test("preflight rejects invalid runtime roots before walking and identifies inva
   await writeFile(path.join(f.worktree, "dist/broken.json"), "not JSON")
   await assert.rejects(() => runtimeInputs(f.worktree, ["dist"]), /Invalid runtime JSON dist\/broken.json:/)
 })
+
+
+test("final freeze binds an external approval to the actual clean source", async (t) => {
+  const f = await repoFixture(t)
+  await writeFile(f.specFile, jsonBytes({ ...f.spec, scope: "final-integrated" }))
+  await assert.rejects(() => freezeManifest(f.specFile, f.worktree), /explicit approval/)
+  const approvalFile = path.join(f.root, "approval.json")
+  const approval = { commit: "a".repeat(40), owner: "fixture manager", reference: "synthetic release record" }
+  await writeFile(approvalFile, jsonBytes(approval))
+  await assert.rejects(() => freezeManifest(f.specFile, f.worktree, approvalFile), /explicit approval/)
+  approval.commit = f.git("rev-parse", "HEAD").toString().trim()
+  await writeFile(approvalFile, jsonBytes(approval))
+  const manifest = await freezeManifest(f.specFile, f.worktree, approvalFile)
+  assert.deepEqual(manifest.sourceApproval, approval)
+  assert.equal(manifest.sourceApprovalInput.sha256, hash(await readFile(approvalFile)))
+  await assert.rejects(() => freezeManifest(f.specFile, f.worktree, path.join(f.worktree, "plan.json")), /outside a repository/)
+})
