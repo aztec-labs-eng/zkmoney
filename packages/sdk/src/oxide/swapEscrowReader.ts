@@ -26,8 +26,8 @@ export interface SwapEscrowReader {
    */
   deploySimulates(factory: Address, args: SwapEscrowArgs): Promise<boolean>
   /**
-   * Best-effort tx of the `SwapEscrowExecuted(escrow)` log, for the explorer link. Undefined when
-   * none is found in the lookback window. Never throws.
+   * Tx of the `SwapEscrowExecuted(escrow)` log. Undefined when none is in the lookback window; an
+   * RPC failure throws so the caller retries rather than reading it as "no swap".
    */
   executedTxHash(factory: Address, escrow: Address): Promise<Hex | undefined>
 }
@@ -92,27 +92,23 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
   }
 
   async executedTxHash(factory: Address, escrow: Address): Promise<Hex | undefined> {
-    try {
-      const toBlock = await this.client.getBlockNumber()
-      const fromBlock = toBlock > this.maxLookbackBlocks ? toBlock - this.maxLookbackBlocks : 0n
-      for (let start = fromBlock; start <= toBlock; start += this.logRangeBlocks) {
-        const end =
-          start + this.logRangeBlocks - 1n < toBlock ? start + this.logRangeBlocks - 1n : toBlock
-        const logs = await this.client.getContractEvents({
-          address: factory,
-          abi: SwapEscrowFactoryAbi,
-          eventName: "SwapEscrowExecuted",
-          args: { escrow },
-          fromBlock: start,
-          toBlock: end,
-          strict: true,
-        })
-        const hit = logs.find((log) => log.transactionHash)
-        if (hit?.transactionHash) return hit.transactionHash
-      }
-      return undefined
-    } catch {
-      return undefined
+    const toBlock = await this.client.getBlockNumber()
+    const fromBlock = toBlock > this.maxLookbackBlocks ? toBlock - this.maxLookbackBlocks : 0n
+    for (let start = fromBlock; start <= toBlock; start += this.logRangeBlocks) {
+      const end =
+        start + this.logRangeBlocks - 1n < toBlock ? start + this.logRangeBlocks - 1n : toBlock
+      const logs = await this.client.getContractEvents({
+        address: factory,
+        abi: SwapEscrowFactoryAbi,
+        eventName: "SwapEscrowExecuted",
+        args: { escrow },
+        fromBlock: start,
+        toBlock: end,
+        strict: true,
+      })
+      const hit = logs.find((log) => log.transactionHash)
+      if (hit?.transactionHash) return hit.transactionHash
     }
+    return undefined
   }
 }

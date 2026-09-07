@@ -52,6 +52,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     record: {
       localId: "w1",
       l2TxHash: L2TX,
+      phase: "recoverable",
       reorgEpoch: 2,
       recipient: RECIPIENT,
       swapOutput: "USDC",
@@ -159,12 +160,10 @@ describe("runSwapEscrowRecovery", () => {
       deadline: DEADLINE,
     })
     expect(channel.sendTransaction).toHaveBeenCalledWith(ESCROW, "0xfeedface")
-    expect(store.patch).toHaveBeenCalledWith(L2TX, {
-      phase: "recovered",
-      recoveryTxHash: HASH,
-      recoveryTarget: TARGET,
-      reorgEpoch: 2,
-    })
+    expect(store.patch.mock.calls).toEqual([
+      [L2TX, { phase: "recoverable", recoveryTxHash: HASH, recoveryTarget: TARGET, reorgEpoch: 2 }],
+      [L2TX, { phase: "recovered", recoveryTxHash: HASH, recoveryTarget: TARGET, reorgEpoch: 2 }],
+    ])
   })
 
   it("passes the escrow's deployed state through, so a clone with code is recovered directly", async () => {
@@ -190,10 +189,12 @@ describe("runSwapEscrowRecovery", () => {
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
-  it("leaves the record alone when the transaction reverts", async () => {
+  it("keeps the phase when the transaction reverts, with the sent tx on the record", async () => {
     const { deps, store, channel } = makeDeps()
     channel.waitForReceipt.mockResolvedValue(false)
     await expect(runSwapEscrowRecovery(deps)).rejects.toThrow(/reverted/)
-    expect(store.patch).not.toHaveBeenCalled()
+    expect(store.patch.mock.calls).toEqual([
+      [L2TX, { phase: "recoverable", recoveryTxHash: HASH, recoveryTarget: TARGET, reorgEpoch: 2 }],
+    ])
   })
 })
