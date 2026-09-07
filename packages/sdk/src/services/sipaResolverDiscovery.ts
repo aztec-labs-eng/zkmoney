@@ -1,6 +1,6 @@
 /**
- * SIPA resolver-operator discovery — the L1 `Registry` reads that locate the Labs
- * operator's L2 broadcast account. The env manifest does not carry that address;
+ * SIPA resolver-operator discovery — the L1 `AccountMetadataRegistry` reads that locate
+ * the Labs operator's L2 broadcast account. The env manifest does not carry that address;
  * the on-chain `ResolverOperator` record is the only source. The caller
  * (wallet-mobile discovery setup) feeds `l2Address` to `pxe.registerSender`
  * so the PXE can discover the operator's broadcast SIPA notes.
@@ -14,12 +14,12 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { AccountRegistryAbi, readResolverOperator } from "@oxide/l1-contracts"
+import { AccountMetadataRegistryAbi, readResolverOperator } from "@oxide/l1-contracts"
 import { Network } from "@obsidion/core/constants"
 import type { SipaK1Point } from "./sipaStealth.js"
 
 export interface SipaResolverOperatorRecord {
-  /** The operator's L1 record-owner EOA (the `updateResolverOperator` caller). */
+  /** The operator's L1 record-owner EOA (the `setResolverOperator` caller). */
   owner: Address
   /** The L2 account the operator broadcasts SIPA notes from — the `registerSender` target. */
   l2Address: Hex
@@ -34,17 +34,17 @@ export interface SipaResolverOperatorRecord {
 }
 
 /**
- * Every resolver operator the Registry has ever recorded, at its current values.
- * An operator whose record was never written (or was zeroed) is dropped — an empty
+ * Every resolver operator the AccountMetadataRegistry has ever recorded, at its current
+ * values. An operator whose record was never written (or was zeroed) is dropped — an empty
  * `url` is the registry's uninitialized sentinel.
  */
 export async function fetchSipaResolverOperators(
   publicClient: PublicClient,
-  registry: Address,
+  accountMetadataRegistry: Address,
 ): Promise<SipaResolverOperatorRecord[]> {
   const logs = await publicClient.getContractEvents({
-    address: registry,
-    abi: AccountRegistryAbi,
+    address: accountMetadataRegistry,
+    abi: AccountMetadataRegistryAbi,
     eventName: "ResolverOperatorUpdated",
     fromBlock: "earliest",
     toBlock: "latest",
@@ -52,10 +52,7 @@ export async function fetchSipaResolverOperators(
   const owners = [
     ...new Map(
       logs
-        .map(
-          (log) =>
-            (log as { args?: { resolverOperatorAddress?: Address } }).args?.resolverOperatorAddress,
-        )
+        .map((log) => (log as { args?: { resolverOperator?: Address } }).args?.resolverOperator)
         .filter((owner): owner is Address => !!owner)
         .map((owner) => [owner.toLowerCase(), owner] as const),
     ).values(),
@@ -68,7 +65,7 @@ export async function fetchSipaResolverOperators(
         oxidePortal,
         depositFeeStore,
         publicKey: resolverPublicKey,
-      } = await readResolverOperator(publicClient, registry, owner)
+      } = await readResolverOperator(publicClient, accountMetadataRegistry, owner)
       return { owner, l2Address, url, oxidePortal, depositFeeStore, resolverPublicKey }
     }),
   )
@@ -78,14 +75,15 @@ export async function fetchSipaResolverOperators(
 /**
  * The known Labs resolver-operator EOA on the CURRENT staging deployment, used ONLY
  * as the anti-squatter tie-break (`preferredOwner`) when selecting among
- * manifest-matched operator records — `updateResolverOperator` is permissionless and
+ * manifest-matched operator records — `setResolverOperator` is permissionless and
  * the owner key is the one record field a squatter cannot copy. It is NOT authoritative
- * and MUST NOT be recorded into `User.resolverOperator` directly: operators rotate on
+ * and MUST NOT be recorded into `UserRecord.resolverOperator` directly: operators rotate on
  * oxide deployment rolls, and a stale owner baked into the user record makes every
- * subsequent resolve of that tag revert with `Registry__ResolverNotFound`. Staleness
- * HERE degrades gracefully (selection falls back to the manifest-matched record) but
- * silently forfeits the squatter defense — refresh this alongside the vendor pin on
- * each roll (the live staging registry's `ResolverOperatorUpdated` history).
+ * subsequent resolve of that tag revert with
+ * `AccountMetadataRegistry__ResolverOperatorNotFound`. Staleness HERE degrades gracefully
+ * (selection falls back to the manifest-matched record) but silently forfeits the squatter
+ * defense — refresh this alongside the vendor pin on each roll (the live staging registry's
+ * `ResolverOperatorUpdated` history).
  */
 export const PREFERRED_RESOLVER_OWNER: Address = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
 
@@ -115,7 +113,7 @@ export function resolverSelectionPolicy(network: Network): {
  * for the CURRENT deployment. Operator records survive deployment rolls, so
  * a multi-record array can contain stale entries pointing at retired pools;
  * selecting one of those would register a sender that never broadcasts for
- * deposits on the live pool. `updateResolverOperator` is permissionless, so a
+ * deposits on the live pool. `setResolverOperator` is permissionless, so a
  * squatter can also register manifest-matching values — callers that know
  * the operator's EOA pass it as `preferredOwner`, which wins over any other
  * candidate (a squatter can copy every record field except the owner key).

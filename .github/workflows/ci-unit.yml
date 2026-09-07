@@ -56,6 +56,13 @@ jobs:
             build_core: true
             run: node scripts/verify-core-isolation.mjs
 
+          # ── PRF salt pin ─────────────────────────────────────────────────
+          # The label and 32 bytes every wallet master key derives from live in
+          # core; this pins them, and their SHA-256 relationship, from the built output.
+          - name: core-prf-salt
+            build_core: true
+            run: pnpm --filter @obsidion/core test
+
           # ── SDK Transfer.meta codec ──────────────────────────────────────
           # Sandbox-free wire-format guard: the TLV encode/decode unit suite.
           # needs_oxide only so the root install resolves the sdk's workspace deps.
@@ -68,6 +75,12 @@ jobs:
           # A routing rule that stops firing looks exactly like a passing suite.
           - name: detect-domains
             run: node --test .github/scripts/detect-domains.test.mjs
+
+          - name: check-manifest-factory
+            run: node --test .github/scripts/check-manifest-factory.test.mjs
+
+          - name: seed-envelope
+            run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
 
           # ── Mobile wallet ────────────────────────────────────────────────
           # Needs the oxide submodule + Foundry: vitest aliases @obsidion/sdk to source,

@@ -1,5 +1,5 @@
 import { GradientInitialAvatar, Icon, Toast, ZkMoneyRoot } from "@obsidion/web-ds"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
@@ -24,10 +24,15 @@ import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../dev/demoFlag"
 import "./shell.css"
 
-/** Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below. */
-export function AppShell() {
+/**
+ * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
+ * `notice` is a persistent strip every route shares (inside the design-system root, so it is
+ * styled like the rest of the wallet).
+ */
+export function AppShell({ notice }: { notice?: ReactNode }) {
   return (
     <ZkMoneyRoot flush style={{ minHeight: "100dvh" }}>
+      {notice}
       <Outlet />
     </ZkMoneyRoot>
   )

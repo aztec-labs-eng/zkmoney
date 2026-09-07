@@ -1,6 +1,7 @@
 import React from "react"
 import ReactDOM from "react-dom/client"
 import { App } from "./App"
+import bakedProfile from "virtual:baked-config-profile"
 import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { BootSplash } from "./ui/PxeBoot"
 import { demoScenario } from "./dev/demoFlag"
@@ -46,7 +47,7 @@ let bootAttempt: Promise<WebBootConfig> | undefined
  * build-time literal — production drops the branch and the chunk behind it.
  */
 async function resolveAndSeed(): Promise<WebBootConfig> {
-  const resolved = await resolveBootConfig()
+  const resolved = await resolveBootConfig({ bakedProfile })
   const scenario = import.meta.env.DEV ? demoScenario() : null
   if (scenario) {
     const { seedDemo } = await import("./dev/seedDemo")

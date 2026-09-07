@@ -77,7 +77,11 @@ vi.mock("../../src/services/claimSponsor.js", () => ({
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
   registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),
-  buildAccountBatchCall: vi.fn(async () => ({ __fake: "accountCall" })),
+  authorizeSponsoredBatch: vi.fn(async () => ({
+    accountCall: { __fake: "accountCall" },
+    intentHashes: [],
+    combinedAuthWitness: { __fake: "authWitness" },
+  })),
 }))
 
 vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
@@ -168,6 +172,7 @@ function makeService() {
 }
 
 const sponsor = {
+  railId: 0,
   fpcAddress: FPC_ADDR,
   fpcArtifact: { __fake: "fpcArtifact" } as any,
   policy: { __fake: "policy" } as any,

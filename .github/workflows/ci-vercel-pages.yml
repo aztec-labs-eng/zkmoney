@@ -20,6 +20,8 @@ on:
       - "packages/launch-campaign-web/**"
       # Both pages bundle the design-system CSS (and Sen) through relative imports.
       - "packages/design-system/**"
+      # The launch campaign takes the PRF salt from @obsidion/core.
+      - "packages/core/**"
       # desktop-download-web/src/docs.ts bundles the desktop user docs verbatim.
       - "packages/web-wallet-desktop/USER-GUIDE.md"
       - "packages/web-wallet-desktop/HOW-IT-WORKS.md"
@@ -75,7 +77,8 @@ jobs:
         with:
           install: false
 
-      # Root install without the oxide submodule, like ci-core/ci-backend.
+      # Root install without the oxide submodule, like ci-core/ci-backend. The launch campaign's
+      # own scripts build @obsidion/core (the PRF salt) before they run.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

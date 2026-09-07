@@ -11,7 +11,7 @@
 #   iac/scripts/tf.sh staging launch-campaign init      # once per env per root
 #   iac/scripts/tf.sh staging launch-campaign apply
 #   iac/scripts/tf.sh dev dns plan
-#   iac/scripts/tf.sh staging dns import aws_route53_zone.env Z0123456789
+#   iac/scripts/tf.sh staging dns state list
 #   iac/scripts/tf.sh dev launch-campaign output api_endpoint
 
 set -euo pipefail

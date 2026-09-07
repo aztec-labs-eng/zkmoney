@@ -20,8 +20,7 @@ vi.mock("../../src/feePaymentMethod/index.js", async (importOriginal) => ({
 
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
 
-const interaction = (name: string) =>
-  ({ request: async () => ({ calls: [{ name }] }) }) as never
+const interaction = (name: string) => ({ request: async () => ({ calls: [{ name }] }) } as never)
 
 const addr = (n: number) => AztecAddress.fromNumberUnsafe(n)
 
@@ -29,6 +28,7 @@ const args = (over: Record<string, unknown> = {}) =>
   ({
     fpcAddress: addr(1),
     fpcArtifact: {},
+    railId: 0,
     policy: {},
     user: addr(2),
     tokenContract: { address: addr(3) },
@@ -38,7 +38,7 @@ const args = (over: Record<string, unknown> = {}) =>
     operationClassWitnesses: [undefined],
     accountCall: { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } },
     ...over,
-  }) as never
+  } as never)
 
 const ctx = { wallet: {}, node: {} } as never
 

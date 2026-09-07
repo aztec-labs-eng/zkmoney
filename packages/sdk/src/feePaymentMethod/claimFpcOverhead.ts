@@ -10,21 +10,19 @@ import {
 import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
 
 /**
- * Prices the ClaimFPC entrypoint's contribution to a sponsored tx through the kernel's metering
- * constants (the private-only branch of `meterGasUsed`): both entrypoints emit the same fixed side
- * effects — one nullifier (claim push / note pop), one SubscriptionNote hash, one fixed-length
- * delivery log — on top of the protocol's per-tx overhead (PRIVATE_TX_L2_GAS_OVERHEAD, the
- * tx-request nullifier, the fee-payer public-data write, TX_DA_GAS_OVERHEAD).
+ * What the ClaimFPC entrypoint itself adds to a sponsored tx, priced from the kernel's metering
+ * constants (the no-public-calls branch of `meterGasUsed`). Both entrypoints emit the same fixed
+ * side effects — one nullifier (claim push or note pop), one SubscriptionNote hash, one delivery
+ * log — on top of the protocol's per-tx overhead (PRIVATE_TX_L2_GAS_OVERHEAD, the tx-request
+ * nullifier, the fee payer's public-data write, TX_DA_GAS_OVERHEAD).
  *
- * The circuit charges the contract's own `CLAIM_FPC_OVERHEAD_GAS` global (`claimFpcOverheadGas()`)
- * once per batch, and `deriveClaimFpcGasBudgets` asserts the two agree — and that both match the
- * measured gas table — so a metering constant that moves under an aztec bump fails loudly instead
- * of silently mispricing every batch.
+ * The circuit charges the contract's own `CLAIM_FPC_OVERHEAD_GAS` once per batch, and
+ * `deriveClaimFpcGasBudgets` checks that this value, that global and the measured table all agree,
+ * so a metering constant moved by an aztec bump fails loudly instead of mispricing every batch.
  *
- * Valid for the PRIVATE-ONLY pricing regime. A batched flavor that enqueues a public call reprices
- * the whole tx (PUBLIC_TX_L2_GAS_OVERHEAD + AVM per-side-effect rates, cf. aztec-kit's
- * fpc-gas-constants PRIVATE/PUBLIC split) — that regime is modeled per flavor in
- * claimFpcGasModel.ts, not here.
+ * Only valid for a tx with no public calls. A call that enqueues one changes the price of the whole
+ * tx (PUBLIC_TX_L2_GAS_OVERHEAD plus the AVM's per-side-effect prices); claimFpcGasModel.ts prices
+ * those shapes per call.
  */
 
 /** Emitted length (in fields) of the SubscriptionNote delivery log. Asserted against a real

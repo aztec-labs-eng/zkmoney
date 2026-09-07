@@ -2,20 +2,23 @@
  * SIPA resolver-operator discovery — unit tests. Pure L1-read composition, so the
  * PublicClient is a stub dispatching on functionName (plus the
  * `ResolverOperatorUpdated` log scan the candidate set comes from); no network,
- * no PXE. The live acceptance (real Registry on Sepolia against live dev.json) is
- * env-gated behind LIVE_OXIDE=1 so default runs stay network-free.
+ * no PXE. The live acceptance (the real AccountMetadataRegistry on Sepolia against
+ * live dev.json) is env-gated behind LIVE_OXIDE=1 so default runs stay network-free.
  */
 
 import { describe, expect, it } from "vitest"
 import { createPublicClient, http, type PublicClient } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   fetchSipaResolverOperators,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "../../src/services/sipaResolverDiscovery.js"
 
-const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
+const LIVE_MANIFEST_URL =
+  process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
+const LIVE_PORTAL = process.env.OXIDE_PORTAL ?? ""
+const METADATA_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const OWNER_LIVE = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 const OWNER_STALE = "0x1111111111111111111111111111111111111111"
 const L2_LIVE = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
@@ -25,7 +28,7 @@ const POOL_STALE = "0xe49aBA0d10B72b11bd39a2E204f4d3aA9C466f78"
 const FEE_STORE = "0x6f94c6c6014199ae899e086ec75b6a2245371ce3"
 const ZERO = "0x0000000000000000000000000000000000000000"
 
-/** resolverOperators(owner) tuple as the Registry ABI returns it (positional). */
+/** resolverOperators(owner) tuple as the AccountMetadataRegistry ABI returns it (positional). */
 const RECORDS: Record<string, [unknown, string, string, string, string]> = {
   [OWNER_LIVE]: [
     { x: 1n, y: 2n },
@@ -53,7 +56,7 @@ function stubClient(owners: string[]): PublicClient {
       if (args.eventName !== "ResolverOperatorUpdated") {
         throw new Error(`unexpected event scan: ${args.eventName}`)
       }
-      return owners.map((owner) => ({ args: { resolverOperatorAddress: owner } }))
+      return owners.map((owner) => ({ args: { resolverOperator: owner } }))
     },
     readContract: async (args: { functionName: string; args?: unknown[] }) => {
       if (args.functionName === "resolverOperators") {
@@ -70,7 +73,7 @@ describe("fetchSipaResolverOperators", () => {
   it("maps every logged operator to its current record, deduping repeat registrations", async () => {
     const records = await fetchSipaResolverOperators(
       stubClient([OWNER_LIVE, OWNER_STALE, OWNER_LIVE]),
-      REGISTRY,
+      METADATA_REGISTRY,
     )
     expect(records).toHaveLength(2)
     expect(records[0]).toEqual({
@@ -86,11 +89,11 @@ describe("fetchSipaResolverOperators", () => {
   })
 
   it("drops an address that has a log but no record (empty url sentinel)", async () => {
-    expect(await fetchSipaResolverOperators(stubClient([ZERO]), REGISTRY)).toEqual([])
+    expect(await fetchSipaResolverOperators(stubClient([ZERO]), METADATA_REGISTRY)).toEqual([])
   })
 
   it("returns an empty array when no operator has ever registered", async () => {
-    expect(await fetchSipaResolverOperators(stubClient([]), REGISTRY)).toEqual([])
+    expect(await fetchSipaResolverOperators(stubClient([]), METADATA_REGISTRY)).toEqual([])
   })
 })
 
@@ -235,9 +238,9 @@ describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-
 
 describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver-operator discovery", () => {
   it("selects the Labs operator record consistent with the live manifest", async () => {
-    const manifest = await (await fetch("https://d1162cdsa8f9md.cloudfront.net/dev.json")).json()
-    const { tuple } = extractOxideEnvTuple(manifest, "v4")
-    if (!tuple.registry || !tuple.pool || !tuple.depositFeeStore) {
+    const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
+    const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
+    if (!tuple.accountMetadataRegistry || !tuple.pool || !tuple.depositFeeStore) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
 
@@ -245,7 +248,7 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver-operator 
       transport: http(process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com"),
     }) as PublicClient
 
-    const records = await fetchSipaResolverOperators(client, tuple.registry as never)
+    const records = await fetchSipaResolverOperators(client, tuple.accountMetadataRegistry as never)
     const chosen = selectManifestResolverOperator(records, {
       pool: tuple.pool,
       depositFeeStore: tuple.depositFeeStore,

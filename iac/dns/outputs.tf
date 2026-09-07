@@ -1,11 +1,11 @@
 output "name_servers" {
-  description = "Delegate the zone: create an NS record set for the zone name in the parent zk.money zone (prod account) holding these four values."
-  value       = aws_route53_zone.env.name_servers
+  description = "Delegate a zone this root created: an NS record set for the zone name in the parent zk.money zone (prod account) holding these four values. Null when the zone is owned by an iac/accounts root."
+  value       = local.zone_owned_here ? aws_route53_zone.env[0].name_servers : null
 }
 
 output "zone_id" {
   description = "Pass as -var dns_zone_id to iac/launch-campaign so it creates the api_domain alias record."
-  value       = aws_route53_zone.env.zone_id
+  value       = local.zone_id
 }
 
 output "launch_api_certificate_arn" {

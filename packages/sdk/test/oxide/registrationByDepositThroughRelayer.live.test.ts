@@ -40,11 +40,12 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   predictAccountAddress,
   buildNameClaimTypedData,
-  getUser,
+  getUserRecord,
+  readNameOf,
   readUserAddress,
 } from "@oxide/l1-contracts"
 import {
@@ -68,7 +69,7 @@ const MANIFEST_URL =
   process.env.OXIDE_SANDBOX_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_RPC = process.env.L1_RPC_URL ?? "http://localhost:8545"
-const VERSION = process.env.OXIDE_VERSION ?? "v4"
+const PORTAL = process.env.OXIDE_PORTAL ?? ""
 // Anvil #0 — the sandbox token owner (mint) and the default relayer EOA.
 const TOKEN_OWNER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as Hex
 // Registry domain owner + beneficiary id 0 (deploySandboxOxide DEFAULT_DOMAIN_OWNER_KEY).
@@ -121,8 +122,9 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
   it(
     "broadcasts a registration SIPA that the running relayer discovers, sweeps, and register()s",
     async () => {
-      const { tuple } = extractOxideEnvTuple(manifest, VERSION)
+      const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: PORTAL })
       const registry = tuple.registry as Address
+      const metadataRegistry = tuple.accountMetadataRegistry as Address
       const factory = tuple.accountFactory as Address
       const pool = tuple.pool as Address
       const feeStore = tuple.depositFeeStore as Address
@@ -213,14 +215,14 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
         )
         const consentSig = await bootstrap.sign({ hash: consentDigest })
         const deadline = 9_999_999_999n
-        // Domain-owner nonces are a global single-use set (AccountRegistry.usedDomainOwnerNonces);
+        // Domain-owner nonces are a global single-use set (NameRegistry.usedDomainOwnerNonces);
         // a fresh value per run keeps repeated runs against one deployment from colliding.
         const claimNonce =
           BigInt(Date.now()) * 1_000_000n + BigInt(Math.floor(Math.random() * 1_000_000))
         const claimSig = await domainOwner.signTypedData(
           buildNameClaimTypedData({
             chainId,
-            accountRegistry: registry,
+            nameRegistry: registry,
             nameHash,
             userAddress: owner,
             nonce: claimNonce,
@@ -294,9 +296,11 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
 
         // register()'s outcomes, verified on L1.
         expect(eqAddr(await readUserAddress(publicClient, registry, nameHash), owner)).toBe(true)
-        const user = await getUser(publicClient, registry, owner)
-        expect(user.nameHash.toLowerCase()).toBe(nameHash.toLowerCase())
-        expect(eqAddr(user.l2Address, l2Recipient.toString())).toBe(true)
+        expect((await readNameOf(publicClient, registry, owner)).toLowerCase()).toBe(
+          nameHash.toLowerCase(),
+        )
+        const record = await getUserRecord(publicClient, metadataRegistry, owner)
+        expect(eqAddr(record.l2Address, l2Recipient.toString())).toBe(true)
         const beneficiaryAfter = (await publicClient.readContract({
           address: token,
           abi: tokenAbi,

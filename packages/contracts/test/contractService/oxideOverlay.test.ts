@@ -25,7 +25,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-const MANIFEST_PATH = resolve(__dirname, "../oxide/fixtures/manifest.json")
+const MANIFEST_PATH = resolve(__dirname, "../oxide/fixtures/manifest.v4.json")
 const manifestFixture = JSON.parse(readFileSync(MANIFEST_PATH, "utf-8"))
 
 // A manifest whose oxide-owned values all differ from the raw source values below, so
@@ -34,15 +34,15 @@ const ROLLED_L2_TOKEN = "0x22222222222222222222222222222222222222222222222222222
 const ROLLED_PORTAL = "0x1111111111111111111111111111111111111111"
 const ROLLED_TOKEN = "0x3333333333333333333333333333333333333333"
 const rolledManifest = JSON.parse(JSON.stringify(manifestFixture))
-rolledManifest.versions.v4.current.l2Token = ROLLED_L2_TOKEN
-rolledManifest.versions.v4.current.portal = ROLLED_PORTAL
-// token lives in the top-level `shared` block (dev.json shape), not `current`
-rolledManifest.shared.token = ROLLED_TOKEN
-rolledManifest.versions.v4.current.timestamp = "2026-06-09T00:00:00.000Z"
+const rolledEntry = rolledManifest.deployments.find((d: { label: string }) => d.label === "v1")
+rolledEntry.l2Token = ROLLED_L2_TOKEN
+rolledEntry.portal = ROLLED_PORTAL
+rolledEntry.token = ROLLED_TOKEN
+rolledEntry.updatedAt = "2026-06-09T00:00:00.000Z"
 
 const MANIFEST_URL = "https://manifest.invalid/dev.json"
 
-const PROFILE: OxideEnvProfile = { manifestUrl: MANIFEST_URL, version: "v4" }
+const PROFILE: OxideEnvProfile = { manifestUrl: MANIFEST_URL, portal: ROLLED_PORTAL }
 
 const RAW_ASSERTED = "0x0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const RAW_SPONSOR = "0x0bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

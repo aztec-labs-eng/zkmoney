@@ -8,7 +8,7 @@ export function loadOxideManifestTuple(): Promise<OxideEnvTuple> {
   const oxide = getOxideEnvProfile()
   return load({
     manifestUrl: oxide.manifestUrl,
-    version: oxide.version,
+    portal: oxide.portal,
     network: NETWORK,
     expectedGitSha: oxide.expectedGitSha,
   })

@@ -45,6 +45,82 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
   }
 }
 
+/** Swap-on-withdraw view of a record: the DAI deductions ahead of the swap, the escrow's swap
+ *  input, and the submit-time output estimate where recorded. */
+export interface SwapWithdrawalAmounts {
+  grossAtomic: bigint
+  /** All DAI deductions ahead of the swap. */
+  feeAtomic: bigint
+  /** False until every deduction is on the record — hide the fee/estimate breakdown before that. */
+  feeKnown: boolean
+  /** `gross - fee`, clamped at zero — the escrow's swap input. */
+  swapInputAtomic: bigint
+  grossDisplay: string
+  feeDisplay: string
+  /** Absent when the record carries no quote, the fee is unknown, or nothing is left to swap. */
+  estimate?: {
+    outAtomic: bigint
+    outDecimals: number
+    outDisplay: string
+    /** Output units per 1 DAI: the quote over the swap input. */
+    rate: number
+  }
+}
+
+type SwapWithdrawalAmountFields = WithdrawalAmountFields &
+  Pick<
+    WithdrawalRecord,
+    | "swapOutput"
+    | "swapRelayerTip"
+    | "swapFpcFundingCut"
+    | "swapEstimatedOut"
+    | "swapOutputDecimals"
+  >
+
+/** Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. */
+export function swapWithdrawalAmounts(
+  record: SwapWithdrawalAmountFields,
+): SwapWithdrawalAmounts | undefined {
+  if (record.swapOutput == null) return undefined
+  const { grossAtomic, tipAtomic, tipKnown } = withdrawalAmounts(record)
+
+  const cutKnown = record.swapFpcFundingCut != null
+  const feeAtomic =
+    tipAtomic +
+    (cutKnown ? BigInt(record.swapFpcFundingCut as string) : 0n) +
+    (record.swapRelayerTip != null ? BigInt(record.swapRelayerTip) : 0n)
+  const feeKnown = tipKnown && cutKnown
+  const diff = grossAtomic - feeAtomic
+  const swapInputAtomic = diff > 0n ? diff : 0n
+
+  let estimate: SwapWithdrawalAmounts["estimate"]
+  if (
+    feeKnown &&
+    swapInputAtomic > 0n &&
+    record.swapEstimatedOut != null &&
+    record.swapOutputDecimals != null
+  ) {
+    const outAtomic = BigInt(record.swapEstimatedOut)
+    const outDisplay = formatUnits(outAtomic, record.swapOutputDecimals)
+    estimate = {
+      outAtomic,
+      outDecimals: record.swapOutputDecimals,
+      outDisplay,
+      rate: Number(outDisplay) / Number(formatUnits(swapInputAtomic, DEFAULT_DECIMALS)),
+    }
+  }
+
+  return {
+    grossAtomic,
+    feeAtomic,
+    feeKnown,
+    swapInputAtomic,
+    grossDisplay: formatUnits(grossAtomic, DEFAULT_DECIMALS),
+    feeDisplay: formatUnits(feeAtomic, DEFAULT_DECIMALS),
+    estimate,
+  }
+}
+
 // A corrupt/legacy `amount` must not crash the detail sheet — mirror the degrade-to-zero posture
 // of the deposit amounts helper.
 function parseAmount(amount: string): bigint {

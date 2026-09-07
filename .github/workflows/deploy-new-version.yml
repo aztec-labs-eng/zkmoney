@@ -11,6 +11,15 @@
 # build/contracts fan-out, finalize), and a credential-free guard job refuses prod off main's tip
 # before any approval is asked. `scripts/deployctl all deploy --promote` remains the
 # workstation-parity path; each job here drives the same layer scripts it does.
+#
+# The web build bakes the tier's config profile (fetched from WEB_WALLET_CONFIG_PROFILE_URL) into
+# the bundle as the wallet's fallback for an unreachable store, and it runs before finalize
+# publishes the document. Two consequences. A run that also ships a slice layer bakes the version
+# being moved off — the fallback is one deploy behind until build-web bakes the run's composed
+# document instead of the store. And for a profile id the store does not have yet — a
+# MANIFEST_AZTEC_VERSION bump, or a tier's first stand-up — dispatch once with web_wallet unticked
+# (publishes the document), then once with only web_wallet ticked; a run that forgets fails at
+# build-web and publishes nothing.
 
 name: Deploy new version
 
@@ -117,7 +126,7 @@ jobs:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
-          OXIDE_STACK: ${{ vars.OXIDE_STACK }}
+          OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/deploy-gates.sh "${{ inputs.target }}"
 
       - uses: hashicorp/setup-terraform@v3
@@ -317,7 +326,7 @@ jobs:
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
-          OXIDE_STACK: ${{ vars.OXIDE_STACK }}
+          OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/contracts-stage.sh "${{ inputs.target }}"
 
       - uses: actions/upload-artifact@v4
@@ -411,9 +420,6 @@ jobs:
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           # Optional kill switch ("true" = screening off); the build refuses it on mainnet.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
-          VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_OXIDE_MANIFEST_URL }}
-          VITE_OXIDE_VERSION: ${{ vars.WEB_WALLET_OXIDE_VERSION }}
-          VITE_OXIDE_EXPECTED_GIT_SHA: ${{ vars.WEB_WALLET_OXIDE_EXPECTED_GIT_SHA }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: pnpm --filter @obsidion/web-wallet build
 

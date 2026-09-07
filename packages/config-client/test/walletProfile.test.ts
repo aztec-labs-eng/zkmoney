@@ -3,7 +3,9 @@ import {
   ProfileNetworkMismatchError,
   WalletProfileError,
   resolveWalletProfile,
+  resolveWalletProfileDocument,
 } from "../src/walletProfile.js"
+import { parseConfigProfile } from "../src/schema.js"
 import { stagingDoc } from "./fixture.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
@@ -51,7 +53,7 @@ describe("resolveWalletProfile", () => {
     expect(boot.snapshot.contracts.oidcKeyRegistry?.address).toBe(
       boot.version.contracts.oidcKeyRegistry?.address,
     )
-    expect(boot.snapshot.oxide?.manifestUrl).toBe("https://manifest.example/staging.json")
+    expect(boot.snapshot.oxide?.manifestUrl).toBe("https://manifest.example/staging.v4.json")
     expect(boot.zkJwtVkeySkew).toBe(false)
   })
 
@@ -134,6 +136,162 @@ describe("resolveWalletProfile", () => {
       expect(error).toBeInstanceOf(WalletProfileError)
       expect((error as WalletProfileError).code).toBe("MISSING_CONFIG")
     }
+  })
+})
+
+/**
+ * The snapshot a build bakes in answers exactly one failure — the server never answered — and
+ * runs every check a served document runs.
+ */
+describe("a baked snapshot", () => {
+  /** The same document pinned one version back, so a test can tell which copy booted. */
+  function bakedDoc() {
+    const doc = stagingDoc()
+    doc.current = "0.0.1"
+    return doc
+  }
+
+  const unreachable: typeof fetch = async () => {
+    throw new TypeError("fetch failed")
+  }
+  const answering = (status: number): typeof fetch =>
+    (async () => ({ ok: false, status, json: async () => ({}) })) as unknown as typeof fetch
+
+  it("is ignored while the live document resolves", async () => {
+    const boot = await resolveWalletProfile(input({ bakedProfile: bakedDoc() }))
+    expect(boot.versionId).toBe("0.0.2")
+    expect(boot.bootedFromBakedProfile).toBe(false)
+    expect(boot.liveFailure).toBeUndefined()
+  })
+
+  it("boots the wallet when the fetch throws, naming the live failure", async () => {
+    const boot = await resolveWalletProfile(input({ fetchImpl: unreachable, bakedProfile: bakedDoc() }))
+    expect(boot.versionId).toBe("0.0.1")
+    expect(boot.bootedFromBakedProfile).toBe(true)
+    expect(boot.liveFailure).toMatchObject({ code: "UNREACHABLE" })
+    expect(boot.liveFailure?.message).toContain("fetch failed")
+    expect(boot.nodeUrl).toBe("https://v1-node.example")
+  })
+
+  it("boots the wallet on a 5xx", async () => {
+    const boot = await resolveWalletProfile(input({ fetchImpl: answering(503), bakedProfile: bakedDoc() }))
+    expect(boot.bootedFromBakedProfile).toBe(true)
+    expect(boot.liveFailure?.message).toContain("503")
+  })
+
+  it("boots the wallet when the server never answers", async () => {
+    const hangs: typeof fetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))
+      })
+    const boot = await resolveWalletProfile(
+      input({ fetchImpl: hangs, timeoutMs: 5, bakedProfile: bakedDoc() }),
+    )
+    expect(boot.bootedFromBakedProfile).toBe(true)
+    expect(boot.liveFailure?.message).toContain("no complete response within 5ms")
+  })
+
+  it.each([
+    [404, "NOT_FOUND"],
+    [403, "HTTP_ERROR"],
+  ])("never answers a %i — the server spoke", async (status, code) => {
+    const e = await rejection(
+      resolveWalletProfile(input({ fetchImpl: answering(status), bakedProfile: bakedDoc() })),
+    )
+    expect(e).toMatchObject({ name: "ConfigProfileError", code })
+  })
+
+  it("never answers a live document that fails its own checks", async () => {
+    const expired = stagingDoc()
+    expired.expiresAt = "2026-08-12T00:00:00.000Z"
+    const now = () => new Date("2026-09-01T00:00:00Z")
+    expect(
+      await rejection(resolveWalletProfile(input({ fetchImpl: fetchDoc(expired), now, bakedProfile: bakedDoc() }))),
+    ).toMatchObject({ code: "EXPIRED" })
+
+    expect(
+      await rejection(
+        resolveWalletProfile(input({ fetchImpl: fetchDoc({ profileId: "x" }), bakedProfile: bakedDoc() })),
+      ),
+    ).toMatchObject({ code: "INVALID_PROFILE" })
+
+    expect(
+      await rejection(resolveWalletProfile(input({ expectedProfileId: "mainnet", bakedProfile: bakedDoc() }))),
+    ).toMatchObject({ code: "IDENTITY_MISMATCH" })
+
+    expect(
+      await rejection(resolveWalletProfile(input({ network: "mainnet", bakedProfile: bakedDoc() }))),
+    ).toBeInstanceOf(ProfileNetworkMismatchError)
+  })
+
+  it("changes nothing when no snapshot was baked", async () => {
+    const e = await rejection(resolveWalletProfile(input({ fetchImpl: unreachable })))
+    expect(e).toMatchObject({ code: "UNREACHABLE", message: expect.stringContaining("fetch failed") })
+  })
+
+  it("rejects an expired snapshot, naming the live failure too", async () => {
+    const stale = bakedDoc()
+    stale.expiresAt = "2026-08-12T00:00:00.000Z"
+    const e = await rejection(
+      resolveWalletProfile(
+        input({ fetchImpl: unreachable, now: () => new Date("2026-09-01T00:00:00Z"), bakedProfile: stale }),
+      ),
+    )
+    expect(e).toMatchObject({ code: "EXPIRED" })
+    expect((e as Error).message).toContain("live profile unreachable")
+    expect((e as Error).message).toContain("fetch failed")
+  })
+
+  it("rejects a snapshot for another profile", async () => {
+    const foreign = bakedDoc()
+    foreign.profileId = "someone-elses"
+    const e = await rejection(resolveWalletProfile(input({ fetchImpl: unreachable, bakedProfile: foreign })))
+    expect(e).toMatchObject({ code: "IDENTITY_MISMATCH" })
+    expect((e as Error).message).toContain("the baked profile")
+  })
+
+  it("rejects a snapshot on another rollup when the build binds one", async () => {
+    const e = await rejection(
+      resolveWalletProfile(
+        input({ fetchImpl: unreachable, bakedProfile: bakedDoc(), expectedRollupVersion: "999" }),
+      ),
+    )
+    expect(e).toMatchObject({ code: "UNSUPPORTED_VERSION" })
+  })
+
+  it("rejects a malformed snapshot", async () => {
+    const e = await rejection(resolveWalletProfile(input({ fetchImpl: unreachable, bakedProfile: { nope: 1 } })))
+    expect(e).toMatchObject({ code: "INVALID_PROFILE" })
+  })
+
+  it("prunes keys the snapshot carries that this build predates", async () => {
+    const doc = bakedDoc()
+    doc.futureKey = true
+    const boot = await resolveWalletProfile(input({ fetchImpl: unreachable, bakedProfile: doc }))
+    expect(boot.bootedFromBakedProfile).toBe(true)
+    expect(boot.profile).not.toHaveProperty("futureKey")
+  })
+})
+
+describe("resolveWalletProfileDocument", () => {
+  it("resolves a parsed document with no fetch at all", () => {
+    const resolved = resolveWalletProfileDocument(parseConfigProfile(stagingDoc()), {
+      source: "a test document",
+      expectedProfileId: "staging-v5",
+      network: "testnet",
+    })
+    expect(resolved.versionId).toBe("0.0.2")
+    expect(resolved).not.toHaveProperty("bootedFromBakedProfile")
+  })
+
+  it("names the caller's source in an identity failure", () => {
+    expect(() =>
+      resolveWalletProfileDocument(parseConfigProfile(stagingDoc()), {
+        source: "a test document",
+        expectedProfileId: "mainnet",
+        network: "testnet",
+      }),
+    ).toThrow(/a test document identifies as "staging-v5"/)
   })
 })
 

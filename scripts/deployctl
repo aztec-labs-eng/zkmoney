@@ -214,6 +214,8 @@ case "${layer} ${action}" in
       [ "${skip_contracts}" = true ] || publish_layers+=(contracts)
       [ ${#publish_layers[@]} -eq 0 ] ||
         .github/scripts/publish-manifest.sh preflight "${target}" "${publish_layers[@]}"
+      [ "${skip_contracts}" = true ] ||
+        .github/scripts/publish-manifest.sh seed-envelope "${target}"
     fi
     if [ "${skip_contracts}" != true ]; then
       p_args=("${target}" --preflight)

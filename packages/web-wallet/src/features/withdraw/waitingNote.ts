@@ -28,15 +28,25 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
       return SUBMITTING
     case "l2_mined":
     case "awaiting_proven":
-      return AWAITING_PROOF
+      return withSwapLeg(AWAITING_PROOF, record)
     case "finalizing_l1":
-      if (record.finalizeTxHash) return AWAITING_OWN_FINALIZATION
-      return canSelfFinalizeWithdrawal(record)
-        ? `${AWAITING_RELAYER} ${SEND_IT_YOURSELF}`
-        : AWAITING_RELAYER
+      if (record.finalizeTxHash) return withSwapLeg(AWAITING_OWN_FINALIZATION, record)
+      return withSwapLeg(
+        canSelfFinalizeWithdrawal(record)
+          ? `${AWAITING_RELAYER} ${SEND_IT_YOURSELF}`
+          : AWAITING_RELAYER,
+        record,
+      )
     case "failed":
       return record.error
     case "done":
       return undefined
   }
+}
+
+// The release pays a swap escrow, not the recipient — say so wherever a note promises the release.
+function withSwapLeg(note: string, record: Pick<WithdrawalRecord, "swapOutput">): string {
+  return record.swapOutput
+    ? `${note} The released funds are swapped to ${record.swapOutput} before they reach the recipient.`
+    : note
 }

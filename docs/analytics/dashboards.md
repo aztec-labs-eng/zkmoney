@@ -14,12 +14,18 @@ Postgres views remain the precision path. The launch campaign's funnel and queue
 | PostHog dashboards | `/events` passthrough (near-realtime) + degraded paylink copy (~24h delay, day-truncated, HMAC'd link ids) | PostHog project members       |
 | Postgres k=5 views | `paylink_events` weekly aggregates, k=5 floor                                                              | `zkmoney_reporting` role only |
 
-PostHog event names: `/events` rows arrive under their wallet event name (`distinct_id` = the wallet's persistent anonymous device id). Cohort caveat: on 2026-08-28 (ULT-740) the device id became a derivation of a local base id and every existing device's id rotated once — devices first seen before that date reappear as new devices, so retention curves spanning the cutover undercount. Degraded paylink rows arrive as `paylink_funnel` with a `stage` property (`created` / `link_opened` / `claimed` / `refunded`) and `distinct_id` = the peppered link id — deliberately a different id space, never joinable to a device.
+PostHog event names: `/events` rows arrive under their wallet event name (`distinct_id` = the
+wallet's persistent anonymous device id). Cohort caveat: on 2026-08-28 (ULT-740) the device id
+became a derivation of a local base id and every existing device's id rotated once — devices first
+seen before that date reappear as new devices, so retention curves spanning the cutover undercount.
+Degraded paylink rows arrive as `paylink_funnel` with a `stage` property (`created` / `link_opened`
+/ `claimed` / `refunded`) and `distinct_id` = the peppered link id — deliberately a different id
+space, never joinable to a device.
 
 ## Dashboards
 
-Five dashboards, one per funnel. Panels are Trends/Funnel insights over the named events unless a
-HogQL note says otherwise.
+Six dashboards — one per funnel, plus the cross-flow activation spine. Panels are Trends/Funnel
+insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -27,6 +33,7 @@ HogQL note says otherwise.
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Onboarding funnel                 | Funnel, per-step drop-off, breakdown by `named` on the last step — the spine is only what EVERY completion emits: the handle check and the tag events are branch steps, since nameless entries skip both and passkey hand-offs skip the handle check (a named hand-off still claims)    | `onboarding_started` → `onboarding_account_created` → `onboarding_completed`                                   |
 | Entry cohorts (campaign crossing) | Trends + the funnel above, breakdown by `entry` (`campaign` \| `link` \| `direct`) — campaign hand-offs vs shared claim links vs direct arrivals; `entry=campaign` comes from the hand-off's constant `src=campaign` label, so the split is cohort-level, never per-user                | `onboarding_started`                                                                                           |
+| Campaign-to-first-payment funnel  | Funnel — the ULT-505 read: campaign entrants through completion to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag onboarding                                                                                                  | `onboarding_started` (filtered `entry = campaign`) → `onboarding_completed` → `send_submitted`                 |
 | Admission outcomes                | Trends, breakdown by `outcome` (`granted` \| `queued` \| `unknown` \| `unreachable`), split by `surface` (`gate` \| `enter` \| `onboarding`) — how often a verify admits vs bounces, and where; `gate` rows are the WalletGate bounce, which runs no verify and reports `unknown`       | `admission_checked`                                                                                            |
 | Paid vs free completions          | Trends, breakdown by `fee_waived` on completions — the free-window cohort vs paying users on every onboarding panel                                                                                                                                                                     | `onboarding_completed`                                                                                         |
 | Handle checks                     | Trends, breakdown by `claim_status` (`reserved` vs `claimed`) — the availability check on the invite step; not a spine step because nameless and hand-off entries never run it                                                                                                          | `onboarding_handle_checked`                                                                                    |
@@ -98,6 +105,20 @@ Precision counterpart: weekly open→claim conversion lives in Postgres
 (`paylink_open_to_claim_weekly`, k=5 floors, `zkmoney_reporting` only). The PostHog panel trends the
 shape; the view carries the number.
 
+### 6. Activation (cross-flow)
+
+The spine across flows: does a booted device reach funding and a first send, and how fast. Real
+per-device reads — every step carries the persistent anonymous device id. Week-active devices anchor
+on `pxe_boot_completed` (fires every wallet boot), which keeps the identifier-free campaign/paylink
+streams out of the denominator.
+
+| Panel                       | Insight                                                                                                                                                                                                  | Events                                                    |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Session funnel              | Funnel, 30-day window — the ULT-719 "started → deposit → payment" sequence; funding and the first send can lag the boot by days                                                                          | `pxe_boot_completed` → `deposit_swept` → `send_submitted` |
+| First-send share            | HogQL: devices that booted that week whose first-ever send also lands that week / that week's booted devices — the numerator is a subset of the denominator by construction                              | `send_submitted`, `pxe_boot_completed`                    |
+| Time-to-first-funding       | HogQL: per device, first `onboarding_completed` → first `deposit_funded` (p50/p90 hours), with the swept lap alongside — ULT-354's headline metric, reframed onboard→funded since the web has no install | `onboarding_completed`, `deposit_funded`, `deposit_swept` |
+| First-receive approximation | HogQL: devices that booted that week whose first-ever `deposit_swept` also lands that week / that week's booted devices — an approximation on purpose: no dedicated first-receive event exists           | `deposit_swept`, `pxe_boot_completed`                     |
+
 ### Cross-cutting (pinned to every dashboard)
 
 | Panel                     | Insight                                                                                                                                                                                                                                     | Events                         |
@@ -112,25 +133,25 @@ shape; the view carries the number.
 
 ## ULT-719 requirement mapping
 
-| ULT-719 measurable outcome                           | Where it's answered                                                                                                                                                                |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session funnel: started → deposit → payment          | Deposit funnel + Send funnel; sequence funnel over `pxe_boot_completed` → `deposit_swept` → `send_submitted`                                                                       |
-| Share of devices reaching first Send/Receive         | First send: HogQL over first `send_submitted` per `distinct_id`. First receive: approximated by the deposit funnel + paylink `claimed` — there is no dedicated first-receive event |
-| Time-to-action                                       | Tx phase durations + per-funnel duration panels                                                                                                                                    |
-| Conversion by traffic source (`campaign_id`)         | Entry cohorts panel (`onboarding_started · entry`, ULT-777) for the campaign↔wallet crossing; acquisition-channel splits live campaign-side (the ULT-773 dashboards)               |
-| Volume counts by path                                | Send volume, Withdraw funnel, Deposit funnel, Paylink lifecycle                                                                                                                    |
-| Withdrawal completion rate                           | Withdraw funnel (`withdraw_submitted` → `withdraw_finalized`)                                                                                                                      |
-| Paylink landing sessions / conversion                | Landing page views + Lifecycle funnel; precision in `paylink_open_to_claim_weekly`                                                                                                 |
-| Retention / repeat use                               | Retention panel (persistent anonymous device id)                                                                                                                                   |
-| Onboarding step funnel + drop-off                    | Onboarding funnel                                                                                                                                                                  |
-| Paylink creation funnel per step                     | Create per-step funnel                                                                                                                                                             |
-| Contact send funnel                                  | Contact-send funnel                                                                                                                                                                |
-| Pay-a-request funnel + decline rate                  | Pay-a-request funnel + Decline rate                                                                                                                                                |
-| Cancel rate on in-flight transactions                | Proving health (`proving_cancelled` / `proving_abandoned`)                                                                                                                         |
-| Receive / claim / withdraw / deposit completion      | Respective funnels                                                                                                                                                                 |
-| Proving success/failure, duration, cancel, try-again | Proving health + Tx phase durations                                                                                                                                                |
-| Error/empty-state impressions                        | **Not instrumented** — error _rates_ come from `action_failed` by FailureCode; state-impression counting would need new events (open in ULT-719)                                   |
-| Device / breakpoint split                            | Viewport split                                                                                                                                                                     |
+| ULT-719 measurable outcome                           | Where it's answered                                                                                                                                                  |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session funnel: started → deposit → payment          | Activation §6 — Session funnel                                                                                                                                       |
+| Share of devices reaching first Send/Receive         | Activation §6 — First-send share; first receive approximated by First-receive approximation (first `deposit_swept`) — there is no dedicated first-receive event      |
+| Time-to-action                                       | Tx phase durations + per-funnel duration panels                                                                                                                      |
+| Conversion by traffic source (`campaign_id`)         | Entry cohorts panel (`onboarding_started · entry`, ULT-777) for the campaign↔wallet crossing; acquisition-channel splits live campaign-side (the ULT-773 dashboards) |
+| Volume counts by path                                | Send volume, Withdraw funnel, Deposit funnel, Paylink lifecycle                                                                                                      |
+| Withdrawal completion rate                           | Withdraw funnel (`withdraw_submitted` → `withdraw_finalized`)                                                                                                        |
+| Paylink landing sessions / conversion                | Landing page views + Lifecycle funnel; precision in `paylink_open_to_claim_weekly`                                                                                   |
+| Retention / repeat use                               | Retention panel (persistent anonymous device id)                                                                                                                     |
+| Onboarding step funnel + drop-off                    | Onboarding funnel                                                                                                                                                    |
+| Paylink creation funnel per step                     | Create per-step funnel                                                                                                                                               |
+| Contact send funnel                                  | Contact-send funnel                                                                                                                                                  |
+| Pay-a-request funnel + decline rate                  | Pay-a-request funnel + Decline rate                                                                                                                                  |
+| Cancel rate on in-flight transactions                | Proving health (`proving_cancelled` / `proving_abandoned`)                                                                                                           |
+| Receive / claim / withdraw / deposit completion      | Respective funnels                                                                                                                                                   |
+| Proving success/failure, duration, cancel, try-again | Proving health + Tx phase durations                                                                                                                                  |
+| Error/empty-state impressions                        | **Not instrumented** — error _rates_ come from `action_failed` by FailureCode; state-impression counting would need new events (open in ULT-719)                     |
+| Device / breakpoint split                            | Viewport split                                                                                                                                                       |
 
 ## Postgres k=5 views (precision path)
 

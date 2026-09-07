@@ -48,13 +48,7 @@ export async function resolveProfileBoot(
   const profileUrl = required(env, "CONFIG_PROFILE_URL")
   const expectedProfileId = required(env, "CONFIG_EXPECTED_PROFILE_ID")
 
-  // The leaf's advisory pin probe fires only when this identity pair matches the document — the
-  // same pair the checks below enforce fatally.
-  const profile = await fetchConfigProfile(profileUrl, {
-    fetchImpl,
-    expectedProfileId,
-    ...(env.NETWORK === undefined ? {} : { expectedNetwork: env.NETWORK }),
-  })
+  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
 
   if (profile.network !== env.NETWORK) {
     throw new Error(

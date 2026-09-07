@@ -12,8 +12,8 @@
  *
  * Run (operator only — needs a funded creator + the testnet TEE env):
  *   RUN_PAYLINK_TEE_SMOKE=1 \
- *     OXIDE_MANIFEST_URL=https://<oxide-env-registry>/staging.json \
- *     OXIDE_VERSION=v5 \
+ *     OXIDE_MANIFEST_URL=https://<oxide-env-registry>/staging.v4.json \
+ *     OXIDE_PORTAL=<portal> \
  *     TESTNET_BRIDGE_RELAYER_URL=https://<oxide-relayer-url> \
  *     TESTNET_L1_RPC_URL=https://<testnet-L1-rpc> \
  *     pnpm --prefix packages/sdk exec vitest run \

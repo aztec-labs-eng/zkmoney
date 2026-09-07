@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { CHAIN_POLL } from "../support/chain"
+import { CHAIN_READ_POLL } from "../support/chain"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { depositIntoWallet, depositRecords, navigateTo, walletBalance } from "../support/wallet"
@@ -29,10 +29,7 @@ test("deposit: a one-time address is swept into a spendable balance", async ({ c
   await expect
     .poll(
       async () => (await depositRecords(page)).find((r) => sameAddress(r.sipaAddress, sipa))?.phase,
-      {
-        ...CHAIN_POLL,
-        timeout: 60_000,
-      },
+      { ...CHAIN_READ_POLL, timeout: 60_000 },
     )
     .toBe("claimed")
   // The deposit fee comes off the top; nothing else may.

@@ -56,9 +56,25 @@ test("the config-client leaf reaches every suite that consumes it", () => {
   assert.equal(flags.sbx_e2e, true)
 })
 
+test("core reaches the launch campaign suite, which takes the PRF salt from it", () => {
+  assert.equal(computeFlags(["packages/core/src/constants/index.ts"]).launch_campaign, true)
+})
+
 test("a docs-only change sets neither app nor backend", () => {
   const flags = computeFlags(["README.md", "docs/mobile/README.md"])
 
   assert.equal(flags.app, false)
   assert.equal(flags.backend, false)
+})
+
+test("the CI scripts with a node --test suite in ci-unit book that suite", () => {
+  for (const f of [
+    ".github/scripts/detect-domains.mjs",
+    ".github/scripts/check-manifest-factory.sh",
+    ".github/scripts/check-manifest-factory.test.mjs",
+    ".github/scripts/publish-manifest.sh",
+    ".github/scripts/publish-manifest.seed-envelope.test.mjs",
+  ]) {
+    assert.equal(computeFlags([f]).app, true, f)
+  }
 })

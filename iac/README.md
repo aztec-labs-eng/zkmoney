@@ -57,7 +57,8 @@ iac/
                               #   waf-managed, kms-signing-key, bastion, github-oidc-role
   accounts/                   # account setup — one root per AWS account (Production /
                               # Non-Production), applied on its own cadence (see "Account infra")
-    staging/                  # DNSSEC signing (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf)
+    staging/                  # dns.tf (staging.zk.money hosted zone + records) + DNSSEC signing
+                              # (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf)
     prod/                     # dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # deploy-role.tf (github-actions-admin-prod, the prod admin role)
   deployment/                 # THE tier root, both tiers: thin backend-tier instantiation,
@@ -69,6 +70,9 @@ iac/
                               # `-var environment=dev|staging|prod`, one AWS account + state per
                               # environment (see launch-campaign/README.md). Not a tier: it backs
                               # the Vercel-hosted campaign site, not the backend stack.
+  dns/                        # launch-campaign's per-env DNS: its ACM certificates, CAA records and
+                              # Vercel CNAME, plus the dev.zk.money zone itself (dev has no accounts/
+                              # root). Staging's zone is accounts/staging's; this root reads it by name.
 ```
 
 ### Module layering
@@ -89,14 +93,14 @@ today, because they're vocabulary future roots should reach without importing ti
 
 ## Account infra
 
-`accounts/prod` (one flat root, `dns.tf` + `deploy-role.tf`) and `accounts/staging` (`dnssec.tf` +
-`oidc.tf`) hold account-level infrastructure that isn't shaped like a deployment tier and doesn't
+`accounts/prod` (one flat root, `dns.tf` + `deploy-role.tf`) and `accounts/staging` (`dns.tf` +
+`dnssec.tf` + `oidc.tf`) hold account-level infrastructure that isn't shaped like a deployment tier and doesn't
 ship on the release-tag cadence — a DNS record change has nothing to do with cutting an `rc*`/`v*`
 tag.
 
 ### Applied from a workstation
 
-Neither account root is planned or applied by CI. They hold DNSSEC keys, the zk.money zone and
+Neither account root is planned or applied by CI. They hold the hosted zones, DNSSEC keys and
 every CI OIDC role. Each root's README carries its apply sequence.
 
 They are still validated at review time: `ci-infra.yml`'s `check` job runs `fmt` and `validate`

@@ -45,10 +45,10 @@ export AWS_REGION
 [ -d packages/contracts/src/artifacts/target ] ||
   { echo "no compiled contract artifacts — run scripts/build_contracts.sh first" >&2; exit 1; }
 
-# The bucket persists ONLY the bridge-claim resume state now; its frozen addresses/* objects
-# serve released pre-profile builds and are never written from here.
+# The deploy-state bucket holds only the bridge-claim resume state; no CDN serves it, and object
+# reads stay in-account.
 { read -r STATE_BUCKET; } < <(
-  "${HERE}/read-ssm-facts.sh" "${TARGET}" address-registry/bucket
+  "${HERE}/read-ssm-facts.sh" "${TARGET}" deploy/state-bucket
 )
 
 # KMS-key tiers: the domainOwner key ARN fact lets deploy.ts fetch the ClaimFPC pubkey from the
@@ -82,16 +82,6 @@ while IFS= read -r kv; do
 done < "${env_file}"
 rm -f "${env_file}"
 
-# Pin the deploy's tuple to the stack the manifest records. Must precede the factory gate: the
-# gate selects the manifest version by OXIDE_VERSION, and CI supplies only OXIDE_STACK. Divergent
-# values would validate and deploy one tuple while the publisher asserts the other — after the
-# contract mutations — so disagreement is rejected here, at no-cost time.
-if [ -n "${OXIDE_STACK:-}" ]; then
-  [ -z "${OXIDE_VERSION:-}" ] || [ "${OXIDE_VERSION}" = "${OXIDE_STACK}" ] ||
-    { echo "OXIDE_VERSION (${OXIDE_VERSION}) and OXIDE_STACK (${OXIDE_STACK}) disagree — unset one" >&2; exit 1; }
-  export OXIDE_VERSION="${OXIDE_STACK}"
-fi
-
 # The account factory is oxide's on every network and ClaimFPC binds it immutably, so a manifest
 # without one fails HERE — before --preflight returns, i.e. before `deployctl all` mutates
 # anything. Mainnet publishes a zero placeholder until oxide ships their ERC-4337 stack there.
@@ -109,12 +99,15 @@ fi
 # the claim record carrying the secret.
 STATE_DIR="packages/backend/.deploy-state/${NETWORK}"
 STATE_FILES=(state.json passwordFpcBootstrap.json)
-STATE_PREFIX="deploy-state/${NETWORK}"
+STATE_PREFIX="${NETWORK}"
 if [ "${dry_run}" != true ]; then
   mkdir -p "${STATE_DIR}"
+  # `s3 cp` HeadObjects first, and a missing BUCKET is the same 404 as a missing key — assert the
+  # bucket so only a genuinely absent key can read as a fresh tier.
+  aws s3api head-bucket --bucket "${STATE_BUCKET}" >/dev/null ||
+    { echo "Deploy-state bucket s3://${STATE_BUCKET} is unreadable — iac/deployment not applied?" >&2; exit 1; }
   for f in "${STATE_FILES[@]}"; do
     key="${STATE_PREFIX}/${f}"
-    [ "${f}" = state.json ] && key="deploy-state/${NETWORK}.json"   # pre-existing key, kept as-is
     # Only a confirmed absence may continue. Treating a 403, an expired credential or a transient
     # 5xx as "no object" would let the run bridge again while the real claim secret sits in S3.
     err="$(aws s3 cp "s3://${STATE_BUCKET}/${key}" "${STATE_DIR}/${f}" 2>&1)" && {
@@ -139,11 +132,9 @@ if [ "${dry_run}" = true ]; then
 fi
 
 # Persist the resume state even on failure so a re-run resumes — especially on failure, since that
-# is exactly when a bridged-but-unclaimed deposit exists. no-store stops CloudFront caching a
-# partial.
+# is exactly when a bridged-but-unclaimed deposit exists.
 for f in "${STATE_FILES[@]}"; do
   key="${STATE_PREFIX}/${f}"
-  [ "${f}" = state.json ] && key="deploy-state/${NETWORK}.json"
   if [ -f "${STATE_DIR}/${f}" ]; then
     aws s3 cp "${STATE_DIR}/${f}" "s3://${STATE_BUCKET}/${key}" \
       --content-type application/json --cache-control "no-store"

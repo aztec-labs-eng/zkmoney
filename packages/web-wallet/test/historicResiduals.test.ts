@@ -129,9 +129,11 @@ describe("probeHistoricResiduals", () => {
   it("probes every retired deployment when two rolls separate the funds from current (A → B → C)", async () => {
     const tokenA = HISTORIC_L2_TOKEN
     const tokenB = "0x" + "03".repeat(32)
-    createMock.mockImplementation(async (_w: unknown, _a: unknown, addr: { toString(): string }) => ({
-      getBalance: async () => (addr.toString() === tokenA ? 7n : 0n),
-    }))
+    createMock.mockImplementation(
+      async (_w: unknown, _a: unknown, addr: { toString(): string }) => ({
+        getBalance: async () => (addr.toString() === tokenA ? 7n : 0n),
+      }),
+    )
     const summaries = await probeHistoricResiduals(
       deps({
         current: tuple({ timestamp: CURRENT_TS, l2Token: "0x" + "04".repeat(32) }),
@@ -153,9 +155,35 @@ describe("probeHistoricResiduals", () => {
 
 describe("countPendingWithdrawals", () => {
   it("counts only non-terminal withdrawals", () => {
-    const rec = (phase: string) => ({ phase }) as never
+    const rec = (phase: string) => ({ phase } as never)
     const phases = ["submitting", "l2_mined", "awaiting_proven", "finalizing_l1", "done", "failed"]
     expect(countPendingWithdrawals(phases.map(rec))).toBe(4)
     expect(countPendingWithdrawals([])).toBe(0)
+  })
+})
+
+describe("probeHistoricResiduals — locked paylinks", () => {
+  it("reports a within-window paylink as locked, not as a refundable escrow", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const nowSec = Math.floor(Date.parse("2026-08-15T00:00:00Z") / 1000)
+    const locked = payRow({ tokenAddress: HISTORIC_L2_TOKEN, untilClaimable: nowSec + 3600 })
+    const [summary] = await probeHistoricResiduals(deps({ rows: [locked], nowSec }))
+    expect(summary!.paylinkEscrows).toBe(0)
+    expect(summary!.lockedPaylinks).toEqual([locked])
+    expect(summary!.paylinkCandidates).toEqual([locked])
+    expect(summary!.hasResiduals).toBe(true)
+  })
+
+  it("leaves paylinks unclassified but still recorded when chain time is unknown", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const escrowed = payRow({ tokenAddress: HISTORIC_L2_TOKEN, untilClaimable: 1 })
+    const claimed = payRow({ tokenAddress: HISTORIC_L2_TOKEN, isClaimed: true })
+    const [summary] = await probeHistoricResiduals(
+      deps({ rows: [escrowed, claimed], nowSec: null }),
+    )
+    expect(summary!.paylinkEscrows).toBe(0)
+    expect(summary!.lockedPaylinks).toEqual([])
+    expect(summary!.paylinkCandidates).toEqual([escrowed])
+    expect(summary!.hasResiduals).toBe(true)
   })
 })
