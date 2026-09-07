@@ -9,13 +9,13 @@ variable "environment" {
 }
 
 variable "aws_region" {
-  description = "Region for every regional resource in this root (API, queue, database, OG bucket). US only: the database holds user emails and IPs, which must reside in the US. The app derives the public OG object URL from bucket + region, so changing it after launch invalidates already-shared card URLs wherever the CDN is off."
+  description = "Region for every regional resource in this root (API, queue, database, OG bucket). Null uses the per-environment default (main.tf): us-east-1 for staging and prod, whose database holds user emails and IPs that must reside in the US; eu-west-2 for dev, whose data lives in Neon. The app derives the public OG object URL from bucket + region, so changing it after launch invalidates already-shared card URLs wherever the CDN is off."
   type        = string
-  default     = "us-east-1"
+  default     = null
 
   validation {
-    condition     = startswith(var.aws_region, "us-")
-    error_message = "aws_region must be a US region: the campaign database holds user emails and IPs, which must reside in the US."
+    condition     = var.aws_region == null || var.environment == "dev" || startswith(var.aws_region, "us-")
+    error_message = "aws_region must be a US region for staging and prod: their campaign database holds user emails and IPs, which must reside in the US."
   }
 }
 

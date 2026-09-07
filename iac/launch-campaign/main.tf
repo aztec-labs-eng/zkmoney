@@ -23,8 +23,15 @@ terraform {
   }
 }
 
+# Staging and prod keep user emails and IPs in RDS, which must reside in the US. Dev's data lives in
+# Neon, so its AWS pieces stay in London.
+locals {
+  default_regions = { dev = "eu-west-2", staging = "us-east-1", prod = "us-east-1" }
+  region          = coalesce(var.aws_region, local.default_regions[var.environment])
+}
+
 provider "aws" {
-  region  = var.aws_region
+  region  = local.region
   profile = var.aws_profile
 
   default_tags {
@@ -68,7 +75,7 @@ data "aws_caller_identity" "current" {
 # S3 names are global and a deleted name stays pinned to its old region for a while, so the region
 # is part of the derived name: recreating the bucket elsewhere never waits on the old name.
 locals {
-  bucket_name = coalesce(var.bucket_name, "zkmoney-launch-campaign-og-${var.environment}-${var.aws_region}")
+  bucket_name = coalesce(var.bucket_name, "zkmoney-launch-campaign-og-${var.environment}-${local.region}")
 }
 
 resource "aws_s3_bucket" "og_images" {

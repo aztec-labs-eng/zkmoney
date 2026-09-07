@@ -164,7 +164,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_DEV }}
-          aws-region: us-east-1
+          aws-region: eu-west-2
 
       - name: Update Lambda code
         run: |

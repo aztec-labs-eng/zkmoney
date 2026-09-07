@@ -2,7 +2,7 @@
 
 Per-environment AWS resources for the launch campaign (see `packages/launch-campaign-web`; Vercel hosts only the static front end): the campaign API (Lambda + API Gateway HTTP API + KMS key + Secrets Manager secret), the S3 bucket + writer IAM user for invite-link OG card images, and the SQS queue (+ DLQ + IAM user) that fans out web push notification broadcasts.
 
-One root, three environments (`dev`, `staging`, `prod`), each in its **own AWS account** with its own state. The account interlock in `main.tf` refuses a mismatched `-var environment` before anything is planned. Every regional resource runs in the US (`aws_region`, default `us-east-1`, US-only by validation): the database holds user emails and IPs, which must reside in the US. Only the Terraform state buckets stay in `eu-west-2`.
+One root, three environments (`dev`, `staging`, `prod`), each in its **own AWS account** with its own state. The account interlock in `main.tf` refuses a mismatched `-var environment` before anything is planned. Staging and prod run every regional resource in `us-east-1` (`aws_region`, validated to a US region): their database holds user emails and IPs, which must reside in the US. Dev stays in `eu-west-2`; its data lives in Neon. Terraform state buckets stay in `eu-west-2`.
 
 For the end-to-end staging sequence (init through Vercel deploy and smoke test), see [launch-campaign-staging-deploy-runbook.md](../docs/launch-campaign-staging-deploy-runbook.md).
 

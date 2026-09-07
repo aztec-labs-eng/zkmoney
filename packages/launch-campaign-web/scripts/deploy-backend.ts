@@ -15,7 +15,7 @@ import {
   UpdateFunctionCodeCommand,
   waitUntilFunctionUpdatedV2,
 } from "@aws-sdk/client-lambda"
-import { selectAwsProfile } from "./aws-profile"
+import { defaultRegion, selectAwsProfile } from "./aws-profile"
 
 const [env] = process.argv.slice(2)
 if (!env || !["dev", "staging", "prod"].includes(env)) {
@@ -31,7 +31,7 @@ const functions = [
   { name: `launch-campaign-push-worker-${env}`, zip: "dist-lambda/push-lambda.zip" },
 ]
 
-const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? "us-east-1" })
+const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? defaultRegion(env) })
 
 for (const fn of functions) {
   const ZipFile = readFileSync(fn.zip)

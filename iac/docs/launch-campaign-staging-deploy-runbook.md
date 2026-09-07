@@ -31,7 +31,7 @@ Either run `aws configure sso` interactively or put this in `~/.aws/config`, the
 sso_session = obsidion
 sso_account_id = 537528034684
 sso_role_name = AdministratorAccess
-region = us-east-1
+region = eu-west-2
 
 [profile zkmoney-staging]
 sso_session = obsidion

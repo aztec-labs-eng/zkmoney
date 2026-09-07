@@ -5,7 +5,7 @@
 //   pnpm db:tunnel staging
 
 import { execSync, spawnSync } from "node:child_process"
-import { selectAwsProfile } from "./aws-profile"
+import { defaultRegion, selectAwsProfile } from "./aws-profile"
 
 const [env] = process.argv.slice(2)
 if (!env || !["staging", "prod"].includes(env)) {
@@ -14,7 +14,7 @@ if (!env || !["staging", "prod"].includes(env)) {
 }
 selectAwsProfile(env)
 
-const region = process.env.AWS_REGION ?? "us-east-1"
+const region = process.env.AWS_REGION ?? defaultRegion(env)
 const resolve = (label: string, cmd: string): string => {
   const out = execSync(cmd, { encoding: "utf8" }).trim()
   if (!out || out === "None") {

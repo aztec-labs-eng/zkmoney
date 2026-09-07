@@ -1,6 +1,6 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda"
 import type { DbAdminInvokeEvent } from "../src/api/aws/db-admin"
-import { selectAwsProfile } from "./aws-profile"
+import { defaultRegion, selectAwsProfile } from "./aws-profile"
 
 const [env, ...argv] = process.argv.slice(2)
 if (argv[0] === "--") argv.shift()
@@ -11,7 +11,7 @@ if (!env || !["dev", "staging", "prod"].includes(env)) {
 selectAwsProfile(env)
 
 const functionName = `launch-campaign-api-${env}`
-const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? "us-east-1" })
+const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? defaultRegion(env) })
 const res = await lambda.send(
   new InvokeCommand({
     FunctionName: functionName,

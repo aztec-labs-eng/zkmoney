@@ -4,7 +4,7 @@
 //   pnpm db:migrate:aws staging
 
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda"
-import { selectAwsProfile } from "./aws-profile"
+import { defaultRegion, selectAwsProfile } from "./aws-profile"
 
 const [env] = process.argv.slice(2)
 if (!env || !["dev", "staging", "prod"].includes(env)) {
@@ -14,7 +14,7 @@ if (!env || !["dev", "staging", "prod"].includes(env)) {
 selectAwsProfile(env)
 
 const functionName = `launch-campaign-api-${env}`
-const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? "us-east-1" })
+const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? defaultRegion(env) })
 const res = await lambda.send(
   new InvokeCommand({
     FunctionName: functionName,
