@@ -14,16 +14,13 @@ name: Deploy Launch Campaign
 #   - `launch-campaign-deploy-dev` label -> launch-campaign-dev, the PR's prebuilt CI artifact,
 #                              after deploy-backend-dev (the dev tier, last labeled PR wins)
 #   - plain PR preview      -> nothing on AWS (previews stay on Vercel until they move)
-#   Retiring Vercel: flip VERCEL_DEPLOY in the gate to false, then delete the `deploy` job, the
-#   Vercel knobs below, ci-vercel-pages.yml and the Vercel secrets (README "Retiring Vercel").
-#
-#   Vercel (`deploy`, legacy): `vercel build` runs here and `vercel deploy --prebuilt` uploads the
-#   result, so Vercel's build container never runs. The Vercel project has no connected Git
-#   repository: this workflow is its only deploy path.
-#   - push to `main`        -> production slot
-#   - push to `next`        -> `staging` custom environment, preceded by deploy-backend-staging
-#                              (code-only AWS deploy of the staging Lambdas + migrations) and
-#                              aliased to launch.staging.zk.money
+#   Vercel (`deploy`): previews only. VERCEL_DEPLOY in the gate says which slots still go to
+#   Vercel: "preview" (now: PR previews and the dev-tier alias, which AWS has no home for yet),
+#   "all" (the pre-AWS behavior, branch slots included), "none" (retired: then delete the
+#   `deploy` job, the Vercel knobs below, ci-vercel-pages.yml and the Vercel secrets; README
+#   "Retiring Vercel"). `vercel build` runs here and `vercel deploy --prebuilt` uploads the result,
+#   so Vercel's build container never runs. The Vercel project has no connected Git repository:
+#   this workflow is its only deploy path.
 #   - PR preview            -> from a completed `CI — Vercel Pages` run (drafts and fork PRs
 #                              deploy nothing; the `vercel-deploy` label opts a draft in)
 #   - `launch-campaign-deploy-dev` label -> opts a draft in like vercel-deploy, and each preview
@@ -280,9 +277,11 @@ jobs:
           script: |
             const out = (k, v) => core.setOutput(k, v);
             out('deploy', 'false');
-            // The Vercel kill switch: false retires the legacy `deploy` job in one line.
-            const VERCEL_DEPLOY = true;
-            out('vercel', VERCEL_DEPLOY ? 'true' : 'false');
+            // Which slots the Vercel `deploy` job still serves: "all", "preview" or "none".
+            const VERCEL_DEPLOY = 'preview';
+            const vercelFor = (slot) =>
+              VERCEL_DEPLOY === 'all' || (VERCEL_DEPLOY === 'preview' && slot === 'preview') ? 'true' : 'false';
+            const slotOut = (slot) => { out('slot', slot); out('vercel', vercelFor(slot)); };
             const skip = (msg) => core.info(`Not deploying: ${msg}`);
 
             // Paths that can change this page's bundle. Kept in step with the `push` paths
@@ -302,7 +301,7 @@ jobs:
               const prod = context.payload.inputs.production !== 'false';
               out('head_sha', context.sha);
               out('trusted_ref', context.sha);
-              out('slot', (prod && (branch === 'main' ? 'production' : branch === 'next' && 'staging')) || 'preview');
+              slotOut((prod && (branch === 'main' ? 'production' : branch === 'next' && 'staging')) || 'preview');
               out('deploy', 'true');
               return;
             }
@@ -311,7 +310,7 @@ jobs:
               // The `on.push` filter already restricted branch and paths.
               out('head_sha', context.sha);
               out('trusted_ref', context.sha);
-              out('slot', context.ref === 'refs/heads/main' ? 'production' : 'staging');
+              slotOut(context.ref === 'refs/heads/main' ? 'production' : 'staging');
               out('deploy', 'true');
               return;
             }
@@ -374,7 +373,7 @@ jobs:
             out('head_sha', run.head_sha);
             // Reviewed code on the branch this PR targets — the head commit is never checked out.
             out('trusted_ref', full.base.sha);
-            out('slot', 'preview');
+            slotOut('preview');
             out('prebuilt', 'true');
             out('deploy', 'true');
 
@@ -511,7 +510,7 @@ jobs:
               });
             }
 
-  # Legacy Vercel deploy; gated by the VERCEL_DEPLOY switch in the gate.
+  # Vercel deploy for the slots VERCEL_DEPLOY still routes there (previews).
   deploy:
     runs-on: ubuntu-latest
     # Ordered after whichever backend deploy runs (dev on labeled PRs, staging on pushes to

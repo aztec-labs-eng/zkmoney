@@ -201,7 +201,7 @@ Then bake the new values as that environment's defaults (`default_site_domains`,
 
 Once every `launch.<env>.zk.money` points at its site distribution, the Vercel side is dead weight. In order:
 
-1. `deploy-launch-campaign.yml`: set `VERCEL_DEPLOY` to false in the gate, then delete the `deploy` job, the Vercel knobs in its `env` block, and `ci-vercel-pages.yml` (PR previews were Vercel-only; AWS previews are a separate piece of work, see docs/ for the assessment).
+1. `deploy-launch-campaign.yml`: `VERCEL_DEPLOY` in the gate is already `"preview"` (branch slots publish to AWS only; PR previews and the dev-tier alias still go to Vercel until AWS previews exist). Set it to `"none"`, then delete the `deploy` job, the Vercel knobs in its `env` block, and `ci-vercel-pages.yml`.
 2. `packages/launch-campaign-web`: delete `vercel.ts`, `middleware.ts`, `scripts/deploy-frontend.ts`, the `@vercel/config` dependency and `tests/origin-stamp.test.ts` (the CloudFront function test covers the edge). Drop the `x-vercel-ip-*` fallbacks in `src/api/app.ts`.
 3. This root: remove `web_domain` / `web_vercel_target` and the `web` record; the CAA comments stop mentioning Vercel.
 4. GitHub: delete `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID`. Vercel dashboard: remove the domains, then the project.
