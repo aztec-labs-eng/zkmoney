@@ -9,7 +9,6 @@ import { isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { hasRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
-import { ForgetBrowserModal } from "../../ui/ForgetBrowserModal"
 import { useAsyncAction } from "../../ui/hooks"
 import { BootSplash } from "../../ui/PxeBoot"
 import { isGateCancelled, useCeremonyGate } from "./ceremonyGate"
@@ -35,7 +34,6 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const { busy, run } = useAsyncAction()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   const [refusal, setRefusal] = useState<RefusalState>()
-  const [forgetting, setForgetting] = useState(false)
   const [toEnter, setToEnter] = useState(false)
 
   // Demo mode holds the master key in memory but builds no account contract — there is no PXE.
@@ -85,24 +83,14 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   }
 
   const exits = (
-    <>
-      <button
-        type="button"
-        className="zkm-btn-reset zkm-pressable ww-invite-pill"
-        data-testid="unlock-choose-passkey"
-        onClick={chooseAnotherPasskey}
-      >
-        Use a different passkey
-      </button>
-      <button
-        type="button"
-        className="zkm-btn-reset zkm-pressable ww-invite-pill"
-        data-testid="unlock-forget-browser"
-        onClick={() => setForgetting(true)}
-      >
-        Forget this browser
-      </button>
-    </>
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-invite-pill"
+      data-testid="unlock-choose-passkey"
+      onClick={chooseAnotherPasskey}
+    >
+      Use a different passkey
+    </button>
   )
 
   return (
@@ -147,7 +135,6 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           </div>
         </>
       )}
-      {forgetting && <ForgetBrowserModal onClose={() => setForgetting(false)} />}
     </div>
   )
 }

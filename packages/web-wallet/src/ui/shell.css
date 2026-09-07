@@ -3290,11 +3290,6 @@
   flex: 1;
 }
 
-/* Settings: the one row that wipes every account on this browser reads as destructive. */
-.ww-settings__danger {
-  color: var(--accent-pink);
-}
-
 /* Passkey policy: the phone steps before a laptop ceremony, and a refusal in place of a spinner. */
 .ww-phone-steps {
   gap: 12px;
