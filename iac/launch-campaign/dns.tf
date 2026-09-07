@@ -7,14 +7,15 @@
 locals {
   zone_names = { dev = "dev.zk.money", staging = "staging.zk.money", prod = "zk.money" }
 
-  default_web_domains = { dev = "launch.dev.zk.money", staging = "launch.staging.zk.money" }
+  # Vercel still fronts the dev tier; staging cut over to its distribution on 2026-09-07.
+  default_web_domains = { dev = "launch.dev.zk.money" }
   web_domain = var.web_domain == "" ? null : (
     var.web_domain != null ? var.web_domain : lookup(local.default_web_domains, var.environment, null)
   )
 
-  # The parallel AWS host (frontend.tf, invite.tf): names deliberately apart from Vercel's until a
-  # cutover repoints those.
-  default_site_domains   = { dev = "launch-aws.dev.zk.money", staging = "launch-aws.staging.zk.money" }
+  # The AWS front end (frontend.tf, invite.tf). Staging serves the canonical name; dev keeps a
+  # parallel name until its own cutover.
+  default_site_domains   = { dev = "launch-aws.dev.zk.money", staging = "launch.staging.zk.money" }
   default_invite_domains = { dev = "invite-aws.dev.zk.money", staging = "invite-aws.staging.zk.money" }
   site_domain = var.site_domain == "" ? null : (
     var.site_domain != null ? var.site_domain : lookup(local.default_site_domains, var.environment, null)

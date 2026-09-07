@@ -73,7 +73,8 @@ iac/
                               # invite.tf), plus its certificates and records (dns.tf) in the
                               # account root's zone; one root, `-var environment=dev|staging|prod`,
                               # one AWS account + state per environment (see launch-campaign/
-                              # README.md). Not a tier: it backs the Vercel-hosted campaign site.
+                              # README.md). Not a tier: it hosts the campaign site (staging
+                              # canonical on AWS; Vercel keeps PR previews and the dev tier).
 ```
 
 ### Module layering
