@@ -12,7 +12,7 @@ export interface FactEvent {
   properties: Record<string, string | boolean>
 }
 
-export type FactsSender = ((events: FactEvent[]) => Promise<void>) & { notBefore?: string }
+export type FactsSender = (events: FactEvent[]) => Promise<void>
 
 export const FACTS_DISTINCT_ID = "campaign"
 
@@ -23,27 +23,13 @@ export function createPosthogFactsSender(env = process.env): FactsSender | null 
     throw new Error("CAMPAIGN_ENV must be dev, staging, or prod")
   }
   const environment = tier === "prod" ? "production" : "staging"
-  const stagingKey = env.POSTHOG_STAGING_API_KEY?.trim() || env.POSTHOG_API_KEY?.trim()
+  const stagingKey = env.POSTHOG_STAGING_API_KEY?.trim()
   const productionKey = env.POSTHOG_PRODUCTION_API_KEY?.trim()
-  if (
-    productionKey &&
-    [env.POSTHOG_API_KEY?.trim(), env.POSTHOG_STAGING_API_KEY?.trim()].includes(productionKey)
-  ) {
+  if (productionKey && productionKey === stagingKey) {
     throw new Error("Staging and production PostHog keys must differ")
   }
   const key = environment === "production" ? productionKey : stagingKey
   if (!key) return null
-  let notBefore: string | undefined
-  if (environment === "production") {
-    const since = env.POSTHOG_PRODUCTION_SINCE ?? ""
-    if (
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(since) ||
-      !Number.isFinite(Date.parse(since))
-    ) {
-      throw new Error("POSTHOG_PRODUCTION_SINCE must be a UTC ISO timestamp")
-    }
-    notBefore = new Date(since).toISOString()
-  }
   const prefix = environment === "production" ? "POSTHOG_PRODUCTION" : "POSTHOG_STAGING"
   const host = (
     env[`${prefix}_HOST`]?.trim() ||
@@ -74,6 +60,5 @@ export function createPosthogFactsSender(env = process.env): FactsSender | null 
     })
     if (!res.ok) throw new Error(`posthog batch failed: ${res.status}`)
   }
-  send.notBefore = notBefore
   return send
 }

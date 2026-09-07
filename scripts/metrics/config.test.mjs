@@ -16,9 +16,8 @@ function fixture(tier) {
       ...(tier === "prod"
         ? {
             POSTHOG_PRODUCTION_API_KEY: "prod-key",
-            POSTHOG_PRODUCTION_SINCE: "2026-09-07T12:00:00Z",
           }
-        : { POSTHOG_API_KEY: "existing-key" }),
+        : { POSTHOG_STAGING_API_KEY: "existing-key" }),
     },
     proxy: {
       ZKMONEY_METRICS_KEY: key,
@@ -71,25 +70,34 @@ test("the direct campaign facts path must agree with wallet forwarding", () => {
   const wallet = read("staging")
   const campaign = {
     DATABASE_URL: "postgres://user:secret@campaign.internal/app",
-    POSTHOG_API_KEY: "existing-key",
+    POSTHOG_STAGING_API_KEY: "existing-key",
   }
   assert.doesNotThrow(() => validateCampaignConfig("dev", campaign, wallet))
   assert.throws(
-    () => validateCampaignConfig("staging", { ...campaign, POSTHOG_API_KEY: "wrong" }, wallet),
+    () =>
+      validateCampaignConfig("staging", { ...campaign, POSTHOG_STAGING_API_KEY: "wrong" }, wallet),
     /same PostHog/,
   )
 })
 
-test("production bundles reject staging keys, including when forwarding is disabled", () => {
-  for (const key of ["POSTHOG_API_KEY", "POSTHOG_STAGING_API_KEY"]) {
-    assert.throws(() => posthogConfig("production", { [key]: "existing" }), /Remove POSTHOG/)
-    assert.throws(
-      () =>
-        read("prod", { ...fixture("prod"), api: { ...fixture("prod").api, [key]: "existing" } }),
-      /Remove POSTHOG/,
-    )
-  }
-  assert.equal(posthogConfig("production", {}).key, undefined)
+test("PostHog uses only the selected environment's key and rejects shared keys", () => {
+  assert.equal(posthogConfig("production", { POSTHOG_STAGING_API_KEY: "staging" }).key, undefined)
+  assert.equal(
+    posthogConfig("staging", { POSTHOG_PRODUCTION_API_KEY: "production" }).key,
+    undefined,
+  )
+  assert.equal(
+    posthogConfig("production", { POSTHOG_PRODUCTION_API_KEY: "production" }).key,
+    "production",
+  )
+  assert.throws(
+    () =>
+      posthogConfig("production", {
+        POSTHOG_STAGING_API_KEY: "same",
+        POSTHOG_PRODUCTION_API_KEY: "same",
+      }),
+    /keys must differ/,
+  )
   const f = fixture("prod")
   f.api.POSTHOG_PRODUCTION_API_KEY = "existing-key"
   assert.throws(

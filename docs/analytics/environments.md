@@ -2,7 +2,7 @@
 
 Metrics have two destinations: staging for development, previews, and staging deployments; production for released products. Wallet, campaign, and paylink-page metrics share one PostHog project within each destination. The selected blockchain network and Vite's production build mode do not determine the metrics environment.
 
-All events collected before public release belong to staging. Keep the existing PostHog project and its history as staging. Create a separate, empty production project. Do not reset existing forwarding cursors or replay staging history into production.
+All existing data belongs to staging. Production starts with separate databases and a separate PostHog project. Environment separation is based on deployment configuration; event timestamps do not select or exclude an environment.
 
 ## Routing
 
@@ -12,7 +12,7 @@ All events collected before public release belong to staging. Keep the existing 
 | Campaign browser pings and reports | `https://wallet.staging.zk.money/svc/usage` | `https://wallet.zk.money/svc/usage` |
 | Paylink landing beacon | Every host except `paylink.zk.money` uses the staging wallet proxy | `paylink.zk.money` uses the production wallet proxy |
 | Desktop wallet | Manual CI builds and prerelease tags send `/svc/usage` through the launcher’s Node proxy to the hosted staging wallet proxy; local analytics remain disabled unless configured | Stable release tags use the same local path through Node to the hosted production wallet proxy |
-| Campaign facts | Dev and staging campaign databases forward to staging PostHog when enabled | The production campaign database forwards new facts to production PostHog |
+| Campaign facts | Dev and staging campaign databases forward to staging PostHog when enabled | The production campaign database forwards facts to production PostHog |
 
 Desktop bundle and installer jobs read the GitHub `staging` environment for manual builds and prerelease tags, and `production` for stable tags. Configure each environment’s `WEB_WALLET_*` values before enabling desktop releases. Packaging requires the matching wallet hostname or its parent RP ID (`wallet.zk.money` / `zk.money` for production, `wallet.staging.zk.money` / `staging.zk.money` for staging). Promote a prerelease by building a new stable tag; changing a GitHub release checkbox cannot change a built bundle’s destination.
 
@@ -26,28 +26,26 @@ The API derives its destination from `OBSIDION_TIER`: only `prod` selects produc
 
 | Variable | Use |
 | --- | --- |
-| `POSTHOG_API_KEY` | Legacy capture token, accepted only for staging. Preserves the existing project. |
-| `POSTHOG_STAGING_API_KEY` | Optional explicit staging token; takes precedence over the legacy token. |
-| `POSTHOG_PRODUCTION_API_KEY` | New production token. Production never falls back to either staging token. |
+| `POSTHOG_STAGING_API_KEY` | Capture token for dev and staging deployments. Unset disables staging forwarding. |
+| `POSTHOG_PRODUCTION_API_KEY` | Capture token for production deployments. Unset disables production forwarding. |
 | `POSTHOG_HOST` | Capture host for this deployment, normally `https://us.i.posthog.com` or `https://eu.i.posthog.com`. Defaults to US. |
 | `POSTHOG_STAGING_HOST`, `POSTHOG_PRODUCTION_HOST` | Optional environment-specific overrides of the capture host. |
-| `POSTHOG_PRODUCTION_SINCE` | UTC ISO timestamp for the release cutoff, required whenever the production token is configured. Example format: `2026-09-15T12:00:00Z`. Use the actual release time, identically in both services. |
-| `POSTHOG_STAGING_PROJECT_ID` | Existing project ID for verification and dashboard seeding; legacy `POSTHOG_PROJECT_ID` is a staging-only fallback. |
+| `POSTHOG_STAGING_PROJECT_ID` | Staging project ID for verification and dashboard seeding. |
 | `POSTHOG_PRODUCTION_PROJECT_ID` | New production project ID for verification and dashboard seeding. |
 | `VITE_METRICS_ENVIRONMENT` | `staging` or `production`, selected by deployment tooling. Defaults to staging. |
 | `VITE_ZKMONEY_API_URL` | Wallet analytics endpoint; absent keeps wallet analytics disabled. Hosted wallets use `/svc/usage`. Absolute overrides must use the selected tier's wallet proxy, or a localhost proxy for development. The reserved `http://analytics.e2e.invalid` endpoint is accepted only for staging wallet tests and cannot be published. |
 
-Store API values under `/obsidion/<staging|prod>/zkmoney-api/` in SSM. Store campaign values in the corresponding `launch-campaign-api-<dev|staging|prod>` Secrets Manager document. Within an environment, both services must use the same capture token, host, and release cutoff. Tokens stay server-side. The project IDs are not credentials.
+Store API values under `/obsidion/<staging|prod>/zkmoney-api/` in SSM. Store campaign values in the corresponding `launch-campaign-api-<dev|staging|prod>` Secrets Manager document. Within an environment, both services must use the same capture token and host. Tokens stay server-side. The project IDs are not credentials.
 
-Both PostHog senders stamp `metrics_environment` from deployment configuration. Client properties cannot override it. Production facts are filtered against the source timestamp before privacy truncation. Paylink source timestamps have hour precision, so a cutoff within an hour excludes that partial hour; choose an hour boundary when practical. The transmitted paylink timestamps remain day-truncated. Forwarding cursors can advance past excluded rows without exporting them. The campaign cutoff also applies to `--reset`, so a rebuild cannot include pre-release facts in production.
+Both PostHog senders stamp `metrics_environment` from deployment configuration. Client properties cannot override it. Forwarding uses the selected environment’s records and normal cursors, without a release-date filter. Campaign `--reset` replays that environment’s facts. Paylink exports keep their privacy delay and day-truncated timestamps.
 
 The Vite plugin validates the resolved environment, including dotenv overrides, and emits `metrics-target.json`. Publish commands check this file before uploading a bundle, including cached PR artifacts. A staging bundle cannot be published as production, and a production bundle cannot be published as a preview. Local development rejects a production metrics target. The campaign also requires `VITE_CAMPAIGN_ENV=prod` for a production metrics build.
 
 ## Deployment and verification
 
-1. Keep the existing PostHog project as staging and create the new production project in the intended region. Record both project IDs. Keep existing staging capture tokens and peppers to preserve joins and history.
-2. Inspect the deployed database destinations. Staging and production analytics must use different databases and ingest keys. If a production analytics database contains pre-release rows, preserve that database as staging history and provision an empty production analytics database using the existing bootstrap/migration procedure before release. Do not relabel or delete historical rows in place. Campaign operational records can remain: the production facts cutoff excludes their pre-release milestones.
-3. Seed the environment-specific SSM values with `iac/scripts/seed-secrets.sh <staging|prod>`. Production needs its own capture token and release cutoff. Set the same values in the campaign production secret; dev/staging campaign forwarding uses the staging token when enabled. `pnpm secrets:push <env>` validates project selection before writing. Remove any leftover `POSTHOG_API_KEY` and `POSTHOG_STAGING_API_KEY` from production SSM and the campaign production secret; seeding does not delete old entries. The configuration checks reject these keys in production to keep rollback from exporting to staging.
+1. Use the existing PostHog project for staging and a separate project for production. Record both project IDs.
+2. Configure separate staging and production databases and ingest keys. Keep current wallet analytics and campaign data in staging; use empty production databases for launch.
+3. Set `POSTHOG_STAGING_API_KEY` and `POSTHOG_STAGING_PROJECT_ID` to the existing staging project’s values, and `POSTHOG_PRODUCTION_API_KEY` and `POSTHOG_PRODUCTION_PROJECT_ID` to the production project’s values. Seed the API values with `iac/scripts/seed-secrets.sh <staging|prod>` and set matching values in each campaign secret. Dev/staging campaign forwarding uses the staging token when enabled. `pnpm secrets:push <env>` validates project selection before writing.
 4. Apply `iac/launch-campaign` for each deployed environment so the API Lambda has `CAMPAIGN_ENV`. This must precede the new facts-forwarder code. Roll `zkmoney-api` to load changed SSM values and recycle campaign Lambdas after secret changes. The wallet proxy refreshes its SSM bundle within five minutes.
 5. Run the checks below, seed dashboards, and deploy staging builds. Verify ordinary events, campaign pings, reports, campaign facts, and the delayed paylink export. Observe production events after release and verify they do not appear in staging. Compare the actual stored/forwarded events, not just HTTP status codes.
 
@@ -78,6 +76,6 @@ pnpm posthog:seed --env production
 
 Provide `POSTHOG_PERSONAL_API_KEY` with dashboard/insight read and write permissions restricted to the intended projects. Environment-specific `POSTHOG_STAGING_PERSONAL_API_KEY` and `POSTHOG_PRODUCTION_PERSONAL_API_KEY` override it. The private API uses `POSTHOG_API_HOST` (`https://us.posthog.com` by default), or `POSTHOG_STAGING_API_HOST` / `POSTHOG_PRODUCTION_API_HOST`. Match the projects' regions. Personal keys are operator credentials and do not belong in the application secrets.
 
-## Rollback
+## Pause forwarding
 
-Restore the previous code and configuration for the affected staging service if validation fails. Before rolling production back to code that only understands `POSTHOG_API_KEY`, keep that legacy variable absent in production so rollback cannot send production events into the staging project. Disable the production capture token to stop exports while retaining Postgres ingestion. Preserve database contents, peppers, and cursors. Re-enabling the same project and cutoff resumes forwarding; changing the cutoff or project is a separate history decision.
+Unset the selected environment’s capture token to stop PostHog exports while retaining Postgres ingestion. Preserve database contents, peppers, and cursors. Restoring the token resumes normal forwarding.

@@ -1,9 +1,11 @@
 import { DatabaseSync } from "node:sqlite"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { dbRun, type Db } from "../src/api/db"
 import { migrate } from "../src/api/migrate"
 import { forwardFacts } from "../src/api/factsForward"
-import type { FactEvent } from "../src/api/posthog"
+import { createPosthogFactsSender, type FactEvent } from "../src/api/posthog"
+
+afterEach(() => vi.unstubAllGlobals())
 
 async function freshDb(): Promise<Db> {
   const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
@@ -48,21 +50,35 @@ async function insertUser(
 }
 
 describe("forwardFacts", () => {
-  it("keeps historical facts out of production, even with --reset, without exporting precise times", async () => {
+  it("forwards all production facts with day-level timestamps and replays them on reset", async () => {
     const db = await freshDb()
-    await insertUser(db, "before", "2026-09-07T11:59:59.000Z")
-    await insertUser(db, "after", "2026-09-07T12:00:00.000Z")
-    const cap = captureSender()
-    const sender = Object.assign(cap.sender, { notBefore: "2026-09-07T12:00:00.000Z" })
-    expect((await forwardFacts(db, sender, { reset: true, dry: true })).sent.signup).toBe(1)
-    expect(cap.all()).toHaveLength(0)
-    expect((await forwardFacts(db, sender, { reset: true })).sent.signup).toBe(1)
-    expect(cap.all()).toMatchObject([
-      { event: "campaign_signup", timestamp: "2026-09-07T00:00:00.000Z" },
+    await insertUser(db, "older", "2020-01-01T11:59:59.000Z")
+    await insertUser(db, "newer", "2026-09-07T12:00:00.000Z")
+    const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true }))
+    vi.stubGlobal("fetch", fetchFn)
+    const sender = createPosthogFactsSender({
+      CAMPAIGN_ENV: "prod",
+      POSTHOG_PRODUCTION_API_KEY: "production",
+    })!
+    expect((await forwardFacts(db, sender, { dry: true })).sent.signup).toBe(2)
+    expect(fetchFn).not.toHaveBeenCalled()
+    expect((await forwardFacts(db, sender)).sent.signup).toBe(2)
+    const body = JSON.parse(String(fetchFn.mock.calls[0][1].body))
+    expect(body.api_key).toBe("production")
+    expect(body.batch).toMatchObject([
+      {
+        event: "campaign_signup",
+        timestamp: "2020-01-01T00:00:00.000Z",
+        properties: { metrics_environment: "production" },
+      },
+      {
+        event: "campaign_signup",
+        timestamp: "2026-09-07T00:00:00.000Z",
+        properties: { metrics_environment: "production" },
+      },
     ])
     expect((await forwardFacts(db, sender)).sent.signup).toBe(0)
-    const staging = captureSender()
-    expect((await forwardFacts(db, staging.sender, { reset: true })).sent.signup).toBe(2)
+    expect((await forwardFacts(db, sender, { reset: true })).sent.signup).toBe(2)
   })
 
   it("maps every stream with day-truncated timestamps and closed props", async () => {

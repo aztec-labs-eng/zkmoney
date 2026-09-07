@@ -11,38 +11,18 @@ export function metricsEnvironment(tier) {
 
 export function posthogConfig(environment, values) {
   const prefix = environment === "production" ? "POSTHOG_PRODUCTION" : "POSTHOG_STAGING"
-  const stagingKey = values.POSTHOG_STAGING_API_KEY?.trim() || values.POSTHOG_API_KEY?.trim()
+  const stagingKey = values.POSTHOG_STAGING_API_KEY?.trim()
   const productionKey = values.POSTHOG_PRODUCTION_API_KEY?.trim()
-  if (environment === "production" && stagingKey) {
-    throw new Error(
-      "Remove POSTHOG_API_KEY and POSTHOG_STAGING_API_KEY from production before deployment",
-    )
-  }
-  if (
-    productionKey &&
-    [values.POSTHOG_API_KEY?.trim(), values.POSTHOG_STAGING_API_KEY?.trim()].includes(productionKey)
-  )
+  if (productionKey && productionKey === stagingKey)
     throw new Error("PostHog project keys must differ")
   const key = environment === "production" ? productionKey : stagingKey
-  let notBefore
-  if (key && environment === "production") {
-    const since = values.POSTHOG_PRODUCTION_SINCE || ""
-    if (
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(since) ||
-      !Number.isFinite(Date.parse(since))
-    )
-      throw new Error("POSTHOG_PRODUCTION_SINCE must be a UTC ISO timestamp")
-    notBefore = new Date(since).toISOString()
-  }
-  const projectId =
-    values[`${prefix}_PROJECT_ID`]?.trim() ||
-    (environment === "staging" ? values.POSTHOG_PROJECT_ID?.trim() : undefined)
+  const projectId = values[`${prefix}_PROJECT_ID`]?.trim()
   const host = (
     values[`${prefix}_HOST`]?.trim() ||
     values.POSTHOG_HOST?.trim() ||
     "https://us.i.posthog.com"
   ).replace(/\/$/, "")
-  return { key, host, projectId, notBefore }
+  return { key, host, projectId }
 }
 
 function databaseIdentity(value, label, allowMissing) {
@@ -113,12 +93,7 @@ export function validateWalletConfig(
 export function validateCampaignConfig(tier, campaign, wallet) {
   const environment = metricsEnvironment(tier)
   const posthog = posthogConfig(environment, campaign)
-  if (
-    posthog.key &&
-    (posthog.key !== wallet.posthog.key ||
-      posthog.host !== wallet.posthog.host ||
-      posthog.notBefore !== wallet.posthog.notBefore)
-  ) {
+  if (posthog.key && (posthog.key !== wallet.posthog.key || posthog.host !== wallet.posthog.host)) {
     throw new Error(`${tier} campaign and wallet must forward to the same PostHog project and host`)
   }
   if (

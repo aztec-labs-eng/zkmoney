@@ -12,14 +12,11 @@ export interface PosthogEvent {
   distinctId: string
   /** ISO-8601. Omitted = PostHog stamps arrival time. */
   timestamp?: string
-  /** Internal source time, before privacy truncation. Never serialized to PostHog. */
-  occurredAt?: string
   properties?: Record<string, unknown>
 }
 
 export interface PosthogConfig {
   environment: "staging" | "production"
-  notBefore?: string
   apiKey: string
   host: string
   flushIntervalMs: number
@@ -27,7 +24,7 @@ export interface PosthogConfig {
   maxQueue: number
 }
 
-/** An absent key disables forwarding. The legacy key is accepted only for staging. */
+/** An absent key for the selected environment disables forwarding. */
 export function resolvePosthogConfig(env: NodeJS.ProcessEnv = process.env): PosthogConfig | null {
   const destination = posthogDestination(env)
   if (!destination) return null
@@ -70,7 +67,6 @@ export class PosthogForwarder {
    * Never throws.
    */
   capture(event: PosthogEvent): void {
-    if (!this.afterCutover(event)) return
     if (this.queue.length + this.inFlight >= this.config.maxQueue) {
       const evictable = this.queue.findIndex((q) => !q.pinned)
       this.dropped++
@@ -87,8 +83,6 @@ export class PosthogForwarder {
    * is pinned so later capture() overflow can never evict it either.
    */
   tryCapture(event: PosthogEvent): boolean {
-    // Older rows are intentionally consumed without export so the durable cursor can advance.
-    if (!this.afterCutover(event)) return true
     if (this.queue.length + this.inFlight >= this.config.maxQueue) return false
     this.queue.push({ event, retried: false, pinned: true })
     return true
@@ -97,14 +91,6 @@ export class PosthogForwarder {
   /** Free queue slots (in-flight sends included). Bulk producers size their work to this. */
   available(): number {
     return Math.max(0, this.config.maxQueue - this.queue.length - this.inFlight)
-  }
-
-  private afterCutover(event: PosthogEvent): boolean {
-    return (
-      !this.config.notBefore ||
-      Date.parse(event.occurredAt ?? event.timestamp ?? new Date().toISOString()) >=
-        Date.parse(this.config.notBefore)
-    )
   }
 
   start(): void {

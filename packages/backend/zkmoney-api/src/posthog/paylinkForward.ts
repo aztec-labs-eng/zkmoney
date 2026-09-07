@@ -17,9 +17,7 @@ import type { PosthogForwarder } from "./forwarder.js"
  * brute the mapping back to stored pids. Absent = the paylink copy is off (the passthrough
  * forwarder is unaffected).
  */
-export function resolvePosthogPaylinkPepper(
-  env: NodeJS.ProcessEnv = process.env,
-): string | null {
+export function resolvePosthogPaylinkPepper(env: NodeJS.ProcessEnv = process.env): string | null {
   const pepper = env.POSTHOG_PAYLINK_PEPPER
   if (!pepper) return null
   if (pepper === "REPLACE" || pepper.length < 32) {
@@ -59,7 +57,7 @@ const MAX_BATCHES_PER_RUN = 20
 
 /**
  * Ship matured rows (batched, up to MAX_BATCHES_PER_RUN per call) and advance the cursor.
- * Returns rows processed, including pre-release rows excluded from production. Never throws — a failed run leaves the cursor put and the next tick
+ * Returns rows forwarded. Never throws — a failed run leaves the cursor put and the next tick
  * retries.
  *
  * Concurrency and ordering are handled inside one transaction: an advisory xact lock makes the
@@ -133,7 +131,6 @@ export async function forwardPaylinkEvents(
             .digest("hex")
             .slice(0, 32),
           timestamp: day.toISOString(),
-          occurredAt: row.ts_hour.toISOString(),
           properties: {
             stage: row.stage,
             flavor: row.flavor,

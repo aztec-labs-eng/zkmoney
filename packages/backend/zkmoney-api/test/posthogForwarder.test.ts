@@ -18,17 +18,17 @@ const config: PosthogConfig = {
 const okFetch = () => vi.fn(async () => ({ ok: true, status: 200 }))
 
 describe("resolvePosthogConfig", () => {
-  it("is null without POSTHOG_API_KEY — forwarding silently off", () => {
+  it("is null without POSTHOG_STAGING_API_KEY — forwarding silently off", () => {
     expect(resolvePosthogConfig({} as NodeJS.ProcessEnv)).toBeNull()
   })
 
   it("defaults the host and strips a trailing slash", () => {
-    expect(resolvePosthogConfig({ POSTHOG_API_KEY: "k" } as NodeJS.ProcessEnv)?.host).toBe(
+    expect(resolvePosthogConfig({ POSTHOG_STAGING_API_KEY: "k" } as NodeJS.ProcessEnv)?.host).toBe(
       "https://us.i.posthog.com",
     )
     expect(
       resolvePosthogConfig({
-        POSTHOG_API_KEY: "k",
+        POSTHOG_STAGING_API_KEY: "k",
         POSTHOG_HOST: "https://ph.example/",
       } as NodeJS.ProcessEnv)?.host,
     ).toBe("https://ph.example")
@@ -102,7 +102,9 @@ describe("PosthogForwarder", () => {
 
   it("stop() settles an in-flight flush and drains the tail", async () => {
     let release!: () => void
-    const gate = new Promise<void>((r) => { release = r })
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
     const fetchFn = vi.fn(async () => {
       await gate
       return { ok: true, status: 200 }
@@ -117,16 +119,17 @@ describe("PosthogForwarder", () => {
     await stopped
 
     const events = fetchFn.mock.calls.flatMap((c) =>
-      JSON.parse(
-        ((c as unknown as [string, RequestInit])[1]).body as string,
-      ).batch.map((e: { event: string }) => e.event),
+      JSON.parse((c as unknown as [string, RequestInit])[1].body as string).batch.map(
+        (e: { event: string }) => e.event,
+      ),
     )
     expect(events).toEqual(["e1", "e2"])
   })
 
   it("tryCapture rejects at capacity without evicting; capture still evicts oldest", () => {
     const forwarder = new PosthogForwarder(config, okFetch())
-    for (let i = 0; i < 3; i++) expect(forwarder.tryCapture({ event: `e${i}`, distinctId: "s" })).toBe(true)
+    for (let i = 0; i < 3; i++)
+      expect(forwarder.tryCapture({ event: `e${i}`, distinctId: "s" })).toBe(true)
     expect(forwarder.tryCapture({ event: "e3", distinctId: "s" })).toBe(false)
     expect(forwarder.dropped).toBe(0)
     forwarder.capture({ event: "e4", distinctId: "s" })
@@ -135,7 +138,9 @@ describe("PosthogForwarder", () => {
 
   it("counts an in-flight batch against capacity until it settles", async () => {
     let release!: () => void
-    const gate = new Promise<void>((r) => { release = r })
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
     const fetchFn = vi.fn(async () => {
       await gate
       return { ok: true, status: 200 }

@@ -428,7 +428,7 @@ side that lost; check `/ecs/obsidion-staging-account-service`.
 Same incremental-add shape as account-service. `rds-bootstrap.sh` writes
 `DATABASE_URL`; `seed-secrets.sh` covers the rest of the bundle — it generates
 `ANALYTICS_PEPPER` (the paylink-analytics join-key pepper), `METRICS_KEY`, and
-`POSTHOG_PAYLINK_PEPPER`, and prompts for the optional `POSTHOG_API_KEY` (see
+`POSTHOG_PAYLINK_PEPPER`, and prompts for the optional `POSTHOG_STAGING_API_KEY` (see
 step 3c). Steps mirror AS-1 → AS-8:
 
 1. **Build the image** — dispatch `deploy-backend-staging` with
@@ -467,7 +467,7 @@ step 3c). Steps mirror AS-1 → AS-8:
    bump `ANALYTICS_PEPPER_VERSION` alongside it so history stays partitioned.
 3c. **(Optional) arm PostHog** — the seeder generates `POSTHOG_PAYLINK_PEPPER`
    unconditionally, so the PostHog dual-write arms on a single
-   value: answer the `zkmoney-api/POSTHOG_API_KEY` prompt with the project API
+   value: answer the `zkmoney-api/POSTHOG_STAGING_API_KEY` prompt with the project API
    key, or leave it empty — forwarding stays off, Postgres is unaffected, and
    the key can be seeded later (`seed-secrets.sh` skips live values, so a
    re-run only fills the gap). The host defaults to PostHog US Cloud; set

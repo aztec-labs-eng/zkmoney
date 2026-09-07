@@ -3,27 +3,26 @@ import { parseSeedArgs, posthogDestination, seedDestination } from "../src/posth
 import { PosthogForwarder, resolvePosthogConfig } from "../src/posthog/forwarder.js"
 
 const keys = {
-  POSTHOG_API_KEY: "legacy-staging",
+  POSTHOG_STAGING_API_KEY: "staging",
   POSTHOG_PRODUCTION_API_KEY: "production",
-  POSTHOG_PRODUCTION_SINCE: "2026-09-01T00:00:00Z",
 }
 
 describe("PostHog environments", () => {
-  it.each([undefined, "dev", "staging"])("keeps %s and existing history in staging", (tier) => {
+  it.each([undefined, "dev", "staging"])("selects staging for %s", (tier) => {
     expect(posthogDestination({ ...keys, OBSIDION_TIER: tier })).toMatchObject({
-      apiKey: "legacy-staging",
+      apiKey: "staging",
       environment: "staging",
     })
   })
 
-  it("production never falls back to the legacy or explicit staging key", () => {
+  it("requires the key for the selected environment", () => {
     expect(
       posthogDestination({
         OBSIDION_TIER: "prod",
-        POSTHOG_API_KEY: "old",
         POSTHOG_STAGING_API_KEY: "staging",
       }),
     ).toBeNull()
+    expect(posthogDestination({ POSTHOG_PRODUCTION_API_KEY: "production" })).toBeNull()
     expect(posthogDestination({ ...keys, OBSIDION_TIER: "prod" })).toMatchObject({
       apiKey: "production",
       environment: "production",
@@ -33,39 +32,31 @@ describe("PostHog environments", () => {
   it("rejects unknown deployment tiers and a shared project key", () => {
     expect(() => posthogDestination({ ...keys, OBSIDION_TIER: "prodd" })).toThrow(/OBSIDION_TIER/)
     expect(() =>
-      posthogDestination({ POSTHOG_API_KEY: "same", POSTHOG_PRODUCTION_API_KEY: "same" }),
+      posthogDestination({ POSTHOG_STAGING_API_KEY: "same", POSTHOG_PRODUCTION_API_KEY: "same" }),
     ).toThrow(/must differ/)
   })
 
-  it("requires the production release cutoff", () => {
-    expect(() =>
-      posthogDestination({ ...keys, OBSIDION_TIER: "prod", POSTHOG_PRODUCTION_SINCE: undefined }),
-    ).toThrow(/PRODUCTION_SINCE/)
-  })
-
-  it("excludes historical rows while consuming their cursors and retaining day-level exports", async () => {
+  it("forwards events from the production database regardless of their timestamp", async () => {
     const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200 }))
-    const config = resolvePosthogConfig({
-      ...keys,
-      OBSIDION_TIER: "prod",
-      POSTHOG_PRODUCTION_SINCE: "2026-09-07T12:00:00Z",
-    })!
+    const config = resolvePosthogConfig({ ...keys, OBSIDION_TIER: "prod" })!
     const forwarder = new PosthogForwarder(config, fetchFn)
-    const event = { event: "paylink_funnel", distinctId: "link", timestamp: "2026-09-07T00:00:00Z" }
-    expect(forwarder.tryCapture({ ...event, occurredAt: "2026-09-07T11:00:00Z" })).toBe(true)
-    await forwarder.flush()
-    expect(fetchFn).not.toHaveBeenCalled()
-    expect(forwarder.tryCapture({ ...event, occurredAt: "2026-09-07T13:00:00Z" })).toBe(true)
+    const timestamp = "2020-01-01T00:00:00.000Z"
+    forwarder.capture({ event: "pxe_boot_completed", distinctId: "device", timestamp })
+    expect(forwarder.tryCapture({ event: "paylink_funnel", distinctId: "link", timestamp })).toBe(
+      true,
+    )
     await forwarder.flush()
     const body = JSON.parse(String(fetchFn.mock.calls[0][1].body))
-    expect(body.batch).toHaveLength(1)
-    expect(body.batch[0].timestamp).toBe("2026-09-07T00:00:00Z")
-    expect(body.batch[0]).not.toHaveProperty("occurredAt")
-    expect(JSON.stringify(body)).not.toContain("13:00")
+    expect(body.api_key).toBe("production")
+    expect(body.batch).toHaveLength(2)
+    for (const event of body.batch) {
+      expect(event.timestamp).toBe(timestamp)
+      expect(event.properties.metrics_environment).toBe("production")
+    }
   })
 
   it("uses the selected tier's host and treats blank keys as disabled", () => {
-    expect(posthogDestination({ POSTHOG_API_KEY: " " })).toBeNull()
+    expect(posthogDestination({ POSTHOG_STAGING_API_KEY: " " })).toBeNull()
     expect(
       posthogDestination({
         ...keys,
@@ -93,7 +84,7 @@ describe("PostHog environments", () => {
     }
     expect(captured).toMatchObject([
       {
-        api_key: "legacy-staging",
+        api_key: "staging",
         batch: [{ properties: { metrics_environment: "staging", $geoip_disable: true } }],
       },
       {
@@ -116,8 +107,8 @@ describe("dashboard target selection", () => {
     })
   })
 
-  it("permits the old project ID only for staging", () => {
-    const env = { POSTHOG_PROJECT_ID: "12", POSTHOG_PERSONAL_API_KEY: "private" }
+  it("requires the selected environment’s project ID", () => {
+    const env = { POSTHOG_STAGING_PROJECT_ID: "12", POSTHOG_PERSONAL_API_KEY: "private" }
     expect(seedDestination("staging", env).projectId).toBe("12")
     expect(() => seedDestination("production", env)).toThrow(/PRODUCTION_PROJECT_ID/)
     expect(

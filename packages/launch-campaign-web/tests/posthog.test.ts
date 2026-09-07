@@ -2,9 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { createPosthogFactsSender } from "../src/api/posthog"
 
 const keys = {
-  POSTHOG_API_KEY: "legacy-staging",
+  POSTHOG_STAGING_API_KEY: "staging",
   POSTHOG_PRODUCTION_API_KEY: "production",
-  POSTHOG_PRODUCTION_SINCE: "2026-09-01T00:00:00Z",
 }
 afterEach(() => vi.unstubAllGlobals())
 
@@ -25,7 +24,7 @@ describe("campaign PostHog destinations", () => {
       const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
       expect(url).toBe("https://us.i.posthog.com/batch/")
       expect(JSON.parse(String(init.body))).toEqual({
-        api_key: tier === "prod" ? "production" : "legacy-staging",
+        api_key: tier === "prod" ? "production" : "staging",
         batch: [
           {
             event: "campaign_signup",
@@ -44,13 +43,14 @@ describe("campaign PostHog destinations", () => {
     },
   )
 
-  it("does not send production facts with an old staging key", () => {
-    expect(createPosthogFactsSender({ CAMPAIGN_ENV: "prod", POSTHOG_API_KEY: "legacy" })).toBeNull()
+  it("requires the key for the selected environment", () => {
+    expect(
+      createPosthogFactsSender({ CAMPAIGN_ENV: "prod", POSTHOG_STAGING_API_KEY: "staging" }),
+    ).toBeNull()
     expect(
       createPosthogFactsSender({
         CAMPAIGN_ENV: "dev",
         POSTHOG_PRODUCTION_API_KEY: "production",
-        POSTHOG_PRODUCTION_SINCE: "2026-09-01T00:00:00Z",
       }),
     ).toBeNull()
   })
@@ -63,7 +63,10 @@ describe("campaign PostHog destinations", () => {
       /CAMPAIGN_ENV/,
     )
     expect(() =>
-      createPosthogFactsSender({ POSTHOG_API_KEY: "same", POSTHOG_PRODUCTION_API_KEY: "same" }),
+      createPosthogFactsSender({
+        POSTHOG_STAGING_API_KEY: "same",
+        POSTHOG_PRODUCTION_API_KEY: "same",
+      }),
     ).toThrow(/must differ/)
   })
 

@@ -49,14 +49,11 @@ test("SSM service values override common values while configured proxies remain 
   assert.doesNotMatch(valid.stdout + invalid.stderr, new RegExp(key))
 })
 
-test("SSM production provisioning rejects stale staging keys even without a proxy", () => {
-  for (const path of ["common/POSTHOG_API_KEY", "zkmoney-api/POSTHOG_STAGING_API_KEY"]) {
-    const result = check("prod", {
-      "zkmoney-api/METRICS_KEY": key,
-      [path]: "fictional-staging-secret",
-    })
-    assert.equal(result.status, 1)
-    assert.match(result.stderr, /Remove POSTHOG/)
-    assert.doesNotMatch(result.stderr, /fictional-staging-secret/)
-  }
+test("SSM production provisioning accepts its environment key without a release date", () => {
+  const result = check("prod", {
+    "zkmoney-api/METRICS_KEY": key,
+    "zkmoney-api/POSTHOG_PRODUCTION_API_KEY": "fictional-production-secret",
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.doesNotMatch(result.stdout + result.stderr, /fictional-production-secret/)
 })
