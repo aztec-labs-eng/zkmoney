@@ -129,7 +129,26 @@
     "name": "deposit-coins",
     "nodeId": "10881:33996",
     "fileKey": "zs3tOmdrtUhPbpkREm4Mky",
-    "sha256": "a307aeb05aa5a1696f8bc8781fd51b3a2d0c92a75bedb0165ba322e09ce29de6"
+    "sha256": "2e5f1c23a6a59ae68cd290064341ee4719f5589f26960109eb173e37d64a5f17",
+    "sourceSha256": "a307aeb05aa5a1696f8bc8781fd51b3a2d0c92a75bedb0165ba322e09ce29de6",
+    "file": "deposit-coins.webp",
+    "sourceDimensions": [
+      1402,
+      1122
+    ],
+    "conversion": {
+      "encoder": "libwebp1.3.2 public WebPEncode API",
+      "input": "ffmpeg6.1.1 decode to RGBA; original1402x1122 dimensions",
+      "parameters": {
+        "lossless": 1,
+        "quality": 100,
+        "method": 6,
+        "exact": 1,
+        "use_argb": 1
+      },
+      "decodedRgbaSha256": "19726cf837abe685bd8d6492dd0085c2dcfaf99de6dfea2adc977e48ebf20d57",
+      "decodedPixelParity": "All RGBA bytes match the original PNG, including RGB under zero alpha"
+    }
   },
   {
     "name": "deposit-token",

@@ -1032,8 +1032,13 @@
     overscroll-behavior: contain;
     gap: 24px;
   }
+  .ww-sidebar__head {
+    flex-wrap: wrap;
+    row-gap: 16px;
+  }
   .ww-sidebar__head-actions {
     display: flex;
+    margin-left: auto;
     gap: 20px;
   }
   .ww-sidebar__head-actions:has(> :nth-child(3)) {
@@ -1111,6 +1116,9 @@
     background: var(--surface-faint);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   }
+  .ww-topbar .ww-account .zkm-avatar {
+    box-shadow: inset 0 0 0 1px #9c04ff;
+  }
   .ww-topbar .ww-account__meta {
     flex-direction: column;
     align-items: flex-start;
@@ -1170,6 +1178,9 @@
   .ww-home__balance-value {
     font-size: 50px;
     overflow-wrap: anywhere;
+  }
+  .ww-home__balance-value--long {
+    font-size: clamp(24px, 8.5vw, 40px);
   }
   .ww-home__cta {
     min-height: 300px;

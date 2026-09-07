@@ -53,14 +53,14 @@ const NAV_MAIN: NavItem[] = [
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
-const NAV_PHONE = [
-  NAV_MAIN[0],
-  NAV_MAIN[1],
-  NAV_MAIN[2],
-  NAV_MAIN[4],
-  NAV_MAIN[3],
-  NAV_MAIN[5],
-  NAV_MAIN[6],
+const NAV_PHONE: NavItem[] = [
+  { label: "Home", icon: "home", path: "/" },
+  { label: "Contacts", icon: "person", path: "/contacts" },
+  { label: "Deposit", icon: "coins", path: "/deposit" },
+  { label: "Receive", icon: "arrow-down", path: "/receive" },
+  { label: "Send", icon: "send", path: "/send" },
+  { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
+  { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 
@@ -231,7 +231,7 @@ export function SidebarLayout({
         name={identity.handle ?? identity.address}
         size={40}
         ringed={!phone}
-        style={phone ? { padding: 1, boxShadow: "inset 0 0 0 1px #9c04ff" } : undefined}
+        style={phone ? { padding: 1 } : undefined}
       />
       <span className="ww-account__meta">
         {identity.handle ? (

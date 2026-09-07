@@ -95,6 +95,7 @@ export function HomeScreen() {
   // claiming-in-progress — never as settled ownership of a name that may be lost.
   const { walletBalance, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
+  const balanceText = hideBal ? "$••••••" : usdBalance(walletBalance)
   const [inviteOpen, setInviteOpen] = useState(true)
   const [shareTagOpen, setShareTagOpen] = useState(false)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
@@ -134,8 +135,13 @@ export function HomeScreen() {
             {!hideBal && !balanceKnown ? (
               <BalanceSkeleton />
             ) : (
-              <span className="ww-home__balance-value" data-testid="wallet-balance">
-                {hideBal ? "$••••••" : usdBalance(walletBalance)}
+              <span
+                className={`ww-home__balance-value${
+                  phone && balanceText.length > 12 ? " ww-home__balance-value--long" : ""
+                }`}
+                data-testid="wallet-balance"
+              >
+                {balanceText}
               </span>
             )}
           </div>
