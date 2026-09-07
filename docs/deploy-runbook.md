@@ -291,7 +291,9 @@ build is the gate working.
 
 - `publish_dns = true` apply → `wallet.zk.money` goes live.
 - Point `packages/paylink-web/index.html`'s wallet-origin hop at it; redeploy paylink-web.
-- Desktop launcher: configure the GitHub `production` environment’s `WEB_WALLET_*` settings, including the final hostname/RP ID, then push a stable `desktop-v*` tag. The bundle uses `/svc/usage`; the launcher’s Node proxy sends it to `https://wallet.zk.money/svc/usage`. Manual builds and prerelease tags use the GitHub `staging` environment. Follow [Metrics environments](analytics/environments.md) for validation and activation.
+- Desktop launcher: set `hostname`/RP ID to the final origin and cut a release
+  (`release-web-wallet-desktop.yml` bakes the same `WEB_WALLET_*` settings, absolute analytics
+  URL included).
 - Delete the basic-auth KVS key at public launch.
 - Vercel epilogue: the old project (`zkmoney-web-wallet.vercel.app`) is no longer deployed to;
   passkeys registered against that origin are stranded — those users re-enter via `/enter`
