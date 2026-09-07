@@ -34,17 +34,31 @@ test("actual app scanner transitions, payload routes, guards and dev module work
   let browser
   try {
     browser = await loadChromium(repo, process.env.PLAYWRIGHT_BROWSERS_PATH).launch({ headless: true })
-    async function contextFor(viewport, colorScheme = "dark", state = "live", launcher = false) {
+    async function contextFor(viewport, colorScheme = "dark", state = "live", launcher = false, walletState) {
       const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce", serviceWorkers: "block" })
       await context.grantPermissions(["local-network-access"], { origin })
       await installCaptureGuard(context, base, report)
       await installCameraFixture(context, { state })
-      await context.addInitScript(({ edges, launcher }) => {
+      await context.addInitScript(({ edges, launcher, walletState }) => {
+        if (walletState) {
+          // Seed the guard before the first App render, as a cold wallet session would see it.
+          const write = Storage.prototype.setItem
+          Storage.prototype.setItem = function (key, value) {
+            if (this === localStorage && key === "webwallet.identity") {
+              const identity = JSON.parse(value)
+              if (walletState === "nameless") delete identity.handle
+              else identity.pending = true
+              value = JSON.stringify(identity)
+              Storage.prototype.setItem = write
+            }
+            return write.call(this, key, value)
+          }
+        }
         if (launcher) window.__ZKMONEY_DESKTOP_BRIDGE__ = { l1SubmitPath: "/launcher-test" }
         document.addEventListener("DOMContentLoaded", () => {
           for (const [edge, value] of Object.entries(edges)) document.documentElement.style.setProperty(`--ww-safe-area-${edge}`, `${value}px`, "important")
         })
-      }, { edges: insets, launcher })
+      }, { edges: insets, launcher, walletState })
       context.on("request", (request) => {
         if (request.url().includes("qrDecoder.worker") || request.url().includes("jsqr")) report.workerRequests.push(request.url())
       })
@@ -193,14 +207,8 @@ test("actual app scanner transitions, payload routes, guards and dev module work
       } finally { await context.close() }
     }
     for (const state of ["nameless", "pending"]) {
-      const { context, page } = await contextFor(phones[0])
+      const { context, page } = await contextFor(phones[0], "dark", "live", false, state)
       try {
-        await page.evaluate((state) => {
-          const identity = JSON.parse(localStorage.getItem("webwallet.identity"))
-          if (state === "nameless") delete identity.handle
-          else identity.pending = true
-          localStorage.setItem("webwallet.identity", JSON.stringify(identity))
-        }, state)
         await button(page, "Open menu").click()
         await page.getByRole("dialog", { name: "Wallet menu", exact: true }).getByRole("button", { name: "Contacts", exact: true }).click()
         await page.waitForURL("**/contacts")
