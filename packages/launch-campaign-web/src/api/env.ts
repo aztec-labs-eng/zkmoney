@@ -49,7 +49,8 @@ export interface ServerEnv {
    * src/api/registration.ts). account-service listens on 8060 — off the SIP ports 5060/5061 that
    * browsers and undici fetch refuse as unsafe. */
   accountServiceUrl: string
-  /** Edge-stamped secret proving a request reached the API through Vercel; "" disables the check. */
+  /** Edge-stamped secret proving a request came through our edge (the Vercel middleware or the
+   * CloudFront function); "" disables the check. */
   originSecret: string
   /** Shared with account-service, letting this app name the viewer a proxied call is made for so
    * its limiter budgets per visitor rather than per Lambda; "" leaves that keying to the peer. */
