@@ -8,18 +8,17 @@ import {
   type IStorageAdapter,
 } from "@obsidion/front-core"
 import {
-  bindSession,
-  boundSession,
   clearActiveCredentialId,
   clearActiveStorage,
   clearCachedMsk,
+  getActiveCredentialId,
+  getActiveStorageId,
   readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
   storageIdFromSecret,
   writeCachedMsk,
   type CachedMsk,
-  type SessionBinding,
 } from "../storage/activeStorage"
 import type { HandoffMaterial } from "../storage/handoffMaterial"
 import {
@@ -363,13 +362,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const cache = readCachedMsk()
     if (!cache) return
     const epoch = this.epoch
-    const session = boundSession()
-    const proof = await this.proveCache(cache, session)
+    const storageId = getActiveStorageId()
+    const credentialId = getActiveCredentialId()
+    const proof = await this.proveCache(cache, storageId, credentialId)
     // A commit or a sign-out landed while this restore awaited: it owns the session now.
     if (this.epoch !== epoch) return
     if (proof.kind === "unknown") return
     if (proof.kind === "invalid") {
-      this.dropInvalidCache(cache, session)
+      this.dropInvalidCache(cache, storageId, credentialId)
       return
     }
     this.msk = proof.msk
@@ -378,18 +378,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Drop a cache that failed its proof. When the failed tuple names this tab's own bound session
+   * Drop a cache that failed its proof. When the failed tuple names the active session
    * the whole session goes (the account it points at is not this key's); otherwise only the blob
    * goes. One tab per origin, so a plain removal is enough — no cross-tab compare-and-remove.
    */
-  private dropInvalidCache(cache: CachedMsk, session: SessionBinding | null): void {
-    if (
-      session &&
-      cache.storageId === session.storageId &&
-      cache.credentialId === session.credentialId
-    ) {
+  private dropInvalidCache(
+    cache: CachedMsk,
+    storageId: string | null,
+    credentialId: string | null,
+  ): void {
+    if (storageId && cache.storageId === storageId && cache.credentialId === credentialId) {
       clearActiveStorage()
-      bindSession(null)
     } else {
       // A blob for another session, or one with no session at all: the blob goes, nothing else.
       clearCachedMsk()
@@ -402,17 +401,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   private async proveCache(
     cache: CachedMsk,
-    session: SessionBinding | null,
+    storageId: string | null,
+    credentialId: string | null,
   ): Promise<
     { kind: "valid"; msk: Fr; record: RecoveryMetadata } | { kind: "invalid" } | { kind: "unknown" }
   > {
     const { deriveAddress, readAccount } = this
     if (!deriveAddress || !readAccount) return { kind: "unknown" }
-    if (
-      !session ||
-      session.storageId !== cache.storageId ||
-      session.credentialId !== cache.credentialId
-    ) {
+    if (!storageId || storageId !== cache.storageId || credentialId !== cache.credentialId) {
       return { kind: "invalid" }
     }
     const record = await this.identityMap.get(cache.credentialId)
@@ -564,7 +560,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.msk = input.secretKey
     this.authProvider = input.authProvider
     this.derivedKeys.clear()
-    bindSession({ storageId, credentialId: credentialId ?? null })
     try {
       setActiveStorageId(storageId)
       if (credentialId) {
@@ -613,11 +608,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   private async runUnlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
-    const session = boundSession()
+    const storageId = getActiveStorageId()
+    const credentialId = getActiveCredentialId()
     const epoch = this.epoch
-    const credentialId = session?.credentialId
     const record = credentialId ? await this.identityMap.get(credentialId) : undefined
-    if (!session || !credentialId || !record?.l2Address) throw new NoPasskeySessionError()
+    if (!storageId || !credentialId || !record?.l2Address) throw new NoPasskeySessionError()
     const recovered = await this.recoverPasskey(credentialId)
     const msk = await selectRecoveredMsk(recovered, deriveAddress)
     const committed = await this.commit(
@@ -730,7 +725,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   async recoverFromCache(): Promise<RecoverPasskeyResult | undefined> {
     if (!this.msk) await this.restoreFromCache()
-    const credentialId = boundSession()?.credentialId
+    const credentialId = getActiveCredentialId()
     if (!this.msk || !this.authProvider || !credentialId) return undefined
     const record = await this.rootRecord(credentialId)
     if (!record?.l2Address) return undefined

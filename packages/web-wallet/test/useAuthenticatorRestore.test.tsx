@@ -33,7 +33,6 @@ const { getAuthService, useAuthenticator } = await import("../src/platform/auth/
 const { WebPasskeyIdentityMap } = await import("../src/platform/auth/WebPasskeyIdentityMap")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const {
-  bindSession,
   readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
@@ -50,13 +49,12 @@ let container: HTMLDivElement
 let root: Root
 const msk = Fr.random()
 
-/** A session as a commit leaves it on disk, with this tab bound to it. */
+/** A session as a commit leaves it on disk. */
 async function seedSession() {
   const storageId = await storageIdFromSecret(new Uint8Array(msk.toBuffer()))
   setActiveStorageId(storageId)
   setActiveCredentialId(CRED)
   writeCachedMsk({ v: 1, storageId, credentialId: CRED, msk: msk.toString() })
-  bindSession({ storageId, credentialId: CRED })
   await new WebPasskeyIdentityMap(webStorage, "localhost").upsert({
     credentialId: CRED,
     l2Address: ADDR,

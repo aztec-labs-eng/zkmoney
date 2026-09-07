@@ -35,7 +35,10 @@ import {
 } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { boundSession } from "../../platform/storage/activeStorage"
+import {
+  getActiveCredentialId,
+  getActiveStorageId,
+} from "../../platform/storage/activeStorage"
 import {
   buildRetrySignDeps,
   claimTag,
@@ -431,13 +434,13 @@ export function OnboardingScreen({
     return acquireAndClaim(async (gen) => {
       if (namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
-        // The identity's own passkey is the one this tab is bound to; a browser with several roots
-        // must not be pinned to the newest. A session with no passkey opens the chooser; only an
-        // unbound tab falls back to the recorded root.
-        const session = boundSession()
-        const hints: PasskeyHints = session
-          ? session.credentialId
-            ? { credentialId: session.credentialId }
+        // The identity's own passkey is the one the session pointers name; a browser with several
+        // roots must not be pinned to the newest. A session with no passkey opens the chooser; only
+        // a tab with no session falls back to the recorded root.
+        const credentialId = getActiveCredentialId()
+        const hints: PasskeyHints = getActiveStorageId()
+          ? credentialId
+            ? { credentialId }
             : { discover: true }
           : { credentialId: await getAuthService()?.rootCredentialId?.() }
         const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate)

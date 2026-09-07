@@ -1,5 +1,5 @@
 import { getConfig } from "../../config/env"
-import { boundSession } from "../../platform/storage/activeStorage"
+import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { hasMskRootBreadcrumb, rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { clearAdmission } from "./admission"
 
@@ -36,12 +36,12 @@ export function loadWalletIdentity(): WalletIdentity | null {
 /**
  * Resolves once the passkey hint is written too; a caller about to leave the page awaits it.
  * Settled tags only: a pending claim can still lose the name race, and a nameless save must not
- * disturb a hint from an earlier claim. This tab's bound passkey carries the tag through logout
+ * disturb a hint from an earlier claim. The session's passkey carries the tag through logout
  * and account switching, which clear this record.
  */
 export function saveWalletIdentity(identity: WalletIdentity): Promise<void> {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(identity))
-  const credentialId = boundSession()?.credentialId
+  const credentialId = getActiveCredentialId()
   if (identity.pending || !identity.handle || !credentialId) return Promise.resolve()
   return rememberUsertag(getConfig().rpId, credentialId, identity.handle).catch(() => {})
 }

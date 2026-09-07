@@ -1,5 +1,5 @@
 /**
- * The active session's pointers and cache, and the tab's binding to them.
+ * The active session's pointers and cache.
  *
  * The storage id is `sha256("zk.money/storage-id" || msk)`: a public identifier that follows the
  * master secret, so it is stable across rollup migration (new address). The pointers name the
@@ -8,10 +8,8 @@
  * later tab opens without a passkey ceremony. Global (unprefixed) keys by design. No-ops without
  * `localStorage`.
  *
- * Adapters never read the pointers per call: every tab binds its session once, in the boot path,
- * and changes it only through its own commit or sign-out. The PXE's OPFS store admits one tab per
- * origin, so writes here do not race another tab; only the browser-wide forget takes the session
- * lock, to sweep its many keys without interleaving its own reads and removes.
+ * Readers take the pointers per call. The PXE's OPFS store admits one tab per origin, so writes
+ * here do not race another tab.
  */
 import { withWebLock } from "./webLock"
 
@@ -106,44 +104,4 @@ export function writeCachedMsk(cache: CachedMsk): void {
 
 export function clearCachedMsk(): void {
   store()?.removeItem(MSK_KEY)
-}
-
-/** The session this tab writes under; a demo seed has a key but no passkey. */
-export type SessionBinding = { storageId: string; credentialId: string | null }
-
-const UNINITIALIZED = Symbol("uninitialized")
-let binding: SessionBinding | null | typeof UNINITIALIZED = UNINITIALIZED
-
-const isDevOrTest = () => import.meta.env.DEV || import.meta.env.MODE === "test"
-
-/** Point every adapter at `session` (null: no account, global keys only). */
-export function bindSession(session: SessionBinding | null): void {
-  binding = session
-}
-
-/** Bind from the pointers as they stand; the boot path calls this once before anything scoped runs. */
-export function bindSessionFromPointers(): SessionBinding | null {
-  const storageId = getActiveStorageId()
-  const session = storageId ? { storageId, credentialId: getActiveCredentialId() } : null
-  bindSession(session)
-  return session
-}
-
-/**
- * The bound session. A read before the boot path bound it is an ordering bug: it throws where
- * developers and tests would see it, and falls back to the pointers in production so a user is
- * never stranded on it.
- */
-export function boundSession(): SessionBinding | null {
-  if (binding !== UNINITIALIZED) return binding
-  if (isDevOrTest()) {
-    throw new Error("storage read before the session binding was initialised (bindSessionFromPointers)")
-  }
-  const storageId = getActiveStorageId()
-  return storageId ? { storageId, credentialId: getActiveCredentialId() } : null
-}
-
-/** Tests only: back to "no account", or to the never-initialised state. */
-export function __resetSessionBindingForTests(state: "none" | "uninitialized" = "none"): void {
-  binding = state === "none" ? null : UNINITIALIZED
 }
