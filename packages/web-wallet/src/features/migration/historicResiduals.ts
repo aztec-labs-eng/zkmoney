@@ -9,7 +9,8 @@
  * boot until drained, so there is no persisted "seen" state to go stale.
  *
  * Each probe runs in its own try/catch: one failing deployment or probe must not hide residuals
- * the other probes found, and a partial answer only ever under-reports (the next boot retries).
+ * the other probes found. A failed SIPA scan is reported as `incomplete`, so the modal still shows
+ * and offers a retry instead of reading as "nothing to migrate".
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -46,6 +47,7 @@ export interface HistoricResidualSummary {
   lockedPaylinks: PaylinkTransaction[]
   /** Every still-escrowed creator paylink on the historic token, window state aside — the pending lane's input. */
   paylinkCandidates: PaylinkTransaction[]
+  incomplete: boolean
   hasResiduals: boolean
 }
 
@@ -62,7 +64,7 @@ export interface HistoricResidualDeps {
    */
   sipaDiscovery?: {
     sources(tuple: OxideEnvTuple): Promise<readonly RefundableSipaSource[]>
-    scanRange: { fromBlock: bigint; toBlock: bigint }
+    scanRange(tuple: OxideEnvTuple): Promise<{ fromBlock: bigint; toBlock: bigint }>
     balance(tuple: OxideEnvTuple, sipaAddress: string): Promise<bigint>
     claimed(
       tuple: OxideEnvTuple,
@@ -111,25 +113,28 @@ export async function probeHistoricResiduals(
 
       let sweptDeposits = 0
       let inTransitDeposits = 0
+      let incomplete = false
       if (deps.sipaDiscovery) {
         try {
           const sources = await deps.sipaDiscovery.sources(tuple)
-          const scan = await scanRefundableDeposits({
-            sources,
-            l1Reads: createDepositExitL1Reads(
-              deps.publicClient,
-              tuple.portal as Address,
-              deps.sipaDiscovery.scanRange,
-            ),
-            readErrorsThrow: true,
-            readSipaBalance: (address: string) => deps.sipaDiscovery!.balance(tuple, address),
-            isClaimed: (deposit: RefundableDeposit<{ toString(): string }>) =>
-              deps.sipaDiscovery!.claimed(tuple, deposit),
-          })
-          sweptDeposits = scan.refundable.length
-          inTransitDeposits = scan.inTransit.length
+          if (sources.length > 0) {
+            const scan = await scanRefundableDeposits({
+              sources,
+              l1Reads: createDepositExitL1Reads(
+                deps.publicClient,
+                tuple.portal as Address,
+                await deps.sipaDiscovery.scanRange(tuple),
+              ),
+              readErrorsThrow: true,
+              readSipaBalance: (address: string) => deps.sipaDiscovery!.balance(tuple, address),
+              isClaimed: (deposit: RefundableDeposit<{ toString(): string }>) =>
+                deps.sipaDiscovery!.claimed(tuple, deposit),
+            })
+            sweptDeposits = scan.refundable.length
+            inTransitDeposits = scan.inTransit.length
+          }
         } catch (error) {
-          // Under-report; next boot retries.
+          incomplete = true
           console.warn(`[migration] SIPA scan failed for historic portal ${tuple.portal}:`, error)
         }
       }
@@ -170,7 +175,9 @@ export async function probeHistoricResiduals(
         paylinkEscrows,
         lockedPaylinks,
         paylinkCandidates,
+        incomplete,
         hasResiduals:
+          incomplete ||
           balance > 0n ||
           sweptDeposits > 0 ||
           inTransitDeposits > 0 ||
