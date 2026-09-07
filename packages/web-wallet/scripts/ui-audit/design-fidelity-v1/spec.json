@@ -501,6 +501,12 @@
       "path": "packages/web-wallet/scripts/ui-capture/plans/design-fidelity-v1/scan-torch.json",
       "evidenceClass": "fixture-ui",
       "limitations": "Controlled canvas media advertises torch capability through the approved capture-only option. Real production capability gate and scanner/Share controller; simulated light, not physical hardware. The plan checks pressed states and stopped tracks; camera/App tests separately assert torchChanges and activeTorchTracks."
+    },
+    {
+      "id": "guard-and-login",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/guard-and-login.json",
+      "evidenceClass": "fixture-ui",
+      "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim."
     }
   ],
   "matrices": [
@@ -1052,6 +1058,17 @@
         "left": 12
       },
       "record": false
+    },
+    {
+      "id": "guard-and-login/390x667-dark",
+      "planId": "guard-and-login",
+      "viewport": {
+        "width": 390,
+        "height": 667
+      },
+      "colorScheme": "dark",
+      "safeArea": null,
+      "record": true
     }
   ],
   "assertions": [
@@ -1356,7 +1373,7 @@
   ],
   "sampling": {
     "referencePolicy": "Only web-wallet phone and desktop Figma frames and web UI guidelines. Never native app design, SwiftUI, mobile app screenshots or navigation conventions.",
-    "recordingScope": "One fresh 390x667-dark recording for each of 52 shell-affected flows, the public requests-wallet-problems Home prelude, the Contacts reciprocal flow and the controlled torch flow. No metadata-only video acceptance.",
+    "recordingScope": "One fresh 390x667-dark recording for each of 52 shell-affected flows, the public requests-wallet-problems Home prelude, the Contacts reciprocal flow and the controlled torch flow. No metadata-only video acceptance. One additional identity-free guard-and-login recording covers its possible shell-before-redirect prelude.",
     "checkpoint": "Run short-dark and 402x678 Figma-content cells first; inspect retained PNGs and recordings before manager releases remaining environments.",
     "historicalReuseCandidates": [
       "carousel-consent-allow",
@@ -1372,7 +1389,7 @@
       "registration-terms",
       "standard"
     ],
-    "conditionalGuard": "guard-and-login uses the onboarding scenario with no identity. WalletGate redirects /activity before SidebarLayout mounts; its claim, confirm-tag and callback states do not render the changed phone shell. Retain its original 18c3 evidence, not a current-source pass. Reopen if a later diff changes these route guards or shared public components.",
+    "conditionalGuard": "SidebarLayout wraps WalletGate, so the identity-free /activity redirect may paint changed phone chrome before reaching /claim. One fresh short-dark recording covers that possible prelude; the original public claim/confirm-tag/callback plan is unchanged. No claim is made that the named public surfaces themselves changed.",
     "scopeExpansion": "Shared Icon, TopNavIconButton, Modal or unscoped root CSS changes reopen public/onboarding and desktop coverage. A changed header hidden by scroll or blurred behind a sheet is not permission to relabel old media.",
     "mixedPlans": "Whole affected plans run again; public/onboarding states inside mixed plans retain actual routes and limits. requests-wallet result is /contacts/ada Notifications; all paylink-claim PNGs are Home.",
     "representatives": "26 retained environment cells: 639/640/641, 1280 baseline/Contacts/Share/panels/Activity, 10 affected insets and 4 Figma-content examples. New empty Home Figma and Contacts reciprocal inset cells are explicit. Three bounded torch cells cover short-dark recording, Figma content and short-light insets. One additional long-Share cell uses the exact 20/12/34/12 insets from the earlier 270px QR failure; it does not replace the existing 47/6/34/6 sample.",
