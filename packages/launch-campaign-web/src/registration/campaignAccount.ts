@@ -22,7 +22,7 @@ import {
   deriveCampaignBootstrapKey,
   deriveCampaignMsk,
 } from "./campaignKeys"
-import { buildSiweMessage, CAMPAIGN_SIWE_CHAIN_ID } from "./siweMessage"
+import { buildSiweMessage, CAMPAIGN_SIWE_CHAIN_ID, siweDomain } from "./siweMessage"
 import {
   fetchReservationOwner,
   isNameBlocked,
@@ -175,7 +175,7 @@ export async function ensureSignedIn(
   const { nonce } = (await nonceRes.json()) as { nonce: string }
 
   const message = buildSiweMessage({
-    domain: window.location.host,
+    domain: siweDomain(import.meta.env.VITE_SITE_ORIGIN, window.location.host),
     address: identity.address,
     uri: window.location.origin,
     chainId: CAMPAIGN_SIWE_CHAIN_ID,
