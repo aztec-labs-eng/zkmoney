@@ -27,6 +27,7 @@ import { shortAddr } from "../../ui/format"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
+import { useProfileRepoint } from "./useProfileRepoint"
 
 function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
   const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
@@ -46,6 +47,8 @@ export function MigrationDetectionMount() {
   const [refreshing, setRefreshing] = useState(false)
   const [phase, setPhase] = useState("")
   const [scanRevision, setScanRevision] = useState(0)
+  const repointed = useProfileRepoint()
+  const [repointDismissed, setRepointDismissed] = useState(false)
 
   const checkSpent = useMemo(
     () =>
@@ -137,6 +140,27 @@ export function MigrationDetectionMount() {
     } finally {
       setMigrating(false)
     }
+  }
+
+  if (repointed && !repointDismissed) {
+    return (
+      <div className="ww-modal-overlay" onClick={() => setRepointDismissed(true)}>
+        <div
+          className="ww-modal"
+          data-testid="migration-repoint-modal"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h2>New deployment</h2>
+          <p>A new deployment is live. Reload to migrate your funds.</p>
+          <button type="button" onClick={() => setRepointDismissed(true)}>
+            Later
+          </button>
+          <button type="button" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </div>
+      </div>
+    )
   }
 
   if (dismissed || residuals.length === 0) return null

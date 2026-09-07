@@ -282,6 +282,15 @@ export function loadConfig(
 
 let cached: WebWalletConfig | undefined
 
+interface LiveProfileRequest {
+  profileUrl: string
+  expectedProfileId: string | undefined
+  network: Network
+  expectedZkJwtVkeyHash: string
+}
+
+let liveProfileRequest: LiveProfileRequest | undefined
+
 /**
  * The process-wide config, seeded by `resolveBootConfig` once the profile has supplied the oxide
  * pointer. Reading it earlier is a boot-order bug and throws — no complete config exists yet.
@@ -382,11 +391,14 @@ export async function resolveBootConfig(
   // resolveWalletProfile needs the network before any config is built.
   const network = resolveNetwork(env)
 
-  const boot: WalletProfileBoot = await resolveWalletProfile({
+  const request: LiveProfileRequest = {
     profileUrl,
     expectedProfileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID,
     network,
     expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
+  }
+  const boot: WalletProfileBoot = await resolveWalletProfile({
+    ...request,
     bakedProfile: input.bakedProfile,
     fetchImpl: input.fetchImpl,
     now: input.now,
@@ -417,7 +429,7 @@ export async function resolveBootConfig(
   const runtime = input.runtime ?? runtimeEndpoints()
   const base = loadConfig(env, runtime)
   const merged = mergeProfileConfig(env, base, boot, runtime)
-  return seed({
+  return seed(request, {
     config: merged,
     contractServiceOptions: {
       source: "profile",
@@ -432,9 +444,26 @@ export async function resolveBootConfig(
   })
 }
 
-function seed(boot: WebBootConfig): WebBootConfig {
+function seed(request: LiveProfileRequest, boot: WebBootConfig): WebBootConfig {
   cached = boot.config
+  liveProfileRequest = request
   return boot
+}
+
+/**
+ * Re-read the profile the wallet booted from, under the same identity, network and vkey
+ * expectations, and return the portal its current version pins now. The booted config is not
+ * touched: a changed portal is a signal to reload, not a value to apply in place.
+ */
+export async function fetchLiveProfilePortal(fetchImpl?: typeof fetch): Promise<string> {
+  if (!liveProfileRequest) {
+    throw new Error(
+      "fetchLiveProfilePortal() before resolveBootConfig() — no profile request exists until the " +
+        "wallet has booted from one.",
+    )
+  }
+  const live = await resolveWalletProfile({ ...liveProfileRequest, fetchImpl })
+  return assertProfilePolicy(live, liveProfileRequest.network).portal
 }
 
 /**
