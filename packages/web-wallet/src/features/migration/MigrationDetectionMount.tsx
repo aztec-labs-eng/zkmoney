@@ -47,8 +47,6 @@ export function MigrationDetectionMount() {
   const [phase, setPhase] = useState("")
   const [scanRevision, setScanRevision] = useState(0)
 
-  // Same nullifier read the claim reconciler uses; absent until the asset/contract services exist.
-  // Memoized: it keys the probe effect, and a fresh identity per render would re-run it forever.
   const checkSpent = useMemo(
     () =>
       obsidionWallet && obsidionAccount && tokenService && contractService
@@ -70,8 +68,8 @@ export function MigrationDetectionMount() {
       return
     } finally {
       setRefreshing(false)
-      setScanRevision((n) => n + 1)
     }
+    setScanRevision((n) => n + 1)
     if (!found) {
       setResiduals([])
       return

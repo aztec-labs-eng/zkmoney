@@ -53,8 +53,6 @@ function pendingPaylinkService(checkSpent?: CheckSpent) {
   }
 }
 
-// Claim windows are chain timestamps. An unreadable tip leaves records waiting for the next boot
-// rather than judging them by a wall clock that can run ahead of L2 time.
 const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
 
 export async function reconcilePendingPaylinks(
@@ -158,9 +156,9 @@ export async function probeAccountResiduals(
         }),
     },
   })
-  await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
   const withdrawals = WithdrawalStorage.get(webStorage)
   await withdrawals.load()
+  await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
   return {
     current,
     residuals: found.filter((r) => r.hasResiduals),
