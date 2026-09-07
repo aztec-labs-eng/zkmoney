@@ -20,20 +20,32 @@ const valid = () => ({
 })
 
 let parent: MessagePort
+let channel: MessageChannel
 let acks: unknown[]
 let uninstall: () => void
 
 /** Delivers `data` to the frame as if from `source` on `origin`. */
 const deliver = (data: unknown, origin = CAMPAIGN, source: MessagePort | null = parent) =>
   window.dispatchEvent(new MessageEvent("message", { data, origin, source }))
+/**
+ * The listener writes before it acks, so an ack is a task or two behind the delivery. Waiting for
+ * the count the test expects keeps a slow write from reading as a missing ack.
+ */
+const acked = async (count: number) => {
+  for (let i = 0; i < 50 && acks.length < count; i++) {
+    await new Promise((r) => setTimeout(r, 0))
+  }
+}
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
 beforeEach(() => {
   localStorage.clear()
-  const channel = new MessageChannel()
+  channel = new MessageChannel()
   parent = channel.port1
-  acks = []
-  channel.port2.onmessage = (e) => acks.push(e.data)
+  // Bound to this test's own array: a late ack from a previous test must not land in it.
+  const collected: unknown[] = []
+  acks = collected
+  channel.port2.onmessage = (e) => collected.push(e.data)
   channel.port2.start()
   uninstall = installBridge(
     window,
@@ -44,6 +56,8 @@ beforeEach(() => {
 
 afterEach(() => {
   uninstall()
+  channel.port2.onmessage = null
+  channel.port2.close()
   parent.close()
 })
 
@@ -51,7 +65,7 @@ describe("bridge listener", () => {
   it("stores a valid message from the parent on the campaign origin and acks its nonce", async () => {
     const post = vi.spyOn(parent, "postMessage")
     deliver(valid())
-    await flush()
+    await acked(1)
     expect(post).toHaveBeenCalledWith(
       { v: 1, type: "handoff-ack", nonce: "n-1" },
       { targetOrigin: CAMPAIGN },
@@ -75,7 +89,7 @@ describe("bridge listener", () => {
   it("a second valid message replaces the first", async () => {
     deliver(valid())
     deliver({ ...valid(), nonce: "n-2", derivedAt: 1757000001000 })
-    await flush()
+    await acked(2)
     expect(readHandoffMaterial()?.derivedAt).toBe(1757000001000)
     expect(acks.map((a) => (a as { nonce: string }).nonce)).toEqual(["n-1", "n-2"])
   })
