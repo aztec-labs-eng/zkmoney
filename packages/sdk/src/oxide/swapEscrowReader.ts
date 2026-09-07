@@ -1,9 +1,9 @@
 /**
  * L1 reads over a swap-on-withdraw escrow, for the client that has to notice when nobody runs the
- * swap. Oxide's relayer drops an operation whose `deploy` keeps reverting and exposes no status, so
- * the wallet watches the escrow itself: its DAI balance says whether it is still funded, its code
- * says whether a `deploy` (or `deployEscrow`) ever ran, and a `deploy` simulation says whether the
- * route can deliver at all.
+ * swap. Oxide's relayer drops an operation whose `deployAndExecute` keeps reverting and exposes no
+ * status, so the wallet watches the escrow itself: its DAI balance says whether it is still funded,
+ * its code says whether a `deployAndExecute` (or deploy-only `deploy`) ever ran, and a
+ * `deployAndExecute` simulation says whether the route can deliver at all.
  */
 import {
   BaseError,
@@ -18,10 +18,10 @@ import { SwapEscrowFactoryAbi, type SwapEscrowArgs } from "@oxide/l1-contracts"
 export interface SwapEscrowReader {
   /** DAI held at the escrow. Zero once the swap ran or the DAI was recovered. */
   daiBalance(escrow: Address): Promise<bigint>
-  /** Whether the escrow has code. A clone only appears through `deploy` or `deployEscrow`. */
+  /** Whether the escrow has code. A clone only appears through `deployAndExecute` or `deploy`. */
   isDeployed(escrow: Address): Promise<boolean>
   /**
-   * Whether `factory.deploy(args)` would succeed now. False only on a contract revert (a min-out
+   * Whether `factory.deployAndExecute(args)` would succeed now. False only on a contract revert (a min-out
    * miss, an ETH recipient that rejects ETH); an RPC failure throws so the caller retries.
    */
   deploySimulates(factory: Address, args: SwapEscrowArgs): Promise<boolean>
@@ -74,9 +74,9 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
       await this.client.simulateContract({
         address: factory,
         abi: SwapEscrowFactoryAbi,
-        functionName: "deploy",
+        functionName: "deployAndExecute",
         args: [args] as never,
-        // `deploy` pays its caller the tip, and an ERC20 refuses the zero address, so the simulation
+        // `deployAndExecute` pays its caller the tip, and an ERC20 refuses the zero address, so the simulation
         // needs a real payee. The recipient is one the escrow already commits to.
         account: args.recipient,
       })

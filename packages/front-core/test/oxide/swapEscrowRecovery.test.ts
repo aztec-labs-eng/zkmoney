@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  buildRecoverErc20Digest: vi.fn(),
+  buildSwapEscrowRecoverErc20Digest: vi.fn(),
   signSipaRecovery: vi.fn(),
   buildSwapEscrowExecuteCall: vi.fn(),
   buildSwapEscrowRecoverCall: vi.fn(),
@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("../../src/core/services/deposits/sipa/recoverySignature", () => ({
-  buildRecoverErc20Digest: mocks.buildRecoverErc20Digest,
+  buildSwapEscrowRecoverErc20Digest: mocks.buildSwapEscrowRecoverErc20Digest,
   signSipaRecovery: mocks.signSipaRecovery,
 }))
 vi.mock("@obsidion/sdk", () => ({
@@ -35,6 +35,8 @@ const DAI = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
 const NONCE = `0x${"77".repeat(32)}`
 const L2TX = `0x${"11".repeat(32)}`
 const HASH = `0x${"ab".repeat(32)}`
+const NOW_MS = 1_800_000_000_000
+const DEADLINE = 1_800_003_600n
 
 function makeDeps(overrides: Record<string, unknown> = {}) {
   const store = { patch: vi.fn(async () => undefined) }
@@ -67,6 +69,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     dai: DAI,
     chainId: 11155111,
     makeNonce: () => new Uint8Array(32).fill(7),
+    now: () => NOW_MS,
     ...overrides,
   }
   return { deps: deps as never, store, reader, channel }
@@ -83,14 +86,14 @@ const ARGS = {
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset()
   mocks.deriveSwapEscrowRecoveryKey.mockReturnValue({ scalar: 0xfeedn, address: RECOVERY })
-  mocks.buildRecoverErc20Digest.mockReturnValue(Buffer.alloc(32, 1))
+  mocks.buildSwapEscrowRecoverErc20Digest.mockReturnValue(Buffer.alloc(32, 1))
   mocks.signSipaRecovery.mockReturnValue(`0x${"cd".repeat(65)}`)
   mocks.buildSwapEscrowExecuteCall.mockReturnValue({ to: FACTORY, data: "0xdeadbeef" })
   mocks.buildSwapEscrowRecoverCall.mockReturnValue({ to: ESCROW, data: "0xfeedface" })
 })
 
 describe("runSwapEscrowExecute", () => {
-  it("submits factory.deploy for the record's args and settles the record done", async () => {
+  it("submits factory.deployAndExecute for the record's args and settles the record done", async () => {
     const { deps, store, channel } = makeDeps()
     await expect(runSwapEscrowExecute(deps)).resolves.toBe(HASH)
     expect(mocks.buildSwapEscrowExecuteCall).toHaveBeenCalledWith(FACTORY, ARGS)
@@ -134,11 +137,12 @@ describe("runSwapEscrowRecovery", () => {
       expect.objectContaining({ toString: expect.any(Function) }),
       NONCE,
     )
-    expect(mocks.buildRecoverErc20Digest).toHaveBeenCalledWith(
+    expect(mocks.buildSwapEscrowRecoverErc20Digest).toHaveBeenCalledWith(
       expect.objectContaining({
-        contract: expect.objectContaining({ toString: expect.any(Function) }),
+        escrow: expect.objectContaining({ toString: expect.any(Function) }),
         chainId: 11155111n,
         nonce: Buffer.alloc(32, 7),
+        deadline: DEADLINE,
       }),
     )
     expect(mocks.signSipaRecovery).toHaveBeenCalledWith(expect.any(Buffer), 0xfeedn)
@@ -152,6 +156,7 @@ describe("runSwapEscrowRecovery", () => {
       target: TARGET,
       token: DAI,
       nonce: `0x${"07".repeat(32)}`,
+      deadline: DEADLINE,
     })
     expect(channel.sendTransaction).toHaveBeenCalledWith(ESCROW, "0xfeedface")
     expect(store.patch).toHaveBeenCalledWith(L2TX, {

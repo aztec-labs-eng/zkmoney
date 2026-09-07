@@ -1,6 +1,6 @@
 /**
  * The two exits from a swap-on-withdraw escrow no relayer is running, in the browser: run the swap
- * yourself (`factory.deploy`, the tip comes back to you) or recover the DAI (`recoverERC20`, signed
+ * yourself (`factory.deployAndExecute`, the tip comes back to you) or recover the DAI (`recoverERC20`, signed
  * by this wallet's derived recovery key, to an address you name). front-core's
  * `runSwapEscrowExecute` / `runSwapEscrowRecovery` own the calls, the key check and the store
  * write; this file supplies the browser collaborators — the L1 channel shared with the deposit

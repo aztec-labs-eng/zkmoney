@@ -2,11 +2,12 @@
  * The user's two exits from a swap-on-withdraw escrow nobody is relaying, over an injected L1
  * submission channel (any EOA can submit; the connected wallet pays gas):
  *
- *   - run the swap themselves: `SwapEscrowFactory.deploy(args)`, which pays them the tip;
+ *   - run the swap themselves: `SwapEscrowFactory.deployAndExecute(args)`, which pays them the tip;
  *   - recover the DAI: sign the escrow's `recoverERC20` with the key derived from the wallet secret
  *     and the record's `swapNonce`, failing closed unless it maps to the committed recovery
  *     address, and send it to `target` — deploying the clone first when it has no code, in the
- *     same transaction.
+ *     same transaction. The signature carries a short deadline: it is submitted at once, and past
+ *     the deadline it can no longer divert DAI that reaches the escrow later.
  *
  * Both write the record on confirmation. Pure over injected collaborators so the sequence is
  * testable without a wallet or RPC.
@@ -22,13 +23,16 @@ import {
 import { logger } from "src/utils/logger"
 
 import {
-  buildRecoverErc20Digest,
+  buildSwapEscrowRecoverErc20Digest,
   signSipaRecovery,
 } from "../core/services/deposits/sipa/recoverySignature"
 import { swapEscrowTarget } from "../core/services/bridge/swapEscrowArgs"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { WithdrawalStorage } from "../core/services/bridge/WithdrawalStorage"
 import { deriveSwapEscrowRecoveryKey, type FieldLike } from "./oxideAccountKeys"
+
+/** How long a recovery signature stays valid after signing. */
+export const SWAP_ESCROW_RECOVERY_DEADLINE_MS = 60 * 60 * 1000
 
 /** Who the transaction pays and how it reaches L1. */
 export interface SwapEscrowExitChannel {
@@ -54,6 +58,8 @@ export interface SwapEscrowRecoveryDeps extends SwapEscrowExitDeps {
   chainId: number
   /** Injectable for tests; defaults to crypto.getRandomValues. */
   makeNonce?: () => Uint8Array
+  /** Injectable for tests; defaults to Date.now. */
+  now?: () => number
 }
 
 /** The record's escrow, or a user-facing error when the record cannot rebuild it. */
@@ -68,7 +74,7 @@ function requireTarget(record: WithdrawalRecord) {
 }
 
 /**
- * Guard against an escrow that has already been emptied: `deploy` would no-op and `recoverERC20`
+ * Guard against an escrow that has already been emptied: `deployAndExecute` would no-op and `recoverERC20`
  * would revert, either way costing the user a wallet prompt for nothing.
  */
 async function requireFunded(deps: SwapEscrowExitDeps, escrow: Address): Promise<void> {
@@ -81,7 +87,7 @@ function recordKey(record: WithdrawalRecord): string {
   return record.l2TxHash ?? record.localId
 }
 
-/** Run the escrow's swap as the relayer: `factory.deploy(args)`, tip to the submitter. */
+/** Run the escrow's swap as the relayer: `factory.deployAndExecute(args)`, tip to the submitter. */
 export async function runSwapEscrowExecute(deps: SwapEscrowExitDeps): Promise<Hex> {
   const { record } = deps
   const target = requireTarget(record)
@@ -120,12 +126,16 @@ export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promi
 
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
   const nonce = Buffer.from(nonceBytes)
-  const digest = buildRecoverErc20Digest({
-    contract: EthAddress.fromString(target.escrow),
+  const deadline = BigInt(
+    Math.floor(((deps.now?.() ?? Date.now()) + SWAP_ESCROW_RECOVERY_DEADLINE_MS) / 1000),
+  )
+  const digest = buildSwapEscrowRecoverErc20Digest({
+    escrow: EthAddress.fromString(target.escrow),
     chainId: BigInt(deps.chainId),
     target: EthAddress.fromString(deps.target),
     token: EthAddress.fromString(deps.dai),
     nonce,
+    deadline,
   })
   const call = buildSwapEscrowRecoverCall({
     deployed: await deps.reader.isDeployed(target.escrow),
@@ -136,6 +146,7 @@ export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promi
     target: deps.target,
     token: deps.dai,
     nonce: `0x${nonce.toString("hex")}` as Hex,
+    deadline,
   })
 
   logger.log(

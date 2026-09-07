@@ -19,6 +19,7 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import {
   buildRecoverErc20Digest,
   buildRecoverEthDigest,
+  buildSwapEscrowRecoverErc20Digest,
   deriveRecoveryAddress,
   deriveRecoveryPrivateKey,
   signSipaRecovery,
@@ -56,6 +57,35 @@ describe("recovery digests", () => {
     ).toBe(expected)
   })
 
+  it("swap escrow recoverERC20 digest also commits the deadline", () => {
+    const deadline = 1_800_003_600n
+    const expected = viemKeccak256(
+      encodeAbiParameters(
+        parseAbiParameters("address, uint256, address, address, bytes32, uint256"),
+        [
+          SIPA.toString() as `0x${string}`,
+          CHAIN_ID,
+          TARGET.toString() as `0x${string}`,
+          TOKEN.toString() as `0x${string}`,
+          hex(NONCE),
+          deadline,
+        ],
+      ),
+    )
+    expect(
+      hex(
+        buildSwapEscrowRecoverErc20Digest({
+          escrow: SIPA,
+          chainId: CHAIN_ID,
+          target: TARGET,
+          token: TOKEN,
+          nonce: NONCE,
+          deadline,
+        }),
+      ),
+    ).toBe(expected)
+  })
+
   it("recoverETH digest matches keccak256(abi.encode(sipa, chainId, target, nonce))", () => {
     const expected = viemKeccak256(
       encodeAbiParameters(parseAbiParameters("address, uint256, address, bytes32"), [
@@ -66,7 +96,9 @@ describe("recovery digests", () => {
       ]),
     )
     expect(
-      hex(buildRecoverEthDigest({ contract: SIPA, chainId: CHAIN_ID, target: TARGET, nonce: NONCE })),
+      hex(
+        buildRecoverEthDigest({ contract: SIPA, chainId: CHAIN_ID, target: TARGET, nonce: NONCE }),
+      ),
     ).toBe(expected)
   })
 

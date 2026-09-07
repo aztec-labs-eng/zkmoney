@@ -1,9 +1,10 @@
 /**
  * Recovery signatures — the EIP-191 signatures `recoverERC20` / `recoverETH` verify on a SIPA and
- * on a swap-on-withdraw escrow alike: `ECDSA.recover(toEthSignedMessageHash(keccak256(
- * abi.encode(contract, chainId, target[, token], nonce))), sig) == recoveryAddress`. The signer is
- * the derived recovery key; any EOA can submit the signed transaction, and the contract's
- * `usedNonces` mapping makes each nonce single-use.
+ * on a swap-on-withdraw escrow: `ECDSA.recover(toEthSignedMessageHash(keccak256(
+ * abi.encode(contract, chainId, target[, token], nonce[, deadline]))), sig) == recoveryAddress`.
+ * The escrow's digest also commits a deadline, so an unsubmitted signature cannot divert a balance
+ * that arrives later. The signer is the derived recovery key; any EOA can submit the signed
+ * transaction, and the contract's `usedNonces` mapping makes each nonce single-use.
  *
  * Pure compute — signing only; submission goes through an L1 wallet channel.
  */
@@ -42,6 +43,32 @@ export function buildRecoverErc20Digest(args: {
       addressWord(args.target),
       addressWord(args.token),
       args.nonce,
+    ]),
+  )
+}
+
+/**
+ * Inner digest of `SwapEscrow.recoverERC20`:
+ * `keccak256(abi.encode(escrow, chainId, target, token, nonce, deadline))`.
+ */
+export function buildSwapEscrowRecoverErc20Digest(args: {
+  escrow: EthAddress
+  chainId: bigint
+  target: EthAddress
+  token: EthAddress
+  nonce: Buffer
+  /** Unix seconds; the escrow reverts past it. */
+  deadline: bigint
+}): Buffer {
+  assertNonce(args.nonce)
+  return keccak256(
+    Buffer.concat([
+      addressWord(args.escrow),
+      toBufferBE(args.chainId, 32),
+      addressWord(args.target),
+      addressWord(args.token),
+      args.nonce,
+      toBufferBE(args.deadline, 32),
     ]),
   )
 }

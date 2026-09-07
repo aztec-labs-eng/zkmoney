@@ -1,6 +1,6 @@
 /**
- * The escrow reader's `deploy` simulation decides whether a funded escrow is fillable or parked for
- * recovery, so what it sends matters: `deploy` pays its caller the tip, and a zero-address caller
+ * The escrow reader's `deployAndExecute` simulation decides whether a funded escrow is fillable or
+ * parked for recovery, so what it sends matters: it pays its caller the tip, and a zero-address caller
  * makes every simulation revert on the ERC20 transfer.
  */
 import { describe, expect, it, vi } from "vitest"
@@ -34,12 +34,12 @@ describe("L1SwapEscrowReader.deploySimulates", () => {
       .calls[0]![0] as { account: string; address: string; functionName: string }
     expect(call.account).toBe(ARGS.recipient)
     expect(call.address).toBe(FACTORY)
-    expect(call.functionName).toBe("deploy")
+    expect(call.functionName).toBe("deployAndExecute")
   })
 
   it("reads a contract revert as unfillable", async () => {
     const revert = new BaseError("execution reverted", {
-      cause: new ContractFunctionRevertedError({ abi: [], functionName: "deploy" }),
+      cause: new ContractFunctionRevertedError({ abi: [], functionName: "deployAndExecute" }),
     })
     const reader = new L1SwapEscrowReader(
       client(async () => {
