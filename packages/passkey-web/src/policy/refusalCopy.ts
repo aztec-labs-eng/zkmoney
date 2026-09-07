@@ -1,3 +1,4 @@
+import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { PhoneReach } from "./passkeyCapabilities.js"
 
 /**
@@ -41,6 +42,13 @@ export function refusalFor(
 export type StepsHero = { glyph: "phone" | "security-key"; title: string }
 
 /**
+ * One button on the sheet: which authenticator the user says will answer, and the hint that opens
+ * the browser on it. Chrome opens a cross-device request on the QR screen and keeps the security
+ * key a Back away, so a key holder who is not asked would never see their own route.
+ */
+export type StepsRoute = { hint: PasskeyHint; label: string }
+
+/**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
  * phone or on a security key and the screens cannot tell which, so the steps name both routes
  * rather than send half the users after the wrong one.
@@ -49,12 +57,15 @@ export const PHONE_STEPS_COPY = {
   hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
   steps: [
     "Get the passkey you signed up with: your phone, or your security key.",
-    "Scan the QR code with the phone, or plug in the key and pick it in the browser's sheet.",
+    "Say below which one will answer, then follow the browser's sheet.",
   ],
+  routes: [
+    { hint: "hybrid", label: "Scan a QR code with my phone" },
+    { hint: "security-key", label: "Use my security key" },
+  ] as readonly StepsRoute[],
   caption:
     "Transactions are approved with your passkey: on this computer when it holds a synced copy, " +
     "otherwise on the phone or security key that holds it.",
-  continueLabel: "Continue",
   cancelLabel: "Cancel",
   /**
    * Replaces the hero and steps above where the browser reports no route to a phone. It cannot know
@@ -66,11 +77,13 @@ export const PHONE_STEPS_COPY = {
       "Plug in the security key that holds your passkey.",
       "Choose it in the browser's passkey sheet.",
     ],
+    routes: [
+      { hint: "security-key", label: "Continue with my security key" },
+    ] as readonly StepsRoute[],
     caption:
       "This computer can't reach a phone, so a security key is the only passkey it can use, and a " +
       "key keeps the only copy of what it holds. If a phone holds your passkey, open zk.money on a " +
       "computer that can reach it.",
-    continueLabel: "Continue with your security key",
   },
 } as const
 

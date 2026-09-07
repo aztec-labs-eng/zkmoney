@@ -49,6 +49,7 @@ vi.mock("../src/platform/auth/useAuthenticator", () => {
   const auth = () => ({
     unlock: h.unlock,
     probePhoneReach: h.probePhoneReach,
+    useLaptopRoute: () => {},
     clear: h.clear,
     lockOut: h.clear,
   })

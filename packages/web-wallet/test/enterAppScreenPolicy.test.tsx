@@ -40,7 +40,7 @@ vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
   confirmTag: vi.fn(),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
+  getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
 }))
 vi.mock("../src/features/identity/admission", () => ({ checkAdmission: vi.fn() }))
 vi.mock("../src/features/identity/walletIdentity", () => ({ saveWalletIdentity: vi.fn() }))

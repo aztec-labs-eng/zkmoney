@@ -1,5 +1,6 @@
 import {
   PHONE_STEPS_COPY,
+  type PasskeyHint,
   type PhoneReach,
   type StepsHero,
   stepsCopyFor,
@@ -67,11 +68,11 @@ function WarningMark() {
  * the design-system classes the campaign already loads.
  */
 export function PhoneSteps({
-  onContinue,
+  onChoose,
   onCancel,
   reach,
 }: {
-  onContinue: () => void
+  onChoose: (hint: PasskeyHint) => void
   onCancel: () => void
   reach: PhoneReach
 }) {
@@ -92,9 +93,26 @@ export function PhoneSteps({
         </div>
       ))}
       <p className="lcw-phone-steps__caption">{copy.caption}</p>
-      <GradientButton onClick={onContinue} className="lcw-phone-steps__continue">
-        {copy.continueLabel}
-      </GradientButton>
+      {copy.routes.map((route, i) =>
+        i === 0 ? (
+          <GradientButton
+            key={route.hint}
+            onClick={() => onChoose(route.hint)}
+            className="lcw-phone-steps__continue"
+          >
+            {route.label}
+          </GradientButton>
+        ) : (
+          <button
+            key={route.hint}
+            className="lcw-phone-steps__alt"
+            data-testid={`phone-steps-${route.hint}`}
+            onClick={() => onChoose(route.hint)}
+          >
+            {route.label}
+          </button>
+        ),
+      )}
       <button className="lcw-textlink" data-testid="phone-steps-cancel" onClick={onCancel}>
         {PHONE_STEPS_COPY.cancelLabel}
       </button>

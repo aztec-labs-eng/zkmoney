@@ -1,5 +1,6 @@
 import {
   PHONE_STEPS_COPY,
+  type PasskeyHint,
   type PhoneReach,
   type StepsHero,
   stepsCopyFor,
@@ -66,12 +67,12 @@ function WarningMark() {
  * call site cannot silently show a browser the phone steps for a route it just said it lacks.
  */
 export function PhoneSteps({
-  onContinue,
+  onChoose,
   onCancel,
   cancelLabel = PHONE_STEPS_COPY.cancelLabel,
   reach,
 }: {
-  onContinue?: () => void
+  onChoose?: (hint: PasskeyHint) => void
   onCancel?: () => void
   cancelLabel?: string
   reach: PhoneReach
@@ -89,13 +90,27 @@ export function PhoneSteps({
       <NumberedStepRow index={1}>{copy.steps[0]}</NumberedStepRow>
       <NumberedStepRow index={2}>{copy.steps[1]}</NumberedStepRow>
       <p className="ww-paylink-summary__caption">{copy.caption}</p>
-      {onContinue && (
-        <PrimaryGradientButton
-          title={copy.continueLabel}
-          testId="phone-steps-continue"
-          onClick={onContinue}
-        />
-      )}
+      {onChoose &&
+        copy.routes.map((route, i) =>
+          i === 0 ? (
+            <PrimaryGradientButton
+              key={route.hint}
+              title={route.label}
+              testId="phone-steps-continue"
+              onClick={() => onChoose(route.hint)}
+            />
+          ) : (
+            <button
+              key={route.hint}
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-phone-steps__alt"
+              data-testid={`phone-steps-${route.hint}`}
+              onClick={() => onChoose(route.hint)}
+            >
+              {route.label}
+            </button>
+          ),
+        )}
       {onCancel && (
         <button
           type="button"

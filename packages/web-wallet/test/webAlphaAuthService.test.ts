@@ -88,6 +88,22 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(request.prfSecondSalt).toBeDefined()
   })
 
+  it("laptop: sends the route the user picked, so the browser opens on that device", async () => {
+    const { service, ceremony } = laptop()
+    service.useLaptopRoute(["security-key"])
+    await service.createPasskey("@alice")
+    expect(ceremony.creates[0]!.hints).toEqual(["security-key"])
+  })
+
+  it("phone: a picked route changes nothing — its own passkey is the only route it has", async () => {
+    const { service, ceremony } = phone()
+    service.useLaptopRoute(["security-key"])
+    const result = await service.createPasskey("@alice")
+    expect(ceremony.creates[0]!.hints).toBeUndefined()
+    expect(ceremony.creates[0]!.authenticatorAttachment).toBe("platform")
+    expect(result.prfSlot).toBe("second")
+  })
+
   it("phone: uses its own passkey and binds the account to slot second", async () => {
     const { service, ceremony } = phone()
     const result = await service.createPasskey("@alice")

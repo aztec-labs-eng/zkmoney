@@ -32,6 +32,8 @@ import {
   runPasskeyCreation,
   type DevicePosture,
   type PasskeyCeremony,
+  // The WebAuthn UI hint, not this app's hand-off hint below.
+  type PasskeyHint as WebAuthnHint,
   type PrfSlot,
 } from "@obsidion/passkey-web"
 import type { Hex } from "viem"
@@ -151,9 +153,14 @@ function identityFrom(
   return { address: bootstrap.address, bootstrap, passkey, candidates, slot, derivedAt: Date.now() }
 }
 
-async function createIdentity(handle: string, device: DevicePosture): Promise<CampaignIdentity> {
+async function createIdentity(
+  handle: string,
+  device: DevicePosture,
+  laptopHints?: readonly WebAuthnHint[],
+): Promise<CampaignIdentity> {
   const creation = await runPasskeyCreation(ceremony, {
     posture: device,
+    laptopHints,
     rpId: rpId(),
     rpName: PASSKEY_RP_NAME,
     // The passkey's display name, as the wallet names its own: the tag it will register.
@@ -162,7 +169,10 @@ async function createIdentity(handle: string, device: DevicePosture): Promise<Ca
     challengeForChained: freshChallenge,
     observe: ({ phase, result }) => {
       if (phase !== "created") return
-      void recordPasskeyEnvironment({ aaguid: result.aaguid, posture: device }, PASSKEY_ENVIRONMENT_KEY)
+      void recordPasskeyEnvironment(
+        { aaguid: result.aaguid, posture: device },
+        PASSKEY_ENVIRONMENT_KEY,
+      )
     },
   })
   // Every slot the ceremony returned rides to the bridge; the route's slot is the account.
@@ -175,9 +185,13 @@ async function createIdentity(handle: string, device: DevicePosture): Promise<Ca
   return identityFrom(candidates, creation.slot, passkey)
 }
 
-async function assertIdentity(device: DevicePosture): Promise<CampaignIdentity> {
+async function assertIdentity(
+  device: DevicePosture,
+  laptopHints?: readonly WebAuthnHint[],
+): Promise<CampaignIdentity> {
   const assertion = await runPasskeyAssertion(ceremony, {
     posture: device,
+    laptopHints,
     rpId: rpId(),
     challenge: freshChallenge(),
     observe: () => void recordPasskeyEnvironment({ posture: device }, PASSKEY_ENVIRONMENT_KEY),
@@ -214,11 +228,15 @@ async function assertIdentity(device: DevicePosture): Promise<CampaignIdentity> 
 export async function selectCampaignIdentity(
   entry: IdentityEntry,
   handle: string,
+  /** The route the user picked on the steps sheet; it opens the browser's sheet on that device. */
+  laptopHints?: readonly WebAuthnHint[],
 ): Promise<CampaignIdentity> {
   cached = undefined
   const device = posture()
   const identity =
-    entry === "create" ? await createIdentity(handle, device) : await assertIdentity(device)
+    entry === "create"
+      ? await createIdentity(handle, device, laptopHints)
+      : await assertIdentity(device, laptopHints)
   storePasskeyHint(identity.passkey)
   cached = identity
   return identity

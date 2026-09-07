@@ -88,7 +88,10 @@ afterEach(() => {
   container.remove()
 })
 
-const flush = () => act(async () => { await Promise.resolve() })
+const flush = () =>
+  act(async () => {
+    await Promise.resolve()
+  })
 
 function defer(): Deferred {
   let resolve!: (v: string) => void
@@ -132,7 +135,7 @@ async function toExplain() {
 }
 
 describe("laptop preflight", () => {
-  it("shows the phone steps before any ceremony, and runs it only on Continue", async () => {
+  it("shows the phone steps before any ceremony, and runs it only on a route click", async () => {
     await render()
     await toExplain()
     await act(async () => clickText("Reserve with passkey"))
@@ -140,11 +143,23 @@ describe("laptop preflight", () => {
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
     expect(account.select).not.toHaveBeenCalled()
 
-    await act(async () => clickText("Continue"))
+    await act(async () => clickText("Scan a QR code with my phone"))
     await flush()
     await flush()
-    expect(account.select).toHaveBeenCalledWith("create", "alice")
+    // The picked route rides into the ceremony, so the browser's sheet opens on that device.
+    expect(account.select).toHaveBeenCalledWith("create", "alice", ["hybrid"])
     expect(join).toHaveBeenCalled()
+  })
+
+  it("the security-key button runs the same ceremony on the key's route", async () => {
+    await render()
+    await toExplain()
+    await act(async () => clickText("Reserve with passkey"))
+    await flush()
+    await act(async () => clickTestId("phone-steps-security-key"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledWith("create", "alice", ["security-key"])
   })
 
   it("refuses a browser below the floor, without a ceremony", async () => {
@@ -171,10 +186,10 @@ describe("laptop preflight", () => {
     // The route this browser lacks may be explained, never given as the instruction.
     expect(steps).not.toMatch(/scan|QR/i)
 
-    await act(async () => clickText("Continue with your security key"))
+    await act(async () => clickText("Continue with my security key"))
     await flush()
     await flush()
-    expect(account.select).toHaveBeenCalledWith("create", "alice")
+    expect(account.select).toHaveBeenCalledWith("create", "alice", ["security-key"])
   })
 
   it("an assert entry routes through the same probe and steps as create", async () => {
@@ -233,7 +248,9 @@ describe("phone posture", () => {
     await flush()
     await flush()
     expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
-    expect(account.select).toHaveBeenCalledWith("create", "alice")
+    // No steps, so no route: a phone's own passkey is the only one it can use, and its sheet is
+    // never steered.
+    expect(account.select).toHaveBeenCalledWith("create", "alice", undefined)
     expect(join).toHaveBeenCalled()
   })
 })
@@ -241,14 +258,18 @@ describe("phone posture", () => {
 describe("refusals and cancels", () => {
   it("a dismissed sheet returns to the originating step and fires passkey_cancelled", async () => {
     posture.device = "phone"
-    account.select.mockRejectedValue(Object.assign(new Error("dismissed"), { name: "NotAllowedError" }))
+    account.select.mockRejectedValue(
+      Object.assign(new Error("dismissed"), { name: "NotAllowedError" }),
+    )
     await render()
     await toExplain()
     await act(async () => clickText("Reserve with passkey"))
     await flush()
     expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
     expect(container.textContent).toContain("Welcome")
-    expect(metrics.ping).toHaveBeenCalledWith("campaign_reserve_failed", { code: "passkey_cancelled" })
+    expect(metrics.ping).toHaveBeenCalledWith("campaign_reserve_failed", {
+      code: "passkey_cancelled",
+    })
   })
 
   it("a policy refusal shows the wallet's words; a phone-required retry restarts through the steps", async () => {
@@ -276,7 +297,7 @@ describe("refusals and cancels", () => {
     await toExplain()
     await act(async () => clickText("Reserve with passkey"))
     await flush()
-    await act(async () => clickText("Continue with your security key"))
+    await act(async () => clickText("Continue with my security key"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')

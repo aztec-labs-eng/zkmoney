@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   type DevicePosture,
+  type PasskeyHint,
   type PhoneReach,
   PhoneUnreachableError,
   currentDevicePosture,
@@ -11,15 +12,20 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 /**
  * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen
  * owns; on a laptop the gate checks the browser can reach a phone, puts the screen into an
- * "awaiting action" state that renders the phone steps, and resolves on the user's click. A phone
- * resolves at once. Cancel and unmount reject with a cancel, never an error, whether the gate is
- * still probing or already waiting.
+ * "awaiting action" state that renders the phone steps, and resolves on the route the user picks,
+ * which it hands to the auth service for the ceremony that follows. A phone resolves at once and
+ * picks nothing: its own passkey is the only route the policy accepts there. Cancel and unmount
+ * reject with a cancel, never an error, whether the gate is still probing or already waiting.
  */
 export type GateState =
   | { kind: "idle" }
   | { kind: "probing" }
-  /** `reach` is what the browser said about reaching another device, so the steps can name one. */
-  | { kind: "awaiting-action"; proceed: () => void; reach: PhoneReach }
+  /**
+   * `reach` is what the browser said about reaching another device, so the steps can name one.
+   * `proceed` takes the route the user picked, which is what opens the browser's sheet on the
+   * phone or on the security key rather than on whichever one the browser prefers.
+   */
+  | { kind: "awaiting-action"; proceed: (hint: PasskeyHint) => void; reach: PhoneReach }
 
 export type CeremonyGate = () => Promise<void>
 
@@ -84,10 +90,11 @@ export function useCeremonyGate(posture: () => DevicePosture = currentDevicePost
       setState({
         kind: "awaiting-action",
         reach,
-        proceed: () => {
+        proceed: (hint) => {
           // A button from an earlier render must not release a later call's waiter.
           if (pending.current !== attempt) return
           pending.current = undefined
+          getAuthService().useLaptopRoute([hint])
           setState(IDLE)
           resolve()
         },
