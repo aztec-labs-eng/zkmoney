@@ -88,13 +88,21 @@ describe("copy", () => {
     expect(noPhone.steps).toHaveLength(2)
     // What the user is told to do may not name a route this browser lacks; the caption may still
     // explain why the phone is out.
-    const todo = [...noPhone.steps, noPhone.continueLabel].join(" ")
+    const todo = [noPhone.hero.title, ...noPhone.steps, noPhone.continueLabel].join(" ")
     expect(todo).toMatch(/security key/i)
     expect(todo).not.toMatch(/scan|QR|phone/i)
     expect(noPhone.caption).toMatch(/only copy/i)
     // Says what to do when the passkey is on a phone this computer cannot reach, rather than
     // claiming a key holds this wallet's key when it may not.
     expect(noPhone.caption).toMatch(/if a phone holds your passkey/i)
+    expect(noPhone.hero.glyph).toBe("security-key")
+  })
+
+  it("names the device to fetch above the steps, for readers who skim", () => {
+    expect(PHONE_STEPS_COPY.hero.glyph).toBe("phone")
+    // The hero is the loudest line on the sheet, so it may not name one route when both are open.
+    expect(PHONE_STEPS_COPY.hero.title).toMatch(/phone/i)
+    expect(PHONE_STEPS_COPY.hero.title).toMatch(/security key/i)
   })
 
   it("picks the steps from what the browser said about reaching a phone", () => {
