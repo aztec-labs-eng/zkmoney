@@ -142,7 +142,7 @@ describe("ContractAddressesModal", () => {
     expect(rowValue("portal")).toBe(TUPLE.portal)
   })
 
-  it("lists every address field of the oxide tuple", async () => {
+  it("tags the attestation, verifier and beneficiary tuple fields by chain", async () => {
     h.contractService = fakeService()
     await mount()
     for (const label of ["certManager", "nitroValidator", "fpcBeneficiary", "l2SipaBroadcaster"]) {
