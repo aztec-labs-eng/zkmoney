@@ -14,7 +14,7 @@
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
-import { isHash } from "viem"
+import { isHash, type Hex } from "viem"
 import {
   WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalCancelReason,
@@ -22,6 +22,7 @@ import {
   type WithdrawalRecord,
 } from "./types"
 import { RecordStorage } from "./RecordStorage"
+import { encodeSwapNonceIndex, decodeSwapNonceIndex } from "./swapEscrowArgs"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
 const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
@@ -140,6 +141,20 @@ export class WithdrawalStorage {
 
   list(): WithdrawalRecord[] {
     return this.store.list()
+  }
+
+  /**
+   * The nonce for the next swap withdrawal: one past the highest index any stored record used. A store that lost its
+   * records restarts at zero, which reuses an escrow for a same-recipient, same-output withdrawal. This is a privacy
+   * leak but this is only for `v1` code so we don't care.
+   */
+  nextSwapNonce(): Hex {
+    let next = 0n
+    for (const record of this.list()) {
+      const index = record.swapNonce ? decodeSwapNonceIndex(record.swapNonce) : undefined
+      if (index !== undefined && index >= next) next = index + 1n
+    }
+    return encodeSwapNonceIndex(next)
   }
 
   // ============================================================================

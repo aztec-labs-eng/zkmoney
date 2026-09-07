@@ -13,7 +13,6 @@
  */
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { Address, Hex } from "viem"
@@ -237,8 +236,8 @@ async function submitSponsoredWithdrawalFlow(
       requireTupleField(tuple, "portal") as Address,
     )
     // The escrow commits to a recovery signer derived from the wallet secret and this nonce, so
-    // the nonce is drawn here, ahead of the plan.
-    const nonce = Fr.random().toString() as Hex
+    // the nonce is allocated here, ahead of the plan.
+    const nonce = store.nextSwapNonce()
     const plan = planSwapOnWithdraw({
       swapEscrowFactory,
       output: swapOutput,
