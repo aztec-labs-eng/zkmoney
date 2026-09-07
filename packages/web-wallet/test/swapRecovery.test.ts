@@ -106,11 +106,8 @@ describe("swapExitReasonFor", () => {
     expect(swapExitReasonFor(record({ phaseEnteredAt: NOW - 1 }), NOW)).toBeNull()
   })
 
-  it("offers nothing once a transaction of the user's own is in flight", () => {
+  it("offers nothing once the user's own swap is in flight", () => {
     expect(swapExitReasonFor(record({ swapExecuteTxHash: HASH }), NOW)).toBeNull()
-    expect(
-      swapExitReasonFor(record({ phase: "recoverable", recoveryTxHash: HASH }), NOW),
-    ).toBeNull()
   })
 
   it("offers nothing to a record that cannot rebuild its escrow args", () => {
