@@ -126,6 +126,7 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
                 link.fragment,
                 choice.recipient,
                 onStage,
+                choice.zkProof,
               )
             }
           />

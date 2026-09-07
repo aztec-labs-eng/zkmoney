@@ -161,7 +161,8 @@ describe("PaylinkEmail: claim_to_l1", () => {
       sandbox.teeSigner,
     )
 
-    const receiverSetup = await setupAdditionalPXE(node)
+    // Enforce recursive zkJWT verification, including the destination-binding negative case.
+    const receiverSetup = await setupAdditionalPXE(node, undefined, { proverEnabled: true })
     recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]!
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(
@@ -291,10 +292,20 @@ describe("PaylinkEmail: claim_to_l1", () => {
     await expect(claimToL1(params, fixture, L1_RECIPIENT)).rejects.toThrow()
   }, 600_000)
 
-  // Not covered here: a proof bound to address X submitted with `l1_recipient = Y`. The test wallet
-  // runs with `proverEnabled: false`, so `verify_proof_with_type` is never enforced in this harness
-  // (the same gap exists for `claim`'s recipient binding). The happy path above pins the wiring:
-  // the fixture's caller slot is the L1 recipient field the contract passes to the verifier.
+  it("rejects a genuine proof for A when the contract is asked to burn to B", async () => {
+    const params = await createEmailPaylink()
+    // Deliberately bypass the SDK guard: the real recursive verifier must enforce this.
+    await expect(
+      claimToL1(
+        params,
+        fixture,
+        EthAddress.fromString("0x3333333333333333333333333333333333333333"),
+      ),
+    ).rejects.toThrow()
+    expect(await isClaimed(params)).toBe(false)
+    await claimToL1(params, fixture, L1_RECIPIENT)
+    expect(await isClaimed(params)).toBe(true)
+  }, 900_000)
 
   it("rejects a proof for an email other than the committed one", async () => {
     const params = await createEmailPaylink("someone-else@obsidion.xyz")

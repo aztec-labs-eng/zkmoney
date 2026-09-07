@@ -7,7 +7,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
-import { linkEscrowInitHash, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
+import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
 import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { PaymentLink } from "./types"
 
@@ -65,10 +65,9 @@ export function useLinkExitDeps(): PaylinkExitDeps | undefined {
 const VOUCHER_ANSWER_MS = 12_000
 
 /**
- * Whether this link can be cashed out to Ethereum, answered by the chain: an unclaimed direct link
+ * Whether this link can be cashed out to Ethereum, answered by the chain: an unclaimed link
  * whose escrow still holds a voucher. `uses` is undefined while the read is in flight and 0 when
  * the link carries none, so the caller can hold the choice back rather than offer one that fails.
- * The email flavor is excluded — its exit is not a sponsored shape yet.
  */
 export function useLinkVoucher(link: PaymentLink | null | undefined): {
   uses: number | undefined
@@ -76,7 +75,7 @@ export function useLinkVoucher(link: PaymentLink | null | undefined): {
 } {
   const deps = useLinkExitDeps()
   const [uses, setUses] = useState<number>()
-  const eligible = !!link && link.status === "unclaimed" && link.flavor === "direct"
+  const eligible = !!link && link.status === "unclaimed"
   const fragment = link?.fragment
   useEffect(() => {
     // The previous link's answer says nothing about this one, and the fragment can change under a
@@ -117,19 +116,26 @@ export function useLinkWithdrawal(
 ): WithdrawalRecord | undefined {
   const { records } = useWithdrawals()
   const fragment = link?.fragment
-  const initHash = useMemo(() => {
+  const identity = useMemo(() => {
     if (!fragment) return undefined
     try {
-      return linkEscrowInitHash(fragment)
+      return linkWithdrawalIdentity(fragment)
     } catch {
       return undefined
     }
   }, [fragment])
   return useMemo(
     () =>
-      initHash
-        ? records.find((r) => r.paylinkInitHash === initHash && r.phase !== "failed")
+      identity
+        ? records.find(
+            (r) =>
+              r.phase !== "failed" &&
+              (r.paylinkId === identity.id ||
+                (!r.paylinkId &&
+                  BigInt(identity.initHash) !== 0n &&
+                  r.paylinkInitHash === identity.initHash)),
+          )
         : undefined,
-    [records, initHash],
+    [records, identity],
   )
 }

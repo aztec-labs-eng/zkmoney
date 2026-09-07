@@ -17,8 +17,7 @@ vi.mock("../src/features/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: records.list }),
 }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({
-  // The fragment IS the hash here: the mapping is `paylinkExit`'s to test, not this one's.
-  linkEscrowInitHash: (fragment: string) => `hash:${fragment}`,
+  linkWithdrawalIdentity: (fragment: string) => ({ id: `hash:${fragment}`, initHash: "0x00" }),
   linkVoucherUses: (...args: unknown[]) => linkVoucherUses(...args),
 }))
 // Stable identities: `useLinkExitDeps` memoises on these, and a fresh object per render would
@@ -92,7 +91,7 @@ function harness<T>(read: (fragment: string) => T): {
 
 describe("this browser's own cash-out of a link", () => {
   it("reports a withdrawal that is on its way", () => {
-    records.list = [{ paylinkInitHash: "hash:frag-a", phase: "finalizing_l1" }]
+    records.list = [{ paylinkId: "hash:frag-a", phase: "finalizing_l1" }]
     const h = harness((f) => useLinkWithdrawal(link(f)))
     h.render("frag-a")
 
@@ -102,7 +101,7 @@ describe("this browser's own cash-out of a link", () => {
   it("reports no withdrawal for a failed cash-out, so the funded link stays retryable", () => {
     // `cashOutLink` throws only pre-mine, so a failed record means the escrow still holds the
     // money. Reporting it would say "You withdrew" and take the retry away.
-    records.list = [{ paylinkInitHash: "hash:frag-a", phase: "failed", error: "proving failed" }]
+    records.list = [{ paylinkId: "hash:frag-a", phase: "failed", error: "proving failed" }]
     const h = harness((f) => useLinkWithdrawal(link(f)))
     h.render("frag-a")
 
@@ -111,8 +110,8 @@ describe("this browser's own cash-out of a link", () => {
 
   it("finds the retry that worked past the attempt that did not", () => {
     records.list = [
-      { paylinkInitHash: "hash:frag-a", phase: "failed" },
-      { paylinkInitHash: "hash:frag-a", phase: "l2_mined" },
+      { paylinkId: "hash:frag-a", phase: "failed" },
+      { paylinkId: "hash:frag-a", phase: "l2_mined" },
     ]
     const h = harness((f) => useLinkWithdrawal(link(f)))
     h.render("frag-a")
@@ -121,10 +120,17 @@ describe("this browser's own cash-out of a link", () => {
   })
 
   it("ignores another link's withdrawal", () => {
-    records.list = [{ paylinkInitHash: "hash:frag-b", phase: "l2_mined" }]
+    records.list = [{ paylinkId: "hash:frag-b", phase: "l2_mined" }]
     const h = harness((f) => useLinkWithdrawal(link(f)))
     h.render("frag-a")
 
+    expect(h.seen.at(-1)).toBeUndefined()
+  })
+
+  it("never matches an ambiguous legacy zero initialization hash", () => {
+    records.list = [{ paylinkInitHash: "0x00", phase: "l2_mined" }]
+    const h = harness((f) => useLinkWithdrawal(link(f)))
+    h.render("frag-a")
     expect(h.seen.at(-1)).toBeUndefined()
   })
 })
@@ -175,11 +181,19 @@ describe("the voucher uses a link's escrow holds", () => {
     expect(h.seen.at(-1)).toBe(0)
   })
 
-  it("answers 0 for a link no voucher could apply to, without reading the chain", () => {
-    const h = harness((f) => useLinkVoucher(link(f, { flavor: "email" })).uses)
+  it("answers 0 for a claimed link, without reading the chain", () => {
+    const h = harness((f) => useLinkVoucher(link(f, { status: "claimed" })).uses)
     h.render("frag-a")
 
     expect(h.seen.at(-1)).toBe(0)
     expect(linkVoucherUses).not.toHaveBeenCalled()
+  })
+
+  it("reads the voucher for an email link", async () => {
+    linkVoucherUses.mockResolvedValue(1)
+    const h = harness((f) => useLinkVoucher(link(f, { flavor: "email" })).uses)
+    await h.renderAsync("frag-email")
+    expect(h.seen.at(-1)).toBe(1)
+    expect(linkVoucherUses).toHaveBeenCalled()
   })
 })

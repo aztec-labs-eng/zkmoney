@@ -10,6 +10,7 @@ export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
+export type { PaylinkL1Proof } from "./paylinkL1Claim.js"
 export {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,

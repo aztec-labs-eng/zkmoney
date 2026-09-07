@@ -76,7 +76,7 @@ export interface WithdrawalRecord {
    */
   cancelReason?: WithdrawalCancelReason
 
-  /** L2 tx hash of the burn `withdraw` call (set at `l2_mined` phase). */
+  /** L2 burn hash, persisted at broadcast when available; receipt recovery may still be pending. */
   l2TxHash?: Hash
 
   /** L2 block number containing the burn tx. */
@@ -140,8 +140,10 @@ export interface WithdrawalRecord {
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance
 
-  /** The escrow a `source: "paylink"` burn spent (`PaylinkParams.initHash`): how the link page finds this record again. */
+  /** Legacy recovery field; zero initialization hashes do not uniquely identify a paylink. */
   paylinkInitHash?: string
+  /** Hash of the escrow reconstruction inputs, used to match a reopened link without storing its secret. */
+  paylinkId?: string
 
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string

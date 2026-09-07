@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import type { AddressScreener } from "@obsidion/front-core"
+import { decodePaylinkInline, type PaylinkL1Proof } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -19,12 +20,14 @@ import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScree
 import { WITHDRAW_TIP_DISPLAY } from "../withdraw/WithdrawToWalletModal"
 import type { WithdrawStage } from "../withdraw/withdrawGateway"
 import type { PaymentLink } from "./types"
+import { obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
   recipient: Address
   screener: AddressScreener
   walletName?: string
+  zkProof?: PaylinkL1Proof
 }
 
 /**
@@ -63,12 +66,66 @@ export function ClaimToL1Modal({
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const cancelled = useRef(false)
   const handedOff = useRef(false)
+  const submitting = useRef(false)
+  const attempt = useRef(0)
+  const verifying = useRef(false)
+  const [emailStage, setEmailStage] = useState<EmailClaimStage>()
+  const [emailError, setEmailError] = useState<string>()
+  const [zkProof, setZkProof] = useState<PaylinkL1Proof>()
+  const isEmail = link.flavor === "email"
   const valid = isAddress(recipient)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
     valid ? getAddress(recipient) : null,
     "withdraw",
     { debounceMs: 300 },
   )
+
+  useEffect(() => {
+    attempt.current++
+    verifying.current = false
+    setZkProof(undefined)
+    setEmailStage(undefined)
+    setEmailError(undefined)
+    return () => {
+      attempt.current++
+    }
+  }, [recipient, link.fragment, config.network, config.nodeUrl, config.l1ChainId])
+
+  const verifyEmail = async () => {
+    if (
+      !ready ||
+      !valid ||
+      !cleared ||
+      link.status !== "unclaimed" ||
+      received === 0n ||
+      verifying.current ||
+      submitting.current
+    )
+      return
+    const owned = ++attempt.current
+    const isActive = () => attempt.current === owned
+    verifying.current = true
+    setEmailError(undefined)
+    try {
+      const params = decodePaylinkInline(link.fragment)
+      const proof = await obtainEmailL1Proof(
+        getAddress(recipient),
+        { ...params, email: params.email ?? link.email },
+        (s) => {
+          if (isActive()) setEmailStage(s)
+        },
+        isActive,
+      )
+      if (isActive()) setZkProof(proof)
+    } catch (e) {
+      if (isActive()) setEmailError(e instanceof Error ? e.message : "Email verification failed")
+    } finally {
+      if (isActive()) {
+        verifying.current = false
+        setEmailStage(undefined)
+      }
+    }
+  }
 
   useProvingOutcome(phase === "working", "paylink-claim-l1", stage)
 
@@ -96,17 +153,30 @@ export function ClaimToL1Modal({
   }, [stage])
 
   const run = async () => {
-    if (!ready) return
+    if (
+      !ready ||
+      !valid ||
+      !cleared ||
+      link.status !== "unclaimed" ||
+      received === 0n ||
+      submitting.current ||
+      (isEmail && !zkProof)
+    )
+      return
+    submitting.current = true
     setPhase("working")
     setStage("building")
     setBeat("preparing")
     cancelled.current = false
     handedOff.current = false
     try {
-      await onConfirm({ recipient: getAddress(recipient), screener, walletName: name }, (s) => {
-        if (s === "proving" && cancelled.current) throw new Error("Cancelled")
-        setStage(s)
-      })
+      await onConfirm(
+        { recipient: getAddress(recipient), screener, walletName: name, zkProof },
+        (s) => {
+          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          setStage(s)
+        },
+      )
       // Mined before it signed (already-authorized session): leave the way a hand-off would.
       if (!handedOff.current) onClose()
     } catch (e) {
@@ -118,11 +188,18 @@ export function ClaimToL1Modal({
       }
       showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")
+    } finally {
+      submitting.current = false
+      setZkProof(undefined)
     }
   }
   // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
   const dismiss = () => {
-    if (phase !== "working") onClose()
+    if (phase !== "working") {
+      attempt.current++
+      setZkProof(undefined)
+      onClose()
+    }
   }
 
   const paste = () =>
@@ -144,6 +221,11 @@ export function ClaimToL1Modal({
   const amountAtomic = parseUnits(link.amount, DEFAULT_DECIMALS)
   const received =
     amountAtomic > WITHDRAW_PROCESSOR_TIP ? amountAtomic - WITHDRAW_PROCESSOR_TIP : 0n
+  const needsEmailProof = isEmail && !zkProof
+  let confirmTitle = "Confirm Withdrawal"
+  if (!ready) confirmTitle = "Connecting…"
+  else if (emailStage) confirmTitle = "Verifying email…"
+  else if (needsEmailProof) confirmTitle = "Verify email with Google"
 
   return (
     <div className="ww-modal-overlay" onClick={dismiss}>
@@ -301,12 +383,40 @@ export function ClaimToL1Modal({
                 </div>
               </div>
             </div>
+            {emailStage && (
+              <p role="status" aria-live="polite">
+                {emailStage === "signing-in"
+                  ? "Verify your email in the Google window"
+                  : "Proving your email — this can take a minute"}
+              </p>
+            )}
+            {emailError && <p role="alert">{emailError}</p>}
+            {received === 0n && (
+              <p role="alert">This link holds too little to cover the withdrawal fee.</p>
+            )}
+            {isEmail && zkProof && <p role="status">Email verified for this Ethereum address.</p>}
             <PrimaryGradientButton
-              title={ready ? "Confirm Withdrawal" : "Connecting…"}
-              isDisabled={!ready}
-              onClick={run}
+              title={confirmTitle}
+              isDisabled={
+                !ready || !cleared || link.status !== "unclaimed" || !!emailStage || received === 0n
+              }
+              onClick={needsEmailProof ? verifyEmail : run}
               style={{ width: "100%", height: 48 }}
             />
+            <button
+              type="button"
+              className="zkm-btn-reset"
+              onClick={() => {
+                attempt.current++
+                verifying.current = false
+                setZkProof(undefined)
+                setEmailStage(undefined)
+                setEmailError(undefined)
+                setPhase("recipient")
+              }}
+            >
+              Edit address
+            </button>
           </>
         )}
 

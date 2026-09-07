@@ -148,6 +148,43 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
   })
 
   describe("happy path", () => {
+    it("recovers a broadcast burn after the sender loses its receipt", async () => {
+      const store = await seedStore()
+      await store.create({ ...submittingRecord("w1"), l2TxHash: L2TX_1 })
+      const node = makeNode(TxStatus.PROVEN)
+      vi.mocked(node.getTxReceipt).mockResolvedValue({
+        status: TxStatus.PROVEN,
+        blockNumber: 100,
+      } as never)
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node,
+        finalizationReader: makeReader(),
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      mockFetch.mockResolvedValueOnce({ withdrawals: [] })
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("submitting")
+      mockFetch.mockResolvedValueOnce({
+        withdrawals: [
+          {
+            withdrawalId: { toString: () => WID_1 },
+            amount: 1000000n,
+            processorTip: 100n,
+          },
+        ],
+      })
+      await tracker.syncOnce()
+      expect(store.get("w1")).toMatchObject({
+        phase: "finalizing_l1",
+        blockNumber: 100,
+        rawAmount: "1000000",
+        processorTip: "100",
+        withdrawalId: WID_1,
+      })
+    })
+
     it("watch arms, first tick derives + advances to finalizing_l1, next tick reaches done with the L1 link", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))

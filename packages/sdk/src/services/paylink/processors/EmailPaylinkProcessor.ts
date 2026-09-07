@@ -3,8 +3,9 @@ import {
   PROOF_FIELD_COUNT,
   ZKJWT_PUBLIC_INPUT_COUNT,
   VKEY_FIELD_COUNT,
+  DEFAULT_CONTRACTS,
 } from "@obsidion/core/constants"
-import { ContractName, DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import type { ContractName } from "@obsidion/core/types"
 import {
   CommitmentInput,
   EmailCommitmentInput,

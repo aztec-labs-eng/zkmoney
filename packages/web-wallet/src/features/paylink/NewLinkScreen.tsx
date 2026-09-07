@@ -84,17 +84,16 @@ export function NewLinkScreen() {
   // The asset layer connects async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   // Resolved on the review sheet, so the row promises exactly what the create will do.
-  const voucherRow = !emailLocked
   useEffect(() => {
-    if (phase !== "confirm" || !voucherRow || !deps) return
+    if (phase !== "confirm" || !deps) return
     let stale = false
     setVoucher(undefined)
     void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
     return () => {
       stale = true
     }
-  }, [phase, voucherRow, deps])
-  const voucherKnown = !voucherRow || voucher !== undefined
+  }, [phase, deps])
+  const voucherKnown = voucher !== undefined
 
   // Input complete (amount + options), review sheet next — email_locked is decided by here.
   const toConfirm = () => {
@@ -122,7 +121,7 @@ export function NewLinkScreen() {
           email: emailLocked ? trimmedEmail : undefined,
           expiryDays,
           memo: note.trim() || undefined,
-          voucher: voucherRow && voucher === true,
+          voucher: voucher === true,
         },
       )
       // The created link's detail sheet is the success screen.
@@ -296,18 +295,16 @@ export function NewLinkScreen() {
                       <ConfirmationSheetDetailRow label="Validation" value={trimmedEmail} />
                     )}
                     {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
-                    {voucherRow && (
-                      <ConfirmationSheetDetailRow
-                        label="Cash out to Ethereum"
-                        value={
-                          voucher === undefined
-                            ? "Checking…"
-                            : voucher
-                            ? "No account needed"
-                            : "Not on this link"
-                        }
-                      />
-                    )}
+                    <ConfirmationSheetDetailRow
+                      label="Cash out to Ethereum"
+                      value={
+                        voucher === undefined
+                          ? "Checking…"
+                          : voucher
+                          ? "No account needed"
+                          : "Not on this link"
+                      }
+                    />
                     <hr className="ww-divider" />
                     <ConfirmationSheetDetailRow label="Charged amount" value={usd(parsed)} />
                   </div>

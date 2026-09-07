@@ -387,7 +387,21 @@ export class WithdrawalTrackingService {
       let derivedId: Hex | undefined
       try {
         const { withdrawals } = await fetchWithdrawalsWithIds(this.node, txHash, portalContext)
-        derivedId = withdrawals[0]?.withdrawalId.toString() as Hex | undefined
+        const withdrawal = withdrawals[0]
+        derivedId = withdrawal?.withdrawalId.toString() as Hex | undefined
+        // The sender may have lost its receipt after broadcast. Only an indexed burn and
+        // its receipt can advance that durable submitting record to mined.
+        if (withdrawal && record.phase === "submitting") {
+          const receipt = await this.node.getTxReceipt(txHash)
+          if (receipt.blockNumber === undefined) return
+          record = await this.store.markMined(
+            record.localId,
+            l2TxHash,
+            receipt.blockNumber,
+            withdrawal.amount.toString(),
+            withdrawal.processorTip.toString(),
+          )
+        }
       } catch (err) {
         // Burn effect not yet indexed (or transient RPC) — retryable. Surface
         // it, then defer the rest of the tick to the next pass.

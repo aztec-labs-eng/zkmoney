@@ -20,6 +20,7 @@ import {
   type ContractService,
   type ObsidionWallet,
   type TeeSigner,
+  type PaylinkL1Proof,
 } from "@obsidion/sdk"
 import {
   DEFAULT_CONTRACTS,
@@ -29,10 +30,12 @@ import {
 } from "@obsidion/core/constants"
 import {
   newWithdrawalLocalId,
+  paylinkIdentity,
   type AddressScreener,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
+import { trackPaylinkSubmission } from "./trackPaylinkSubmission"
 import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../onboarding/accountSetup"
 import { RAIL_VOUCHER } from "../onboarding/rails"
@@ -76,9 +79,10 @@ export async function linkVoucherUses(deps: PaylinkExitDeps, fragment: string): 
   return withTimeout(paylinkVoucherUses(rest, params), VOUCHER_READ_TIMEOUT_MS)
 }
 
-/** The link's escrow address hash — what a withdrawal record carries to name the link it came from. */
-export function linkEscrowInitHash(fragment: string): string {
-  return decodePaylinkInline(fragment).initHash.toString()
+/** Stable recovery identity plus the legacy field for older nonzero-initializer records. */
+export function linkWithdrawalIdentity(fragment: string) {
+  const params = decodePaylinkInline(fragment)
+  return { id: paylinkIdentity(params), initHash: params.initHash.toString() }
 }
 
 /** The escrow's balance as the link states it: what the burn takes, tip included. */
@@ -104,12 +108,13 @@ export function cashOutLink(
   fragment: string,
   recipient: Address,
   onStage?: (stage: WithdrawStage) => void,
+  zkProof?: PaylinkL1Proof,
 ): Promise<WithdrawalRecord> {
   const live = inFlight.get(fragment)
   if (live) return live
-  const run = runUserFlow(() => cashOutLinkFlow(deps, fragment, recipient, onStage)).finally(() =>
-    inFlight.delete(fragment),
-  )
+  const run = runUserFlow(() =>
+    cashOutLinkFlow(deps, fragment, recipient, onStage, zkProof),
+  ).finally(() => inFlight.delete(fragment))
   inFlight.set(fragment, run)
   return run
 }
@@ -119,8 +124,10 @@ async function cashOutLinkFlow(
   fragment: string,
   recipient: Address,
   onStage?: (stage: WithdrawStage) => void,
+  zkProof?: PaylinkL1Proof,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
+  const network = getConfig().network
   const store = getWithdrawalStore()
   await store.load()
 
@@ -133,6 +140,9 @@ async function cashOutLinkFlow(
   }
 
   const { params, ...voucher } = await voucherDeps(deps, fragment)
+  if (params.amount <= WITHDRAW_PROCESSOR_TIP) {
+    throw new Error("This link holds too little to cover the withdrawal fee")
+  }
   const tokenAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
   if (!tokenAddress) throw new Error("The token isn't available on this network")
 
@@ -147,6 +157,7 @@ async function cashOutLinkFlow(
     recipientProvenance: "saved-recipient",
     source: "paylink",
     paylinkInitHash: params.initHash.toString(),
+    paylinkId: paylinkIdentity(params),
     amount: formatUnits(cashOutNet(params.amount), decimals),
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     phase: "submitting",
@@ -154,40 +165,53 @@ async function cashOutLinkFlow(
     deployment: await currentDeployment(),
   })
 
+  let exit: Awaited<ReturnType<typeof exitPaylinkWithVoucher>>
+  const submission = trackPaylinkSubmission(store, localId, operationId)
   try {
+    if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
     onStage?.("proving")
-    const exit = await exitPaylinkWithVoucher({
+    exit = await exitPaylinkWithVoucher({
       ...voucher,
       params,
       tokenAddress,
       signer: deps.teeSigner,
       l1Recipient: EthAddress.fromString(recipient),
       operationId,
+      zkProof,
     })
-    onStage?.("submitting")
-    // The burn's own figures, not the link packet's: the escrow note is what was spent.
-    const published = await publishedBurn(deps.wallet.node, exit.txHash).catch(() => undefined)
-    const mined = await store.markMined(
-      localId,
-      exit.txHash,
-      exit.blockNumber,
-      (published?.amount ?? exit.amount).toString(),
-      (published?.processorTip ?? WITHDRAW_PROCESSOR_TIP).toString(),
-    )
-    // Mined and irreversible: arming the watcher must not fail the record, and the tracker resumes
-    // from `l2_mined` on the next boot if it does.
-    try {
-      const tracker = await ensureWithdrawalTracker(deps.wallet)
-      await tracker?.watch(mined)
-    } catch (e) {
-      console.warn("paylink cash-out mined; arming the watcher failed, tracking resumes on boot", e)
-    }
-    return mined
   } catch (err) {
-    // The sponsored send resolves only after the L2 receipt, so a throw here is always pre-mine:
-    // the escrow still holds the funds and the link can be cashed out again.
+    if (submission.txHash) {
+      await submission.stop()
+      const pending = store.get(localId)!
+      await ensureWithdrawalTracker(deps.wallet)
+        .then((tracker) => tracker?.watch(pending))
+        .catch(() => {})
+      return pending
+    }
     const message = err instanceof Error ? err.message : "Cash-out failed"
     await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
+  } finally {
+    await submission.stop()
   }
+  // From here the burn is mined. A storage/tracker failure must never make it retryable.
+  onStage?.("submitting")
+  // The burn's own figures, not the link packet's: the escrow note is what was spent.
+  const published = await publishedBurn(deps.wallet.node, exit.txHash).catch(() => undefined)
+  const mined = await store.markMined(
+    localId,
+    exit.txHash,
+    exit.blockNumber,
+    (published?.amount ?? exit.amount).toString(),
+    (published?.processorTip ?? WITHDRAW_PROCESSOR_TIP).toString(),
+  )
+  // Mined and irreversible: arming the watcher must not fail the record, and the tracker resumes
+  // from `l2_mined` on the next boot if it does.
+  try {
+    const tracker = await ensureWithdrawalTracker(deps.wallet)
+    await tracker?.watch(mined)
+  } catch (e) {
+    console.warn("paylink cash-out mined; arming the watcher failed, tracking resumes on boot", e)
+  }
+  return mined
 }

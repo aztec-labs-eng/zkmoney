@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -44,6 +45,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   decodePaylinkInline: () => ({
     amount: ESCROW,
     initHash: { toString: () => INIT_HASH },
+    secret: { toString: () => "test-secret" },
+    taggingPublicKey: { toString: () => "test-public-key" },
     paylinkType: "paylink_direct",
   }),
   exitPaylinkWithVoucher,
@@ -105,6 +108,34 @@ describe("cashOutLink", () => {
 
     expect(exitPaylinkWithVoucher).not.toHaveBeenCalled()
     expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+
+  it("forwards a destination-bound email proof without requiring an account", async () => {
+    const zkProof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
+    await cashOutLink(deps(), "email-fragment", RECIPIENT, undefined, zkProof)
+    expect(exitPaylinkWithVoucher).toHaveBeenCalledWith(expect.objectContaining({ zkProof }))
+    expect(exitPaylinkWithVoucher.mock.calls[0]![0]).not.toHaveProperty("account")
+  })
+
+  it("does not mark a mined burn failed when recording its receipt fails", async () => {
+    const store = getWithdrawalStore()
+    const mark = vi
+      .spyOn(store, "markMined")
+      .mockRejectedValueOnce(new Error("Storage unavailable"))
+    await expect(cashOutLink(deps(), "fragment", RECIPIENT)).rejects.toThrow("Storage unavailable")
+    expect(store.list()[0]!.phase).toBe("submitting")
+    mark.mockRestore()
+  })
+
+  it("preserves a broadcast hash when waiting for its receipt fails", async () => {
+    exitPaylinkWithVoucher.mockImplementationOnce(async (args) => {
+      provingProgress.emitStageStart(ProvingStage.Mining, args.operationId as string, L2_TX)
+      throw new Error("Receipt timed out")
+    })
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT)
+    expect(record.phase).toBe("submitting")
+    expect(record.l2TxHash).toBe(L2_TX)
+    expect(record.error).toBeUndefined()
   })
 
   it("keeps a failed attempt as a failed record — the escrow still holds the money", async () => {

@@ -262,10 +262,13 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // Registered in `running` like an ordinary claim, so a remount mid-prove re-attaches to the
   // collapsed toast instead of offering Accept again. The stash clears only once the burn mined.
   const claimToL1 = (
-    { recipient, screener, walletName }: ClaimToL1Choice,
+    { recipient, screener, walletName, zkProof }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link) return Promise.resolve()
+    if (link.status !== "unclaimed" || claimableInSec != null) {
+      return Promise.reject(new Error("This link is not currently claimable"))
+    }
     const live = running.get(fragment)
     if (live) return live.promise
     if (!claimDeps) {
@@ -284,6 +287,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
           entry.listeners.forEach((l) => l(s))
         },
         walletName,
+        zkProof,
       )
         .then(() => clearClaimStash(owned))
         .finally(() => running.delete(owned)),
@@ -332,7 +336,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onClose={dismiss}
         onClaim={claim}
         onClaimApple={claimWithApple}
-        onClaimToL1={link.flavor === "direct" ? () => setL1Open(true) : undefined}
+        onClaimToL1={() => setL1Open(true)}
       />
     ) : null
 

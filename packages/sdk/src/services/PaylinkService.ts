@@ -15,6 +15,7 @@ import {
   giftVoucherInteraction,
 } from "./claimSponsor.js"
 import { buildOperationCall } from "./paylink/paylinkClaimSubmit.js"
+import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylink/paylinkL1Claim.js"
 import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
@@ -1325,7 +1326,7 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * ClaimFPC-sponsored, TEE-attested `claim_to_l1` on a DIRECT paylink: the escrow burns its
+   * ClaimFPC-sponsored, TEE-attested `claim_to_l1`: the escrow burns its
    * whole balance straight to `l1Recipient` through the oxide portal instead of paying the
    * claimer's account. The tips come out of the escrow amount; a zero processor tip may never be
    * finalized. Returns the burn tx hash and block so the caller can track the withdrawal.
@@ -1335,18 +1336,20 @@ export class PaylinkService extends ServiceBase {
     l1Recipient: EthAddress,
     tips: { processorTip: bigint; proverTip: bigint },
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
+    options?: { operationId?: string; zkProof?: PaylinkL1Proof },
   ): Promise<{ txHash: string; blockNumber: number }> {
+    const args = await paylinkL1ClaimArgs(
+      claimParams.paylinkType,
+      l1Recipient,
+      tips,
+      options?.zkProof,
+    )
     assert(
-      claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkDirect,
-      `claim_to_l1 is a direct-paylink claim, got ${claimParams.paylinkType}`,
+      claimParams.amount > tips.processorTip + tips.proverTip,
+      "Paylink amount must cover tips",
     )
     const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
-    const interaction = prepared.escrow.methods.claim_to_l1!(
-      l1Recipient,
-      tips.processorTip,
-      tips.proverTip,
-    )
+    const interaction = prepared.escrow.methods.claim_to_l1!(...args)
     return this.sendSponsoredEscrowCall(prepared, interaction, sponsor, options)
   }
 
