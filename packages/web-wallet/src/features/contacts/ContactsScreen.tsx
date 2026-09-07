@@ -1,11 +1,11 @@
-import { useMemo } from "react"
+import { useMemo, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   recentContacts,
   useContactsDirectory,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
-import { ContactRow, GradientText, GlassCircleButton, Icon, avatarColors } from "@obsidion/web-ds"
+import { ContactRow, GradientText, avatarColors } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { useShellActions } from "../../ui/AppShell"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
@@ -46,8 +46,9 @@ function ContactGroup({ label, contacts, phone }: {
 export function ContactsScreen() {
   const { contacts } = useContactsDirectory()
   const phone = usePhoneLayout()
-  const { openScanner, openShareTag, scannerAvailable } = useShellActions()
+  const { openScanner, scannerAvailable } = useShellActions()
   const back = useBack("/")
+  const scanButton = useRef<HTMLButtonElement>(null)
   const sources = useContactActivity(phone)
   const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
 
@@ -64,22 +65,16 @@ export function ContactsScreen() {
         <GradientText size={24} weight={700}>
           Contacts
         </GradientText>
-        {phone && (
-          <div className="ww-contacts__head-actions">
-            <button type="button" className="zkm-btn-reset ww-iconbtn" aria-label="Share @tag" onClick={openShareTag}>
-              <Icon name="qr-code" size={24} />
-            </button>
-            {scannerAvailable && (
-              <button type="button" className="zkm-btn-reset ww-iconbtn" aria-label="Scan QR code" onClick={openScanner}>
-                <Icon name="scan" size={24} />
-              </button>
-            )}
-          </div>
-        )}
       </div>
       {phone && (
         <div className="ww-contacts__search">
           <TagSearchBar />
+          {scannerAvailable && (
+            <button ref={scanButton} type="button" className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
+              aria-label="Scan QR code" onClick={openScanner}>
+              <PhoneIcon name="scan" size={20.16} color="#fff" />
+            </button>
+          )}
         </div>
       )}
       <MessagingBanner />

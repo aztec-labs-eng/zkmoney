@@ -9,6 +9,7 @@ const repo = path.resolve(import.meta.dirname, "../../../../..")
 test("camera fixture rejects unsupported configuration", () => {
   assert.throws(() => cameraFixtureOptions({ state: "real" }))
   assert.throws(() => cameraFixtureOptions({ state: "live", payload: 7 }))
+  assert.throws(() => cameraFixtureOptions({ state: "live", torch: "yes" }))
 })
 
 test("controlled camera permission, live stream and cleanup", async () => {
@@ -43,6 +44,36 @@ test("controlled camera permission, live stream and cleanup", async () => {
         assert.equal(stats.stoppedTracks, 1)
       }
       await context.close()
+    }
+  } finally { await browser.close() }
+})
+
+test("controlled torch is opt-in and stopping its track clears the light", async () => {
+  const browser = await loadChromium(repo, process.env.PLAYWRIGHT_BROWSERS_PATH).launch({ headless: true })
+  try {
+    for (const torch of [false, true]) {
+      const context = await browser.newContext()
+      try {
+        await installCameraFixture(context, { state: "live", torch })
+        const page = await context.newPage()
+        await page.goto("about:blank")
+        const result = await page.evaluate(async () => {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true })
+          const track = stream.getVideoTracks()[0]
+          const capable = track.getCapabilities().torch === true
+          if (capable) {
+            for (const torch of [true, false, true]) await track.applyConstraints({ advanced: [{ torch }] })
+          }
+          const before = window.__walletCaptureCamera.stats()
+          track.stop()
+          return { capable, before, after: window.__walletCaptureCamera.stats() }
+        })
+        assert.equal(result.capable, torch)
+        assert.deepEqual(result.before.torchChanges, torch ? [true, false, true] : [])
+        assert.equal(result.before.activeTorchTracks, torch ? 1 : 0)
+        assert.equal(result.after.activeTorchTracks, 0)
+        assert.equal(result.after.activeTracks, 0)
+      } finally { await context.close() }
     }
   } finally { await browser.close() }
 })

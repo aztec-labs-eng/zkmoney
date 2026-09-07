@@ -5,7 +5,8 @@ const STATES = new Set(["denied", "pending", "unavailable", "live"])
 export function cameraFixtureOptions(options) {
   if (!options || !STATES.has(options.state)) throw new Error("camera.state must be denied, pending, unavailable, or live")
   if (options.payload !== undefined && typeof options.payload !== "string") throw new Error("camera.payload must be a string")
-  return { state: options.state, svg: options.payload ? renderSVG(options.payload) : null }
+  if (options.torch !== undefined && typeof options.torch !== "boolean") throw new Error("camera.torch must be a boolean")
+  return { state: options.state, svg: options.payload ? renderSVG(options.payload) : null, torch: options.torch === true }
 }
 
 /** Installs controlled browser media without changing the wallet's camera or decoder modules. */
@@ -18,7 +19,7 @@ export async function installCameraFixture(context, options) {
     const streams = []
     const pending = []
     const canvases = []
-    const stats = { requests: 0, stoppedTracks: 0 }
+    const stats = { requests: 0, stoppedTracks: 0, torchChanges: [] }
     let drawVersion = 0
 
     async function draw(canvas) {
@@ -45,10 +46,21 @@ export async function installCameraFixture(context, options) {
       streams.push(media)
       const id = `capture-camera-${++sequence}`
       const track = media.getVideoTracks()[0]
+      let torchOn = false
       const stop = track.stop.bind(track)
-      track.stop = () => { if (track.readyState !== "ended") stats.stoppedTracks++; stop() }
-      track.getCapabilities = () => ({})
-      track.getSettings = () => ({ deviceId: id, width: 640, height: 640, facingMode: "environment" })
+      track.stop = () => { if (track.readyState !== "ended") stats.stoppedTracks++; torchOn = false; stop() }
+      track.getCapabilities = () => initial.torch ? { torch: true } : {}
+      track.getSettings = () => ({ deviceId: id, width: 640, height: 640, facingMode: "environment", ...(initial.torch ? { torch: torchOn } : {}) })
+      if (initial.torch) {
+        const applyConstraints = track.applyConstraints.bind(track)
+        track.applyConstraints = async (constraints) => {
+          const torch = constraints?.advanced?.find((value) => typeof value.torch === "boolean")?.torch
+          if (torch === undefined) return applyConstraints(constraints)
+          if (track.readyState === "ended") throw new DOMException("Controlled camera ended", "InvalidStateError")
+          torchOn = torch
+          stats.torchChanges.push(torch)
+        }
+      }
       return media
     }
     const denied = () => new DOMException("Controlled permission denial", "NotAllowedError")
@@ -85,7 +97,8 @@ export async function installCameraFixture(context, options) {
         }
       },
       stats() {
-        return { ...stats, pending: pending.length, activeTracks: streams.flatMap((media) => media.getTracks()).filter((track) => track.readyState === "live").length }
+        const active = streams.flatMap((media) => media.getTracks()).filter((track) => track.readyState === "live")
+        return { ...stats, pending: pending.length, activeTracks: active.length, activeTorchTracks: active.filter((track) => track.getSettings().torch).length }
       },
     }
   }, config)

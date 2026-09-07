@@ -231,7 +231,7 @@ export function SidebarLayout({
         <div className="ww-sidebar__head-actions">
           {scannerAvailable && (
             <button type="button" className="zkm-btn-reset ww-iconbtn" aria-label="Scan QR code" onClick={openScanner}>
-              <Icon name="scan" size={24} />
+              <PhoneIcon name="scan" size={24} />
             </button>
           )}
           <button

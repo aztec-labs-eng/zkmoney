@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { PhoneIcon } from "../../ui/PhoneIcon"
 import { Modal } from "../../ui/Modal"
 import { createScanHandoff } from "./scanHandoff"
 import type { ScanDestination, ScanResult } from "./scanPayload"
@@ -112,14 +112,12 @@ export function ScannerModal(props: ScannerModalProps) {
     <Modal variant="bare" className="ww-scan" label="Scan QR code" onClose={close}>
       <div className="ww-scan__toolbar">
         <button ref={closeButton} type="button" className="ww-scan__icon-button" aria-label="Close scanner" onClick={close}>
-          <Icon name="x" size={24} />
+          <PhoneIcon name="x" size={24} color="rgba(255, 255, 255, 0.6)" />
         </button>
         {controls?.torch && (
           <button type="button" className="ww-scan__icon-button" aria-label={controls.torchOn ? "Turn flashlight off" : "Turn flashlight on"}
             aria-pressed={controls.torchOn} disabled={torchBusy} onClick={() => void toggleTorch()}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="m14 2-9 12h6l-1 8 9-12h-6l1-8Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-            </svg>
+            <PhoneIcon name="flashlight" size={24} />
           </button>
         )}
       </div>
@@ -157,7 +155,7 @@ export function ScannerModal(props: ScannerModalProps) {
           <div className="ww-scan__share">
             <span>Share @tag?</span>
             <button type="button" className="ww-scan__share-button" disabled={departing} onClick={() => leave(() => callbacks.current.onShare?.())}>
-              Show my QR code <Icon name="qr-code" size={20} />
+              Show my QR code <PhoneIcon name="qr-code" size={24} />
             </button>
           </div>
         )}
