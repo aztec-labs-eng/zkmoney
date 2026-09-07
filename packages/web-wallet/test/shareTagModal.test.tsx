@@ -3,11 +3,13 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { renderSVG } from "uqr"
 const mocks = vi.hoisted(() => ({
+  phone: false,
   mint: vi.fn(),
   clipboard: vi.fn(),
   share: vi.fn(),
   record: vi.fn(),
 }))
+vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => mocks.phone }))
 vi.mock("../src/features/contacts/myCode", () => ({ mintMyConnectLink: mocks.mint }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "testnet" }) }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
@@ -25,11 +27,12 @@ vi.mock("@obsidion/front-core", async (original) => ({
 import { ShareTagModal } from "../src/features/contacts/ShareTagModal"
 const link = "https://wallet.staging.zk.money/connect#full-handshake-packet-with-all-fields"
 
-describe("ShareTagModal lifecycle and payload", () => {
+describe.each([false, true])("ShareTagModal lifecycle and payload (phone=%s)", (phone) => {
   let root: Root, container: HTMLDivElement
   const close = vi.fn()
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.phone = phone
     vi.stubGlobal(
       "ResizeObserver",
       class {

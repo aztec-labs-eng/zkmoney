@@ -5,9 +5,32 @@ import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { GradientQrCard } from "../../ui/GradientQrCard"
 import { Modal } from "../../ui/Modal"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useCopy, useLinkSharing } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { mintMyConnectLink } from "./myCode"
+
+function ShareAction({
+  phone,
+  title,
+  icon,
+  onClick,
+}: {
+  phone: boolean
+  title: string
+  icon?: string
+  onClick: () => void
+}) {
+  if (!phone) {
+    return <PrimaryGradientButton title={title} buttonStyle="dark" leadingIcon={icon} onClick={onClick} />
+  }
+  return (
+    <button type="button" className="zkm-btn-reset zkm-pressable ww-share-tag__action" onClick={onClick}>
+      {icon && <Icon name={icon} size={24} />}
+      {title}
+    </button>
+  )
+}
 
 /** "Share @tag": a fresh single-use connect QR. One mint per open; retry on failure.
  *
@@ -16,6 +39,7 @@ import { mintMyConnectLink } from "./myCode"
  *  identify them but leave nothing to connect back to. The band shows the scheme-stripped link
  *  (CSS-truncated) so the sharer can see what they're handing out. */
 export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan?: () => void }) {
+  const phone = usePhoneLayout()
   const alive = useRef(false)
   const inFlight = useRef(false)
   const [payload, setPayload] = useState<string | null>(null)
@@ -78,7 +102,7 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
           <GradientText size={24} weight={700}>
             Share @tag
           </GradientText>
-          <span className="ww-share-tag__subtitle">Let your friends find you</span>
+          <span className="ww-share-tag__subtitle">{phone ? "Let other users find you" : "Let your friends find you"}</span>
         </div>
 
         {payload ? (
@@ -91,15 +115,15 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
               onCopy={() => void copyLink(payload)}
             />
             <div className="ww-share-modal__buttons">
-              <PrimaryGradientButton
+              <ShareAction
+                phone={phone}
                 title={shareCopied ? "Link copied!" : "Share"}
-                buttonStyle="dark"
-                leadingIcon="share-forward"
+                icon="share-forward"
                 onClick={() => void share()}
               />
-              <PrimaryGradientButton
+              <ShareAction
+                phone={phone}
                 title={linkCopied ? "Copied!" : "Copy link"}
-                buttonStyle="dark"
                 onClick={() => void copyLink(payload)}
               />
             </div>
