@@ -17,9 +17,9 @@
  *     the explorer link.
  *
  * `failed` is reachable from a pre-mine local error (owned by the hook /
- * `cancelByLocalId`) or from a reorg-dropped burn (`WithdrawalStorage.demote`
- * with `droppedBurn`, owned by the reorg layer) — this service itself never
- * writes `failed`. A post-mine stall (relayer not running, dry subsidy reserve,
+ * `cancelByLocalId`), from a rejected/reverted paylink submission verified by its receipt,
+ * or from a reorg-dropped burn (`WithdrawalStorage.demote`
+ * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
  * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
  * `isWithdrawalDelayed`) — never a false failure notification. Every phase
  * patch here carries the record's `reorgEpoch`, so a demote racing a tick
@@ -48,6 +48,10 @@ import { withdrawalAmounts } from "./withdrawalAmounts"
 import { withdrawalRecipients } from "./withdrawalRecipients"
 import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
+import {
+  isFailedPaylinkSubmission,
+  isPaylinkSubmissionActive,
+} from "../paylink/trackPaylinkSubmission"
 
 const DEFAULT_POLL_INTERVAL_MS = 20_000
 
@@ -382,6 +386,21 @@ export class WithdrawalTrackingService {
     const l2TxHash = record.l2TxHash!
     const txHash = TxHash.fromString(l2TxHash)
     const { reader, portalContext } = this.bindingsFor(record)
+
+    if (record.phase === "submitting" && record.source === "paylink") {
+      // Mining publishes the hash before sendTx; don't race the live submission.
+      if (isPaylinkSubmissionActive(record.localId)) return
+      const receipt = await this.node.getTxReceipt(txHash)
+      if (isFailedPaylinkSubmission(receipt)) {
+        await this.store.patch(record.localId, {
+          phase: "failed",
+          error:
+            receipt.error ||
+            "The withdrawal transaction was dropped or reverted. You can retry the link.",
+        })
+        return
+      }
+    }
 
     if (!record.withdrawalId) {
       let derivedId: Hex | undefined

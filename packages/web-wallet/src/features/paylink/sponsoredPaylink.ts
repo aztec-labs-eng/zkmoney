@@ -13,7 +13,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { formatUnits, type Address } from "viem"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { paylinkIdentity } from "@obsidion/front-core"
-import { trackPaylinkSubmission } from "./trackPaylinkSubmission"
+import { trackPaylinkSubmission } from "@obsidion/front-core"
 import {
   PaylinkService,
   ContractService,
@@ -667,9 +667,8 @@ async function claimLinkToL1Flow(
       { operationId, zkProof },
     )
   } catch (err) {
-    if (submission.txHash) {
-      await submission.stop()
-      const pending = store.get(localId)!
+    const pending = await submission.recover(deps.wallet.node)
+    if (pending) {
       await ensureWithdrawalTracker(deps.wallet)
         .then((tracker) => tracker?.watch(pending))
         .catch(() => {})
@@ -699,7 +698,10 @@ async function claimLinkToL1Flow(
     if (published && published.amount !== params.amount) {
       await store.patch(localId, {
         phase: mined.phase,
-        amount: formatUnits(published.amount - published.processorTip - published.proverTip, decimals),
+        amount: formatUnits(
+          published.amount - published.processorTip - published.proverTip,
+          decimals,
+        ),
       })
     }
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)

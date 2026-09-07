@@ -35,7 +35,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { trackPaylinkSubmission } from "./trackPaylinkSubmission"
+import { trackPaylinkSubmission } from "@obsidion/front-core"
 import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../onboarding/accountSetup"
 import { RAIL_VOUCHER } from "../onboarding/rails"
@@ -180,9 +180,8 @@ async function cashOutLinkFlow(
       zkProof,
     })
   } catch (err) {
-    if (submission.txHash) {
-      await submission.stop()
-      const pending = store.get(localId)!
+    const pending = await submission.recover(deps.wallet.node)
+    if (pending) {
       await ensureWithdrawalTracker(deps.wallet)
         .then((tracker) => tracker?.watch(pending))
         .catch(() => {})

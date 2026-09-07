@@ -74,6 +74,7 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
 }))
 
 vi.mock("../../src/services/claimSponsor.js", () => ({
+  authorizeSponsoredBatch: vi.fn(async () => ({})),
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
   registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),
@@ -265,16 +266,16 @@ describe("sponsored paylink dispatch — tag sender", () => {
     )
   })
 
-  it("claimSponsoredPaylinkToL1 refuses an email link", async () => {
+  it("claimSponsoredPaylinkToL1 requires a proof for an email link", async () => {
     const { service, sendTx } = makeService()
     await expect(
       service.claimSponsoredPaylinkToL1(
         { ...linkParams, paylinkType: DEFAULT_CONTRACTS.paylinkEmail },
-        EthAddress.ZERO,
+        EthAddress.fromString("0x1111111111111111111111111111111111111111"),
         { processorTip: 0n, proverTip: 0n },
         sponsor,
       ),
-    ).rejects.toThrow(/direct-paylink/)
+    ).rejects.toThrow(/zkProof/)
     expect(sendTx).not.toHaveBeenCalled()
   })
 

@@ -126,6 +126,7 @@ describe("email withdrawal modal", () => {
     await review()
     await click("Verify email with Google")
     await click("Edit address")
+    expect((m.verify.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
     await click("Continue")
     expect(button("Verify email with Google")).toBeTruthy()
     expect(button("Confirm Withdrawal")).toBeUndefined()
@@ -145,6 +146,7 @@ describe("email withdrawal modal", () => {
     await click("Close")
     const isActive = m.verify.mock.calls[0]![3] as () => boolean
     expect(isActive()).toBe(false)
+    expect((m.verify.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
     await act(async () => finish(proof))
     expect(m.confirm).not.toHaveBeenCalled()
     expect(button("Confirm Withdrawal")).toBeUndefined()

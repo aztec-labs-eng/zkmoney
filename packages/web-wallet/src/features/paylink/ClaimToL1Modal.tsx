@@ -69,6 +69,7 @@ export function ClaimToL1Modal({
   const submitting = useRef(false)
   const attempt = useRef(0)
   const verifying = useRef(false)
+  const emailAbort = useRef<AbortController | null>(null)
   const [emailStage, setEmailStage] = useState<EmailClaimStage>()
   const [emailError, setEmailError] = useState<string>()
   const [zkProof, setZkProof] = useState<PaylinkL1Proof>()
@@ -81,6 +82,7 @@ export function ClaimToL1Modal({
   )
 
   useEffect(() => {
+    emailAbort.current?.abort()
     attempt.current++
     verifying.current = false
     setZkProof(undefined)
@@ -88,6 +90,7 @@ export function ClaimToL1Modal({
     setEmailError(undefined)
     return () => {
       attempt.current++
+      emailAbort.current?.abort()
     }
   }, [recipient, link.fragment, config.network, config.nodeUrl, config.l1ChainId])
 
@@ -103,6 +106,9 @@ export function ClaimToL1Modal({
     )
       return
     const owned = ++attempt.current
+    emailAbort.current?.abort()
+    const controller = new AbortController()
+    emailAbort.current = controller
     const isActive = () => attempt.current === owned
     verifying.current = true
     setEmailError(undefined)
@@ -115,6 +121,7 @@ export function ClaimToL1Modal({
           if (isActive()) setEmailStage(s)
         },
         isActive,
+        controller.signal,
       )
       if (isActive()) setZkProof(proof)
     } catch (e) {
@@ -197,6 +204,7 @@ export function ClaimToL1Modal({
   const dismiss = () => {
     if (phase !== "working") {
       attempt.current++
+      emailAbort.current?.abort()
       setZkProof(undefined)
       onClose()
     }
@@ -408,6 +416,7 @@ export function ClaimToL1Modal({
               className="zkm-btn-reset"
               onClick={() => {
                 attempt.current++
+                emailAbort.current?.abort()
                 verifying.current = false
                 setZkProof(undefined)
                 setEmailStage(undefined)

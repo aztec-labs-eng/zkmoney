@@ -48,8 +48,14 @@ beforeEach(() => {
 
 describe("email withdrawal verification", () => {
   it("opens Google immediately and binds the nonce and prover to the Ethereum field without account access", async () => {
-    const result = obtainEmailL1Proof(recipient, params, vi.fn(), () => true)
-    expect(mocks.login).toHaveBeenCalledWith("nonce", "google-client", params.email)
+    const controller = new AbortController()
+    const result = obtainEmailL1Proof(recipient, params, vi.fn(), () => true, controller.signal)
+    expect(mocks.login).toHaveBeenCalledWith(
+      "nonce",
+      "google-client",
+      params.email,
+      controller.signal,
+    )
     await expect(result).resolves.toMatchObject({ public_inputs: bundle().publicInputs })
     expect(mocks.nonce).toHaveBeenCalledWith(expect.any(BigInt), caller.toBigInt())
     expect(mocks.generate).toHaveBeenCalledWith(

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
+import { TxStatus } from "@aztec/stdlib/tx"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -60,7 +61,7 @@ const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGa
 
 const deps = (compliant = true) =>
   ({
-    wallet: { node: {}, pxe: {} },
+    wallet: { node: { getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) }, pxe: {} },
     contractService: { getContractAddress: async () => ({ toString: () => "0xtoken" }) },
     teeSigner: { _id: "enclave" },
     screener: { screen: async () => ({ compliant, reason: { message: "Sanctioned address" } }) },
@@ -136,6 +137,19 @@ describe("cashOutLink", () => {
     expect(record.phase).toBe("submitting")
     expect(record.l2TxHash).toBe(L2_TX)
     expect(record.error).toBeUndefined()
+  })
+
+  it("makes a rejected broadcast retryable instead of returning a pending withdrawal", async () => {
+    exitPaylinkWithVoucher.mockImplementationOnce(async (args) => {
+      provingProgress.emitStageStart(ProvingStage.Mining, args.operationId as string, L2_TX)
+      throw new Error("Node rejected withdrawal")
+    })
+    const dependencies = deps()
+    vi.mocked(dependencies.wallet.node.getTxReceipt).mockResolvedValue({
+      status: TxStatus.DROPPED,
+    } as never)
+    await expect(cashOutLink(dependencies, "fragment", RECIPIENT)).rejects.toThrow(/Node rejected/)
+    expect(getWithdrawalStore().list()[0]?.phase).toBe("failed")
   })
 
   it("keeps a failed attempt as a failed record — the escrow still holds the money", async () => {

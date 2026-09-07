@@ -52,6 +52,7 @@ export async function obtainEmailL1Proof(
   params: PaylinkParams,
   onStage: (stage: EmailClaimStage) => void,
   isActive: () => boolean,
+  signal?: AbortSignal,
 ): Promise<CachedZkProof> {
   if (!params.commitment) throw new Error("This email link does not contain its commitment")
   const clientId = getConfig().googleClientId
@@ -60,7 +61,7 @@ export async function obtainEmailL1Proof(
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, caller.toBigInt())
   onStage("signing-in")
-  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email)
+  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email, signal)
   if (!isActive()) throw new Error("Cancelled")
   assertJwtEmailMatchesCommitment(jwt, "google", params.commitment, params.email)
   onStage("proving-jwt")

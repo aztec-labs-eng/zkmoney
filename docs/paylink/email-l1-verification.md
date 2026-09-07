@@ -18,9 +18,9 @@ Implementation branch: `codex/email-paylink-l1-withdrawal`, based on `bf231efcd`
 | Direct/email ClaimFPC sandbox suite | 3 tests passed |
 | Email contract suite with real recipient proving enabled | 5 tests passed |
 | Front-core proof generation/cache and link identity | 54 tests passed |
-| Front-core withdrawal tracking, including lost-receipt recovery | 23 tests passed |
+| Front-core bridge and submission tracking, including rejected-broadcast recovery | 117 tests passed |
 | Backend ClaimFPC policy/hash tests | 22 tests passed |
-| Full web suite | 125 files, 1,058 tests passed |
+| Full web suite | 126 files, 1,062 tests passed |
 | SDK, front-core and web builds; web typecheck | Passed |
 | Diff whitespace validation | Passed |
 
@@ -30,7 +30,7 @@ The ClaimFPC suite finalized both email burns through the production finalizatio
 
 ## Actionable findings
 
-The initial inline review corrected link identity collisions, receipt-timeout recovery and post-mine bookkeeping handling. The subsequent requested code review found unresolved recovery and OAuth retry issues; the draft PR records the findings and required follow-up. This document records the implementation evidence, not approval to merge.
+All four actionable findings from the subsequent requested code review were addressed: submission recovery now checks node receipts and restores retry for dropped/reverted transactions; OAuth attempts are cancellable and use separate relay keys; the SDK rejection assertion and stale mocks were repaired; and submission tracking moved into front-core. The tracker skips live submissions so it cannot mistake the pre-broadcast hash for a dropped transaction. This document records the implementation evidence, not approval to merge.
 
 ## Coverage
 
@@ -38,4 +38,4 @@ Reviewed destination/proof binding, visitor account independence, callback races
 
 ## Verdict
 
-The implementation is available for draft review; it is not ready to merge. In addition to the scoped passing suites above, the review ran `test/paylink/paylink-sponsored-tag-wiring.test.ts`: its obsolete email-rejection assertion now fails, alongside four pre-existing stale-mock failures. Live Google browser validation remains pending: the browser environment has no Google client ID configured, and a permitted test email is needed. The existing shared sandbox API also reports an unavailable database and needs healthy wiring before a full browser flow. The passing contract and settlement tests use their own sandbox fixtures and do not establish live OAuth integration. Follow the email withdrawal smoke procedure in `docs/sandbox-e2e-runbook.md` before rollout. No mobile or Apple web support is included in this scope.
+The implementation remains a draft pending live Google browser validation. The formerly failing mocked SDK suite now passes with the email input-validation tests (8 tests total). Withdrawal and submission-tracking regression tests pass (117 tests); the full web suite passes 1,062 tests, including expired-relay cleanup. Front-core and web builds and web typecheck pass. These auth and concurrency changes still require live integration validation: the browser environment has no Google client ID configured, and a permitted test email is needed. The existing shared sandbox API also reports an unavailable database and needs healthy wiring before a full browser flow. The passing contract and settlement tests use their own sandbox fixtures and do not establish live OAuth integration. Follow the email withdrawal smoke procedure in `docs/sandbox-e2e-runbook.md` before rollout. No mobile or Apple web support is included in this scope.
