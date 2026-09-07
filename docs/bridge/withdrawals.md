@@ -127,20 +127,16 @@ Withdrawals whose tip is below a processor's cost may be uneconomic for it. Sand
 SubsidyManagers. This is sandbox configuration, not production behavior. If no hosted batch is
 profitable, the withdrawal is still delayed rather than failed because anyone can finalize it.
 
-## Swap-on-withdraw: the escrow leg and its exits
+## Swap-on-withdraw
 
-A withdrawal that receives USDC, USDT, or ETH burns to a counterfactual `SwapEscrow` instead of the recipient. The escrow is an ERC-1167 clone whose CREATE2 address commits to `(route, recipient, recoveryAddress, relayerTip, nonce)`; the same L2 transaction broadcasts a `SwapEscrowFactory.deployAndExecute(args)` L1 operation for oxide's relayers. Once the Portal releases the DAI, `deployAndExecute` runs the route (Curve 3pool for the stables, 3pool then Uniswap v3 for ETH) under an in-contract minimum output, pays the recipient, and pays `relayerTip` to whoever called. `deployAndExecute` is permissionless.
+A withdrawal that receives USDC, USDT, or ETH withdraws to a counterfactual `SwapEscrow` instead of the recipient.
+The same L2 transaction broadcasts a `SwapEscrowFactory.deployAndExecute(args)` L1 operation for oxide's relayers.
+Once the Portal releases the DAI, `deployAndExecute` swaps and pays `relayerTip` to whoever called and sends funds to the recipient.
 
-The relayer is headless here too: it drops an operation whose `deployAndExecute` keeps reverting (its retry budget is ten simulations at thirty-second backoff) and exposes no status. The wallet therefore watches the escrow itself through `SwapEscrowReader` (sdk): the escrow's DAI balance, its code, a `deployAndExecute` simulation, and the `SwapEscrowExecuted` log. The record carries what the watch and the exits need — `swapEscrow`, `swapEscrowFactory`, `swapNonce`, `swapRecoveryAddress`, `swapRelayerTip` — written before the burn signs, so `swapEscrowTarget(record)` (front-core) rebuilds the exact args the address committed to. A record missing any of them (one written before escrows carried a recovery address) cannot be acted on and says so.
+If the swap does not get executed by relayers users have 2 options:
 
-The recovery signer is `deriveSwapEscrowRecoveryKey(masterSecret, swapNonce)` (front-core), a fresh secp256k1 key per withdrawal whose only hidden input is the wallet secret. The escrow args, nonce included, are public in the broadcast, so the SIPA construction (stealth key plus a tweak) must not be reused here: with a public tweak an observer could subtract it and link every escrow of one wallet. The key is never persisted; a recovery re-derives it from the passkey secret and refuses to sign unless it maps back to the record's `swapRecoveryAddress`.
-
-Two exits, offered from the activity row and the detail sheet the way the SIPA deposit exits are:
-
-- **Run the swap yourself** (`swapping`, after `SWAP_STUCK_THRESHOLD_MS`): `factory.deployAndExecute(args)` from the user's own L1 wallet. The recipient is paid in the chosen asset and the relayer tip comes back to the submitter. A relayer that lands first makes the call a no-op.
-- **Recover the DAI** (`recoverable`): the derived key signs the EIP-191 digest over `(escrow, chainId, target, DAI, nonce, deadline)` — a SIPA's `recoverERC20` digest plus a one-hour deadline, after which an unsubmitted signature cannot divert DAI that arrives later — and any EOA submits it. The escrow's whole DAI balance goes to `target`, which defaults to the withdrawal's recipient and can be changed on the sheet. A reverting `deployAndExecute` unwinds the clone, so an escrow whose swap never ran has no code; the recovery then rides one Multicall3 `aggregate3` with the deploy-only `factory.deploy(args)` ahead of it, all-or-nothing.
-
-Both settle the record on receipt (`done` with `swapExecuteTxHash`, or `recovered` with `recoveryTxHash` and `recoveryTarget`). The recovery also stamps `recoveryTxHash` and `recoveryTarget` as soon as the transaction is sent, so the tracker settles an emptied escrow from that stamp: with it the record is `recovered`; without it the swap ran and the record is `done`, with the `SwapEscrowExecuted` tx when the log is within the lookback window. A failed log read is retried on the next pass, never read as "no swap".
+- **Run the swap yourself**
+- **Recover the DAI** using the recovery address.
 
 ## Enclave co-signature and Portal verification
 

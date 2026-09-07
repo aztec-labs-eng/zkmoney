@@ -1,19 +1,7 @@
 /**
- * Complete a sandbox swap-on-withdraw by hand: deploy the escrow and run the swap through
- * `SwapEscrowFactory.deployAndExecute`, then report the recipient's output-token delta.
- *
- * This is the permissionless self-execution path the factory documents — anyone may call
- * `deployAndExecute` and keep the tip. The e2e needs it because the sandbox relayer cannot complete a swap at the
- * current vendor pin: with `--allow-unprofitable` its L1-operation submitter accepts a zero-payout
- * quote, so it fires `deployAndExecute` while the escrow is still unfunded, that call no-ops, and the
- * operation is marked `executed` for good. Fixing the ordering is an upstream oxide change
- * (https://linear.app/aztec-labs/issue/OX-905) that has a fix in review (oxide#418) but not yet at
- * the vendor pin; once it lands, this script should be revisited.
+ * Manually complete a sandbox swap-on-withdraw.
  *
  * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>
- * The five arguments are named after the WithdrawalRecord fields they come from, so a record read
- * out of local storage transcribes straight onto the command line.
- * Output line to parse: `SWAP_OUTPUT_DELTA: <raw units>`
  */
 import { resolve } from "path"
 import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"

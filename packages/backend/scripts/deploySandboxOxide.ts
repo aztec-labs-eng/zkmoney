@@ -390,10 +390,6 @@ async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<Et
 
 const MAINNET_ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" as Address
 
-/**
- * Etch a $1 ETH/USD feed at the mainnet Chainlink address: the relayer's ChainlinkPriceOracle prices
- * every devnet with it, and at that answer the 5 DAI swap tip clears its USD gas floor.
- */
 async function etchRelayerPriceFeed(
   publicClient: ReturnType<typeof createPublicClient>,
   deployedFeed: EthAddress,
@@ -417,10 +413,7 @@ async function etchRelayerPriceFeed(
   }
 }
 
-// Mock output per 1e18 in: the 3pool pays 0.99 stable per DAI (off parity so a rate mixup shows in
-// amounts, and inside the escrow's 100 bps parity floor), the router 1/3000 ETH per USDC (the
-// price-feed stub's $3,000). The ETH route chains both, 0.99/3000 ETH per DAI, which clears the
-// escrow's 200 bps feed floor.
+// Mock output per 1e18 DAI
 const SWAP_STABLE_RATE = 99n * 10n ** 16n
 const SWAP_ETH_RATE = 10n ** 18n / 3000n
 const SWAP_POOL_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
@@ -428,14 +421,6 @@ const SWAP_POOL_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
 // volume, below CAPS_GLOBAL_LIMIT, so the router ran dry before the portal ever refused a deposit.
 const SWAP_ROUTER_ETH_LIQUIDITY = (CAPS_GLOBAL_LIMIT * SWAP_ETH_RATE) / ONE_TOKEN
 
-/**
- * Swap-on-withdraw stack: mock output tokens, a pre-funded MockCurve3Pool for the DAI hop of every
- * route and a pre-funded MockUniversalRouter for the ETH route's USDC -> WETH leg, so every escrow
- * route executes on sandbox — USDC/USDT pay 18-dp mock ERC20s, the ETH route pays raw anvil ETH
- * through the router's UNWRAP_WETH branch. WETH only marks that route's last hop, so a plain marker
- * address serves. The escrow prices its ETH min-out with `ethUsdFeed`. The factory's CREATE2
- * escrows commit to these exact addresses.
- */
 async function deploySwapOnWithdrawStack(
   client: ExtendedViemWalletClient,
   publicClient: ReturnType<typeof createPublicClient>,
@@ -1086,8 +1071,7 @@ export async function deployLocalOxideSandbox(params: {
   }
 }
 
-const SANDBOX_CLAIM_FPC_SALT =
-  "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
+const SANDBOX_CLAIM_FPC_SALT = "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
 
 /** The ClaimFPC counterfactual oxide's funder would pay: the sandbox publishes the pair itself. */
 async function sandboxClaimFpcPin(): Promise<{
