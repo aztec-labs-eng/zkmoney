@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   useAccountContext,
   useAssetContext,
@@ -59,8 +59,7 @@ export function useLinkExitDeps(): PaylinkExitDeps | undefined {
 }
 
 /**
- * Deadline on the whole answer, the enclave connect the read waits for included. The page holds its
- * buttons until this settles, so it must settle.
+ * Deadline for checking withdrawal funding. A timeout is unknown, never an empty voucher.
  */
 const VOUCHER_ANSWER_MS = 12_000
 
@@ -72,34 +71,54 @@ const VOUCHER_ANSWER_MS = 12_000
 export function useLinkVoucher(link: PaymentLink | null | undefined): {
   uses: number | undefined
   deps: PaylinkExitDeps | undefined
+  error: string | undefined
+  retry: () => void
 } {
   const deps = useLinkExitDeps()
+  const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
+  // Checking funding requires neither an account nor the signer used for the eventual burn.
+  const readDeps = useMemo(
+    () =>
+      obsidionWallet && contractService ? { wallet: obsidionWallet, contractService } : undefined,
+    [obsidionWallet, contractService],
+  )
   const [uses, setUses] = useState<number>()
+  const [error, setError] = useState<string>()
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
   const eligible = !!link && link.status === "unclaimed"
   const fragment = link?.fragment
   useEffect(() => {
-    // The previous link's answer says nothing about this one, and the fragment can change under a
-    // mounted route: holding it would offer a cash-out the new link cannot pay for, or hide one it
-    // can. Back to "no answer yet" until this link's own read settles.
     setUses(undefined)
-    if (!eligible || !deps || !fragment) return
+    setError(undefined)
+    if (!eligible || !fragment) return
     let stale = false
-    // A failed read is not the same as a missing voucher, but offering a cash-out that cannot be
-    // paid for is worse than withholding one: both settle on 0.
-    void linkVoucherUses(deps, fragment)
-      .catch(() => 0)
-      .then((n) => !stale && setUses(n))
+    const fail = () => {
+      if (stale) return
+      stale = true
+      setError("We couldn't check Ethereum withdrawal availability. Please try again.")
+    }
+    const timer = setTimeout(fail, VOUCHER_ANSWER_MS)
+    if (readDeps) {
+      void linkVoucherUses(readDeps, fragment).then(
+        (n) => {
+          if (stale) return
+          clearTimeout(timer)
+          setUses(n)
+        },
+        () => {
+          clearTimeout(timer)
+          fail()
+        },
+      )
+    }
     return () => {
       stale = true
+      clearTimeout(timer)
     }
-  }, [eligible, deps, fragment])
-  // The enclave may never connect (a degraded manifest), and the read cannot start without it.
-  useEffect(() => {
-    if (!eligible) return
-    const timer = setTimeout(() => setUses((n) => n ?? 0), VOUCHER_ANSWER_MS)
-    return () => clearTimeout(timer)
-  }, [eligible, fragment])
-  return { uses: eligible ? uses : 0, deps }
+  }, [eligible, readDeps, fragment, attempt])
+  return { uses: eligible ? uses : 0, deps, error: eligible ? error : undefined, retry }
 }
 
 /**

@@ -56,7 +56,10 @@ export interface PaylinkExitDeps {
 }
 
 /** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
-async function voucherDeps(deps: PaylinkExitDeps, fragment: string) {
+async function voucherDeps(
+  deps: Pick<PaylinkExitDeps, "wallet" | "contractService">,
+  fragment: string,
+) {
   const { sponsor } = await claimSponsorRail(deps, RAIL_VOUCHER)
   return {
     wallet: deps.wallet,
@@ -74,7 +77,10 @@ const VOUCHER_READ_TIMEOUT_MS = 10_000
  * for a link created without a voucher, and for one whose voucher has been spent. Registering the
  * escrow in this PXE is part of the read, so it is slower than a plain simulation.
  */
-export async function linkVoucherUses(deps: PaylinkExitDeps, fragment: string): Promise<number> {
+export async function linkVoucherUses(
+  deps: Pick<PaylinkExitDeps, "wallet" | "contractService">,
+  fragment: string,
+): Promise<number> {
   const { params, ...rest } = await voucherDeps(deps, fragment)
   return withTimeout(paylinkVoucherUses(rest, params), VOUCHER_READ_TIMEOUT_MS)
 }
