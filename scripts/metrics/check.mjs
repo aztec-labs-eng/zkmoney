@@ -75,8 +75,15 @@ try {
     const tier = args[1]
     metricsEnvironment(tier)
     const { api, proxy } = bundles(JSON.parse(readFileSync(0, "utf8")), tier)
-    validateWalletConfig(tier, api, proxy, { allowMissingDatabase: true })
-    console.log(`${tier}: metrics proxy configuration checked`)
+    const target = validateWalletConfig(tier, api, proxy, {
+      allowMissingDatabase: true,
+      allowMissingProxy: true,
+    })
+    console.log(
+      `${tier}: metrics configuration checked; proxy ${
+        target.proxyConfigured ? "checked" : "deferred (not configured)"
+      }`,
+    )
   } else if (args.length === 0 || (args.length === 1 && args[0] === "--require-forwarding")) {
     const staging = readWallet("staging")
     const production = readWallet("prod")

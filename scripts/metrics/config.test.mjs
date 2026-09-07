@@ -80,12 +80,35 @@ test("the direct campaign facts path must agree with wallet forwarding", () => {
   )
 })
 
-test("the old capture key is always staging and cannot enable production", () => {
-  assert.equal(posthogConfig("production", { POSTHOG_API_KEY: "existing" }).key, undefined)
+test("production bundles reject staging keys, including when forwarding is disabled", () => {
+  for (const key of ["POSTHOG_API_KEY", "POSTHOG_STAGING_API_KEY"]) {
+    assert.throws(() => posthogConfig("production", { [key]: "existing" }), /Remove POSTHOG/)
+    assert.throws(
+      () =>
+        read("prod", { ...fixture("prod"), api: { ...fixture("prod").api, [key]: "existing" } }),
+      /Remove POSTHOG/,
+    )
+  }
+  assert.equal(posthogConfig("production", {}).key, undefined)
   const f = fixture("prod")
   f.api.POSTHOG_PRODUCTION_API_KEY = "existing-key"
   assert.throws(
     () => validateSeparation(read("staging"), read("prod", f)),
     /PostHog keys must differ/,
+  )
+})
+
+test("only provisioning can defer an absent optional proxy", () => {
+  const f = fixture("staging")
+  const options = { allowMissingProxy: true }
+  assert.equal(validateWalletConfig("staging", f.api, {}, options).proxyConfigured, false)
+  assert.throws(() => validateWalletConfig("staging", f.api, {}), /PROXY_ROUTES/)
+  for (const PROXY_ROUTES of ["", "REPLACE", "{}", "invalid json"]) {
+    assert.throws(() => validateWalletConfig("staging", f.api, { PROXY_ROUTES }, options))
+  }
+  assert.throws(
+    () =>
+      validateWalletConfig("staging", f.api, { ...f.proxy, ZKMONEY_METRICS_KEY: "wrong" }, options),
+    /keys must match/,
   )
 })

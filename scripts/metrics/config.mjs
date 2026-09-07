@@ -13,6 +13,11 @@ export function posthogConfig(environment, values) {
   const prefix = environment === "production" ? "POSTHOG_PRODUCTION" : "POSTHOG_STAGING"
   const stagingKey = values.POSTHOG_STAGING_API_KEY?.trim() || values.POSTHOG_API_KEY?.trim()
   const productionKey = values.POSTHOG_PRODUCTION_API_KEY?.trim()
+  if (environment === "production" && stagingKey) {
+    throw new Error(
+      "Remove POSTHOG_API_KEY and POSTHOG_STAGING_API_KEY from production before deployment",
+    )
+  }
   if (
     productionKey &&
     [values.POSTHOG_API_KEY?.trim(), values.POSTHOG_STAGING_API_KEY?.trim()].includes(productionKey)
@@ -57,8 +62,25 @@ function databaseIdentity(value, label, allowMissing) {
 }
 
 /** Validate only known fields; callers never log the secret bundles. */
-export function validateWalletConfig(tier, api, proxy, { allowMissingDatabase = false } = {}) {
+export function validateWalletConfig(
+  tier,
+  api,
+  proxy,
+  { allowMissingDatabase = false, allowMissingProxy = false } = {},
+) {
   const environment = metricsEnvironment(tier)
+  const proxyConfigured = proxy.PROXY_ROUTES !== undefined
+  if (allowMissingProxy && !proxyConfigured) {
+    if (!api.METRICS_KEY || api.METRICS_KEY.length < 32)
+      throw new Error("API ingest key must contain at least 32 characters")
+    return {
+      environment,
+      proxyConfigured,
+      database: databaseIdentity(api.DATABASE_URL, "Wallet analytics", allowMissingDatabase),
+      posthog: posthogConfig(environment, api),
+      ingestKey: api.METRICS_KEY,
+    }
+  }
   let routes
   try {
     routes = JSON.parse(proxy.PROXY_ROUTES)
@@ -81,6 +103,7 @@ export function validateWalletConfig(tier, api, proxy, { allowMissingDatabase = 
   }
   return {
     environment,
+    proxyConfigured,
     database: databaseIdentity(api.DATABASE_URL, "Wallet analytics", allowMissingDatabase),
     posthog: posthogConfig(environment, api),
     ingestKey: api.METRICS_KEY,

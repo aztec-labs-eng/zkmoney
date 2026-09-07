@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
 const origins = {
@@ -24,7 +24,10 @@ export function metricsBuildTarget(env, app, command = "build") {
   if (app === "campaign" && analyticsUrl === "/svc/usage") {
     throw new Error("Campaign metrics require an absolute wallet proxy URL")
   }
-  if (analyticsUrl && analyticsUrl !== "/svc/usage") {
+  // Playwright intercepts this reserved origin; publish checks still reject it.
+  const testIngest =
+    app === "wallet" && environment === "staging" && analyticsUrl === "http://analytics.e2e.invalid"
+  if (analyticsUrl && analyticsUrl !== "/svc/usage" && !testIngest) {
     let url
     try {
       url = new URL(analyticsUrl)
@@ -74,6 +77,11 @@ export function checkMetricsArtifact(file, slot) {
   if (!["staging", "prod", "production", "preview", "dev"].includes(slot))
     throw new Error("Unknown deployment slot")
   const expected = ["prod", "production"].includes(slot) ? "production" : "staging"
+  if (!existsSync(file)) {
+    throw new Error(
+      "Metrics artifact missing: update or rebase the branch to include scripts/metrics, then rebuild the bundle",
+    )
+  }
   const target = JSON.parse(readFileSync(file, "utf8"))
   if (
     target.version !== 1 ||

@@ -495,10 +495,7 @@ step 3c). Steps mirror AS-1 → AS-8:
    `curl https://api.staging.zk.money/health` (DB-backed — a 200 proves
    Postgres is reachable), then POST a test event through the edge and confirm
    the stored `user_agent` is the client's, not "Amazon CloudFront".
-6. **Point the wallet at it** — set the GitHub repo variable
-   `WEB_WALLET_ZKMONEY_API_URL=https://api.staging.zk.money/v1/usage`; the next
-   web-wallet deploy from `next` bakes it in. Unset, the wallet's analytics
-   client is a silent no-op by design.
+6. **Configure the wallet proxy** — deploy with the tier’s `/svc/usage` route and matching ingest key, then verify events through that route. Hosted and desktop builds select this path automatically; `WEB_WALLET_ZKMONEY_API_URL` is no longer read. Follow [Metrics environments](../../docs/analytics/environments.md) for destination checks and rollout steps.
 
 ## Viewing logs
 

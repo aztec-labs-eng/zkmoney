@@ -37,7 +37,7 @@ export async function sendErrorReport(payload: ErrorModalPayload): Promise<boole
   try {
     const res = await fetch(`${analyticsUrl}/error-reports`, {
       method: "POST",
-      credentials: "omit",
+      credentials: "same-origin",
       headers: { "content-type": "text/plain" },
       body: JSON.stringify({
         title: payload.title,

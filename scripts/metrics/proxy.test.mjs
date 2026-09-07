@@ -11,7 +11,7 @@ const source = readFileSync(
   .replace(/^import .*from "@aws-sdk\/client-ssm";$/m, "")
   .replace("export const handler =", "globalThis.handler =")
 
-test("desktop can read a report receipt without exposing other proxy responses", async () => {
+test("cross-origin senders can read a report receipt without exposing other proxy responses", async () => {
   const prefix = "/obsidion/staging/web-wallet/"
   const values = {
     ZKMONEY_METRICS_KEY: "staging-key",

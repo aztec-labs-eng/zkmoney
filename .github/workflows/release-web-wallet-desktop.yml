@@ -190,7 +190,7 @@ jobs:
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           VITE_METRICS_ENVIRONMENT: ${{ github.event_name == 'push' && 'production' || 'staging' }}
-          VITE_ZKMONEY_API_URL: ${{ github.event_name == 'push' && 'https://wallet.zk.money/svc/usage' || 'https://wallet.staging.zk.money/svc/usage' }}
+          VITE_ZKMONEY_API_URL: /svc/usage
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: ./packages/web-wallet-desktop/scripts/build-web.sh
 
@@ -255,21 +255,10 @@ jobs:
       - name: Compose launcher config for the tier
         env:
           WW_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-        run: |
-          cat > "$RUNNER_TEMP/compose-config.cjs" <<'EOF'
-          const fs = require("fs")
-          const configPath = "config/default.json"
-          const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
-          config.hostname = process.env.WW_RP_ID
-          config.localPort = 0
-          config.proxies = {
-            // No /svc/enclave: the wallet dials the manifest's enclaveUrl directly. Config
-            // comes from the profile document, so no registry proxy exists either.
-          }
-          fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n")
-          console.log("composed launcher config:", JSON.stringify(config))
-          EOF
-          node "$RUNNER_TEMP/compose-config.cjs"
+          METRICS_SLOT: ${{ github.event_name == 'push' && 'prod' || 'staging' }}
+        run:
+          node ../../scripts/metrics/desktop.mjs config/default.json web/metrics-target.json
+          "$METRICS_SLOT" "$WW_RP_ID"
 
       # Code signing activates when a credential set is complete and degrades to unsigned builds
       # when it is entirely absent, so releases never block on credential procurement. Every set

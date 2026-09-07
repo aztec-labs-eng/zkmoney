@@ -108,39 +108,42 @@ describe("base metrics identifier", () => {
     expect(sid).not.toBe("legacy-sid")
   })
 
-  it("never sends the base id — events and reports carry only their own derived id", async () => {
-    vi.resetModules()
-    vi.stubEnv("VITE_ZKMONEY_API_URL", "http://api.test")
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-    localStorage.setItem("zkm_bid", KNOWN_BASE)
-    try {
-      const analytics = await import("../src/lib/analytics")
-      analytics.bindAnalyticsConsent(() => true)
-      analytics.fireEvent("send_submitted", { flow: "send" })
-      const { sendErrorReport: freshSendErrorReport } = await import(
-        "../src/errors/shareErrorReport"
-      )
-      await expect(freshSendErrorReport({ title: "t", message: "m" })).resolves.toBe(true)
-      expect(fetchSpy).toHaveBeenCalledTimes(2)
-      for (const [, init] of fetchSpy.mock.calls) {
-        expect(init?.headers).toEqual({ "content-type": "text/plain" })
-        expect(init?.credentials).toBe("omit")
-      }
-      const bodies = fetchSpy.mock.calls.map(
-        ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
-      )
-      for (const body of bodies) expect(body).not.toContain(KNOWN_BASE)
-      expect(bodies[0]).toContain(KNOWN_SID)
-      expect(bodies[0]).not.toContain(KNOWN_RID)
-      expect(bodies[1]).toContain(KNOWN_RID)
-      expect(bodies[1]).not.toContain(KNOWN_SID)
-    } finally {
-      fetchSpy.mockRestore()
-      vi.unstubAllEnvs()
+  it.each(["http://api.test", "/svc/usage"])(
+    "events and reports to %s send only their own derived id",
+    async (endpoint) => {
       vi.resetModules()
-      localStorage.removeItem("zkm_bid")
-    }
-  })
+      vi.stubEnv("VITE_ZKMONEY_API_URL", endpoint)
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
+      localStorage.setItem("zkm_bid", KNOWN_BASE)
+      try {
+        const analytics = await import("../src/lib/analytics")
+        analytics.bindAnalyticsConsent(() => true)
+        analytics.fireEvent("send_submitted", { flow: "send" })
+        const { sendErrorReport: freshSendErrorReport } = await import(
+          "../src/errors/shareErrorReport"
+        )
+        await expect(freshSendErrorReport({ title: "t", message: "m" })).resolves.toBe(true)
+        expect(fetchSpy).toHaveBeenCalledTimes(2)
+        for (const [, init] of fetchSpy.mock.calls) {
+          expect(init?.headers).toEqual({ "content-type": "text/plain" })
+          expect(init?.credentials).toBe("same-origin")
+        }
+        const bodies = fetchSpy.mock.calls.map(
+          ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
+        )
+        for (const body of bodies) expect(body).not.toContain(KNOWN_BASE)
+        expect(bodies[0]).toContain(KNOWN_SID)
+        expect(bodies[0]).not.toContain(KNOWN_RID)
+        expect(bodies[1]).toContain(KNOWN_RID)
+        expect(bodies[1]).not.toContain(KNOWN_SID)
+      } finally {
+        fetchSpy.mockRestore()
+        vi.unstubAllEnvs()
+        vi.resetModules()
+        localStorage.removeItem("zkm_bid")
+      }
+    },
+  )
 })
 
 // Private mode / quota exhaustion / disabled storage: the id helpers must degrade to a stable

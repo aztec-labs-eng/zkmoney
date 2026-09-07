@@ -247,6 +247,7 @@ async function main() {
       spaFallback: true,
       proxies: {
         "/svc/enclave": `http://127.0.0.1:${fake.port}`,
+        "/svc/usage": `http://127.0.0.1:${fake.port}/svc/usage`,
       },
       injectEndpoints: () => ({ l1RpcUrl: "https://override.example/rpc" }),
       injectBridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),
@@ -264,6 +265,23 @@ async function main() {
       },
     })
     const port = await listenOnLoopback(server)
+
+    // Tier builds forward metrics through Node, outside Chrome's hostname mapping.
+    for (const endpoint of ["events", "paylink-events", "error-reports"]) {
+      const body = JSON.stringify({ fixture: endpoint })
+      const response = await request(port, hostname, `/svc/usage/${endpoint}`, {
+        method: "POST",
+        body,
+      })
+      assert.equal(response.statusCode, 200)
+      assert.deepEqual(JSON.parse(response.body), { ok: true })
+      assert.deepEqual(fake.seen.pop(), {
+        method: "POST",
+        url: `/svc/usage/${endpoint}`,
+        host: `127.0.0.1:${fake.port}`,
+        body,
+      })
+    }
 
     // index: 200 + crossOriginIsolated header pair, no CSP by default, endpoint
     // injection present ahead of the content with an accurate Content-Length
@@ -336,7 +354,6 @@ async function main() {
     const settingsGetOnly = await request(port, hostname, "/desktop-settings/save")
     assert.equal(settingsGetOnly.statusCode, 405)
 
-
     const nested = await request(port, hostname, "/contacts/someone/send")
     assert.equal(nested.statusCode, 200)
     assert.match(nested.body, /fixture wallet/)
@@ -373,7 +390,6 @@ async function main() {
     assert.equal(fake.seen[0].method, "POST")
     assert.equal(fake.seen[0].host, `127.0.0.1:${fake.port}`)
     assert.equal(JSON.parse(fake.seen[0].body).method, "ping")
-
 
     // L1 submit bridge: validation, lifecycle, wallet-origin routes, helper listener
     const validTx = {

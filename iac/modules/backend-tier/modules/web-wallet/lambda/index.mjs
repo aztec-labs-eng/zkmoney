@@ -88,7 +88,7 @@ export const handler = async (event) => {
     statusCode: upstream.status,
     headers: {
       "content-type": upstream.headers.get("content-type") ?? "application/json",
-      // Desktop reports use a cookie-free simple POST and need to read the acceptance status.
+      // Cross-origin reports use a cookie-free simple POST and need to read the acceptance status.
       ...(name === "usage" && subpath === "/error-reports"
         ? { "access-control-allow-origin": "*" }
         : {}),

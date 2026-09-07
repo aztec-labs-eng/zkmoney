@@ -235,8 +235,8 @@ function postJson(path: string, body: Record<string, unknown>): void {
     void fetch(`${analyticsUrl}${path}`, {
       method: "POST",
       keepalive: true,
-      credentials: "omit",
-      // Desktop sends through the hosted wallet proxy. A simple POST avoids a CORS preflight.
+      credentials: "same-origin",
+      // Absolute proxy overrides use a simple POST to avoid a CORS preflight.
       headers: { "content-type": "text/plain" },
       body: JSON.stringify(body),
     }).catch(() => {})
