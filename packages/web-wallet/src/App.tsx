@@ -59,6 +59,7 @@ import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contact
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice } from "./ui/BakedProfileNotice"
+import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
@@ -319,7 +320,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
               )}
               <PxeBootProvider>
                 <BrowserRouter>
-                  <Routes>
+                  <ScanNavigationProvider><Routes>
                     {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
                 PXE gate on purpose: it renders in a popup that only relays the token to its
                 opener, so booting a PXE there would be a multi-second stall for a window about to
@@ -392,7 +393,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                         <Route path="*" element={<NotFoundScreen />} />
                       </Route>
                     </Route>
-                  </Routes>
+                  </Routes></ScanNavigationProvider>
                 </BrowserRouter>
                 {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
                 <ErrorModalHost />

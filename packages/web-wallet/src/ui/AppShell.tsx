@@ -10,7 +10,7 @@ import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
 import { ScannerModal } from "../features/scan/ScannerModal"
 import { scanPayload } from "../features/scan/scanPayload"
-import { ScanNavigationProvider, useScanNavigation } from "../features/scan/ScanNavigation"
+import { useScanNavigation } from "../features/scan/ScanNavigation"
 import { useScanShare } from "../features/scan/useScanShare"
 import glow from "../assets/home/glow.svg"
 import { BrandLockup } from "./BrandLockup"
@@ -43,12 +43,10 @@ import "./shell.css"
  */
 export function AppShell({ notice }: { notice?: ReactNode }) {
   return (
-    <ScanNavigationProvider>
-      <ZkMoneyRoot flush style={{ minHeight: "100dvh" }}>
-        {notice}
-        <Outlet />
-      </ZkMoneyRoot>
-    </ScanNavigationProvider>
+    <ZkMoneyRoot flush style={{ minHeight: "100dvh" }}>
+      {notice}
+      <Outlet />
+    </ZkMoneyRoot>
   )
 }
 
