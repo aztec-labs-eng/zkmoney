@@ -187,7 +187,7 @@ test("source approval cannot be embedded in a specification or lose its input id
 test("reconciliation binds original assertions to real states and pinned focused tests", async (t) => {
   const f = await repoFixture(t)
   const data = {
-    schemaVersion: 1, counts: { originalAssertions: 1, phase0Regressions: 0 },
+    schemaVersion: 1, counts: { originalAssertions: 1, phase0Regressions: 0, withCaptureStates: 1, withFocusedTests: 1 },
     testFiles: [{ path: "fixture.txt", sha256: hash("synthetic fixture input") }],
     assertions: [{ id: "original-1", description: "Synthetic original assertion", limits: "No actual wallet evidence", status: "planned_not_verified", captureStates: [{ planId: "test", files: ["screen.png"] }], focusedTests: [{ path: "fixture.txt" }], externalGateIds: ["device"] }],
     phase0Regressions: [],
@@ -204,9 +204,11 @@ test("reconciliation binds original assertions to real states and pinned focused
     (m) => { m.reconciliation.data.assertions[0].status = "pass" },
     (m) => { m.reconciliation.data.assertions.push(m.reconciliation.data.assertions[0]); m.reconciliation.data.counts.originalAssertions++ },
     (m) => { m.assertions = [] },
+    (m) => { m.reconciliation.data.counts.withFocusedTests = 2 },
+    (m) => { m.reconciliation.data.counts.withCaptureStates = 0 },
   ]) {
     const changed = structuredClone(manifest)
     mutate(changed)
-    assert.throws(() => validateManifest(changed), /capture state|Focused test|declare acceptance|Duplicate reconciliation|assertion cells/)
+    assert.throws(() => validateManifest(changed), /capture state|Focused test|declare acceptance|Duplicate reconciliation|assertion cells|coverage counts/)
   }
 })

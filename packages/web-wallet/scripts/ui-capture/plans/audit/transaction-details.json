@@ -1,6 +1,6 @@
 {
   "scenario": "activity",
-  "path": "/activity",
+  "path": "/activity?flowFixture=success",
   "ready": {
     "role": "button",
     "name": "Open transaction details",
@@ -89,7 +89,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Reclaim funds",
+      "name": "Reclaim",
       "exact": true
     },
     {

@@ -42,4 +42,5 @@ export function validateReconciliation(manifest) {
     for (const test of assertion.focusedTests ?? []) requireThat(testPaths.has(test.path), `Unpinned focused test: ${test.path}`)
     for (const gate of assertion.externalGateIds ?? []) requireThat(manifest.externalGates.some((entry) => entry.id === gate), `Unknown assertion external gate: ${gate}`)
   }
+  requireThat(data.counts.withCaptureStates === data.assertions.filter((entry) => entry.captureStates.length > 0).length && data.counts.withFocusedTests === data.assertions.filter((entry) => (entry.focusedTests ?? []).length > 0).length, "Reconciliation coverage counts differ")
 }

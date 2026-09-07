@@ -56,6 +56,8 @@ Aggregation rejects missing, duplicate or unexpected cells; failed steps; missin
 
 Each screenshot and required recording needs a separate inspection entry bound to its cell, report hash, receipt hash and media hash. Review timestamps must follow capture completion. Review records are explicit attestations: the tool cannot prove that someone actually viewed the media. Document width and sheet bounds are only geometry checks. Review content, clipping, readable text, controls, focus, navigation and state interpretation through actual visual inspection and focused behavioral evidence.
 
+Aggregation emits `assertionCoverage` for all original assertions and Phase 0 regressions. It counts only the exact referenced screenshots across every required cell. `complete` means those screenshot inspections are present; it does not certify the assertion’s behavioral or external claims. `pending` lists missing inspections, `test-only` retains focused-test references without inferring execution, and `limits-only` is also listed separately for review. Nearby screenshots cannot satisfy another named state.
+
 `localEvidenceComplete` means every required capture and inspection record passed these checks. `finalAcceptance` also requires `final-integrated` scope and every external gate to pass. A pre-final implementation check can never produce final acceptance. External gate passes require a named owner, exact `sourceCommit`, `checkedAt`, notes and hashed local evidence files at absolute paths outside repositories under `/tmp`. Device, design, deployed origin, effective camera policy, preview workflow, live transaction requirements and Randy-owned ULT-826 report publication remain pending until their actual evidence exists. A successful workflow that skipped deployment is not a deployed preview. An unauthenticated foundation-preview 401 response is not evidence of the authenticated final app's camera policy.
 
 Historical owner evidence is linked under `historicalEvidence` and never counted as a newly run cell. Preserve the original capture commits and hashes even when the code was later rebased. The original ULT-784 manifest contains mixed fbecb/d27/f901 source identities. The ready-quote plan records its original manager input hash and f901 source, but its final audit cell must use the new committed plan on the final released source.
@@ -69,6 +71,8 @@ Historical owner evidence is linked under `historicalEvidence` and never counted
 Some original assertions combine independently checked claims. For example, cached demo assets do not mark live assets loaded, so zero and invalid amount forms have captures while insufficient-balance guards retain focused-test evidence. The first transaction detail is a seeded pending 18 DAI send; the Received filter opens a stored 120 DAI receipt. A request retry reloads into the same forced dependency stall. None establishes live readiness or transaction completion. `localEvidenceComplete` describes the required capture and inspection records; the original behavior assertions and their external limits must also be read before any broader sign-off.
 
 ## New plan scope
+
+The table below describes the original bounded plans. The complete current plan list and each plan’s evidence class and limits are in `final-spec.json`; `assertions.json` maps the later form, retry, empty-state, transaction, support, login and environment plans to the original assertions.
 
 | Plan | Evidence and limits |
 | --- | --- |

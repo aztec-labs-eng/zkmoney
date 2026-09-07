@@ -8220,27 +8220,14 @@
         {
           "planId": "panels",
           "files": [
-            "bug-report.png",
-            "conversation.png",
-            "receive.png",
-            "registration-bottom.png",
-            "registration.png",
-            "request-link.png",
-            "send-amount.png",
-            "send-confirm.png",
-            "send.png",
-            "settings.png",
             "withdraw.png"
           ]
         },
         {
           "planId": "withdraw-amount-guards",
           "files": [
-            "cleared.png",
-            "closed-to-recipient.png",
             "invalid-recipient.png",
-            "review.png",
-            "zero.png"
+            "closed-to-recipient.png"
           ]
         }
       ],
@@ -8261,12 +8248,15 @@
         {
           "planId": "transaction-details",
           "files": [
-            "received-controls.png",
-            "received.png",
-            "reclaim-confirmation.png",
-            "reclaim-control.png",
-            "transaction-bottom.png",
-            "transaction.png"
+            "transaction.png",
+            "transaction-bottom.png"
+          ]
+        },
+        {
+          "planId": "withdrawal-recovery",
+          "files": [
+            "delayed-detail.png",
+            "delayed-detail-controls.png"
           ]
         }
       ],
@@ -8286,31 +8276,14 @@
         {
           "planId": "shell",
           "files": [
-            "activity.png",
-            "home.png",
-            "menu-end.png",
-            "menu.png",
-            "notifications.png",
-            "pending.png",
-            "search.png",
-            "transactions.png"
+            "activity.png"
           ]
         },
         {
           "planId": "deposit-recovery",
           "files": [
-            "above-cap-detail-controls.png",
-            "above-cap-detail.png",
-            "above-cap-form-controls.png",
-            "above-cap-form.png",
-            "below-fee-detail-controls.png",
             "below-fee-detail.png",
-            "below-fee-form-controls.png",
-            "below-fee-form.png",
-            "stuck-sweep-detail-controls.png",
-            "stuck-sweep-detail.png",
-            "stuck-sweep-form-controls.png",
-            "stuck-sweep-form.png"
+            "above-cap-detail.png"
           ]
         }
       ],
@@ -8331,13 +8304,7 @@
           "planId": "shell",
           "files": [
             "activity.png",
-            "home.png",
-            "menu-end.png",
-            "menu.png",
-            "notifications.png",
-            "pending.png",
-            "search.png",
-            "transactions.png"
+            "pending.png"
           ]
         }
       ],
@@ -8358,14 +8325,9 @@
         {
           "planId": "shell",
           "files": [
-            "activity.png",
             "home.png",
-            "menu-end.png",
-            "menu.png",
-            "notifications.png",
-            "pending.png",
-            "search.png",
-            "transactions.png"
+            "transactions.png",
+            "activity.png"
           ]
         }
       ],
@@ -8385,12 +8347,7 @@
         {
           "planId": "withdrawal-recovery",
           "files": [
-            "delayed-detail-controls.png",
-            "delayed-detail.png",
-            "manual-form-controls.png",
-            "manual-form.png",
-            "submitted-detail-controls.png",
-            "submitted-detail.png"
+            "delayed-detail-controls.png"
           ]
         }
       ],
@@ -8410,15 +8367,7 @@
         {
           "planId": "conversations",
           "files": [
-            "cancel-confirm.png",
-            "conversation-actions.png",
-            "conversation.png",
-            "l1-actions.png",
-            "l1-withdraw-prefill.png",
-            "request-0-bottom.png",
-            "request-0.png",
-            "request-1-bottom.png",
-            "request-1.png"
+            "conversation.png"
           ]
         }
       ],
@@ -8438,26 +8387,14 @@
         {
           "planId": "environment-baseline",
           "files": [
-            "create.png",
-            "home.png",
-            "paylink-amount.png",
-            "registration-bottom.png",
-            "registration.png"
+            "paylink-amount.png"
           ]
         },
         {
           "planId": "paylink-create-retry",
           "files": [
             "amount-note.png",
-            "created.png",
-            "creation-error.png",
-            "invalid-email.png",
-            "options-back.png",
-            "options.png",
-            "recovered.png",
-            "recovery-error.png",
-            "recovery-retry.png",
-            "review.png"
+            "options.png"
           ]
         }
       ],
@@ -8477,16 +8414,6 @@
         {
           "planId": "panels",
           "files": [
-            "bug-report.png",
-            "conversation.png",
-            "receive.png",
-            "registration-bottom.png",
-            "registration.png",
-            "request-link.png",
-            "send-amount.png",
-            "send-confirm.png",
-            "send.png",
-            "settings.png",
             "withdraw.png"
           ]
         }
@@ -8507,27 +8434,13 @@
         {
           "planId": "panels",
           "files": [
-            "bug-report.png",
-            "conversation.png",
-            "receive.png",
-            "registration-bottom.png",
-            "registration.png",
-            "request-link.png",
-            "send-amount.png",
-            "send-confirm.png",
-            "send.png",
-            "settings.png",
             "withdraw.png"
           ]
         },
         {
           "planId": "withdraw-amount-guards",
           "files": [
-            "cleared.png",
-            "closed-to-recipient.png",
-            "invalid-recipient.png",
-            "review.png",
-            "zero.png"
+            "cleared.png"
           ]
         }
       ],
@@ -8547,14 +8460,7 @@
         {
           "planId": "deposit",
           "files": [
-            "address.png",
-            "amount.png",
-            "one-time-warning.png",
-            "privacy.png",
-            "qr.png",
-            "review.png",
-            "submitted-detail.png",
-            "working.png"
+            "privacy.png"
           ]
         }
       ],
@@ -8574,8 +8480,6 @@
         {
           "planId": "carousel-consent-decline",
           "files": [
-            "consent-dismissed.png",
-            "consent.png",
             "slide-1.png",
             "slide-2.png",
             "slide-3.png"
@@ -8602,9 +8506,9 @@
           "planId": "requests-readiness",
           "files": [
             "connecting.png",
-            "registering.png",
+            "retry.png",
             "reloaded.png",
-            "retry.png"
+            "registering.png"
           ]
         }
       ],

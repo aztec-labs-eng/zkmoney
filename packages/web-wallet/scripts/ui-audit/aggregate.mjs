@@ -65,6 +65,40 @@ function validateReceipt(receipt, catalog, cell) {
   requireThat(isHash(receipt.report?.sha256) && Array.isArray(receipt.media), "Missing report/media hashes")
 }
 
+// Counts only accepted, hash-bound screenshot inspections. It never converts focused test
+// references, nearby images or external checks into behavioral acceptance.
+export function projectAssertionCoverage(manifest, runs) {
+  const data = manifest.reconciliation?.data
+  if (!data) return []
+  const byCell = new Map(runs.map((run) => [run.cell.id, run]))
+  return [...data.assertions, ...data.phase0Regressions].map((assertion) => {
+    const cells = new Set()
+    let mediaRequired = 0
+    let mediaPassed = 0
+    const missingMedia = []
+    for (const reference of assertion.captureStates) {
+      for (const cell of manifest.cells.filter((entry) => entry.planId === reference.planId)) {
+        cells.add(cell.id)
+        const run = byCell.get(cell.id)
+        for (const file of reference.files) {
+          mediaRequired++
+          const expected = run && path.join(path.dirname(run.report.path), file)
+          const inspected = run?.media.some((item) => item.kind === "screenshot" && item.file === expected && item.visualStatus === "pass")
+          if (inspected) mediaPassed++
+          else missingMedia.push({ cellId: cell.id, file })
+        }
+      }
+    }
+    const focusedTests = assertion.focusedTests ?? []
+    return {
+      id: assertion.id, description: assertion.description, cells: [...cells], mediaRequired, mediaPassed, missingMedia,
+      focusedTests, externalGateIds: assertion.externalGateIds ?? [], limits: assertion.limits,
+      status: mediaRequired > 0 ? (mediaPassed === mediaRequired ? "complete" : "pending") : focusedTests.length > 0 ? "test-only" : "limits-only",
+      scope: "Referenced screenshot inspection coverage only; this is not a behavioral, live-operation or external acceptance verdict.",
+    }
+  })
+}
+
 export async function aggregate({ manifestFile, runRoots, inspectionsFile }) {
   const catalog = await readJson(manifestFile)
   const manifest = validateManifest(catalog.value)
@@ -150,6 +184,7 @@ export async function aggregate({ manifestFile, runRoots, inspectionsFile }) {
     } else if (entry?.verdict === "fail") status = "fail"
     externalGates.push({ ...gate, status, suppliedAcceptance: entry ?? null, evidence: records })
   }
+  const assertionCoverage = projectAssertionCoverage(manifest, runs)
   const localEvidenceComplete = errors.length === 0 && runs.length === manifest.cells.length
   return {
     schemaVersion: 1, generatedAt: new Date().toISOString(), scope: manifest.scope,
@@ -159,7 +194,8 @@ export async function aggregate({ manifestFile, runRoots, inspectionsFile }) {
     localEvidenceComplete,
     finalAcceptance: manifest.scope === "final-integrated" && localEvidenceComplete && externalGates.every((gate) => gate.status === "pass"),
     counts: { expectedCells: manifest.cells.length, acceptedRuntimeCells: runs.length, screenshots: runs.reduce((sum, run) => sum + run.report.data.screenshots.length, 0), recordings: runs.reduce((sum, run) => sum + run.report.data.videos.length, 0) },
-    errors, runs, externalGates, inspectionTemplate,
+    errors, runs, externalGates, inspectionTemplate, assertionCoverage,
+    limitsOnlyAssertions: assertionCoverage.filter((entry) => entry.status === "limits-only"),
     historicalEvidence: manifest.historicalEvidence ?? [],
     limitations: ["Capture evidence covers fixture rendering and navigation. It does not establish live transaction completion or physical device behavior.", "Geometry checks establish document width and recorded sheet bounds. Layout, content, focus, and interaction acceptance require separate inspection or focused tests.", "Visual passes are explicit reviewer records bound to these exact report and media bytes; the tool cannot independently establish that a reviewer viewed them."]
   }

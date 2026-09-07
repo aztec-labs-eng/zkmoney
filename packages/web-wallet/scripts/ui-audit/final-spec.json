@@ -5711,20 +5711,20 @@
       "cellIds": [
         "panels/1280x832-dark",
         "panels/1280x832-light",
-        "panels/390x667-dark",
         "panels/390x667-dark-insets",
-        "panels/390x667-light",
+        "panels/800x700-dark",
         "panels/390x844-dark",
         "panels/390x844-light",
         "panels/402x879-dark",
         "panels/402x879-light",
-        "panels/800x700-dark",
-        "withdraw-amount-guards/390x667-dark",
-        "withdraw-amount-guards/390x667-light",
+        "panels/390x667-dark",
+        "panels/390x667-light",
         "withdraw-amount-guards/390x844-dark",
         "withdraw-amount-guards/390x844-light",
         "withdraw-amount-guards/402x879-dark",
-        "withdraw-amount-guards/402x879-light"
+        "withdraw-amount-guards/402x879-light",
+        "withdraw-amount-guards/390x667-dark",
+        "withdraw-amount-guards/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5734,13 +5734,19 @@
       "description": "Pending transaction status fact row grows; settle opening animation before comparison",
       "cellIds": [
         "transaction-details/1280x832-dark",
-        "transaction-details/390x667-dark",
         "transaction-details/390x667-dark-insets",
-        "transaction-details/390x667-light",
+        "withdrawal-recovery/390x844-dark",
+        "withdrawal-recovery/390x844-light",
+        "withdrawal-recovery/402x879-dark",
+        "withdrawal-recovery/402x879-light",
+        "withdrawal-recovery/390x667-dark",
+        "withdrawal-recovery/390x667-light",
         "transaction-details/390x844-dark",
         "transaction-details/390x844-light",
         "transaction-details/402x879-dark",
-        "transaction-details/402x879-light"
+        "transaction-details/402x879-light",
+        "transaction-details/390x667-dark",
+        "transaction-details/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5749,20 +5755,20 @@
       "id": "F3",
       "description": "Activity and recovery address titles retain useful characters",
       "cellIds": [
-        "deposit-recovery/390x667-dark",
-        "deposit-recovery/390x667-light",
+        "shell/390x667-dark-insets",
+        "shell/402x678-dark-figma-content",
         "deposit-recovery/390x844-dark",
         "deposit-recovery/390x844-light",
         "deposit-recovery/402x879-dark",
         "deposit-recovery/402x879-light",
-        "shell/390x667-dark",
-        "shell/390x667-dark-insets",
-        "shell/390x667-light",
+        "deposit-recovery/390x667-dark",
+        "deposit-recovery/390x667-light",
         "shell/390x844-dark",
         "shell/390x844-light",
-        "shell/402x678-dark-figma-content",
         "shell/402x879-dark",
-        "shell/402x879-light"
+        "shell/402x879-light",
+        "shell/390x667-dark",
+        "shell/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5771,14 +5777,14 @@
       "id": "F4",
       "description": "Request counterparty tag retains more than bare @",
       "cellIds": [
-        "shell/390x667-dark",
         "shell/390x667-dark-insets",
-        "shell/390x667-light",
+        "shell/402x678-dark-figma-content",
         "shell/390x844-dark",
         "shell/390x844-light",
-        "shell/402x678-dark-figma-content",
         "shell/402x879-dark",
-        "shell/402x879-light"
+        "shell/402x879-light",
+        "shell/390x667-dark",
+        "shell/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5787,14 +5793,14 @@
       "id": "F5",
       "description": "Paylink/request label remains useful on Home and feed",
       "cellIds": [
-        "shell/390x667-dark",
         "shell/390x667-dark-insets",
-        "shell/390x667-light",
+        "shell/402x678-dark-figma-content",
         "shell/390x844-dark",
         "shell/390x844-light",
-        "shell/402x678-dark-figma-content",
         "shell/402x879-dark",
-        "shell/402x879-light"
+        "shell/402x879-light",
+        "shell/390x667-dark",
+        "shell/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5803,12 +5809,12 @@
       "id": "F6",
       "description": "Check again and Finalize manually wrap as whole actions",
       "cellIds": [
-        "withdrawal-recovery/390x667-dark",
-        "withdrawal-recovery/390x667-light",
         "withdrawal-recovery/390x844-dark",
         "withdrawal-recovery/390x844-light",
         "withdrawal-recovery/402x879-dark",
-        "withdrawal-recovery/402x879-light"
+        "withdrawal-recovery/402x879-light",
+        "withdrawal-recovery/390x667-dark",
+        "withdrawal-recovery/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5817,12 +5823,12 @@
       "id": "F7",
       "description": "Pending conversation tick muted; mined tick success colored",
       "cellIds": [
-        "conversations/390x667-dark",
-        "conversations/390x667-light",
         "conversations/390x844-dark",
         "conversations/390x844-light",
         "conversations/402x879-dark",
-        "conversations/402x879-light"
+        "conversations/402x879-light",
+        "conversations/390x667-dark",
+        "conversations/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5831,19 +5837,19 @@
       "id": "F8",
       "description": "New-paylink Next reachable by internal scroll plus bottom inset; old caption caused apparent clipping",
       "cellIds": [
+        "environment-baseline/639x832-dark",
+        "environment-baseline/640x832-dark",
+        "environment-baseline/641x832-dark",
         "environment-baseline/1180x832-dark",
         "environment-baseline/1181x832-dark",
         "environment-baseline/1280x832-dark",
         "environment-baseline/1280x832-light",
-        "environment-baseline/639x832-dark",
-        "environment-baseline/640x832-dark",
-        "environment-baseline/641x832-dark",
-        "paylink-create-retry/390x667-dark",
-        "paylink-create-retry/390x667-light",
         "paylink-create-retry/390x844-dark",
         "paylink-create-retry/390x844-light",
         "paylink-create-retry/402x879-dark",
-        "paylink-create-retry/402x879-light"
+        "paylink-create-retry/402x879-light",
+        "paylink-create-retry/390x667-dark",
+        "paylink-create-retry/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5854,14 +5860,14 @@
       "cellIds": [
         "panels/1280x832-dark",
         "panels/1280x832-light",
-        "panels/390x667-dark",
         "panels/390x667-dark-insets",
-        "panels/390x667-light",
+        "panels/800x700-dark",
         "panels/390x844-dark",
         "panels/390x844-light",
         "panels/402x879-dark",
         "panels/402x879-light",
-        "panels/800x700-dark"
+        "panels/390x667-dark",
+        "panels/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5872,20 +5878,20 @@
       "cellIds": [
         "panels/1280x832-dark",
         "panels/1280x832-light",
-        "panels/390x667-dark",
         "panels/390x667-dark-insets",
-        "panels/390x667-light",
+        "panels/800x700-dark",
         "panels/390x844-dark",
         "panels/390x844-light",
         "panels/402x879-dark",
         "panels/402x879-light",
-        "panels/800x700-dark",
-        "withdraw-amount-guards/390x667-dark",
-        "withdraw-amount-guards/390x667-light",
+        "panels/390x667-dark",
+        "panels/390x667-light",
         "withdraw-amount-guards/390x844-dark",
         "withdraw-amount-guards/390x844-light",
         "withdraw-amount-guards/402x879-dark",
-        "withdraw-amount-guards/402x879-light"
+        "withdraw-amount-guards/402x879-light",
+        "withdraw-amount-guards/390x667-dark",
+        "withdraw-amount-guards/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5895,13 +5901,13 @@
       "description": "Deposit privacy Got it retains safe-area clearance",
       "cellIds": [
         "deposit/1280x832-dark",
-        "deposit/390x667-dark",
         "deposit/390x667-dark-insets",
-        "deposit/390x667-light",
         "deposit/390x844-dark",
         "deposit/390x844-light",
         "deposit/402x879-dark",
-        "deposit/402x879-light"
+        "deposit/402x879-light",
+        "deposit/390x667-dark",
+        "deposit/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5910,12 +5916,12 @@
       "id": "F12",
       "description": "Long-tag onboarding carousel title wraps/clamps without full-bleed overflow",
       "cellIds": [
-        "carousel-consent-decline/390x667-dark",
-        "carousel-consent-decline/390x667-light",
         "carousel-consent-decline/390x844-dark",
         "carousel-consent-decline/390x844-light",
         "carousel-consent-decline/402x879-dark",
-        "carousel-consent-decline/402x879-light"
+        "carousel-consent-decline/402x879-light",
+        "carousel-consent-decline/390x667-dark",
+        "carousel-consent-decline/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
@@ -5924,12 +5930,12 @@
       "id": "F13",
       "description": "Async dependency stall offers Retry connection after 15s; registering tag remains separate",
       "cellIds": [
-        "requests-readiness/390x667-dark",
-        "requests-readiness/390x667-light",
         "requests-readiness/390x844-dark",
         "requests-readiness/390x844-light",
         "requests-readiness/402x879-dark",
-        "requests-readiness/402x879-light"
+        "requests-readiness/402x879-light",
+        "requests-readiness/390x667-dark",
+        "requests-readiness/390x667-light"
       ],
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
