@@ -14,9 +14,8 @@ import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "@obsidion/passke
 import { verifyAdmission } from "../identity/admission"
 
 /**
- * The anchors a browser that has never held an account can ask. There is one: the L1 Registry
- * record registration wrote. The account contract is private, so nothing on L2 can be looked up,
- * and a nameless account has no record here at all.
+ * The anchors a browser that has never held an account can ask. There is one, the L1 Registry
+ * record: the account contract is private, so nothing on L2 can be looked up.
  */
 export async function recoveryAnchorTiers(config: WebWalletConfig): Promise<AnchorTier[]> {
   const tuple = await getOxideTuple(config)
@@ -36,10 +35,9 @@ export async function recoveryAnchorTiers(config: WebWalletConfig): Promise<Anch
 }
 
 /**
- * The campaign's own record of the signup, for a hand-off whose deposit has not registered the
- * name yet. The campaign signed the user up under the bootstrap key it derived from the same
- * passkey, so it has seen exactly one candidate: granted or queued is `anchored`, never-seen is
- * `absent`, and a campaign that cannot answer aborts the flow.
+ * The campaign's own record of the signup, for a hand-off whose deposit has not registered the name
+ * yet. It signed the user up under a bootstrap key from the same passkey, so it has seen exactly
+ * one candidate. A campaign that cannot answer aborts the flow.
  */
 export function campaignCandidateProbe(verify = verifyAdmission): CandidateProbe {
   return async (msk) => {
@@ -51,10 +49,7 @@ export function campaignCandidateProbe(verify = verifyAdmission): CandidateProbe
   }
 }
 
-/**
- * The hand-off's anchors: the Registry, then the campaign's signup record wherever a campaign is
- * configured, whether or not its admission gate is armed.
- */
+/** The hand-off's anchors: the Registry, then the campaign's signup record wherever one is configured. */
 export async function handoffAnchorTiers(config: WebWalletConfig): Promise<AnchorTier[]> {
   const tiers = await recoveryAnchorTiers(config)
   if (config.campaignUrl) tiers.push({ name: "campaign", probes: [campaignCandidateProbe()] })

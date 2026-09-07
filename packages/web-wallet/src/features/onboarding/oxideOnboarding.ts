@@ -117,13 +117,11 @@ async function persistAccount(account: ObsidionAccount, credentialId: string, pu
 }
 
 /**
- * Adopt a resolved candidate: rebuild the account on this wallet, record the breadcrumb, then
- * commit the MSK and persist the account record — the shared tail of every recovery flow. Only
- * called with a candidate an anchor named. Everything that can fail runs before the session
- * switches, and the identity-map record precedes the commit so a failure after it still leaves a
- * record the next unlock verifies against. `beforeCommit` runs once the account and its record
- * exist and before storage moves to the new account: the last moment the previous account's
- * records can be closed where they live.
+ * Adopt a resolved candidate — the shared tail of every recovery flow, only ever called with a
+ * candidate an anchor named. Everything that can fail runs before the session switches, and the
+ * identity-map record precedes the commit so a later failure still leaves a record the next unlock
+ * verifies against. `beforeCommit` is the last moment the previous account's records can be closed
+ * where they live.
  */
 async function adoptRecoveredAccount(
   wallet: ObsidionWallet,
@@ -187,10 +185,8 @@ export class PasskeyMismatchError extends PasskeyPolicyError {
  * What a hand-off can tell the wallet about an existing passkey so entering is a single prompt:
  * the credential to assert with, and its public key (raw 64-byte `x||y`, hex), which saves the
  * second assertion that would otherwise recover it. Both are checked against the signature; a
- * hint that does not match throws rather than selecting a key. `expectedL2Address` and
- * `policyVersion` come from a campaign that already follows this wallet's slot rule; the address
- * only orders and narrows the candidates, it never anchors one on its own. `discover` leaves the
- * browser's list open instead of naming a credential.
+ * hint that does not match throws rather than selecting a key. `expectedL2Address` only orders and
+ * narrows the candidates, never anchors one. `discover` leaves the browser's list open.
  */
 export interface PasskeyHints {
   credentialId?: string
@@ -214,10 +210,7 @@ export type CeremonyRequest = {
   handoff?: boolean
 }
 
-/**
- * Where the key comes from, decided without a ceremony: material the campaign bridge left for
- * this hand-off, the key this session already holds, or a ceremony described by `request`.
- */
+/** Where the key comes from: bridge material, the key this session holds, or `request`'s ceremony. */
 export type KeySource =
   | { kind: "handoff"; result: RecoverPasskeyResult }
   | { kind: "cache"; result: RecoverPasskeyResult }
@@ -309,10 +302,9 @@ async function candidateDeriving(
 }
 
 /**
- * Reuse an EXISTING passkey for an account this browser already knows the address of (a pending
- * registration's `l2Address`, or a nameless identity's) instead of minting a fresh credential.
- * Both candidate keys are derived and the one that reproduces `expectedL2Address` is adopted; when
- * neither does, `PasskeyMismatchError` is thrown having mutated nothing.
+ * Reuse an EXISTING passkey for an account this browser already knows the address of, rather than
+ * minting a credential. The candidate reproducing `expectedL2Address` is adopted; when neither
+ * does, `PasskeyMismatchError` is thrown having mutated nothing.
  */
 export async function reusePasskeyAccount(
   wallet: ObsidionWallet,
@@ -335,12 +327,10 @@ export interface ResolvedHandoff {
 }
 
 /**
- * Resolve a passkey this browser has no address for: a campaign hand-off, or a returning user
- * with no local record. The candidates go through the hand-off's anchor tiers (the Registry, then
- * the campaign's signup record); a hand-off address, when it names one candidate, orders the
- * candidates and narrows the probes to that one. No anchor → `NoWalletForPasskeyError`. Writes
- * nothing, so the caller can settle what else this origin holds before `adoptHandoff` switches
- * the session.
+ * Resolve a passkey this browser has no address for: a campaign hand-off, or a returning user with
+ * no local record. Candidates go through the anchor tiers — the Registry, then the campaign's
+ * signup record — and no anchor means `NoWalletForPasskeyError`. Writes nothing, so the caller can
+ * settle what else this origin holds before `adoptHandoff` switches the session.
  */
 export async function resolveHandoff(
   wallet: ObsidionWallet,
@@ -397,10 +387,9 @@ const addressHint = (value: string | undefined) =>
   value && /^0x[0-9a-fA-F]{64}$/.test(value) ? value.toLowerCase() : undefined
 
 /**
- * A hand-off address is a prefilter: when one candidate derives it, that candidate is probed first
- * and alone. A malformed hint, one matching neither candidate, or a browser holding its own record
- * for the passkey leaves the set whole. It never anchors, because both candidates come from the
- * user's own passkey and a stale or altered link could name the sibling.
+ * A hand-off address is a prefilter: a candidate deriving it is probed first and alone, and anything
+ * less certain leaves the set whole. It never anchors — both candidates come from the user's own
+ * passkey, so a stale or altered link could name the sibling.
  */
 async function narrowToHint(
   recovered: RecoverPasskeyResult,
@@ -656,12 +645,11 @@ export function setupPubkeyHalves(pubkeyHex: string): { x: number[]; y: number[]
 
 /**
  * Returning user, passkey-first: assert the passkey, derive both candidate keys, and let the
- * anchors say which one is the account — this browser's record if it has one, else the L1
- * Registry record for the OxideAccount each candidate's bootstrap key predicts. A resolved claim
- * re-registers the account and rebuilds the local records a browser-data wipe destroyed. Only the
- * tag's HASH lives on-chain, so the plaintext still needs a source: a `handle` from the claim
- * link enters directly when its hash matches; otherwise the caller confirms. No anchor →
- * `unknown`, with nothing committed or written.
+ * anchors say which is the account — this browser's record, else the L1 Registry record for the
+ * OxideAccount each candidate's bootstrap key predicts. A resolved claim re-registers the account
+ * and rebuilds the local records a browser-data wipe destroyed. Only the tag's HASH lives on-chain,
+ * so the plaintext still needs a source: a matching `handle` from the claim link enters directly,
+ * otherwise the caller confirms. No anchor → `unknown`, with nothing committed or written.
  */
 export async function enterWithPasskey(
   wallet: ObsidionWallet,
@@ -689,9 +677,8 @@ export async function enterWithPasskey(
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = usertagFor(config.rpId, recovered.credentialId)
 
-  // The Registry record names the claim: the MSK's bootstrap key CREATE2-predicts the
-  // OxideAccount, and `nameOf[account]` carries the tag's hash. A resolved candidate with a zero
-  // record is a nameless account this browser already knew.
+  // The MSK's bootstrap key CREATE2-predicts the OxideAccount, and `nameOf[account]` carries the
+  // tag's hash. A resolved candidate with a zero record is a nameless account this browser knew.
   const predicted = await l1.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
   const nameHash = await l1.readNameOf(registry, predicted)
   if (isAllZeroHex(nameHash)) {

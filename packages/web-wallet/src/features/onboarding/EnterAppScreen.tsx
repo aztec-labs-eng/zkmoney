@@ -26,10 +26,9 @@ import { InvitationStep } from "./steps/InvitationStep"
  * and a laptop holds at the phone steps until Continue — no page of its own. The assertion
  * re-derives the account and the claim is found on the L1
  * Registry; when no claim link supplied the tag, the invitation page asks for the handle
- * again, only to NAME the claim (the chain stores its hash). A cancelled prompt returns to
- * /claim. A refusal from the passkey policy (wrong device, device-bound key, no wallet found for
- * the key) stays here with the reason and a retry, and so does any other failure (an anchor that
- * could not answer, a record mismatch): none of those is a reason to create an account.
+ * again, only to NAME the claim (the chain stores its hash). A cancelled prompt returns to /claim.
+ * Every failure — a policy refusal, an anchor that could not answer, a record mismatch — stays here
+ * with its reason and a retry: none of them is a reason to create an account.
  */
 export function EnterAppScreen() {
   const navigate = useNavigate()

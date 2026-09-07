@@ -1,17 +1,13 @@
 /**
- * Thin WebAuthn ceremony seam. `BrowserPasskeyCeremony` is the only module
- * that touches `navigator.credentials`; everything above it (the drivers,
- * signing, pubkey recovery) takes the interface so unit tests can inject a
- * fake and Playwright exercises the real one.
+ * Thin WebAuthn ceremony seam. `BrowserPasskeyCeremony` is the only module that touches
+ * `navigator.credentials`; everything above it takes the interface, so tests can inject a fake.
  */
 
 import { parseAaguid, parseAuthenticatorDataFlags } from "./authenticatorData.js"
 import { base64UrlToBytes } from "./bytes.js"
 
-/**
- * WebAuthn and Web Locks present at all — absent on old or locked-down browsers. The session store
- * serializes its writes across tabs with a Web Lock, so a browser without one is unsupported.
- */
+/** WebAuthn and Web Locks both present. The session store needs a lock, so a browser without one
+ * is unsupported. */
 export const passkeysSupported = () =>
   typeof window !== "undefined" &&
   typeof window.PublicKeyCredential !== "undefined" &&
@@ -47,10 +43,9 @@ export type PasskeyCreateResult = {
   /** The provider's self-reported id (hyphenated uuid); undefined when absent or all zeros. */
   aaguid?: string
   /**
-   * The transports the client believes this authenticator supports, as it reported them. Undefined
-   * when the browser offers no answer; the policy layer decides what a given list means. Always
-   * present as a key, so a result that carries no transports at all (an assertion) is a type error
-   * where the class is decided.
+   * The transports the client reported for this authenticator, `undefined` when it offered none;
+   * the policy layer decides what a list means. Required as a key, so passing an assertion — which
+   * has no transports at all — where the class is decided is a type error.
    */
   transports: readonly string[] | undefined
 }
@@ -84,23 +79,16 @@ export interface PasskeyCeremony {
 }
 
 /**
- * A browser tab holds exactly one WebAuthn request. Chromium (Chrome, Brave, Edge) rejects a second
- * `create()`/`get()` with "A request is already pending." while an earlier one is still held, and a
- * held request can outlive the promise that started it — the Linux Google-Password-Manager PIN
- * dialog and the macOS system passkey sheet both do it — which poisons every later ceremony until
- * the page reloads.
+ * A browser tab holds exactly one WebAuthn request. Chromium rejects a second `create()`/`get()`
+ * with "A request is already pending." while an earlier one is held, and a held request can outlive
+ * the promise that started it — the Linux Google-Password-Manager PIN dialog and the macOS passkey
+ * sheet both do — which poisons every later ceremony until the page reloads.
  *
- * `withTabSlot` is the tab's one-request discipline, in three parts:
+ * So ceremonies queue rather than overlap, a holder that outstays `handoffWaitMs` is treated as
+ * wedged and evicted, and a "still pending" rejection is retried on a backoff before it reaches the
+ * caller, since teardown is asynchronous and can outlast the grace window.
  *
- *   - **Serialize.** Ceremonies queue instead of overlapping, so the app never asks the browser for
- *     a second request. Cutting in front of a live ceremony would throw away a sheet the user is
- *     part-way through.
- *   - **Evict.** A holder that outstays `handoffWaitMs` is wedged rather than slow: abort it, give
- *     its teardown a grace window, and take the tab.
- *   - **Retry.** Teardown is asynchronous and can outlast the grace window, so a "still pending"
- *     rejection is re-issued on a backoff before it reaches the caller.
- *
- * The slot lives on `globalThis` because the limit belongs to the tab, not to this module — a second
+ * The slot lives on `globalThis` because the limit belongs to the tab, not this module: a second
  * bundled copy of this file has to queue behind the same holder.
  */
 type TabSlot = {
@@ -168,9 +156,8 @@ async function awaitWithDeadline(
 }
 
 /**
- * A request issued against a hidden or unfocused document is one Chromium holds until the tab comes
- * back, occupying the tab slot the whole time — so a ceremony started behind the user's back (a
- * background publish, a poll) waits for the page instead of parking a request nobody can answer.
+ * Chromium holds a request issued against a hidden document until the tab comes back, occupying the
+ * slot the whole time, so a ceremony started behind the user's back waits for the page instead.
  */
 async function awaitDocumentReady(waitMs: number): Promise<void> {
   if (typeof document === "undefined" || typeof window === "undefined") return
@@ -243,9 +230,8 @@ async function withTabSlot<T>(
 }
 
 /**
- * One PRF slot from `clientExtensionResults.prf.results`. Anything but exactly 32 bytes is
- * treated as "this slot returned nothing": the derivation would throw on another length, which
- * would look like a crash instead of a missing result and skip the chained-assertion fallback.
+ * One PRF slot from `clientExtensionResults.prf.results`. Anything but exactly 32 bytes counts as
+ * nothing: the derivation would throw, looking like a crash and skipping the chained fallback.
  */
 export function decodePrfSlot(results: unknown, slot: "first" | "second"): Uint8Array | undefined {
   const value = (results as Record<string, ArrayBuffer | Uint8Array | undefined> | undefined)?.[

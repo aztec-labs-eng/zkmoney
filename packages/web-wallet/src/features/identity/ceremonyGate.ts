@@ -10,20 +10,17 @@ import {
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 
 /**
- * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen
- * owns; on a laptop the gate checks the browser can reach a phone, puts the screen into an
- * "awaiting action" state that renders the phone steps, and resolves on the route the user picks,
- * which it hands to the auth service for the ceremony that follows. A phone resolves at once and
- * picks nothing: its own passkey is the only route the policy accepts there. Cancel and unmount
- * reject with a cancel, never an error, whether the gate is still probing or already waiting.
+ * The moment before a passkey ceremony. On a laptop the gate probes for a phone route, renders the
+ * steps, and resolves on the route the user picks, which the auth service then uses. A phone
+ * resolves at once and picks nothing — its own passkey is the only route the policy accepts.
+ * Cancel and unmount reject with a cancel, never an error, at any point.
  */
 export type GateState =
   | { kind: "idle" }
   | { kind: "probing" }
   /**
    * `reach` is what the browser said about reaching another device, so the steps can name one.
-   * `proceed` takes the route the user picked, which is what opens the browser's sheet on the
-   * phone or on the security key rather than on whichever one the browser prefers.
+   * `proceed` takes the picked route, which opens the sheet on it rather than the browser's default.
    */
   | { kind: "awaiting-action"; proceed: (hint: PasskeyHint) => void; reach: PhoneReach }
 

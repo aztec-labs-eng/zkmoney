@@ -32,10 +32,9 @@ export function prfSalts(): Promise<PrfSalts> {
 }
 
 /**
- * The master key from a PRF output: 32 uniformly random bytes reduced into the BN254 scalar field
- * (the modulo bias is cryptographically negligible), as 32 big-endian bytes. Exactly 32 bytes in:
- * a shorter value is not a PRF output and a longer one is a malformed slot, and neither may reduce
- * into a derivable-but-wrong key. Pinned to the sdk's `Fr` derivation by the shared vectors.
+ * The master key from a PRF output: 32 random bytes reduced into the BN254 scalar field, as 32
+ * big-endian bytes. Exactly 32 in — anything else is not a PRF output or is a malformed slot, and
+ * neither may reduce into a derivable-but-wrong key. Pinned to the sdk's derivation by the vectors.
  */
 export function deriveMskFromPrf(prfOutput: Uint8Array): Uint8Array {
   if (prfOutput.length !== 32) {

@@ -27,9 +27,8 @@ export const isComplete = (e: Evidence, slot: PrfSlot): boolean =>
   e.backupEligible !== undefined && prfOf(e, slot) !== undefined
 
 /**
- * The backup gate. A passkey no other device can read protects nothing, so it is refused — unless
- * it is exempt: a security key holds the only copy by design. A flag that could not be read is
- * never exempt, since nothing was attested to excuse.
+ * The backup gate. A passkey no other device can read is refused, unless exempt: a security key
+ * holds the only copy by design. An unreadable flag is never exempt — nothing was attested.
  */
 function checkBackup(evidence: Evidence, exempt: boolean): void {
   if (evidence.backupEligible === true) return
@@ -38,9 +37,9 @@ function checkBackup(evidence: Evidence, exempt: boolean): void {
 }
 
 /**
- * The PRF output the account binds to: the backup gate first, then the slot. A value in the other
- * slot only is a provider that evaluated one salt, and it is not the one this route binds to.
- * `securityKey` exempts a hardware key from the backup gate; creation decides it from transports.
+ * The PRF output the account binds to: backup gate first, then the slot. A value in the other slot
+ * only is a provider that evaluated one salt, not the one this route binds to. `securityKey`
+ * exempts a hardware key from the backup gate; creation decides it from transports.
  */
 export function prfOutputFor(evidence: Evidence, slot: PrfSlot, securityKey = false): Uint8Array {
   checkBackup(evidence, securityKey)
@@ -60,13 +59,12 @@ const validSlot = (out: Uint8Array | undefined): Uint8Array | undefined =>
   out && out.length === 32 ? out : undefined
 
 /**
- * Both candidate keys' PRF outputs from one assertion, each slot judged on its own: a malformed
- * slot is dropped and a valid sibling kept. Refuses what no anchor could rescue.
+ * Both candidate keys' PRF outputs from one assertion, each slot judged on its own: a malformed slot
+ * is dropped and a valid sibling kept.
  *
- * An assertion carries no transports, so a security key cannot be told from a phone here. Another
- * device's answer is exempt from the backup gate on that account: creation only ever admits a
- * synced passkey or a security key, and the caller's anchors decide which account, if any, the
- * candidates open. The device's own answer gets no such benefit.
+ * An assertion carries no transports, so a key cannot be told from a phone here. Another device's
+ * answer is therefore exempt from the backup gate — creation only ever admits a synced passkey or a
+ * key, and the anchors decide which account the candidates open. The device's own answer is not.
  */
 export function candidatesFrom(assertion: Evidence): PrfCandidates {
   checkBackup(assertion, assertion.authenticatorAttachment === "cross-platform")

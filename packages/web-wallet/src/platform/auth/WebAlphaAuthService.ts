@@ -61,9 +61,8 @@ import { makeWebauthnSignFn } from "./webauthnSigning"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
 /**
- * The message the account's first sponsored batch has the passkey sign (the setup leg's
- * intents-only witness). It carries no account or nonce, so any PRF-reading assertion can sign it
- * up front and the first `createAuthWit` over it costs no second prompt.
+ * The message the account's first sponsored batch has the passkey sign. No account or nonce in it,
+ * so any PRF-reading assertion can sign it up front and the first `createAuthWit` costs no prompt.
  */
 let setupChallenge: Promise<Buffer> | undefined
 const getSetupChallenge = () =>
@@ -114,20 +113,13 @@ export type WebAlphaAuthServiceOptions = {
 /**
  * Browser `AlphaAuthService`: passkey signing + PRF-derived MSK.
  *
- * The ceremony sequence and every rule in it (which device may answer, which slot binds, the
- * backup, PRF and provider gates) come from `@obsidion/passkey-web`; this service adds what only
- * the wallet knows: its record of the credential, the anchors, the setup signature and the cache.
+ * Every ceremony rule comes from `@obsidion/passkey-web`; this service adds what only the wallet
+ * knows — its record of the credential, the anchors, the setup signature and the cache.
  *
- * The MSK is held in memory and, once committed with its passkey, cached in the clear in this
- * origin's local storage beside the session pointers (an accepted risk: anyone with the browser
- * profile reads it). A cold session restores it from that cache without a ceremony, but only after
- * the key is proved against the stored account: the wallet injects an address deriver and an
- * account reader, and the cached key must re-derive the storage id, derive the recorded address,
- * and match the stored account's passkey. A cache that fails a check is removed with the pointers
- * and the service stays locked; a check the wallet cannot run yet leaves the cache for the next
- * read. Locked, the session re-derives from the passkey (`recoverPasskey` → caller verifies the
- * derived address → `commitSecret`). `getSecretKey()` returning `undefined` means "locked".
- * Sign-out removes the cache with the pointers.
+ * The MSK lives in memory and, once committed, in this origin's local storage in the clear: an
+ * accepted risk, since anyone with the browser profile reads it. A cold session restores from that
+ * cache only once the key proves out against the stored account, and a cache that fails is dropped
+ * with the service left locked — `getSecretKey()` returning `undefined`.
  */
 export class WebAlphaAuthService implements AlphaAuthService {
   private readonly ceremony: PasskeyCeremony
@@ -229,9 +221,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Whether this browser can hand a ceremony to a phone. Asked by the screens on laptop posture
-   * before the phone explainer; the ceremonies themselves never ask. Off under the e2e seam, whose
-   * virtual authenticators report no hybrid transport.
+   * Whether this browser can hand a ceremony to a phone. Asked by the screens before the phone
+   * explainer, never by the ceremonies. Off under the e2e seam, whose authenticators report none.
    */
   async probePhoneReach(): Promise<PhoneReach> {
     if (!this.probeEnabled) return "unknown"
@@ -299,10 +290,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return this.msk
   }
 
-  /**
-   * Install the cached key without a ceremony, once every check passes. Runs only while locked and
-   * only when the wallet has injected a deriver and an account reader; one restore at a time.
-   */
+  /** Install the cached key without a ceremony, once every check passes. One restore at a time. */
   private restoreFromCache(): Promise<void> {
     if (this.msk || this.restoreSuppressed || !this.deriveAddress || !this.readAccount) {
       return Promise.resolve()
@@ -336,9 +324,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Drop a cache that failed its proof. When the failed tuple names the active session
-   * the whole session goes (the account it points at is not this key's); otherwise only the blob
-   * goes. One tab per origin, so a plain removal is enough — no cross-tab compare-and-remove.
+   * Drop a cache that failed its proof. A failed tuple naming the active session takes the session
+   * with it, since that account is not this key's. One tab per origin, so plain removal is enough.
    */
   private dropInvalidCache(
     cache: CachedMsk,
@@ -354,8 +341,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Whether the cache is this session's key for this browser's account. `unknown` is a check that
-   * could not run (the wallet threw), which leaves the cache in place for the next attempt.
+   * Whether the cache is this session's key for this browser's account. `unknown` means the check
+   * could not run, which leaves the cache in place for the next attempt.
    */
   private async proveCache(
     cache: CachedMsk,
@@ -428,9 +415,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }> {
     const posture = this.posture()
     updateStatus?.("Creating passkey…")
-    // `securityKey` from the driver is deliberately not persisted: every record this wallet writes
-    // says "platform". Storing the real class turns on front-core's no-anchor commit branch and the
-    // no-backup acknowledgement, which land together with the screen that warns the user.
+    // `securityKey` is deliberately not persisted: every record says "platform". The real class
+    // turns on front-core's no-anchor commit branch, which lands with the screen that warns the user.
     const { created, chained, slot, prfOutput } = await runPasskeyCreation(this.ceremony, {
       posture,
       rpId: this.rpId,
@@ -480,12 +466,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Nothing is held or pointed at until every value the switch needs exists. Under the session
-   * lock, the key and the tab's binding move together, before anything touches the store, so every
-   * write that follows lands under the new session whatever the store does. Then the pointers,
-   * then the cache; a commit without a passkey (the demo seed) caches nothing and removes a passkey
-   * session's cache and credential pointer. A blocked or full localStorage leaves the session in
-   * memory only, and no partial tuple on disk.
+   * Nothing is held or pointed at until every value the switch needs exists. The key and the tab's
+   * binding move together under the lock before anything touches the store, so every write that
+   * follows lands under the new session whatever the store does. A blocked or full localStorage
+   * leaves the session in memory only, never a partial tuple on disk.
    */
   async commitSecret(input: CommitSecretInput): Promise<void> {
     await this.commit(input)
@@ -527,22 +511,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Warm-session unlock: re-derive the MSK from the session's passkey (one assertion), verify the
-   * candidate against this browser's own record with `deriveAddress`, and commit it. The local
-   * identity map + OPFS PXE store already hold the account, so — unlike /enter's cross-device
-   * recovery — no L1 lookup or L2 re-register is needed; only the in-memory MSK was lost to the
-   * refresh. Bound to this tab's session credential: a session with no record for it goes through
-   * /enter, never to whichever root is newest on the device. No-op when already unlocked, and a
-   * cache that proves out now costs no ceremony. A session that changed while the prompt was open
-   * (a commit or sign-out here, a logout or account switch elsewhere) keeps the result out:
-   * `SessionChangedError`, and whoever changed it owns the tab.
+   * Warm-session unlock: one assertion re-derives the MSK, which is verified against this browser's
+   * own record and committed. Only the in-memory key was lost to the refresh, so no L1 lookup or L2
+   * re-register is needed. Bound to this tab's session credential, so a session with no record for
+   * it goes through /enter rather than to whichever root is newest on the device. A session that
+   * changed while the prompt was open throws `SessionChangedError` — whoever changed it owns the tab.
    */
   async unlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
     await this.restoreFromCache()
     if (this.msk) return
-    // Concurrent callers share one ceremony. The unlock gate, a `/link` claim and a re-tapped
-    // button can all land within the same window, and a second passkey request while the first
-    // is up is exactly what the browser rejects with "A request is already pending."
+    // Concurrent callers share one ceremony: a second passkey request while the first is up is
+    // what the browser rejects with "A request is already pending."
     this.unlocking ??= this.runUnlock(deriveAddress).finally(() => {
       this.unlocking = undefined
     })
@@ -565,18 +544,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * One assertion reads both PRF slots and signs the setup message. Nothing is committed here: the
-   * caller derives each candidate's address and lets an anchor pick (`selectRecoveredMsk`, or the
-   * onboarding resolver on a fresh browser). A browser with no record for the credential takes a
-   * second assertion to recover the public key. This browser's own record is checked before the
-   * package's gates: a rotated credential is refused whatever its assertion carried.
+   * One assertion reads both PRF slots and signs the setup message. Nothing is committed here — the
+   * caller derives each candidate's address and lets an anchor pick. A browser with no record for
+   * the credential takes a second assertion to recover the public key. This browser's own record is
+   * checked before the package's gates, so a rotated credential is refused whatever it carried.
    */
   async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<RecoverPasskeyResult> {
     const posture = this.posture()
     const asked = typeof request === "string" ? { credentialId: request } : request
-    // A recorded root passkey is named to the authenticator, so the browser never asks the user
-    // to pick one. The chooser (`discover`) and a fresh device (no record) leave the list open, so
-    // the browser's sheet offers every passkey for the relying party.
+    // A recorded root passkey is named to the authenticator, so the browser never asks the user to
+    // pick. `discover` and a fresh device leave the list open, offering every passkey for the RP.
     const rootId = asked?.discover
       ? undefined
       : asked?.credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
@@ -605,11 +582,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * A passkey another origin of this RP created (the campaign funnel), identified by the hand-off:
-   * one assertion reads both PRF slots and signs the setup message, and the hinted public key is
-   * checked against that signature before anything is committed. A hint the signature does not
-   * match throws, never selects a key. A record this browser already holds for the credential
-   * counts the same as in `recoverPasskey`.
+   * A passkey another origin of this RP created (the campaign funnel), identified by the hand-off.
+   * The hinted public key is checked against the assertion's signature before anything is committed:
+   * a hint the signature does not match throws, and never selects a key.
    */
   async adoptKnownPasskey(hint: {
     credentialId: string
@@ -628,10 +603,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * A recovery result from material the campaign bridge left, with no ceremony: the candidates
-   * the campaign evaluated, a provider for its passkey, and this browser's own record as the
-   * first anchor when it has one. A record for the credential that names another key is the
-   * rotated-credential refusal, the same as after a ceremony. The anchors decide, as always.
+   * A recovery result from material the campaign bridge left, with no ceremony. A record for the
+   * credential naming another key is the rotated-credential refusal, the same as after a ceremony.
    */
   async recoverFromHandoffMaterial(material: HandoffMaterial): Promise<RecoverPasskeyResult> {
     const record = await this.rootRecord(material.credentialId)
@@ -662,9 +635,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * A recovery result from the key this session already holds (restored or freshly committed),
-   * under the passkey it is bound to, when that passkey has a record here. One candidate, the
-   * record's address as its anchor; nothing when locked or unbound.
+   * A recovery result from the key this session already holds, under the passkey it is bound to.
+   * One candidate anchored on the record's address; nothing when locked or unbound.
    */
   async recoverFromCache(): Promise<RecoverPasskeyResult | undefined> {
     if (!this.msk) await this.restoreFromCache()
@@ -696,8 +668,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * A sign-out's fence, at once: the key is gone from memory and no cache restores it until the
-   * next commit, so the tuple's removal can follow under the lock without a read slipping between.
+   * A sign-out's fence: the key leaves memory and no cache restores it until the next commit, so the
+   * tuple's removal can follow under the lock without a read slipping between.
    */
   lockOut(): void {
     this.clear()

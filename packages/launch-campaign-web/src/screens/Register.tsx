@@ -227,9 +227,9 @@ export function Register({ onClose }: { onClose: () => void }) {
   }
 
   /**
-   * Every explicit entry click starts here. On a laptop the browser is probed for a phone route and
-   * the steps are shown; the ceremony runs only on the Continue click. On a phone it runs at
-   * once. A probe that resolves after a cancel, or on an unmounted screen, is dropped.
+   * Every explicit entry click starts here. A laptop is probed for a phone route and shown the
+   * steps, running the ceremony only on Continue; a phone runs it at once. A probe that resolves
+   * after a cancel, or on an unmounted screen, is dropped.
    */
   const beginEntry = async (entry: IdentityEntry, from: From) => {
     if (!validFormat) return

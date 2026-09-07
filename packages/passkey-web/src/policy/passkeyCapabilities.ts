@@ -2,10 +2,9 @@ import type { DevicePosture } from "./devicePosture.js"
 import { type UserAgentInfo, currentUserAgentInfo, versionBelow } from "./userAgentInfo.js"
 
 /**
- * Whether this browser can hand a passkey ceremony to a phone at all. Asked on a laptop before the
- * explainer is shown, so the steps can name a route that exists instead of a QR code that leads
- * nowhere. `false` from the browser means unsupported; an absent answer means unknown and proceeds.
- * Reaching no phone is not the same as reaching no authenticator — see `mayStartLaptopCeremony`.
+ * Whether this browser can hand a ceremony to a phone. Asked before the explainer, so the steps can
+ * name a route that exists rather than a QR code leading nowhere. An absent answer means unknown
+ * and proceeds. Reaching no phone is not reaching no authenticator — see `mayStartLaptopCeremony`.
  */
 export type PhoneReach = "ok" | "no-hybrid" | "below-floor" | "unknown"
 
@@ -46,8 +45,8 @@ export function probePhoneReach(input: PhoneReachInput): PhoneReach {
 }
 
 /**
- * Whether a laptop ceremony may start at all. Only a browser below the floor is refused: one that
- * reports no route to a phone can still reach a security key over USB, and the steps say so.
+ * Whether a laptop ceremony may start. Only a browser below the floor is refused: one reporting no
+ * phone can still reach a security key over USB, and the steps say so.
  */
 export const mayStartLaptopCeremony = (reach: PhoneReach): boolean => reach !== "below-floor"
 

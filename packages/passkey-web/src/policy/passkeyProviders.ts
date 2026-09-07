@@ -14,16 +14,15 @@ import {
 /**
  * Which passkey providers may create a wallet, and what to call the ones that may not.
  *
- * Only providers measured on the routes the wallet uses are admitted, the same set the mobile app
- * accepts, and every other reported id is refused at creation even when it returns key material:
- * how an unmeasured provider derives that material is unknown, and a wallet bound to it may be one
- * no other browser can ever reproduce. A security key is checked against the key set and a phone
- * passkey against the managers, so a class and an id that contradict each other are refused too.
+ * Only providers measured on the routes the wallet uses are admitted, the same set mobile accepts.
+ * How an unmeasured provider derives key material is unknown, and a wallet bound to it may be one
+ * no other browser can reproduce. Each class is checked against its own set, so an id and a class
+ * that contradict each other are refused too.
  *
- * An absent or all-zero id passes either check. iCloud reports zeros on iOS and Chromium zeros
- * every security key's, so refusing a missing id would refuse two of the providers we support. The
- * id is self-reported under `attestation: "none"` and is steering, never a security control; the
- * backup, PRF and route gates are what actually defend the account.
+ * An absent or all-zero id passes: iCloud reports zeros on iOS and Chromium zeros every security
+ * key's, so refusing a missing id would refuse providers we support. The id is self-reported under
+ * `attestation: "none"` — steering, never a security control. The backup, PRF and route gates are
+ * what defend the account.
  */
 export const PASSKEY_MANAGER_AAGUIDS: ReadonlySet<string> = new Set([
   APPLE_ICLOUD_AAGUID,
@@ -35,9 +34,8 @@ export const PASSKEY_MANAGER_AAGUIDS: ReadonlySet<string> = new Set([
 export const CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID = "01020304-0506-0708-0102-030405060708"
 
 /**
- * Display names for the providers a refusal might have to name. Best-effort: an id absent here
- * yields generic copy rather than an invented name. The mobile app keeps its own copy of this
- * table until the two are merged.
+ * Display names a refusal might need. Best-effort: an id absent here yields generic copy rather
+ * than an invented name. Mobile keeps its own copy of this table until the two are merged.
  */
 const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   "adce0002-35bc-c60a-648b-0b25f1f05503": "Chrome",
@@ -70,10 +68,9 @@ export function providerNameFor(aaguid: string | undefined): string | undefined 
 }
 
 /**
- * Which refusal a rejected id deserves. The class decides the gate, but the copy follows the id:
- * a browser that named a security key while withholding its transports is classed as a phone, and
- * telling that user to delete a passkey from a manager they never used sends them nowhere. The
- * orphan is on the key either way, so the key's wording is the one that helps.
+ * Which refusal a rejected id deserves. The class decides the gate, but the copy follows the id: a
+ * key whose transports the browser withheld is classed as a phone, and telling that user to delete
+ * a passkey from a manager they never used sends them nowhere. The orphan is on the key either way.
  */
 export function refusalKindFor(
   aaguid: string | undefined,
@@ -84,9 +81,8 @@ export function refusalKindFor(
 }
 
 /**
- * Whether a reported id may create a wallet, judged against the class that answered. `extra`
- * admits ids beyond the measured set and exists for the browser-test build, whose virtual
- * authenticator reports a fixed id; production passes none.
+ * Whether a reported id may create a wallet, judged against the class that answered. `extra` admits
+ * ids beyond the measured set, for the browser-test build's fixed one; production passes none.
  */
 export function providerAllowed(
   aaguid: string | undefined,

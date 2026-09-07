@@ -5,13 +5,11 @@ import { clearWalletIdentity } from "./walletIdentity"
 export type SignOutOptions = { keepPointers?: boolean }
 
 /**
- * The destructive half of signing out, with no navigation. The in-memory key goes at once, with a
+ * The destructive half of signing out, with no navigation. The in-memory key goes at once behind a
  * fence that keeps any cache from restoring it until the next commit; then the cached key, the
- * entered identity and the active-account pointers go. The removals are
- * synchronous localStorage writes, so one tab needs no lock. The passkey and the on-chain claim
- * survive. Callers that need a reload (logout, the chooser exit) navigate once it resolves. The
- * onboarding wizard signs out in place and keeps the pointers, because its pending registration
- * record lives under them and must stay reachable for the watcher; the cached key still goes.
+ * entered identity and the active-account pointers. The passkey and the on-chain claim survive.
+ * The onboarding wizard keeps the pointers, because its pending registration record lives under
+ * them and must stay reachable for the watcher; its cached key still goes.
  */
 export async function signOut(options: SignOutOptions = {}): Promise<void> {
   peekAuthService()?.lockOut()

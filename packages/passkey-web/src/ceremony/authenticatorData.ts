@@ -1,7 +1,6 @@
 /**
- * The flags byte of a WebAuthn `authenticatorData` buffer (Level 3 §6.1: 32-byte rpIdHash, then
- * flags, then a 4-byte counter). Backup-eligible is the wallet's credential class: unset means a
- * device-bound key that no other device can ever read.
+ * The flags byte of a WebAuthn `authenticatorData` buffer. Backup-eligible is the wallet's
+ * credential class: unset means a device-bound key no other device can ever read.
  */
 export type AuthenticatorDataFlags = {
   backupEligible: boolean
@@ -18,10 +17,9 @@ const AAGUID_OFFSET = 37
 const AAGUID_LENGTH = 16
 
 /**
- * The provider's self-reported AAGUID from a registration response's attested-credential block
- * (16 bytes right after the counter), as a lowercase hyphenated UUID. `undefined` when the buffer
- * carries no attested data or the id is all zeros, which some browsers report under
- * `attestation: "none"`: both mean "unknown provider", never a match.
+ * The provider's self-reported AAGUID from a registration response, as a lowercase hyphenated UUID.
+ * `undefined` when the buffer carries no attested data or the id is all zeros, which some browsers
+ * report under `attestation: "none"`: both mean "unknown provider", never a match.
  */
 export function parseAaguid(authenticatorData: Uint8Array): string | undefined {
   if (authenticatorData.length < AAGUID_OFFSET + AAGUID_LENGTH) return undefined

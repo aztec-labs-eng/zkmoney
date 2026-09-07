@@ -2,14 +2,11 @@
  * The active session's pointers and cache.
  *
  * The storage id is `sha256("zk.money/storage-id" || msk)`: a public identifier that follows the
- * master secret, so it is stable across rollup migration (new address). The pointers name the
- * account whose namespace `WebStorageAdapter` writes under and the passkey the session was entered
- * with. The cache holds the master key itself, in the clear (an accepted risk), so a reload or a
- * later tab opens without a passkey ceremony. Global (unprefixed) keys by design. No-ops without
- * `localStorage`.
+ * master secret, so it survives rollup migration and its new address. The pointers name the account
+ * `WebStorageAdapter` writes under and the passkey the session was entered with, and the cache
+ * holds the master key in the clear (an accepted risk) so a reload opens without a ceremony.
  *
- * Readers take the pointers per call. The PXE's OPFS store admits one tab per origin, so writes
- * here do not race another tab.
+ * The PXE's OPFS store admits one tab per origin, so writes here do not race another tab.
  */
 import { withWebLock } from "./webLock"
 
@@ -70,9 +67,8 @@ const isHex32 = (value: unknown): value is string =>
   typeof value === "string" && /^0x[0-9a-fA-F]{64}$/.test(value)
 
 /**
- * The cache as stored, or null when absent or of another shape. A blob this wallet did not write
- * is left alone here: the next commit overwrites it and a sign-out removes it, so no read has to
- * race another tab's write to get rid of it.
+ * The cache as stored, or null when absent or of another shape. A blob this wallet did not write is
+ * left alone: the next commit overwrites it and a sign-out removes it.
  */
 export function readCachedMsk(): CachedMsk | null {
   const raw = store()?.getItem(MSK_KEY)

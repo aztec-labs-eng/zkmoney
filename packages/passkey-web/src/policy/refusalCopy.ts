@@ -43,15 +43,14 @@ export type StepsHero = { glyph: "phone" | "security-key"; title: string }
 
 /**
  * One button on the sheet: which authenticator the user says will answer, and the hint that opens
- * the browser on it. Chrome opens a cross-device request on the QR screen and keeps the security
- * key a Back away, so a key holder who is not asked would never see their own route.
+ * the browser on it. Chrome opens a cross-device request on the QR screen with the security key a
+ * Back away, so a key holder who is never asked would never see their own route.
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
 
 /**
- * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
- * phone or on a security key and the screens cannot tell which, so the steps name both routes
- * rather than send half the users after the wrong one.
+ * The two things a laptop user does next, shown before every ceremony. The screens cannot tell
+ * whether the passkey is on a phone or a key, so the steps name both rather than guess.
  */
 export const PHONE_STEPS_COPY = {
   hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
@@ -67,10 +66,7 @@ export const PHONE_STEPS_COPY = {
     "Transactions are approved with your passkey: on this computer when it holds a synced copy, " +
     "otherwise on the phone or security key that holds it.",
   cancelLabel: "Cancel",
-  /**
-   * Replaces the hero and steps above where the browser reports no route to a phone. It cannot know
-   * whether this wallet's passkey is on a key or on a phone, so it says what to do in either case.
-   */
+  /** Replaces the hero and steps above where the browser reports no route to a phone. */
   noPhone: {
     hero: { glyph: "security-key", title: "Have your security key ready" } as StepsHero,
     steps: [
@@ -87,10 +83,7 @@ export const PHONE_STEPS_COPY = {
   },
 } as const
 
-/**
- * The steps to show for what the browser said about reaching a phone. Both fronts call this rather
- * than matching on the reach themselves, so the two never drift.
- */
+/** The steps for what the browser said about reaching a phone. Both fronts call this, so neither drifts. */
 export const stepsCopyFor = (reach: PhoneReach) =>
   reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
 

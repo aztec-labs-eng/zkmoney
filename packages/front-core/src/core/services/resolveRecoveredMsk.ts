@@ -4,8 +4,8 @@ import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import { selectRecoveredMsk } from "./selectRecoveredMsk"
 
 /**
- * Whether an on-chain or off-chain anchor names a candidate master key. `absent` is a positive
- * answer ("nothing here"); a probe that cannot answer rejects, and the rejection aborts recovery.
+ * Whether an anchor names a candidate master key. `absent` is a positive answer; a probe that
+ * cannot answer rejects, and the rejection aborts recovery.
  */
 export type CandidateProbeVerdict = "anchored" | "absent"
 export type CandidateProbe = (msk: Fr, l2Address: string) => Promise<CandidateProbeVerdict>
@@ -25,11 +25,10 @@ type Candidate = { slot: PrfSlot; msk: Fr; address: string }
 /**
  * Decide which of a dual-salt recovery's candidates is the account, without writing anything.
  *
- * A stored expected address is authoritative (`selectRecoveredMsk`; a mismatch throws). Otherwise
- * every present candidate is derived once and, per tier, every probe of every candidate runs in
- * parallel. Exactly one `anchored` candidate resolves; two is `ambiguous`; none moves to the next
- * tier; no tier positive is `unknown`. Any probe rejection is rethrown before a weaker tier is
- * consulted, so an outage never reads as "not found".
+ * A stored expected address is authoritative and a mismatch throws. Otherwise each tier runs every
+ * candidate's probes in parallel: exactly one `anchored` resolves, two is `ambiguous`, none moves
+ * to the next tier, and no tier positive is `unknown`. A probe rejection is rethrown before a
+ * weaker tier is consulted, so an outage never reads as "not found".
  */
 export async function resolveRecoveredMsk(
   recovered: RecoverPasskeyResult,

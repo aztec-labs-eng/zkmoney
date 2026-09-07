@@ -1,9 +1,9 @@
 /**
- * The hand-off bridge: a hidden frame of the wallet origin's `/bridge.html`, mounted while the
- * user reads the completion screen, that the hand-off click posts the page's key material into
- * before opening the wallet. The wallet then enters without a second passkey prompt. Everything
- * here fails open: no cached identity, a frame that has not loaded, or a passkey with no public key
- * posts nothing, and the wallet opens as it always has. The ack is never awaited.
+ * The hand-off bridge: a hidden frame of the wallet origin's `/bridge.html`, mounted while the user
+ * reads the completion screen, that the hand-off click posts the page's key material into before
+ * opening the wallet, so the wallet enters without a second passkey prompt. Everything here fails
+ * open — anything missing posts nothing and the wallet opens as it always has, and the ack is never
+ * awaited.
  */
 
 import { currentCampaignIdentity, rpId, type CampaignIdentity } from "./campaignAccount"
@@ -40,10 +40,7 @@ const browserHost = (): BridgeHost => ({
   open: (url) => void window.open(url, "_blank", "noopener"),
 })
 
-/**
- * Mount the frame once per page, and only when this page derived an identity: a reloaded screen
- * holds no key and mounts nothing.
- */
+/** Mount the frame once per page, and only when this page derived an identity. */
 export function mountWalletBridge(host: BridgeHost = browserHost()): void {
   if (frame || !currentCampaignIdentity()) return
   let origin: string
@@ -95,8 +92,8 @@ function postToWalletBridge(identity: CampaignIdentity): boolean {
 }
 
 /**
- * The hand-off click: post the key material if it can be, then open the wallet, in that order and
- * in the same task, so the popup is never delayed by the bridge. A post that throws still opens.
+ * The hand-off click: post the material, then open the wallet, in that order and the same task, so
+ * the popup is never delayed by the bridge. A post that throws still opens.
  */
 export function openWalletHandoff(
   handle: string,

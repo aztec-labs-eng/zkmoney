@@ -5,17 +5,12 @@
  * server and the key this app's own session is signed in with (better-auth's `siwe` plugin, over a
  * locally-held secp256k1 key rather than an injected wallet).
  *
- * The passkey rules are the wallet's, run from `@obsidion/passkey-web`: which device may answer a
- * ceremony, which PRF slot becomes the master key, the backup and provider gates. "Create account"
- * mints a passkey and binds to the route's slot. "Use your passkey" asserts a discoverable one and
- * derives a candidate key per PRF slot the provider answered; the campaign then asks its own
- * admission record about each candidate and signs in as the one it already knows. No candidate
- * known is a refusal, never a fresh identity: a wallet-created passkey that never signed up here
- * cannot enter until the campaign gains a Registry anchor.
+ * The passkey rules are the wallet's, run from `@obsidion/passkey-web`. "Use your passkey" derives
+ * a candidate key per PRF slot the provider answered, and the campaign signs in as the one its own
+ * admission record already knows. No candidate known is a refusal, never a fresh identity.
  *
- * The MSK lives in memory only: nothing about the identity is persisted on this origin. The one
- * place it travels is the hand-off bridge (`walletBridge.ts`), which posts every candidate into the
- * wallet origin's own frame on the user's hand-off click.
+ * The MSK lives in memory only; nothing about the identity is persisted on this origin. The one
+ * place it travels is the hand-off bridge (`walletBridge.ts`), on the user's hand-off click.
  */
 
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
@@ -221,9 +216,8 @@ async function assertIdentity(
 }
 
 /**
- * Run the ceremony `entry` names and make its identity the page's. Always a fresh ceremony: an
- * explicit click may pick a different passkey than the last one, so nothing cached is reused, and
- * a failed selection leaves no identity behind.
+ * Run the ceremony `entry` names and make its identity the page's. Always fresh: a click may pick a
+ * different passkey, so nothing cached is reused and a failed selection leaves no identity behind.
  */
 export async function selectCampaignIdentity(
   entry: IdentityEntry,
@@ -248,9 +242,8 @@ function requireIdentity(): CampaignIdentity {
 }
 
 /**
- * Signs `identity` into this app's own session via better-auth's `siwe` plugin, replacing whatever
- * session the shared cookie held: another tab can move it and the server can revoke it, and the
- * reservation's signature and the session's user must belong to the same key.
+ * Signs `identity` into this app's own session, replacing whatever the shared cookie held: another
+ * tab can move it, and the reservation's signature and the session's user must be the same key.
  */
 async function signIn(identity: CampaignIdentity): Promise<void> {
   const nonceRes = await fetch("/api/auth/siwe/nonce", {
@@ -291,11 +284,9 @@ export type ReserveOutcome =
 
 /**
  * Reserve `handle` (bare tag, e.g. "alice") through the claim server as the selected identity,
- * signing it in first. The `userAddress` bound to the claim is the OxideAccount the wallet will
- * register with, predicted by the claim server from this identity's bootstrap EOA
- * (`/api/registration/account`), so the wallet's own `/domain/sign` on the same keyId replays this
- * claim instead of conflicting with it. `ensDomain` is the wire domain the wallet will register
- * against (matches its own `oxideEnvTuple.ensDomain`).
+ * signing it in first. The claim binds the OxideAccount the wallet will register with, predicted
+ * from this identity's bootstrap EOA, so the wallet's own `/domain/sign` on the same keyId replays
+ * this claim instead of conflicting with it.
  */
 export async function reserveName(handle: string, ensDomain: string): Promise<ReserveOutcome> {
   const identity = requireIdentity()
@@ -331,9 +322,8 @@ export interface SessionUser {
 
 /**
  * Bind the reserved `handle` to the selected identity's user. Signs in first so the cookie is this
- * key's; the write still names the key, and the server refuses (409) a session another tab moved in
- * between. Returns the user the server bound, so the caller never re-reads a session that may have
- * moved again.
+ * key's, and the server refuses (409) a session another tab moved in between. Returns the user the
+ * server bound, so the caller never re-reads a session that may have moved again.
  */
 export async function completeReservation(handle: string): Promise<SessionUser> {
   const identity = requireIdentity()

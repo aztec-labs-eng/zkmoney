@@ -1,9 +1,8 @@
 /**
  * Key material the campaign bridge leaves for a hand-off to take: the passkey it derived from and
  * every PRF candidate it evaluated, as 0x-prefixed hex. `derivedAt` is the campaign's own stamp,
- * stored as received, so a re-post cannot refresh it. Global key by design; it never touches the
- * active pointers, and only a hand-off naming its credential takes it, once. No-ops without
- * `localStorage`.
+ * stored as received, so a re-post cannot refresh it. Only a hand-off naming its credential takes
+ * it, once. No-ops without `localStorage`.
  */
 import { withWebLock } from "./webLock"
 
@@ -73,10 +72,9 @@ export function clearHandoffMaterial(): void {
 }
 
 /**
- * Take the material for `credentialId` under `rpId`, removing it so no second tab can. Material
- * for another credential stays for the hand-off it belongs to; material for another RP, or with
- * a stamp that is not a safe integer, older than ten minutes, or more than a minute ahead, is
- * removed unread.
+ * Take the material for `credentialId` under `rpId`, removing it so no second tab can. Material for
+ * another credential stays for the hand-off it belongs to; anything for another RP, or stamped
+ * unusably (not a safe integer, over ten minutes old, over a minute ahead), is removed unread.
  */
 export function takeHandoffMaterial(
   credentialId: string,
@@ -108,10 +106,7 @@ function stampIsLive(derivedAt: number, now: number): boolean {
   )
 }
 
-/**
- * Remove material no hand-off can take any more, so a post nobody followed does not sit in
- * storage. Run once at boot; live material is left for the hand-off it belongs to.
- */
+/** Drop material no hand-off can take any more. Run once at boot; live material is left alone. */
 export function sweepExpiredHandoffMaterial(now: number = Date.now()): Promise<void> {
   return withWebLock(HANDOFF_KEY, async () => {
     const material = readHandoffMaterial()
@@ -120,10 +115,8 @@ export function sweepExpiredHandoffMaterial(now: number = Date.now()): Promise<v
 }
 
 /**
- * Take the material, waiting up to `waitMs` for the bridge's write if it is not there yet. The
- * storage listener is armed before the first read, so a write landing between the two is seen. A
- * take that fails (a refused lock, a blocked store) counts as no material. Listener and timer are
- * released on every exit.
+ * Take the material, waiting up to `waitMs` for the bridge's write. The storage listener is armed
+ * before the first read, so a write landing between the two is seen. A failed take counts as none.
  */
 export function awaitHandoffMaterial(
   credentialId: string,

@@ -19,20 +19,16 @@ import {
 } from "./slotRule.js"
 
 /**
- * The two ceremony sequences both web fronts run, written once. Every raw result reaches the
- * consumer's `observe` before any check, so a refused ceremony is still recorded; the checks then
- * run in one order: route, authenticator class, provider, slot, the chained assertion when the
- * evidence is incomplete, and the gates.
+ * The two ceremony sequences both web fronts run, written once. Every raw result reaches `observe`
+ * before any check, so a refused ceremony is still recorded; the checks then run in one order —
+ * route, class, provider, slot, the chained assertion when evidence is incomplete, then the gates.
  */
 
 export type ObservedCeremony =
   | { phase: "created"; result: PasskeyCreateResult }
   | { phase: "chained" | "asserted"; result: PasskeyAssertResult }
 
-/**
- * Awaited with every raw result before any check on it. A consumer's own lookups and records go
- * here; slow work must not be awaited, since it holds the ceremony.
- */
+/** Awaited with every raw result before any check. Slow work belongs elsewhere: this holds the ceremony. */
 export type CeremonyObserver = (event: ObservedCeremony) => void | Promise<void>
 
 export type PasskeyCreationOptions = {
@@ -93,9 +89,8 @@ export async function runPasskeyCreation(
   let evidence = evidenceOf(created)
   let chained: PasskeyAssertResult | undefined
   if (!isComplete(evidence, slot)) {
-    // Some providers only return PRF on an assertion, some evaluate one salt at creation, and
-    // some responses carry no readable flags. The assertion has to stand on its own: nothing
-    // from the create result is kept.
+    // Providers differ in what creation returns, so the assertion stands on its own: nothing from
+    // the create result is kept.
     const challenge = await options.challengeForChained()
     chained = await ceremony.assert({
       rpId,
@@ -128,10 +123,7 @@ export type PasskeyAssertionOptions = {
   observe?: CeremonyObserver
 }
 
-/**
- * One PRF-reading assertion checked against the route, returned raw: the caller runs its own
- * checks on it, then `candidatesFrom` for the gates.
- */
+/** One PRF-reading assertion checked against the route, returned raw for the caller's own checks. */
 export async function runPasskeyAssertion(
   ceremony: PasskeyCeremony,
   options: PasskeyAssertionOptions,

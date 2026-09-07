@@ -3,13 +3,11 @@ import { bytesToHex, hexToBytes } from "./bytes.js"
 import type { PasskeyAssertResult } from "./passkeyCeremony.js"
 
 /**
- * Recover a credential's P-256 public key from its assertions, for the
- * fresh-browser case where no local identity-map record holds the pubkey
- * (assertion responses never carry it).
+ * Recover a credential's P-256 public key from its assertions, for the fresh-browser case where no
+ * local record holds it (assertion responses never carry it).
  *
- * ECDSA public-key recovery yields two candidates per signature; both verify
- * that same signature, so one assertion cannot disambiguate. Two assertions
- * over different payloads share exactly one candidate — the credential's key.
+ * ECDSA recovery yields two candidates per signature and both verify it, so one assertion cannot
+ * disambiguate. Two assertions over different payloads share exactly one — the credential's key.
  */
 
 async function sha256(data: Uint8Array): Promise<Uint8Array> {

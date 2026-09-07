@@ -13,10 +13,9 @@ export const slotForAttachment = (attachment: PasskeyAttachment): PrfSlot =>
 const PHYSICAL_TRANSPORTS: ReadonlySet<string> = new Set(["usb", "nfc", "ble", "smart-card"])
 
 /**
- * A security key: another device's authenticator that the browser says is reached only over a
- * physical transport. Everything else is treated as a phone — a list naming a transport this code
- * does not know, an empty list, no list at all, or a local answer — so a key the browser described
- * poorly meets the backup gate and is refused rather than quietly exempted.
+ * A security key: another device's authenticator reached only over a physical transport. Anything
+ * less certain — an unknown transport, an empty list, no list, a local answer — counts as a phone,
+ * so a key the browser described poorly meets the backup gate rather than being quietly exempted.
  */
 export function isSecurityKey(response: {
   authenticatorAttachment?: PasskeyAttachment
@@ -47,10 +46,9 @@ export const requestedAttachment = (posture: DevicePosture): PasskeyAttachment =
   posture === "laptop" ? "cross-platform" : "platform"
 
 /**
- * Steering for the browser sheet, sent only where a consumer asks for it. A laptop may use a phone
- * over QR or a security key, and a hint opens the sheet past whichever route it does not name, so
- * none is sent by default and the browser offers both. Phones send none: their own passkey is the
- * only route the policy accepts there.
+ * Steering for the browser sheet, sent only where a consumer asks for it: a hint opens the sheet
+ * past whichever route it does not name, so the default sends none. Phones never send one — their
+ * own passkey is the only route the policy accepts there.
  */
 export function hintsFor(
   posture: DevicePosture,

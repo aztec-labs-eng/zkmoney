@@ -17,11 +17,9 @@ let singleton: WebAlphaAuthService | undefined
 export function getAuthService(): WebAlphaAuthService {
   if (!singleton) {
     const config = getConfig()
-    // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
-    // away from them, and they report a fixed provider id the allowlist would otherwise refuse.
-    // Nothing else sets this flag, so production sends the hint and admits no extra id. Admitting
-    // an id widens a gate on the key a funded wallet derives, so mainnet refuses the flag outright,
-    // as it does for the other build flags that relax a check.
+    // The e2e build drives Chromium's virtual authenticators, which report a fixed provider id the
+    // allowlist would otherwise refuse. Admitting an id widens a gate on the key a funded wallet
+    // derives, so mainnet refuses the flag outright, as it does the other check-relaxing flags.
     const virtualAuthenticators = import.meta.env.VITE_E2E_VIRTUAL_AUTHENTICATORS === "true"
     if (virtualAuthenticators && config.network === Network.MAINNET) {
       throw new Error(

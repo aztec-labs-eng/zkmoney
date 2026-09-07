@@ -1,7 +1,4 @@
-/**
- * Typed refusals from the passkey policy. Each carries a plain-language message the screens can
- * show as-is and a stable `name` the screens and tests can branch on.
- */
+/** Typed refusals: a message the screens show as-is, and a stable `name` they can branch on. */
 
 /** Every refusal the passkey policy raises; a screen stays put and offers a retry on one. */
 export class PasskeyPolicyError extends Error {}
@@ -46,8 +43,8 @@ export class NoPrfError extends PasskeyPolicyError {
 
 /**
  * The creation response reported a provider outside the measured set. `keyOfferable` keeps the
- * suggestion honest: a phone's sheet only ever offers its own passkey, so naming a security key
- * there would send the user after something they cannot pick.
+ * advice honest: a phone's sheet only offers its own passkey, so naming a key there sends the user
+ * after something they cannot pick.
  */
 export class UnsupportedProviderError extends PasskeyPolicyError {
   readonly providerName?: string

@@ -429,9 +429,9 @@ export function OnboardingScreen({
     return acquireAndClaim(async (gen) => {
       if (namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
-        // The identity's own passkey is the one the session pointers name; a browser with several
-        // roots must not be pinned to the newest. A session with no passkey opens the chooser; only
-        // a tab with no session falls back to the recorded root.
+        // The session pointers name the identity's own passkey, so a browser with several roots is
+        // not pinned to the newest. No passkey opens the chooser; only a tab with no session falls
+        // back to the recorded root.
         const credentialId = getActiveCredentialId()
         const hints: PasskeyHints = getActiveStorageId()
           ? credentialId
@@ -476,16 +476,14 @@ export function OnboardingScreen({
       if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
       const resolved = await resolveHandoff(obsidionWallet, config, passkeyHints, gate)
       // Cancelled while the prompt was up: the ceremony cannot be aborted, but its result can be
-      // dropped. Nothing is written yet, so the next click simply asks again. Past this point
-      // Cancel is withdrawn: adoption runs to the end or fails on its own.
+      // dropped, and nothing is written yet. Past this point adoption runs to the end.
       if (gen !== opGen.current) throw new Error("hand-off cancelled")
       markAdopting(true)
       try {
         const keys = await adoptHandoff(obsidionWallet, resolved, async () => {
-          // The hand-off's passkey and tag own this origin from here: a different prior identity
-          // is signed out (the passkey survives; /enter recovers it) and an in-flight record for
-          // another tag that holds no deposit is abandoned. Runs while storage still points at the
-          // previous account, so its records are closed where they live.
+          // The hand-off's passkey and tag own this origin from here: a prior identity is signed
+          // out (its passkey survives, /enter recovers it) and an in-flight record holding no
+          // deposit is abandoned. Runs while storage still points at the previous account.
           const identity = loadWalletIdentity()
           if (identity !== null && identity.handle !== routeHandle) clearWalletIdentity()
           const open = getPendingStore().current()
