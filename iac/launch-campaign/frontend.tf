@@ -171,7 +171,7 @@ resource "aws_cloudfront_distribution" "frontend" {
   is_ipv6_enabled     = true
   http_version        = "http2and3"
   comment             = "Parallel launch-campaign frontend (${var.environment})"
-  aliases             = local.site_domain == null ? [] : [local.site_domain]
+  aliases             = concat(local.site_domain == null ? [] : [local.site_domain], var.site_aliases)
   default_root_object = "index.html"
   # Campaign traffic is NA/EU-centric, like the OG CDN; bump if that changes.
   price_class = "PriceClass_100"
@@ -267,16 +267,20 @@ resource "aws_cloudfront_distribution" "frontend" {
   }
 
   viewer_certificate {
-    cloudfront_default_certificate = local.site_domain == null
-    acm_certificate_arn            = local.site_domain != null ? aws_acm_certificate_validation.site[0].certificate_arn : null
-    ssl_support_method             = local.site_domain != null ? "sni-only" : null
-    minimum_protocol_version       = local.site_domain != null ? "TLSv1.2_2021" : null
+    cloudfront_default_certificate = local.site_certificate_arn == null
+    acm_certificate_arn            = local.site_certificate_arn
+    ssl_support_method             = local.site_certificate_arn != null ? "sni-only" : null
+    minimum_protocol_version       = local.site_certificate_arn != null ? "TLSv1.2_2021" : null
   }
 
   lifecycle {
     precondition {
       condition     = !(var.invite_domain != null && var.invite_domain != "" && local.site_domain == null)
       error_message = "invite_domain needs site_domain: the invite host shares the site certificate."
+    }
+    precondition {
+      condition     = length(var.site_aliases) == 0 || local.site_certificate_arn != null
+      error_message = "site_aliases need a certificate: set site_domain (issued here) or site_certificate_arn."
     }
   }
 }

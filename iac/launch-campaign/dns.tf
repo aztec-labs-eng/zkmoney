@@ -138,12 +138,16 @@ resource "aws_route53_record" "web" {
 }
 
 # One us-east-1 certificate for the parallel site and, when enabled, its invite host; both
-# CloudFront distributions use it.
+# CloudFront distributions use it. site_certificate_arn replaces it wholesale (cutover).
+locals {
+  issue_site_certificate = local.site_domain != null && var.site_certificate_arn == null
+}
+
 resource "aws_acm_certificate" "site" {
-  count                     = local.site_domain != null ? 1 : 0
+  count                     = local.issue_site_certificate ? 1 : 0
   provider                  = aws.us_east_1
   domain_name               = local.site_domain
-  subject_alternative_names = local.invite_enabled ? [local.invite_domain] : []
+  subject_alternative_names = concat(local.invite_enabled ? [local.invite_domain] : [], var.site_aliases)
   validation_method         = "DNS"
 
   depends_on = [aws_route53_record.caa]
@@ -154,7 +158,7 @@ resource "aws_acm_certificate" "site" {
 }
 
 resource "aws_route53_record" "site_validation" {
-  for_each = local.site_domain != null ? {
+  for_each = local.issue_site_certificate ? {
     for dvo in aws_acm_certificate.site[0].domain_validation_options : dvo.domain_name => {
       name   = dvo.resource_record_name
       type   = dvo.resource_record_type
@@ -171,10 +175,14 @@ resource "aws_route53_record" "site_validation" {
 }
 
 resource "aws_acm_certificate_validation" "site" {
-  count                   = local.site_domain != null ? 1 : 0
+  count                   = local.issue_site_certificate ? 1 : 0
   provider                = aws.us_east_1
   certificate_arn         = aws_acm_certificate.site[0].arn
   validation_record_fqdns = [for r in aws_route53_record.site_validation : r.fqdn]
+}
+
+locals {
+  site_certificate_arn = var.site_certificate_arn != null ? var.site_certificate_arn : one(aws_acm_certificate_validation.site[*].certificate_arn)
 }
 
 resource "aws_route53_record" "site" {

@@ -181,9 +181,25 @@ DEPLOYED_URL="$SITE_URL" DEPLOYED_BASIC_AUTH=user:pass pnpm --filter @obsidion/l
 
 Verify `Content-Type: application/wasm`, compressed asset responses, sign-in from this host, Better Auth cookies, an invite visit through `$INVITE_URL/<code>` landing back on `$SITE_URL` with its country/city recorded, per-viewer `RateLimit-Remaining` (two browsers must not share a budget), passkey creation, eligibility proving, and Web Push before considering a DNS cutover.
 
+### Cutting a hostname over from Vercel
+
+The hostname's own certificate cannot issue while its Vercel CNAME exists: the CAA lookup follows the CNAME to Vercel's CA policy (`globalsign.com`, `sectigo.com`), which excludes Amazon. Where the account holds the wallet tier's `*.<zone>` certificate (staging does), the switch is three applies with no gap; without one (dev), skip step 1 and accept the minutes ACM needs after step 2.
+
+```shell
+CERT="$(AWS_PROFILE=zkmoney-staging aws acm list-certificates --region us-east-1 --query "CertificateSummaryList[?DomainName=='*.staging.zk.money'].CertificateArn" --output text)"
+# 1. CloudFront accepts the Host before DNS moves; Vercel still serves.
+./iac/scripts/tf.sh staging launch-campaign apply -var site_certificate_arn="$CERT" -var 'site_aliases=["launch.staging.zk.money"]'
+# 2. The Vercel CNAME goes; cached answers (TTL 300) keep landing on Vercel for a few minutes.
+./iac/scripts/tf.sh staging launch-campaign apply -var site_certificate_arn="$CERT" -var 'site_aliases=["launch.staging.zk.money"]' -var web_domain=""
+# 3. launch.staging becomes the site; launch-aws stays as an alias until nothing references it.
+./iac/scripts/tf.sh staging launch-campaign apply -var site_certificate_arn="$CERT" -var site_domain=launch.staging.zk.money -var 'site_aliases=["launch-aws.staging.zk.money"]' -var web_domain=""
+```
+
+Then bake the new values as that environment's defaults (`default_site_domains`, `web_domain`), so the `-var`s disappear, and drop the old alias when convenient. `BETTER_AUTH_URL`, `VITE_SITE_ORIGIN`, cookies, passkeys and push subscriptions all keep working: the origin string never changed. Rollback is the reverse: put `web_domain` back and `site_domain` on the parallel name.
+
 ### Retiring Vercel
 
-Once `launch.<env>.zk.money` points at the site distribution (`site_domain` on that hostname, `web_domain=""`; the hostname's certificate cannot issue while the Vercel CNAME exists, because the CAA lookup follows it to Vercel's CA policy, so cut over on the wallet tier's `*.<zone>` certificate or accept a short gap), the Vercel side is dead weight. In order:
+Once every `launch.<env>.zk.money` points at its site distribution, the Vercel side is dead weight. In order:
 
 1. `deploy-launch-campaign.yml`: set `VERCEL_DEPLOY` to false in the gate, then delete the `deploy` job, the Vercel knobs in its `env` block, and `ci-vercel-pages.yml` (PR previews were Vercel-only; AWS previews are a separate piece of work, see docs/ for the assessment).
 2. `packages/launch-campaign-web`: delete `vercel.ts`, `middleware.ts`, `scripts/deploy-frontend.ts`, the `@vercel/config` dependency and `tests/origin-stamp.test.ts` (the CloudFront function test covers the edge). Drop the `x-vercel-ip-*` fallbacks in `src/api/app.ts`.
