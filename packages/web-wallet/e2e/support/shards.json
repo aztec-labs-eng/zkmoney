@@ -25,6 +25,10 @@
       "specs": "onboarding/consent onboarding/invitation onboarding/smoke onboarding/bakedProfileFallback"
     },
     {
+      "name": "onboarding passkey",
+      "specs": "onboarding/passkey-policy"
+    },
+    {
       "name": "payments",
       "specs": "payments/"
     },
