@@ -15,7 +15,7 @@
     "originalAssertions": 274,
     "phase0Regressions": 13,
     "withCaptureStates": 215,
-    "withFocusedTests": 216
+    "withFocusedTests": 220
   },
   "testFiles": [
     {
@@ -269,6 +269,10 @@
     {
       "path": "packages/web-wallet/scripts/ui-capture/test/registration.test.mjs",
       "sha256": "41d7b5f1e221054781ee48542fbeaf028df4f55d6bbbad5a4fce65c8c21a9235"
+    },
+    {
+      "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+      "sha256": "34d1fb7597bc7bdbcca9f662d91672459bf0edec8dcc12b46b9a6b2b7af7146c"
     }
   ],
   "assertions": [
@@ -4641,7 +4645,7 @@
         }
       ],
       "externalGateIds": [],
-      "limits": "Resolved choice/QR plus tag-mismatch warning variant are mapped. Tag warning, fee warning and terminal tag failure remain separate assertions/variants.",
+      "limits": "Identity-free resolved amount, QR and payment choices plus the tag-mismatch warning variant are mapped. The warning shot waits for its alert and scrolls to the Show passkeys footer. Fee warning and terminal tag failure remain separate variants.",
       "inheritedLimits": "Resolved choice/QR plus tag-mismatch warning variant are mapped. Tag warning, fee warning and terminal tag failure remain separate assertions/variants.",
       "status": "planned_not_verified"
     },
@@ -4843,7 +4847,7 @@
         }
       ],
       "externalGateIds": [],
-      "limits": "Terminal simulated resolution error; not an actual registry check.",
+      "limits": "Terminal simulated resolution error is awaited, then Show passkeys is trial-reached before the screenshot so the full error and footer are visible. No actual registry check or payment.",
       "inheritedLimits": "Terminal simulated resolution error; not an actual registry check.",
       "status": "planned_not_verified"
     },
@@ -6425,7 +6429,14 @@
           ]
         }
       ],
-      "focusedTests": [],
+      "focusedTests": [
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+          "line": 55,
+          "declaration": "test(\"Feedback headings clear Close through form states, scrolling and native dismissal\", { timeout: 300_000 }, async () => {",
+          "scope": "Actual local Feedback and bug-report UI with simulated submissions: heading/Close bounds, resizable text-area scrolling, Tab containment, Done/Close/Escape/native dismissal and Settings focus return at phone presets, simulated insets and desktop. No external submission or device proof; execution must be recorded separately."
+        }
+      ],
       "externalGateIds": [],
       "limits": "Separate rating FeedbackModal is captured; this is distinct from Report a bug.",
       "inheritedLimits": "G6: feedback.json opens Report a bug only; separate rating/text FeedbackModal never opens.",
@@ -6448,7 +6459,14 @@
           ]
         }
       ],
-      "focusedTests": [],
+      "focusedTests": [
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+          "line": 55,
+          "declaration": "test(\"Feedback headings clear Close through form states, scrolling and native dismissal\", { timeout: 300_000 }, async () => {",
+          "scope": "Actual local Feedback and bug-report UI with simulated submissions: heading/Close bounds, resizable text-area scrolling, Tab containment, Done/Close/Escape/native dismissal and Settings focus return at phone presets, simulated insets and desktop. No external submission or device proof; execution must be recorded separately."
+        }
+      ],
       "externalGateIds": [],
       "limits": "Existing simulated feedback service covers pending, failure/retry and success UI; no report is sent externally.",
       "inheritedLimits": "G6: shared submit hook exists but FeedbackModal controls/states need plan; fixture feedback adapter can serve it.",
@@ -6471,7 +6489,14 @@
           ]
         }
       ],
-      "focusedTests": [],
+      "focusedTests": [
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+          "line": 55,
+          "declaration": "test(\"Feedback headings clear Close through form states, scrolling and native dismissal\", { timeout: 300_000 }, async () => {",
+          "scope": "Actual local Feedback and bug-report UI with simulated submissions: heading/Close bounds, resizable text-area scrolling, Tab containment, Done/Close/Escape/native dismissal and Settings focus return at phone presets, simulated insets and desktop. No external submission or device proof; execution must be recorded separately."
+        }
+      ],
       "externalGateIds": [],
       "limits": "Bug text form shown. Attachment is commented out; diagnostics live in global error report, not this form.",
       "inheritedLimits": "Bug text form shown. Attachment is commented out; diagnostics live in global error report, not this form.",
@@ -6491,7 +6516,14 @@
           ]
         }
       ],
-      "focusedTests": [],
+      "focusedTests": [
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+          "line": 55,
+          "declaration": "test(\"Feedback headings clear Close through form states, scrolling and native dismissal\", { timeout: 300_000 }, async () => {",
+          "scope": "Actual local Feedback and bug-report UI with simulated submissions: heading/Close bounds, resizable text-area scrolling, Tab containment, Done/Close/Escape/native dismissal and Settings focus return at phone presets, simulated insets and desktop. No external submission or device proof; execution must be recorded separately."
+        }
+      ],
       "externalGateIds": [],
       "limits": "Simulated feedback endpoint; no actual message was sent.",
       "inheritedLimits": "Simulated feedback endpoint; no actual message was sent.",
@@ -6636,10 +6668,16 @@
           "line": 9,
           "declaration": "test(\"shared dialog traps focus, keeps nested Escape local, and restores focus and scroll ownership\", { timeout: 120_000 }, async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
+        },
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+          "line": 55,
+          "declaration": "test(\"Feedback headings clear Close through form states, scrolling and native dismissal\", { timeout: 300_000 }, async () => {",
+          "scope": "Actual local Feedback and bug-report UI with simulated submissions: heading/Close bounds, resizable text-area scrolling, Tab containment, Done/Close/Escape/native dismissal and Settings focus return at phone presets, simulated insets and desktop. No external submission or device proof; execution must be recorded separately."
         }
       ],
       "externalGateIds": [],
-      "limits": "Shared modal lifecycle tests plus dismissal; each product opener/destination not independently asserted.",
+      "limits": "Shared modal lifecycle tests plus focused rating and bug-report dismissal to their Settings openers. Other product opener/destination pairs require their own evidence.",
       "inheritedLimits": "Shared modal lifecycle tests plus dismissal; each product opener/destination not independently asserted.",
       "status": "planned_not_verified"
     },

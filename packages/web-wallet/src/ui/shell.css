@@ -4090,6 +4090,13 @@
   align-items: center;
   gap: 40px;
 }
+@media (max-width: 640px) {
+  /* Reserve the Close button width on both sides of the centered title. */
+  .ww-feedback__title {
+    flex: none;
+    max-width: calc(100% - 80px);
+  }
+}
 .ww-feedback__body {
   display: flex;
   flex-direction: column;

@@ -4371,7 +4371,7 @@
         "requests-public/402x879-dark",
         "requests-public/402x879-light"
       ],
-      "limits": "Resolved choice/QR plus tag-mismatch warning variant are mapped. Tag warning, fee warning and terminal tag failure remain separate assertions/variants.",
+      "limits": "Identity-free resolved amount, QR and payment choices plus the tag-mismatch warning variant are mapped. The warning shot waits for its alert and scrolls to the Show passkeys footer. Fee warning and terminal tag failure remain separate variants.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
     },
     {
@@ -4500,7 +4500,7 @@
         "requests-public/402x879-dark",
         "requests-public/402x879-light"
       ],
-      "limits": "Terminal simulated resolution error; not an actual registry check.",
+      "limits": "Terminal simulated resolution error is awaited, then Show passkeys is trial-reached before the screenshot so the full error and footer are visible. No actual registry check or payment.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
     },
     {
@@ -5390,7 +5390,7 @@
         "feedback/402x879-dark",
         "feedback/402x879-light"
       ],
-      "limits": "Shared modal lifecycle tests plus dismissal; each product opener/destination not independently asserted.",
+      "limits": "Shared modal lifecycle tests plus focused rating and bug-report dismissal to their Settings openers. Other product opener/destination pairs require their own evidence.",
       "verification": "Named captures are planned. Focused behavior, visual inspection and external gates are recorded separately."
     },
     {
