@@ -65,8 +65,10 @@ data "aws_caller_identity" "current" {
   }
 }
 
+# S3 names are global and a deleted name stays pinned to its old region for a while, so the region
+# is part of the derived name: recreating the bucket elsewhere never waits on the old name.
 locals {
-  bucket_name = coalesce(var.bucket_name, "zkmoney-launch-campaign-og-${var.environment}")
+  bucket_name = coalesce(var.bucket_name, "zkmoney-launch-campaign-og-${var.environment}-${var.aws_region}")
 }
 
 resource "aws_s3_bucket" "og_images" {
