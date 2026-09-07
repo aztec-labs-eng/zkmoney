@@ -3,10 +3,11 @@ import {
   IssuedConnectStorage,
   decodeInline,
   parseConnectLink,
+  deriveBootstrapKey,
   type IStorageAdapter,
 } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
-import { deriveXmtpSigner } from "@obsidion/sdk"
+import { Fr } from "@aztec/aztec.js/fields"
 import { mintMyConnectLink } from "../src/features/contacts/myCode"
 
 /** Map-backed adapter so the mint drives the real IssuedConnectStorage without a browser. */
@@ -27,7 +28,7 @@ class MemoryAdapter implements IStorageAdapter {
 }
 
 const UUID = "a1b2c3d4-e5f6-4a7b-89ab-cdef01234567"
-const MSK = { toBigInt: () => 0x1234abcdn }
+const MSK = new Fr(0x1234abcdn)
 const L2_ADDRESS = "0x" + "2".repeat(64)
 
 const deps = (store: IssuedConnectStorage, overrides: object = {}) => ({
@@ -73,7 +74,7 @@ describe("mintMyConnectLink", () => {
       uuid: UUID,
       l2Address: L2_ADDRESS,
       tag: "alice",
-      xmtpHandle: deriveXmtpSigner(MSK.toBigInt()).address,
+      xmtpHandle: deriveBootstrapKey(MSK).address,
     })
   })
 

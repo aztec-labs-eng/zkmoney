@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter } from "@obsidion/front-core"
+import { Fr } from "@aztec/aztec.js/fields"
 
 const { build, create } = vi.hoisted(() => ({ build: vi.fn(), create: vi.fn() }))
 
@@ -21,8 +22,8 @@ import {
 } from "../src/platform/xmtp/WebXmtpClient"
 
 // Same fixture MSK the identity-parity test pins.
-const MSK = { toBigInt: () => 0x1d2e6d495f21b28eb37e21e0dbbbd45dc18ed2eb2785be076d1c1d18c9c0efbbn }
-const MSK_B = { toBigInt: () => 0x2n }
+const MSK = new Fr(0x1d2e6d495f21b28eb37e21e0dbbbd45dc18ed2eb2785be076d1c1d18c9c0efbbn)
+const MSK_B = new Fr(2n)
 const CACHE_KEY = xmtpInboxIdStorageKey(createWebXmtpSigner(MSK).material.address)
 
 function memoryStorage(seed: Record<string, string> = {}): IStorageAdapter & { map: Map<string, string> } {
