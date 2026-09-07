@@ -58,6 +58,31 @@ output "bastion_instance_id" {
   value       = local.rds_enabled ? aws_instance.bastion[0].id : null
 }
 
+output "site_url" {
+  description = "The parallel AWS front end (frontend.tf); the custom hostname when set, else the CloudFront one."
+  value       = "https://${local.site_host}"
+}
+
+output "invite_url" {
+  description = "The parallel bare-domain invite host (invite.tf), or null when disabled."
+  value       = local.invite_enabled ? "https://${local.invite_domain}" : null
+}
+
+output "frontend_bucket_name" {
+  description = "Private bucket the front-end bundle is published to (README's publish steps)."
+  value       = aws_s3_bucket.frontend.id
+}
+
+output "frontend_distribution_id" {
+  description = "CloudFront distribution of the parallel front end, for invalidations after a publish."
+  value       = aws_cloudfront_distribution.frontend.id
+}
+
+output "frontend_auth_kvs_arn" {
+  description = "KeyValueStore holding the edge secrets (basic-auth, origin-secret); written out-of-band, see README."
+  value       = aws_cloudfront_key_value_store.frontend_auth.arn
+}
+
 output "api_endpoint" {
   description = "The HTTP API's execute-api endpoint; serves the backend even without the custom domain (smoke tests, dev)."
   value       = aws_apigatewayv2_api.api.api_endpoint

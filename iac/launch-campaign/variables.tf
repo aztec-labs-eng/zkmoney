@@ -55,6 +55,36 @@ variable "web_vercel_target" {
   default     = "cname.vercel-dns.com"
 }
 
+variable "site_domain" {
+  description = "Hostname of the parallel AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default (dev/staging: launch-aws.<env>.zk.money; none for prod, which serves on the CloudFront hostname). An empty string skips custom DNS even where a default exists."
+  type        = string
+  default     = null
+}
+
+variable "site_aliases" {
+  description = "Extra hostnames on the front-end distribution, covered by the certificate in use. The cutover knob: add the Vercel hostname here (with site_certificate_arn) before its CNAME moves, so CloudFront already accepts the Host when DNS flips. Nothing is issued for them here; with the root's own certificate they must pass the CAA climb on their own."
+  type        = list(string)
+  default     = []
+}
+
+variable "site_certificate_arn" {
+  description = "us-east-1 ACM certificate for the front-end and invite distributions. Null issues one in this root for site_domain (+ invite_domain). Set it to the wallet tier's *.<zone> certificate to serve a hostname whose CAA lookup still follows the Vercel CNAME, which blocks issuance here."
+  type        = string
+  default     = null
+}
+
+variable "invite_domain" {
+  description = "Hostname of the parallel bare-domain invite host (invite.tf), the AWS flavor of INVITE_LINK_BASE_URL. Null uses the per-env default (dev/staging: invite-aws.<env>.zk.money; none for prod). An empty string skips it. Needs site_domain: the certificate is shared."
+  type        = string
+  default     = null
+}
+
+variable "basic_auth_required" {
+  description = "The parallel front end answers 503 until its KeyValueStore basic-auth key exists (README). Set false only when intentional public access begins."
+  type        = bool
+  default     = true
+}
+
 variable "rds_instance_class" {
   description = "Instance class for the staging/prod campaign database (rds.tf; dev has no RDS). One value for both so staging mirrors prod."
   type        = string

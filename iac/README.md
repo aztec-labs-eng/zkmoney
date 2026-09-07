@@ -69,10 +69,11 @@ iac/
                               # mainnet/KMS/origin-lockdown/account-service-only). One state per
                               # tier, backend injected at init.
   launch-campaign/            # the campaign backend (API, OG bucket + CDN, push queue + worker,
-                              # RDS) plus its certificates and records (dns.tf) in the account
-                              # root's zone; one root, `-var environment=dev|staging|prod`, one AWS
-                              # account + state per environment (see launch-campaign/README.md).
-                              # Not a tier: it backs the Vercel-hosted campaign site.
+                              # RDS), the parallel S3 + CloudFront front end (frontend.tf,
+                              # invite.tf), plus its certificates and records (dns.tf) in the
+                              # account root's zone; one root, `-var environment=dev|staging|prod`,
+                              # one AWS account + state per environment (see launch-campaign/
+                              # README.md). Not a tier: it backs the Vercel-hosted campaign site.
 ```
 
 ### Module layering
@@ -197,4 +198,3 @@ code lives once in `modules/`, the per-tier identity in the module call's inline
 3. **Secret shells** — `terraform apply -target=module.secrets`. Creates the named entries; values
    are pasted in via the AWS console (one-time) or rotated by an operator.
 4. **Buckets / everything else** — `terraform apply`.
-

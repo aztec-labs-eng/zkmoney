@@ -28,7 +28,7 @@ import {
   OG_IMAGE_WIDTH,
   ogImageKey,
 } from "../../lib/invite/constants"
-import { ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
+import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
 import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
 import { parseAdmissionVerifyRequest, verifyAdmissionByAddress } from "./admissionVerify"
 import type { Auth, CampaignContext } from "./auth"
@@ -107,7 +107,8 @@ function warnOnceUnstamped(): void {
   unstampedWarned = true
   console.warn(
     "[originTrust] request carried no edge stamp; using the transport peer. Edge traffic reaching " +
-      "here unstamped means CAMPAIGN_ORIGIN_SECRET differs between Vercel and the API.",
+      "here unstamped means CAMPAIGN_ORIGIN_SECRET differs between the edge (Vercel, or the " +
+      "CloudFront origin-secret key) and the API.",
   )
 }
 
@@ -117,11 +118,12 @@ function stampMatches(header: string | undefined, secret: string): boolean {
 }
 
 /**
- * Best client address available. Forwarded headers carry the real viewer behind the Vercel rewrite,
- * where Vercel overwrites them and refuses external IPs — but the API origin is a public domain
- * anything can dial directly and set its own, so they count only alongside the edge's stamp
- * (lib/originTrust.ts). With no secret configured there is no stamp to check and they are read on
- * their own.
+ * Best client address available. Behind the edge stamp (lib/originTrust.ts) the forwarded headers
+ * are believed: Vercel overwrites x-real-ip with the viewer, and the CloudFront function writes the
+ * viewer into EDGE_VIEWER_IP_HEADER (CloudFront removes a viewer's x-real-ip and only appends to
+ * x-forwarded-for). The API origin is a public domain anything can dial directly and set its own
+ * headers on, so an unstamped request counts only its transport peer. With no secret configured
+ * there is no stamp to check and the headers are read on their own.
  */
 function clientAddress(c: Context, originSecret: string): string | null {
   if (originSecret && !stampMatches(c.req.header(ORIGIN_VERIFY_HEADER), originSecret)) {
@@ -130,6 +132,8 @@ function clientAddress(c: Context, originSecret: string): string | null {
   }
   const real = c.req.header("x-real-ip")
   if (real) return real
+  const edge = c.req.header(EDGE_VIEWER_IP_HEADER)
+  if (edge) return edge
   const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim()
   if (forwarded) return forwarded
   return transportAddress(c)
@@ -138,6 +142,7 @@ function clientAddress(c: Context, originSecret: string): string | null {
 const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   localDev: true,
   siteUrl: "http://localhost:3000",
+  siteOrigins: [],
   inviteBaseUrl: "http://localhost:3000/invite",
   inviteCookieDomain: undefined,
   og: null,
@@ -149,6 +154,21 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   trustedProxyToken: "",
   rateLimitPepper: "launch-campaign-dev-pepper",
   entitlementsToken: "",
+}
+
+/**
+ * The site origin this request arrived through: the edge's x-forwarded-host when it names siteUrl or
+ * one of siteOrigins (a parallel host keeps its visitors), else siteUrl. Exact matches only, so a
+ * forged header can send a viewer nowhere but our own hosts.
+ */
+function requestSiteUrl(c: Context, ctx: CampaignContext): string {
+  const host = c.req.header("x-forwarded-host")?.trim()
+  if (!host) return ctx.siteUrl
+  const allowed = new Set(
+    [ctx.siteUrl, ...ctx.siteOrigins].map((origin) => origin.replace(/\/$/, "")),
+  )
+  for (const origin of [`https://${host}`, `http://${host}`]) if (allowed.has(origin)) return origin
+  return ctx.siteUrl
 }
 
 export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignContext>): Hono {
@@ -521,16 +541,26 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   const inviteVisit = async (c: Context) => {
     const code = c.req.param("code") ?? ""
     const link = INVITE_CODE_RE.test(code) ? await findInviteByCode(db, code) : null
-    if (!link) return c.redirect(ctx.siteUrl, 302)
+    const siteUrl = requestSiteUrl(c, ctx)
+    if (!link) return c.redirect(siteUrl, 302)
 
     const header = (name: string) => c.req.header(name) ?? null
+    const locationHeader = (cloudFrontHeader: string, vercelHeader: string) => {
+      const value = header(cloudFrontHeader) ?? header(vercelHeader)
+      if (!value) return null
+      try {
+        return decodeURIComponent(value)
+      } catch {
+        return value
+      }
+    }
     await recordInviteVisit(db, link.id, {
       ip: clientAddress(c, ctx.originSecret),
       userAgent: header("user-agent"),
       referer: header("referer"),
       acceptLanguage: header("accept-language"),
-      country: header("x-vercel-ip-country"),
-      city: header("x-vercel-ip-city"),
+      country: locationHeader("cloudfront-viewer-country", "x-vercel-ip-country"),
+      city: locationHeader("cloudfront-viewer-city", "x-vercel-ip-city"),
     }).catch((error) => console.error("invite visit tracking failed:", error))
 
     setCookie(c, INVITE_COOKIE_NAME, link.code, {
@@ -538,17 +568,17 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       maxAge: INVITE_COOKIE_MAX_AGE_SECONDS,
       sameSite: "Lax",
       httpOnly: true,
-      secure: ctx.siteUrl.startsWith("https://"),
+      secure: siteUrl.startsWith("https://"),
       domain: ctx.inviteCookieDomain,
     })
 
     // The ?invite param is the cross-host fallback: when the cookie above cannot span the invite
     // and app hosts, the app sets its own first-party cookie from it (src/invites.ts).
-    const target = `${ctx.siteUrl}/?invite=${link.code}`
+    const target = `${siteUrl}/?invite=${link.code}`
     // The per-link card when it exists, the static site card (public/og.png, same 1200x630)
     // otherwise; crawlers get a full large-image preview either way.
     const cardImageUrl = link.ogImageKey && ctx.og ? ctx.og.publicUrl(link.ogImageKey) : null
-    const ogImageUrl = cardImageUrl ?? `${ctx.siteUrl.replace(/\/$/, "")}/og.png`
+    const ogImageUrl = cardImageUrl ?? `${siteUrl.replace(/\/$/, "")}/og.png`
     return c.html(`<!doctype html>
 <html lang="en">
 <head>

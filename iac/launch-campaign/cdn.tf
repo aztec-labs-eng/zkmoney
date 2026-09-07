@@ -21,9 +21,9 @@ resource "aws_cloudfront_origin_access_control" "og" {
   signing_protocol                  = "sigv4"
 }
 
+# Shared with the front end's hashed assets (frontend.tf).
 data "aws_cloudfront_cache_policy" "optimized" {
-  count = local.cdn_domain != null ? 1 : 0
-  name  = "Managed-CachingOptimized"
+  name = "Managed-CachingOptimized"
 }
 
 resource "aws_cloudfront_distribution" "og" {
@@ -49,7 +49,7 @@ resource "aws_cloudfront_distribution" "og" {
     cached_methods         = ["GET", "HEAD"]
     viewer_protocol_policy = "redirect-to-https"
     compress               = true
-    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized[0].id
+    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
   }
 
   restrictions {

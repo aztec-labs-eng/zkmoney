@@ -116,7 +116,7 @@ describe("GET /invite/:code", () => {
       new Request(`${backend.baseURL}/invite/${link.code}`, {
         headers: {
           "user-agent": "test-browser/1.0",
-          referer: "https://x.com/",
+          "referer": "https://x.com/",
           "accept-language": "en-AU",
           "x-forwarded-for": "203.0.113.7, 10.0.0.1",
           "x-vercel-ip-country": "AU",
@@ -136,7 +136,9 @@ describe("GET /invite/:code", () => {
     expect(html).toContain('property="og:image" content="http://localhost:3000/og.png"')
 
     const visits = backend.db.database
-      .prepare('SELECT ip, user_agent, referer, accept_language, country, city FROM "invite_link_visit"')
+      .prepare(
+        'SELECT ip, user_agent, referer, accept_language, country, city FROM "invite_link_visit"',
+      )
       .all()
     expect(visits).toEqual([
       {
@@ -159,6 +161,56 @@ describe("GET /invite/:code", () => {
       .prepare('SELECT count(*) AS n FROM "invite_link_visit"')
       .get() as { n: number }
     expect(count.n).toBe(0)
+  })
+
+  it("tracks CloudFront viewer location headers", async () => {
+    const backend = await createTestBackend()
+    const cookie = await signIn(backend)
+    const [link] = await myLinks(backend, cookie)
+
+    const res = await backend.handler(
+      new Request(`${backend.baseURL}/invite/${link.code}`, {
+        headers: {
+          "cloudfront-viewer-country": "BR",
+          "cloudfront-viewer-city": "S%C3%A3o%20Paulo",
+          "x-vercel-ip-country": "spoofed",
+          "x-vercel-ip-city": "spoofed",
+        },
+      }),
+    )
+    expect(res.status).toBe(200)
+
+    const visit = backend.db.database.prepare('SELECT country, city FROM "invite_link_visit"').get()
+    expect(visit).toEqual({ country: "BR", city: "São Paulo" })
+  })
+
+  it("keeps visitors on the parallel host the edge names, never on an unlisted one", async () => {
+    const backend = await createTestBackend("http://localhost:3000", {
+      campaign: { siteOrigins: ["https://launch-aws.example"] },
+    })
+    const cookie = await signIn(backend)
+    const [link] = await myLinks(backend, cookie)
+    const visit = (host: string, code = link.code) =>
+      backend.handler(
+        new Request(`${backend.baseURL}/invite/${code}`, {
+          headers: { "x-forwarded-host": host },
+          redirect: "manual",
+        }),
+      )
+
+    const parallel = await visit("launch-aws.example")
+    expect(parallel.status).toBe(200)
+    expect(parallel.headers.getSetCookie().join("; ")).toContain("Secure")
+    const html = await parallel.text()
+    expect(html).toContain(`https://launch-aws.example/?invite=${link.code}`)
+    expect(html).toContain('property="og:image" content="https://launch-aws.example/og.png"')
+
+    const unknown = await visit("launch-aws.example", "zzzzzzz")
+    expect(unknown.status).toBe(302)
+    expect(unknown.headers.get("location")).toBe("https://launch-aws.example")
+
+    const forged = await visit("evil.example")
+    expect(await forged.text()).toContain(`http://localhost:3000/?invite=${link.code}`)
   })
 })
 
@@ -204,9 +256,7 @@ describe("sign-up attribution", () => {
     expect(referrals).toEqual([{ inviter_user_id: inviter.id, invited_user_id: invited.id }])
 
     const rewards = backend.db.database
-      .prepare(
-        'SELECT user_id, type_id, invited_user_id, invited_user_handle FROM "reward_action"',
-      )
+      .prepare('SELECT user_id, type_id, invited_user_id, invited_user_handle FROM "reward_action"')
       .all()
     expect(rewards).toEqual([
       {
@@ -229,9 +279,7 @@ describe("sign-up attribution", () => {
     )!
     await signIn(backend, `${INVITE_COOKIE_NAME}=${shareTag.code}`)
     const counts = backend.db.database
-      .prepare(
-        'SELECT invite_count_general, invite_count_share_on_x FROM "user" WHERE id = ?',
-      )
+      .prepare('SELECT invite_count_general, invite_count_share_on_x FROM "user" WHERE id = ?')
       .get(inviter.id) as { invite_count_general: number; invite_count_share_on_x: number }
     expect(counts).toEqual({ invite_count_general: 1, invite_count_share_on_x: 1 })
   })
@@ -319,9 +367,7 @@ describe("OG card wiring", () => {
       expect(link.ogImageUrl).toBe("https://cards.example/og/goosetavo.png")
     }
 
-    const page = await backend.handler(
-      new Request(`${backend.baseURL}/invite/${links[0].code}`),
-    )
+    const page = await backend.handler(new Request(`${backend.baseURL}/invite/${links[0].code}`))
     const html = await page.text()
     expect(html).toContain('property="og:image" content="https://cards.example/og/goosetavo.png"')
     expect(html).toContain("summary_large_image")
@@ -391,7 +437,11 @@ describe("invite domain middleware rewrite", () => {
 
   it("leaves other hosts, path-flavor bases, and non-codes alone", () => {
     expect(
-      inviteDomainRewrite(request("https://zk.money/k7mv2xq"), "https://invite.zk.money", API_ORIGIN),
+      inviteDomainRewrite(
+        request("https://zk.money/k7mv2xq"),
+        "https://invite.zk.money",
+        API_ORIGIN,
+      ),
     ).toBeUndefined()
     expect(
       inviteDomainRewrite(
