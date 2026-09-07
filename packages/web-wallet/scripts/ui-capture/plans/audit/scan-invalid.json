@@ -34,7 +34,7 @@
     },
     {
       "action": "waitFor",
-      "text": "This connect link is invalid.",
+      "text": "This connect link is invalid. Use the complete wallet connect link.",
       "exact": true
     },
     {

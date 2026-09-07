@@ -58,6 +58,11 @@
       "id": "live-transactions",
       "title": "Actual transaction completion evidence where required",
       "owner": "TBD"
+    },
+    {
+      "id": "preview-profile-schema",
+      "title": "Published preview profile matches the branch public schema",
+      "owner": "TBD"
     }
   ],
   "historicalEvidence": [

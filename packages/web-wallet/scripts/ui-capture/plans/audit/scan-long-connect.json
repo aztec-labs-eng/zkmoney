@@ -53,7 +53,7 @@
     {
       "action": "screenshot",
       "file": "connect.png",
-      "state": "Complete32-character tag in existing connect confirmation; no contact added"
+      "state": "Complete 32-character tag in existing connect confirmation; no contact added"
     },
     {
       "action": "reachable",
