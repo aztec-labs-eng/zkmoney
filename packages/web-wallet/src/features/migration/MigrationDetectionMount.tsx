@@ -12,7 +12,7 @@ import { Modal } from "../../ui/Modal"
  * returns next boot until they are migrated. Detection failures are swallowed: this must never
  * break the wallet's boot. Migrate runs `IntraRollupMigrationService` for a private-balance residual.
  */
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   checkSpentViaPaylinkService,
   useAccountContext,
@@ -25,7 +25,7 @@ import { IntraRollupMigrationError, PaylinkService } from "@obsidion/sdk"
 import { showReportableError } from "../../errors/errorModal"
 import { shortAddr } from "../../ui/format"
 import type { HistoricResidualSummary } from "./historicResiduals"
-import { probeAccountResiduals } from "./probeAccountResiduals"
+import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 
 function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
@@ -45,6 +45,7 @@ export function MigrationDetectionMount() {
   const [migrating, setMigrating] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [phase, setPhase] = useState("")
+  const [scanRevision, setScanRevision] = useState(0)
 
   // Same nullifier read the claim reconciler uses; absent until the asset/contract services exist.
   // Memoized: it keys the probe effect, and a fresh identity per render would re-run it forever.
@@ -57,13 +58,15 @@ export function MigrationDetectionMount() {
         : undefined,
     [obsidionWallet, obsidionAccount, tokenService, contractService],
   )
+  const checkSpentRef = useRef(checkSpent)
+  checkSpentRef.current = checkSpent
 
   const refresh = useCallback(async () => {
     if (!obsidionWallet || !obsidionAccount) return
     setRefreshing(true)
     let found: Awaited<ReturnType<typeof probeAccountResiduals>>
     try {
-      found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
+      found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpentRef.current)
     } catch (error) {
       console.warn("[migration] re-probe failed:", error)
       return
@@ -77,14 +80,22 @@ export function MigrationDetectionMount() {
     setCurrent(found.current)
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
-  }, [obsidionWallet, obsidionAccount, checkSpent])
+  }, [obsidionWallet, obsidionAccount])
 
+  // The L1 scan runs once per wallet + account. The spent check may resolve later; the reconcile
+  // effect below picks it up, and re-runs after the scan records the rows it found.
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount) return
     let cancelled = false
     void (async () => {
-      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
-      if (cancelled || !found) return
+      const found = await probeAccountResiduals(
+        obsidionWallet,
+        obsidionAccount,
+        checkSpentRef.current,
+      )
+      if (cancelled) return
+      setScanRevision((n) => n + 1)
+      if (!found) return
       setCurrent(found.current)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
@@ -92,7 +103,14 @@ export function MigrationDetectionMount() {
     return () => {
       cancelled = true
     }
-  }, [obsidionWallet, obsidionAccount, checkSpent])
+  }, [obsidionWallet, obsidionAccount])
+
+  useEffect(() => {
+    if (!obsidionWallet || !checkSpent) return
+    void reconcilePendingPaylinks(obsidionWallet, checkSpent).catch((error) =>
+      console.warn("[migration] paylink reconcile failed:", error),
+    )
+  }, [obsidionWallet, checkSpent, scanRevision])
 
   const migratable = residuals.find((r) => r.balance > 0n)
 

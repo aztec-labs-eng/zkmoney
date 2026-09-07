@@ -56,7 +56,9 @@ vi.mock("../src/features/migration/historicResiduals", () => ({
   countPendingWithdrawals: () => 0,
 }))
 
-const { probeAccountResiduals } = await import("../src/features/migration/probeAccountResiduals")
+const { probeAccountResiduals, reconcilePendingPaylinks } = await import(
+  "../src/features/migration/probeAccountResiduals"
+)
 
 const wallet = { node: {}, pxe: {} } as never
 const account = {
@@ -120,6 +122,16 @@ describe("probeAccountResiduals — pending paylinks", () => {
     // Once before the manifest (delisted deployments), once after recording (links found expired).
     expect(h.reconcile).toHaveBeenCalledTimes(2)
     expect(h.serviceDeps.at(-1)).toMatchObject({ checkSpent })
+  })
+
+  it("reconcilePendingPaylinks runs the reconcile lane alone, with the spent check, and no probe", async () => {
+    h.latestChainSeconds.mockResolvedValue(42)
+    const checkSpent = vi.fn()
+    await reconcilePendingPaylinks(wallet, checkSpent)
+    expect(h.reconcile).toHaveBeenCalledWith(42)
+    expect(h.serviceDeps.at(-1)).toMatchObject({ checkSpent })
+    expect(h.detect).not.toHaveBeenCalled()
+    expect(h.probe).not.toHaveBeenCalled()
   })
 })
 

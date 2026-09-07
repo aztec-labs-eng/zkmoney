@@ -44,6 +44,32 @@ import {
   type HistoricResidualSummary,
 } from "./historicResiduals"
 
+function pendingPaylinkLane(wallet: ObsidionWallet, checkSpent?: CheckSpent) {
+  const transactions = TransactionStorage.get(webStorage)
+  const pendingPaylinks = new PendingPaylinkMigrationService({
+    store: PendingPaylinkMigrationStore.get(webStorage),
+    notificationStore: AppNotificationStore.get(webStorage),
+    accountTransactions: () => transactions.getTransactions(),
+    checkSpent,
+  })
+  // Claim windows are chain timestamps. An unreadable tip leaves records waiting for the next boot
+  // rather than judging them by a wall clock that can run ahead of L2 time.
+  const chainSec = () => latestChainSeconds(wallet.node).catch(() => null)
+  const reconcile = async (sec: number | null) => {
+    if (sec != null) await pendingPaylinks.reconcile(sec)
+  }
+  return { transactions, pendingPaylinks, chainSec, reconcile }
+}
+
+/** The cheap half of the probe: no L1 scan. Runs whenever the spent check becomes available. */
+export async function reconcilePendingPaylinks(
+  wallet: ObsidionWallet,
+  checkSpent?: CheckSpent,
+): Promise<void> {
+  const lane = pendingPaylinkLane(wallet, checkSpent)
+  await lane.reconcile(await lane.chainSec())
+}
+
 export async function probeAccountResiduals(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
@@ -56,17 +82,14 @@ export async function probeAccountResiduals(
   pendingWithdrawals: number
 } | null> {
   const config = getConfig()
-  const transactions = TransactionStorage.get(webStorage)
-  const pendingPaylinks = new PendingPaylinkMigrationService({
-    store: PendingPaylinkMigrationStore.get(webStorage),
-    notificationStore: AppNotificationStore.get(webStorage),
-    accountTransactions: () => transactions.getTransactions(),
-    checkSpent,
-  })
-  // Claim windows are chain timestamps. An unreadable tip leaves records waiting for the next boot
-  // rather than judging them by a wall clock that can run ahead of L2 time.
-  const chainSec = await latestChainSeconds(wallet.node).catch(() => null)
-  if (chainSec != null) await pendingPaylinks.reconcile(chainSec)
+  const {
+    transactions,
+    pendingPaylinks,
+    chainSec: readChainSec,
+    reconcile,
+  } = pendingPaylinkLane(wallet, checkSpent)
+  const chainSec = await readChainSec()
+  await reconcile(chainSec)
 
   const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments({
     ...config.oxideProfile,
@@ -150,7 +173,7 @@ export async function probeAccountResiduals(
     },
   })
   await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
-  if (chainSec != null) await pendingPaylinks.reconcile(chainSec)
+  await reconcile(chainSec)
   const withdrawals = WithdrawalStorage.get(webStorage)
   await withdrawals.load()
   return {
