@@ -1,5 +1,6 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
@@ -12,23 +13,23 @@ vi.mock("../src/config/env", () => ({
   fetchLiveProfilePortal: h.live,
 }))
 
-const { useProfileRepoint, PROFILE_REPOINT_POLL_MS } = await import(
-  "../src/features/migration/useProfileRepoint"
-)
+const { useProfileRepoint } = await import("../src/features/migration/useProfileRepoint")
 
+const POLL_MS = 20
 const seen: boolean[] = []
 function Probe() {
-  seen.push(useProfileRepoint())
+  seen.push(useProfileRepoint(POLL_MS))
   return null
 }
 
 let container: HTMLDivElement
 let root: Root
+let client: QueryClient
 
 beforeEach(() => {
-  vi.useFakeTimers()
   vi.clearAllMocks()
   seen.length = 0
+  client = new QueryClient()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -36,51 +37,54 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount())
+  client.clear()
   container.remove()
-  vi.useRealTimers()
 })
 
-async function tick() {
+async function render() {
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(PROFILE_REPOINT_POLL_MS)
+    root.render(
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>,
+    )
   })
 }
 
+const polls = (n: number) =>
+  vi.waitFor(() => expect(h.live.mock.calls.length).toBeGreaterThanOrEqual(n))
+
 describe("useProfileRepoint", () => {
-  it("stays false while the live profile pins the booted portal, case aside", async () => {
+  it("does not poll at mount and stays false while the live portal matches, case aside", async () => {
     h.live.mockResolvedValue("0x" + "aa".repeat(20))
-    await act(async () => root.render(<Probe />))
-    await tick()
-    await tick()
-    expect(h.live).toHaveBeenCalledTimes(2)
-    expect(seen.at(-1)).toBe(false)
-  })
-
-  it("flips to true once the live profile pins another portal", async () => {
-    h.live.mockResolvedValueOnce("0x" + "aa".repeat(20)).mockResolvedValue("0x" + "bb".repeat(20))
-    await act(async () => root.render(<Probe />))
-    await tick()
-    expect(seen.at(-1)).toBe(false)
-    await tick()
-    expect(seen.at(-1)).toBe(true)
-  })
-
-  it("ignores a failed poll and tries again next tick", async () => {
-    h.live.mockRejectedValueOnce(new Error("cdn down")).mockResolvedValue("0x" + "bb".repeat(20))
-    await act(async () => root.render(<Probe />))
-    await tick()
-    expect(seen.at(-1)).toBe(false)
-    await tick()
-    expect(seen.at(-1)).toBe(true)
-  })
-
-  it("does not poll before mount and stops after unmount", async () => {
-    h.live.mockResolvedValue("0x" + "bb".repeat(20))
-    await act(async () => root.render(<Probe />))
+    await render()
     expect(h.live).not.toHaveBeenCalled()
+    await polls(2)
+    await act(async () => {})
+    expect(seen.at(-1)).toBe(false)
+  })
+
+  it("flips to true on the first successful poll that pins another portal", async () => {
+    h.live.mockResolvedValueOnce("0x" + "aa".repeat(20)).mockResolvedValue("0x" + "bb".repeat(20))
+    await render()
+    await vi.waitFor(() => expect(seen.at(-1)).toBe(true))
+    expect(h.live.mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it("survives a failed poll and prompts on the next successful one", async () => {
+    h.live.mockRejectedValueOnce(new Error("cdn down")).mockResolvedValue("0x" + "bb".repeat(20))
+    await render()
+    await vi.waitFor(() => expect(seen.at(-1)).toBe(true))
+  })
+
+  it("stops polling after unmount", async () => {
+    h.live.mockResolvedValue("0x" + "aa".repeat(20))
+    await render()
+    await polls(1)
     act(() => root.unmount())
     root = createRoot(container)
-    await tick()
-    expect(h.live).not.toHaveBeenCalled()
+    const count = h.live.mock.calls.length
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 4))
+    expect(h.live.mock.calls.length).toBe(count)
   })
 })

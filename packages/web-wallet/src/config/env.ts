@@ -3,6 +3,7 @@ import {
   resolveWalletProfile,
   type ConfigProfileErrorCode,
   type WalletProfileBoot,
+  type ResolveWalletProfileInput,
 } from "@obsidion/config-client"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
@@ -282,12 +283,10 @@ export function loadConfig(
 
 let cached: WebWalletConfig | undefined
 
-interface LiveProfileRequest {
-  profileUrl: string
-  expectedProfileId: string | undefined
-  network: Network
-  expectedZkJwtVkeyHash: string
-}
+type LiveProfileRequest = Pick<
+  ResolveWalletProfileInput,
+  "profileUrl" | "expectedProfileId" | "expectedZkJwtVkeyHash"
+> & { network: Network }
 
 let liveProfileRequest: LiveProfileRequest | undefined
 
@@ -450,11 +449,6 @@ function seed(request: LiveProfileRequest, boot: WebBootConfig): WebBootConfig {
   return boot
 }
 
-/**
- * Re-read the profile the wallet booted from, under the same identity, network and vkey
- * expectations, and return the portal its current version pins now. The booted config is not
- * touched: a changed portal is a signal to reload, not a value to apply in place.
- */
 export async function fetchLiveProfilePortal(fetchImpl?: typeof fetch): Promise<string> {
   if (!liveProfileRequest) {
     throw new Error(
