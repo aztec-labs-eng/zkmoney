@@ -638,7 +638,8 @@
     "Fixture data, full copied packets, QR contrast, capability controls and deliberate scrolling retain the accepted functional differences.",
     "A current aggregate may be absent during preparation. In that case every after link is pending and no current counts exist.",
     "The controlled torch records UI capability and simulated track cleanup, not physical illumination. The historical audit had no torch-visible fixture, so this state has no like-for-like historical torch image.",
-    "The original 270px long packet failed both raw jsQR and the unchanged production fallback. The measured 17/18px padding window and passing 15-phone producer corpus are DPR1 evidence, not physical or DPR2/3 proof or an established decode margin. Fresh final-source evidence keeps that limitation."
+    "The original 270px long packet failed both raw jsQR and the unchanged production fallback. The measured 17/18px padding window and passing 15-phone producer corpus are DPR1 evidence, not physical or DPR2/3 proof or an established decode margin. Fresh final-source evidence keeps that limitation.",
+    "The current upstream claim plan keeps four historical filenames with new state descriptions and adds claim-detail.png. Their old toast and new Notifications semantics are different even when filenames match."
   ],
   "implementationAttribution": [
     {
@@ -654,7 +655,7 @@
   "upstreamBehavior": [
     {
       "id": "claim-notifications-and-signing",
-      "title": "Upstream claim Notifications and signing behavior",
+      "title": "Upstream claim, creator-link and signing behavior",
       "sourceCommit": "2e7335c2e2c09d9bf7ba027fdee96f538128b5fa",
       "relationship": "Preserve newly upstream behavior during integration; separate from user-requested design corrections 1\u20138.",
       "before": [
@@ -667,13 +668,64 @@
           "file": "claim-result.png"
         }
       ],
-      "after": [],
-      "mappingStatus": "Pending validated ULT-784 adapters, exact plan states and actual terminal destinations. Proposed signing-failure/signing-retry/no-signing controls are not available in this provisional source.",
+      "after": [
+        {
+          "planId": "paylink-claim",
+          "file": "claim-prompt.png"
+        },
+        {
+          "planId": "paylink-claim",
+          "file": "claim-started.png"
+        },
+        {
+          "planId": "paylink-claim",
+          "file": "claim-background.png"
+        },
+        {
+          "planId": "paylink-claim",
+          "file": "claim-result.png"
+        },
+        {
+          "planId": "paylink-claim",
+          "file": "claim-detail.png"
+        },
+        {
+          "planId": "paylinks",
+          "file": "prepared.png"
+        },
+        {
+          "planId": "paylinks",
+          "file": "created.png"
+        },
+        {
+          "planId": "paylink-create-retry",
+          "file": "created.png"
+        }
+      ],
+      "mappingStatus": "Mapped to committed capture plans and focused tests; final source review, new capture aggregate and inspections remain pending.",
       "limits": [
         "Old toast images retain their 18c3 source and semantics; equal filenames in later plans do not imply equal UI states.",
         "transfer.pending has no route: clicking the pending notification closes the panel without per-item Dismiss. Terminal transfer.txDetail must select the returned claim transaction hash, not the inbound funding hash.",
-        "Creator prepared-link detail precedes funding hash and follows its stable secret. Final evidence mapping remains held until owner validation.",
+        "Creator prepared URL is persisted before signing; successful signing hands off to pending detail, before funding hash exists. Later settlement follows the same stable secret. The focused tests establish this ordering and identity; a screenshot alone does not.",
         "Simulated notifications, signing and transaction detail navigation do not prove a live claim. Seeded SIPA forms remain layout-only, not deployment/recovery evidence."
+      ],
+      "focusedTests": [
+        {
+          "path": "packages/web-wallet/test/flowCaptureFixtures.test.ts",
+          "scope": "Public signing payloads, preparation before signing, failed/retried/no-signing controls, canonical claim hash and distinct row identities; mocked service outcomes."
+        },
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/dialog.test.mjs",
+          "scope": "Claim exact stored hash target versus funding hash, pending panel-close behavior, native busy guards, failed/no-signing and prepared detail settlement; local browser fixtures."
+        },
+        {
+          "path": "packages/web-wallet/test/newLinkScreen.test.tsx",
+          "scope": "Prepared-link and signing handoff through the real screen with mocked collaborators."
+        },
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs",
+          "scope": "Prepared paylink camera routing plus both-preference long-connect cases in the manager-resolved union; controlled media, no physical camera proof."
+        }
       ]
     }
   ]

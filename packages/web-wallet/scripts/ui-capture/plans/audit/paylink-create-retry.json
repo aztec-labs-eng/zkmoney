@@ -115,9 +115,18 @@
       "selector": ".ww-txd"
     },
     {
+      "action": "waitFor",
+      "selector": ".ww-txd__notice--live",
+      "state": "hidden"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-txd .ww-txd__hash"
+    },
+    {
       "action": "screenshot",
       "file": "created.png",
-      "state": "Actual stored link after simulated creation retry"
+      "state": "Settled stored link detail after simulated creation retry; no live funding claim"
     },
     {
       "action": "click",

@@ -28,7 +28,7 @@ test("wave catalog keeps six affected phone environments and external source app
     const definition = JSON.parse(bytes)
     return { ...entry, definition, sha256: hash(bytes), screenshots: expectedShots(definition) }
   }))
-  assert.equal(cells.reduce((count, cell) => count + plans.find((plan) => plan.id === cell.planId).screenshots.length, 0), 1883)
+  assert.equal(cells.reduce((count, cell) => count + plans.find((plan) => plan.id === cell.planId).screenshots.length, 0), 1897)
   const torch = plans.find((plan) => plan.id === "scan-torch")
   assert.deepEqual(torch.definition.camera, { state: "live", torch: true })
   assert.equal(cells.filter((cell) => cell.planId === "scan-torch").length, 3)
@@ -61,12 +61,12 @@ test("eight outcomes bind actual before/after filenames and known web references
   assert.deepEqual(point8.comparisonBefore, point8.comparisonAfter)
   assert.ok(point8.after.every((state) => state.planId !== "paylink-claim"))
   assert.deepEqual(config.upstreamBehavior[0].before, point8.historicalContextBefore)
-  assert.deepEqual(config.upstreamBehavior[0].after, [])
+  assert.ok(config.upstreamBehavior[0].after.length > 0)
   assert.equal(config.implementationAttribution[0].owner, "ULT-781 foundation")
   for (const [key, catalog] of [["before", before], ["after", spec]]) {
     const files = new Map(await Promise.all(catalog.plans.map(async (plan) => [plan.id, expectedShots(await read(path.join(root, plan.path))).map((shot) => shot.file)])))
-    for (const point of config.points) {
-      assert.ok(point.referenceIds.every((id) => refs.has(id)))
+    for (const point of [...config.points, ...config.upstreamBehavior]) {
+      assert.ok((point.referenceIds ?? []).every((id) => refs.has(id)))
       for (const state of point[key]) assert.ok(files.get(state.planId)?.includes(state.file), `${key}: point ${point.id}: ${state.planId}/${state.file}`)
     }
   }
