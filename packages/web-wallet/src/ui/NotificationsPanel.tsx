@@ -25,6 +25,7 @@ export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] 
 const ICON: Record<string, string> = {
   "arrow.down.left": "receive",
   "arrow.up.right": "send",
+  "link": "link",
   "checkmark.circle": "check-circle",
   "checkmark.circle.fill": "check-circle",
   "exclamationmark.triangle": "alert-triangle",
