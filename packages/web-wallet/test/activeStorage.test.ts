@@ -1,11 +1,7 @@
-/** The cached master key's shape on disk, the session binding's three states, and the id encoding. */
+/** The cached master key's shape on disk and the id encoding. */
 import { Fr } from "@aztec/aztec.js/fields"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
-  __resetSessionBindingForTests,
-  bindSession,
-  bindSessionFromPointers,
-  boundSession,
   clearActiveStorage,
   clearCachedMsk,
   readCachedMsk,
@@ -59,34 +55,6 @@ describe("cached master key", () => {
     expect(readCachedMsk()).toBeNull()
     expect(localStorage.getItem("webwallet.storageId")).toBeNull()
     clearCachedMsk()
-  })
-})
-
-describe("session binding", () => {
-  beforeEach(() => localStorage.clear())
-
-  it("starts uninitialised and refuses a read until the boot path binds it", () => {
-    __resetSessionBindingForTests("uninitialized")
-    expect(() => boundSession()).toThrow(/session binding/)
-  })
-
-  it("binds from the pointers as they stand", () => {
-    __resetSessionBindingForTests("uninitialized")
-    setActiveStorageId("s")
-    setActiveCredentialId("c")
-    expect(bindSessionFromPointers()).toEqual({ storageId: "s", credentialId: "c" })
-    expect(boundSession()).toEqual({ storageId: "s", credentialId: "c" })
-    clearActiveStorage()
-    expect(bindSessionFromPointers()).toBeNull()
-    expect(boundSession()).toBeNull()
-  })
-
-  it("holds what it was bound to, whatever the pointers do afterwards", () => {
-    bindSession({ storageId: "s", credentialId: "c" })
-    setActiveStorageId("other")
-    expect(boundSession()).toEqual({ storageId: "s", credentialId: "c" })
-    bindSession(null)
-    expect(boundSession()).toBeNull()
   })
 })
 

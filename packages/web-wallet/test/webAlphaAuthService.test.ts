@@ -6,13 +6,11 @@ import type { DevicePosture } from "../src/platform/auth/devicePosture"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
 import {
-  boundSession,
   getActiveCredentialId,
   getActiveStorageId,
   readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
-  storageIdFromSecret,
   writeCachedMsk,
 } from "../src/platform/storage/activeStorage"
 import {
@@ -736,17 +734,13 @@ describe("WebAlphaAuthService cached key restore", () => {
     async (_name, disturb) => {
       const { restore, fresh, inject } = await committed()
       try {
-        const { bindSession, getActiveStorageId: sid } = await import(
-          "../src/platform/storage/activeStorage"
-        )
         disturb()
-        const session = { storageId: sid()!, credentialId: getActiveCredentialId() }
-        bindSession(session)
+        const session = { storageId: getActiveStorageId()!, credentialId: getActiveCredentialId() }
         inject()
         expect(await fresh.getSecretKey()).toBeUndefined()
         expect(localStorage.getItem("webwallet.msk")).toBeNull()
         expect(getActiveStorageId()).toBe(session.storageId)
-        expect(boundSession()).toEqual(session)
+        expect(getActiveCredentialId()).toBe(session.credentialId)
       } finally {
         restore()
       }
@@ -890,12 +884,9 @@ describe("WebAlphaAuthService cached key restore", () => {
       inject({ derive: () => new Promise<string>((resolve) => (release = () => resolve(ADDR))) })
       const pending = fresh.getSecretKey()
       await flush()
-      const { clearActiveStorage, bindSession } = await import(
-        "../src/platform/storage/activeStorage"
-      )
+      const { clearActiveStorage } = await import("../src/platform/storage/activeStorage")
       fresh.clear()
       clearActiveStorage()
-      bindSession(null)
       release()
       expect(await pending).toBeUndefined()
       expect(fresh.isUnlocked()).toBe(false)
@@ -918,7 +909,6 @@ describe("WebAlphaAuthService cached key restore", () => {
       expect(await fresh.getSecretKey()).toBeUndefined()
       expect(readCachedMsk()).toBeNull()
       expect(getActiveStorageId()).not.toBeNull()
-      expect(boundSession()).not.toBeNull()
     } finally {
       restore()
     }
@@ -981,7 +971,7 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
-  it("a blocked localStorage leaves the session unlocked in memory, bound to the new key", async () => {
+  it("a blocked localStorage leaves the session unlocked in memory only", async () => {
     vi.stubGlobal("localStorage", {
       getItem: () => null,
       setItem: () => {
@@ -998,10 +988,9 @@ describe("WebAlphaAuthService cached key restore", () => {
         service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider }),
       ).resolves.toBeUndefined()
       expect(service.isUnlocked()).toBe(true)
-      expect(boundSession()).toEqual({
-        storageId: await storageIdFromSecret(new Uint8Array(created.secretKey.toBuffer())),
-        credentialId: created.credentialId,
-      })
+      // The store refused every write: nothing on disk, the key lives in this tab only.
+      expect(getActiveStorageId()).toBeNull()
+      expect(getActiveCredentialId()).toBeNull()
     } finally {
       vi.unstubAllGlobals()
     }
@@ -1027,7 +1016,6 @@ describe("WebAlphaAuthService cached key restore", () => {
       const b = await service.createPasskey("@bob")
       await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
       expect(service.isUnlocked()).toBe(true)
-      expect(boundSession()?.credentialId).toBe(b.credentialId)
       expect(getActiveStorageId()).toBeNull()
       expect(getActiveCredentialId()).toBeNull()
       expect(readCachedMsk()).toBeNull()

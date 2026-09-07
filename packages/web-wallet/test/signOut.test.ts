@@ -11,8 +11,7 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
 
 const { signOut } = await import("../src/features/identity/signOut")
 const {
-  bindSession,
-  boundSession,
+  getActiveCredentialId,
   getActiveStorageId,
   readCachedMsk,
   setActiveCredentialId,
@@ -29,28 +28,27 @@ describe("signOut", () => {
     setActiveStorageId("s")
     setActiveCredentialId("c")
     writeCachedMsk(cache)
-    bindSession({ storageId: "s", credentialId: "c" })
   })
 
-  it("ends the in-memory session at the call, then drops the cache, the pointers and the binding", async () => {
+  it("ends the in-memory session at the call, then drops the cache and the pointers", async () => {
     const pending = signOut()
     // The fence is synchronous: nothing reads the key back while the lock is pending.
     expect(h.lockOut).toHaveBeenCalledTimes(1)
     await pending
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
-    expect(boundSession()).toBeNull()
+    expect(getActiveCredentialId()).toBeNull()
   })
 
-  it("keeping the pointers keeps the binding too; the cache still goes", async () => {
+  it("keeping the pointers keeps them; the cache still goes", async () => {
     await signOut({ keepPointers: true })
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBe("s")
-    expect(boundSession()).toEqual({ storageId: "s", credentialId: "c" })
+    expect(getActiveCredentialId()).toBe("c")
     expect(h.lockOut).toHaveBeenCalledTimes(1)
   })
 
-  it("a removal that fails half-way keeps the tab bound, and a retry finishes the job", async () => {
+  it("a removal that fails half-way keeps the pointers, and a retry finishes the job", async () => {
     const original = Storage.prototype.removeItem
     let refuseOnce = true
     const blocked = vi
@@ -66,18 +64,18 @@ describe("signOut", () => {
       await expect(signOut()).rejects.toThrow(/blocked/)
       expect(readCachedMsk()).not.toBeNull()
       expect(getActiveStorageId()).toBe("s")
-      expect(boundSession()).toEqual({ storageId: "s", credentialId: "c" })
+      expect(getActiveCredentialId()).toBe("c")
       await signOut()
     } finally {
       blocked.mockRestore()
     }
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
-    expect(boundSession()).toBeNull()
+    expect(getActiveCredentialId()).toBeNull()
     expect(h.lockOut).toHaveBeenCalledTimes(2)
   })
 
-  it("a store that refuses still ends the in-memory session, and leaves the tab bound to what it kept", async () => {
+  it("a store that refuses still ends the in-memory session, and leaves the pointers it kept", async () => {
     const blocked = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
       throw new Error("blocked")
     })
@@ -87,7 +85,7 @@ describe("signOut", () => {
       blocked.mockRestore()
     }
     expect(h.lockOut).toHaveBeenCalledTimes(1)
-    expect(boundSession()).toEqual({ storageId: "s", credentialId: "c" })
     expect(getActiveStorageId()).toBe("s")
+    expect(getActiveCredentialId()).toBe("c")
   })
 })

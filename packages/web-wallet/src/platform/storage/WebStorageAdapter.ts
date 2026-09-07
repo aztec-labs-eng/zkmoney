@@ -1,7 +1,7 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
 import { NETWORK_STORAGE_KEY } from "@obsidion/front-core"
 import { CONFIG_STORAGE_KEY_PREFIX } from "@obsidion/core/constants"
-import { boundSession } from "./activeStorage"
+import { getActiveStorageId } from "./activeStorage"
 
 /**
  * Every adapter key lives under this prefix so `clear()` can wipe front-core's
@@ -22,12 +22,12 @@ const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_
  * `IStorageAdapter` over `localStorage`. Account-scoped keys live under
  * `obsidion.<storageId>.`, so several accounts on one browser keep separate
  * contacts, history and stores; {@link GLOBAL_KEYS} stay under `obsidion.`.
- * The namespace is the tab's bound session (`activeStorage.ts`), read per call so a same-tab
- * commit or sign-out moves every instance at once and another tab's pointer change moves none.
+ * The namespace is the active storage id (`activeStorage.ts`), read per call so a commit or a
+ * sign-out moves every instance at once.
  */
 export class WebStorageAdapter implements IStorageAdapter {
   private scoped(key: string): string {
-    const id = isGlobal(key) ? null : boundSession()?.storageId
+    const id = isGlobal(key) ? null : getActiveStorageId()
     return WEB_STORAGE_PREFIX + (id ? `${id}.` : "") + key
   }
 
@@ -43,9 +43,9 @@ export class WebStorageAdapter implements IStorageAdapter {
     localStorage.removeItem(this.scoped(key))
   }
 
-  /** Wipes the bound account's namespace, not other accounts' or the global keys. No-op without an account. */
+  /** Wipes the active account's namespace, not other accounts' or the global keys. No-op without an account. */
   async clear(): Promise<void> {
-    const id = boundSession()?.storageId
+    const id = getActiveStorageId()
     if (!id) return
     const prefix = `${WEB_STORAGE_PREFIX}${id}.`
     for (const key of Object.keys(localStorage)) {

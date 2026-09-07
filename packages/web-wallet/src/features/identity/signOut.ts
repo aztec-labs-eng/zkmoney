@@ -1,9 +1,5 @@
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
-import {
-  bindSession,
-  clearActiveStorage,
-  clearCachedMsk,
-} from "../../platform/storage/activeStorage"
+import { clearActiveStorage, clearCachedMsk } from "../../platform/storage/activeStorage"
 import { clearWalletIdentity } from "./walletIdentity"
 
 export type SignOutOptions = { keepPointers?: boolean }
@@ -11,7 +7,7 @@ export type SignOutOptions = { keepPointers?: boolean }
 /**
  * The destructive half of signing out, with no navigation. The in-memory key goes at once, with a
  * fence that keeps any cache from restoring it until the next commit; then the cached key, the
- * entered identity and the active-account pointers go and this tab is unbound. The removals are
+ * entered identity and the active-account pointers go. The removals are
  * synchronous localStorage writes, so one tab needs no lock. The passkey and the on-chain claim
  * survive. Callers that need a reload (logout, the chooser exit) navigate once it resolves. The
  * onboarding wizard signs out in place and keeps the pointers, because its pending registration
@@ -33,6 +29,5 @@ export function signOutNow(options: SignOutOptions = {}): void {
   clearCachedMsk()
   if (!options.keepPointers) {
     clearActiveStorage()
-    bindSession(null)
   }
 }

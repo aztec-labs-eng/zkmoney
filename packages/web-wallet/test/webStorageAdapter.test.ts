@@ -4,15 +4,10 @@ import {
   WEB_STORAGE_PREFIX,
   WebStorageAdapter,
 } from "../src/platform/storage/WebStorageAdapter"
-import {
-  __resetSessionBindingForTests,
-  bindSession,
-  setActiveCredentialId,
-  setActiveStorageId,
-} from "../src/platform/storage/activeStorage"
+import { clearActiveStorage, setActiveStorageId } from "../src/platform/storage/activeStorage"
 
 const bind = (storageId: string | null) =>
-  bindSession(storageId ? { storageId, credentialId: null } : null)
+  storageId ? setActiveStorageId(storageId) : clearActiveStorage()
 
 describe("WebStorageAdapter", () => {
   const adapter = new WebStorageAdapter()
@@ -79,40 +74,15 @@ describe("WebStorageAdapter", () => {
     expect(await adapter.getItem(PASSKEY_IDENTITY_MAP_KEY)).toBe("shared")
   })
 
-  describe("session binding", () => {
-    it("another tab's pointer change never retargets this tab, not even a fresh adapter", async () => {
-      bind("aaa")
-      await adapter.setItem("obsidion_contacts", "A")
-      // Another tab entered account B: the pointers move, the storage event has not arrived.
-      setActiveStorageId("bbb")
-      setActiveCredentialId("cred-b")
-      const late = new WebStorageAdapter()
-      await late.setItem("obsidion_contacts", "A2")
-      expect(localStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("A2")
-      expect(localStorage.getItem("obsidion.bbb.obsidion_contacts")).toBeNull()
-      localStorage.setItem("obsidion.bbb.obsidion_contacts", "B")
-      await late.clear()
-      expect(localStorage.getItem("obsidion.aaa.obsidion_contacts")).toBeNull()
-      expect(localStorage.getItem("obsidion.bbb.obsidion_contacts")).toBe("B")
-    })
-
-    it("a same-tab rebind moves every instance at once", async () => {
-      const other = new WebStorageAdapter()
-      bind("aaa")
-      await adapter.setItem("k", "a")
-      bind("bbb")
-      await other.setItem("k", "b")
-      expect(await adapter.getItem("k")).toBe("b")
-      expect(localStorage.getItem("obsidion.aaa.k")).toBe("a")
-      expect(localStorage.getItem("obsidion.bbb.k")).toBe("b")
-    })
-
-    it("a scoped read before the boot path bound the session is an error", async () => {
-      __resetSessionBindingForTests("uninitialized")
-      await expect(adapter.getItem("obsidion_contacts")).rejects.toThrow(/session binding/)
-      // Global keys need no session.
-      await expect(adapter.getItem(PASSKEY_IDENTITY_MAP_KEY)).resolves.toBeNull()
-    })
+  it("a pointer change moves every instance at once", async () => {
+    const other = new WebStorageAdapter()
+    bind("aaa")
+    await adapter.setItem("k", "a")
+    bind("bbb")
+    await other.setItem("k", "b")
+    expect(await adapter.getItem("k")).toBe("b")
+    expect(localStorage.getItem("obsidion.aaa.k")).toBe("a")
+    expect(localStorage.getItem("obsidion.bbb.k")).toBe("b")
   })
 
   describe("watch", () => {
