@@ -73,12 +73,11 @@ struct PaylinkNote {
 }
 ```
 
-The creator's optional memo (≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8, truncated client-side) and tag ride
-the funding transfer's `Transfer.meta`, not the note. The claimer decrypts the escrow's funding
-`Transfer` event with the link's keys (`readDepositMeta`), shows the memo on the claim screen, and
-forwards the meta into `claim`, so their own receive event carries it and a rebuilt wallet recovers
-it from chain events. The refund forwards the creator's memo the same way. Nothing is in the link,
-so the accountless landing page cannot show it. See
+The creator's optional memo (≤ `PAYLINK_MEMO_MAX_BYTES` UTF-8, truncated client-side) is escrowed in
+the note. The claimer reads it with `sync_note` and sees it on the claim screen; `claim` forwards it
+into the payout's `Transfer.meta`, so their own receive event carries it and a rebuilt wallet recovers
+it from chain events. The refund forwards it the same way. Nothing is in the link, so the accountless
+landing page cannot show it. See
 [Paylink Contracts §2](paylink-contracts.md#2-the-escrow-note).
 
 ## 4. Creation
@@ -115,8 +114,11 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 The URL fragment contains the reconstruction payload; there is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
-  `{secret, initHash, txHash, paylinkType, amount, commitment?, taggingPublicKey, email?}`,
-  base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). The link is a
+  `{secret, initHash, txHash?, paylinkType, amount, commitment?, taggingPublicKey, email?}`,
+  base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). `txHash` is
+  omitted on a link minted before its deposit was submitted — the web wallet shows the link before
+  the passkey prompt — and the claim then anchors on the escrow note's own creation tx; the
+  creator's stored row upgrades to the tx-bearing link once it lands. The link is a
   bearer secret, so an encryption layer added no protection. `taggingPublicKey` is written
   unconditionally and carries just the master tagging public key, since the other master public keys
   are reconstructed from `secret`. For an email link, `email` is also plaintext in the fragment

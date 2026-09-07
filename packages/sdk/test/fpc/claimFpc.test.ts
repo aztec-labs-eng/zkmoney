@@ -1421,7 +1421,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         untilClaimable,
         token.address,
         user.getAddress(),
-        emptyTransferMeta(),
+        0,
       ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
@@ -1494,11 +1494,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           from: user.getAddress(),
         })
       ).result
-      const claimInteraction = escrow.methods.claim(
-        user.getAddress(),
-        Fr.random(),
-        emptyTransferMeta(),
-      )
+      const claimInteraction = escrow.methods.claim(user.getAddress(), Fr.random())
       const claimCall = (await claimInteraction.request()).calls[0]!
       const claimIntentHash = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },
@@ -1593,7 +1589,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         untilClaimable,
         token.address,
         user.getAddress(),
-        emptyTransferMeta(),
+        0,
       ]
       const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
         salt: new Fr(0n),
@@ -1667,7 +1663,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         hIss,
         user.getAddress(),
         Fr.random(),
-        emptyTransferMeta(),
       )
       const claimIntentHash = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },

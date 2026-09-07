@@ -7,6 +7,9 @@ import {
   decodeTransferMeta,
   truncateUtf8,
   TRANSFER_MEMO_MAX_BYTES,
+  buildPaylinkMemo,
+  decodePaylinkMemo,
+  PAYLINK_MEMO_MAX_BYTES,
 } from "../src/services/transferMeta.js"
 
 const CAPACITY = TRANSFER_META_LEN * 31
@@ -199,5 +202,40 @@ describe("transferMeta", () => {
       if (out.requestId !== undefined) expect(out.requestId).toMatch(/^0x[0-9a-f]{64}$/)
       if (out.memo !== undefined) expect(out.memo.length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe("paylink memo (note-escrowed meta prefix)", () => {
+  it("pins the paylink memo budget to what one field holds beside the TLV header", () => {
+    expect(PAYLINK_MEMO_MAX_BYTES).toBe(31 - 3)
+  })
+
+  it("round-trips a memo through the note field", () => {
+    const field = buildPaylinkMemo("thanks for lunch ✓")
+    expect(decodePaylinkMemo(field)).toBe("thanks for lunch ✓")
+    expect(decodePaylinkMemo(field.toBigInt())).toBe("thanks for lunch ✓")
+  })
+
+  it("empty or absent memo is a zero field and decodes to undefined", () => {
+    for (const memo of [undefined, ""]) {
+      const field = buildPaylinkMemo(memo)
+      expect(field.isZero()).toBe(true)
+      expect(decodePaylinkMemo(field)).toBeUndefined()
+    }
+    expect(decodePaylinkMemo(undefined)).toBeUndefined()
+  })
+
+  it("truncates an oversize memo at a codepoint boundary instead of throwing", () => {
+    const memo = "é".repeat(PAYLINK_MEMO_MAX_BYTES) // 2 bytes each
+    const decoded = decodePaylinkMemo(buildPaylinkMemo(memo))
+    expect(decoded).toBe("é".repeat(Math.floor(PAYLINK_MEMO_MAX_BYTES / 2)))
+    const exact = "x".repeat(PAYLINK_MEMO_MAX_BYTES)
+    expect(decodePaylinkMemo(buildPaylinkMemo(exact))).toBe(exact)
+  })
+
+  it("the note prefix zero-padded to a full stream decodes like the claim Transfer.meta", () => {
+    const prefix = buildPaylinkMemo("rent")
+    const meta = [prefix, ...Array(TRANSFER_META_LEN - 1).fill(Fr.ZERO)]
+    expect(decodeTransferMeta(meta)).toEqual({ memo: "rent" })
   })
 })

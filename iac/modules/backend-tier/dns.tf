@@ -1,6 +1,6 @@
-# The hosted zone is provisioned out-of-band; Terraform discovers its zone ID via data source. The
-# wildcard cert exists twice — ALB consumes certs in its own region, CloudFront only us-east-1 —
-# and the shared validation CNAME is idempotent via allow_overwrite.
+# The hosted zone belongs to the account root (iac/accounts/<tier>); this module reads its id by
+# name. The wildcard cert exists twice — ALB consumes certs in its own region, CloudFront only
+# us-east-1 — and the shared validation CNAME is idempotent via allow_overwrite.
 
 data "aws_route53_zone" "service" {
   name = var.service_domain_zone

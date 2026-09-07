@@ -50,23 +50,12 @@ sso_registration_scopes = sso:account:access
 ### 2. Terraform inits
 
 ```sh
-./iac/scripts/tf.sh staging dns init
 ./iac/scripts/tf.sh staging launch-campaign init
 ```
 
-### 3. DNS root
+### 3. The zone
 
-Staging's zone pre-dates Terraform, so a fresh state adopts it by import first (the `TF_VAR` opt-outs dodge the unknown-cert `for_each`; already done for the current state, so re-runs skip straight to the apply):
-
-```sh
-TF_VAR_launch_api_domain="" TF_VAR_launch_cdn_domain="" ./iac/scripts/tf.sh staging dns import aws_route53_zone.env \
-  "$(AWS_PROFILE=zkmoney-staging aws route53 list-hosted-zones-by-name \
-      --dns-name staging.zk.money --query 'HostedZones[0].Id' --output text | sed 's|/hostedzone/||')"
-
-./iac/scripts/tf.sh staging dns apply
-```
-
-Certificates validate on their own within minutes (the CAA records the apply creates are what allow ACM under the Vercel CNAME).
+Staging's zone belongs to `iac/accounts/staging`, applied first from its own directory (see its README). The campaign root creates its certificates and records in it by name; certificates validate on their own within minutes of the campaign apply (its CAA records are what allow ACM under the Vercel CNAME).
 
 ### 4. Campaign root
 

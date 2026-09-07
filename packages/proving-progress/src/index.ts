@@ -230,15 +230,15 @@ class ProvingProgressEmitter extends EventEmitter {
    * the prover). UIs that show a time-based proving affordance (e.g. a fixed
    * "Cancel (Ns)" countdown) should PAUSE it between `signing-start` and
    * `signing-end` so the manual signature isn't counted against the estimate.
-   * Best-effort and stage-agnostic; emitted in a `try/finally` so `signing-end`
-   * always fires even if the assertion throws or is cancelled.
+   * Best-effort and stage-agnostic; `signing-end` fires even if the assertion throws or is
+   * cancelled, with `failed` set so a UI that leaves on it can stay for the error instead.
    */
   emitSigningStart(operationId?: string) {
     this.emit("signing-start", { operationId })
   }
 
-  emitSigningEnd(operationId?: string) {
-    this.emit("signing-end", { operationId })
+  emitSigningEnd(operationId?: string, failed?: boolean) {
+    this.emit("signing-end", { operationId, failed })
   }
 
   /**

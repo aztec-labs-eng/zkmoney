@@ -174,7 +174,7 @@ export async function exitPaylinkWithVoucher(
       buildOperationCall,
       resolveSpendMetadata: makePaylinkSpendMetadataResolver(
         instance,
-        TxHash.fromString(params.txHash),
+        params.txHash ? TxHash.fromString(params.txHash) : undefined,
         keys,
       ),
       operationClassWitnesses: [await contractClassWitness(instance)],

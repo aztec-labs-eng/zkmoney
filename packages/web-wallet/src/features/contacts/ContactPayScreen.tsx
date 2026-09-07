@@ -132,11 +132,12 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   useEffect(() => {
     if (phase !== "working" || !isSend) return
     const onSigning = () => setBeat("signing")
+    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
     provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", handOff)
+    provingProgress.on("signing-end", onSigned)
     return () => {
       provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", handOff)
+      provingProgress.off("signing-end", onSigned)
     }
   }, [phase, isSend, handOff])
 
@@ -264,9 +265,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           ) : phase === "working" ? (
             <PayWorking
               beat={beat}
-              onCancel={() => {
-                cancelled.current = true
-              }}
+              onCancel={
+                stage === "resolving"
+                  ? () => {
+                      cancelled.current = true
+                    }
+                  : undefined
+              }
             />
           ) : (
             <>

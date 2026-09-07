@@ -17,12 +17,14 @@ import type { EmailClaimStage } from "./emailClaim"
 
 export type ClaimStage = CreateStage | EmailClaimStage
 
-const STAGE_LABEL: Record<ClaimStage, string> = {
+/** The beats the claim sheet holds the user for; the sheet is gone before the claim proves. */
+export type ClaimBeat = EmailClaimStage | "building" | "signing"
+
+const BEAT_LABEL: Record<ClaimBeat, string> = {
   "signing-in": "Signing in with Google...",
   "proving-jwt": "Proving your email — this can take a minute",
   "building": "Preparing transaction...",
-  "proving": "Proving — this can take a minute",
-  "submitting": "Submitting to the network",
+  "signing": "Confirm with passkey...",
 }
 
 /**
@@ -65,7 +67,7 @@ export function ClaimLinkModal({
               {claimed
                 ? "Someone already claimed these funds — this link can't be claimed again."
                 : link.flavor === "email"
-                ? "Confirm your email to securely receive funds in your account"
+                ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
                 : "Accept to receive money in your account"}
             </span>
           </div>
@@ -154,34 +156,24 @@ export function ClaimLinkModal({
 }
 
 /**
- * The claim's proving sheet (ULT-671 page 7): spinner + active stage, Cancel to background the
- * claim (proving can't be aborted — the rail toast keeps reporting it), and the don't-close
- * warning. No onClose: dismissal goes through Cancel so the collapse is deliberate.
+ * The claim sheet for the beats that need the user present (ULT-671 page 7): spinner + active
+ * beat + the don't-close warning. useClaimLinkFlow closes it when the passkey ceremony ends and
+ * the notification row carries the proof from there. No close control: leaving mid-beat is what
+ * the warning is about.
  */
-export function ClaimProvingModal({
-  stage,
-  onCancel,
-}: {
-  stage?: ClaimStage
-  onCancel: () => void
-}) {
+export function ClaimProvingModal({ beat }: { beat?: ClaimBeat }) {
   return (
     <Modal variant="create" label="Claiming payment">
       <div className="ww-create-modal__body ww-claim-proving">
         <div className="ww-claim-proving__status">
           <GradientSpinner size={48} />
-          <span className="ww-claim-proving__label">
-            {stage ? STAGE_LABEL[stage] : STAGE_LABEL.building}
-          </span>
+          <span className="ww-claim-proving__label">{BEAT_LABEL[beat ?? "building"]}</span>
         </div>
-        <div className="ww-claim-proving__cta">
-          <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onCancel} />
-          <span className="ww-claim-proving__warning">
-            Don't close this screen,
-            <br />
-            your transaction may be lost
-          </span>
-        </div>
+        <span className="ww-claim-proving__warning">
+          Don't close this screen,
+          <br />
+          your transaction may be lost
+        </span>
       </div>
     </Modal>
   )
