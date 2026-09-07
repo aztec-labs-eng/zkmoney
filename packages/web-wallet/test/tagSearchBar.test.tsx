@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const state = vi.hoisted(() => ({
+  phone: false,
   navigate: vi.fn(),
   save: vi.fn(),
   addOffer: false,
@@ -15,7 +16,7 @@ const state = vi.hoisted(() => ({
     state: null as Record<string, unknown> | null,
   },
 }))
-vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => true }))
+vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }))
 vi.mock("react-router-dom", () => ({
   useNavigate: () => state.navigate,
   useLocation: () => state.location,
@@ -53,119 +54,123 @@ vi.mock("../src/features/contacts/useInlineContactSearch", () => ({
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 import { TagSearchBar } from "../src/features/contacts/TagSearchBar"
 
-let host: HTMLDivElement
-let root: Root
-const results = () => host.querySelector(".ww-search__results")
-const input = () => host.querySelector("input")!
-const fill = (value: string) =>
-  act(() => {
-    input().focus()
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), value)
-    input().dispatchEvent(new Event("input", { bubbles: true }))
-  })
+describe.each([false, true])("TagSearchBar phone=%s", (phone) => {
+  let host: HTMLDivElement
+  let root: Root
+  const results = () => host.querySelector(".ww-search__results")
+  const input = () => host.querySelector("input")!
+  const fill = (value: string) =>
+    act(() => {
+      input().focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), value)
+      input().dispatchEvent(new Event("input", { bubbles: true }))
+    })
 
-beforeEach(() => {
-  vi.clearAllMocks()
-  state.addOffer = false
-  state.location = { pathname: "/", search: "", hash: "", key: "initial", state: null }
-  state.save.mockResolvedValue({ tag: "grace" })
-  host = document.createElement("div")
-  document.body.append(host)
-  root = createRoot(host)
-  act(() =>
-    root.render(
-      <>
-        <TagSearchBar />
-        <button id="outside">Outside</button>
-      </>,
-    ),
-  )
-})
-afterEach(() => {
-  act(() => root.unmount())
-  host.remove()
-})
-
-describe("search result focus", () => {
-  it("keeps a result available through a null-target blur before its click", () => {
-    fill("ada")
-    expect(results()).not.toBeNull()
-    act(() => input().blur())
-    expect(results()).not.toBeNull()
-    act(() => results()!.querySelector("button")!.click())
-    expect(state.navigate).toHaveBeenCalledWith("/contacts/ada")
-  })
-  it("keeps the add action available through a null-target blur", async () => {
-    state.addOffer = true
-    fill("grace")
-    act(() => input().blur())
-    expect(results()).not.toBeNull()
-    await act(async () => results()!.querySelector("button")!.click())
-    expect(state.save).toHaveBeenCalledWith("grace")
-    expect(state.navigate).toHaveBeenCalledWith("/contacts/grace")
-  })
-  it("dismisses results when keyboard focus moves outside", () => {
-    fill("ada")
-    act(() => host.querySelector<HTMLButtonElement>("#outside")!.focus())
-    expect(results()).toBeNull()
-  })
-  it("dismisses results on an outside pointer interaction", () => {
-    fill("ada")
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.phone = phone
+    state.addOffer = false
+    state.location = { pathname: "/", search: "", hash: "", key: "initial", state: null }
+    state.save.mockResolvedValue({ tag: "grace" })
+    host = document.createElement("div")
+    document.body.append(host)
+    root = createRoot(host)
     act(() =>
-      host
-        .querySelector("#outside")!
-        .dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })),
+      root.render(
+        <>
+          <TagSearchBar />
+          <button id="outside">Outside</button>
+        </>,
+      ),
     )
-    expect(results()).toBeNull()
   })
-})
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+  })
 
-describe("shared Contacts route seed", () => {
-  it("consumes a seed once, focuses the field, preserves other state and requires explicit Add", () => {
-    state.location = {
-      pathname: "/contacts",
-      search: "?view=all",
-      hash: "#list",
-      key: "seed",
-      state: { searchTag: "@NewFriend.zk.money", keep: "origin" },
-    }
-    act(() => root.render(<TagSearchBar />))
-    expect(input().value).toBe("newfriend")
-    expect(document.activeElement).toBe(input())
-    expect(state.navigate).toHaveBeenCalledWith(
-      { pathname: "/contacts", search: "?view=all", hash: "#list" },
-      { replace: true, state: { keep: "origin" } },
-    )
-    expect(state.save).not.toHaveBeenCalled()
-    state.location = { ...state.location, key: "consumed", state: { keep: "origin" } }
-    act(() => root.render(<TagSearchBar />))
-    fill("edited")
-    act(() => root.render(<TagSearchBar />))
-    expect(input().value).toBe("edited")
-    state.location = { ...state.location, key: "second-seed", state: { searchTag: "secondfriend" } }
-    act(() => root.render(<TagSearchBar />))
-    expect(input().value).toBe("secondfriend")
-    expect(state.save).not.toHaveBeenCalled()
+  describe("search result focus", () => {
+    it("keeps a result available through a null-target blur before its click", () => {
+      fill("ada")
+      expect(results()).not.toBeNull()
+      act(() => input().blur())
+      expect(results()).not.toBeNull()
+      act(() => results()!.querySelector("button")!.click())
+      expect(state.navigate).toHaveBeenCalledWith("/contacts/ada")
+    })
+    it("keeps the add action available through a null-target blur", async () => {
+      state.addOffer = true
+      fill("grace")
+      act(() => input().blur())
+      expect(results()).not.toBeNull()
+      await act(async () => results()!.querySelector("button")!.click())
+      expect(state.save).toHaveBeenCalledWith("grace")
+      expect(state.navigate).toHaveBeenCalledWith("/contacts/grace")
+    })
+    it("dismisses results when keyboard focus moves outside", () => {
+      fill("ada")
+      act(() => host.querySelector<HTMLButtonElement>("#outside")!.focus())
+      expect(results()).toBeNull()
+    })
+    it("dismisses results on an outside pointer interaction", () => {
+      fill("ada")
+      act(() =>
+        host
+          .querySelector("#outside")!
+          .dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })),
+      )
+      expect(results()).toBeNull()
+    })
   })
-  it("does not consume a route seed outside Contacts", () => {
-    state.location = { ...state.location, key: "other", state: { searchTag: "friend" } }
-    act(() => root.render(<TagSearchBar />))
-    expect(input().value).toBe("")
-    expect(state.navigate).not.toHaveBeenCalled()
+
+  describe("shared Contacts route seed", () => {
+    it("consumes a seed once, focuses the field, preserves other state and requires explicit Add", () => {
+      state.location = {
+        pathname: "/contacts",
+        search: "?view=all",
+        hash: "#list",
+        key: "seed",
+        state: { searchTag: "@NewFriend.zk.money", keep: "origin" },
+      }
+      act(() => root.render(<TagSearchBar />))
+      expect(input().value).toBe("newfriend")
+      expect(document.activeElement).toBe(input())
+      expect(state.navigate).toHaveBeenCalledWith(
+        { pathname: "/contacts", search: "?view=all", hash: "#list" },
+        { replace: true, state: { keep: "origin" } },
+      )
+      expect(state.save).not.toHaveBeenCalled()
+      state.location = { ...state.location, key: "consumed", state: { keep: "origin" } }
+      act(() => root.render(<TagSearchBar />))
+      fill("edited")
+      act(() => root.render(<TagSearchBar />))
+      expect(input().value).toBe("edited")
+      state.location = { ...state.location, key: "second-seed", state: { searchTag: "secondfriend" } }
+      act(() => root.render(<TagSearchBar />))
+      expect(input().value).toBe("secondfriend")
+      expect(state.save).not.toHaveBeenCalled()
+    })
+    it("does not consume a route seed outside Contacts", () => {
+      state.location = { ...state.location, key: "other", state: { searchTag: "friend" } }
+      act(() => root.render(<TagSearchBar />))
+      expect(input().value).toBe("")
+      expect(state.navigate).not.toHaveBeenCalled()
+    })
+    it("ignores a late save navigation after an outside pointer dismisses results", async () => {
+      let finish!: (value: { tag: string }) => void
+      state.save.mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      state.addOffer = true
+      fill("grace")
+      act(() => results()!.querySelector("button")!.click())
+      act(() => document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })))
+      await act(async () => finish({ tag: "grace" }))
+      expect(state.cancel).toHaveBeenCalled()
+      expect(state.navigate).not.toHaveBeenCalled()
+    })
   })
-  it("ignores a late save navigation after an outside pointer dismisses results", async () => {
-    let finish!: (value: { tag: string }) => void
-    state.save.mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve
-      }),
-    )
-    state.addOffer = true
-    fill("grace")
-    act(() => results()!.querySelector("button")!.click())
-    act(() => document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })))
-    await act(async () => finish({ tag: "grace" }))
-    expect(state.cancel).toHaveBeenCalled()
-    expect(state.navigate).not.toHaveBeenCalled()
-  })
+
 })

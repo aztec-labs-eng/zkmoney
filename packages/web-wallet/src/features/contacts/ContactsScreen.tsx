@@ -5,7 +5,7 @@ import {
   useContactsDirectory,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
-import { ContactRow, GradientText, GlassCircleButton, avatarColors } from "@obsidion/web-ds"
+import { ContactRow, GradientText, avatarColors } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack } from "../../ui/hooks"
@@ -31,7 +31,8 @@ function ContactGroup({ label, contacts, phone }: {
             name={c.name}
             isL1={c.addressKind === "ethereum-l1"}
             colors={avatarColors(c.tag)}
-            trailing={phone ? <PhoneIcon name="chevron-right" size={16} /> : undefined}
+            avatarStyle={phone ? { fontSize: 28, fontWeight: 500 } : undefined}
+            trailing={phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : undefined}
             onClick={() => navigate(`/contacts/${encodeURIComponent(c.id)}`)}
           />
         ))}
@@ -52,9 +53,11 @@ export function ContactsScreen() {
     <div className="ww-panel ww-contacts">
       <div className="ww-panel__head ww-contacts__head">
         {phone && (
-          <GlassCircleButton ariaLabel="Back" onClick={back}>
-            <PhoneIcon name="arrow-left" size={24} />
-          </GlassCircleButton>
+          <button type="button" className="zkm-btn-reset zkm-pressable ww-contacts__back" aria-label="Back" onClick={back}>
+            <span className="zkm-glass-circle zkm-glass-circle--faint ww-contacts__back-disc">
+              <PhoneIcon name="arrow-left" size={24} color="#fff" />
+            </span>
+          </button>
         )}
         <GradientText size={24} weight={700}>
           Contacts

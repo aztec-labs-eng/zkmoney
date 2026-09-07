@@ -106,7 +106,7 @@ export function TagSearchBar({
           dismiss()
       }}
     >
-      {phone ? <PhoneIcon name="search-field" size={18} /> : <Icon name="search" size={18} />}
+      {phone ? <PhoneIcon name="search-field" size={18} color="#fdfdfd" /> : <Icon name="search" size={18} />}
       <input
         ref={input}
         type="search"
@@ -146,7 +146,7 @@ export function TagSearchBar({
               name={c.name}
               isL1={c.addressKind === "ethereum-l1"}
               colors={avatarColors(c.tag)}
-              trailing={phone ? <PhoneIcon name="chevron-right" size={16} /> : undefined}
+              trailing={phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : undefined}
               onClick={() => go(c.id)}
             />
           ))}
@@ -173,7 +173,7 @@ export function TagSearchBar({
                 trailing={
                   <span className="ww-search__trailing">
                     {inline.isSaving ? "Adding…" : "Not a contact"}
-                    {phone ? <PhoneIcon name="chevron-right" size={16} /> : <RowChevron />}
+                    {phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : <RowChevron />}
                   </span>
                 }
               />

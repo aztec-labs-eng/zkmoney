@@ -27,7 +27,7 @@ function ShareAction({
   }
   return (
     <button type="button" className="zkm-btn-reset zkm-pressable ww-share-tag__action" onClick={onClick}>
-      {icon && <PhoneIcon name={icon} size={24} />}
+      {icon && <PhoneIcon name={icon} size={24} color="#fff" />}
       {title}
     </button>
   )
@@ -137,7 +137,7 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
               label={qrPayloadDisplayLabel(payload)}
               ariaLabel="My connect QR code"
               copied={linkCopied}
-              copyIcon={phone ? <PhoneIcon name="copy" size={16} /> : undefined}
+              copyIcon={phone ? <PhoneIcon name="copy" size={16} color="#fff" /> : undefined}
               onCopy={() => void copyLink(payload)}
             />
             <div className="ww-share-modal__buttons">
@@ -169,7 +169,7 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
             <span>
               Searching someone? <strong>Scan instead</strong>
             </span>
-            {phone ? <PhoneIcon name="scan" size={20} /> : <Icon name="scan" size={20} />}
+            {phone ? <PhoneIcon name="scan" size={20} color="#fff" /> : <Icon name="scan" size={20} />}
           </button>
         )}
       </div>
