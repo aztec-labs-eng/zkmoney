@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { QueueStatus } from "@obsidion/core/constants"
+import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import { recentContacts, type ContactActivitySources } from "../src/utils/recentContacts"
 import type { ContactRow } from "../src/hooks/useContactsDirectory"
-import type { TokenTransaction } from "../src/types/transactions"
+import type { PaylinkTransaction, TokenTransaction } from "../src/types/transactions"
 import type { PaymentRequest } from "../src/core/storages/RequestStorage"
 
 const row = (tag: string, overrides: Partial<ContactRow> = {}): ContactRow => ({
@@ -104,6 +104,45 @@ describe("recentContacts", () => {
       ),
     ).toEqual(["alice"])
   })
+
+  it.each([PaylinkActionEnum.PAY, PaylinkActionEnum.CLAIM])(
+    "ignores %s rows before and after their transaction hash arrives",
+    (action) => {
+      const contacts = [row("alice"), row("bob")]
+      const pending: PaylinkTransaction = {
+        action,
+        emailPaymentAction: action,
+        flavor: "direct",
+        from: "0xalice",
+        to: "0xalice",
+        timestamp: 30,
+        status: "pending",
+        txHash: "",
+        detailedStatus: QueueStatus.PROVING,
+        kind: action === PaylinkActionEnum.PAY ? "paylink-create" : "paylink-claim",
+        token: {
+          address: "0xtoken",
+          name: "DAI",
+          symbol: "DAI",
+          decimals: 18,
+          logo: "",
+          amount: 1,
+          price: 1,
+        },
+      }
+      const settled: PaylinkTransaction = {
+        ...pending,
+        txHash: "0x" + "12".repeat(32),
+        status: "success",
+        detailedStatus: QueueStatus.SUCCESS,
+      }
+      for (const paylink of [pending, settled]) {
+        expect(ids(recentContacts(contacts, { transactions: [tx("0xbob", 10), paylink] }))).toEqual([
+          "bob",
+        ])
+      }
+    },
+  )
 
   it("keeps address kinds and L1 provider identities separate", () => {
     const contacts = [
