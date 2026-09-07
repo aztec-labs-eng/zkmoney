@@ -42,7 +42,7 @@ const values = parseEnv(readFileSync(file, "utf8")) as Record<string, string>
 const dropped = Object.keys(values).filter((key) => DROP.some((re) => re.test(key)))
 for (const key of dropped) delete values[key]
 
-const region = process.env.AWS_REGION ?? "eu-west-2"
+const region = process.env.AWS_REGION ?? "us-east-1"
 if (Object.keys(values).length === 0) {
   console.error(`${file} parsed to zero keys; refusing to overwrite the secrets`)
   process.exit(1)

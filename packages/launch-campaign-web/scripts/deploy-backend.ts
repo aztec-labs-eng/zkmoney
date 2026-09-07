@@ -31,7 +31,7 @@ const functions = [
   { name: `launch-campaign-push-worker-${env}`, zip: "dist-lambda/push-lambda.zip" },
 ]
 
-const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? "eu-west-2" })
+const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? "us-east-1" })
 
 for (const fn of functions) {
   const ZipFile = readFileSync(fn.zip)

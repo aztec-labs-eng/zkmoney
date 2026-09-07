@@ -14,7 +14,7 @@ if (!env || !["staging", "prod"].includes(env)) {
 }
 selectAwsProfile(env)
 
-const region = process.env.AWS_REGION ?? "eu-west-2"
+const region = process.env.AWS_REGION ?? "us-east-1"
 const resolve = (label: string, cmd: string): string => {
   const out = execSync(cmd, { encoding: "utf8" }).trim()
   if (!out || out === "None") {

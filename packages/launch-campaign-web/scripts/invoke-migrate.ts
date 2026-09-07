@@ -14,7 +14,7 @@ if (!env || !["dev", "staging", "prod"].includes(env)) {
 selectAwsProfile(env)
 
 const functionName = `launch-campaign-api-${env}`
-const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? "eu-west-2" })
+const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? "us-east-1" })
 const res = await lambda.send(
   new InvokeCommand({
     FunctionName: functionName,
