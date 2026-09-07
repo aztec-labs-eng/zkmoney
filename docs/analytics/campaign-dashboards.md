@@ -4,6 +4,8 @@ title: Launch-campaign metrics — dashboards, thresholds, and the facts forward
 
 # Launch-campaign metrics — dashboards, thresholds, and the facts forwarder
 
+Environment setup and release procedure: [Metrics environments](./environments.md). The existing project and all pre-release events belong to staging; production uses a separate project.
+
 Companion to [dashboards.md](./dashboards.md) (the wallet funnels). The campaign feeds the shared
 PostHog project through two pipes: the **identifier-free client pings** (`campaign_landing_view` …
 `campaign_launch_app_clicked`, ULT-774 — counts only, no ids by construction) and the **server-side
@@ -94,13 +96,8 @@ from "user" u group by 1 order by 1;
 
 ## Operating the forwarder
 
-- **Local / bastion:** `pnpm facts:forward [-- --dry | --reset | --limit N]` (reads `DATABASE_URL` +
-  `POSTHOG_API_KEY`/`POSTHOG_HOST` from `.env`). `--dry` reports per-stream counts without sending
-  or advancing cursors; `--reset` drops every cursor and rebuilds the PostHog copy from scratch.
-- **Deployed:** `pnpm facts:forward:aws <dev|staging|prod> -- [flags]` invokes the campaign API
-  Lambda with `{"lcwTask": "lcw.facts-forward"}` (the db-admin pattern — runs inside the VPC beside
-  the RDS). Schedule it with an EventBridge rule invoking the same payload hourly; unset
-  `POSTHOG_API_KEY` in the campaign secret leaves the whole pipe off, which is the dev default.
+- **Local / bastion:** `pnpm facts:forward [-- --dry | --reset | --limit N]` reads `DATABASE_URL`, the selected environment’s capture token, and `POSTHOG_HOST` from `.env`. `--dry` reports per-stream counts without sending or advancing cursors; `--reset` drops every cursor and replays eligible facts, respecting the production release cutoff.
+- **Deployed:** `pnpm facts:forward:aws <dev|staging|prod> -- [flags]` invokes the campaign API Lambda inside the VPC beside RDS. Schedule it with an EventBridge rule invoking `{"lcwTask":"lcw.facts-forward","argv":[]}` hourly; an absent capture token for the selected environment in the campaign secret disables forwarding, which is the dev default.
 - **Idempotency:** each stream advances a `(last_ts, last_id)` cursor in `posthog_facts_cursor` only
   after PostHog accepts its batch; re-runs forward nothing new, a crash between send and advance
   re-sends at most one batch, and reward-dedupe semantics survive because the forwarder reads

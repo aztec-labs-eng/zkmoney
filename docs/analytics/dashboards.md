@@ -1,5 +1,7 @@
 # Web-wallet usage metrics — dashboards and views
 
+Environment setup and release procedure: [Metrics environments](./environments.md). The existing project and all pre-release events belong to staging; production uses a separate project.
+
 The reporting layer for the wallet-first usage metrics (ULT-733, closing the ULT-719 gaps). Every
 measurable outcome in ULT-719 maps to a named PostHog dashboard panel or a gated Postgres view. The
 data flows: the wallet emits allowlisted events to zkmoney-api, zkmoney-api dual-writes to PostHog

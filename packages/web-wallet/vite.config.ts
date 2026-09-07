@@ -6,6 +6,7 @@ import { defineConfig, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
+import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
 
 const require = createRequire(import.meta.url)
 
@@ -163,6 +164,7 @@ export default defineConfig({
   },
   ...(buildTarget ? { build: { target: buildTarget } } : {}),
   plugins: [
+    metricsBuildPlugin("wallet"),
     react(),
     nodePolyfills({ include: ["buffer", "assert", "util"] }),
     shimResolveFix,

@@ -48,6 +48,23 @@ async function insertUser(
 }
 
 describe("forwardFacts", () => {
+  it("keeps historical facts out of production, even with --reset, without exporting precise times", async () => {
+    const db = await freshDb()
+    await insertUser(db, "before", "2026-09-07T11:59:59.000Z")
+    await insertUser(db, "after", "2026-09-07T12:00:00.000Z")
+    const cap = captureSender()
+    const sender = Object.assign(cap.sender, { notBefore: "2026-09-07T12:00:00.000Z" })
+    expect((await forwardFacts(db, sender, { reset: true, dry: true })).sent.signup).toBe(1)
+    expect(cap.all()).toHaveLength(0)
+    expect((await forwardFacts(db, sender, { reset: true })).sent.signup).toBe(1)
+    expect(cap.all()).toMatchObject([
+      { event: "campaign_signup", timestamp: "2026-09-07T00:00:00.000Z" },
+    ])
+    expect((await forwardFacts(db, sender)).sent.signup).toBe(0)
+    const staging = captureSender()
+    expect((await forwardFacts(db, staging.sender, { reset: true })).sent.signup).toBe(2)
+  })
+
   it("maps every stream with day-truncated timestamps and closed props", async () => {
     const db = await freshDb()
     await insertUser(db, "u1", "2026-08-20T09:15:00.000Z", { source: "email", ref: "abc123" })

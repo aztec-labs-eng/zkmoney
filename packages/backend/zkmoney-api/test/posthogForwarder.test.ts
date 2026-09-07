@@ -7,6 +7,7 @@ import {
 } from "../src/posthog/forwarder.js"
 
 const config: PosthogConfig = {
+  environment: "staging",
   apiKey: "phc_test",
   host: "https://ph.example",
   flushIntervalMs: 60_000,
@@ -52,6 +53,7 @@ describe("PosthogForwarder", () => {
         distinct_id: "sid-1",
         properties: {
           a: 1,
+          metrics_environment: "staging",
           $process_person_profile: false,
           $process_person_profiles: false,
           $geoip_disable: true,

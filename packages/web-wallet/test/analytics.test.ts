@@ -14,6 +14,10 @@ import {
 import { resetDemoFlagForTests } from "../src/dev/demoFlag"
 import { sendErrorReport } from "../src/errors/shareErrorReport"
 
+// Report transport tests do not need the wallet runtime or contract artifacts.
+vi.mock("../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+
 /** Latches ?demo=<scenario> for the callback, then restores a clean flag. */
 async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
   window.history.replaceState({}, "", "/?demo=activity")
@@ -118,6 +122,10 @@ describe("base metrics identifier", () => {
       )
       await expect(freshSendErrorReport({ title: "t", message: "m" })).resolves.toBe(true)
       expect(fetchSpy).toHaveBeenCalledTimes(2)
+      for (const [, init] of fetchSpy.mock.calls) {
+        expect(init?.headers).toEqual({ "content-type": "text/plain" })
+        expect(init?.credentials).toBe("omit")
+      }
       const bodies = fetchSpy.mock.calls.map(
         ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
       )

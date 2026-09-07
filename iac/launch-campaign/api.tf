@@ -120,6 +120,7 @@ resource "aws_lambda_function" "api" {
     variables = merge(
       {
         CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.api.arn
+        CAMPAIGN_ENV         = var.environment
         CAMPAIGN_KMS_KEY_ID  = aws_kms_key.api_crypto.arn
         OG_IMAGE_BUCKET      = aws_s3_bucket.og_images.bucket
         OG_IMAGE_S3_REGION   = var.aws_region

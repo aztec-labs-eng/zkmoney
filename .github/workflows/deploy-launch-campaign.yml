@@ -66,6 +66,7 @@ on:
     branches: [main, next]
     paths:
       - "packages/launch-campaign-web/**"
+      - "scripts/metrics/**"
       # src/main.tsx bundles the design-system CSS via a relative import.
       - "packages/design-system/**"
       # campaignKeys.ts takes the PRF salt from @obsidion/core.
@@ -268,7 +269,7 @@ jobs:
             // Paths that can change this page's bundle. Kept in step with the `push` paths
             // filter above and with CI — Vercel Pages' (wider, shared) one.
             const RELEVANT = [
-              'packages/launch-campaign-web/',
+              'packages/launch-campaign-web/', 'scripts/metrics/',
               'packages/design-system/',
               'packages/core/',
               'pnpm-lock.yaml',
@@ -462,11 +463,19 @@ jobs:
             echo "VITE_PASSKEY_RP_ID=$STAGING_PASSKEY_RP_ID"
           } >> "$PKG_DIR/.env.production.local"
 
+      - name: Select metrics environment
+        if: env.PREBUILT != 'true'
+        run: |
+          METRICS_ENVIRONMENT=staging
+          [ "$SLOT" != "production" ] || METRICS_ENVIRONMENT=production
+          echo "VITE_METRICS_ENVIRONMENT=$METRICS_ENVIRONMENT" >> "$PKG_DIR/.env.production.local"
+
       - name: Build and deploy
         run: |
           TARGET=""
           [ "$SLOT" != "preview" ] && TARGET="--target=$SLOT"
           vercel build $TARGET --token "$VC_TOKEN" --cwd "$PKG_DIR"
+          node scripts/metrics/build.mjs "$PKG_DIR/.vercel/output/static/metrics-target.json" "$SLOT"
           # A staging bundle missing the baked hand-off config (or carrying a stray dashboard
           # value instead) must fail here, before anything deploys.
           if [ "$SLOT" = "staging" ]; then

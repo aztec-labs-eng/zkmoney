@@ -18,6 +18,7 @@ on:
     paths:
       - "packages/desktop-download-web/**"
       - "packages/launch-campaign-web/**"
+      - "scripts/metrics/**"
       # Both pages bundle the design-system CSS (and Sen) through relative imports.
       - "packages/design-system/**"
       # The launch campaign takes the PRF salt from @obsidion/core.

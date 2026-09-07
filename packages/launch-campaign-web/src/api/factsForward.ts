@@ -185,6 +185,8 @@ export async function forwardFacts(
       const pending = rows
         .map((row) => ({ row, iso: toIso(row.ts) }))
         .filter((r): r is { row: FactRow; iso: string } => r.iso !== null)
+        // Compare the original timestamp before day truncation, including on --reset.
+        .filter((r) => !sender.notBefore || r.iso >= sender.notBefore)
         .sort((a, b) => (a.iso === b.iso ? (a.row.id < b.row.id ? -1 : 1) : a.iso < b.iso ? -1 : 1))
         .filter(
           ({ row, iso }) =>
@@ -229,7 +231,8 @@ export async function runFactsForward(
   sender: FactsSender | null,
 ): Promise<string> {
   const options = parseFactsArgs(argv)
-  if (!sender) return "POSTHOG_API_KEY is not set — forwarding is off, nothing sent."
+  if (!sender)
+    return "No PostHog key for this metrics environment — forwarding is off, nothing sent."
   const summary = await forwardFacts(db, sender, options)
   const lines = Object.entries(summary.sent).map(([stream, n]) => `${stream}: ${n}`)
   return `${summary.dry ? "would forward" : "forwarded"}\n${lines.join("\n")}`

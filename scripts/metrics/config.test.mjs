@@ -1,0 +1,91 @@
+import { strict as assert } from "node:assert"
+import { test } from "node:test"
+import {
+  posthogConfig,
+  validateWalletConfig,
+  validateCampaignConfig,
+  validateSeparation,
+} from "./config.mjs"
+
+function fixture(tier) {
+  const key = tier.repeat(32)
+  return {
+    api: {
+      METRICS_KEY: key,
+      DATABASE_URL: `postgres://user:secret@${tier}.internal/metrics`,
+      ...(tier === "prod"
+        ? {
+            POSTHOG_PRODUCTION_API_KEY: "prod-key",
+            POSTHOG_PRODUCTION_SINCE: "2026-09-07T12:00:00Z",
+          }
+        : { POSTHOG_API_KEY: "existing-key" }),
+    },
+    proxy: {
+      ZKMONEY_METRICS_KEY: key,
+      PROXY_ROUTES: JSON.stringify({
+        usage: {
+          upstream: `https://api.${tier === "prod" ? "" : "staging."}zk.money/v1/usage`,
+          paths: ["/events", "/paylink-events", "/error-reports"],
+          headers: { "x-metrics-key": "ZKMONEY_METRICS_KEY" },
+        },
+      }),
+    },
+  }
+}
+function read(tier, f = fixture(tier)) {
+  return validateWalletConfig(tier, f.api, f.proxy)
+}
+
+test("distinct database, proxy, and PostHog destinations pass", () => {
+  assert.doesNotThrow(() => validateSeparation(read("staging"), read("prod")))
+})
+
+test("the provisioning gate defers database placeholders but the release check rejects them", () => {
+  for (const value of [undefined, "", "REPLACE"]) {
+    const f = fixture("staging")
+    f.api.DATABASE_URL = value
+    assert.equal(
+      validateWalletConfig("staging", f.api, f.proxy, { allowMissingDatabase: true }).database,
+      undefined,
+    )
+    assert.throws(() => read("staging", f), /DATABASE_URL/)
+  }
+})
+
+test("cross-tier database credentials still identify the same database", () => {
+  const f = fixture("prod")
+  f.api.DATABASE_URL = "postgresql://other:different@staging.internal:5432/metrics"
+  assert.throws(() => validateSeparation(read("staging"), read("prod", f)), /databases must differ/)
+})
+
+test("the proxy cannot silently send staging rows to production Postgres", () => {
+  const f = fixture("staging")
+  f.proxy.PROXY_ROUTES = fixture("prod").proxy.PROXY_ROUTES
+  assert.throws(() => read("staging", f), /staging Postgres/)
+  const g = fixture("staging")
+  g.proxy.ZKMONEY_METRICS_KEY = "wrong-key"
+  assert.throws(() => read("staging", g), /keys must match/)
+})
+
+test("the direct campaign facts path must agree with wallet forwarding", () => {
+  const wallet = read("staging")
+  const campaign = {
+    DATABASE_URL: "postgres://user:secret@campaign.internal/app",
+    POSTHOG_API_KEY: "existing-key",
+  }
+  assert.doesNotThrow(() => validateCampaignConfig("dev", campaign, wallet))
+  assert.throws(
+    () => validateCampaignConfig("staging", { ...campaign, POSTHOG_API_KEY: "wrong" }, wallet),
+    /same PostHog/,
+  )
+})
+
+test("the old capture key is always staging and cannot enable production", () => {
+  assert.equal(posthogConfig("production", { POSTHOG_API_KEY: "existing" }).key, undefined)
+  const f = fixture("prod")
+  f.api.POSTHOG_PRODUCTION_API_KEY = "existing-key"
+  assert.throws(
+    () => validateSeparation(read("staging"), read("prod", f)),
+    /PostHog keys must differ/,
+  )
+})

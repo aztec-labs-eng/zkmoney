@@ -189,7 +189,8 @@ jobs:
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-          VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
+          VITE_METRICS_ENVIRONMENT: ${{ github.event_name == 'push' && 'production' || 'staging' }}
+          VITE_ZKMONEY_API_URL: ${{ github.event_name == 'push' && 'https://wallet.zk.money/svc/usage' || 'https://wallet.staging.zk.money/svc/usage' }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: ./packages/web-wallet-desktop/scripts/build-web.sh
 

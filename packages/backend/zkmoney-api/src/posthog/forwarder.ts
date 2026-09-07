@@ -2,18 +2,24 @@
  * Server-side PostHog forwarder. Postgres stays the source of truth; PostHog is a dual-write fed
  * from this process only — the clients keep taking no third-party trackers. Fire-and-forget by
  * contract: capture() never throws and never blocks a request, a PostHog outage costs at most the
- * buffered copies, and `POSTHOG_API_KEY` unset means no forwarder exists at all.
+ * buffered copies, and an absent key for the selected environment disables forwarding.
  */
+
+import { posthogDestination } from "./environment.js"
 
 export interface PosthogEvent {
   event: string
   distinctId: string
   /** ISO-8601. Omitted = PostHog stamps arrival time. */
   timestamp?: string
+  /** Internal source time, before privacy truncation. Never serialized to PostHog. */
+  occurredAt?: string
   properties?: Record<string, unknown>
 }
 
 export interface PosthogConfig {
+  environment: "staging" | "production"
+  notBefore?: string
   apiKey: string
   host: string
   flushIntervalMs: number
@@ -21,13 +27,12 @@ export interface PosthogConfig {
   maxQueue: number
 }
 
-/** Null when POSTHOG_API_KEY is absent — forwarding silently off (dev/sandbox default). */
+/** An absent key disables forwarding. The legacy key is accepted only for staging. */
 export function resolvePosthogConfig(env: NodeJS.ProcessEnv = process.env): PosthogConfig | null {
-  const apiKey = env.POSTHOG_API_KEY
-  if (!apiKey) return null
+  const destination = posthogDestination(env)
+  if (!destination) return null
   return {
-    apiKey,
-    host: (env.POSTHOG_HOST || "https://us.i.posthog.com").replace(/\/$/, ""),
+    ...destination,
     flushIntervalMs: 5_000,
     maxBatch: 100,
     maxQueue: 10_000,
@@ -65,6 +70,7 @@ export class PosthogForwarder {
    * Never throws.
    */
   capture(event: PosthogEvent): void {
+    if (!this.afterCutover(event)) return
     if (this.queue.length + this.inFlight >= this.config.maxQueue) {
       const evictable = this.queue.findIndex((q) => !q.pinned)
       this.dropped++
@@ -81,6 +87,8 @@ export class PosthogForwarder {
    * is pinned so later capture() overflow can never evict it either.
    */
   tryCapture(event: PosthogEvent): boolean {
+    // Older rows are intentionally consumed without export so the durable cursor can advance.
+    if (!this.afterCutover(event)) return true
     if (this.queue.length + this.inFlight >= this.config.maxQueue) return false
     this.queue.push({ event, retried: false, pinned: true })
     return true
@@ -89,6 +97,14 @@ export class PosthogForwarder {
   /** Free queue slots (in-flight sends included). Bulk producers size their work to this. */
   available(): number {
     return Math.max(0, this.config.maxQueue - this.queue.length - this.inFlight)
+  }
+
+  private afterCutover(event: PosthogEvent): boolean {
+    return (
+      !this.config.notBefore ||
+      Date.parse(event.occurredAt ?? event.timestamp ?? new Date().toISOString()) >=
+        Date.parse(this.config.notBefore)
+    )
   }
 
   start(): void {
@@ -150,6 +166,7 @@ export class PosthogForwarder {
             ...(e.timestamp ? { timestamp: e.timestamp } : {}),
             properties: {
               ...e.properties,
+              metrics_environment: this.config.environment,
               // Anonymous events only: no person profiles, and PostHog must not attach GeoIP —
               // the ingest deliberately stores no IP, and the copy must not be richer. Both
               // person-profile spellings ship: the capture API documents the singular, parts of
