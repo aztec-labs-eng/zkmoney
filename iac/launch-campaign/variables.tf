@@ -27,33 +27,27 @@ variable "bucket_name" {
 }
 
 variable "api_domain" {
-  description = "Custom domain for the campaign API; the Vercel rewrite targets it. Null uses the per-env default (dev/staging: api.launch.<env>.zk.money; none for prod, which skips the API Gateway domain resources). An empty string skips them even where a default exists."
-  type        = string
-  default     = null
-}
-
-variable "api_certificate_arn" {
-  description = "ACM certificate (same region) covering api_domain, requested and DNS-validated out-of-band. Null looks up the account's issued certificate for api_domain (iac/dns provisions it for dev/staging)."
+  description = "Custom domain for the campaign API; the Vercel rewrite targets it. Must sit inside the environment's zone (dns.tf), where its certificate and alias record are created. Null uses the per-env default (dev/staging: api.launch.<env>.zk.money; none for prod, which skips the API Gateway domain resources). An empty string skips them even where a default exists."
   type        = string
   default     = null
 }
 
 variable "cdn_domain" {
-  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Null uses the per-env default (dev/staging: cdn.launch.<env>.zk.money; none for prod, which skips the CDN). An empty string skips it even where a default exists."
+  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Must sit inside the environment's zone (dns.tf), where its us-east-1 certificate and alias records are created. Null uses the per-env default (dev/staging: cdn.launch.<env>.zk.money; none for prod, which skips the CDN). An empty string skips it even where a default exists."
   type        = string
   default     = null
 }
 
-variable "cdn_certificate_arn" {
-  description = "ACM certificate in us-east-1 covering cdn_domain (CloudFront accepts no other region). Null looks up the account's issued certificate (iac/dns provisions it for dev/staging)."
+variable "web_domain" {
+  description = "Hostname of the Vercel-hosted front end, CNAMEd to web_vercel_target inside the environment's zone. Null uses the per-env default (dev/staging: launch.<env>.zk.money; none for prod); an empty string skips the record."
   type        = string
   default     = null
 }
 
-variable "dns_zone_id" {
-  description = "Route 53 zone holding the api_domain/cdn_domain alias records. Null looks up the Terraform-managed zone where one exists (dev/staging: <env>.zk.money via iac/dns); environments without one keep DNS out-of-band (point a CNAME at the api_custom_domain_target output)."
+variable "web_vercel_target" {
+  description = "CNAME target Vercel assigns for the front-end domain (the dashboard shows it when adding the domain to the project)."
   type        = string
-  default     = null
+  default     = "cname.vercel-dns.com"
 }
 
 variable "rds_instance_class" {

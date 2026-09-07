@@ -326,7 +326,7 @@ ready-for-review (drafts and fork PRs deploy nothing). The `vercel-deploy` label
 into previews, and removing and re-adding it re-triggers a deploy on any PR (the path filter still
 applies). The `launch-campaign-dev` label does the same and additionally aliases each of that PR's
 preview deploys to `launch.dev.zk.money`, the dev tier (last labeled PR deployed wins; the domain
-lives in `iac/dns`). For uncommitted work, `pnpm deploy:frontend <dev|staging|prod>` does the same
+lives in `iac/launch-campaign/dns.tf`). For uncommitted work, `pnpm deploy:frontend <dev|staging|prod>` does the same
 from a laptop: pull that environment's env, build, deploy prebuilt, re-point its domain (dev is
 the preview environment + launch.dev.zk.money, staging the staging custom environment +
 launch.staging.zk.money, prod the production slot). Build/output settings and the external `/api` rewrites are pinned in `vercel.ts`, which
@@ -336,15 +336,13 @@ fails the build loudly when `CAMPAIGN_API_ORIGIN` is missing from the pulled env
 
 ```shell
 pnpm build:api-lambda                              # dist-lambda/api-lambda.zip
-cd ../../iac/launch-campaign
-terraform apply -var environment=<env> \
-  [-var api_domain=... -var api_certificate_arn=...]
+./iac/scripts/tf.sh <env> launch-campaign apply      # DNS + certificates included (dns.tf)
 ```
 
 then fill the `launch-campaign-api-<env>` Secrets Manager secret (one JSON document; see the iac
 README for the key list, and `pnpm secrets:push <env>` to push it from a `.env.secrets.<env>`
-dotenv file and recycle the Lambda in one step), point the API domain's CNAME at the
-`api_custom_domain_target` output, and run `pnpm db:migrate` against the deployed Postgres.
+dotenv file and recycle the Lambda in one step) and run `pnpm db:migrate` against the deployed
+Postgres.
 
 Redeploying **code only** (both Lambdas plus the bundled migrations, no terraform):
 

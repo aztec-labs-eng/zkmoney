@@ -50,19 +50,12 @@ sso_registration_scopes = sso:account:access
 ### 2. Terraform inits
 
 ```sh
-./iac/scripts/tf.sh staging dns init
 ./iac/scripts/tf.sh staging launch-campaign init
 ```
 
-### 3. DNS root
+### 3. The zone
 
-Staging's zone belongs to `iac/accounts/staging`, applied first from its own directory (see its README); this root looks the zone up by name.
-
-```sh
-./iac/scripts/tf.sh staging dns apply
-```
-
-Certificates validate on their own within minutes (the CAA records the apply creates are what allow ACM under the Vercel CNAME).
+Staging's zone belongs to `iac/accounts/staging`, applied first from its own directory (see its README). The campaign root creates its certificates and records in it by name; certificates validate on their own within minutes of the campaign apply (its CAA records are what allow ACM under the Vercel CNAME).
 
 ### 4. Campaign root
 
