@@ -133,6 +133,7 @@ if aztec_up; then
   say "aztec node already on 8080"
 else
   say "starting aztec local network (30-60s)"
+  source "$REPO_ROOT/scripts/dev-env/sandbox-publisher.sh"
   # `aztec start --local-network` always spawns its own bare anvil (aztec.sh), and --l1-rpc-urls
   # only redirects the node, not that spawn. Left on 8545 it races ours: on linux it just fails to
   # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands

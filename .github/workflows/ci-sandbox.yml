@@ -789,6 +789,9 @@ jobs:
         working-directory: packages/web-wallet
         timeout-minutes: 15
 
+      - name: Check sandbox publisher isolation
+        run: node --test scripts/dev-env/sandbox-publisher.test.mjs
+
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
       # it past UTC midnight, tripping the FPC's day-freshness check.
