@@ -1,6 +1,6 @@
 # The launch campaign's AWS resources (packages/launch-campaign-web): API, OG bucket + CDN, push
-# queue + worker, database, and their DNS. One root, three environments: `-var environment=dev|
-# staging|prod`. Each lives in its own AWS account, so every run pairs that account's credentials
+# queue + worker, database, the parallel S3 + CloudFront front end, and their DNS. One root, three
+# environments: `-var environment=dev|staging|prod`. Each lives in its own AWS account, so every run pairs that account's credentials
 # with its own injected backend state:
 #   terraform init \
 #     -backend-config=bucket=<state-bucket-in-that-account> \
@@ -44,7 +44,8 @@ provider "aws" {
   }
 }
 
-# CloudFront viewer certificates live in us-east-1; only the CDN pieces (cdn.tf) use this alias.
+# CloudFront viewer certificates live in us-east-1; the CDN (cdn.tf) and the parallel front end
+# (frontend.tf, invite.tf) certificates use this alias.
 provider "aws" {
   alias   = "us_east_1"
   region  = "us-east-1"

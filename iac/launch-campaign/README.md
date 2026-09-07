@@ -1,6 +1,6 @@
 # iac/launch-campaign
 
-Per-environment AWS resources for the launch campaign (see `packages/launch-campaign-web`; Vercel hosts only the static front end): the campaign API (Lambda + API Gateway HTTP API + KMS key + Secrets Manager secret), the S3 bucket + writer IAM user for invite-link OG card images, and the SQS queue (+ DLQ + IAM user) that fans out web push notification broadcasts.
+Per-environment AWS resources for the launch campaign (see `packages/launch-campaign-web`; Vercel hosts the canonical static front end): the campaign API (Lambda + API Gateway HTTP API + KMS key + Secrets Manager secret), the S3 bucket + writer IAM user for invite-link OG card images, the SQS queue (+ DLQ + IAM user) that fans out web push notification broadcasts, and the parallel S3 + CloudFront host for the front end (`frontend.tf`, `invite.tf`; see "The parallel AWS front end" below).
 
 One root, three environments (`dev`, `staging`, `prod`), each in its **own AWS account** with its own state. The account interlock in `main.tf` refuses a mismatched `-var environment` before anything is planned. Staging and prod run every regional resource in `us-east-1` (`aws_region`, validated to a US region): their database holds user emails and IPs, which must reside in the US. Dev stays in `eu-west-2`; its data lives in Neon. Terraform state buckets stay in `eu-west-2`.
 
@@ -38,6 +38,8 @@ Switching environments is just running the wrapper with the other environment na
 - `launch-campaign-og-writer-<env>` IAM user with `GetObject`/`PutObject` on `og/*` and `ListBucket` (so a missing-key `HeadObject` answers 404, which the app's exists-check requires). The deployed API writes with its Lambda role instead; the user is for writers outside AWS.
 - `zkmoney-launch-campaign-push-<env>` SQS queue (long polling, 60s visibility timeout) with a DLQ redrive after 5 receives, plus the `launch-campaign-push-<env>` IAM user (send + receive + delete) for out-of-AWS senders that need static credentials; the broadcast CLI and dev drain otherwise use the ambient credential chain.
 - `launch-campaign-ci-deploy-<env>` IAM role (dev/staging only; `oidc.tf`): GitHub Actions assumes it via OIDC for code-only Lambda deploys (`update-function-code` on the two functions plus the migrate invoke; CI never runs Terraform). Both trusts match only the default-branch ref (`refs/heads/next`): staging's job runs on pushes to `next`, dev's off a `workflow_run` whose token carries the default branch as its ref (the `launch-campaign-deploy-dev` label gates the job in `deploy-launch-campaign.yml`). Point the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_DEV` / `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secrets at each environment's `ci_deploy_role_arn` output. A later operator `apply` overwrites CI's code deploy with the locally built zip, so rebuild before applying.
+- `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the parallel AWS host for the Vite bundle, private bucket behind Origin Access Control, `/api/*` and `/invite/*` proxied to the API on the same origin. Its viewer-request function (`function/viewer-request.js.tftpl`) is the counterpart of `middleware.ts` on Vercel: basic-auth curtain, origin stamp, viewer address, SPA rewrite; its secrets live in the `launch-campaign-frontend-<env>-auth` KeyValueStore. Dev/staging alias `launch-aws.<env>.zk.money` (`site_domain`; us-east-1 certificate and records in `dns.tf`).
+- `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, dev/staging `invite-aws.<env>.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode turning `<host>/<code>` into the stamped `/invite/<code>` and redirecting every other path to the site. Shares the site certificate as a SAN.
 - `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its config (`DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) comes from the `launch-campaign-push-<env>` Secrets Manager secret, merged into its env on cold start exactly like the API's; Terraform sets only `CAMPAIGN_SECRETS_ARN`, so no secret enters TF state.
 
 ## The API secret
@@ -86,6 +88,110 @@ AWS_PROFILE=zkmoney-<env> pnpm db:migrate:aws <env>
 ```
 
 The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1:15432` as either role). `sslmode=require` and not `verify-full` because through the tunnel the hostname is `127.0.0.1`, which the RDS certificate can't match.
+
+## The parallel AWS front end
+
+`frontend.tf` and `invite.tf` host the same bundle Vercel serves, on separate hostnames, so the AWS path can be validated end to end before any DNS cutover. Vercel, its domains and its deploy workflow stay untouched.
+
+```text
+Route 53 -> CloudFront, site distribution (viewer-request function on every behavior)
+  /api/*      -> the campaign API (api_domain, else the execute-api endpoint)
+  /invite/*   -> the campaign API
+  everything  -> private S3 bucket through Origin Access Control
+Route 53 -> CloudFront, invite distribution (bare-domain invite links)
+  /<code>     -> the campaign API, as /invite/<code>
+  everything  -> 302 to the site
+```
+
+The API behaviors use `Managed-CachingDisabled` and `Managed-AllViewerExceptHostHeader`: every method, every viewer header except `Host` (API Gateway needs its own), all cookies and query strings, plus CloudFront's viewer-location headers, which the API reads for invite geo attribution. CloudFront removes a viewer's `x-real-ip` and only appends to `x-forwarded-for`, so the function deletes the viewer's `x-forwarded-for` and writes the address it saw into `x-campaign-viewer-ip`; the API believes that header only behind the stamp. It also writes the site host into `x-forwarded-host`, which the API matches against `BETTER_AUTH_URL` and the exact entries of `TRUSTED_ORIGINS` to keep an invite visitor on the host they arrived through, and drops `x-vercel-ip-*`, the API's geo fallback, so a viewer cannot supply them. The browser stays on one origin: no CORS is involved. `packages/launch-campaign-web/tests/cloudfront-function.test.ts` drives both function modes against the shared `lib/basicAuth.ts` and `lib/originTrust.ts` rules, so the edges cannot drift silently.
+
+Static behaviors: `/assets/*` uses `Managed-CachingOptimized` (immutable hashed files); everything else uses a policy that honors the object's own `Cache-Control` and otherwise caches for at most a minute, so an upload that forgot its headers cannot pin a stale `index.html` for a day.
+
+Prod has no default hostnames; pass `site_domain` and `invite_domain` when bringing it up (`invite_domain` needs `site_domain`, `-var invite_domain=""` leaves it out). Generated invite links follow the API's `INVITE_LINK_BASE_URL`, so while that names Vercel's host the parallel invite host is reachable by hand only. Cutting over repoints `launch.<env>` and `invite.<env>` at the two distributions; the `.<env>.zk.money` `INVITE_COOKIE_DOMAIN` already spans both AWS hostnames.
+
+### Differences from the Vercel host
+
+- No `/?user=&pass=` root bypass: the credentials would ride in URLs and logs. The root OG card cannot be previewed while the gate is on.
+- On Vercel the invite hostname also serves the app for non-link paths; here they redirect to the site.
+- Sign-in is bound to `BETTER_AUTH_URL`: better-auth's SIWE plugin accepts only messages whose domain is that host. The client therefore signs the host of `VITE_SITE_ORIGIN`, so a bundle built with the canonical origin signs in from either host; `index.html`'s OG tags then name the canonical host too.
+- The staging passkey rpId, `staging.zk.money`, is a registrable suffix of the AWS hostname, so passkeys created on either host verify on both.
+- Sessions are host-only cookies and push subscriptions are per origin: signed in on one host is not signed in on the other.
+
+### Edge secrets (KeyValueStore)
+
+Both keys must exist before the host serves anything useful: the site answers `503` until `basic-auth` exists (while `basic_auth_required` holds), and `/api/*`, `/invite/*` and the invite host answer `503` until `origin-secret` exists. Neither enters Terraform state.
+
+`basic-auth` holds the full expected `Authorization` value. Shared invite URLs and OG images stay public once it is set.
+
+```shell
+ENV=staging
+KVS_ARN="$(./iac/scripts/tf.sh "$ENV" launch-campaign output -raw frontend_auth_kvs_arn)"
+ETAG="$(AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore describe-key-value-store \
+  --region us-east-1 --kvs-arn "$KVS_ARN" --query ETag --output text)"
+read -r -p "User: " AUTH_USER
+read -r -s -p "Password: " AUTH_PASS; echo
+AUTH_VALUE="Basic $(printf '%s' "$AUTH_USER:$AUTH_PASS" | base64)"
+AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore put-key --region us-east-1 \
+  --kvs-arn "$KVS_ARN" --if-match "$ETAG" --key basic-auth --value "$AUTH_VALUE"
+unset AUTH_USER AUTH_PASS AUTH_VALUE
+```
+
+Set `basic_auth_required = false` only when intentional public access begins; deleting the key while it holds fails closed. Delete an obsolete key with `delete-key --key basic-auth` and a fresh ETag.
+
+`origin-secret` holds the same value as `CAMPAIGN_ORIGIN_SECRET` in the API secret. The function stamps it on every API-bound request; the API believes the viewer address only behind it. Without the stamp the API would key its per-IP limits on CloudFront's own addresses and throttle every viewer as one client, so those paths fail closed instead.
+
+```shell
+ETAG="$(AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore describe-key-value-store \
+  --region us-east-1 --kvs-arn "$KVS_ARN" --query ETag --output text)"
+read -r -s -p "CAMPAIGN_ORIGIN_SECRET: " ORIGIN_SECRET; echo
+AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore put-key --region us-east-1 \
+  --kvs-arn "$KVS_ARN" --if-match "$ETAG" --key origin-secret --value "$ORIGIN_SECRET"
+unset ORIGIN_SECRET
+```
+
+Rotate the API secret, Vercel, and this key together; a mismatch collapses every viewer onto one address (the API logs `[originTrust] request carried no edge stamp` once per container).
+
+### Publish a bundle
+
+Build with the same environment-specific `VITE_*` values as Vercel, `VITE_SITE_ORIGIN` included: it must stay on the canonical origin (`BETTER_AUTH_URL`) because the sign-in message names its host. Upload hashed assets first and `index.html` last:
+
+```shell
+cd packages/launch-campaign-web
+pnpm build
+
+BUCKET="$(../../iac/scripts/tf.sh staging launch-campaign output -raw frontend_bucket_name)"
+DISTRIBUTION="$(../../iac/scripts/tf.sh staging launch-campaign output -raw frontend_distribution_id)"
+
+AWS_PROFILE=zkmoney-staging aws s3 sync dist/assets "s3://$BUCKET/assets" \
+  --exclude '*.wasm' --cache-control 'public,max-age=31536000,immutable'
+AWS_PROFILE=zkmoney-staging aws s3 sync dist/assets "s3://$BUCKET/assets" \
+  --exclude '*' --include '*.wasm' --content-type application/wasm \
+  --cache-control 'public,max-age=31536000,immutable'
+AWS_PROFILE=zkmoney-staging aws s3 sync dist "s3://$BUCKET" \
+  --exclude 'assets/*' --exclude 'index.html' --cache-control 'no-cache,must-revalidate'
+AWS_PROFILE=zkmoney-staging aws s3 cp dist/index.html "s3://$BUCKET/index.html" \
+  --content-type text/html --cache-control 'no-cache,no-store,must-revalidate'
+AWS_PROFILE=zkmoney-staging aws cloudfront create-invalidation \
+  --distribution-id "$DISTRIBUTION" --paths '/index.html' '/push-sw.js' '/og.png'
+```
+
+Hashed assets are intentionally retained: S3 versioning plus retained assets makes restoring an older `index.html` a safe rollback.
+
+### Backend configuration and smoke checks
+
+Add the `site_url` output to the API secret's `TRUSTED_ORIGINS`, then recycle the API Lambda (`pnpm secrets:push <env>`). Better Auth rejects state-changing requests from an origin it does not list, and the same entry is what lets the invite landing keep visitors on this host. Keep `BETTER_AUTH_URL` on the canonical Vercel origin while both hosts run.
+
+```shell
+SITE_URL="$(./iac/scripts/tf.sh staging launch-campaign output -raw site_url)"
+INVITE_URL="$(./iac/scripts/tf.sh staging launch-campaign output -raw invite_url)"
+curl -I "$SITE_URL/"
+curl -I "$SITE_URL/assets/<built-wasm-name>.wasm"
+curl -sS -o /dev/null -w '%{http_code}\n' -u user:pass "$SITE_URL/api/auth/get-session"   # 200, not 503
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$INVITE_URL/"                  # 302 to the site
+DEPLOYED_URL="$SITE_URL" DEPLOYED_BASIC_AUTH=user:pass pnpm --filter @obsidion/launch-campaign-web test
+```
+
+Verify `Content-Type: application/wasm`, compressed asset responses, sign-in from this host, Better Auth cookies, an invite visit through `$INVITE_URL/<code>` landing back on `$SITE_URL` with its country/city recorded, per-viewer `RateLimit-Remaining` (two browsers must not share a budget), passkey creation, eligibility proving, and Web Push before considering a DNS cutover.
 
 ## Wiring into Vercel
 
