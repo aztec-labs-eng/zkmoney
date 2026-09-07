@@ -18,7 +18,7 @@
  * dispatch wiring is under test.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
+import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
@@ -178,7 +178,7 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.window.refundableUntil,
       emailInitParams.token,
       SENDER_ADDR,
-      buildTransferMetaForSend({}),
+      buildPaylinkMemo(undefined),
     )
 
     // txHash is read off the `sentTx` result, not txPromise.
@@ -199,11 +199,11 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.window.refundableUntil,
       emailInitParams.token,
       SENDER_ADDR,
-      buildTransferMetaForSend({}),
+      buildPaylinkMemo(undefined),
     )
   })
 
-  it("passes the memo as the trailing deposit meta and hashes the pull authwit over it", async () => {
+  it("escrows the memo as the trailing deposit arg; the pull authwit carries no meta", async () => {
     const { service, tokenService } = makeService()
 
     await service.createPaylinkContract(
@@ -212,15 +212,12 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       { resolveSpendMetadata: async () => ({} as any) },
     )
 
-    const meta = buildTransferMetaForSend({ memo: "coffee" })
-    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(meta)
-    // The escrow forwards the deposit meta into `transfer`; an authwit over any other meta is
-    // rejected by the sender's account.
+    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(buildPaylinkMemo("coffee"))
+    // The funding transfer carries an empty meta; the memo rides the note instead.
     expect(tokenService.constructTransferCallAuthwit).toHaveBeenCalledWith(
       emailInitParams.amount,
       SENDER_ADDR,
       INSTANCE_ADDR,
-      meta,
     )
   })
 })

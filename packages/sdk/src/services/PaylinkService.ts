@@ -23,14 +23,7 @@ import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
 import { emptyTransferMeta } from "@obsidion/core/constants"
-import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
-import { BlockNumber } from "@aztec/foundation/branded-types"
-import {
-  buildTransferMetaForSend,
-  decodeTransferMeta,
-  fieldLikeToFr,
-  type TransferMeta,
-} from "./transferMeta.js"
+import { buildPaylinkMemo } from "./transferMeta.js"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
@@ -50,7 +43,6 @@ import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@azt
 import { epochDay } from "../utils/helper.js"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
-import type { DepositArg } from "./paylink/processors/BasePaylinkProcessor.js"
 import {
   CommitmentInput,
   ClaimInput,
@@ -125,10 +117,9 @@ export type PaylinkInitParams = {
   // caller sets this; tests use it to exercise claimer-side reconstruction with pre-known keys.
   paylinkKeys?: PaylinkKeyMaterial
   masterSecret?: Fr
-  // Sender-asserted lanes of the funding transfer's `Transfer.meta`, read by the link holder off the
-  // escrow's event (`readDepositMeta`). Memo ≤ TRANSFER_MEMO_MAX_BYTES UTF-8, truncated.
+  // Escrowed in the note (`sync_note` reads it back) and forwarded in the payout's `Transfer.meta`.
+  // ≤ PAYLINK_MEMO_MAX_BYTES UTF-8, truncated.
   memo?: string
-  senderTag?: string
 }
 
 // These should match the contract name type
@@ -165,9 +156,6 @@ function depositTxHashOf(params: PaylinkParams): TxHash | undefined {
 
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
 export type PaylinkSponsorContext = ClaimSponsorContext
-
-/** What `readDepositMeta` returns: the creator (`from`) and the decoded + raw funding meta. */
-export type DepositMeta = TransferMeta & { from: string; meta: Fr[] }
 
 /** A master-secret-recovered escrow: everything `refundPaylink` needs, plus its claim status. */
 export type RecoveredPaylink = {
@@ -216,7 +204,6 @@ export class PaylinkService extends ServiceBase {
     paylinkKeys: PaylinkKeyMaterial
     depositTxHash?: TxHash
     feePaymentMethod?: FeePaymentMethod
-    transferMeta: Fr[]
   }): ClaimSubmitContext {
     return {
       tokenService: this.tokenService,
@@ -225,7 +212,6 @@ export class PaylinkService extends ServiceBase {
       paylinkKeys: args.paylinkKeys,
       depositTxHash: args.depositTxHash,
       feePaymentMethod: args.feePaymentMethod,
-      transferMeta: args.transferMeta,
     }
   }
 
@@ -266,7 +252,7 @@ export class PaylinkService extends ServiceBase {
    * @param args - The paylink deposit parameters
    * @returns Array of deposit arguments in the correct order
    */
-  public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): DepositArg[] {
+  public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): FieldLike[] {
     // TODO: we can probs do the same here for the other paylink types to make it cleaner.
     // with the paylink type as a key
     // Validate input parameters
@@ -282,16 +268,8 @@ export class PaylinkService extends ServiceBase {
     return processor.getConstructorArgs({
       ...args,
       sender: this.sender?.getAddress(),
-      meta: this.depositMeta(args),
+      memo: buildPaylinkMemo(args.memo),
     })
-  }
-
-  /**
-   * The funding transfer's `Transfer.meta`. The deposit calldata and the sender's pull authwit
-   * must hash the same fields, so both derive it from here.
-   */
-  private depositMeta(args: Pick<PaylinkInitParams, "memo" | "senderTag">): Fr[] {
-    return buildTransferMetaForSend({ memo: args.memo, senderTag: args.senderTag })
   }
 
   /**
@@ -409,7 +387,6 @@ export class PaylinkService extends ServiceBase {
       paylinkKeys,
       depositTxHash: depositTxHashOf(claimParams),
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
-      transferMeta: await this.payoutMeta(paylinkType, claimParams),
     })
 
     const result = await service.claimPayment(
@@ -458,7 +435,7 @@ export class PaylinkService extends ServiceBase {
     initHash: Fr,
     taggingSecret: Fr,
     txHash: TxHash | undefined,
-    options?: MethodOptions<{ memo?: string }>,
+    options?: MethodOptions,
   ) {
     // Only the depositor holds the tagging secret — off the local paylink row, or re-derived from
     // their master secret and `initHash`. Rebuilding from `secret` + `taggingSecret` reproduces the
@@ -481,16 +458,13 @@ export class PaylinkService extends ServiceBase {
 
     // Both flavors take an explicit sender + authwit nonce (sponsorable treatment);
     // a self-refund on the fee-paying path authorizes itself, so the nonce is 0.
-    // The refund pays the creator back; its meta is their own memo, off the local row.
-    const meta = buildTransferMetaForSend({ memo: options?.memo })
-    const interaction = contractInstance.methods.refund!(this.sender.getAddress(), 0, meta)
+    const interaction = contractInstance.methods.refund!(this.sender.getAddress(), 0)
 
     const submitContext = this.buildClaimSubmitContext({
       paylinkInstance: instance,
       paylinkKeys,
       depositTxHash: txHash,
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
-      transferMeta: meta,
     })
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
@@ -562,7 +536,6 @@ export class PaylinkService extends ServiceBase {
       args.amount,
       this.sender.getAddress(),
       instance.address,
-      this.depositMeta(args),
     )
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
@@ -964,63 +937,6 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * The funding transfer's `Transfer` event, addressed to the escrow and decrypted with the link's
-   * keys. Its `meta` is the creator's memo / tag; `from` is the creator, so a reader can verify the
-   * tag the way the transfer scanner does. Undefined when the event is not (yet) visible, or when
-   * the link predates its deposit and so names no tx to read it from.
-   */
-  public async readDepositMeta(
-    paylinkType: ContractName,
-    params: PaylinkParams,
-  ): Promise<DepositMeta | undefined> {
-    if (!params.txHash) return undefined
-    const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
-    const { instance } = await this.reconstructPaylinkContract(
-      paylinkType,
-      params.secret,
-      params.initHash,
-      publicKeys,
-    )
-    await this.wallet.registerSender(instance.address)
-    if (params.escrowTagSecret) {
-      await registerEscrowTagSecret({
-        wallet: this.wallet,
-        escrow: instance.address,
-        secret: params.escrowTagSecret,
-      })
-    }
-    const txHash = new TxHash(Fr.fromString(params.txHash))
-    const receipt = await this.wallet.node.getTxReceipt(txHash)
-    if (!receipt.blockNumber) return undefined
-    const events = await this.wallet.getPrivateEvents<TransferEvent>(
-      OxideTokenContract.events.Transfer,
-      {
-        txHash,
-        contractAddress: this.tokenService.tokenAddress,
-        fromBlock: BlockNumber(Number(receipt.blockNumber)),
-        toBlock: BlockNumber(Number(receipt.blockNumber) + 1),
-        scopes: [instance.address],
-      },
-    )
-    const hit = events.find(({ event }) => event.to.toString() === instance.address.toString())
-    if (!hit) return undefined
-    const meta = hit.event.meta.map(fieldLikeToFr)
-    return { from: hit.event.from.toString(), meta, ...decodeTransferMeta(meta) }
-  }
-
-  /** The claim/refund payout meta: the deposit event's, when readable, else none. */
-  private async payoutMeta(paylinkType: ContractName, params: PaylinkParams): Promise<Fr[]> {
-    try {
-      return (
-        (await this.readDepositMeta(paylinkType, params))?.meta ??
-        emptyTransferMeta().map((n) => new Fr(n))
-      )
-    } catch {
-      return emptyTransferMeta().map((n) => new Fr(n))
-    }
-  }
-
-  /**
    * Generate a self-contained payment link. The whole reconstruction payload rides inline in
    * the URL fragment as plaintext CBOR — no server, no encryption (the link is a bearer secret).
    * @param params - Paylink parameters to encode
@@ -1109,9 +1025,8 @@ export class PaylinkService extends ServiceBase {
       /** Lock the claim to this email (zkJWT-gated at claim). Absent = direct flavor. */
       email?: { address: string; registryAddress: AztecAddress; vkeyHash: FieldLike }
       masterSecret: Fr
-      /** See `PaylinkInitParams.memo` / `senderTag`. */
+      /** See `PaylinkInitParams.memo`. */
       memo?: string
-      senderTag?: string
       /**
        * Hand one use of the creator's allowance to the escrow as a single-use note on the named
        * rail, so a link holder with no account can exit to Ethereum (`exitPaylinkWithVoucher`).
@@ -1153,7 +1068,6 @@ export class PaylinkService extends ServiceBase {
       token: args.token,
       window: args.window,
       memo: args.memo,
-      senderTag: args.senderTag,
       ...(args.email
         ? { registry_address: args.email.registryAddress, vkey_hash: args.email.vkeyHash }
         : {}),
@@ -1196,13 +1110,12 @@ export class PaylinkService extends ServiceBase {
     }
     await options?.onPrepared?.(prepared)
 
-    // One passkey signature covers the funding-pull intent AND unlocks the session. The intent
-    // hashes the deposit's own meta: the escrow forwards it into `transfer` unchanged.
+    // One passkey signature covers the funding-pull intent AND unlocks the session.
     const pull = token.methods.transfer!(
       user,
       instance.address,
       args.amount,
-      this.depositMeta(args),
+      emptyTransferMeta(),
       0,
     )
     const intentHash = await computeAuthWitMessageHash(
@@ -1310,7 +1223,7 @@ export class PaylinkService extends ServiceBase {
       `sponsored claim supports direct and email paylinks, got ${claimParams.paylinkType}`,
     )
     const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
-    const { escrow, user, meta } = prepared
+    const { escrow, user } = prepared
 
     let claimInteraction
     if (isEmail) {
@@ -1338,10 +1251,9 @@ export class PaylinkService extends ServiceBase {
         hIss,
         user,
         Fr.random(),
-        meta,
       )
     } else {
-      claimInteraction = escrow.methods.claim!(user, Fr.random(), meta)
+      claimInteraction = escrow.methods.claim!(user, Fr.random())
     }
     const sent = await this.sendSponsoredEscrowCall(prepared, claimInteraction, sponsor, options)
     return sent.txHash
@@ -1404,8 +1316,7 @@ export class PaylinkService extends ServiceBase {
     )
     const escrow = Contract.at(instance.address, artifact, this.wallet)
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
-    const meta = await this.payoutMeta(paylinkType, claimParams)
-    return { account, user, instance, escrow, fpcArtifact, claimParams, meta }
+    return { account, user, instance, escrow, fpcArtifact, claimParams }
   }
 
   /**
@@ -1495,7 +1406,7 @@ export class PaylinkService extends ServiceBase {
   public async refundSponsoredPaylink(
     claimParams: PaylinkParams,
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string; memo?: string },
+    options?: { operationId?: string },
   ): Promise<string> {
     const account = this.asObsidionAccount()
     const user = account.getAddress()
@@ -1522,8 +1433,7 @@ export class PaylinkService extends ServiceBase {
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
-    const meta = buildTransferMetaForSend({ memo: options?.memo })
-    const refundInteraction = escrow.methods.refund!(user, Fr.random(), meta)
+    const refundInteraction = escrow.methods.refund!(user, Fr.random())
     const refundIntentHash = await computeAuthWitMessageHash(
       { caller: sponsor.fpcAddress, action: refundInteraction },
       { chainId, version },
