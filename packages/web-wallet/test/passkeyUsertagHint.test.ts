@@ -19,7 +19,11 @@ import {
   usertagFor,
 } from "../src/platform/auth/WebPasskeyIdentityMap"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
-import { bindSession, clearActiveStorage } from "../src/platform/storage/activeStorage"
+import {
+  clearActiveStorage,
+  setActiveCredentialId,
+  setActiveStorageId,
+} from "../src/platform/storage/activeStorage"
 import { clearWalletIdentity, saveWalletIdentity } from "../src/features/identity/walletIdentity"
 
 const CREDENTIAL = "cred-1"
@@ -40,10 +44,11 @@ async function seedBreadcrumb(rpId = RP) {
 describe("usertag hint", () => {
   beforeEach(() => {
     localStorage.clear()
-    bindSession({ storageId: "s", credentialId: CREDENTIAL })
+    setActiveStorageId("s")
+    setActiveCredentialId(CREDENTIAL)
   })
 
-  it("is written when a settled identity is saved, under this tab's bound passkey", async () => {
+  it("is written when a settled identity is saved, under the session's passkey", async () => {
     await seedBreadcrumb()
     await saveWalletIdentity({ handle: "Alice", address: "0x1", claimedAt: 1 })
     // The stored form is the one that hashes, casing included.
@@ -72,9 +77,9 @@ describe("usertag hint", () => {
     expect(usertagFor(RP, CREDENTIAL)).toBe("alice")
   })
 
-  it("is not written for a tab with no bound passkey, whatever the pointers say", async () => {
+  it("is not written for a session with no passkey", async () => {
     await seedBreadcrumb()
-    bindSession(null)
+    clearActiveStorage()
     await saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 })
     expect(usertagFor(RP, CREDENTIAL)).toBeUndefined()
   })

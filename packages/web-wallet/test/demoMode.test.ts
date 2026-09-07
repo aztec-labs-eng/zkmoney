@@ -94,9 +94,6 @@ beforeEach(async () => {
   sessionStorage.clear()
   window.history.replaceState({}, "", "/")
   vi.spyOn(console, "info").mockImplementation(() => {})
-  // The fresh module graph starts unbound, as the app does before its boot path binds it.
-  const { bindSessionFromPointers } = await import("../src/platform/storage/activeStorage")
-  bindSessionFromPointers()
 })
 
 afterEach(() => {

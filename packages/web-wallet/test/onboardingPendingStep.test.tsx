@@ -970,10 +970,13 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("all-set")
   })
 
-  it("a nameless identity reuses this tab's bound passkey, not the newest root on the browser", async () => {
-    const { bindSession } = await import("../src/platform/storage/activeStorage")
+  it("a nameless identity reuses the session's passkey, not the newest root on the browser", async () => {
+    const { setActiveCredentialId, setActiveStorageId } = await import(
+      "../src/platform/storage/activeStorage"
+    )
     saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
-    bindSession({ storageId: "s", credentialId: "cred-bound" })
+    setActiveStorageId("s")
+    setActiveCredentialId("cred-bound")
     h.getAuthService.mockReturnValue({
       rootCredentialId: async () => "cred-newer",
       recoverFromCache: async () => undefined,
@@ -999,9 +1002,12 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
   })
 
   it("a nameless identity under a session with no passkey opens the chooser", async () => {
-    const { bindSession } = await import("../src/platform/storage/activeStorage")
+    const { clearActiveCredentialId, setActiveStorageId } = await import(
+      "../src/platform/storage/activeStorage"
+    )
     saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
-    bindSession({ storageId: "s", credentialId: null })
+    setActiveStorageId("s")
+    clearActiveCredentialId()
     h.getAuthService.mockReturnValue({
       rootCredentialId: async () => "cred-newer",
       recoverFromCache: async () => undefined,
