@@ -1,4 +1,4 @@
-import { createPublicClient, parseAbi, type Address, type PublicClient } from "viem"
+import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
@@ -12,7 +12,7 @@ import { l1Transport, type WebWalletConfig } from "./env"
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
 
 const cacheKey = (config: WebWalletConfig) =>
-  `${config.oxideProfile.manifestUrl}|${config.oxideProfile.version}`
+  `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
 
 /** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
 export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
@@ -96,6 +96,25 @@ export function l1PublicClient(config: WebWalletConfig): PublicClient {
 }
 
 /**
+ * The L2 address a registration asks oxide's NamePortal to report the claimed name to: this
+ * deployment's ClaimFPC, whose registration rail consumes that message. It is committed into the
+ * registration intent, so it is also part of the derived SIPA address — every path that re-derives
+ * one (claim, sweep, seed, resume) reads it from here so they all reproduce the same address.
+ *
+ * A registration that named nobody would succeed and emit no message, leaving the rail permanently
+ * closed to the account with nothing to show why, so an absent address fails the claim instead.
+ */
+function namePortalRecipient(config: WebWalletConfig): Hex {
+  if (!config.claimFpcAddress) {
+    throw new Error(
+      "the config profile carries no claimFpc address — a registration would name no recipient " +
+        "for the name message, and the sponsored rail would never admit this account",
+    )
+  }
+  return config.claimFpcAddress as Hex
+}
+
+/**
  * The resolved oxide env plus the L1 client it was read through — the preamble
  * every onboarding rail (claim, detection, recovery) builds.
  */
@@ -112,6 +131,7 @@ export async function oxideEnvFor(config: WebWalletConfig): Promise<{
     resolverOperator,
     l1ChainId: config.l1ChainId,
     accountFactory,
+    namePortalRecipient: namePortalRecipient(config),
   })
   return { tuple, env, publicClient }
 }

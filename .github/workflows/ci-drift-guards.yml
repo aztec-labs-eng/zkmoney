@@ -3,18 +3,13 @@ name: CI — Drift Guards
 # These guards catch committed artifacts and constants drifting from the source
 # circuits they were derived from. Each failing step prints its own remedy.
 #
-# On pull requests they are reached through ci.yml's `drift` flag; the schedule is
-# the standalone entry point for the daily default-branch check.
+# On pull requests they are reached through ci.yml's `drift` flag.
 on:
   workflow_call:
     inputs:
       run_paylink:
         type: boolean
         default: true
-  schedule:
-    # Daily oxide-manifest drift check against the default branch. Only job 2
-    # wants this cadence — see the guard on job 1.
-    - cron: "0 6 * * *"
   workflow_dispatch:
 
 
@@ -25,7 +20,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: |
-      github.event_name != 'schedule' &&
       (github.event_name == 'workflow_dispatch' || inputs.run_paylink) &&
       (github.event_name != 'pull_request' || !github.event.pull_request.draft)
 
@@ -61,53 +55,5 @@ jobs:
         # guard ever stops firing, exit 0 with no output must NOT read as green.
         run: |
           out=$(pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts)
-          echo "$out"
-          echo "$out" | grep -q "paylink freshness checks passed"
-
-  # ── Job 2: Oxide manifest drift (Check E — scheduled only) ─────────────────
-  oxide-manifest-drift:
-    name: Oxide manifest drift (Check E)
-    # Schedule/dispatch only. A red here means oxide redeployed, which should
-    # alert — not block a PR, and not red the push gate on `next` either, which
-    # a bare `!= 'pull_request'` would do now that ci.yml calls this on push.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # The profile id it follows is a staging-environment variable (tier-scoped so a prod dispatch
-    # can never read the staging document).
-    environment: staging
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup pnpm store
-        run: .github/scripts/setup-pnpm.sh
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --prod=false
-
-      - name: Check the pinned entry timestamp (E) vs the live oxide manifest
-        # The staging document is per-rollup: a migration publishes staging-v6.json and this
-        # follows the id the deployed wallets are built against, so the guard moves with them.
-        # Unset is a loud failure, not a fallback — see the script's own refusal.
-        env:
-          STAGING_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
-        run: |
-          out=$(pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts --oxide-manifest)
           echo "$out"
           echo "$out" | grep -q "paylink freshness checks passed"

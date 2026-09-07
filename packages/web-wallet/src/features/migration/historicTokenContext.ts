@@ -19,9 +19,11 @@ import { getConfig } from "../../config/env"
 
 /** The retired deployment whose l2Token is `tokenAddress`, or null when none in the manifest has it. */
 export async function findHistoricTuple(tokenAddress: string): Promise<OxideEnvTuple | null> {
-  const { historic } = await IntraRollupMigrationService.detectHistoricDeployments(
-    getConfig().oxideProfile,
-  )
+  const config = getConfig()
+  const { historic } = await IntraRollupMigrationService.detectHistoricDeployments({
+    ...config.oxideProfile,
+    network: config.network,
+  })
   return historic.find((t) => t.l2Token.toLowerCase() === tokenAddress.toLowerCase()) ?? null
 }
 

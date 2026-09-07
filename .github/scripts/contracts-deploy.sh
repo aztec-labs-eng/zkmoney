@@ -82,16 +82,6 @@ while IFS= read -r kv; do
 done < "${env_file}"
 rm -f "${env_file}"
 
-# Pin the deploy's tuple to the stack the manifest records. Must precede the factory gate: the
-# gate selects the manifest version by OXIDE_VERSION, and CI supplies only OXIDE_STACK. Divergent
-# values would validate and deploy one tuple while the publisher asserts the other — after the
-# contract mutations — so disagreement is rejected here, at no-cost time.
-if [ -n "${OXIDE_STACK:-}" ]; then
-  [ -z "${OXIDE_VERSION:-}" ] || [ "${OXIDE_VERSION}" = "${OXIDE_STACK}" ] ||
-    { echo "OXIDE_VERSION (${OXIDE_VERSION}) and OXIDE_STACK (${OXIDE_STACK}) disagree — unset one" >&2; exit 1; }
-  export OXIDE_VERSION="${OXIDE_STACK}"
-fi
-
 # The account factory is oxide's on every network and ClaimFPC binds it immutably, so a manifest
 # without one fails HERE — before --preflight returns, i.e. before `deployctl all` mutates
 # anything. Mainnet publishes a zero placeholder until oxide ships their ERC-4337 stack there.

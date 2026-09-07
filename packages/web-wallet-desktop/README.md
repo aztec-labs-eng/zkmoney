@@ -51,7 +51,10 @@ npm install --workspaces=false
 
 # Bundle the wallet (full monorepo chain: contracts → front-core → vite build).
 # The committed config targets the LOCAL SANDBOX (web-wallet's own env.ts defaults),
-# so this works as-is against `aztec start --local-network` + the local services:
+# so this works as-is against `aztec start --local-network` + the local services.
+# The build fetches and bakes the profile VITE_CONFIG_PROFILE_URL names, so the
+# committed sandbox target needs the local config-service (8083, `pnpm sandbox:up`
+# in web-wallet) running at build time:
 npm run build:web
 # SKIP_MONOREPO_BUILD=1 npm run build:web     # fast path when front-core is already built
 
@@ -59,7 +62,7 @@ npm run build:web
 # e.g. testnet — the same values deploy-web-wallet.yml bakes (account-service is optional); the two RPC URLs
 # are keyed-provider secrets:
 VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
-  VITE_CONFIG_PROFILE_URL=https://config.staging.zk.money/profiles/staging-v5.json \
+  VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/staging-v5.json \
   VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v5 \
   VITE_ACCOUNT_SERVICE_URL=https://account.staging.zk.money \
   VITE_PASSKEY_RP_ID=zkmoney-web-wallet.vercel.app \
@@ -142,13 +145,18 @@ degrade in two ways:
   endpoints. Endpoints are read at wallet launch, so "Save & relaunch wallet" restarts the Chrome
   window to apply them; "Reset all to defaults" only clears the form fields — nothing changes until
   Save & relaunch.
-- **Config profile — no fallback, and this bounds the whole story.** The wallet resolves its
-  contract addresses from the config profile named by the baked `VITE_CONFIG_PROFILE_URL` on every
-  launch, and a document it cannot fetch or validate is a fatal, retryable boot error by design —
-  serving a stale one would boot the wallet against addresses the deployment has moved off. So the
-  app survives a zk.money *hosting* outage, not a config-CDN or general network outage.
-  `build-meta.json` records when the bundle was built and which endpoints it baked; the settings
-  page displays it.
+- **Config profile — fetched every launch, with the build's own copy as the fallback.** The wallet
+  resolves its contract addresses from the config profile named by the baked
+  `VITE_CONFIG_PROFILE_URL` on every launch. The bundle also carries the document as it was served
+  when the release was built (`build-web.sh` runs `vite build`, which fetches and bakes it), and
+  boots from that copy only when the config service cannot be reached at all — network failure,
+  timeout, or a 5xx — showing a persistent notice that the configuration may be outdated. A document
+  the server *answers* with but the wallet cannot accept — a 404, an expired document, the wrong
+  profile or network — is still a fatal, retryable boot error: serving a stale copy there would boot
+  the wallet against addresses the deployment has deliberately moved off. So the app survives a
+  zk.money hosting outage and a config-CDN outage, on the configuration of its release.
+  `web/build-target.json` records what was baked; `build-meta.json` records when the bundle was
+  built and which endpoints it baked, and the settings page displays it.
 
 Account-service has deliberately no override: it only gates onboarding (X sign-in, sponsored
 claims), which is single-origin by design — when zk.money is down, existing accounts keep working

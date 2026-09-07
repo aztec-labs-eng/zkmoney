@@ -6,7 +6,7 @@
  * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses.
  *
  * `VERIFY_ONCHAIN_CLASS_ID=1` checks the local build against the class the live instance runs,
- * resolved from the staging manifest's `v5.current.l2Token`. That check is the one that matters —
+ * resolved from the entry `OXIDE_PORTAL` pins in `OXIDE_MANIFEST_URL`. That check is the one that matters —
  * a divergence there breaks every oxide-token read and send.
  *
  * Re-pin per oxide deployment roll:

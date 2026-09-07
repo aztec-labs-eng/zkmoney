@@ -18,6 +18,7 @@ const {
   setTeeSignerMock,
   setAccountMock,
   mockAztecState,
+  mockAccountState,
   mockStorageState,
 } = vi.hoisted(() => {
   const mockObsidionWallet = {
@@ -43,6 +44,7 @@ const {
       obsidionWallet: mockObsidionWallet as any,
       currentNetwork: { type: "sandbox" } as any,
     },
+    mockAccountState: { obsidionAccount: undefined as any },
     mockStorageState: {
       tokens: [] as any[],
       balances: {} as Record<string, bigint>,
@@ -81,7 +83,7 @@ vi.mock("@obsidion/sdk", async () => {
 })
 
 vi.mock("src/contexts/useAccountContext", () => ({
-  useAccountContext: () => ({ obsidionAccount: mockObsidionAccount }),
+  useAccountContext: () => mockAccountState,
 }))
 
 vi.mock("src/contexts/useAztecContext", () => ({
@@ -203,6 +205,7 @@ describe("useAsset background-connect", () => {
     setTeeSignerMock.mockReset()
     mockAztecState.obsidionWallet = mockObsidionWallet
     mockAztecState.currentNetwork = { type: "sandbox" }
+    mockAccountState.obsidionAccount = mockObsidionAccount
     mockStorageState.tokens = []
     mockStorageState.balances = {}
     mockStorageState.contractAddress = undefined
@@ -514,14 +517,40 @@ describe("useAsset background-connect", () => {
     await waitFor(() => expect((source as any).load).toHaveBeenCalled())
 
     unmount()
-    expect(setTeeSignerMock).toHaveBeenCalledWith(undefined)
-    setTeeSignerMock.mockClear()
-
     resolveSigner(FAKE_SIGNER)
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50))
     })
 
     expect(setTeeSignerMock).not.toHaveBeenCalled()
+  })
+
+  it("connects with no account behind it (a paylink visitor cashing out)", async () => {
+    // The enclave binding is on-chain and the source reads it off the manifest, so nothing about
+    // the connect needs an account. Gating it behind one left a link holder without a co-signer.
+    mockAccountState.obsidionAccount = undefined
+    const { source } = makeFakeSource()
+
+    const { result, unmount } = renderHook({ teeSignerSource: source })
+
+    await waitFor(() => expect(result.current.teeSigner).toBe(FAKE_SIGNER))
+    expect(result.current.tokenService).toBeNull()
+    expect(source.load).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
+  it("hands the signer to a TokenService that arrives after the connect", async () => {
+    mockAccountState.obsidionAccount = undefined
+    const { source } = makeFakeSource()
+
+    const { result, rerender, unmount } = renderHook({ teeSignerSource: source })
+    await waitFor(() => expect(result.current.teeSigner).toBe(FAKE_SIGNER))
+    expect(setTeeSignerMock).not.toHaveBeenCalledWith(FAKE_SIGNER)
+
+    mockAccountState.obsidionAccount = mockObsidionAccount
+    rerender()
+
+    await waitFor(() => expect(setTeeSignerMock).toHaveBeenCalledWith(FAKE_SIGNER))
+    unmount()
   })
 })

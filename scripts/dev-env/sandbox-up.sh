@@ -160,7 +160,7 @@ fi
 # Probe the manifest's Registry for code; no code → wipe so the launcher redeploys.
 MANIFEST="$BACKEND_DIR/config-service/generated/oxide/sandbox.json"
 if [ -f "$MANIFEST" ]; then
-  registry_addr=$(node -e "const s = require('$MANIFEST').shared; console.log(s?.nameRegistry ?? '')")
+  registry_addr=$(node -e "const d = require('$MANIFEST').deployments?.at(-1); console.log(d?.nameRegistry ?? '')")
   code=$(cast code "$registry_addr" --rpc-url http://127.0.0.1:8545 2>/dev/null || echo "")
   if [ -z "$code" ] || [ "$code" = "0x" ]; then
     say "sandbox.json points at a dead chain (no code at Registry $registry_addr) — removing for redeploy"
@@ -270,8 +270,7 @@ const env = require(envelopePath)
 const missing = ["sponsorFPC", "oidcKeyRegistry", "claimFpc"].filter(key => !env?.contracts?.[key]?.address)
 if (env?.slot !== deployVersion) missing.push("envelope slot " + env?.slot + " != " + deployVersion)
 const manifest = require(manifestPath)
-const stack = Object.keys(manifest?.versions ?? {})[0]
-if (!manifest?.versions?.[stack]?.current?.l2Token) missing.push("oxideToken (manifest l2Token)")
+if (!manifest?.deployments?.at(-1)?.l2Token) missing.push("oxideToken (manifest l2Token)")
 if (missing.length) {
   console.error("missing sandbox addresses: " + missing.join(", "))
   process.exit(1)

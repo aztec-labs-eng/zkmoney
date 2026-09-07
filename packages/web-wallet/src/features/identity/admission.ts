@@ -7,6 +7,7 @@
 // allowed on granted OR a confirmed name registration — paying the registration deposit is the
 // documented queue-skip, so a registered name admits by itself.
 
+import { CAMPAIGN_ADMISSION_PREIMAGE_PREFIX } from "@obsidion/core/constants"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
@@ -16,7 +17,7 @@ import { loadWalletIdentity } from "./walletIdentity"
 
 /** Replicates launch-campaign-web/src/api/admissionVerify.ts byte-for-byte. */
 export function admissionVerifyPreimage(address: string, timestamp: number): string {
-  return `OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:${address.toLowerCase()}:${timestamp}`
+  return `${CAMPAIGN_ADMISSION_PREIMAGE_PREFIX}${address.toLowerCase()}:${timestamp}`
 }
 
 const STORAGE_KEY = "webwallet.admission"

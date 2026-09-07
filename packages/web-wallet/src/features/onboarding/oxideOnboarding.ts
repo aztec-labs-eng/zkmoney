@@ -45,6 +45,7 @@ import {
   type ObsidionAccount,
   type AlphaAuthProvider,
   type NameClaimWitness,
+  type OxideAccountBinding,
   type RecoverPasskeyResult,
 } from "@obsidion/sdk"
 import {
@@ -314,7 +315,10 @@ async function registrationSessionDeps(
       network: config.network,
     }),
     broadcast: broadcasterFor(handle, keys, config, wallet),
-    seedSipaDeposit: makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId }),
+    seedSipaDeposit: makeRegistrationDepositSeeder({
+      feeToken: env.feeToken,
+      l1ChainId: env.l1ChainId,
+    }),
     // The address is revealed at the checkpoint; the broadcast (client proving + a block) continues
     // behind the pending step and reports through the outcome's broadcastDone.
     deferBroadcast: true,
@@ -381,13 +385,43 @@ export async function buildRetrySignDeps(
       network: config.network,
     }),
     broadcast: broadcasterFor(handle, keys, config, wallet),
-    seedSipaDeposit: makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId }),
+    seedSipaDeposit: makeRegistrationDepositSeeder({
+      feeToken: env.feeToken,
+      l1ChainId: env.l1ChainId,
+    }),
   }
 }
 
 /**
- * The `subscribe_with_name_claim` eligibility witness: the REAL NameClaim the domain owner signed +
- * the bootstrap key's L2 binding signature (never leaves this device).
+ * What both ClaimFPC gates rest on: the name the L1 side commits to, the bootstrap key that
+ * CREATE2-derives the OxideAccount holding it, and that key's signature over this L2 address. The
+ * signature never leaves the device, and every part re-derives from the master secret.
+ */
+export async function buildOxideAccountBinding(
+  keys: Pick<OnboardingKeys, "account" | "secretKey">,
+  nameHash: Hex,
+): Promise<OxideAccountBinding> {
+  const bootstrap = deriveBootstrapKey(keys.secretKey)
+  const bootstrapPub = toBytes(bootstrap.publicKey) // 0x04 || x || y
+  const bindingSig = await bootstrap.sign({
+    hash: keccak256(
+      concatHex([
+        toHex(new TextEncoder().encode(L2_BINDING_MESSAGE_PREFIX)),
+        keys.account.getAddress().toString() as Hex,
+      ]),
+    ),
+  })
+  return {
+    nameHash: toBytes(nameHash),
+    bootstrapPubKeyX: bootstrapPub.slice(1, 33),
+    bootstrapPubKeyY: bootstrapPub.slice(33, 65),
+    bindingSig: toBytes(bindingSig).slice(0, 64),
+  }
+}
+
+/**
+ * The NameClaim gate's eligibility witness: the binding above plus the REAL NameClaim the domain
+ * owner signed.
  *
  * `nameHash` is what the signature actually covers, so a recovered claim passes the value from the
  * Registry's `NameClaimed` log rather than recomposing it — recovery then needs no plaintext tag,
@@ -400,28 +434,14 @@ export async function buildClaimSubscribeWitness(
   config: WebWalletConfig,
   nameHash?: Hex,
 ): Promise<NameClaimWitness> {
-  const address = keys.account.getAddress()
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
-  const bootstrap = deriveBootstrapKey(keys.secretKey)
-  const bootstrapPub = toBytes(bootstrap.publicKey) // 0x04 || x || y
-  const bindingSig = await bootstrap.sign({
-    hash: keccak256(
-      concatHex([
-        toHex(new TextEncoder().encode(L2_BINDING_MESSAGE_PREFIX)),
-        address.toString() as Hex,
-      ]),
-    ),
-  })
   const node = nameHash ?? composeWireNameHash(handle, ensDomain)
   return {
-    nameHash: toBytes(node),
+    ...(await buildOxideAccountBinding(keys, node)),
     nonce: bigintTo32(BigInt(claim.nonce)),
     deadline: bigintTo32(BigInt(claim.deadline)),
     claimSig: toBytes(claim.signature).slice(0, 64),
-    bootstrapPubKeyX: bootstrapPub.slice(1, 33),
-    bootstrapPubKeyY: bootstrapPub.slice(33, 65),
-    bindingSig: toBytes(bindingSig).slice(0, 64),
   }
 }
 

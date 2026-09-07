@@ -69,6 +69,7 @@ const RECORD: RegistrationRecord = {
   rollupVersion: BASE.rollupVersion,
   beneficiaryId: 1n,
   recipientCommitment: `0x${"ef".repeat(32)}`,
+  namePortalRecipient: `0x${"00".repeat(32)}`,
 }
 
 /** Independent viem reconstruction of the OZ `Clones._cloneCodeWithImmutableArgs` init code. */

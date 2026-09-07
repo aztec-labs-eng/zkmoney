@@ -14,7 +14,7 @@
  * `assert_is_initialized_private` constraint runs during profile.
  *
  * Run:
- *   TESTNET_GATES=1 OXIDE_MANIFEST_URL=<oxide staging.json> OXIDE_VERSION=v5 \
+ *   TESTNET_GATES=1 OXIDE_MANIFEST_URL=<oxide staging.v4.json> OXIDE_PORTAL=<portal> \
  *     pnpm --prefix packages/sdk vitest run \
  *     test/testnet/cancel-tx-gates.testnet.test.ts
  */

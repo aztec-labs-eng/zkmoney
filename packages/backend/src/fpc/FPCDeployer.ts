@@ -26,12 +26,12 @@ import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from 
 // match the deployment target.
 import TestnetSponsorFPCArtifactJson from "../../../contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { assertClaimFpcPin, requireClaimFpcPin } from "../claimFpcPin.js"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import assert from "assert"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { resolveClaimFpcPin } from "../claimFpcPin.js"
 
 const TestnetSponsorFPCContractArtifact = loadContractArtifact(
   TestnetSponsorFPCArtifactJson as unknown as NoirCompiledContract,
@@ -197,19 +197,13 @@ export class FPCDeployer {
     // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying
     // anywhere else would fund nothing. Rederiving from the salt and comparing catches an artifact
     // or password that drifted from what oxide seeded.
-    const pin = resolveClaimFpcPin(network, oxideTuple)
+    const pin = requireClaimFpcPin(network, oxideTuple)
     const salt = Fr.fromHexString(pin.salt)
 
     const passwordHash = await claimFpcPasswordHash(password)
     const counterfactual = await getClaimFpcInstance(artifact, passwordHash, salt)
     const fpcAddress = counterfactual.address
-
-    if (fpcAddress.toString() !== pin.address) {
-      throw new Error(
-        `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the ${network} ` +
-          `address ${pin.address} (${pin.source}, salt ${pin.salt})`,
-      )
-    }
+    assertClaimFpcPin(network, pin, fpcAddress.toString())
 
     const sendOptions = deployOptions || { from: deployerAddress }
 

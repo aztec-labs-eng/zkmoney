@@ -54,6 +54,7 @@ const RECORD: RegistrationIntent = {
   },
   beneficiaryId: 1n,
   recipientCommitment: `0x${"ef".repeat(32)}`,
+  namePortalRecipient: `0x${"cd".repeat(32)}`,
 }
 
 const RECORD_DATA = encodeUserRecord(RECORD.owner, RECORD.nameHash, RECORD.record)
@@ -66,6 +67,7 @@ const ENV: OxideRegistrationEnv = {
   rollupVersion: 4127419662n,
   l1ChainId: 31337,
   feeToken: FEE_TOKEN,
+  namePortalRecipient: `0x${"cd".repeat(32)}`,
 }
 
 // ── D2: payload encoding + consent ────────────────────────────────────────────
@@ -75,8 +77,8 @@ describe("registrationData encoding", () => {
     const data = encodeRegistrationData(RECORD)
     // recordData is `owner` + `nameHash` + the 5 static UserRecord words (publicKey is two) => 7.
     expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 7)
-    // The intent is (bytes recordData, uint256, bytes32): 3 head words + a length word + payload.
-    expect(data).toHaveLength(2 + 2 * (32 * 4 + 32 * 7))
+    // The intent is (bytes recordData, uint256, bytes32, bytes32): 4 head words + a length word + payload.
+    expect(data).toHaveLength(2 + 2 * (32 * 5 + 32 * 7))
     expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 

@@ -3,7 +3,13 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { afterEach, describe, expect, it } from "vitest"
 import { createConfigServiceApp } from "../src/serve.ts"
-import { STAGING_PROFILE_ID, stagingDoc, writeProfilesDir, listen, type RunningApp } from "./helpers.ts"
+import {
+  STAGING_PROFILE_ID,
+  stagingDoc,
+  writeProfilesDir,
+  listen,
+  type RunningApp,
+} from "./helpers.ts"
 
 const PROFILE_FILE = `${STAGING_PROFILE_ID}.json`
 
@@ -67,25 +73,14 @@ describe("config-service dev server", () => {
     expect((await fetch(`${running.baseUrl}/profiles/${PROFILE_FILE}`)).status).toBe(500)
   })
 
-  it("refuses to serve a manifest published since the sandbox profile pinned it", async () => {
-    const entry = { version: "v5", portal: "0xabc", timestamp: "2026-08-14T00:00:00Z" }
-    const manifest = { schemaVersion: "3", versions: { v5: { current: entry } } }
+  it("serves the sandbox oxide manifest verbatim, re-read per request", async () => {
+    const PORTAL = "0x4444444444444444444444444444444444444444"
+    const entry = { label: "sandbox", portal: PORTAL, updatedAt: "2026-08-14T00:00:00Z" }
+    const manifest = { schemaVersion: "4", deployments: [entry] }
 
-    const profile = stagingDoc()
-    profile.profileId = "sandbox"
-    profile.network = "sandbox"
-    profile.shared.l1ChainId = 31337
-    const version = profile.versions[profile.current]
-    for (const field of ["nodeUrl", "l1RpcUrl", "accountServiceUrl", "zkmoneyApiUrl", "paylinkDomain"]) {
-      version[field] = "http://localhost:1"
-    }
-    version.oxide = {
-      manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-      stack: "v5",
-      expectedEntryTimestamp: entry.timestamp,
-    }
-
-    const dir = writeProfilesDir([profile])
+    const dir = writeProfilesDir([
+      sandboxProfile({ manifestUrl: "http://localhost:8083/oxide/sandbox.json", portal: PORTAL }),
+    ])
     // Outside the profiles dir: the boot scan parses every .json there as a profile.
     const manifestPath = join(mkdtempSync(join(tmpdir(), "oxide-manifest-")), "sandbox.json")
     writeFileSync(manifestPath, JSON.stringify(manifest))
@@ -93,18 +88,31 @@ describe("config-service dev server", () => {
       createConfigServiceApp({ profilesDir: dir, oxideSandboxManifestPath: manifestPath }),
     )
 
-    // Coherent pair serves; an equivalent spelling of the same instant is not a mismatch.
-    expect((await fetch(`${running.baseUrl}/oxide/sandbox.json`)).status).toBe(200)
-    manifest.versions.v5.current = { ...entry, timestamp: "2026-08-14T00:00:00.000+00:00" }
-    writeFileSync(manifestPath, JSON.stringify(manifest))
-    expect((await fetch(`${running.baseUrl}/oxide/sandbox.json`)).status).toBe(200)
+    const served = await fetch(`${running.baseUrl}/oxide/sandbox.json`)
+    expect(served.status).toBe(200)
+    expect(await served.json()).toEqual(manifest)
 
-    // A sandbox redeploy restamps the entry, so the pair now spans two bring-ups — refused rather
-    // than serving a profile whose contracts belong to the old one.
-    manifest.versions.v5.current = { ...entry, portal: "0xdef", timestamp: "2026-08-15T00:00:00Z" }
-    writeFileSync(manifestPath, JSON.stringify(manifest))
-    const stale = await fetch(`${running.baseUrl}/oxide/sandbox.json`)
-    expect(stale.status).toBe(500)
-    expect(((await stale.json()) as { error: string }).error).toContain("regenerate")
+    const rolled = { ...manifest, deployments: [entry, { ...entry, portal: "0x" + "5".repeat(40) }] }
+    writeFileSync(manifestPath, JSON.stringify(rolled))
+    expect(await (await fetch(`${running.baseUrl}/oxide/sandbox.json`)).json()).toEqual(rolled)
   })
 })
+
+function sandboxProfile(oxide: Record<string, unknown>) {
+  const profile = stagingDoc()
+  profile.profileId = "sandbox"
+  profile.network = "sandbox"
+  profile.shared.l1ChainId = 31337
+  const version = profile.versions[profile.current]
+  for (const field of [
+    "nodeUrl",
+    "l1RpcUrl",
+    "accountServiceUrl",
+    "zkmoneyApiUrl",
+    "paylinkDomain",
+  ]) {
+    version[field] = "http://localhost:1"
+  }
+  version.oxide = oxide
+  return profile
+}

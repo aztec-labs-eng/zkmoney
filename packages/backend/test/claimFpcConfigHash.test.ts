@@ -18,6 +18,7 @@ import {
   KIND_BY_CLASS,
   KIND_BY_SELF,
   buildClaimFpcPolicy,
+  padClaimFpcRails,
   type ClaimFpcWhitelistEntry,
 } from "@obsidion/sdk"
 
@@ -35,11 +36,23 @@ function entries(tokenTarget: Fr = TOKEN) {
   ]
 }
 
+/** Two synthetic rails, differing in policy and allowance — enough for the hash to tell them apart. */
+const STRICT_GATE = new Fr(0xa1n)
+const OPEN_GATE = new Fr(0xa2n)
+
+async function rails(policyEntries: ClaimFpcWhitelistEntry[] = entries()) {
+  const strict = await buildClaimFpcPolicy([policyEntries[0]!])
+  const open = await buildClaimFpcPolicy(policyEntries)
+  return padClaimFpcRails([
+    { gate_selector: STRICT_GATE, policy_root: strict.root, max_tx: 1, refill_period: 0n },
+    { gate_selector: OPEN_GATE, policy_root: open.root, max_tx: 20, refill_period: 86_400n },
+  ])
+}
+
 async function baseConfig(
   overrides: Record<string, unknown> = {},
   policyEntries: ClaimFpcWhitelistEntry[] = entries(),
 ) {
-  const policy = await buildClaimFpcPolicy(policyEntries)
   return {
     domain_owner_pub_key_x_hi: new Fr(1n),
     domain_owner_pub_key_x_lo: new Fr(2n),
@@ -49,12 +62,20 @@ async function baseConfig(
     registry_domain_separator_lo: new Fr(6n),
     factory_address: new Fr(0xfac0n),
     implementation_address: new Fr(0x11e0n),
-    max_daily_tx: 20,
-    refill_period: 86_400n,
-    policy_root: policy.root,
+    name_portal_address: new Fr(0x9e61n),
+    max_fee_per_da_gas: 10n ** 13n,
+    max_fee_per_l2_gas: 10n ** 13n,
+    rails: await rails(policyEntries),
     claim_secret: new Fr(0x5ecn),
     ...overrides,
   } as never
+}
+
+/** The same config with one field of one rail moved. */
+async function withRailChange(railId: number, change: Record<string, unknown>) {
+  const configured = await rails()
+  configured[railId] = { ...configured[railId]!, ...change } as never
+  return baseConfig({ rails: configured })
 }
 
 describe("hashClaimFpcConfig", () => {
@@ -82,6 +103,14 @@ describe("hashClaimFpcConfig", () => {
     expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
+  it("moves when the name portal moves (the registration gate's accepted sender)", async () => {
+    // A stale sender makes the registration rail unreachable: no message from the live portal can
+    // ever be consumed, and the FPC still looks correct by address.
+    expect(hashClaimFpcConfig(await baseConfig({ name_portal_address: new Fr(0x9e62n) }))).not.toBe(
+      hashClaimFpcConfig(await baseConfig()),
+    )
+  })
+
   it("moves when the account factory or its clone implementation moves", async () => {
     expect(hashClaimFpcConfig(await baseConfig({ factory_address: new Fr(0xfac1n) }))).not.toBe(
       hashClaimFpcConfig(await baseConfig()),
@@ -107,9 +136,44 @@ describe("hashClaimFpcConfig", () => {
     expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
+  it("moves when any field of any rail moves", async () => {
+    // A rail IS the sponsorship offer: its gate, its policy, its allowance and its refill window.
+    // A live FPC bound to a stale one is the silent failure this fingerprint exists to end.
+    const base = hashClaimFpcConfig(await baseConfig())
+    for (const [railId, change] of [
+      [0, { gate_selector: new Fr(0xa9n) }],
+      [0, { policy_root: new Fr(0xb9n) }],
+      [0, { max_tx: 2 }],
+      [0, { refill_period: 86_400n }],
+      [1, { gate_selector: new Fr(0xa9n) }],
+      [1, { policy_root: new Fr(0xb9n) }],
+      [1, { max_tx: 21 }],
+      [1, { refill_period: 3_600n }],
+    ] as const) {
+      expect(
+        hashClaimFpcConfig(await withRailChange(railId, change)),
+        `rail ${railId} ${Object.keys(change)[0]}`,
+      ).not.toBe(base)
+    }
+  })
+
+  it("moves when a rail is added, dropped, or reordered", async () => {
+    const base = hashClaimFpcConfig(await baseConfig())
+    const configured = await rails()
+    const [strict, open] = [configured[0]!, configured[1]!]
+
+    // Rail order is the rail_id, so swapping two rails re-points every client declaration.
+    expect(
+      hashClaimFpcConfig(await baseConfig({ rails: padClaimFpcRails([open, strict]) })),
+    ).not.toBe(base)
+    expect(hashClaimFpcConfig(await baseConfig({ rails: padClaimFpcRails([strict]) }))).not.toBe(
+      base,
+    )
+  })
+
   it("distinguishes a bigint from its decimal string (no lossy coercion)", async () => {
-    expect(hashClaimFpcConfig(await baseConfig({ refill_period: 86_400n }))).not.toBe(
-      hashClaimFpcConfig(await baseConfig({ refill_period: "86400" as never })),
+    expect(hashClaimFpcConfig(await withRailChange(1, { refill_period: 86_400n }))).not.toBe(
+      hashClaimFpcConfig(await withRailChange(1, { refill_period: "86400" as never })),
     )
   })
 })

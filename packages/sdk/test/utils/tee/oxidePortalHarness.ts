@@ -4,6 +4,7 @@ import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 import {
+  deployNamePortal,
   deployNameRegistryStack,
   updateDomainOwner,
   updateRegistrationController,
@@ -119,6 +120,8 @@ export interface DeploymentResultWithNitro {
   sipaResolver: Address
   /** The `OxideAccountFactory` register() predicts owners from + deploys — present only with `registration`. */
   accountFactory?: Address
+  /** The NamePortal the controller notifies a claimed name through — present only with `registration`. */
+  namePortal?: Address
   pool: Address
   portal: OxidePortalContract
   nitroValidatorAddress: Address
@@ -210,13 +213,23 @@ export async function deploySandboxOxidePortalStack(
   const reg = options.registration
   const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } =
     await deployNameRegistryStack(walletClient, publicClient, account.address, account.address)
+  let namePortal: Address | undefined
   if (reg) {
+    // Bound to the NameRegistry and the Aztec Registry it resolves a rollup version's Inbox
+    // through; the controller binds it immutably, so it is deployed first.
+    namePortal = await deployNamePortal(
+      walletClient,
+      publicClient,
+      nameRegistry,
+      aztec.registry.toString() as Address,
+    )
     const registrationController = await deployRegistrationController(
       walletClient,
       publicClient,
       nameRegistry,
       sipaFactory,
       accountFactory ?? account.address,
+      namePortal,
       testToken,
       reg.registrationMin,
       reg.registrationFee,
@@ -275,6 +288,7 @@ export async function deploySandboxOxidePortalStack(
     sipaFactory,
     sipaResolver,
     accountFactory,
+    namePortal,
     pool: poolEth.toString() as Address,
     portal,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,

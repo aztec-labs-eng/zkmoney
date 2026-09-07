@@ -1,7 +1,12 @@
 /**
- * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the same
- * ClaimFPC-sponsored rail as a plain self-broadcast — one tx that, first-ever on a fresh account, also
- * initializes and subscribes it against the NameClaim, so the broadcast pays for itself.
+ * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
+ * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
+ * for itself and spends the rail's only use.
+ *
+ * This is the account's first sponsored batch, so it is also where the account initializes: the
+ * rail's `BY_ANY` leaf admits the setup call beside the broadcast, and folding it in here is what
+ * leaves a registered wallet able to publish deposit addresses in the background — that refill
+ * rides the registered rail and cannot assert a passkey of its own.
  *
  * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; registration rides the same generic
  * `broadcast_sipa` — it is just one more intent (the registration record + its consent/domain/waiver
@@ -13,12 +18,11 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
-  buildAccountBatchCall,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaBroadcast,
+  authorizeSponsoredBatch,
   claimFpcSponsoredFee,
-  computeIntentsOnlySignatureHash,
   encodeRegistrationProofs,
   getSipaBroadcasterArtifact,
   ContractService,
@@ -35,6 +39,7 @@ import {
 } from "@obsidion/front-core"
 
 import { claimSponsorContext } from "./accountSetup"
+import { RAIL_REGISTRATION_BROADCAST } from "./rails"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
@@ -84,16 +89,27 @@ export function createWebRegistrationBroadcaster(
         : {}),
     })
 
-    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
-      wallet,
-      account,
-      contractService,
-    })
-
-    // First-ever broadcast on an uninitialized account folds its setup call; later ones ride sponsor.
-    const setup = subscribe?.setupPubkey
-      ? await buildSetupLeg(wallet, contractService, account, subscribe.setupPubkey)
-      : undefined
+    const sponsor = await claimSponsorContext(
+      { wallet, account, contractService },
+      RAIL_REGISTRATION_BROADCAST,
+    )
+    const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+    // Only the account's own passkey can enable itself, and the assertion has to be taken before
+    // anything slow. The registration click is still the live gesture here: the claim ran on it,
+    // and this broadcast is the same session's next step.
+    let authorized: Awaited<ReturnType<typeof authorizeSponsoredBatch>> | undefined
+    if (subscribe?.setupPubkey) {
+      const authProvider = await getAuthService().getAuthProvider()
+      if (!authProvider) throw new Error("wallet is locked — cannot initialize the account")
+      authorized = await authorizeSponsoredBatch(
+        wallet,
+        contractService,
+        sponsor,
+        address,
+        authProvider,
+        [],
+      )
+    }
 
     // The PXE only simulates calls into contracts it holds an instance + artifact for, and at
     // onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
@@ -142,47 +158,27 @@ export function createWebRegistrationBroadcaster(
     const common = {
       fpcAddress,
       fpcArtifact,
+      railId,
       policy,
       user: address,
-      innerCalls: [...(setup ? [setup.call] : []), broadcastCall],
-      classWitnesses: setup ? [setup.classWitness] : [],
-      combinedAuthWitness: setup?.authWitness,
+      // The account call leads the batch when present: the setup has to be in place before the
+      // broadcast the same tx pays for.
+      innerCalls: [...(authorized ? [authorized.accountCall.call] : []), broadcastCall],
+      classWitnesses: authorized ? [authorized.accountCall.classWitness] : [],
+      intentHashes: authorized?.intentHashes,
+      combinedAuthWitness: authorized?.combinedAuthWitness,
     }
     const txPayload = subscribe
-      ? await buildClaimSubscribePayload({ ...common, claim: subscribe.claim })
+      ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
       : await buildClaimSponsorPayload(common)
 
     // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the broadcast.
-    // The event is public (no self-tagged note), but the subscribe/setup legs read this account's notes.
+    // The event is public (no self-tagged note), but the subscribe leg reads this account's notes.
     await wallet.sendTx(txPayload, {
       from: NO_FROM,
       sendMessagesAs: address,
       additionalScopes: [address],
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
     })
-  }
-}
-
-/** The account's `entrypoint_setup_intents_only` leg — its passkey authorizes its own init, over the
- *  empty intents-only hash (no execution intents ride the broadcast batch). Mirror of the gateway's. */
-async function buildSetupLeg(
-  wallet: ObsidionWallet,
-  contractService: ContractService,
-  account: ObsidionAccount,
-  setupPubkey: { x: number[]; y: number[] },
-) {
-  const authProvider = await getAuthService().getAuthProvider()
-  if (!authProvider) throw new Error("wallet is locked — cannot set the account up")
-  const { call, classWitness } = await buildAccountBatchCall(
-    wallet,
-    contractService,
-    account.getAddress(),
-    [],
-    setupPubkey,
-  )
-  return {
-    call,
-    classWitness,
-    authWitness: await authProvider.createAuthWit(await computeIntentsOnlySignatureHash([])),
   }
 }

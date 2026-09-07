@@ -127,34 +127,30 @@ describe("ContractService", () => {
   // NOT false-tripping when a valid tuple overlays.
   it("overlays token/portal from a valid oxide tuple on mainnet (guard does not false-trip)", async () => {
     const PROD_SHA = "3e22bc848458039c94b406de93075581e00177e5"
-    const prodManifest = {
-      schemaVersion: "2",
-      shared: {
-        token: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
-        registry: "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2",
-        accountFactory: "0xb22f566d8dc7b00d26fe4269e671a4afddce4999",
-        entryPoint: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
-        ensDomain: "oxide.eth",
-        depositFeeStore: "0x3333333333333333333333333333333333333333",
-        resolverGatewayUrl: "https://resolver.oxide.example/gateway",
-      },
-      versions: {
-        v4: {
-          current: {
-            version: "v4",
-            gitSha: PROD_SHA,
-            timestamp: "2026-06-30T14:36:14.825Z",
-            portal: "0xe9431B5A348CF701f10a707c10F71d3A3b8fDB70",
-            l2Token: "0x095dbd2ca68a79e98182f7fd9103d361361044df646999f20ca6523437fde0c3",
-            enclaveUrl: "http://54.144.26.3:8080/rpc",
-            rollupVersion: "4127419662",
-            pool: "0x1111111111111111111111111111111111111111",
-            l2SipaBroadcaster: `0x${"22".repeat(32)}`,
-          },
-        },
-      },
+    const PROD_PORTAL = "0xe9431B5A348CF701f10a707c10F71d3A3b8fDB70"
+    const prodEntry = {
+      schemaVersion: "1",
+      label: "v4",
+      gitSha: PROD_SHA,
+      deployedAt: "2026-06-30T14:36:14.825Z",
+      updatedAt: "2026-06-30T14:36:14.825Z",
+      portal: PROD_PORTAL,
+      l2Token: "0x095dbd2ca68a79e98182f7fd9103d361361044df646999f20ca6523437fde0c3",
+      enclaveUrl: "http://54.144.26.3:8080/rpc",
+      rollupVersion: "4127419662",
+      chainId: "1",
+      pool: "0x1111111111111111111111111111111111111111",
+      l2SipaBroadcaster: `0x${"22".repeat(32)}`,
+      token: "0x4cf7d9ef6ea6cbd3b008c9eb50bbe63b107b2d2e",
+      nameRegistry: "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2",
+      accountFactory: "0xb22f566d8dc7b00d26fe4269e671a4afddce4999",
+      entryPoint: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
+      ensDomain: "oxide.eth",
+      depositFeeStore: "0x3333333333333333333333333333333333333333",
+      resolverGatewayUrl: "https://resolver.oxide.example/gateway",
     }
-    const oxideUrl = "https://oxide.invalid/prod.json"
+    const prodManifest = { schemaVersion: "4", deployments: [prodEntry] }
+    const oxideUrl = "https://oxide.invalid/prod.v4.json"
     const manifestFetch: FetchFunction = async (url) => {
       if (String(url) !== oxideUrl) throw new Error(`unexpected fetch: ${url}`)
       return new Response(JSON.stringify(prodManifest), {
@@ -165,7 +161,7 @@ describe("ContractService", () => {
     const config: ContractServiceConfig = {
       network: Network.MAINNET,
       contracts: {},
-      oxide: { manifestUrl: oxideUrl, version: "v4", expectedGitSha: PROD_SHA },
+      oxide: { manifestUrl: oxideUrl, portal: PROD_PORTAL, expectedGitSha: PROD_SHA },
     }
     const storage = new NodeContractServiceStorage(Network.MAINNET)
     const service = ContractService.getInstance(storage, undefined, undefined, Network.MAINNET, {
@@ -174,8 +170,8 @@ describe("ContractService", () => {
       config,
     })
     const l1 = await service.getL1Addresses()
-    expect(l1.token).toBe(prodManifest.shared.token)
-    expect(l1.portal).toBe(prodManifest.versions.v4.current.portal)
+    expect(l1.token).toBe(prodEntry.token)
+    expect(l1.portal).toBe(prodEntry.portal)
     service.getOxideClient()?.dispose()
   })
 

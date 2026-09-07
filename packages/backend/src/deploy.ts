@@ -75,30 +75,28 @@ import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory
 import { createPublicClient, http } from "viem"
 import type { Hex } from "viem"
 import {
-  CLAIM_FPC_POLICY_MODE,
   buildClaimFpcConfig,
   hashClaimFpcConfig,
   loadOxideTupleForDeploy,
   resolveClaimFpcPerCallPins,
   resolveDomainOwnerPubKey,
-  type ClaimFpcPolicySpec,
 } from "./claimFpcConfig.js"
 import type { DeployOptions } from "./deploy.types.js"
 import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
   carryRetiredClaimFpc,
+  readSeedEnvelope,
   manifestArtifacts,
   manifestClassIds,
   manifestOxideProvenance,
   resolveManifestHandoff,
   writeManifestEnvelope,
-  type ManifestEnvelope,
 } from "./manifestSlice.js"
-import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
 import { bootstrapPasswordFpcForDeploy } from "./fpc/bootstrapPasswordFpcForDeploy.js"
+import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -186,12 +184,30 @@ export function assertClaimFpcConfigMatches(
   onchain: Record<string, unknown>,
   fpcAddress: AztecAddress,
 ): void {
-  const normalize = (value: unknown): bigint => {
+  const scalar = (value: unknown): bigint => {
     if (typeof value === "bigint") return value
     if (typeof value === "number") return BigInt(value)
     const asObject = value as { toBigInt?: () => bigint; toString: () => string }
     if (typeof asObject?.toBigInt === "function") return asObject.toBigInt()
     return BigInt(asObject.toString())
+  }
+  // Structural: `rails` is an array of structs, and every field of every rail is part of the
+  // deployment's sponsorship offer. Leaves normalize to bigint because the intended config holds
+  // `Fr`s while `get_config` decodes the same values as plain numbers.
+  const normalize = (value: unknown): string => {
+    if (Array.isArray(value)) return `[${value.map(normalize).join(",")}]`
+    const isStruct =
+      value !== null &&
+      typeof value === "object" &&
+      typeof (value as { toBigInt?: unknown }).toBigInt !== "function"
+    if (isStruct) {
+      const record = value as Record<string, unknown>
+      return `{${Object.keys(record)
+        .sort()
+        .map((key) => `${key}:${normalize(record[key])}`)
+        .join(",")}}`
+    }
+    return scalar(value).toString()
   }
   const drifted = Object.keys(intended).filter(
     (key) => normalize(intended[key]) !== normalize(onchain[key]),
@@ -199,7 +215,7 @@ export function assertClaimFpcConfigMatches(
   if (drifted.length > 0) {
     // A factory move is the expected drift shape now that oxide owns the factory: their manifest
     // moved while this instance stays bound to the old address. Name both and the full roll.
-    const asAddress = (value: unknown) => `0x${normalize(value).toString(16).padStart(40, "0")}`
+    const asAddress = (value: unknown) => `0x${scalar(value).toString(16).padStart(40, "0")}`
     const factoryDetail = drifted.includes("factory_address")
       ? ` The manifest's factory is ${asAddress(intended.factory_address)} but this instance is ` +
         `bound to ${asAddress(onchain.factory_address)}; a factory move needs a coordinated ` +
@@ -300,6 +316,8 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
  */
 export async function deployContracts(options: DeployOptions): Promise<void> {
   const manifestHandoff = resolveManifestHandoff(options)
+  // The previous generation's envelope, parsed and shape-checked before any chain call.
+  const seedEnvelope = manifestHandoff ? readSeedEnvelope(manifestHandoff.slicePath) : undefined
 
   // patches/@aztec__aztec.patch is load-bearing: without its universal hunk the ClaimFPC step
   // publishes deployer-bound at the wrong address, and without its fee-policy hunk the run
@@ -361,12 +379,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
       : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
-  const {
-    tuple: oxideTuple,
-    manifestUrl: oxideManifestUrl,
-    stack: oxideStack,
-  } = await loadOxideTupleForDeploy(network, SANDBOX_OXIDE_MANIFEST_PATH)
-  const { registry: oxideRegistry } = oxideTuple
+  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
+    network,
+    SANDBOX_OXIDE_MANIFEST_PATH,
+  )
+  const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
   // Oxide owns the account factory on every network and their manifest is the only source.
   // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
   // so mainnet deploys refuse here until they do. ClaimFPC binds the value immutably.
@@ -375,32 +392,36 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       "oxide manifest lacks registry — ClaimFPC cannot bind its eligibility constants without it",
     )
   }
+  // Without the portal the registration rail has no sender to accept, so it would sponsor nobody.
+  if (!oxideNamePortal) {
+    throw new Error(
+      "oxide manifest lacks namePortal — ClaimFPC's registration rail would admit no one",
+    )
+  }
   const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
-  // The sponsorship policy: open today, per-call behind the same constant (claimFpcConfig.ts). A
-  // per-call policy names the oxide token and SIPA broadcaster, so it only resolves in that branch.
-  const claimFpcPolicy: ClaimFpcPolicySpec =
-    CLAIM_FPC_POLICY_MODE === "open"
-      ? { mode: "open" }
-      : {
-          mode: "per-call",
-          ...resolveClaimFpcPerCallPins(oxideTuple),
-          artifacts: {
-            token: await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken),
-            paylinkDirect: paylinkDirectArtifact,
-            paylinkEmail: paylinkEmailArtifact,
-            account: alphaAccountArtifact,
-            sipaBroadcaster: await getSipaBroadcasterArtifact(),
-          },
-        }
+  // What a per-call rail's policy names on this network — the product surface it commits entries
+  // for (claimFpcConfig.ts). Every deployment resolves it, since the shape is a deploy-time choice.
+  const claimFpcSurface = {
+    ...resolveClaimFpcPerCallPins(oxideTuple),
+    artifacts: {
+      token: await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken),
+      paylinkDirect: paylinkDirectArtifact,
+      paylinkEmail: paylinkEmailArtifact,
+      account: alphaAccountArtifact,
+      sipaBroadcaster: await getSipaBroadcasterArtifact(),
+    },
+  }
   // ClaimFPC bakes the factory in immutably at configure; a bad manifest value cannot be fixed in
   // place, so it is validated on-chain before it can reach the config.
   const l1Client = createPublicClient({ transport: http(env.l1RpcUrl) })
   await validateFactoryOnChain(l1Client, accountFactory as Hex, env.l1ChainId)
   const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
     await buildClaimFpcConfig({
-      policy: claimFpcPolicy,
+      claimFpcArtifact,
+      surface: claimFpcSurface,
       l1: l1Client,
       registry: oxideRegistry as Hex,
+      namePortal: oxideNamePortal as Hex,
       factory: accountFactory as Hex,
       chainId: env.l1ChainId,
       domainOwnerPubKey: await resolveDomainOwnerPubKey({
@@ -414,19 +435,20 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying anywhere
   // else would fund nothing. Rederiving from the salt and comparing catches an artifact or password
   // that drifted from what oxide seeded.
-  const claimFpcPin = resolveClaimFpcPin(network, oxideTuple)
+  const claimFpcPin = requireClaimFpcPin(network, oxideTuple)
   const claimFpcSalt = Fr.fromHexString(claimFpcPin.salt)
   const claimFpcCounterfactual = await getClaimFpcInstance(
     claimFpcArtifact,
     claimFpcPwHash,
     claimFpcSalt,
   )
-  if (claimFpcCounterfactual.address.toString() !== claimFpcPin.address) {
-    throw new Error(
-      `ClaimFPC counterfactual ${claimFpcCounterfactual.address.toString()} diverges from the ` +
-        `${network} address ${claimFpcPin.address} (${claimFpcPin.source}, salt ${claimFpcPin.salt})`,
-    )
-  }
+  assertClaimFpcPin(network, claimFpcPin, claimFpcCounterfactual.address.toString())
+  // The deployment lands at the counterfactual (asserted below), so the carry is known before the
+  // password-FPC bootstrap and the deployment touch the chain.
+  const retiredClaimFpc = carryRetiredClaimFpc(
+    seedEnvelope,
+    claimFpcCounterfactual.address.toString(),
+  )
 
   // PublicChecks: the canonical instance, required by paylink claim and other public-kernel paths.
   const publicChecks = await getStandardPublicChecks()
@@ -668,33 +690,18 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         addresses[DEFAULT_CONTRACTS.passwordFPC] = passwordFpc.result.instance.address.toString()
       }
       const classIds = await manifestClassIds(manifestArtifacts(artifactByContract))
-      // Displace the still-live previous-generation ClaimFPC before overwriting the envelope.
-      let previousEnvelope: ManifestEnvelope | undefined
-      try {
-        previousEnvelope = JSON.parse(readFileSync(manifestHandoff.slicePath, "utf8"))
-      } catch {
-        previousEnvelope = undefined
-      }
-      const retired = carryRetiredClaimFpc(
-        previousEnvelope,
-        ctx.contract(DEFAULT_CONTRACTS.claimFpc).toString(),
-      )
       writeManifestEnvelope(manifestHandoff.slicePath, {
         network,
         slot: version,
         gitSha: manifestHandoff.gitSha,
-        oxide: manifestOxideProvenance({
-          manifestUrl: oxideManifestUrl,
-          stack: oxideStack,
-          tuple: oxideTuple,
-        }),
+        oxide: manifestOxideProvenance({ manifestUrl: oxideManifestUrl, tuple: oxideTuple }),
         ...buildManifestSlice({
           classIds,
           addresses,
           claimFpcMeta: {
             configHash: claimFpcConfigHash,
             policyManifest: claimFpcPolicyManifest,
-            retired,
+            retired: retiredClaimFpc,
           },
           zkJwtVkeyHash: ZKJWT_VKEY_HASH,
         }),

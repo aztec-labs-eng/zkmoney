@@ -34,8 +34,7 @@ const PROFILE_DOC = {
       paylinkDomain: "http://localhost:3000",
       oxide: {
         manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-        stack: "v5",
-        expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
+        portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
       },
       contracts: { accountFactory: { address: `0x${"a".repeat(40)}` } },
     },
