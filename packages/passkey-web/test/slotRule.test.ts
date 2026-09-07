@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import {
-  DEFAULT_LAPTOP_HINTS,
   checkRoute,
   hintsFor,
   isSecurityKey,
@@ -77,9 +76,9 @@ describe("the route rule", () => {
 })
 
 describe("hints", () => {
-  it("steer a laptop to a phone by default, send none for null, and never steer a phone", () => {
-    expect(hintsFor("laptop")).toBe(DEFAULT_LAPTOP_HINTS)
-    expect(hintsFor("laptop", undefined)).toEqual(["hybrid"])
+  it("are absent by default so a laptop sees both routes, sent only when asked for, never on a phone", () => {
+    expect(hintsFor("laptop")).toBeUndefined()
+    expect(hintsFor("laptop", undefined)).toBeUndefined()
     expect(hintsFor("laptop", null)).toBeUndefined()
     expect(hintsFor("laptop", ["security-key"])).toEqual(["security-key"])
     expect(hintsFor("phone")).toBeUndefined()

@@ -82,7 +82,8 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(result.pubkey).toHaveLength(128)
     const request = ceremony.creates[0]!
     expect(request.authenticatorAttachment).toBe("cross-platform")
-    expect(request.hints).toEqual(["hybrid"])
+    // No hint: the browser's own sheet offers the phone and the security key alike.
+    expect(request.hints).toBeUndefined()
     expect(request.prfFirstSalt).toBeDefined()
     expect(request.prfSecondSalt).toBeDefined()
   })
@@ -205,7 +206,7 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
     const request = ceremony.assertRequests.at(-1)!
     expect(request.prfFirstSalt).toBeDefined()
     expect(request.prfSecondSalt).toBeDefined()
-    expect(request.hints).toEqual(["hybrid"])
+    expect(request.hints).toBeUndefined()
   })
 
   it("laptop: a locally answered assertion is refused and nothing moves", async () => {
@@ -1253,7 +1254,7 @@ describe("the wallet's own checks around the shared ceremony sequence", () => {
     expect(inner.assertRequests[0]!.prfSecondSalt).toBeDefined()
     expect(inner.assertRequests[1]!.prfFirstSalt).toBeUndefined()
     expect(inner.assertRequests[1]!.prfSecondSalt).toBeUndefined()
-    expect(inner.assertRequests[1]!.hints).toEqual(["hybrid"])
+    expect(inner.assertRequests[1]!.hints).toBeUndefined()
   })
 
   it("a rotated credential is refused before the gates, on recovery and on adoption", async () => {
