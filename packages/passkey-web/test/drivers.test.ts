@@ -53,10 +53,9 @@ describe("runPasskeyCreation", () => {
     expect(bytesToHex(result.prfOutput)).toBe(
       bytesToHex(ceremony.prfFor(result.created.credentialId, "first")),
     )
-    expect(ceremony.creates[0]).toMatchObject({
-      authenticatorAttachment: "cross-platform",
-      hints: ["hybrid"],
-    })
+    expect(ceremony.creates[0]).toMatchObject({ authenticatorAttachment: "cross-platform" })
+    // No hint, so the browser's own sheet offers the phone and the security key alike.
+    expect(ceremony.creates[0]!.hints).toBeUndefined()
     expect(ceremony.creates[0]!.prfSecondSalt).toHaveLength(32)
   })
 
@@ -152,8 +151,8 @@ describe("runPasskeyCreation", () => {
     expect(ceremony.assertRequests[0]).toMatchObject({
       credentialIds: [result.created.credentialId],
       challenge: CHALLENGE,
-      hints: ["hybrid"],
     })
+    expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
     expect(ceremony.assertRequests[0]!.prfSecondSalt).toHaveLength(32)
     expect(phases).toEqual(["created", "chained"])
     expect(bytesToHex(result.prfOutput)).toBe(
@@ -265,10 +264,10 @@ describe("runPasskeyCreation", () => {
     expect((seen[0]!.result as { aaguid?: string }).aaguid).toBe(UNMEASURED)
   })
 
-  it("sends no hints when the consumer passes null", async () => {
+  it("sends no hints on a laptop, with or without the consumer's null", async () => {
     const { ceremony, run } = create("laptop", { route: "cross-device" }, {})
     await run
-    expect(ceremony.creates[0]!.hints).toEqual(["hybrid"])
+    expect(ceremony.creates[0]!.hints).toBeUndefined()
     const quiet = new FakePasskeyCeremony({ route: "cross-device" })
     await runPasskeyCreation(quiet, {
       posture: "laptop",
@@ -491,7 +490,7 @@ describe("runPasskeyAssertion", () => {
     })
     const raw = await result
     expect(raw.backupEligible).toBe(false)
-    expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid"])
+    expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
     // Another device answered: a security key, or a phone passkey no anchor will match.
     expect(candidatesFrom(raw).first).toBeDefined()
   })

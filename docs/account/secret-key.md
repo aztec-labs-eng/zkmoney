@@ -256,8 +256,9 @@ slot; on a read, a phone accepts whichever route answered and lets the anchor de
 
 What the browser can attest is the attachment, the backup-eligible flag and the transports the
 authenticator supports, so what the wallet enforces on a laptop is "an authenticator that is not
-this device, and either backed up or a security key". It cannot prove a phone answered; the `hybrid`
-hint on laptop requests steers the sheet toward one and nothing more.
+this device, and either backed up or a security key". It cannot prove a phone answered. Laptop
+requests carry no UI hint: both routes the policy accepts — a phone over QR, a security key over USB
+— are offered by the browser's own sheet, and a hint opens it past whichever route it does not name.
 
 A security key is told from a phone at creation by those transports: another device's answer listing
 only physical transports (USB, NFC, Bluetooth, smart card) is a key, skips the backup gate because

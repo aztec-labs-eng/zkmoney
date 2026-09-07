@@ -46,16 +46,16 @@ export function checkRoute(
 export const requestedAttachment = (posture: DevicePosture): PasskeyAttachment =>
   posture === "laptop" ? "cross-platform" : "platform"
 
-export const DEFAULT_LAPTOP_HINTS: readonly PasskeyHint[] = ["hybrid"]
-
 /**
- * Steering for the browser sheet. Laptops send `laptopHints` (the default steers to a phone;
- * `null` sends none, for virtual authenticators the hint would steer away from); phones send none.
+ * Steering for the browser sheet, sent only where a consumer asks for it. A laptop may use a phone
+ * over QR or a security key, and a hint opens the sheet past whichever route it does not name, so
+ * none is sent by default and the browser offers both. Phones send none: their own passkey is the
+ * only route the policy accepts there.
  */
 export function hintsFor(
   posture: DevicePosture,
   laptopHints?: readonly PasskeyHint[] | null,
 ): readonly PasskeyHint[] | undefined {
-  if (posture !== "laptop" || laptopHints === null) return undefined
-  return laptopHints ?? DEFAULT_LAPTOP_HINTS
+  if (posture !== "laptop" || !laptopHints?.length) return undefined
+  return laptopHints
 }
