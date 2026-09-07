@@ -1,10 +1,19 @@
 import { describe, expect, it } from "vitest"
+import { githubEnvironment } from "../scripts/aws-profile"
 import {
   assertBuiltFor,
   cacheControl,
   contentType,
   planPublish,
 } from "../scripts/lib/frontend-publish"
+
+describe("github environment names", () => {
+  it("maps the prod slot to the environment GitHub calls production", () => {
+    expect(githubEnvironment("dev")).toBe("launch-campaign-dev")
+    expect(githubEnvironment("staging")).toBe("launch-campaign-staging")
+    expect(githubEnvironment("prod")).toBe("launch-campaign-production")
+  })
+})
 
 describe("frontend publish plan", () => {
   it("types what S3 would otherwise leave as octet-stream", () => {

@@ -339,7 +339,10 @@ fails the build loudly when `CAMPAIGN_API_ORIGIN` is missing from the pulled env
 in `deploy-launch-campaign.yml` is the twin of the Vercel `deploy` job (same gate, ordering, slots
 and reporting) and runs inside that environment. Operators: `pnpm build:frontend staging` (exports
 the environment's variables via `gh`, then builds) and `pnpm publish:frontend staging`
-(`scripts/publish-frontend.ts`; bucket and distribution from the SSM facts the iac root publishes).
+(`scripts/publish-frontend.ts`; bucket and distribution from the SSM facts the iac root publishes;
+refuses an `index.html` built for another origin, and refuses to publish at all when it cannot tell
+the expected origin, unless `--no-origin-check`). The prod slot's environment is
+`launch-campaign-production`; `scripts/aws-profile.ts` owns that mapping.
 The iac README has the edge-secret setup, the Vercel differences and the retirement checklist; the
 Vercel path above is legacy until the hostnames move.
 

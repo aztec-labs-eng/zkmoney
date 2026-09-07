@@ -4,8 +4,9 @@
 // SSM facts iac/launch-campaign publishes, so nothing is fed in by hand; credentials come from the
 // environment argument (scripts/aws-profile.ts). Build first with the environment's variables:
 //   pnpm build:frontend staging && pnpm publish:frontend staging [dist-dir] [--dry-run]
-// Refuses an index.html whose og:url is not the VITE_SITE_ORIGIN in scope, when one is (CI exports
-// the GitHub environment's variables for both steps; a preview artifact publishes with none).
+// Refuses an index.html whose og:url is not the environment's VITE_SITE_ORIGIN: the exported
+// variable (CI runs both steps in the GitHub environment), else the environment's value via gh (an
+// operator run). Not knowing the origin is an error, not a pass; --no-origin-check is the override.
 
 import { execFileSync } from "node:child_process"
 import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs"
@@ -17,14 +18,17 @@ import {
 } from "@aws-sdk/client-cloudfront"
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm"
-import { defaultRegion, selectAwsProfile } from "./aws-profile"
+import { defaultRegion, githubEnvironment, selectAwsProfile } from "./aws-profile"
 import { assertBuiltFor, cacheControl, contentType, planPublish } from "./lib/frontend-publish"
 
 const args = process.argv.slice(2)
 const dryRun = args.includes("--dry-run")
+const skipOriginCheck = args.includes("--no-origin-check")
 const [env, dist = "dist"] = args.filter((arg) => !arg.startsWith("--"))
 if (!env || !["dev", "staging", "prod"].includes(env)) {
-  console.error("Usage: pnpm publish:frontend <dev|staging|prod> [dist-dir] [--dry-run]")
+  console.error(
+    "Usage: pnpm publish:frontend <dev|staging|prod> [dist-dir] [--dry-run] [--no-origin-check]",
+  )
   process.exit(1)
 }
 selectAwsProfile(env)
@@ -41,13 +45,13 @@ const keyOf = (file: string) => relative(dist, file).split(sep).join("/")
 const plan = planPublish(files.map(keyOf))
 
 /** The origin the bundle must carry: the exported variable (CI), else the GitHub environment's
- * value via gh (an operator run); undefined when neither knows, as for a preview artifact. */
+ * value via gh (an operator run); undefined when neither knows. */
 function expectedSiteOrigin(): string | undefined {
   if (process.env.VITE_SITE_ORIGIN) return process.env.VITE_SITE_ORIGIN
   try {
     const value = execFileSync(
       "gh",
-      ["variable", "get", "VITE_SITE_ORIGIN", "--env", `launch-campaign-${env}`],
+      ["variable", "get", "VITE_SITE_ORIGIN", "--env", githubEnvironment(env)],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
     ).trim()
     return value || undefined
@@ -55,7 +59,17 @@ function expectedSiteOrigin(): string | undefined {
     return undefined
   }
 }
-assertBuiltFor(readFileSync(join(dist, "index.html"), "utf8"), expectedSiteOrigin(), env)
+const siteOrigin = expectedSiteOrigin()
+if (!siteOrigin && !skipOriginCheck) {
+  console.error(
+    `cannot tell which origin ${dist}/index.html should carry: VITE_SITE_ORIGIN is not exported and ` +
+      `gh could not read it from ${githubEnvironment(
+        env,
+      )}; pass --no-origin-check to publish anyway`,
+  )
+  process.exit(1)
+}
+assertBuiltFor(readFileSync(join(dist, "index.html"), "utf8"), siteOrigin, env)
 
 const ssm = new SSMClient({ region })
 const factPrefix = `/launch-campaign/${env}/facts/frontend/`

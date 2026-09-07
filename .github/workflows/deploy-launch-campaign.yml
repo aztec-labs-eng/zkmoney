@@ -482,10 +482,13 @@ jobs:
 
       # Bucket and distribution come from the SSM facts iac/launch-campaign publishes; the script
       # refuses an index.html built for another origin and reports the live URL for the record above.
+      # The prebuilt dev-tier artifact is the preview build, made without an origin (the CI — Vercel
+      # Pages job has no environment), so that path skips the check on purpose until the dev tier
+      # builds in-job from launch-campaign-dev's variables.
       - name: Publish to S3 and invalidate CloudFront
         id: publish
         if: steps.ready.outputs.ready == 'true'
-        run: pnpm --filter "$PKG_NAME" publish:frontend "$TARGET_ENV"
+        run: pnpm --filter "$PKG_NAME" publish:frontend "$TARGET_ENV" ${{ env.PREBUILT == 'true' && '--no-origin-check' || '' }}
 
       # The dev tier's URL on the PR description, once, like the Vercel alias below.
       - name: Report the dev tier on the PR

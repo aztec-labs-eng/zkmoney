@@ -25,3 +25,9 @@ export function selectAwsProfile(env: string): void {
 export function defaultRegion(env: string): string {
   return env === "dev" ? "eu-west-2" : "us-east-1"
 }
+
+/** The GitHub environment holding an environment's front-end build variables and deploy role, the
+ * one deploy-launch-campaign.yml's publish job runs in. GitHub calls the prod slot "production". */
+export function githubEnvironment(env: string): string {
+  return `launch-campaign-${env === "prod" ? "production" : env}`
+}
