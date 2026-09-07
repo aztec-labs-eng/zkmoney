@@ -23,10 +23,41 @@ async function focusWithin(page, modal) {
   assert(await modal.evaluate((node) => node.contains(document.activeElement)), "Tab stays in the visible native dialog")
 }
 
+async function connectGeometry(page) {
+  await page.evaluate(() => document.fonts.ready)
+  const geometry = await page.locator(".ww-connect__identity").evaluate((node) => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const style = getComputedStyle(node)
+    return {
+      text: node.textContent,
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      box: node.getBoundingClientRect().toJSON(),
+      lines: [...range.getClientRects()].map((rect) => rect.toJSON()),
+      style: { overflowWrap: style.overflowWrap, overflow: style.overflow, whiteSpace: style.whiteSpace, textOverflow: style.textOverflow },
+    }
+  })
+  assert.equal(geometry.text, "@" + "a".repeat(32), "the complete recipient identity is rendered")
+  assert(geometry.scrollWidth <= geometry.clientWidth, "long identity does not widen the document")
+  assert(geometry.lines.length > 0)
+  for (const line of geometry.lines) {
+    assert(line.left >= geometry.box.left - 0.1 && line.right <= geometry.box.right + 0.1, "each identity text line fits its content box")
+    assert(line.top >= geometry.box.top - 0.1 && line.bottom <= geometry.box.bottom + 0.1, "all identity text remains visible")
+  }
+  assert.equal(geometry.style.overflow, "visible", "identity overflow is not hidden")
+  assert.equal(geometry.style.whiteSpace, "normal")
+  for (const name of ["Add contact", "Dismiss"]) {
+    const box = await button(page, name).boundingBox()
+    assert(box.x >= 0 && box.x + box.width <= geometry.clientWidth, "existing confirmation controls fit the document")
+  }
+  return geometry
+}
+
 test("actual app scanner transitions, payload routes, guards and dev module worker", { timeout: 360_000 }, async () => {
   const output = await mkdtemp(path.join(tmpdir(), "ult-785-scanner-app-"))
   const report = { evidence: "actual App, shell, Modal, Share, classifier and worker; local demo identity/services and controlled media; no device or deployed claims", cases: [], screenshots: [], workerRequests: [], sourceHashes: {} }
-  for (const file of ["src/ui/AppShell.tsx", "src/ui/Modal.tsx", "src/features/scan/useScanShare.ts", "src/features/scan/ScanNavigation.tsx", "src/features/scan/scanner.css", "src/features/scan/decodeQrImage.ts", "vite.config.ts"]) {
+  for (const file of ["src/App.tsx", "src/ui/AppShell.tsx", "src/ui/Modal.tsx", "src/ui/shell.css", "src/features/contacts/ConnectReceiveScreen.tsx", "src/features/scan/useScanShare.ts", "src/features/scan/ScanNavigation.tsx", "src/features/scan/scanner.css", "src/features/scan/decodeQrImage.ts", "vite.config.ts"]) {
     report.sourceHashes[file] = createHash("sha256").update(await readFile(path.join(walletDir, file))).digest("hex")
   }
   const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5785))
@@ -166,8 +197,8 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         report.cases.push({ name: `manual-${state}`, passed: true, stats: await cameraStep(page, { operation: "assertStopped" }) })
       } finally { await context.close() }
     }
-    for (const kind of ["connect", "paylink", "request"]) {
-      const { context, page } = await contextFor(phones[0])
+    for (const [kind, viewport] of [...phones.map((viewport) => ["connect", viewport]), ["paylink", phones[0]], ["request", phones[0]]]) {
+      const { context, page } = await contextFor(viewport)
       try {
         const inputs = await page.evaluate(async () => {
           sessionStorage.setItem("ui-capture.flow-state", "success")
@@ -202,8 +233,40 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         assert.equal(await page.evaluate(() => history.length), before + 1, "one destination handoff")
         assert(await page.locator(".zkm-root").evaluate((node) => node.contains(document.activeElement) && !document.activeElement.closest(".ww-shell-header, .ww-sidebar")), "destination owns focus even when SidebarLayout unmounts")
         if (kind === "request") assert.equal(new URL(page.url()).hash, payload.slice(payload.indexOf("#")), "request keeps its packet after the handoff")
-        await shot(page, `payload-${kind}`)
-        report.cases.push({ name: `payload-${kind}`, payload, passed: true })
+        const geometry = kind === "connect" ? await connectGeometry(page) : undefined
+        if (geometry) {
+          assert(geometry.lines.length > 1, "the long phone identity wraps across visible lines")
+          assert.equal(geometry.style.overflowWrap, "anywhere")
+        }
+        const name = kind === "connect" ? `payload-connect-${viewport.width}x${viewport.height}` : `payload-${kind}`
+        await shot(page, name)
+        report.cases.push({ name, payload, viewport, geometry, passed: true })
+      } finally { await context.close() }
+    }
+    // Desktop has no scanner entry; compare the existing destination with its pre-change markup.
+    {
+      const { context, page } = await contextFor({ width: 1280, height: 832 })
+      try {
+        const payload = await page.evaluate(async () => (await (await import("/scripts/ui-capture/fixtures/scanner.ts")).scannerCorpus()).connect)
+        await page.goto(`${origin}/connect?demo=activity#${payload.split("#")[1]}`)
+        await button(page, "Add contact").waitFor()
+        await settle(page)
+        const geometry = await connectGeometry(page)
+        assert.equal(geometry.lines.length, 1, "desktop identity keeps its existing single line")
+        assert.equal(geometry.style.overflowWrap, "normal")
+        const title = await page.locator(".ww-connect__identity").elementHandle()
+        const current = await page.screenshot({ animations: "disabled" })
+        await title.evaluate((node) => node.removeAttribute("class"))
+        const originalStyle = await title.evaluate((node) => {
+          const style = getComputedStyle(node)
+          return { overflowWrap: style.overflowWrap, overflow: style.overflow, whiteSpace: style.whiteSpace, textOverflow: style.textOverflow }
+        })
+        const original = await page.screenshot({ animations: "disabled" })
+        assert.deepEqual(geometry.style, originalStyle, "desktop computed identity styling is unchanged")
+        assert(current.equals(original), "desktop destination pixels match the original classless markup")
+        await title.evaluate((node) => node.className = "ww-connect__identity")
+        await shot(page, "payload-connect-desktop")
+        report.cases.push({ name: "payload-connect-desktop", passed: true, geometry, desktopSha256: createHash("sha256").update(current).digest("hex"), originalSha256: createHash("sha256").update(original).digest("hex") })
       } finally { await context.close() }
     }
     for (const state of ["nameless", "pending"]) {
