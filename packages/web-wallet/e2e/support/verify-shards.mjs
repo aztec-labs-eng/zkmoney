@@ -23,7 +23,13 @@ function specsUnder(dir, prefix = "") {
   })
 }
 
-const specs = specsUnder(root)
+/**
+ * Specs the sharded config never runs: `preflight/` is a project dependency that Playwright runs
+ * ahead of every shard's own specs, so a shard must not claim it as work of its own.
+ */
+const NOT_SHARDED = [/^preflight\//]
+
+const specs = specsUnder(root).filter((s) => !NOT_SHARDED.some((re) => re.test(s)))
 
 // A shard's `specs` are Playwright path filters — substrings matched against the spec path.
 const claims = new Map(specs.map((s) => [s, []]))
