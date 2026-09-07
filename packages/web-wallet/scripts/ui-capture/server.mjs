@@ -1,42 +1,11 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { createServer } from "vite"
+import { captureFixtures } from "./profile-fixture.mjs"
 
 export const walletDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
-// Public development values. The application validates this through config-client as usual.
-const field = (n) => `0x${n.toString(16).padStart(64, "0")}`
-export const profile = {
-  profileId: "ui-capture",
-  network: "sandbox",
-  publishedAt: "2026-08-12T00:00:00.000Z",
-  expiresAt: "2099-01-01T00:00:00.000Z",
-  shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1821665230" },
-  current: "0.0.1",
-  versions: {
-    "0.0.1": {
-      schemaVersion: "1",
-      deployedAt: "2026-08-12T00:00:00.000Z",
-      nodeUrl: "http://node.ui-capture.invalid",
-      l1RpcUrl: "http://l1.ui-capture.invalid",
-      accountServiceUrl: "http://account.ui-capture.invalid",
-      zkmoneyApiUrl: "http://analytics.ui-capture.invalid",
-      paylinkDomain: "http://paylink.ui-capture.invalid",
-      oxide: {
-        manifestUrl: "http://oxide.ui-capture.invalid/sandbox.json",
-        stack: "v5",
-        expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
-      },
-      contracts: {
-        accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
-        obsidionAccountAlpha: { classId: field(102) },
-        paylinkDirect: { classId: field(106) },
-        paylinkEmail: { classId: field(107) },
-        claimFpc: { classId: field(108), address: field(109) },
-      },
-    },
-  },
-}
+export const profile = captureFixtures("http://oxide.ui-capture.invalid/sandbox.json").profile
 
 export async function startCaptureServer(port) {
   // The capture process owns its environment. Never inherit network profiles or local .env files.
@@ -44,8 +13,7 @@ export async function startCaptureServer(port) {
     if (key.startsWith("VITE_") || key.startsWith("BASIC_AUTH_")) delete process.env[key]
   }
   const origin = `http://127.0.0.1:${port}`
-  const captureProfile = structuredClone(profile)
-  captureProfile.versions["0.0.1"].oxide.manifestUrl = `${origin}/__ui-capture/oxide.json`
+  const { profile: captureProfile, manifest } = captureFixtures(`${origin}/__ui-capture/oxide.json`)
   Object.assign(process.env, {
     VITE_NETWORK: "sandbox",
     VITE_CONFIG_PROFILE_URL: `${origin}/__ui-capture/profile.json`,
@@ -77,7 +45,7 @@ export async function startCaptureServer(port) {
             res.end(JSON.stringify(captureProfile))
           } else if (pathname === "/__ui-capture/oxide.json") {
             res.setHeader("Content-Type", "application/json")
-            res.end(JSON.stringify({ versions: { v5: { current: { timestamp: profile.versions["0.0.1"].oxide.expectedEntryTimestamp } } } }))
+            res.end(JSON.stringify(manifest))
           } else if (pathname === "/svc" || pathname.startsWith("/svc/")) {
             res.statusCode = 503
             res.end("Service requests are disabled during UI capture")
