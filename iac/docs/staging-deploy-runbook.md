@@ -473,7 +473,7 @@ step 3c). Steps mirror AS-1 → AS-8:
    re-run only fills the gap). The host defaults to PostHog US Cloud; set
    `POSTHOG_HOST` in the task definition to override. Rotating the paylink
    pepper re-keys every exported link id — PostHog paylink funnels break across
-   the rotation; Postgres history is untouched.
+   the rotation; Postgres history is untouched. If staging forwarding was already configured, store its existing token under `POSTHOG_STAGING_API_KEY` before deploying; `POSTHOG_API_KEY` is no longer read. The same rename applies to dev/staging campaign secrets (see the [metrics environment guide](../../docs/analytics/environments.md)).
 4. **Migrate** — as in AS-7, but with the zkmoney-api parameter and package:
    tunnel RDS through the bastion, rewrite the SSM `DATABASE_URL` host to
    `localhost:5432`, and run `pnpm --filter @obsidion/zkmoney-api db:migrate`. The
