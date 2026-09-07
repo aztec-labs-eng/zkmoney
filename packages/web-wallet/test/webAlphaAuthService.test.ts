@@ -4,6 +4,7 @@ import { computeIntentsOnlySignatureHash, deriveMskFromPrfOutput } from "@obsidi
 import { describe, expect, it, vi } from "vitest"
 import type { DevicePosture } from "../src/platform/auth/devicePosture"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
+import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
 import {
   getActiveCredentialId,
   getActiveStorageId,
@@ -1050,6 +1051,74 @@ describe("WebAlphaAuthService cached key restore", () => {
 
 describe("WebAlphaAuthService ceremony-free sources", () => {
   const ADDR = `0x${"aa".repeat(32)}`
+  const material = (over: Partial<HandoffMaterial> = {}): HandoffMaterial => ({
+    v: 1,
+    derivedAt: Date.now(),
+    rpId: "localhost",
+    credentialId: "cred-camp",
+    pubkeyHex: `0x${"ab".repeat(64)}`,
+    candidates: { first: Fr.random().toString(), second: Fr.random().toString() },
+    ...over,
+  })
+
+  it("hand-off material on a fresh browser: both candidates, a provider for its passkey, no ceremony", async () => {
+    const { service, ceremony } = laptop()
+    const m = material()
+    const recovered = await service.recoverFromHandoffMaterial(m)
+    expect(ceremony.assertRequests).toHaveLength(0)
+    expect(recovered.credentialId).toBe("cred-camp")
+    expect(recovered.pubkey).toBe("ab".repeat(64))
+    expect(recovered.candidates.first?.toString()).toBe(m.candidates.first)
+    expect(recovered.candidates.second?.toString()).toBe(m.candidates.second)
+    expect(recovered.expectedAddress).toBeUndefined()
+    expect(recovered.preferredSlot).toBe("first")
+    expect(recovered.hasPersistedSlot).toBe(false)
+    expect(recovered.candidateSource).toBe("webauthn")
+    const [x, y] = await recovered.authProvider.getPubkeys()
+    expect(Buffer.concat([x, y]).toString("hex")).toBe("ab".repeat(64))
+  })
+
+  it("hand-off material for a passkey this browser recorded anchors on that record", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop()
+      await service.recordRecoveryMetadata({
+        credentialId: "cred-camp",
+        l2Address: ADDR,
+        pubkey: "ab".repeat(64),
+        prfSlot: "second",
+        isMskRoot: true,
+      })
+      const recovered = await service.recoverFromHandoffMaterial(material())
+      expect(recovered.expectedAddress).toBe(ADDR)
+      expect(recovered.preferredSlot).toBe("second")
+    } finally {
+      restore()
+    }
+  })
+
+  it("hand-off material naming another key than this browser's record is a rotated-credential refusal", async () => {
+    const { service } = laptop()
+    await service.recordRecoveryMetadata({
+      credentialId: "cred-camp",
+      l2Address: ADDR,
+      pubkey: "cd".repeat(64),
+      isMskRoot: true,
+    })
+    await expect(service.recoverFromHandoffMaterial(material())).rejects.toMatchObject({
+      name: "RotatedCredentialError",
+    })
+  })
+
+  it.each([
+    ["not hex", "0xnope"],
+    ["above the field modulus", `0x${"ff".repeat(32)}`],
+  ])("hand-off material with no usable candidate (%s) is refused", async (_name, first) => {
+    const { service } = laptop()
+    await expect(
+      service.recoverFromHandoffMaterial(material({ candidates: { first } })),
+    ).rejects.toMatchObject({ name: "NoPrfError" })
+  })
 
   it("the cache source is the held key under its record's slot and address, and nothing when locked", async () => {
     const restore = stubLocalStorage()
