@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util"
 import { freezeManifest } from "./catalog.mjs"
 import { aggregate } from "./aggregate.mjs"
+import { writeAggregateJson } from "./aggregate-output.mjs"
 import { runCell } from "./run.mjs"
 import { compareRuntime } from "./preflight.mjs"
 import { requireThat, writeNewJson } from "./io.mjs"
@@ -50,7 +51,7 @@ async function main() {
   } else {
     need("manifest")
     const result = await aggregate({ manifestFile: values.manifest, runRoots: values["run-root"] ?? [], inspectionsFile: values.inspections })
-    await writeNewJson(values.output, result)
+    await writeAggregateJson(values.output, result)
     if (values.template) await writeNewJson(values.template, result.inspectionTemplate)
     process.stdout.write(`Runtime cells: ${result.counts.acceptedRuntimeCells}/${result.counts.expectedCells}; local evidence complete: ${result.localEvidenceComplete}; final acceptance: ${result.finalAcceptance}\n${values.output}\n`)
     if (!result.localEvidenceComplete) process.exitCode = 1

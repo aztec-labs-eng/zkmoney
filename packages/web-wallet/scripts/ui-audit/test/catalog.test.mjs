@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm, readFile, symlink } from "node:fs/promis
 import { execFileSync } from "node:child_process"
 import path from "node:path"
 import { compareRuntime } from "../preflight.mjs"
+import { writeAggregateJson } from "../aggregate-output.mjs"
 import { freezeManifest, verifySource, expandCells, expectedShots, validateManifest } from "../catalog.mjs"
 import { hash, jsonBytes, runtimeInputs, runtimeIdentity, externalFileRecord, writeNewJson } from "../io.mjs"
 
@@ -76,6 +77,25 @@ test("output cannot overwrite an artifact or write inside the checkout", async (
   await assert.rejects(() => writeNewJson(path.join(f.worktree, ".git/out.json"), {}), /outside a repository/)
   await assert.rejects(() => externalFileRecord("relative.json"), /absolute path/)
   await assert.rejects(() => externalFileRecord(path.join(f.worktree, "fixture.txt")), /outside a repository/)
+})
+
+test("compact aggregate output preserves JSON data, hash formatting and output guards", async (t) => {
+  const f = await repoFixture(t)
+  const value = { localEvidenceComplete: false, errors: [{ kind: "visual", message: "Uninspected" }], runs: [{ receipt: { runtimeInputs: { before: ["input"], after: ["input"] } } }] }
+  const pretty = path.join(f.root, "pretty.json")
+  const compact = path.join(f.root, "compact.json")
+  const frozenBytes = `${JSON.stringify(value, null, 2)}\n`
+  await writeNewJson(pretty, value)
+  await writeAggregateJson(compact, value)
+  assert.equal(await readFile(pretty, "utf8"), frozenBytes)
+  assert.equal(jsonBytes(value), frozenBytes)
+  assert.equal(await readFile(compact, "utf8"), `${JSON.stringify(value)}\n`)
+  assert.deepEqual(JSON.parse(await readFile(compact, "utf8")), value)
+  assert.ok((await readFile(compact)).length < (await readFile(pretty)).length)
+  await assert.rejects(() => writeAggregateJson(compact, value), /EEXIST/)
+  for (const out of [path.join(f.worktree, "out.json"), path.join(f.worktree, ".git/out.json")]) {
+    await assert.rejects(() => writeAggregateJson(out, value), /outside a repository/)
+  }
 })
 
 test("plans cannot overwrite states or put media above their output root", () => {

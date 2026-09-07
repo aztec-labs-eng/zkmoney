@@ -28,6 +28,10 @@ node scripts/ui-audit/cli.mjs aggregate \
   --template /tmp/ult786-bounded-v1/inspections.json
 ```
 
+Aggregate report output uses compact JSON with the original schema and all before/after runtime inventories. The 435-cell catalog exceeds Node's string-size limit when pretty-printed; compact emission fits this catalog. Other commands and the shared `jsonBytes()` hash format are unchanged. For a large report, run the aggregate command with `node --max-old-space-size=8192 scripts/ui-audit/cli.mjs aggregate ...`. The output still requires a new path outside repositories; parsing or formatting it for display does not change acceptance.
+
+An export-only tooling fix can aggregate an existing frozen capture manifest. Keep the capture source from that manifest and every original receipt unchanged, and record the later export-tool commit separately. This does not authorize new captures at a different source against the old manifest.
+
 The example runs one cell. Aggregation exits 1 because the other cells and visual inspection are missing. This is expected. The JSON lists each missing cell and gives a pending inspection template for media that passed runtime and geometry validation. Inspect the actual screenshots and recordings before changing a template entry to `pass`. Record the reviewer, inspection time and concrete notes. A failed or uninspected item must remain `fail` or `pending`. Rerun aggregation with `--inspections FILE` and a new output filename.
 
 Before freezing the final catalog, compare the two built issue-source worktrees. Use the manager's checkout of the same approved source and vendor pin. Keep a separate latest-trunk integration checkout outside this comparison and catalog.
