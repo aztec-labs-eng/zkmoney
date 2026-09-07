@@ -32,7 +32,7 @@
     },
     {
       "action": "click",
-      "selector": "dialog[open][aria-label=\"Withdrawal details\"] button:text-is(\"Finalize manually\")"
+      "selector": "dialog[open][aria-label=\"Withdrawal details\"] button:has-text(\"Finalize manually\")"
     },
     {
       "action": "waitFor",

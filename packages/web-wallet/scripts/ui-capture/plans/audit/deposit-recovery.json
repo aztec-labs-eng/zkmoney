@@ -22,7 +22,7 @@
     },
     {
       "action": "reachable",
-      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Recover\")"
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:has-text(\"Recover\")"
     },
     {
       "action": "screenshot",
@@ -31,7 +31,7 @@
     },
     {
       "action": "click",
-      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Recover\")"
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:has-text(\"Recover\")"
     },
     {
       "action": "waitFor",
@@ -85,7 +85,7 @@
     },
     {
       "action": "reachable",
-      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Recover\")"
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:has-text(\"Recover\")"
     },
     {
       "action": "screenshot",
@@ -94,7 +94,7 @@
     },
     {
       "action": "click",
-      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Recover\")"
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:has-text(\"Recover\")"
     },
     {
       "action": "waitFor",
@@ -148,7 +148,7 @@
     },
     {
       "action": "reachable",
-      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Sweep manually\")"
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:has-text(\"Sweep manually\")"
     },
     {
       "action": "screenshot",
@@ -157,7 +157,7 @@
     },
     {
       "action": "click",
-      "selector": "dialog[open][aria-label=\"Deposit details\"] button:text-is(\"Sweep manually\")"
+      "selector": "dialog[open][aria-label=\"Deposit details\"] button:has-text(\"Sweep manually\")"
     },
     {
       "action": "waitFor",

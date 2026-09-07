@@ -116,3 +116,34 @@ test("preflight accepts matching built inputs and rejects stale compiled code", 
   assert.equal(different.sameSource, true)
   assert.equal(different.differences[0].path, "dist/main.js")
 })
+
+
+test("runtime backups retain raw hashes while comparing diagnostic paths portably", async (t) => {
+  const f = await repoFixture(t)
+  const artifact = { noir_version: "test", bytecode: "code", file_map: { 1: { source: "fn main() {}", path: "/tmp/owner/main.nr" } } }
+  await writeFile(path.join(f.worktree, "dist/artifact.json"), JSON.stringify(artifact))
+  await writeFile(path.join(f.worktree, "dist/artifact.json.bak"), JSON.stringify(artifact))
+  const before = await runtimeInputs(f.worktree, ["dist"])
+  artifact.file_map[1].path = "/tmp/manager/main.nr"
+  await writeFile(path.join(f.worktree, "dist/artifact.json.bak"), JSON.stringify(artifact))
+  const after = await runtimeInputs(f.worktree, ["dist"])
+  const backup = (records) => records.find((record) => record.path.endsWith(".bak"))
+  assert.notEqual(backup(before).sha256, backup(after).sha256)
+  assert.equal(backup(before).identitySha256, backup(after).identitySha256)
+  assert.equal(backup(after).normalization, "noir-file-map-paths-v1")
+  artifact.bytecode = "changed code"
+  await writeFile(path.join(f.worktree, "dist/artifact.json.bak"), JSON.stringify(artifact))
+  assert.notEqual(backup(after).identitySha256, backup(await runtimeInputs(f.worktree, ["dist"])).identitySha256)
+})
+
+test("preflight rejects invalid runtime roots before walking and identifies invalid JSON", async (t) => {
+  const f = await repoFixture(t)
+  const other = path.join(f.root, "other")
+  execFileSync("git", ["clone", "-q", f.worktree, other])
+  for (const roots of [undefined, [], "dist", ["../dist"], ["/tmp/dist"]]) {
+    await writeFile(f.specFile, jsonBytes({ ...f.spec, runtimeInputRoots: roots }))
+    await assert.rejects(() => compareRuntime({ specFile: f.specFile, worktree: f.worktree, compareWorktree: other }), /runtime input roots|relative file path/)
+  }
+  await writeFile(path.join(f.worktree, "dist/broken.json"), "not JSON")
+  await assert.rejects(() => runtimeInputs(f.worktree, ["dist"]), /Invalid runtime JSON dist\/broken.json:/)
+})

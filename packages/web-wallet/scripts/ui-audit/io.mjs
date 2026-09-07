@@ -59,8 +59,9 @@ function canonical(value) {
 
 export function runtimeIdentity(bytes, file) {
   const sha256 = hash(bytes)
-  if (file.endsWith(".json")) {
-    const value = JSON.parse(bytes)
+  if (file.endsWith(".json") || file.endsWith(".json.bak")) {
+    let value
+    try { value = JSON.parse(bytes) } catch (error) { throw new Error(`Invalid runtime JSON ${file}: ${error.message}`, { cause: error }) }
     if (value && typeof value === "object" && typeof value.noir_version === "string" && value.file_map && typeof value.file_map === "object" && !Array.isArray(value.file_map)) {
       // Noir diagnostic paths embed the build checkout. Preserve sources, bytecode and every
       // other field; retain the unmodified file hash alongside this portable comparison hash.
@@ -74,6 +75,8 @@ export function runtimeIdentity(bytes, file) {
 export const runtimeIdentities = (records) => records.map(({ path, identitySha256, normalization }) => ({ path, identitySha256, normalization })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
 
 export async function runtimeInputs(root, prefixes) {
+  requireThat(Array.isArray(prefixes) && prefixes.length > 0, "Declare non-empty runtime input roots")
+  for (const prefix of prefixes) relativeFile(prefix)
   const files = []
   async function walk(relative) {
     relativeFile(relative)
