@@ -209,6 +209,67 @@ export function isClaimConflict(err: unknown): boolean {
   return claimRefusalReason(err) === "claim_conflict"
 }
 
+/** The three refusals above that end on their own. Every other one is terminal to a retry. */
+const SELF_CLEARING_REFUSALS: readonly string[] = [
+  "claim_conflict",
+  "claim_inflight",
+  "claim_superseded",
+]
+
+/**
+ * How long `withClaimRetry` waits a refusal out. Neither bound that ends one is readable from the
+ * client: `claim_inflight` ends with the service's reservation lease and `claim_conflict` with the
+ * issued grant's validity window, and no route or config profile publishes either. The budget is
+ * sized for what actually races on this path (a concurrent sign, a superseded reservation) and
+ * stops far short of the minutes an abandoned lease or a live grant can take. Past it the caller
+ * tells the user to come back rather than holding a spinner open.
+ */
+export const CLAIM_RETRY_BUDGET_MS = 30_000
+const CLAIM_RETRY_BASE_MS = 400
+const CLAIM_RETRY_MAX_GAP_MS = 6_000
+
+export interface ClaimRetryOptions {
+  /** Wall-clock budget across attempts. A request already in flight is never cut short. */
+  budgetMs?: number
+  /** Fires once, with the reason, when the first refusal turns the call into a wait. */
+  onWait?: (reason: string) => void
+  sleep?: (ms: number) => Promise<void>
+  now?: () => number
+}
+
+/**
+ * Runs `attempt`, waiting out the self-clearing `/domain/sign` refusals with exponential backoff.
+ * Anything else — a terminal refusal, a spent attempts budget, a network fault — propagates on the
+ * first throw, so only a state the service itself calls wait-and-retry ever costs the caller a wait.
+ * The refusal that ends the wait is what surfaces, so callers can still name what they waited for.
+ */
+export async function withClaimRetry<T>(
+  attempt: () => Promise<T>,
+  opts: ClaimRetryOptions = {},
+): Promise<T> {
+  const nap = opts.sleep ?? sleep
+  const clock = opts.now ?? Date.now
+  const deadline = clock() + (opts.budgetMs ?? CLAIM_RETRY_BUDGET_MS)
+  let waiting = false
+  for (let tries = 0; ; tries++) {
+    try {
+      return await attempt()
+    } catch (err) {
+      const reason = claimRefusalReason(err)
+      if (reason === undefined || !SELF_CLEARING_REFUSALS.includes(reason)) throw err
+      const backoff = Math.min(CLAIM_RETRY_MAX_GAP_MS, CLAIM_RETRY_BASE_MS * 2 ** tries)
+      const asked = err instanceof AccountServiceError ? err.retryAfterSec : undefined
+      const gap = asked === undefined ? backoff : Math.max(backoff, asked * 1000)
+      if (clock() + gap > deadline) throw err
+      if (!waiting) {
+        waiting = true
+        opts.onWait?.(reason)
+      }
+      await nap(gap)
+    }
+  }
+}
+
 /** The name-policy 409: the name is reserved by another user (registration-fee.md Campaign). */
 export function isNameReserved(err: unknown): boolean {
   return (

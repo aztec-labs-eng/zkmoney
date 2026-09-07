@@ -193,11 +193,13 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   const screener = useScreener()
   const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
   const [destination, setDestination] = useState("")
+  const [notice, setNotice] = useState<string>()
   const [error, setError] = useState<string>()
   const busy = stage !== "idle" && stage !== "destination"
 
   const run = async () => {
     setError(undefined)
+    setNotice(undefined)
     if (isDesktopL1SubmitActive() && stage !== "destination") {
       setStage("destination")
       return
@@ -217,6 +219,7 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
         ...opts,
         screen: (a) => screener.screen(a),
         onStage: setStage,
+        onNotice: setNotice,
       })
       setStage("idle")
     } catch (err) {
@@ -244,7 +247,7 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
       >
         {busy
           ? stage === "passkey"
-            ? "Confirm your passkey…"
+            ? notice ?? "Confirm your passkey…"
             : SWEEP_STAGE_LABELS[stage as L1ExitStage]
           : "Sweep manually"}
       </button>
