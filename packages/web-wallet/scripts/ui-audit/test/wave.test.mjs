@@ -1,0 +1,129 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { expandCells, expectedShots, validateManifest } from "../catalog.mjs"
+import { hash, jsonBytes } from "../io.mjs"
+import { describeEpoch, linkStates, prepareEpochIndex } from "../report-epochs.mjs"
+
+const root = fileURLToPath(new URL("../../../../..", import.meta.url))
+const audit = path.join(root, "packages/web-wallet/scripts/ui-audit")
+const read = async (file) => JSON.parse(await readFile(file, "utf8"))
+const commit = "1".repeat(40)
+const nextCommit = "2".repeat(40)
+
+test("wave catalog keeps six affected phone environments and external source approval", async () => {
+  const spec = await read(path.join(audit, "design-fidelity-v1/spec.json"))
+  const cells = expandCells(spec)
+  assert.equal(cells.length, 347)
+  assert.equal(new Set(cells.map((cell) => cell.id)).size, 347)
+  assert.equal(cells.filter((cell) => cell.record).length, 54)
+  assert.equal(spec.matrices[0].planIds.length, 53)
+  assert.equal(spec.matrices[0].environments.length, 6)
+  assert.equal(spec.externalGates.length, 9)
+  for (const key of ["sourceApproval", "sourceApprovalInput", "reconciliationPath"]) assert.equal(spec[key], undefined)
+  const plans = await Promise.all(spec.plans.map(async (entry) => {
+    const bytes = await readFile(path.join(root, entry.path))
+    const definition = JSON.parse(bytes)
+    return { ...entry, definition, sha256: hash(bytes), screenshots: expectedShots(definition) }
+  }))
+  // Synthetic metadata checks structure only; no actual source is frozen or approved.
+  const manifest = {
+    ...spec, plans, cells, schemaVersion: 1, createdAt: "2026-09-01T12:00:00Z",
+    source: { commit, tree: commit },
+    sourceApproval: { commit, owner: "synthetic test", reference: "not approval" },
+    sourceApprovalInput: { path: "/tmp/synthetic-not-an-approval.json", sha256: "a".repeat(64) },
+    inputs: [{ path: "synthetic.txt", sha256: "a".repeat(64) }],
+    runtimeInputs: spec.runtimeInputRoots.map((dir) => ({ path: dir + "/synthetic.js", sha256: "a".repeat(64), identitySha256: "a".repeat(64), normalization: "none" })),
+  }
+  assert.equal(validateManifest(manifest), manifest)
+  assert.throws(() => validateManifest({ ...manifest, sourceApproval: undefined }), /explicit approval/)
+  assert.throws(() => validateManifest({ ...manifest, cells: [...cells, cells[0]] }), /duplicate cell/i)
+})
+
+test("eight outcomes bind actual before/after filenames and known web references", async () => {
+  const spec = await read(path.join(audit, "design-fidelity-v1/spec.json"))
+  const before = await read(path.join(audit, "final-spec.json"))
+  const config = await read(path.join(audit, "design-fidelity-v1/report.json"))
+  assert.deepEqual(config.points.map((p) => p.id), [1, 2, 3, 4, 5, 6, 7, 8])
+  assert.deepEqual(config.retainedPoints.map((p) => p.id), Array.from({ length: 12 }, (_, i) => i + 9))
+  const refs = new Set(config.references.map((r) => r.id))
+  for (const [key, catalog] of [["before", before], ["after", spec]]) {
+    const files = new Map(await Promise.all(catalog.plans.map(async (plan) => [plan.id, expectedShots(await read(path.join(root, plan.path))).map((shot) => shot.file)])))
+    for (const point of config.points) {
+      assert.ok(point.referenceIds.every((id) => refs.has(id)))
+      for (const state of point[key]) assert.ok(files.get(state.planId)?.includes(state.file), `${key}: point ${point.id}: ${state.planId}/${state.file}`)
+    }
+  }
+})
+
+async function fixture(t) {
+  const dir = await mkdtemp("/tmp/ui-audit-epochs-test-")
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const refs = path.join(dir, "references")
+  await mkdir(refs)
+  await writeFile(path.join(refs, "reference.png"), "synthetic reference; not an image")
+  const config = {
+    schemaVersion: 1, title: "Synthetic epochs", historicalCaptureSource: commit,
+    referencePolicy: "Web only", coverageNote: "Keep epochs separate", limitations: ["Synthetic input, no capture evidence"],
+    references: [{ id: "web", file: "reference.png", sha256: hash("synthetic reference; not an image") }],
+    points: [{ id: 1, referenceIds: ["web"], before: [{ planId: "plan", file: "screen.png" }], after: [{ planId: "plan", file: "screen.png" }] }], retainedPoints: [],
+  }
+  const aggregate = (source, visualStatus) => ({
+    schemaVersion: 1, source: { commit: source, tree: source }, scope: "final-integrated",
+    specification: { path: "/tmp/synthetic-spec", sha256: "a".repeat(64) }, manifest: { path: "/tmp/synthetic-manifest", sha256: "b".repeat(64) },
+    counts: { expectedCells: 1, acceptedRuntimeCells: 1 }, localEvidenceComplete: visualStatus === "pass", finalAcceptance: false,
+    errors: visualStatus === "pass" ? [] : [{ kind: "visual", message: "Uninspected" }], externalGates: [{ id: "device", status: "pending", owner: "TBD" }],
+    runs: [{ cell: { id: "plan/phone", planId: "plan", viewport: { width: 390, height: 667 }, colorScheme: "dark", safeArea: null }, root: "/tmp/synthetic-run", receipt: { path: "/tmp/synthetic-run/audit-run.json", sha256: "c".repeat(64) }, report: { path: "/tmp/synthetic-run/capture/report.json", sha256: "d".repeat(64) }, runtimeStatus: "pass", geometryStatus: "pass", media: [{ path: "/tmp/synthetic-run/capture/screen.png", kind: "screenshot", bytes: 1, sha256: "e".repeat(64), visualStatus, inspection: { verdict: visualStatus } }] }],
+  })
+  const configFile = path.join(dir, "config.json")
+  const historicalFile = path.join(dir, "history.json")
+  const currentFile = path.join(dir, "current.json")
+  const history = aggregate(commit, "pass")
+  const current = aggregate(nextCommit, "pending")
+  for (const [file, value] of [[configFile, config], [historicalFile, history], [currentFile, current]]) await writeFile(file, jsonBytes(value))
+  return { dir, refs, history, current, currentFile, args: { configFile, referenceRoot: refs, historicalFile } }
+}
+
+test("preparation without a current aggregate leaves after links pending with no combined verdict", async (t) => {
+  const f = await fixture(t)
+  const result = await prepareEpochIndex(f.args)
+  assert.equal(result.epochs.historical.source.commit, commit)
+  assert.equal(result.epochs.current, null)
+  assert.equal(result.points[0].after[0].matches.length, 0)
+  assert.match(result.points[0].after[0].status, /pending/)
+  assert.equal(result.points[0].before[0].matches[0].receipt.sha256, "c".repeat(64))
+  assert.equal(Object.hasOwn(result, "localEvidenceComplete"), false)
+  assert.equal(Object.hasOwn(result, "counts"), false)
+})
+
+test("epochs preserve separate source, errors, pending gates and media inspection status", async (t) => {
+  const f = await fixture(t)
+  const result = await prepareEpochIndex({ ...f.args, currentFile: f.currentFile, currentSource: nextCommit })
+  assert.equal(result.epochs.historical.localEvidenceComplete, true)
+  assert.equal(result.epochs.current.localEvidenceComplete, false)
+  assert.deepEqual(result.epochs.current.errors, f.current.errors)
+  assert.deepEqual(result.epochs.current.externalGates, f.current.externalGates)
+  assert.equal(result.points[0].after[0].matches[0].visualStatus, "pending")
+  assert.equal(result.epochs.current.source.commit, nextCommit)
+  assert.equal(result.epochs.current.finalAcceptance, false)
+  assert.match(result.points[0].status, /no point verdict/)
+})
+
+test("wrong epochs, partial current arguments, projections and changed references fail clearly", async (t) => {
+  const f = await fixture(t)
+  await assert.rejects(() => prepareEpochIndex({ ...f.args, currentFile: f.currentFile }), /together/)
+  await assert.rejects(() => prepareEpochIndex({ ...f.args, currentFile: f.currentFile, currentSource: commit }), /own new capture source/)
+  await assert.rejects(() => prepareEpochIndex({ ...f.args, currentFile: f.currentFile, currentSource: "3".repeat(40) }), /capture source differs/)
+  assert.throws(() => describeEpoch("current", { value: { ...f.current, outputSerialization: {} } }, nextCommit), /original-schema/)
+  await writeFile(path.join(f.refs, "reference.png"), "changed reference")
+  await assert.rejects(() => prepareEpochIndex(f.args), /Reference changed/)
+})
+
+test("state links use exact report-relative paths and never borrow neighboring media", () => {
+  const aggregate = { runs: [{ cell: { planId: "plan" }, report: { path: "/tmp/run/report.json" }, media: [{ path: "/tmp/run/nested/screen.png", kind: "screenshot" }] }] }
+  assert.deepEqual(linkStates("current", aggregate, [{ planId: "plan", file: "screen.png" }])[0].matches, [])
+  assert.deepEqual(linkStates("current", aggregate, [{ planId: "another", file: "screen.png" }])[0].matches, [])
+  assert.throws(() => linkStates("current", aggregate, [{ planId: "plan", file: "../screen.png" }]), /relative file/)
+})

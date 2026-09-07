@@ -96,3 +96,7 @@ node --test scripts/ui-audit/test/*.test.mjs
 ```
 
 Tests use explicitly synthetic files under temporary directories. They do not launch the wallet, inspect real images or claim device, design or transaction acceptance.
+
+## Design fidelity wave
+
+The separate [design-fidelity-v1 catalog](design-fidelity-v1/README.md) refreshes affected phone flows after the web-Figma corrections. Its report-input command keeps the historical full audit and current affected coverage in separate epochs. The original plans, frozen receipts and acceptance predicates remain unchanged.

@@ -1,0 +1,579 @@
+{
+  "schemaVersion": 1,
+  "title": "Phone web-wallet design fidelity: two audit epochs",
+  "referencePolicy": "Only web-wallet phone and desktop Figma frames and web UI guidelines. Never native app design, SwiftUI, mobile app screenshots or navigation conventions.",
+  "historicalCaptureSource": "18c3c2c934b2bbe6f22ca3639f8cada047437415",
+  "coverageNote": "Keep the 435-cell historical audit and new affected-flow aggregate separate. Never infer current full-wallet acceptance or merge source identities.",
+  "references": [
+    {
+      "id": "home",
+      "file": "home.png",
+      "sha256": "5b430b80c264bfe022df3a9592933540d0b7e0df6df15a48fda467311b703d10",
+      "sourceUrl": "https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=10053-28999",
+      "frameSize": [
+        402,
+        879
+      ],
+      "comparisonViewport": [
+        402,
+        678
+      ],
+      "crop": [
+        0,
+        123,
+        402,
+        678
+      ]
+    },
+    {
+      "id": "home-variant",
+      "file": "home-variant.png",
+      "sha256": "2a5ec2097395fbb60a20ff0a7ed15913879dae70da32cc2c9415a944d610f7c8",
+      "sourceUrl": "https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=10212-61660",
+      "frameSize": [
+        402,
+        879
+      ],
+      "comparisonViewport": [
+        402,
+        678
+      ],
+      "crop": [
+        0,
+        123,
+        402,
+        678
+      ]
+    },
+    {
+      "id": "home-search",
+      "file": "home-search.png",
+      "sha256": "23b4a451e289277744850c4737a87c48f02ee2efba732fa1486a3fcf17199471",
+      "sourceUrl": "https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=10231-69211",
+      "frameSize": [
+        402,
+        879
+      ],
+      "comparisonViewport": [
+        402,
+        678
+      ],
+      "crop": [
+        0,
+        123,
+        402,
+        678
+      ]
+    },
+    {
+      "id": "menu",
+      "file": "menu.png",
+      "sha256": "7fc3737f948aebf3e850dc72b52dfa63068c3f18ab5349575daaacfa988856c0",
+      "sourceUrl": "https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=10212-62914",
+      "frameSize": [
+        402,
+        879
+      ],
+      "comparisonViewport": [
+        402,
+        678
+      ],
+      "crop": [
+        0,
+        124,
+        402,
+        678
+      ]
+    },
+    {
+      "id": "contacts",
+      "file": "contacts-10231-67159.png",
+      "sha256": "bdbcdee4a08287b6d1d7ba496b276c624291540f708ae583bbff67bf54296df7",
+      "sourceUrl": "https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=10231-67159",
+      "frameSize": [
+        402,
+        879
+      ],
+      "comparisonViewport": [
+        402,
+        678
+      ],
+      "crop": [
+        0,
+        123,
+        402,
+        678
+      ]
+    },
+    {
+      "id": "share",
+      "file": "share.png",
+      "sha256": "03e25882660cd23b22e0c7ebe391070def1358f7476d2823840dbe29361a3aef",
+      "sourceUrl": "https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=10212-62707",
+      "frameSize": [
+        402,
+        879
+      ],
+      "comparisonViewport": [
+        402,
+        678
+      ],
+      "crop": [
+        0,
+        123,
+        402,
+        678
+      ]
+    },
+    {
+      "id": "scan",
+      "file": "scan.png",
+      "sha256": "76cf88f1bcf2f64682b15a367b29af035fbe5585979569f5183aa9b351b293e5",
+      "sourceUrl": "https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky?node-id=10212-63300",
+      "frameSize": [
+        402,
+        879
+      ],
+      "comparisonViewport": [
+        402,
+        678
+      ],
+      "crop": [
+        0,
+        123,
+        402,
+        678
+      ]
+    }
+  ],
+  "points": [
+    {
+      "id": 1,
+      "title": "Match web-Figma phone icon glyphs, weight and size",
+      "checks": [
+        "Inspect opt-in glyph silhouette, weight, size and alignment against the referenced web-phone nodes. Verify unaffected desktop glyphs by comparison.",
+        "785 compares menu Scan, Scanner Close, Show my QR and capability-gated torch against original web references. Change only mismatches; controlled torch-visible screenshot if changed."
+      ],
+      "referenceIds": [
+        "home",
+        "menu",
+        "contacts",
+        "share"
+      ],
+      "before": [
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        },
+        {
+          "planId": "contacts",
+          "file": "contacts.png"
+        },
+        {
+          "planId": "share-tag",
+          "file": "share-ready.png"
+        }
+      ],
+      "after": [
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        },
+        {
+          "planId": "contacts",
+          "file": "contacts.png"
+        },
+        {
+          "planId": "share-tag",
+          "file": "share-ready.png"
+        },
+        {
+          "planId": "scan-reciprocal",
+          "file": "scan-live.png"
+        }
+      ],
+      "status": "pending; resolve evidence links from the separate epoch outputs"
+    },
+    {
+      "id": 2,
+      "title": "Phone Home and menu order Deposit, Receive, Send, Withdraw",
+      "checks": [
+        "Home and menu payment actions are Deposit, Receive, Send, Withdraw in both DOM/tab and visual order. Desktop keeps its existing order."
+      ],
+      "referenceIds": [
+        "home",
+        "menu"
+      ],
+      "before": [
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        }
+      ],
+      "after": [
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        }
+      ],
+      "status": "pending; resolve evidence links from the separate epoch outputs"
+    },
+    {
+      "id": 3,
+      "title": "Move Contacts Scan beside the search field",
+      "checks": [
+        "One Search @tag input first; sibling .ww-contacts__search-action, Scan QR code, 44px slot, 8px gap. Results stay in column one and Scan stays at top. Check lookup cancellation, focus return and successful unsaved search focus.",
+        "Figma exported Scan control metadata is42px; agreed wave control/slot is44px with20.16px glyph. Keep this explicit rather than calling44px exact exported reference parity."
+      ],
+      "referenceIds": [
+        "contacts"
+      ],
+      "before": [
+        {
+          "planId": "contacts",
+          "file": "contacts.png"
+        },
+        {
+          "planId": "contacts",
+          "file": "long-search.png"
+        }
+      ],
+      "after": [
+        {
+          "planId": "contacts",
+          "file": "contacts.png"
+        },
+        {
+          "planId": "contact-search",
+          "file": "lookup.png"
+        },
+        {
+          "planId": "scan-contacts-reciprocal",
+          "file": "scan-focused.png"
+        },
+        {
+          "planId": "scan-contacts-reciprocal",
+          "file": "lookup-and-scan.png"
+        },
+        {
+          "planId": "scan-contacts-reciprocal",
+          "file": "scan-return.png"
+        }
+      ],
+      "status": "pending; resolve evidence links from the separate epoch outputs"
+    },
+    {
+      "id": 4,
+      "title": "Remove additional phone Contacts header Share control; keep sharing through existing menu and reciprocal flow",
+      "checks": [
+        "No Contacts header-actions/Share or hidden duplicate; menu Share and reciprocal Show my QR code remain accessible. Record both menu Share and Contacts Scan origins with correct final focus and no history growth."
+      ],
+      "referenceIds": [
+        "contacts",
+        "menu",
+        "share"
+      ],
+      "before": [
+        {
+          "planId": "contacts",
+          "file": "contacts.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        },
+        {
+          "planId": "scan-reciprocal",
+          "file": "scan-to-share.png"
+        }
+      ],
+      "after": [
+        {
+          "planId": "contacts",
+          "file": "contacts.png"
+        },
+        {
+          "planId": "scan-reciprocal",
+          "file": "menu-share.png"
+        },
+        {
+          "planId": "scan-reciprocal",
+          "file": "menu-share-return.png"
+        },
+        {
+          "planId": "scan-contacts-reciprocal",
+          "file": "scan-to-share.png"
+        }
+      ],
+      "status": "pending; resolve evidence links from the separate epoch outputs"
+    },
+    {
+      "id": 5,
+      "title": "Match Contacts header/search/section/row density to web Figma",
+      "checks": [
+        "Peer Figma contract: header80/title24 line1.3; input y104/height44; outer24; labels12/18 with8 label-card/section gap; card padding12, rowgap16, minimum row52/avatar44/initial28. Long content may grow without truncation. Verify actual final metrics and all lower rows."
+      ],
+      "referenceIds": [
+        "contacts"
+      ],
+      "before": [
+        {
+          "planId": "contacts",
+          "file": "contacts.png"
+        },
+        {
+          "planId": "contacts",
+          "file": "contacts-scrolled.png"
+        }
+      ],
+      "after": [
+        {
+          "planId": "contacts",
+          "file": "contacts.png"
+        },
+        {
+          "planId": "contacts",
+          "file": "contacts-scrolled.png"
+        },
+        {
+          "planId": "contact-search",
+          "file": "local.png"
+        }
+      ],
+      "status": "pending; resolve evidence links from the separate epoch outputs"
+    },
+    {
+      "id": 6,
+      "title": "Match Home identity pill, phone Share subtitle/buttons, menu colours/separators/spacing",
+      "checks": [
+        "Shared phone header identity pill50px, menu fills/separators/spacing; Share phone subtitle Let other users find you,16px/1.3, filled48px Share/Copy link controls with8px gap. Keep accessible names, confirmations, complete payload and retry."
+      ],
+      "referenceIds": [
+        "home",
+        "menu",
+        "share"
+      ],
+      "before": [
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        },
+        {
+          "planId": "share-tag",
+          "file": "share-ready.png"
+        }
+      ],
+      "after": [
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        },
+        {
+          "planId": "share-tag",
+          "file": "share-ready.png"
+        },
+        {
+          "planId": "share-tag-long",
+          "file": "share-ready.png"
+        }
+      ],
+      "status": "pending; resolve evidence links from the separate epoch outputs"
+    },
+    {
+      "id": 7,
+      "title": "Match major Home/Contacts background and positional composition while preserving QR contrast correction",
+      "checks": [
+        "Home exact-route ancestor .ww-shell--home controls background and24px side padding. Contacts background remains page-owned. Figma SVG provenance independently verified: raw source differs only in generated filter/result IDs; no approximation. Final authored placement and QR contrast/decode still require integrated visual evidence."
+      ],
+      "referenceIds": [
+        "home",
+        "contacts",
+        "share"
+      ],
+      "before": [
+        {
+          "planId": "home-empty",
+          "file": "empty.png"
+        },
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "contacts",
+          "file": "contacts.png"
+        },
+        {
+          "planId": "share-tag",
+          "file": "share-ready.png"
+        }
+      ],
+      "after": [
+        {
+          "planId": "home-empty",
+          "file": "empty.png"
+        },
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "contacts",
+          "file": "contacts.png"
+        },
+        {
+          "planId": "share-tag-long",
+          "file": "share-ready.png"
+        }
+      ],
+      "status": "pending; resolve evidence links from the separate epoch outputs"
+    },
+    {
+      "id": 8,
+      "title": "Exclude placeholder Invite friends and iOS promotional banner on phone; replace automatic rail duplication with existing navigation access for paylink/Share, preserving required notices",
+      "checks": [
+        "Phone Home omits placeholder Invite friends/iOS promotions and duplicate paylink/Share rail cards. Required claim toast, pending registration/recovery notices remain. Verify Open/Dismiss and existing Send -> paylink and menu Share access. Desktop unchanged."
+      ],
+      "referenceIds": [
+        "home",
+        "menu"
+      ],
+      "before": [
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "home-empty",
+          "file": "empty.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        },
+        {
+          "planId": "paylink-claim",
+          "file": "claim-background.png"
+        },
+        {
+          "planId": "paylink-claim",
+          "file": "claim-result.png"
+        }
+      ],
+      "after": [
+        {
+          "planId": "shell",
+          "file": "home.png"
+        },
+        {
+          "planId": "shell",
+          "file": "menu.png"
+        },
+        {
+          "planId": "empty-surfaces",
+          "file": "send-paylink.png"
+        },
+        {
+          "planId": "paylink-claim",
+          "file": "claim-background.png"
+        },
+        {
+          "planId": "paylink-claim",
+          "file": "claim-result.png"
+        }
+      ],
+      "status": "pending; resolve evidence links from the separate epoch outputs"
+    }
+  ],
+  "retainedPoints": [
+    {
+      "id": 9,
+      "topic": "Combined Home header and expandable search",
+      "status": "Retain behavior; composition design acceptance outstanding"
+    },
+    {
+      "id": 10,
+      "topic": "Incoming requests above transactions",
+      "status": "Retain behavior and current priority; hierarchy decision outstanding"
+    },
+    {
+      "id": 11,
+      "topic": "Menu scanner entry",
+      "status": "Retain functional entry; placement decision outstanding"
+    },
+    {
+      "id": 12,
+      "topic": "Scanner manual entry/viewfinder composition",
+      "status": "Retain behavior/layout; separate design decision outstanding"
+    },
+    {
+      "id": 13,
+      "topic": "Copy link/full packet/dense QR",
+      "status": "Accepted functional requirement"
+    },
+    {
+      "id": 14,
+      "topic": "Phone QR contrast correction",
+      "status": "Retain verified decodability correction"
+    },
+    {
+      "id": 15,
+      "topic": "Permission/loading/verification/retry/recovery controls",
+      "status": "Retain required functionality"
+    },
+    {
+      "id": 16,
+      "topic": "Capability-dependent camera controls",
+      "status": "Retain"
+    },
+    {
+      "id": 17,
+      "topic": "Safe areas/scrolling/overlap corrections",
+      "status": "Retain"
+    },
+    {
+      "id": 18,
+      "topic": "Fixture data and blank camera imagery",
+      "status": "Not design defects; preserve fixture qualifications"
+    },
+    {
+      "id": 19,
+      "topic": "Browser chrome and minor raster differences",
+      "status": "Not wallet fidelity defects"
+    },
+    {
+      "id": 20,
+      "topic": "Decorative scanner beam",
+      "status": "Deferred nonblocking polish"
+    }
+  ],
+  "limitations": [
+    "A linked inspected screenshot supports only its pictured state; it does not prove history, successful live operations or external acceptance.",
+    "Fixture data, full copied packets, QR contrast, capability controls and deliberate scrolling retain the accepted functional differences.",
+    "A current aggregate may be absent during preparation. In that case every after link is pending and no current counts exist."
+  ]
+}

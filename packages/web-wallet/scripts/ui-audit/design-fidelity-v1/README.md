@@ -1,0 +1,37 @@
+# Design fidelity wave 1
+
+This catalog covers the user-approved web-wallet corrections to icons, phone action order, Contacts Scan placement, Contacts density, Home/Share/menu styling, backgrounds and promotional cards. It is an affected-flow audit. The completed 18c3 full audit remains a separate historical epoch. No old receipt or inspection is relabeled under a new source.
+
+Only web-wallet phone Figma frames and web-wallet desktop references/guidelines are design inputs. Native mobile app designs, SwiftUI, native navigation and mobile app screenshots are excluded. Source code establishes compatibility and route ownership; it cannot override the web reference. The original reference PNG hashes, browser-chrome crops, eight requested outcomes and retained decisions 9–20 are in `report.json`.
+
+## Execution scope
+
+`spec.json` contains 52 affected phone plans at three presets and both browser preferences, one public-plan recording whose bootstrap shows Home, a new Contacts reciprocal plan at six phone environments, and representative Figma/inset/boundary/desktop cells. The 347 cells require 1,861 screenshots and 54 recordings. Counts come from the committed plan definitions. Run every required state; record the short-dark entry flows rather than duplicate pixel-identical preference recordings.
+
+The three plans under `ui-capture/plans/design-fidelity-v1/` preserve historical plan files. The empty-surface variant records Home → Send → the existing Send via paylink entry. The menu scanner variant retains its original cycle and adds menu Share → Scan → Close → fresh Share → Close. The Contacts variant records the adjacent Scan action, keyboard order, lookup dismissal and Scan → Share → Scan dismissal. Its selector relies on the incoming approved `.ww-contacts__search-action` contract. It is not executable as final evidence on the independent tooling base. Route history and successful unsaved destination behavior remain focused browser-test assertions, not screenshot inferences.
+
+Final source review, private runtime preflight and an external manager approval are required before freezing. The approval contains the exact released commit; the committed specification has no source-approval field or self-referential new SHA. Use the existing commands from the parent README with `--spec scripts/ui-audit/design-fidelity-v1/spec.json`. Every receipt must match that new manifest and source.
+
+Run short-dark flows and 402×678 Figma-content comparisons first. Inspect all their PNGs and actually decode/sample their recordings before the manager releases remaining cells. Place Home/menu, Contacts search/Scan and Share comparisons first. All captured files retain viewport, preference, safe-area, fixture-time and worktree metadata. Stop on a confirmed blocker and preserve failed attempts. Manager owns disjoint worker assignments, restacks and publication.
+
+Public/onboarding reuse candidates and scope expansion rules are recorded in `sampling`. Header pixels behind a modal, offscreen during a later screenshot, or shown only in a recording prelude still need honest classification. `requests-wallet-problems` has public PNGs but a changed Home bootstrap. `requests-wallet` ends in Contacts with Notifications; signed-in paylink claim shows Home. Shared Icon/Modal or unscoped CSS changes reopen the provisional public/desktop exclusions. A changed torch glyph requires a controlled torch-visible state using the owning camera fixture; capability checks remain intact.
+
+Build the design-system package after integrating the optional ContactRow and GradientQrCard helpers. Verify unchanged defaults, phone Share Close lifecycle, final icon pixels and actual QR decode at the final CSS. Independent owner evidence keeps its original source and limitations; it is not final integrated proof. All nine external gates remain pending.
+
+## Separate report epochs
+
+First run the existing aggregate CLI separately for each epoch. Use its compact original-schema output, including all receipt inventories. Never feed mixed-source run roots to one manifest.
+
+The report-input command below makes a small index of the original aggregate paths/hashes, their separate decisions, exact state links, reference images and retained decisions. It does not recalculate acceptance, combine counts or replace the full aggregate. It does not publish HTML or upload evidence. The output records the clean export-tool source separately from both capture sources.
+
+```sh
+node --max-old-space-size=8192 scripts/ui-audit/report-epochs.mjs \
+  --config scripts/ui-audit/design-fidelity-v1/report.json \
+  --reference-root /tmp/ult-786-audit-prep/references \
+  --historical /tmp/ult786-export-e95748bd1-v1/full-aggregate.json \
+  --output /tmp/wave-report-preparation-v1/epochs.json
+```
+
+Omitting `--current` produces preparation inputs: the current epoch is null and all after links remain pending. After the new audit exists, add `--current /tmp/wave-audit/full-aggregate.json --current-source <exact-reviewed-capture-SHA>` and choose a new output path. The historical capture SHA is fixed in `report.json`; the current SHA is an explicit invocation input. The command rejects wrong source identities and factored projections so it cannot mistake unverified sidecars for complete original-schema inputs. It copies each aggregate's errors and pending external gates without interpreting them as passes.
+
+A later portable renderer must copy and hash its input files/media, preserve every original-path alias and keep the two epoch summaries visible. Show all eight before/Figma/after comparisons and the full retained 9–20 list. A current affected-flow completion is not a claim that all 435 historical cells were rerun. Preserve full payload, QR, simulation, device, design and deployment limits. Offline browser, media/hash verification and the existing Fable review remain required for the final artifact.
