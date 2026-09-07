@@ -242,6 +242,67 @@ describe("runPasskeyCreation", () => {
   })
 })
 
+describe("security keys at creation", () => {
+  /** A roaming key: another device's answer over physical transports, and no backup by design. */
+  const key = (over: FakeCeremonyOptions = {}) => ({
+    route: "cross-device" as const,
+    manager: "security-key" as const,
+    transports: ["usb"],
+    backupEligible: false as const,
+    ...over,
+  })
+
+  it("skips the backup gate, chains for the PRF a key withholds, and binds first", async () => {
+    const { ceremony, run } = create("laptop", key({ prfAtCreate: false }))
+    const result = await run
+    expect(result.securityKey).toBe(true)
+    expect(result.slot).toBe("first")
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(bytesToHex(result.prfOutput)).toBe(
+      bytesToHex(ceremony.prfFor(result.created.credentialId, "first")),
+    )
+  })
+
+  it("needs no chained assertion when the key answers at creation", async () => {
+    const { ceremony, run } = create("laptop", key({ transports: ["nfc", "usb"] }))
+    const result = await run
+    expect(result.securityKey).toBe(true)
+    expect(result.slot).toBe("first")
+    expect(ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("a phone over QR is not a key, so its backup flag still decides", async () => {
+    const viaPhone = { route: "cross-device" as const, transports: ["hybrid", "internal"] }
+    const ok = await create("laptop", { ...viaPhone, backupEligible: true }).run
+    expect(ok.securityKey).toBe(false)
+    expect(ok.slot).toBe("first")
+    for (const transports of [["hybrid", "internal"], ["usb", "something-new"], undefined]) {
+      const { run } = create("laptop", {
+        route: "cross-device",
+        transports,
+        backupEligible: false,
+      })
+      await expect(run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+    }
+  })
+
+  it("refuses a key whose flags never became readable", async () => {
+    const { run } = create("laptop", key({ backupEligible: "unknown", createAuthData: false }))
+    await expect(run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+  })
+
+  it("refuses a key that returned no PRF on either ceremony", async () => {
+    const { run } = create("laptop", key({ prfAtCreate: false, prfAtAssert: false }))
+    await expect(run).rejects.toThrow(named("NoPrfError"))
+  })
+
+  it("is refused on a phone by the route rule, before its class is even asked", async () => {
+    const { ceremony, run } = create("phone", key())
+    await expect(run).rejects.toThrow(named("LocalPasskeyRequiredError"))
+    expect(ceremony.assertRequests).toHaveLength(0)
+  })
+})
+
 describe("runPasskeyAssertion", () => {
   async function assertion(posture: DevicePosture, fake: FakeCeremonyOptions) {
     const ceremony = new FakePasskeyCeremony(fake)
@@ -340,7 +401,7 @@ describe("runPasskeyAssertion", () => {
     ).rejects.toThrow(/observer down/)
   })
 
-  it("laptop: a phone's answer is returned raw, gates untouched", async () => {
+  it("laptop: a phone's answer is returned raw for the caller's own gates", async () => {
     const { ceremony, result } = await assertion("laptop", {
       route: "cross-device",
       backupEligible: false,
@@ -348,6 +409,13 @@ describe("runPasskeyAssertion", () => {
     const raw = await result
     expect(raw.backupEligible).toBe(false)
     expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid"])
+    // Another device answered: a security key, or a phone passkey no anchor will match.
+    expect(candidatesFrom(raw).first).toBeDefined()
+  })
+
+  it("phone: its own answer that cannot be backed up is still refused", async () => {
+    const { result } = await assertion("phone", { route: "local", backupEligible: false })
+    const raw = await result
     expect(() => candidatesFrom(raw)).toThrow(named("DeviceBoundPasskeyError"))
   })
 })

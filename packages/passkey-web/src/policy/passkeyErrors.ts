@@ -6,10 +6,12 @@
 /** Every refusal the passkey policy raises; a screen stays put and offers a retry on one. */
 export class PasskeyPolicyError extends Error {}
 
-/** A laptop ceremony answered from the laptop's own passkey instead of a phone. */
+/** A laptop ceremony answered from the laptop's own passkey instead of another device. */
 export class PhoneRequiredError extends PasskeyPolicyError {
   constructor() {
-    super("Use your phone for this step: scan the QR code with the phone that holds your passkey.")
+    super(
+      "Scan the QR code with the phone that holds your passkey, or plug in your security key.",
+    )
     this.name = "PhoneRequiredError"
   }
 }

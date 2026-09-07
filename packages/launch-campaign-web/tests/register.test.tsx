@@ -147,8 +147,8 @@ describe("laptop preflight", () => {
     expect(join).toHaveBeenCalled()
   })
 
-  it("refuses when the browser cannot reach a phone, without a ceremony", async () => {
-    posture.reach = "no-hybrid"
+  it("refuses a browser below the floor, without a ceremony", async () => {
+    posture.reach = "below-floor"
     await render()
     await toExplain()
     await act(async () => clickText("Reserve with passkey"))
@@ -157,6 +157,24 @@ describe("laptop preflight", () => {
     expect(pane).not.toBeNull()
     expect(pane?.textContent).toContain("can't reach your phone")
     expect(account.select).not.toHaveBeenCalled()
+  })
+
+  it("offers a security key when the browser cannot reach a phone", async () => {
+    posture.reach = "no-hybrid"
+    await render()
+    await toExplain()
+    await act(async () => clickText("Reserve with passkey"))
+    await flush()
+    expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
+    const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
+    expect(steps).toMatch(/security key/i)
+    // This browser can reach neither, so the steps may name neither.
+    expect(steps).not.toMatch(/phone|QR/i)
+
+    await act(async () => clickText("Continue with your security key"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledWith("create", "alice")
   })
 
   it("an assert entry routes through the same probe and steps as create", async () => {
@@ -249,6 +267,37 @@ describe("refusals and cancels", () => {
     await flush()
     await flush()
     expect(account.select).toHaveBeenCalledTimes(2)
+  })
+
+  it("a refusal on a computer with no phone route retries back into the key steps", async () => {
+    posture.reach = "no-hybrid"
+    account.select.mockRejectedValueOnce(new PhoneRequiredError())
+    await render()
+    await toExplain()
+    await act(async () => clickText("Reserve with passkey"))
+    await flush()
+    await act(async () => clickText("Continue with your security key"))
+    await flush()
+    await flush()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    // The refusal is raised after the ceremony, where the probe's answer is gone, so its words
+    // name both routes and stay true here.
+    expect(pane?.getAttribute("data-reason")).toBe("PhoneRequiredError")
+    expect(pane?.textContent).toMatch(/security key/i)
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    expect(container.querySelector('[data-testid="phone-steps"]')?.textContent).toMatch(
+      /security key/i,
+    )
+  })
+
+  it("the sign-up sheet promises no backup a security key cannot keep", async () => {
+    await render()
+    await toExplain()
+    const sheet = container.textContent ?? ""
+    expect(sheet).not.toContain("Backed up automatically")
+    expect(sheet).toMatch(/security key keeps the only copy/i)
   })
 
   it("the no-account refusal uses the campaign's body and Back returns to name entry", async () => {

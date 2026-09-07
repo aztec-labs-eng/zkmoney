@@ -1278,7 +1278,11 @@ export function OnboardingScreen({
           }
           actions={
             termsBusy && gateState.kind === "awaiting-action" ? (
-              <PhoneSteps onContinue={gateState.proceed} onCancel={cancelModalOp} />
+              <PhoneSteps
+                onContinue={gateState.proceed}
+                onCancel={cancelModalOp}
+                reach={gateState.reach}
+              />
             ) : termsBusy ? (
               <OnboardingSpinnerBody
                 label={
@@ -1360,7 +1364,11 @@ export function OnboardingScreen({
           notices={
             <>
               {gateState.kind === "awaiting-action" && (
-                <PhoneSteps onContinue={gateState.proceed} onCancel={cancelGate} />
+                <PhoneSteps
+                  onContinue={gateState.proceed}
+                  onCancel={cancelGate}
+                  reach={gateState.reach}
+                />
               )}
               {pendingRefusal && (
                 <PasskeyRefusal

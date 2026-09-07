@@ -78,4 +78,18 @@ describe("copy", () => {
   it("names the iOS floor", () => {
     expect(IOS_FLOOR_COPY).toContain("18.4")
   })
+
+  it("offers security-key steps where no other device can be reached", () => {
+    const { noPhone } = PHONE_STEPS_COPY
+    expect(noPhone.steps).toHaveLength(2)
+    const shown = [...noPhone.steps, noPhone.caption, noPhone.continueLabel].join(" ")
+    expect(shown).toMatch(/security key/i)
+    // Nothing here may send the user to a phone or a QR code: neither is reachable.
+    expect(shown).not.toMatch(/phone|QR/i)
+  })
+
+  it("names both routes when the wrong device answered", () => {
+    expect(REFUSAL_ROWS.PhoneRequiredError!.title).toContain("security key")
+    expect(new errors.PhoneRequiredError().message).toMatch(/security key/)
+  })
 })

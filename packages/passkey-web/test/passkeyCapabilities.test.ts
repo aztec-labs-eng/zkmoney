@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { currentPhoneReach, probePhoneReach } from "../src/policy/passkeyCapabilities.js"
+import {
+  currentPhoneReach,
+  mayStartLaptopCeremony,
+  probePhoneReach,
+} from "../src/policy/passkeyCapabilities.js"
 import { parseUserAgent } from "../src/policy/userAgentInfo.js"
 
 const chromeMac = parseUserAgent({
@@ -61,6 +65,18 @@ describe("probePhoneReach", () => {
     expect(probePhoneReach({ posture: "laptop", userAgent: firefoxMac("139.0") })).toBe("unknown")
   })
 
+  it("keeps the floors above whatever the browser says about hybrid", () => {
+    for (const userAgent of [safari("17.6"), firefoxMac("138.0")]) {
+      for (const capabilities of [
+        { hybridTransport: false },
+        { hybridTransport: true },
+        undefined,
+      ]) {
+        expect(probePhoneReach({ posture: "laptop", userAgent, capabilities })).toBe("below-floor")
+      }
+    }
+  })
+
   it("never probes a phone", () => {
     expect(
       probePhoneReach({
@@ -69,6 +85,15 @@ describe("probePhoneReach", () => {
         capabilities: { hybridTransport: false },
       }),
     ).toBe("ok")
+  })
+})
+
+describe("mayStartLaptopCeremony", () => {
+  it("refuses only a browser below the floor; no phone route is not no authenticator", () => {
+    expect(mayStartLaptopCeremony("below-floor")).toBe(false)
+    for (const reach of ["ok", "unknown", "no-hybrid"] as const) {
+      expect(mayStartLaptopCeremony(reach)).toBe(true)
+    }
   })
 })
 

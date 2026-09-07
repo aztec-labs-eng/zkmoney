@@ -13,12 +13,18 @@ const first = bytes(32, 1)
 const second = bytes(32, 2)
 
 describe("evidence", () => {
-  it("keeps only the flags and the two slots of a result", () => {
-    const result = { backupEligible: true, prfFirst: first, credentialId: "x" }
+  it("keeps only the flags, the two slots and the reported class of a result", () => {
+    const result = {
+      backupEligible: true,
+      prfFirst: first,
+      authenticatorAttachment: "cross-platform" as const,
+      credentialId: "x",
+    }
     expect(evidenceOf(result as Evidence & { credentialId: string })).toEqual({
       backupEligible: true,
       prfFirst: first,
       prfSecond: undefined,
+      authenticatorAttachment: "cross-platform",
     })
   })
 
@@ -44,6 +50,22 @@ describe("prfOutputFor", () => {
     )
     expect(() => prfOutputFor({ prfFirst: first }, "first")).toThrow(
       expect.objectContaining({ name: "DeviceBoundPasskeyError" }),
+    )
+  })
+
+  it("lets a security key past the backup gate, but never an unreadable flag", () => {
+    expect(prfOutputFor({ backupEligible: false, prfFirst: first }, "first", true)).toBe(first)
+    expect(() => prfOutputFor({ prfFirst: first }, "first", true)).toThrow(
+      expect.objectContaining({ name: "DeviceBoundPasskeyError" }),
+    )
+  })
+
+  it("still refuses a security key that returned no usable slot", () => {
+    expect(() => prfOutputFor({ backupEligible: false }, "first", true)).toThrow(
+      expect.objectContaining({ name: "NoPrfError" }),
+    )
+    expect(() => prfOutputFor({ backupEligible: false, prfSecond: second }, "first", true)).toThrow(
+      expect.objectContaining({ name: "SingleSaltProviderError" }),
     )
   })
 
@@ -91,6 +113,27 @@ describe("candidatesFrom", () => {
     expect(() => candidatesFrom({ backupEligible: true })).toThrow(
       expect.objectContaining({ name: "NoPrfError" }),
     )
+  })
+
+  it("accepts another device's answer that cannot be backed up, and only that", () => {
+    expect(
+      candidatesFrom({
+        backupEligible: false,
+        authenticatorAttachment: "cross-platform",
+        prfFirst: first,
+      }),
+    ).toEqual({ first })
+    expect(() =>
+      candidatesFrom({
+        backupEligible: false,
+        authenticatorAttachment: "platform",
+        prfFirst: first,
+      }),
+    ).toThrow(expect.objectContaining({ name: "DeviceBoundPasskeyError" }))
+    // Unreadable flags stay a refusal whatever answered.
+    expect(() =>
+      candidatesFrom({ authenticatorAttachment: "cross-platform", prfFirst: first }),
+    ).toThrow(expect.objectContaining({ name: "DeviceBoundPasskeyError" }))
   })
 })
 

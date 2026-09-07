@@ -241,14 +241,24 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
     expect(ceremony.assertRequests.at(-1)!.hints).toBeUndefined()
   })
 
-  it("refuses a device-bound passkey at recovery", async () => {
-    const { service, ceremony } = laptop()
+  it("refuses a device-bound passkey at recovery on the device that holds it", async () => {
+    const { service, ceremony } = phone()
     const created = await service.createPasskey("@alice")
     await record(service, created, "0xabc")
     ceremony.opts.backupEligible = false
     await expect(service.recoverPasskey(created.credentialId)).rejects.toMatchObject({
       name: "DeviceBoundPasskeyError",
     })
+  })
+
+  it("opens a wallet whose key lives on a security key, which reports no backup", async () => {
+    const { service, ceremony } = laptop({ manager: "security-key", transports: ["usb"] })
+    const created = await service.createPasskey("@alice")
+    expect(created.prfSlot).toBe("first")
+    await record(service, created, "0xabc")
+    ceremony.opts.backupEligible = false
+    const recovered = await service.recoverPasskey(created.credentialId)
+    expect(recovered.candidates.first?.toString()).toBe(created.secretKey.toString())
   })
 
   it("fails closed on a rotated (non-MSK-root) credential", async () => {
@@ -338,6 +348,28 @@ describe("WebAlphaAuthService.unlock", () => {
       service.clear()
       await expect(service.unlock(async () => "0xnever")).rejects.toThrow(/does not match/)
       expect(await service.getSecretKey()).toBeUndefined()
+    } finally {
+      restore()
+    }
+  })
+
+  it("a passkey that cannot be backed up and matches no record opens nothing", async () => {
+    const restore = stubLocalStorage()
+    try {
+      // The sign-in gate now lets another device's device-bound answer through, so the anchor is
+      // the only thing standing between it and a committed key. It has to be enough.
+      const { service, ceremony } = laptop()
+      const created = await service.createPasskey("@alice")
+      await record(service, created, "0xacct")
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      ceremony.opts.backupEligible = false
+      await expect(service.unlock(async () => "0xnever")).rejects.toThrow(/does not match/)
+      expect(await service.getSecretKey()).toBeUndefined()
+      expect(service.isUnlocked()).toBe(false)
     } finally {
       restore()
     }
@@ -575,13 +607,24 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     ).rejects.toThrow(/does not match/)
   })
 
-  it("adoptKnownPasskey refuses a device-bound passkey", async () => {
-    const { service, ceremony } = laptop()
+  it("adoptKnownPasskey refuses a device-bound passkey on the device that holds it", async () => {
+    const { service, ceremony } = phone()
     const created = await service.createPasskey("@alice")
     ceremony.opts.backupEligible = false
     await expect(
       service.adoptKnownPasskey({ credentialId: created.credentialId, pubkeyHex: created.pubkey }),
     ).rejects.toMatchObject({ name: "DeviceBoundPasskeyError" })
+  })
+
+  it("adoptKnownPasskey accepts a security key, which reports no backup", async () => {
+    const { service, ceremony } = laptop({ manager: "security-key", transports: ["usb"] })
+    const created = await service.createPasskey("@alice")
+    ceremony.opts.backupEligible = false
+    const adopted = await service.adoptKnownPasskey({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+    })
+    expect(adopted.candidates.first?.toString()).toBe(created.secretKey.toString())
   })
 
   it("adoptKnownPasskey honours this browser's record: its address anchors, a rotated credential is refused", async () => {
@@ -1191,7 +1234,9 @@ describe("the wallet's own checks around the shared ceremony sequence", () => {
   })
 
   it("a rotated credential is refused before the gates, on recovery and on adoption", async () => {
-    for (const gap of [{ prfAtAssert: false }, { backupEligible: false as const }]) {
+    // A false flag no longer refuses another device's answer, so the gate this ordering has to
+    // beat is the unreadable one.
+    for (const gap of [{ prfAtAssert: false }, { backupEligible: "unknown" as const }]) {
       const { service, ceremony } = laptop()
       const created = await service.createPasskey("@alice")
       await service.recordRecoveryMetadata({
