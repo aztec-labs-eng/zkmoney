@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
     state: null as Record<string, unknown> | null,
   },
 }))
+vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => true }))
 vi.mock("react-router-dom", () => ({
   useNavigate: () => state.navigate,
   useLocation: () => state.location,

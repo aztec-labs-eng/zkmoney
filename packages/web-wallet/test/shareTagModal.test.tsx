@@ -153,6 +153,45 @@ describe.each([false, true])("ShareTagModal lifecycle and payload (phone=%s)", (
     expect(container.textContent).toBe("")
   })
 
+  it("keeps the dialog session and keyboard exit across the phone breakpoint", async () => {
+    await render()
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!
+    container.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.focus()
+    mocks.phone = !phone
+    await render()
+    expect(container.querySelectorAll('[aria-label="Close"]')).toHaveLength(1)
+    expect(container.querySelector('[role="dialog"]')).toBe(dialog)
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    expect(mocks.mint).toHaveBeenCalledTimes(1)
+    await click("Copy link")
+    expect(mocks.clipboard).toHaveBeenLastCalledWith(link)
+    act(() => document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    ))
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it("cycles focus through the exit and restores the opener when closed", async () => {
+    const opener = document.createElement("button")
+    document.body.append(opener)
+    opener.focus()
+    try {
+      await render(() => {})
+      const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!
+      const buttons = [...dialog.querySelectorAll<HTMLButtonElement>("button")]
+      buttons[buttons.length - 1].focus()
+      act(() => document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+      ))
+      expect(document.activeElement).toBe(buttons[0])
+      expect(buttons[0].getAttribute("aria-label")).toBe("Close")
+      await act(async () => root.render(null))
+      expect(document.activeElement).toBe(opener)
+    } finally {
+      opener.remove()
+    }
+  })
+
   it("mints a new link after the previous Share surface unmounts", async () => {
     await render()
     await act(async () => root.render(null))

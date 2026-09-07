@@ -5,7 +5,8 @@ import {
   useContactsDirectory,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
-import { ContactRow, GradientText, GlassCircleButton, Icon, avatarColors } from "@obsidion/web-ds"
+import { ContactRow, GradientText, GlassCircleButton, avatarColors } from "@obsidion/web-ds"
+import { PhoneIcon } from "../../ui/PhoneIcon"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack } from "../../ui/hooks"
 import { TagSearchBar } from "./TagSearchBar"
@@ -13,7 +14,11 @@ import { useContactActivity } from "./useContactActivity"
 import emptyArt from "../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 
-function ContactGroup({ label, contacts }: { label: string; contacts: DirectoryRow[] }) {
+function ContactGroup({ label, contacts, phone }: {
+  label: string
+  contacts: DirectoryRow[]
+  phone: boolean
+}) {
   const navigate = useNavigate()
   return (
     <div className="ww-contacts__section">
@@ -26,6 +31,7 @@ function ContactGroup({ label, contacts }: { label: string; contacts: DirectoryR
             name={c.name}
             isL1={c.addressKind === "ethereum-l1"}
             colors={avatarColors(c.tag)}
+            trailing={phone ? <PhoneIcon name="chevron-right" size={16} /> : undefined}
             onClick={() => navigate(`/contacts/${encodeURIComponent(c.id)}`)}
           />
         ))}
@@ -47,7 +53,7 @@ export function ContactsScreen() {
       <div className="ww-panel__head ww-contacts__head">
         {phone && (
           <GlassCircleButton ariaLabel="Back" onClick={back}>
-            <Icon name="arrow-left" size={24} />
+            <PhoneIcon name="arrow-left" size={24} />
           </GlassCircleButton>
         )}
         <GradientText size={24} weight={700}>
@@ -70,8 +76,8 @@ export function ContactsScreen() {
         </div>
       ) : (
         <div className="ww-panel__scroll">
-          {phone && recent.length > 0 && <ContactGroup label="Recent contacts" contacts={recent} />}
-          <ContactGroup label="All contacts" contacts={contacts} />
+          {phone && recent.length > 0 && <ContactGroup label="Recent contacts" contacts={recent} phone={phone} />}
+          <ContactGroup label="All contacts" contacts={contacts} phone={phone} />
         </div>
       )}
     </div>

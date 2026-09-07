@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { IssuedConnectStorage, qrPayloadDisplayLabel } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { GradientQrCard } from "../../ui/GradientQrCard"
 import { Modal } from "../../ui/Modal"
+import { PhoneIcon, type PhoneIconName } from "../../ui/PhoneIcon"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useCopy, useLinkSharing } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -18,7 +19,7 @@ function ShareAction({
 }: {
   phone: boolean
   title: string
-  icon?: string
+  icon?: PhoneIconName
   onClick: () => void
 }) {
   if (!phone) {
@@ -26,7 +27,7 @@ function ShareAction({
   }
   return (
     <button type="button" className="zkm-btn-reset zkm-pressable ww-share-tag__action" onClick={onClick}>
-      {icon && <Icon name={icon} size={24} />}
+      {icon && <PhoneIcon name={icon} size={24} />}
       {title}
     </button>
   )
@@ -40,6 +41,15 @@ function ShareAction({
  *  (CSS-truncated) so the sharer can see what they're handing out. */
 export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan?: () => void }) {
   const phone = usePhoneLayout()
+  const body = useRef<HTMLDivElement>(null)
+  const previousLayout = useRef(phone)
+  useLayoutEffect(() => {
+    // A resized control may unmount; keep keyboard focus in the same dialog session.
+    if (previousLayout.current !== phone && document.activeElement === document.body) {
+      body.current?.closest<HTMLElement>('[role="dialog"]')?.focus()
+    }
+    previousLayout.current = phone
+  }, [phone])
   const alive = useRef(false)
   const inFlight = useRef(false)
   const [payload, setPayload] = useState<string | null>(null)
@@ -96,8 +106,23 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
   }, [mint])
 
   return (
-    <Modal variant="create" className="ww-share-tag-modal" label="Share @tag" onClose={onClose}>
-      <div className="ww-create-modal__body ww-share-tag">
+    <Modal
+      variant={phone ? "bare" : "create"}
+      className="ww-share-tag-modal"
+      label="Share @tag"
+      onClose={onClose}
+    >
+      <div key="share-body" ref={body} className="ww-create-modal__body ww-share-tag">
+        {phone && (
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-share-tag__close"
+            aria-label="Close"
+            onClick={onClose}
+          >
+            <PhoneIcon name="x" size={24} />
+          </button>
+        )}
         <div className="ww-share-tag__head">
           <GradientText size={24} weight={700}>
             Share @tag
@@ -112,6 +137,7 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
               label={qrPayloadDisplayLabel(payload)}
               ariaLabel="My connect QR code"
               copied={linkCopied}
+              copyIcon={phone ? <PhoneIcon name="copy" size={16} /> : undefined}
               onCopy={() => void copyLink(payload)}
             />
             <div className="ww-share-modal__buttons">
@@ -143,7 +169,7 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
             <span>
               Searching someone? <strong>Scan instead</strong>
             </span>
-            <Icon name="scan" size={20} />
+            {phone ? <PhoneIcon name="scan" size={20} /> : <Icon name="scan" size={20} />}
           </button>
         )}
       </div>

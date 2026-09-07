@@ -10,6 +10,8 @@ import {
   RowChevron,
   avatarColors,
 } from "@obsidion/web-ds"
+import { PhoneIcon } from "../../ui/PhoneIcon"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { filterContacts } from "./contactsView"
 import { useInlineContactSearch } from "./useInlineContactSearch"
 
@@ -26,6 +28,7 @@ export function TagSearchBar({
   onDismiss?: () => void
   initialQuery?: string
 } = {}) {
+  const phone = usePhoneLayout()
   const navigate = useNavigate()
   const location = useLocation()
   const input = useRef<HTMLInputElement>(null)
@@ -103,7 +106,7 @@ export function TagSearchBar({
           dismiss()
       }}
     >
-      <Icon name="search" size={18} />
+      {phone ? <PhoneIcon name="search-field" size={18} /> : <Icon name="search" size={18} />}
       <input
         ref={input}
         type="search"
@@ -127,7 +130,7 @@ export function TagSearchBar({
           }
         }}
       />
-      <span>.zk.money</span>
+      <span className="ww-search__suffix">.zk.money</span>
       {open && (
         <div
           className="ww-search__results"
@@ -143,6 +146,7 @@ export function TagSearchBar({
               name={c.name}
               isL1={c.addressKind === "ethereum-l1"}
               colors={avatarColors(c.tag)}
+              trailing={phone ? <PhoneIcon name="chevron-right" size={16} /> : undefined}
               onClick={() => go(c.id)}
             />
           ))}
@@ -169,7 +173,7 @@ export function TagSearchBar({
                 trailing={
                   <span className="ww-search__trailing">
                     {inline.isSaving ? "Adding…" : "Not a contact"}
-                    <RowChevron />
+                    {phone ? <PhoneIcon name="chevron-right" size={16} /> : <RowChevron />}
                   </span>
                 }
               />
