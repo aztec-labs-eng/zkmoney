@@ -74,7 +74,8 @@
     "packages/web-wallet/test/demoUnlockGate.test.tsx",
     "packages/web-wallet/test/flowCaptureFixtures.test.ts",
     "packages/web-wallet/test/contactPayNote.test.ts",
-    "packages/web-wallet/test/newLinkScreen.test.tsx"
+    "packages/web-wallet/test/newLinkScreen.test.tsx",
+    "packages/web-wallet/scripts/ui-audit/design-fidelity-v1/historical-18c3-states.json"
   ],
   "runtimeInputRoots": [
     "packages/core/dist",
@@ -510,6 +511,18 @@
       "path": "packages/web-wallet/scripts/ui-capture/plans/audit/guard-and-login.json",
       "evidenceClass": "fixture-ui",
       "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim."
+    },
+    {
+      "id": "visitor",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/flows/visitor.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Changed upstream ClaimToL1 traversal with simulated service results. visitor working.png is the persisted public Waiting for Aztec confirmation page, not the busy modal; visitor-withdrawal.png is Waiting to be proven. No cash-out completion."
+    },
+    {
+      "id": "visitor-retry",
+      "path": "packages/web-wallet/scripts/ui-capture/plans/audit/visitor-retry.json",
+      "evidenceClass": "simulated-service-ui",
+      "limitations": "Changed upstream ClaimToL1 failure and retry traversal. Error, fresh recipient form and persisted pending withdrawal are simulated; no payout or completed withdrawal."
     }
   ],
   "matrices": [
@@ -567,7 +580,9 @@
         "empty-surfaces",
         "transaction-details",
         "receive-contact-form",
-        "scan-contacts-reciprocal"
+        "scan-contacts-reciprocal",
+        "visitor",
+        "visitor-retry"
       ],
       "environments": [
         {
@@ -1397,11 +1412,29 @@
         "paylink-create-retry/402x879-light",
         "paylink-create-retry/390x667-light"
       ]
+    },
+    {
+      "id": "upstream-public-withdrawal",
+      "description": "Inspect the changed public ClaimToL1 entry/failure/retry and persisted pending navigation, separate from design points. Waiting for Aztec confirmation and Waiting to be proven are not completed cash-out.",
+      "cellIds": [
+        "visitor/390x667-dark",
+        "visitor/390x844-dark",
+        "visitor/390x844-light",
+        "visitor/402x879-dark",
+        "visitor/402x879-light",
+        "visitor/390x667-light",
+        "visitor-retry/390x667-dark",
+        "visitor-retry/390x844-dark",
+        "visitor-retry/390x844-light",
+        "visitor-retry/402x879-dark",
+        "visitor-retry/402x879-light",
+        "visitor-retry/390x667-light"
+      ]
     }
   ],
   "sampling": {
     "referencePolicy": "Only web-wallet phone and desktop Figma frames and web UI guidelines. Never native app design, SwiftUI, mobile app screenshots or navigation conventions.",
-    "recordingScope": "One fresh 390x667-dark recording for each of 52 shell-affected flows, the public requests-wallet-problems Home prelude, the Contacts reciprocal flow and the controlled torch flow. No metadata-only video acceptance. One additional identity-free guard-and-login recording covers its possible shell-before-redirect prelude.",
+    "recordingScope": "One fresh 390x667-dark recording for each of 52 shell-affected flows, the public requests-wallet-problems Home prelude, the Contacts reciprocal flow and the controlled torch flow. No metadata-only video acceptance. One additional identity-free guard-and-login recording covers its possible shell-before-redirect prelude. Two additional short-dark recordings cover visitor and visitor-retry after upstream ClaimToL1 changes; neither is a design-comparison outcome.",
     "checkpoint": "Run short-dark and 402x678 Figma-content cells first; inspect retained PNGs and recordings before manager releases remaining environments.",
     "historicalReuseCandidates": [
       "carousel-consent-allow",
@@ -1410,8 +1443,6 @@
       "registration",
       "requests-public",
       "requests-small",
-      "visitor",
-      "visitor-retry",
       "visitor-loading",
       "visitor-signup",
       "registration-terms",
@@ -1490,6 +1521,6 @@
       }
     ],
     "historicalReuseJustification": "Public/onboarding reuse candidates remain original-source context: the final wave changes phone SidebarLayout, Contacts, Share and scanner consumers, while shared Icon, TopNavIconButton, Modal and design-system defaults remain unchanged. Optional ContactRow/QR slots affect only opted-in consumers. Mixed plans and any Home bootstrap are recaptured in full. No historical record is counted by the new-source aggregate.",
-    "upstreamBehavior": "New claim Notifications/signing and prepared creator-link states preserve upstream behavior, not user-requested design differences. Controlled signing-failure/signing-retry/no-signing are now committed; focused owner tests cover exact semantics. Current audit capture/review remains pending."
+    "upstreamBehavior": "New claim Notifications/signing and prepared creator-link states preserve upstream behavior, not user-requested design differences. Controlled signing-failure/signing-retry/no-signing are now committed; focused owner tests cover exact semantics. Current audit capture/review remains pending. visitor and visitor-retry run in all six phone environments; visitor-loading and visitor-signup remain historical context because they never enter the changed withdrawal sheet."
   }
 }

@@ -657,7 +657,7 @@
       "id": "claim-notifications-and-signing",
       "title": "Upstream claim, creator-link and signing behavior",
       "sourceCommit": "2e7335c2e2c09d9bf7ba027fdee96f538128b5fa",
-      "relationship": "Preserve newly upstream behavior during integration; separate from user-requested design corrections 1\u20138.",
+      "relationship": "Preserve newly upstream behavior during integration; separate from user-requested design corrections 1–8.",
       "before": [
         {
           "planId": "paylink-claim",
@@ -726,6 +726,63 @@
           "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs",
           "scope": "Prepared paylink camera routing plus both-preference long-connect cases in the manager-resolved union; controlled media, no physical camera proof."
         }
+      ],
+      "observations": [
+        {
+          "id": "prepared-hash-placeholder",
+          "sourceCommit": "9deb388c2faeee1896ce252fdacaf31b1b65f54a",
+          "classification": "Inherited upstream presentation observation; outside scanner and design corrections.",
+          "description": "The prepared camera confirmation shows the hash placeholder -- and an external-link glyph, with no link element or link role. This is not evidence of broken navigation or a real completed transaction.",
+          "evidenceStatus": "Await exact sealed ULT-785 final review and prepared PNG references; no new matrix cell or product change.",
+          "review": null,
+          "image": null
+        },
+        {
+          "id": "claim-removed-opener-focus",
+          "sourceCommit": "9deb388c2faeee1896ce252fdacaf31b1b65f54a",
+          "classification": "Separate source-only qualification.",
+          "description": "The claim-to-Notifications removed-opener/BODY focus trace is source-only; no new demonstrated branch-owned defect is established.",
+          "evidenceStatus": "Await the exact parent review reference; no behavioral pass inferred."
+        }
+      ]
+    },
+    {
+      "id": "public-withdrawal",
+      "title": "Upstream public withdrawal and retry",
+      "sourceCommit": "2e7335c2e2c09d9bf7ba027fdee96f538128b5fa",
+      "relationship": "Current traversal of changed ClaimToL1 behavior, separate from the eight design corrections.",
+      "before": [],
+      "after": [
+        {
+          "planId": "visitor",
+          "file": "review.png"
+        },
+        {
+          "planId": "visitor",
+          "file": "working.png"
+        },
+        {
+          "planId": "visitor",
+          "file": "visitor-withdrawal.png"
+        },
+        {
+          "planId": "visitor-retry",
+          "file": "withdraw-error.png"
+        },
+        {
+          "planId": "visitor-retry",
+          "file": "retry-recipient.png"
+        },
+        {
+          "planId": "visitor-retry",
+          "file": "withdrawal.png"
+        }
+      ],
+      "mappingStatus": "Current six-environment plans declared; final capture and inspection pending.",
+      "limits": [
+        "working.png shows the persisted public Waiting for Aztec confirmation page, not the ClaimToL1 busy modal. visitor-withdrawal.png shows Waiting to be proven.",
+        "A public pending record is written early and drives navigation/rendering. No cash-out, settlement or unseen busy-sheet evidence is claimed.",
+        "visitor-loading and visitor-signup do not enter the changed withdrawal sheet and remain original-source UI context."
       ]
     }
   ]

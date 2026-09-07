@@ -20,7 +20,7 @@
   "testFiles": [
     {
       "path": "packages/web-wallet/test/mobileShell.test.tsx",
-      "sha256": "8dce1a7781410299c6d3cc603489cbc0a40c12c5de377ef459fd7e1b70e27315"
+      "sha256": "2b53080062d6aaee149bc5c7f8e15f27b0c97d3a464399d4f4ffb87b422a4e02"
     },
     {
       "path": "packages/web-wallet/test/useScanShare.test.tsx",
@@ -40,7 +40,7 @@
     },
     {
       "path": "packages/front-core/test/recentContacts.test.ts",
-      "sha256": "b073f661be9e6c4e87efffa96b08c30313bc4b819a32636d67162e8d7c644882"
+      "sha256": "84c106e6b93b9981979d240c7714f351d627cdaa8ec4908f890d018be38bd8e1"
     },
     {
       "path": "packages/web-wallet/test/inlineContactSearch.test.tsx",
@@ -48,7 +48,7 @@
     },
     {
       "path": "packages/web-wallet/test/shareTagModal.test.tsx",
-      "sha256": "f0cbb4f7cce30ccf4a037b36b298902d0c2ac1cade04c36062a7d31fcc45b162"
+      "sha256": "fbb1af7d14ca8dfe9bc308b87a4ebe7bebdb8e6a531400ac2e72a50b90f8639e"
     },
     {
       "path": "packages/web-wallet/test/noFundsGuards.test.tsx",
@@ -92,7 +92,7 @@
     },
     {
       "path": "packages/web-wallet/test/sipaRecovery.test.ts",
-      "sha256": "d1f34c7e55f74fbeff116310effd21def44bba40da5eb22b4ae4155c7081bf07"
+      "sha256": "497140d6dde1a22e6357c0070711cf56f0c212ef5917718795976a97a72b5e9a"
     },
     {
       "path": "packages/web-wallet/test/depositExitSheet.test.tsx",
@@ -100,7 +100,7 @@
     },
     {
       "path": "packages/web-wallet/test/sipaSweep.test.ts",
-      "sha256": "acefce184703f26398df8696ee23f05ddf212c65fc265346c19de03f44b80471"
+      "sha256": "82b6d412d0266b088db0700f8d1ef79d6ece8d9a5e8ee98746865b6d75c81190"
     },
     {
       "path": "packages/web-wallet/test/ethRecipientCheck.test.tsx",
@@ -140,7 +140,7 @@
     },
     {
       "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
-      "sha256": "0a963e7cf71f69dab7f28502ff27ebb0eb44181e49f627f18d8efe2c11960233"
+      "sha256": "5993534028d8c568c9ebc79c8c7a009f7e0726c02d7887ff4e0a412159c41e18"
     },
     {
       "path": "packages/web-wallet/test/activityView.test.ts",
@@ -172,7 +172,7 @@
     },
     {
       "path": "packages/web-wallet/scripts/ui-capture/test/dialog.test.mjs",
-      "sha256": "4ff73770f945f4e4ede9316f85de5d48983cbd03a3b9275a637ad3fd21977529"
+      "sha256": "5810aeeaa7781486fb31b8957389ce8d7c9f2f7d7298eaa66d7d75dd9e1051f6"
     },
     {
       "path": "packages/web-wallet/test/invitationStepLanding.test.tsx",
@@ -196,7 +196,7 @@
     },
     {
       "path": "packages/web-wallet/test/txDetailModal.test.tsx",
-      "sha256": "63f7a59cd62f2c181644e9f153c8c623baba31e85176c2ee097a37d86423f7e3"
+      "sha256": "76e4afa127a4e68e7ca05e53eb1a64d2dab7156eeff21b12aeb6ee8f4c2ce4f2"
     },
     {
       "path": "packages/web-wallet/test/requestDetailModal.test.tsx",
@@ -240,7 +240,7 @@
     },
     {
       "path": "packages/web-wallet/test/scanPayload.test.ts",
-      "sha256": "b514deb77db18fa2d051a0a803c8ae71a210030b794692914d1052fee5e1c55e"
+      "sha256": "e9276d55169d6bf64691aa5c138e88fa73dc1ebc95a71c15c5cade3718ff179c"
     },
     {
       "path": "packages/web-wallet/test/scanHandoff.test.ts",
@@ -252,7 +252,7 @@
     },
     {
       "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs",
-      "sha256": "f0e9ed1f37ca7d857f0a01498803726bf3f338f8a2007e937f4b045f2c82b0cb"
+      "sha256": "dc3a869cb72e11cb72ce44298f02547d77974020bc7a25e8d9d09e9614971722"
     },
     {
       "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs",
@@ -273,6 +273,10 @@
     {
       "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
       "sha256": "34d1fb7597bc7bdbcca9f662d91672459bf0edec8dcc12b46b9a6b2b7af7146c"
+    },
+    {
+      "path": "packages/web-wallet/test/flowCaptureFixtures.test.ts",
+      "sha256": "266b949acc8fd87ea8d97d8e342f84fae2ec4901e16ae50a93b39c8eb39be269"
     }
   ],
   "assertions": [
@@ -1811,7 +1815,7 @@
         {
           "path": "packages/web-wallet/test/noFundsGuards.test.tsx",
           "line": 253,
-          "declaration": "it(\"blocks an empty account \u2014 the balance is known to be $0\", async () => {",
+          "declaration": "it(\"blocks an empty account — the balance is known to be $0\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         },
         {
@@ -2413,7 +2417,7 @@
         {
           "path": "packages/web-wallet/test/depositScreenGate.test.tsx",
           "line": 190,
-          "declaration": "it(\"auto-shows a pooled address on open \u2014 no click \u2014 but never while the tag is unconfirmed\", async () => {",
+          "declaration": "it(\"auto-shows a pooled address on open — no click — but never while the tag is unconfirmed\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         }
       ],
@@ -2732,7 +2736,7 @@
         },
         {
           "path": "packages/web-wallet/test/sipaRecovery.test.ts",
-          "line": 85,
+          "line": 93,
           "declaration": "it(\"offers nothing without the note's message secret\", () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         },
@@ -2827,7 +2831,7 @@
         },
         {
           "path": "packages/web-wallet/test/sipaSweep.test.ts",
-          "line": 281,
+          "line": 285,
           "declaration": "it(\"marks the sweep submitted without settling the record the sync loop still owns\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         }
@@ -3779,19 +3783,19 @@
       "focusedTests": [
         {
           "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
-          "line": 179,
+          "line": 144,
           "declaration": "it(\"renders the direct flavor with Decline / Accept and the funding tx\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         },
         {
           "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
-          "line": 192,
+          "line": 157,
           "declaration": "it(\"shows a countdown instead of Accept while the grace window is open\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         },
         {
           "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
-          "line": 202,
+          "line": 167,
           "declaration": "it(\"offers Accept once chain time reaches from_claimable\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         }
@@ -3808,7 +3812,7 @@
       "focusedTests": [
         {
           "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
-          "line": 219,
+          "line": 184,
           "declaration": "it(\"renders the email flavor with Google and a stubbed Apple claim\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         }
@@ -3827,23 +3831,73 @@
         {
           "planId": "paylink-claim",
           "files": [
+            "claim-started.png",
             "claim-background.png",
-            "claim-result.png"
+            "claim-result.png",
+            "claim-detail.png"
           ]
         }
       ],
       "focusedTests": [
         {
           "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
-          "line": 234,
-          "declaration": "it(\"collapses to the rail toast when proving starts, reopens, and lands as success\", async () => {",
-          "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
+          "line": 199,
+          "declaration": "it(\"hands off to the notification bar when the passkey ceremony ends\", async () => {",
+          "scope": "Mocked claim and public signing events: busy sheet remains until signing ends, then Notifications owns progress; returned claim hash completes the row."
+        },
+        {
+          "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
+          "line": 239,
+          "declaration": "it(\"a claim that never signs hands off when it lands\", async () => {",
+          "scope": "Mocked no-signing claim completes before the handoff. No real claim or passkey ceremony."
+        },
+        {
+          "path": "packages/web-wallet/test/flowCaptureFixtures.test.ts",
+          "line": 125,
+          "declaration": "it(\"can finish without a signing ceremony while still preparing the result\", async () => {",
+          "scope": "Capture operation uses simulated timing and events; preparation remains before no-signing completion."
+        },
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/dialog.test.mjs",
+          "line": 230,
+          "declaration": "test(\"phone claim notification opens the stored claim transaction, including no-signing completion\", { timeout: 120_000 }, async () => {",
+          "scope": "Guarded local browser fixtures verify the returned claim hash differs from inbound funding and the terminal notification selects that exact stored receipt."
+        },
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/dialog.test.mjs",
+          "line": 288,
+          "declaration": "test(\"claim signing, pending and failure fixtures preserve notification and busy-dialog guards\", { timeout: 120_000 }, async () => {",
+          "scope": "Pending notification click closes the panel without a route or per-item Dismiss; busy native-dialog dismissal is rejected. Explicit failure console text is asserted by this focused test; capture aggregation still treats console errors as fatal."
         }
       ],
       "externalGateIds": [],
-      "limits": "Claim collapses when proving starts; do not equate it with send signing-end handoff.",
+      "limits": "Current captures show the busy sheet, Receiving, Received and claim transaction detail. Successful signing-end hands off to Notifications; no-signing completion is focused-test evidence. Pending has no route; terminal detail must use the returned claim hash, not the inbound funding hash. Service outcomes and stored receipts are simulated. Historical toast media remains only in its original epoch.",
       "inheritedLimits": "Claim collapses when proving starts; do not equate it with send signing-end handoff.",
-      "status": "planned_not_verified"
+      "status": "planned_not_verified",
+      "historicalRequirement": {
+        "captureSource": "18c3c2c934b2bbe6f22ca3639f8cada047437415",
+        "manifestSha256": "a546c7d1bee08d9e32a51e1859570fe4626c87b7490fde6304032abd54ae05a7",
+        "description": "Claim sign/progress handoff",
+        "limits": "Claim collapses when proving starts; do not equate it with send signing-end handoff.",
+        "focusedTests": [
+          {
+            "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
+            "line": 234,
+            "declaration": "it(\"collapses to the rail toast when proving starts, reopens, and lands as success\", async () => {",
+            "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
+          }
+        ],
+        "captureStates": [
+          {
+            "planId": "paylink-claim",
+            "files": [
+              "claim-background.png",
+              "claim-result.png"
+            ]
+          }
+        ],
+        "qualification": "Retained original wording and evidence references. Current Notifications behavior replaces the old toast flow; equal filenames are not like-for-like states."
+      }
     },
     {
       "id": "paylink-11",
@@ -3852,15 +3906,43 @@
       "focusedTests": [
         {
           "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
-          "line": 357,
-          "declaration": "it(\"a failed claim reopens the prompt behind an error toast\", async () => {",
-          "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
+          "line": 334,
+          "declaration": "it(\"a claim that fails before the hand-off reopens the prompt and fails the row\", async () => {",
+          "scope": "Mocked failure before handoff restores Accept, fails the row and keeps the stash; no post-handoff reopen claim."
+        },
+        {
+          "path": "packages/web-wallet/test/flowCaptureFixtures.test.ts",
+          "line": 109,
+          "declaration": "it(\"marks failed signing explicitly and gives a retry its own successful end event\", async () => {",
+          "scope": "Simulated signing failure and retry retain distinct operation IDs and failed/successful event payloads."
+        },
+        {
+          "path": "packages/web-wallet/scripts/ui-capture/test/dialog.test.mjs",
+          "line": 288,
+          "declaration": "test(\"claim signing, pending and failure fixtures preserve notification and busy-dialog guards\", { timeout: 120_000 }, async () => {",
+          "scope": "Guarded browser cases verify failed-signing prompt retry with distinct rows and late Claim failed notification with Dismiss. Expected console error text is explicitly asserted here, not suppressed in capture aggregation."
         }
       ],
       "externalGateIds": [],
-      "limits": "A claim retry would emit the existing fatal console.error from runClaim. Keep focused failure/reopen tests; do not suppress the error or claim an accepted capture.",
+      "limits": "No dedicated accepted failure capture is declared. Focused tests distinguish failure before handoff (prompt reopens, failed row retained), a signing retry with a distinct operation, and failure after handoff (Claim failed in Notifications, no prompt reopen). The expected console errors remain fatal to normal captures. No live claim completion or old error-toast equivalence.",
       "inheritedLimits": "Claim failure/reopen tested; existing fixture retry unexercised by plan.",
-      "status": "planned_not_verified"
+      "status": "planned_not_verified",
+      "historicalRequirement": {
+        "captureSource": "18c3c2c934b2bbe6f22ca3639f8cada047437415",
+        "manifestSha256": "a546c7d1bee08d9e32a51e1859570fe4626c87b7490fde6304032abd54ae05a7",
+        "description": "Claim failure/retry",
+        "limits": "A claim retry would emit the existing fatal console.error from runClaim. Keep focused failure/reopen tests; do not suppress the error or claim an accepted capture.",
+        "focusedTests": [
+          {
+            "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
+            "line": 357,
+            "declaration": "it(\"a failed claim reopens the prompt behind an error toast\", async () => {",
+            "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
+          }
+        ],
+        "captureStates": [],
+        "qualification": "Retained original wording and evidence references. Current Notifications behavior replaces the old toast flow; equal filenames are not like-for-like states."
+      }
     },
     {
       "id": "paylink-12",
@@ -3869,7 +3951,7 @@
       "focusedTests": [
         {
           "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
-          "line": 369,
+          "line": 346,
           "declaration": "it(\"an already-claimed link offers no claim actions\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         },
@@ -4054,7 +4136,7 @@
         },
         {
           "path": "packages/web-wallet/test/claimLinkFlow.test.tsx",
-          "line": 377,
+          "line": 354,
           "declaration": "it(\"closes itself when the fragment does not decode\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         }
@@ -4304,7 +4386,7 @@
         {
           "path": "packages/web-wallet/test/paylinkCashOut.test.ts",
           "line": 110,
-          "declaration": "it(\"keeps a failed attempt as a failed record \u2014 the escrow still holds the money\", async () => {",
+          "declaration": "it(\"keeps a failed attempt as a failed record — the escrow still holds the money\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         }
       ],
@@ -5749,7 +5831,7 @@
       "focusedTests": [
         {
           "path": "packages/web-wallet/test/txDetailModal.test.tsx",
-          "line": 115,
+          "line": 116,
           "declaration": "it(\"plain receive: Received header, five rows, dialog with a working close\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         }
@@ -5774,7 +5856,7 @@
       "focusedTests": [
         {
           "path": "packages/web-wallet/test/txDetailModal.test.tsx",
-          "line": 162,
+          "line": 163,
           "declaration": "it(\"pending send: -- date and hash, Sending badge, no See all\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         }
@@ -6624,7 +6706,7 @@
         {
           "path": "packages/web-wallet/test/errorModalHost.test.tsx",
           "line": 117,
-          "declaration": "it(\"auto-surfaces an uncaught flow rejection \u2014 no showErrorModal call at the site\", async () => {",
+          "declaration": "it(\"auto-surfaces an uncaught flow rejection — no showErrorModal call at the site\", async () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         }
       ],
@@ -8117,7 +8199,7 @@
         {
           "path": "packages/web-wallet/test/nameGate.test.tsx",
           "line": 63,
-          "declaration": "it(\"does not block before an identity exists \u2014 WalletGate owns that case\", () => {",
+          "declaration": "it(\"does not block before an identity exists — WalletGate owns that case\", () => {",
           "scope": "Focused behavior with mocked collaborators; execution must be recorded separately."
         }
       ],
@@ -8583,5 +8665,11 @@
       "status": "planned_not_verified",
       "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass."
     }
-  ]
+  ],
+  "reconciliationEpoch": {
+    "dependencyBase": "9deb388c2faeee1896ce252fdacaf31b1b65f54a",
+    "scope": "Current committed plan/test references only; the design-fidelity affected catalog is the only planned execution in this wave. No current full-catalog acceptance.",
+    "historicalCaptureSource": "18c3c2c934b2bbe6f22ca3639f8cada047437415",
+    "historicalManifestSha256": "a546c7d1bee08d9e32a51e1859570fe4626c87b7490fde6304032abd54ae05a7"
+  }
 }

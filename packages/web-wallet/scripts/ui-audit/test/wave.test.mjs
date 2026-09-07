@@ -16,10 +16,10 @@ const nextCommit = "2".repeat(40)
 test("wave catalog keeps six affected phone environments and external source approval", async () => {
   const spec = await read(path.join(audit, "design-fidelity-v1/spec.json"))
   const cells = expandCells(spec)
-  assert.equal(cells.length, 352)
-  assert.equal(new Set(cells.map((cell) => cell.id)).size, 352)
-  assert.equal(cells.filter((cell) => cell.record).length, 56)
-  assert.equal(spec.matrices[0].planIds.length, 53)
+  assert.equal(cells.length, 364)
+  assert.equal(new Set(cells.map((cell) => cell.id)).size, 364)
+  assert.equal(cells.filter((cell) => cell.record).length, 58)
+  assert.equal(spec.matrices[0].planIds.length, 55)
   assert.equal(spec.matrices[0].environments.length, 6)
   assert.equal(spec.externalGates.length, 9)
   for (const key of ["sourceApproval", "sourceApprovalInput", "reconciliationPath"]) assert.equal(spec[key], undefined)
@@ -28,7 +28,7 @@ test("wave catalog keeps six affected phone environments and external source app
     const definition = JSON.parse(bytes)
     return { ...entry, definition, sha256: hash(bytes), screenshots: expectedShots(definition) }
   }))
-  assert.equal(cells.reduce((count, cell) => count + plans.find((plan) => plan.id === cell.planId).screenshots.length, 0), 1897)
+  assert.equal(cells.reduce((count, cell) => count + plans.find((plan) => plan.id === cell.planId).screenshots.length, 0), 1975)
   const torch = plans.find((plan) => plan.id === "scan-torch")
   assert.deepEqual(torch.definition.camera, { state: "live", torch: true })
   assert.equal(cells.filter((cell) => cell.planId === "scan-torch").length, 3)
@@ -50,7 +50,7 @@ test("wave catalog keeps six affected phone environments and external source app
 
 test("eight outcomes bind actual before/after filenames and known web references", async () => {
   const spec = await read(path.join(audit, "design-fidelity-v1/spec.json"))
-  const before = await read(path.join(audit, "final-spec.json"))
+  const before = await read(path.join(audit, "design-fidelity-v1/historical-18c3-states.json"))
   const config = await read(path.join(audit, "design-fidelity-v1/report.json"))
   assert.deepEqual(config.points.map((p) => p.id), [1, 2, 3, 4, 5, 6, 7, 8])
   assert.deepEqual(config.retainedPoints.map((p) => p.id), Array.from({ length: 12 }, (_, i) => i + 9))
@@ -64,12 +64,75 @@ test("eight outcomes bind actual before/after filenames and known web references
   assert.ok(config.upstreamBehavior[0].after.length > 0)
   assert.equal(config.implementationAttribution[0].owner, "ULT-781 foundation")
   for (const [key, catalog] of [["before", before], ["after", spec]]) {
-    const files = new Map(await Promise.all(catalog.plans.map(async (plan) => [plan.id, expectedShots(await read(path.join(root, plan.path))).map((shot) => shot.file)])))
+    const files = key === "before"
+      ? new Map(catalog.plans.map((plan) => [plan.id, plan.screenshots.map((shot) => shot.file)]))
+      : new Map(await Promise.all(catalog.plans.map(async (plan) => [plan.id, expectedShots(await read(path.join(root, plan.path))).map((shot) => shot.file)])))
     for (const point of [...config.points, ...config.upstreamBehavior]) {
       assert.ok((point.referenceIds ?? []).every((id) => refs.has(id)))
       for (const state of point[key]) assert.ok(files.get(state.planId)?.includes(state.file), `${key}: point ${point.id}: ${state.planId}/${state.file}`)
     }
   }
+})
+
+test("historical states exclude files introduced by later claim and creator plans", async () => {
+  const history = await read(path.join(audit, "design-fidelity-v1/historical-18c3-states.json"))
+  assert.equal(history.captureSource, "18c3c2c934b2bbe6f22ca3639f8cada047437415")
+  assert.equal(history.manifest.sha256, "a546c7d1bee08d9e32a51e1859570fe4626c87b7490fde6304032abd54ae05a7")
+  const files = (id) => history.plans.find((plan) => plan.id === id).screenshots.map((shot) => shot.file)
+  assert.ok(files("paylink-claim").includes("claim-background.png"))
+  assert.ok(!files("paylink-claim").includes("claim-detail.png"))
+  assert.ok(!files("paylinks").includes("prepared.png"))
+  const spec = await read(path.join(audit, "design-fidelity-v1/spec.json"))
+  for (const id of ["visitor", "visitor-retry"]) {
+    const cells = expandCells(spec).filter((cell) => cell.planId === id)
+    assert.equal(cells.length, 6)
+    assert.deepEqual(cells.filter((cell) => cell.record).map((cell) => cell.id), [id + "/390x667-dark"])
+    assert.ok(!spec.sampling.historicalReuseCandidates.includes(id))
+  }
+  for (const id of ["visitor-loading", "visitor-signup"]) assert.ok(spec.sampling.historicalReuseCandidates.includes(id))
+})
+
+test("current full catalog pins current declarations and preserves historical claim wording", async () => {
+  const spec = await read(path.join(audit, "final-spec.json"))
+  const reconciliationPath = path.join(root, spec.reconciliationPath)
+  const bytes = await readFile(reconciliationPath)
+  const data = JSON.parse(bytes)
+  const inputs = [{ path: spec.reconciliationPath, sha256: hash(bytes) }]
+  for (const entry of data.testFiles) {
+    const bytes = await readFile(path.join(root, entry.path))
+    assert.equal(hash(bytes), entry.sha256, entry.path)
+    inputs.push({ path: entry.path, sha256: entry.sha256 })
+  }
+  for (const entry of [...data.assertions, ...data.phase0Regressions]) {
+    for (const reference of entry.focusedTests ?? []) {
+      if (!reference.declaration) continue
+      const lines = (await readFile(path.join(root, reference.path), "utf8")).split(/\r?\n/)
+      assert.equal(lines[reference.line - 1]?.trim(), reference.declaration, entry.id + ": " + reference.path)
+    }
+  }
+  for (const id of ["paylink-10", "paylink-11"]) {
+    const entry = data.assertions.find((entry) => entry.id === id)
+    assert.match(entry.historicalRequirement.focusedTests[0].declaration, /toast/)
+    assert.ok(entry.focusedTests.every((reference) => !reference.declaration.includes("toast")))
+    assert.match(entry.limits, /Notifications/)
+  }
+  const cells = expandCells(spec)
+  const plans = await Promise.all(spec.plans.map(async (entry) => {
+    const bytes = await readFile(path.join(root, entry.path))
+    const definition = JSON.parse(bytes)
+    return { ...entry, definition, sha256: hash(bytes), screenshots: expectedShots(definition) }
+  }))
+  assert.equal(cells.length, 435)
+  assert.equal(cells.filter((cell) => cell.record).length, 66)
+  assert.equal(cells.reduce((count, cell) => count + plans.find((plan) => plan.id === cell.planId).screenshots.length, 0), 2376)
+  // Synthetic approval/runtime records validate catalog structure only; no source is frozen or approved.
+  const manifest = { ...spec, plans, cells, schemaVersion: 1, createdAt: "2026-09-01T12:00:00Z", source: { commit, tree: commit },
+    sourceApproval: { commit, owner: "synthetic test", reference: "not approval" },
+    sourceApprovalInput: { path: "/tmp/synthetic-not-an-approval.json", sha256: "a".repeat(64) }, inputs,
+    reconciliation: { path: spec.reconciliationPath, sha256: hash(bytes), data },
+    runtimeInputs: spec.runtimeInputRoots.map((dir) => ({ path: dir + "/synthetic.js", sha256: "a".repeat(64), identitySha256: "a".repeat(64), normalization: "none" })),
+  }
+  assert.equal(validateManifest(manifest), manifest)
 })
 
 async function fixture(t) {

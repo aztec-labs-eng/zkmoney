@@ -68,7 +68,8 @@
     "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs",
     "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs",
     "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs",
-    "packages/web-wallet/test/demoUnlockGate.test.tsx"
+    "packages/web-wallet/test/demoUnlockGate.test.tsx",
+    "packages/web-wallet/test/flowCaptureFixtures.test.ts"
   ],
   "runtimeInputRoots": [
     "packages/core/dist",
@@ -142,7 +143,7 @@
     }
   ],
   "scope": "final-integrated",
-  "dependencyBase": "2002117de1d12ee52d867046f03e3f90337b3e2b",
+  "dependencyBase": "9deb388c2faeee1896ce252fdacaf31b1b65f54a",
   "plans": [
     {
       "id": "carousel-consent-allow",
@@ -3904,7 +3905,7 @@
     },
     {
       "id": "paylink-10",
-      "description": "Claim sign/progress handoff",
+      "description": "Claim sign/progress handoff. Current Notifications semantics and historical limits are recorded in assertions.json; planned coverage only.",
       "cellIds": [
         "paylink-claim/1280x832-dark",
         "paylink-claim/390x667-dark",
@@ -5959,5 +5960,6 @@
       "scan/reciprocal": "audit/scan-reciprocal",
       "transaction": "audit/transaction-details adds Received detail"
     }
-  }
+  },
+  "executionScope": "Usable current full catalog; no full-catalog run is authorized by this reference refresh. This wave executes design-fidelity-v1/spec.json only after separate source approval."
 }
