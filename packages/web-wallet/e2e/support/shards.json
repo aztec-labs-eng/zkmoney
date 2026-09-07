@@ -26,7 +26,7 @@
     },
     {
       "name": "onboarding passkey",
-      "specs": "onboarding/passkey-policy"
+      "specs": "onboarding/passkey-policy onboarding/session-cache"
     },
     {
       "name": "payments",
