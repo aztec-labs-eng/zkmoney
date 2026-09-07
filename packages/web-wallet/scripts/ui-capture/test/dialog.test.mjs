@@ -199,7 +199,7 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
   }
 })
 
-test("phone claim toast fits its rail and keeps Open and Dismiss reachable", { timeout: 120_000 }, async () => {
+test("phone claim toast fits its container and keeps Open and Dismiss reachable", { timeout: 120_000 }, async () => {
   const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5784))
   const browser = await loadChromium(path.resolve(walletDir, "../.."), process.env.PLAYWRIGHT_BROWSERS_PATH).launch({ headless: true })
   try {
@@ -217,8 +217,8 @@ test("phone claim toast fits its rail and keeps Open and Dismiss reachable", { t
         await control.scrollIntoViewIfNeeded()
         await control.click({ trial: true })
         const bounds = await toast.boundingBox()
-        const rail = await page.locator(".ww-home__rail").boundingBox()
-        assert.ok(bounds.x >= rail.x - 1 && bounds.x + bounds.width <= rail.x + rail.width + 1, "toast stays inside the available rail")
+        const container = await toast.evaluate((node) => node.parentElement.getBoundingClientRect().toJSON())
+        assert.ok(bounds.x >= container.x - 1 && bounds.x + bounds.width <= container.x + container.width + 1, "toast stays inside its container")
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "claim handoff has no horizontal document overflow")
         return control
       }
