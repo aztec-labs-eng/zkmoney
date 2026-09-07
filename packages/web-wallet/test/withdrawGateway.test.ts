@@ -169,6 +169,42 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     ).toEqual([BROADCAST_INTERACTION])
   })
 
+  it("persists the FPC cut and the confirm-time quote for the detail sheet", async () => {
+    const record = await submitSponsoredWithdrawal(
+      deps(),
+      RECIPIENT,
+      "120",
+      vi.fn(),
+      undefined,
+      "ETH",
+      {
+        amountOut: parseUnits("0.5", 18),
+        decimals: 18,
+      },
+    )
+
+    const stored = getWithdrawalStore().get(record.localId)
+    expect(stored?.swapFpcFundingCut).toBe("0") // the stubbed portal read
+    expect(stored?.swapEstimatedOut).toBe(parseUnits("0.5", 18).toString())
+    expect(stored?.swapOutputDecimals).toBe(18)
+  })
+
+  it("survives a missing quote — the swap fields land, the estimate stays unset", async () => {
+    const record = await submitSponsoredWithdrawal(
+      deps(),
+      RECIPIENT,
+      "120",
+      vi.fn(),
+      undefined,
+      "USDC",
+    )
+
+    const stored = getWithdrawalStore().get(record.localId)
+    expect(stored?.swapFpcFundingCut).toBe("0")
+    expect(stored?.swapEstimatedOut).toBeUndefined()
+    expect(stored?.swapOutputDecimals).toBeUndefined()
+  })
+
   it("fails before any record exists when the manifest names no factory", async () => {
     mockTuple.mockReturnValue({})
     await expect(

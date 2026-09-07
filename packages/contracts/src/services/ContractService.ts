@@ -24,7 +24,7 @@ import type {
   OxideEnvProfile,
   OxideEnvTuple,
 } from "@obsidion/core/types"
-import { requireNonZeroL1Address } from "@obsidion/core/oxide"
+import { pinnedEntryPolicy, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { getHardcodedArtifact, registerContractInPXE } from "./utils.js"
 import { OxideEnvRegistryClient } from "./OxideEnvRegistryClient.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
@@ -283,10 +283,10 @@ export class ContractService {
    * never fetches — consumers drive the lifecycle via initialize() (front-core
    * provider, relayer boot) and refresh() (failure / foreground / interval
    * triggers). Direct tuple consumers (TEE connect paths) must take enclaveUrl
-   * AND portal from ONE getCurrentTuple() snapshot. On mainnet the client
-   * enforces the strict prod manifest schema + fatal same-sha gitSha
-   * (requireProdSchema) so a wrong manifest fails closed rather than degrading
-   * to empty address rows with real funds.
+   * AND portal from ONE getCurrentTuple() snapshot. The client extracts under
+   * the shared pinned-entry policy: on mainnet the strict prod manifest schema
+   * + the fatal same-sha gitSha, so a wrong manifest fails closed rather than
+   * degrading to empty address rows with real funds.
    */
   public getOxideClient(): OxideEnvRegistryClient | null {
     if (!this.oxideProfile) return null
@@ -294,7 +294,10 @@ export class ContractService {
       this.oxideClient = new OxideEnvRegistryClient({
         profile: this.oxideProfile,
         fetchFunction: this.fetch,
-        requireProdSchema: this.network === Network.MAINNET,
+        extractOptions: pinnedEntryPolicy({
+          network: this.network,
+          expectedGitSha: this.oxideProfile.expectedGitSha,
+        }),
       })
     }
     return this.oxideClient
@@ -747,5 +750,4 @@ export class ContractService {
       throw error
     }
   }
-
 }

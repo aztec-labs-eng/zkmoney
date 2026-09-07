@@ -10,11 +10,15 @@ import {
 } from "./schema.js"
 
 /**
- * A consumer's baked config shrinks to {profileUrl, version?}. Every failure is fatal — a client
- * that cannot resolve its profile says so at boot rather than degrading to stale config.
+ * A consumer's baked config shrinks to {profileUrl, version?}. Every failure is typed and fatal —
+ * a client that cannot resolve its profile says so at boot rather than degrading to stale config.
+ * One code is set apart: `UNREACHABLE` means the server never answered, and it is the only failure
+ * a consumer may cover with a document it baked in at build time. An answer — any 4xx — never
+ * falls back, because this store answers a missing key with 403.
  */
 
 export type ConfigProfileErrorCode =
+  | "UNREACHABLE"
   | "HTTP_ERROR"
   | "NOT_FOUND"
   | "INVALID_PROFILE"
@@ -23,10 +27,7 @@ export type ConfigProfileErrorCode =
   | "UNSUPPORTED_VERSION_SCHEMA"
 
 export class ConfigProfileError extends Error {
-  constructor(
-    readonly code: ConfigProfileErrorCode,
-    message: string,
-  ) {
+  constructor(readonly code: ConfigProfileErrorCode, message: string) {
     super(message)
     this.name = "ConfigProfileError"
   }
@@ -37,14 +38,6 @@ export interface FetchProfileOptions {
   now?: () => Date
   /** Bounds the fetch. A wallet blocked on a hung connection has no way forward. */
   timeoutMs?: number
-  /**
-   * Gates the advisory pin check: document-named I/O must not fire for a document the caller is
-   * about to reject. No identity expectation → vouch with `oxideEntryPinCheck: true`; `false`
-   * disables.
-   */
-  expectedProfileId?: string
-  expectedNetwork?: string
-  oxideEntryPinCheck?: boolean
 }
 
 /** Long enough for a cold CDN edge on a slow phone; short enough that a hang reaches the retry UI. */
@@ -86,6 +79,36 @@ function parseWireProfile(data: unknown): ConfigProfile {
   }
 }
 
+/** A 4xx is the server answering; every other non-OK status (5xx, 0, out of range) is silence. */
+const isClientError = (status: number) => status >= 400 && status <= 499
+
+/**
+ * The acceptance rulebook for a document however it arrived — fetched, or baked into a bundle at
+ * build time: the wire-tolerant parse, then expiry against the caller's clock.
+ */
+export function parseServedProfile(
+  data: unknown,
+  options: { now?: () => Date } = {},
+): ConfigProfile {
+  const now = options.now ?? (() => new Date())
+  let profile: ConfigProfile
+  try {
+    profile = parseWireProfile(data)
+  } catch (e) {
+    if (e instanceof z.ZodError) {
+      throw new ConfigProfileError("INVALID_PROFILE", `schema violations:\n${formatProfileIssues(e)}`)
+    }
+    throw e
+  }
+  if (profile.expiresAt && Date.parse(profile.expiresAt) <= now().getTime()) {
+    throw new ConfigProfileError(
+      "EXPIRED",
+      `profile "${profile.profileId}" expired at ${profile.expiresAt}`,
+    )
+  }
+  return profile
+}
+
 export async function fetchConfigProfile(
   profileUrl: string,
   options: FetchProfileOptions = {},
@@ -99,7 +122,7 @@ export async function fetchConfigProfile(
   const controller = new AbortController()
   const expiry = setTimeout(() => controller.abort(), timeoutMs)
   const timedOut = (e: unknown) =>
-    controller.signal.aborted ? `no response within ${timeoutMs}ms` : (e as Error).message
+    controller.signal.aborted ? `no complete response within ${timeoutMs}ms` : (e as Error).message
 
   let data: unknown
   try {
@@ -113,104 +136,26 @@ export async function fetchConfigProfile(
     }
     if (!response.ok) {
       throw new ConfigProfileError(
-        "HTTP_ERROR",
+        isClientError(response.status) ? "HTTP_ERROR" : "UNREACHABLE",
         `profile fetch returned ${response.status} for ${profileUrl}`,
       )
     }
     try {
       data = await response.json()
     } catch (e) {
-      if (controller.signal.aborted) throw e
-      throw new ConfigProfileError("INVALID_PROFILE", `profile is not JSON: ${(e as Error).message}`)
+      // Abort is checked first: a body cut off by the deadline can surface as a SyntaxError.
+      // Only a fully received body that is not JSON is invalid; a terminated stream is unreachable.
+      if (controller.signal.aborted || !(e instanceof SyntaxError)) throw e
+      throw new ConfigProfileError("INVALID_PROFILE", `profile is not JSON: ${e.message}`)
     }
   } catch (e) {
     if (e instanceof ConfigProfileError) throw e
-    throw new ConfigProfileError("HTTP_ERROR", `profile fetch failed: ${timedOut(e)}`)
+    throw new ConfigProfileError("UNREACHABLE", `profile fetch failed: ${timedOut(e)}`)
   } finally {
     clearTimeout(expiry)
   }
 
-  let profile: ConfigProfile
-  try {
-    profile = parseWireProfile(data)
-  } catch (e) {
-    if (e instanceof z.ZodError) {
-      throw new ConfigProfileError("INVALID_PROFILE", `schema violations:\n${formatProfileIssues(e)}`)
-    }
-    throw e
-  }
-
-  if (profile.expiresAt && Date.parse(profile.expiresAt) <= now().getTime()) {
-    throw new ConfigProfileError(
-      "EXPIRED",
-      `profile "${profile.profileId}" expired at ${profile.expiresAt}`,
-    )
-  }
-
-  // Fire-and-forget: no boot latency, no failure mode; identity-gated per FetchProfileOptions.
-  const identityMatches =
-    (options.expectedProfileId === undefined || options.expectedProfileId === profile.profileId) &&
-    (options.expectedNetwork === undefined || options.expectedNetwork === profile.network)
-  const identityKnown = options.expectedProfileId !== undefined
-  if (
-    options.oxideEntryPinCheck !== false &&
-    identityMatches &&
-    (identityKnown || options.oxideEntryPinCheck === true)
-  ) {
-    void checkOxideEntryPin(profile, fetchImpl)
-  }
-
-  return profile
-}
-
-/**
- * Advisory: warns when oxide has published since the live version was pinned. Warn-only by
- * construction — a publish is not proof anything moved, and every non-comparable state is
- * silence. Checks the version `current` names.
- */
-/** A probe, not a dependency; aborting also frees the socket a short-lived CLI would hang on. */
-const ADVISORY_TIMEOUT_MS = 5_000
-
-export async function checkOxideEntryPin(
-  profile: ConfigProfile,
-  fetchImpl: typeof fetch = fetch,
-  warn: (message: string) => void = console.warn,
-): Promise<void> {
-  const controller = new AbortController()
-  const expiry = setTimeout(() => controller.abort(), ADVISORY_TIMEOUT_MS)
-  // In Node an armed timer holds the event loop open; the advisory must never be the last thing
-  // keeping a finished process alive. Browsers return a number, hence the guard.
-  ;(expiry as { unref?: () => void }).unref?.()
-  try {
-    const entry = profile.versions[profile.current]
-    // An entry schema this build does not speak may not carry an oxide pointer at all.
-    if (!entry || !isSupportedVersion(entry)) return
-    const oxide = entry.oxide
-    const recorded = oxide.expectedEntryTimestamp
-    // The epoch instant is the not-yet-recorded sentinel.
-    if (Date.parse(recorded) === 0) return
-    const response = await fetchImpl(oxide.manifestUrl, {
-      headers: { accept: "application/json" },
-      signal: controller.signal,
-    })
-    if (!response.ok) return
-    const manifest = (await response.json()) as {
-      versions?: Record<string, { current?: { timestamp?: unknown } }>
-    }
-    const live = manifest?.versions?.[oxide.stack]?.current?.timestamp
-    if (typeof live !== "string" || Number.isNaN(Date.parse(live))) return
-    if (Date.parse(live) !== Date.parse(recorded)) {
-      warn(
-        `[config-client] oxide ${oxide.stack}.current was published ${live}, after profile ` +
-          `"${profile.profileId}" version "${profile.current}" pinned ${recorded} — compare the ` +
-          "live entry against the pinned deployment before trusting it",
-      )
-    }
-  } catch {
-    // Advisory: never surface a failure of the check itself.
-  } finally {
-    clearTimeout(expiry)
-  }
+  return parseServedProfile(data, { now })
 }
 
 export interface ResolvedVersion {
@@ -223,13 +168,18 @@ export interface ResolvedVersion {
  * (and reaches a published-but-not-yet-current version). An unknown-schema entry is refused
  * HERE, typed "app update required" — resolution is where an entry becomes config acted on.
  */
-export function resolveVersion(profile: ConfigProfile, versionIdOverride?: string): ResolvedVersion {
+export function resolveVersion(
+  profile: ConfigProfile,
+  versionIdOverride?: string,
+): ResolvedVersion {
   const versionId = versionIdOverride ?? profile.current
   // Own keys only; NOT_FOUND means absent — a junk-filled present slot classifies below.
   if (!Object.hasOwn(profile.versions, versionId)) {
     throw new ConfigProfileError(
       "VERSION_NOT_FOUND",
-      `version "${versionId}" is not in profile "${profile.profileId}" (${Object.keys(profile.versions).join(", ")})`,
+      `version "${versionId}" is not in profile "${profile.profileId}" (${Object.keys(
+        profile.versions,
+      ).join(", ")})`,
     )
   }
   const version = profile.versions[versionId]

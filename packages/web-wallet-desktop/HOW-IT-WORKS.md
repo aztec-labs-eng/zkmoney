@@ -153,8 +153,10 @@ Every page, script and image comes from the copy bundled inside the app — no w
 fetched from the internet.
 
 An internet connection is needed for the wallet to do its actual job: reading your balances and
-sending transactions on the network. It is also needed at startup: the app fetches its configuration
-(which contracts to talk to) from zk.money each time it opens, and will not start without it.
+sending transactions on the network. At startup the app also fetches its configuration (which
+contracts to talk to) from zk.money. If that service cannot be reached, the app starts on the copy
+of the configuration built into this release and shows a notice saying so — the configuration may be
+outdated until a reload finds the service again.
 
 ---
 

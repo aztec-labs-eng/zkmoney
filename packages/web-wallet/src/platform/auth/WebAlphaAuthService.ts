@@ -1,5 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { p256 } from "@noble/curves/p256"
+import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import { DOMAIN_SEPARATORS, deriveKeyFromSecret, type IStorageAdapter } from "@obsidion/front-core"
 import {
   getActiveCredentialId,
@@ -85,7 +86,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
     this.identityMap = new WebPasskeyIdentityMap(options.storage, options.rpId)
     this.rpId = options.rpId
-    this.rpName = options.rpName ?? "zk.money"
+    this.rpName = options.rpName ?? PASSKEY_RP_NAME
   }
 
   /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */

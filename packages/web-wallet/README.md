@@ -110,8 +110,13 @@ VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox
 
 The e2e suite bakes them in for you.
 
-A profile the app cannot resolve — unreachable, expired,
-naming another network, or a document identifying as something else — is a boot error with a
+`pnpm build` also fetches that document and bakes it into the bundle (`bakedConfigProfile.ts`),
+after running the checks the app runs at boot; a build with the URL set fails if the document
+cannot be fetched or would be refused. `pnpm dev` bakes nothing. At boot the app fetches the live
+document as always and uses the baked copy only when the config service cannot be reached —
+network failure, timeout, or a 5xx — showing a notice that the configuration may be outdated. A
+profile the server *answers* with but the app cannot accept — a 404, an expired document, one
+naming another network, or one identifying as something else — is still a boot error with a
 retry, never a boot on values nobody chose.
 
 ### X sign-in
@@ -193,6 +198,10 @@ non-`/assets/` paths only (a missing asset 404s — `index.html` served where `s
 expected hangs the PXE boot), no CSP, and per-file-class cache headers set at upload by
 `.github/scripts/web-wallet-publish.sh`.
 
+Every build writes `dist/build-target.json`: the profile pair it was built against and, under
+`bakedProfile`, the document it baked (`profileId`, `network`, `current`, `publishedAt`, the
+version's git sha, a hash of the payload) — the way to see what configuration a deployed bundle carries offline.
+
 `/svc/*` routes to a generic proxy Lambda whose route table lives in SSM
 (`web-wallet/PROXY_ROUTES`, seeded via `iac/scripts/seed-secrets.sh` from
 `iac/secrets/manifest.json`): `/svc/predicate/v2/attestation` forwards to Predicate with the
@@ -236,9 +245,6 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `wallet.staging.zk.money` — MUST be the CDN alias or a registrable-domain suffix of it (e.g. `staging.zk.money`, which shares passkeys with PR previews); passkeys bind to it permanently |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                          |
-| `WEB_WALLET_OXIDE_MANIFEST_URL`          | var    | `VITE_OXIDE_MANIFEST_URL`          | unset on staging (testnet has a baked profile); REQUIRED on production (mainnet bakes none)                                     |
-| `WEB_WALLET_OXIDE_VERSION`               | var    | `VITE_OXIDE_VERSION`               | unset on staging; required on production                                                                                        |
-| `WEB_WALLET_OXIDE_EXPECTED_GIT_SHA`      | var    | `VITE_OXIDE_EXPECTED_GIT_SHA`      | unset on staging; required on production (the mainnet manifest gate is fatal-on-sha)                                            |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
 
 There is no Predicate API key setting — the key lives in SSM and the proxy injects it
@@ -327,8 +333,7 @@ One-time setup, two halves:
 2. Copy the staging environment's `WEB_WALLET_*` values to Actions **variables** in the `Preview` environment named
    `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,REGISTRY_URL,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
    `WEB_WALLET_PREVIEW_PREDICATE_{VERIFICATION_HASH,CHAIN}`, plus
-   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money` (`WEB_WALLET_PREVIEW_OXIDE_*` only if staging
-   sets them). The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The RP ID is computed per PR, never configured. Values beginning with `REPLACE_ME_` fail the configuration guard.
+   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money`. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The RP ID is computed per PR, never configured. Values beginning with `REPLACE_ME_` fail the configuration guard.
 
 The L1 RPC is dialed straight from the browser — the accounts, the Registry and the bridged ERC-20
 all live on Sepolia, and nothing proxies them. The load is small enough for a free tier: the wallet

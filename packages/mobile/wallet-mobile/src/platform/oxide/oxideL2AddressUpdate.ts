@@ -1,14 +1,14 @@
 /**
  * Post-migration L2-address self-heal (plan U2). Lands a gasless
- * `Registry.updateUserL2Address` through the account-service so a migrated
- * account's resolver record stops naming its old-generation rollup version and
- * incoming deposits resolve to the new generation.
+ * `AccountMetadataRegistry.updateL2Address` through the account-service so a
+ * migrated account's resolver record stops naming its old-generation rollup
+ * version and incoming deposits resolve to the new generation.
  *
  * The account is already onboarded (this fires on the registered-but-stale
  * branch), so it is the sponsored-op tail only — NO deploy, name claim, or r1
  * ceremony: build the single-call batch → sponsor → adopt the sponsored fields →
  * sign with the account's active key → bundle → poll the receipt for the
- * locally-signed hash → re-read the Registry record. The op is the single shape
+ * locally-signed hash → re-read the user record. The op is the single shape
  * `opAllowlist` sanctions for updates.
  */
 import type { Address, Hex } from "viem"
@@ -16,7 +16,7 @@ import {
   buildUserOp,
   dummyR1Signature,
   encodeExecuteBatch,
-  encodeUpdateUserL2Address,
+  encodeUpdateL2Address,
 } from "@oxide/l1-contracts"
 import type { UserOpJson } from "@obsidion/front-core"
 import {
@@ -28,7 +28,8 @@ import {
 } from "@obsidion/front-core"
 
 export interface OxideL2AddressUpdateDeps {
-  registry: Address
+  /** The AccountMetadataRegistry holding the user record — the call target and the post-verify read. */
+  accountMetadataRegistry: Address
   entryPoint: Address
   /** The phone's L1 OxideAccount (already predicted by the caller). */
   oxideAccount: Address
@@ -49,27 +50,39 @@ export interface OxideL2AddressUpdateDeps {
   accountService: Pick<AccountServiceClient, "sponsor" | "bundle" | "receipt">
   /** Registers/returns this device's account-service App-Attest keyId (gates the routes). */
   attest: { ensureRegisteredKey(): Promise<string> }
-  l1: Pick<OxideL1Reader, "getAccountNonce" | "getUser" | "getUserOpHash">
+  l1: Pick<OxideL1Reader, "getAccountNonce" | "readUserRecord" | "getUserOpHash">
   /** Delay between receipt polls; defaults to real setTimeout, injectable for tests. */
   sleep?: (ms: number) => Promise<void>
 }
 
 const eqHex = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
-// ~10s budget (5 x 2s) for the Registry read to reflect the just-landed op.
+// ~10s budget (5 x 2s) for the record read to reflect the just-landed op.
 const POST_VERIFY_MAX_RETRIES = 5
 const POST_VERIFY_RETRY_DELAY_MS = 2000
 
 export async function runOxideL2AddressUpdate(
   deps: OxideL2AddressUpdateDeps,
 ): Promise<{ oxideAccount: Address }> {
-  const { registry, entryPoint, oxideAccount, l2Address, rollupVersion, accountService, l1 } = deps
+  const {
+    accountMetadataRegistry,
+    entryPoint,
+    oxideAccount,
+    l2Address,
+    rollupVersion,
+    accountService,
+    l1,
+  } = deps
   const sleep =
     deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
 
   const keyId = await deps.attest.ensureRegisteredKey()
 
   const calls = [
-    { target: registry, value: 0n, data: encodeUpdateUserL2Address(l2Address, rollupVersion) },
+    {
+      target: accountMetadataRegistry,
+      value: 0n,
+      data: encodeUpdateL2Address(oxideAccount, l2Address, rollupVersion),
+    },
   ]
   const callData = encodeExecuteBatch(calls)
   const nonce = await l1.getAccountNonce(entryPoint, oxideAccount)
@@ -100,22 +113,24 @@ export async function runOxideL2AddressUpdate(
   })
   const receipt = await waitForUserOpReceipt(accountService, localHash, sleep)
   if (!receipt.success) {
-    throw new Error(`updateUserL2Address op ${localHash} reverted on-chain (tx ${receipt.txHash})`)
+    throw new Error(`updateL2Address op ${localHash} reverted on-chain (tx ${receipt.txHash})`)
   }
 
-  // A successful receipt for the signed op is advisory: clear retry state only once the Registry
+  // A successful receipt for the signed op is advisory: clear retry state only once the registry
   // actually records the intended l2Address+rollupVersion, or stale routing can strand deposits.
   // Retry to absorb read lag, then fail closed so the next launch self-heals rather than believing
   // a repair that never landed.
   for (let attempt = 0; ; attempt++) {
-    const user = await l1.getUser(registry, oxideAccount)
-    if (eqHex(user.l2Address, l2Address) && user.rollupVersion === rollupVersion) {
+    const user = await l1.readUserRecord(accountMetadataRegistry, oxideAccount)
+    if (user && eqHex(user.l2Address, l2Address) && user.rollupVersion === rollupVersion) {
       return { oxideAccount }
     }
     if (attempt >= POST_VERIFY_MAX_RETRIES) {
       throw new Error(
-        `updateUserL2Address landed but Registry records l2Address ${user.l2Address} ` +
-          `and rollupVersion ${user.rollupVersion}, not ${l2Address} and ${rollupVersion}`,
+        user
+          ? `updateL2Address landed but the registry records l2Address ${user.l2Address} ` +
+            `and rollupVersion ${user.rollupVersion}, not ${l2Address} and ${rollupVersion}`
+          : `updateL2Address landed but ${oxideAccount} has no record in ${accountMetadataRegistry}`,
       )
     }
     await sleep(POST_VERIFY_RETRY_DELAY_MS)

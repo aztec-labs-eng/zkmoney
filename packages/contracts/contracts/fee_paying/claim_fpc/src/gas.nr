@@ -1,5 +1,9 @@
-/// Gas an entrypoint costs before any sponsored call. The value itself is `CLAIM_FPC_OVERHEAD_GAS`
-/// in main.nr -- an `#[abi(tag)]` global has to live in the contract module.
+use aztec::protocol::traits::{Deserialize, Serialize};
+use std::meta::derive;
+
+/// Gas an entrypoint or a gate costs before any sponsored call. The values themselves are the
+/// `#[abi(tag)]` globals in main.nr -- such a global has to live in the contract module.
+#[derive(Deserialize, Eq, Serialize)]
 pub struct OverheadGas {
     pub da_gas: u32,
     pub l2_gas: u32,

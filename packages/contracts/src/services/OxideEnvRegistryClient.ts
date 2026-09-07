@@ -1,29 +1,23 @@
-import type {
-  FetchFunction,
-  OxideEnvProfile,
-  OxideEnvTuple,
-} from "@obsidion/core/types"
+import type { FetchFunction, OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 
 // The canonical manifest validator + extractor live in the leaf package
 // (@obsidion/core/oxide), which carries zero @aztec/* weight, so strict
 // full-tuple consumers can share one copy. Re-exported here for consumers that
 // import them from this module.
 import {
+  type ExtractOxideEnvTupleOptions,
   OxideManifestValidationError,
-  extractOxideEnvTuple,
+  extractPinnedOxideEnvTuple,
 } from "@obsidion/core/oxide"
 
-export { OxideManifestValidationError, extractOxideEnvTuple }
+export { OxideManifestValidationError, extractPinnedOxideEnvTuple }
 
-// OxideEnvRegistryClient — runtime consumer of oxide's hosted env-registry
-// manifest (schema v2 or v3). Resolves one atomic tuple per fetch: the
-// attestation-coupled enclaveUrl ↔ portal ↔ pcr0 triple comes from
-// `versions.<pinned>.current` (FleetSigner.connect verifies the enclave
-// against the on-chain portal binding), so those must never be mixed across
-// snapshots. `dev.json` sources token / certManager / nitroValidator
-// from a top-level `shared` block (current fallback for staging.json's flat
-// layout). Only `current` is read for the attestation triple — `history[]`
-// entries point at dead enclaves within hours.
+// OxideEnvRegistryClient — runtime consumer of oxide's hosted v4 manifest. Resolves one atomic
+// tuple per fetch: the entry in `deployments[]` whose `portal` the profile pins. The
+// attestation-coupled enclaveUrl ↔ portal ↔ pcr0 triple (FleetSigner.connect verifies the
+// enclave against the on-chain portal binding) must never be mixed across snapshots, so the
+// tuple is frozen and replaced whole. Other entries on the pinned rollup are migration sources,
+// never attestation sources — their enclaves may be dead.
 //
 // Layering note: a pure HTTP client would normally live in front-core per
 // CLAUDE.md's decision tree. It lives here because ContractService (contracts
@@ -70,20 +64,19 @@ export interface OxideEnvRegistryClientDeps {
   /** Fetch timeout override (ms). */
   timeoutMs?: number
   /**
-   * Mainnet: enforce the strict prod manifest schema + fatal same-sha gitSha on
-   * every applied tuple, so a wrong/partial manifest fails
-   * closed instead of degrading to empty registry rows with real funds. Off
-   * (default) keeps the lenient tuple + non-blocking gitSha-drift WARN used on
-   * testnet/staging.
+   * The pinned-entry policy the caller derived (`pinnedEntryPolicy`), forwarded unchanged to
+   * every extraction: on mainnet the strict prod schema + the fatal same-sha gate, so a
+   * wrong/partial manifest fails closed instead of degrading to empty registry rows with real
+   * funds; undefined keeps the lenient tuple + the non-blocking gitSha-drift WARN.
    */
-  requireProdSchema?: boolean
+  extractOptions?: ExtractOxideEnvTupleOptions
 }
 
 export class OxideEnvRegistryClient {
   private readonly profile: OxideEnvProfile
   private readonly fetchImpl: FetchFunction
   private readonly timeoutMs: number
-  private readonly requireProdSchema: boolean
+  private readonly extractOptions: ExtractOxideEnvTupleOptions | undefined
 
   private appliedTuple: OxideEnvTuple | null = null
   private appliedTimestampMs: number | null = null
@@ -106,7 +99,7 @@ export class OxideEnvRegistryClient {
     this.profile = deps.profile
     this.fetchImpl = deps.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
     this.timeoutMs = deps.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS
-    this.requireProdSchema = deps.requireProdSchema ?? false
+    this.extractOptions = deps.extractOptions
   }
 
   getProfile(): OxideEnvProfile {
@@ -181,12 +174,10 @@ export class OxideEnvRegistryClient {
           throw new Error(`oxide env registry: HTTP ${response.status}`)
         }
         const manifest: unknown = await response.json()
-        const { tuple, timestampMs } = extractOxideEnvTuple(
+        const { tuple, timestampMs } = extractPinnedOxideEnvTuple(
           manifest,
-          this.profile.version,
-          this.requireProdSchema
-            ? { requireProdSchema: true, expectedGitSha: this.profile.expectedGitSha }
-            : undefined,
+          this.profile,
+          this.extractOptions,
         )
         if (this.disposed) return
         this.failureMode = null
@@ -197,7 +188,7 @@ export class OxideEnvRegistryClient {
           this.failureMode = "manifest-incompatible"
           console.error(
             `[OxideEnvRegistryClient] manifest at ${this.profile.manifestUrl} is incompatible ` +
-              `(pinned version "${this.profile.version}") — app update may be required: ${error.message}`,
+              `(pinned ${this.pinLabel()}) — app update may be required: ${error.message}`,
           )
         } else {
           // A transient fetch failure must not mask a manifest already proven
@@ -207,7 +198,9 @@ export class OxideEnvRegistryClient {
           // instead of failing loud. Keep the actionable classification. Scoped to
           // the prod gate so testnet/sandbox failure classification is unchanged.
           const keepIncompatible =
-            this.requireProdSchema && this.failureMode === "manifest-incompatible" && !this.appliedTuple
+            this.extractOptions?.requireProdSchema === true &&
+            this.failureMode === "manifest-incompatible" &&
+            !this.appliedTuple
           if (!keepIncompatible) {
             this.failureMode = "fetch-failed"
           }
@@ -238,6 +231,10 @@ export class OxideEnvRegistryClient {
     this.subscribers.clear()
   }
 
+  private pinLabel(): string {
+    return `portal ${this.profile.portal}`
+  }
+
   private applyLive(tuple: OxideEnvTuple, timestampMs: number): void {
     // Monotonic apply (R13): a tuple older than the applied one is stale-edge
     // noise (CloudFront edges can briefly disagree post-roll) — never applied,
@@ -262,7 +259,7 @@ export class OxideEnvRegistryClient {
     if (this.appliedTuple) this.warnOnGitShaDrift(this.appliedTuple)
     if (changed && this.appliedTuple) {
       console.log(
-        `[OxideEnvRegistryClient] applied tuple for "${this.profile.version}": ` +
+        `[OxideEnvRegistryClient] applied tuple for ${this.pinLabel()}: ` +
           `gitSha=${this.appliedTuple.gitSha} rollupVersion=${this.appliedTuple.rollupVersion} ` +
           `portal=${this.appliedTuple.portal} enclaveUrl=${this.appliedTuple.enclaveUrl}`,
       )
@@ -306,10 +303,7 @@ export class OxideEnvRegistryClient {
 
   private scheduleRetry(): void {
     if (this.disposed || this.retryTimer) return
-    const base = Math.min(
-      RETRY_INITIAL_DELAY_MS * 2 ** this.retryAttempt,
-      RETRY_MAX_DELAY_MS,
-    )
+    const base = Math.min(RETRY_INITIAL_DELAY_MS * 2 ** this.retryAttempt, RETRY_MAX_DELAY_MS)
     const jitter = base * RETRY_JITTER_RATIO * (Math.random() * 2 - 1)
     const delay = Math.max(0, Math.round(base + jitter))
     this.retryAttempt += 1

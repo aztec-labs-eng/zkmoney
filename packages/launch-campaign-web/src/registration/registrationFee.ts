@@ -3,19 +3,17 @@
  * Campaign). The AUTHORITATIVE amounts are on-chain immutables (`AccountRegistry.REGISTRATION_MIN` /
  * `REGISTRATION_FEE`) the wallet reads at deposit time; this standalone site can't read the chain, so
  * it shows the deployment's configured quote (`VITE_REGISTRATION_*`) and otherwise falls back to the
- * values mirrored from `@obsidion/core/constants`.
+ * values in `@obsidion/core/constants`.
  *
  * The split is a $5 activation minimum plus a $10 tag fee — $15 to register without earning the tag,
  * $5 with it, since earning signs the fee away and never the minimum.
  */
 
+import {
+  REGISTRATION_FEE as CORE_REGISTRATION_FEE,
+  REGISTRATION_MIN as CORE_REGISTRATION_MIN,
+} from "@obsidion/core/constants"
 import { formatUnits } from "viem"
-
-// Byte-for-byte `@obsidion/core/constants`. Mirrored, not imported, so this standalone package
-// pulls none of core's @aztec peer-dep tree — which also means nothing detects a divergence, so
-// change these in the same commit as core's.
-const CORE_REGISTRATION_MIN = 5n * 10n ** 18n
-const CORE_REGISTRATION_FEE = 10n * 10n ** 18n
 
 function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
   if (!raw) return fallback

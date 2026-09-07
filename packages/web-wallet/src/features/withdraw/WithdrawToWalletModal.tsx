@@ -158,6 +158,10 @@ export function WithdrawToWalletModal({
         },
         walletName,
         receiveAsset,
+        // Only a real swap quote is worth persisting — the direct route's "quote" is the input.
+        !receiveOption.direct && quote.status === "ready"
+          ? { amountOut: quote.amountOut, decimals: quote.decimals }
+          : undefined,
       )
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
@@ -220,9 +224,18 @@ export function WithdrawToWalletModal({
           <b>{valid ? usd(parsed) : "$--"}</b>
         </div>
       )}
+      {/* The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip), so the swap
+          route shows it whole; only the processor tip is added on top of the typed amount, the
+          rest comes out of it before the swap. */}
       <div className="ww-deposit__fact">
         <span>Fee</span>
-        <b>+{usdFigure(WITHDRAW_TIP_DISPLAY)}</b>
+        <b>
+          {receiveOption.direct
+            ? `+${usdFigure(WITHDRAW_TIP_DISPLAY)}`
+            : swapMinimumAtomic > 0n
+            ? usdFigure(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS))
+            : "$--"}
+        </b>
       </div>
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">

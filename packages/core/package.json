@@ -24,7 +24,8 @@
   "scripts": {
     "build": "rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm run build && node --test test/mskPrf.test.mjs"
   },
   "peerDependencies": {
     "@aztec/aztec.js": "v5.2.0",

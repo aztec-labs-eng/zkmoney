@@ -44,7 +44,8 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../src/ui/PayModalChrome", () => ({ PayModalChrome: () => null }))
-vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => ({}) }))
+const deps = {}
+vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 const showReportableError = vi.fn()
 vi.mock("../src/errors/errorModal", () => ({
@@ -57,7 +58,7 @@ vi.mock("../src/features/notifications/txProgress", () => ({
 }))
 
 type Stage = (s: string) => void
-type Opts = { onLink?: (l: unknown) => void }
+type Opts = { onLink?: (l: unknown) => void; voucher?: boolean }
 const link = {
   url: "https://wallet/link#frag",
   fragment: "frag",
@@ -70,7 +71,9 @@ const createSponsoredLink = vi.fn(
     txHash: "0xcreate",
   }),
 )
+const voucherAvailable = vi.fn(async () => true)
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
+  voucherAvailable: () => voucherAvailable(),
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   hasPendingDeposits: () => false,
   createSponsoredLink: (...a: Parameters<typeof createSponsoredLink>) => createSponsoredLink(...a),
@@ -88,6 +91,7 @@ describe("NewLinkScreen", () => {
   let root: Root
 
   beforeEach(async () => {
+    voucherAvailable.mockResolvedValue(true)
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -159,6 +163,22 @@ describe("NewLinkScreen", () => {
     expect(progress.done).toHaveBeenCalledWith("0xcreate")
     expect(navigate).toHaveBeenCalledOnce()
   })
+
+  it.each([true, false])(
+    "preserves the voucher decision (%s) alongside the link hand-off",
+    async (voucher) => {
+      voucherAvailable.mockResolvedValue(voucher)
+      await reachCreate()
+      await act(async () => button("Create paylink")?.click())
+      expect(createSponsoredLink).toHaveBeenCalledWith(
+        deps,
+        "25",
+        expect.any(Function),
+        expect.objectContaining({ voucher, onLink: expect.any(Function) }),
+      )
+      expect(progress.done).toHaveBeenCalledWith("0xcreate")
+    },
+  )
 
   it("a create that never signs hands off when it lands", async () => {
     await reachCreate()

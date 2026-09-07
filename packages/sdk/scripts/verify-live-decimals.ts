@@ -22,20 +22,20 @@
  *     the read stays artifact-backed.
  *
  * Run:
- *   SEPOLIA_RPC_URL=<live-rpc> AZTEC_NODE_URL=<testnet-node> \
+ *   SEPOLIA_RPC_URL=<live-rpc> AZTEC_NODE_URL=<testnet-node> OXIDE_PORTAL=<portal> \
  *   pnpm --filter @obsidion/sdk verify-live-decimals
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { extractOxideEnvTuple, getHardcodedArtifact } from "@obsidion/contracts"
+import { extractPinnedOxideEnvTuple, getHardcodedArtifact } from "@obsidion/contracts"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { createPublicClient, http } from "viem"
 import type { Address } from "viem"
 import { sepolia } from "viem/chains"
 
 const MANIFEST_URL =
-  process.env.OXIDE_MANIFEST_URL ?? "https://d1g9k2awa2mp7i.cloudfront.net/staging.json"
-const MANIFEST_VERSION = process.env.OXIDE_VERSION ?? "v4"
+  process.env.OXIDE_MANIFEST_URL ?? "https://d1g9k2awa2mp7i.cloudfront.net/staging.v4.json"
+const PORTAL = process.env.OXIDE_PORTAL
 // Staging's L2 lives on the testnet Aztec node (same node the class-id sentinel reads).
 const DEFAULT_AZTEC_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 
@@ -80,12 +80,13 @@ async function readL2Decimals(l2Token: string): Promise<number> {
 }
 
 async function main(): Promise<void> {
+  if (!PORTAL) throw new Error("missing OXIDE_PORTAL — the manifest is pinned by portal")
   const res = await fetch(MANIFEST_URL)
   if (!res.ok) {
     throw new Error(`manifest fetch failed: HTTP ${res.status} (${MANIFEST_URL})`)
   }
-  const { tuple } = extractOxideEnvTuple(await res.json(), MANIFEST_VERSION)
-  console.log(`[verify-live-decimals] manifest=${MANIFEST_URL} version=${MANIFEST_VERSION}`)
+  const { tuple } = extractPinnedOxideEnvTuple(await res.json(), { portal: PORTAL })
+  console.log(`[verify-live-decimals] manifest=${MANIFEST_URL} portal=${PORTAL}`)
   console.log(`[verify-live-decimals] L1 token=${tuple.token} L2 l2Token=${tuple.l2Token}`)
 
   const [l1Decimals, l2Decimals] = await Promise.all([

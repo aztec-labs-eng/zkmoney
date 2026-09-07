@@ -11,7 +11,7 @@ import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 
 import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { newestPortal, sandboxTuple } from "./sandboxManifest.js"
 
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -43,7 +43,8 @@ Options:
   --v5Url <url>        v5 band manifest (default: ${DEFAULT_V5_URL})
   --v4Path <path>      Fallback on-disk v4 manifest
   --v5Path <path>      Fallback on-disk v5 manifest
-  --versionKey <key>   Manifest versions.* key override for BOTH bands (default: prefer v4/v5 per band, else sole key)
+  --v4Portal <addr>    v4 band deployment to pin (default: the band's newest entry)
+  --v5Portal <addr>    v5 band deployment to pin (default: the band's newest entry)
   --dry-run            Print the pins without writing
   -h, --help           Show this help
 `)
@@ -64,23 +65,12 @@ async function loadManifest(url: string, path: string): Promise<unknown> {
   }
 }
 
-function versionKeyOf(manifest: unknown, override?: string, prefer?: string): string {
-  if (override) return override
-  const versions = (manifest as { versions?: Record<string, unknown> })?.versions
-  const keys = versions && typeof versions === "object" ? Object.keys(versions) : []
-  if (prefer && keys.includes(prefer)) return prefer
-  if (keys.length === 1) return keys[0]!
-  if (keys.includes("v5")) return "v5"
-  if (keys.includes("v4")) return "v4"
-  throw new Error(`manifest versions has ${keys.length} keys (${keys.join(", ")}); pass --versionKey`)
-}
-
-function pinsFrom(manifest: unknown, versionKey: string): BandPins {
-  const { tuple } = extractOxideEnvTuple(manifest, versionKey)
+function pinsFrom(manifest: unknown, portal: string): BandPins {
+  const tuple = sandboxTuple(manifest, portal)
   if (!L1_ADDRESS.test(tuple.portal)) throw new Error(`bad portal: ${tuple.portal}`)
   if (!L1_ADDRESS.test(tuple.token)) throw new Error(`bad token: ${tuple.token}`)
   if (!/^\d+$/.test(tuple.rollupVersion)) {
-    throw new Error(`manifest versions.${versionKey}.current.rollupVersion missing/non-numeric`)
+    throw new Error(`deployment ${portal} rollupVersion missing/non-numeric`)
   }
   return {
     portal: tuple.portal.toLowerCase(),
@@ -163,7 +153,8 @@ async function main(): Promise<void> {
       v5Url: { type: "string" },
       v4Path: { type: "string" },
       v5Path: { type: "string" },
-      versionKey: { type: "string" },
+      v4Portal: { type: "string" },
+      v5Portal: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -182,14 +173,12 @@ async function main(): Promise<void> {
   console.log("Loading v5 manifest...")
   const v5Manifest = await loadManifest(v5Url, v5Path)
 
-  const v4Key = versionKeyOf(v4Manifest, values.versionKey, "v4")
-  const v5Key = versionKeyOf(v5Manifest, values.versionKey, "v5")
-  const v4 = pinsFrom(v4Manifest, v4Key)
-  const v5 = pinsFrom(v5Manifest, v5Key)
+  const v4 = pinsFrom(v4Manifest, values.v4Portal ?? newestPortal(v4Manifest))
+  const v5 = pinsFrom(v5Manifest, values.v5Portal ?? newestPortal(v5Manifest))
 
   if (v4.token !== v5.token) {
     throw new Error(
-      `shared.token mismatch across bands (v4=${v4.token} v5=${v5.token}) — run the adopt-shared v5 deploy first`,
+      `token mismatch across bands (v4=${v4.token} v5=${v5.token}) — run the adopt-shared v5 deploy first`,
     )
   }
 

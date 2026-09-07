@@ -7,15 +7,15 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
 import {
-  buildAccountBatchCall,
+  type ClaimSponsorContext,
+  authorizeSponsoredBatch,
   chainInfoFields,
   contractClassWitness,
   registerSponsorFpc,
-  type ClaimSponsorContext,
+  giftVoucherInteraction,
 } from "./claimSponsor.js"
 import { buildOperationCall } from "./paylink/paylinkClaimSubmit.js"
 import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
-import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCall.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
@@ -1112,6 +1112,12 @@ export class PaylinkService extends ServiceBase {
       /** See `PaylinkInitParams.memo` / `senderTag`. */
       memo?: string
       senderTag?: string
+      /**
+       * Hand one use of the creator's allowance to the escrow as a single-use note on the named
+       * rail, so a link holder with no account can exit to Ethereum (`exitPaylinkWithVoucher`).
+       * Rides the create batch as `gift_voucher`, filling it to `MAX_SPONSORED_CALLS`.
+       */
+      voucher?: { railId: number }
     },
     sponsor: PaylinkSponsorContext,
     options?: {
@@ -1203,16 +1209,13 @@ export class PaylinkService extends ServiceBase {
       { caller: instance.address, action: pull },
       { chainId, version },
     )
-    const combinedWitness = await account
-      .getAuthProvider()
-      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
-
-    const accountCall = await buildAccountBatchCall(
+    const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
+      sponsor,
       user,
+      account.getAuthProvider(),
       [intentHash],
-      sponsor.subscribe?.setupPubkey,
     )
     const op = await buildSponsoredTeeOperation(
       {
@@ -1224,6 +1227,7 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract: token,
@@ -1240,10 +1244,22 @@ export class PaylinkService extends ServiceBase {
         // The funding pull may lazily consume the sender's unclaimed deposits.
         resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
         operationClassWitnesses: [await contractClassWitness(instance)],
-        accountCall,
-        intentHashes: [intentHash],
-        combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        ...authorized,
+        // The escrow is already in scope for its own notes, which the gift's tag also needs.
+        ...(args.voucher
+          ? {
+              teeUnsignedInteractions: [
+                giftVoucherInteraction(
+                  this.wallet,
+                  sponsor,
+                  user,
+                  instance.address,
+                  args.voucher.railId,
+                ),
+              ],
+            }
+          : {}),
+        gate: sponsor.subscribe?.gate,
       },
     )
 
@@ -1409,16 +1425,13 @@ export class PaylinkService extends ServiceBase {
       { caller: sponsor.fpcAddress, action: interaction },
       { chainId, version },
     )
-    const combinedWitness = await account
-      .getAuthProvider()
-      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
-
-    const accountCall = await buildAccountBatchCall(
+    const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
+      sponsor,
       user,
+      account.getAuthProvider(),
       [intentHash],
-      sponsor.subscribe?.setupPubkey,
     )
     const op = await buildSponsoredTeeOperation(
       {
@@ -1430,6 +1443,7 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract: token,
@@ -1451,10 +1465,8 @@ export class PaylinkService extends ServiceBase {
           },
         ),
         operationClassWitnesses: [await contractClassWitness(instance)],
-        accountCall,
-        intentHashes: [intentHash],
-        combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        ...authorized,
+        gate: sponsor.subscribe?.gate,
       },
     )
 
@@ -1516,16 +1528,13 @@ export class PaylinkService extends ServiceBase {
       { caller: sponsor.fpcAddress, action: refundInteraction },
       { chainId, version },
     )
-    const combinedWitness = await account
-      .getAuthProvider()
-      .createAuthWit(await computeIntentsOnlySignatureHash([refundIntentHash]))
-
-    const accountCall = await buildAccountBatchCall(
+    const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
+      sponsor,
       user,
+      account.getAuthProvider(),
       [refundIntentHash],
-      sponsor.subscribe?.setupPubkey,
     )
     const op = await buildSponsoredTeeOperation(
       {
@@ -1537,6 +1546,7 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract: token,
@@ -1558,10 +1568,8 @@ export class PaylinkService extends ServiceBase {
           },
         ),
         operationClassWitnesses: [await contractClassWitness(instance)],
-        accountCall,
-        intentHashes: [refundIntentHash],
-        combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        ...authorized,
+        gate: sponsor.subscribe?.gate,
       },
     )
 

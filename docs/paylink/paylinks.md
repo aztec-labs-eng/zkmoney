@@ -31,8 +31,8 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`)
 `PaylinkProcessorFactory` maps each to its processor (`DirectPaylinkProcessor`,
 `EmailPaylinkProcessor`).
 
-> The email flavour relies on a zkJWT proof that can be
-> [cached and reused](zkjwt-proof-caching.md), reducing repeat-verification cost.
+> The email flavour relies on a zkJWT proof that can be [cached and reused](zkjwt-proof-caching.md),
+> reducing repeat-verification cost.
 
 ## 2. Lifecycle
 
@@ -80,18 +80,19 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 
 - Both contracts are initializerless: their registered instance has `initHash = 0`, so the escrow
   address is a pure function of the key material. Deposit params are ordinary private calldata to
-  `deposit(...)`; after constructing every deposit effect, that function manually emits the
-  one-time private initialization nullifier. Claim, refund and note-sync entrypoints explicitly
-  assert initialization. `amount`/`token`/funder are transitively bound by the funding pull's
-  authwit; the claim window only shapes the creator's own note.
+  `deposit(...)`; after constructing every deposit effect, that function manually emits the one-time
+  private initialization nullifier. Claim, refund and note-sync entrypoints explicitly assert
+  initialization. `amount`/`token`/funder are transitively bound by the funding pull's authwit; the
+  claim window only shapes the creator's own note.
 - The escrow's `secret` and `taggingSecret` are derived from the creator's master secret and a
-  `(day, n, flavor)` nonce, under separate frozen domain separators (`deriveDeterministicPaylinkKeys`).
-  `n` is the first free slot that day for this flavor, probed via the candidate address's initialization nullifier
-  and the local PXE; two devices racing the same slot revert on the duplicate init nullifier and
-  the retry lands on `n + 1`. Flavor is mixed into the hash so a direct and an email paylink made on
-  the same day never share a secret. Creation requires a master secret (or bring-your-own `paylinkKeys`).
-- An **auth witness** built for the selected token authorizes the funding transfer (`sender →
-  escrow`). `deposit` performs the private-to-private transfer internally
+  `(day, n, flavor)` nonce, under separate frozen domain separators
+  (`deriveDeterministicPaylinkKeys`). `n` is the first free slot that day for this flavor, probed
+  via the candidate address's initialization nullifier and the local PXE; two devices racing the
+  same slot revert on the duplicate init nullifier and the retry lands on `n + 1`. Flavor is mixed
+  into the hash so a direct and an email paylink made on the same day never share a secret. Creation
+  requires a master secret (or bring-your-own `paylinkKeys`).
+- An **auth witness** built for the selected token authorizes the funding transfer
+  (`sender → escrow`). `deposit` performs the private-to-private transfer internally
   (`OxideToken::at(token_address).transfer(sender, paylink, amount, 0)`), and nullifies the sender's
   notes as part of the deposit.
 - Both deposit entrypoints take the funding `sender` explicitly, so the same call works when the
@@ -112,10 +113,10 @@ The URL fragment contains the reconstruction payload; there is no backend.
   the passkey prompt — and the claim then anchors on the escrow note's own creation tx; the memo
   read is keyed by that tx, so the creator's stored row upgrades to the tx-bearing link once it lands. The link is a
   bearer secret, so an encryption layer added no protection. `taggingPublicKey` is written
-  unconditionally and carries just the master tagging public key, since the other master public
-  keys are reconstructed from `secret`. For an email link, `email` is also plaintext in the
-  fragment (integer key `9`) so the claim UI can show which account to use. Anyone with the link can
-  read that email. The on-chain commitment, not this display value, enforces who can claim.
+  unconditionally and carries just the master tagging public key, since the other master public keys
+  are reconstructed from `secret`. For an email link, `email` is also plaintext in the fragment
+  (integer key `9`) so the claim UI can show which account to use. Anyone with the link can read
+  that email. The on-chain commitment, not this display value, enforces who can claim.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
 - **Fail-closed decode** — a hard ≤512-byte cap is enforced before CBOR decode; malformed,
@@ -131,48 +132,71 @@ Balance, token, and claim window are read from the on-chain note at claim time.
 
 ## 6. Claiming
 
-The recipient app decodes the plaintext fragment, generates the appropriate proof, and passes it into the
-contract:
+The recipient app decodes the plaintext fragment, generates the appropriate proof, and passes it
+into the contract:
 
 - **`paylinkDirect`** — no proof; bearer claim.
 - **`paylinkEmail`** — zkJWT derived from a Google/Apple sign-in; verified against the committed
-  packed email hash and issuer-scoped `OidcKeyRegistry`. Its `assert_valid(h_iss, aud_hash,
-  jwk_id, iat)` call also rejects the proof after the verified JWT `iat` plus 14 days.
+  packed email hash and issuer-scoped `OidcKeyRegistry`. Its
+  `assert_valid(h_iss, aud_hash, jwk_id, iat)` call also rejects the proof after the verified JWT
+  `iat` plus 14 days.
 
 Both contracts expose `claim(recipient, authwit_nonce)` (with the zkJWT fields prepended for the
 email flavour) under `#[authorize_once("recipient", "authwit_nonce")]`. A self-claim passes nonce
 `0`; a ClaimFPC-sponsored claim uses a fresh nonce and consumes the recipient's authwit, so the FPC
 can pay the fee without becoming the payout target.
 
-Email refunds similarly take `(sender, authwit_nonce)` under `#[authorize_once("sender",
-"authwit_nonce")]`, allowing ClaimFPC sponsorship without changing the refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard, so both flavors ride the sponsored rail.
+A recipient with no account can still cash a direct link out to Ethereum. The creator hands the link
+a **voucher** at creation: one use of their own ClaimFPC allowance, minted by `gift_voucher` as a
+single-use note the escrow owns on the FPC's `voucher` rail
+([Fee sponsorship §2.10](../fees/fpc.md#210-vouchers-a-subscription-minted-by-a-gift)). Whoever
+holds the link holds the escrow's keys, so `exitPaylinkWithVoucher` (`paylink/paylinkVoucher.ts`)
+builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to_l1` and nothing
+else: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
+still carries one. The email flavour's exit is not sponsored yet.
+
+In the web wallet every direct link is vouchered when the creator's allowance covers the gift
+(`voucherAvailable`, checked on the review sheet), and the link page offers a visitor with no
+account "Withdraw to Ethereum" beside signup whenever the escrow still holds a use
+(`useLinkVoucher`). The burn is recorded in the same withdrawal store as the wallet's own, with
+provenance `paylink-voucher` and the link's init hash, so the tracker walks it to `done` and
+reopening the link in the same browser shows the withdrawal's progress instead of "already claimed".
+
+Email refunds similarly take `(sender, authwit_nonce)` under
+`#[authorize_once("sender", "authwit_nonce")]`, allowing ClaimFPC sponsorship without changing the
+refund recipient. Direct refunds take the same `(sender, authwit_nonce)` pair under the same guard,
+so both flavors ride the registered rail.
 
 Claim status is derived from the paylink note's nullifier: read the deposit tx's first note hash,
 derive the app nullifier, silo it, and query the nullifier tree — present ⇒ consumed by claim or
 refund.
 
 Per-flavour claim orchestration lives in
-`paylink/claimServices/Paylink{Direct,Email}ClaimService.ts`, with shared submit
-helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
+`paylink/claimServices/Paylink{Direct,Email}ClaimService.ts`, with shared submit helpers in
+`paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
 
 ## 7. Known gaps & caveats
 
 - Email/JWT commitments use the packed-hash migration described in
   [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md), so old email links and cached proofs are not
   compatible.
-- **A creator can recover from the master secret alone.** `PaylinkService.recoverPaylinks` scans
-  the `(day, n, flavor)` grid, probes each candidate address's private initialization nullifier (public
+- **A creator can recover from the master secret alone.** `PaylinkService.recoverPaylinks` scans the
+  `(day, n, flavor)` grid, probes each candidate address's private initialization nullifier (public
   tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
   `refundPaylink` needs — no link, no local state. Paylinks created before the nonce derivation
   landed have random secrets and are refundable only from the local paylink row or link.
+- **An L2 claim or a refund orphans the voucher.** The gift costs the creator one use whether or not
+  the recipient exits to Ethereum; a link claimed on L2 or refunded leaves its voucher unspent.
 
 ## 8. Key files
 
-| Area                 | Path                                                                           |
-| -------------------- | ------------------------------------------------------------------------------ |
-| Service              | `packages/sdk/src/services/PaylinkService.ts`                                  |
-| Processor factory    | `packages/sdk/src/services/paylink/PaylinkProcessorFactory.ts`                 |
-| Processors           | `packages/sdk/src/services/paylink/processors/*PaylinkProcessor.ts`            |
-| Claim services       | `packages/sdk/src/services/paylink/claimServices/Paylink*ClaimService.ts`      |
-| Deposit/claim submit | `packages/sdk/src/services/paylink/paylink{Deposit,Claim}Submit.ts`            |
-| Noir contracts       | `packages/contracts/contracts/paylink/paylink_{direct,email}`                  |
+| Area                  | Path                                                                      |
+| --------------------- | ------------------------------------------------------------------------- |
+| Service               | `packages/sdk/src/services/PaylinkService.ts`                             |
+| Processor factory     | `packages/sdk/src/services/paylink/PaylinkProcessorFactory.ts`            |
+| Processors            | `packages/sdk/src/services/paylink/processors/*PaylinkProcessor.ts`       |
+| Claim services        | `packages/sdk/src/services/paylink/claimServices/Paylink*ClaimService.ts` |
+| Deposit/claim submit  | `packages/sdk/src/services/paylink/paylink{Deposit,Claim}Submit.ts`       |
+| Noir contracts        | `packages/contracts/contracts/paylink/paylink_{direct,email}`             |
+| Voucher + bearer exit | `packages/sdk/src/services/paylink/paylinkVoucher.ts`                     |
+| Web cash-out          | `packages/web-wallet/src/features/paylink/paylinkExit.ts`                 |

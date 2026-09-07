@@ -4,9 +4,9 @@
 locals {
   name_prefix = "obsidion-${var.env}"
 
-  # IAM namespaces only — the key-level surface lives in iac/secrets/manifest.json (GitHub
-  # Environments seed it; sync-secrets.sh is the only SSM writer). Task roles are scoped to
-  # /common/ plus their own service path.
+  # IAM namespaces only — the key-level surface is iac/secrets/manifest.json and
+  # iac/scripts/seed-secrets.sh writes those values. Task roles are scoped to /common/ plus their
+  # own service path.
   secret_services = concat(
     ["common", "account-service"],
     var.enable_oidc_jwk_cron ? ["oidc-jwk-cron"] : [],

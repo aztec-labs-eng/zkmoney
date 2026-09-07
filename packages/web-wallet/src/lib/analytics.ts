@@ -36,6 +36,8 @@ export type AnalyticsEvent =
   | "paylink_create_opened"
   | "paylink_create_amount_confirmed"
   | "paylink_create_submitted"
+  // A visitor with no account, on a link that can pay its own way out: which way they took it.
+  | "paylink_visitor_chose"
   // ── Pay-a-request funnel (ULT-734) ── `source` prop separates contact requests (XMTP row) from
   // request links. Amount ranges only; an any-amount link reports "any".
   | "request_created"

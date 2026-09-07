@@ -24,6 +24,7 @@ const ENV_KEYS = [
 const PROFILE_URL = "http://localhost:8083/profiles/sandbox.json"
 const CLASS_ID = `0x${"11".repeat(32)}`
 const FACTORY = `0x${"ab".repeat(20)}`
+const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 
 type Json = Record<string, unknown>
 
@@ -50,8 +51,7 @@ function sandboxProfile(overrides: Json = {}): Json {
         paylinkDomain: "http://localhost:5173",
         oxide: {
           manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-          stack: "v5",
-          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
+          portal: PORTAL,
         },
         contracts: {
           accountFactory: { address: FACTORY },
@@ -84,10 +84,9 @@ function testnetProfile(): Json {
         zkmoneyApiUrl: "https://api.example",
         paylinkDomain: "https://paylink.example",
         oxide: {
-          manifestUrl: "https://oxide.example/staging.json",
-          stack: "v5",
+          manifestUrl: "https://oxide.example/staging.v4.json",
+          portal: PORTAL,
           expectedGitSha: "a".repeat(40),
-          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: FACTORY },
@@ -143,7 +142,7 @@ describe("resolveConfig", () => {
     expect(cfg.snapshot.contracts.sponsorFPC?.classId).toBe(CLASS_ID)
     expect(cfg.oxidePointer).toEqual({
       manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-      version: "v5",
+      portal: PORTAL,
       expectedGitSha: undefined,
     })
     // Empty default — CLI auto-fetches rollup address from the Aztec node at runtime

@@ -1,0 +1,193 @@
+/**
+ * The bearer cash-out: burn a vouchered link's escrow straight to an Ethereum address, for a holder
+ * with no zk.money account.
+ *
+ * Nothing here touches an account. The escrow's keys come from the link, the fee comes from the
+ * voucher its creator gifted it, and the enclave co-signs the burn as it does every token
+ * operation. What the link cannot supply is the destination, so the address is screened at the
+ * commit point exactly as the wallet's own withdraw screens it.
+ *
+ * The burn lands in the shared withdrawal store, so oxide's relayer finalizes it and the tracker
+ * walks it to `done` like any other. Its provenance says nobody here owns the destination.
+ */
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import { formatUnits, type Address } from "viem"
+import {
+  decodePaylinkInline,
+  exitPaylinkWithVoucher,
+  nextOperationId,
+  paylinkVoucherUses,
+  type ContractService,
+  type ObsidionWallet,
+  type TeeSigner,
+} from "@obsidion/sdk"
+import {
+  DEFAULT_CONTRACTS,
+  tokenDecimalsForNetwork,
+  WALLET_TOKEN_SYMBOL,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
+import {
+  newWithdrawalLocalId,
+  type AddressScreener,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
+import { getConfig } from "../../config/env"
+import { withTimeout } from "../../lib/withTimeout"
+import { claimSponsorRail } from "../onboarding/accountSetup"
+import { RAIL_VOUCHER } from "../onboarding/rails"
+import { runUserFlow } from "../provingGate"
+import {
+  currentDeployment,
+  ensureWithdrawalTracker,
+  getWithdrawalStore,
+  publishedBurn,
+  type WithdrawStage,
+} from "../withdraw/withdrawGateway"
+
+/** Wallet + contracts + the enclave signer: everything a bearer exit needs, and no account. */
+export interface PaylinkExitDeps {
+  wallet: ObsidionWallet
+  contractService: ContractService
+  teeSigner: TeeSigner
+}
+
+/** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
+async function voucherDeps(deps: PaylinkExitDeps, fragment: string) {
+  const { sponsor } = await claimSponsorRail(deps, RAIL_VOUCHER)
+  return {
+    wallet: deps.wallet,
+    contractService: deps.contractService,
+    sponsor,
+    params: decodePaylinkInline(fragment),
+  }
+}
+
+/** Bound on the escrow read; the visitor page holds its CTAs until this settles. */
+const VOUCHER_READ_TIMEOUT_MS = 10_000
+
+/**
+ * Sponsored transactions this link's escrow still holds — how many cash-outs it can pay for. Zero
+ * for a link created without a voucher, and for one whose voucher has been spent. Registering the
+ * escrow in this PXE is part of the read, so it is slower than a plain simulation.
+ */
+export async function linkVoucherUses(deps: PaylinkExitDeps, fragment: string): Promise<number> {
+  const { params, ...rest } = await voucherDeps(deps, fragment)
+  return withTimeout(paylinkVoucherUses(rest, params), VOUCHER_READ_TIMEOUT_MS)
+}
+
+/** The link's escrow address hash — what a withdrawal record carries to name the link it came from. */
+export function linkEscrowInitHash(fragment: string): string {
+  return decodePaylinkInline(fragment).initHash.toString()
+}
+
+/** The escrow's balance as the link states it: what the burn takes, tip included. */
+export function linkEscrowAmount(fragment: string): bigint {
+  return decodePaylinkInline(fragment).amount
+}
+
+/** What the recipient is left with after the tip the portal pays whoever finalizes on L1. */
+export function cashOutNet(amountAtomic: bigint): bigint {
+  const net = amountAtomic - WITHDRAW_PROCESSOR_TIP
+  return net > 0n ? net : 0n
+}
+
+/** Bearer burns in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */
+const inFlight = new Map<string, Promise<WithdrawalRecord>>()
+
+/**
+ * Burn the link's escrow to `recipient`. Returns the persisted record, already mined on L2 and
+ * armed with the chain watcher; the L1 release is oxide's relayer, as for every withdrawal.
+ */
+export function cashOutLink(
+  deps: PaylinkExitDeps & { screener: AddressScreener },
+  fragment: string,
+  recipient: Address,
+  onStage?: (stage: WithdrawStage) => void,
+): Promise<WithdrawalRecord> {
+  const live = inFlight.get(fragment)
+  if (live) return live
+  const run = runUserFlow(() => cashOutLinkFlow(deps, fragment, recipient, onStage)).finally(() =>
+    inFlight.delete(fragment),
+  )
+  inFlight.set(fragment, run)
+  return run
+}
+
+async function cashOutLinkFlow(
+  deps: PaylinkExitDeps & { screener: AddressScreener },
+  fragment: string,
+  recipient: Address,
+  onStage?: (stage: WithdrawStage) => void,
+): Promise<WithdrawalRecord> {
+  onStage?.("building")
+  const store = getWithdrawalStore()
+  await store.load()
+
+  // Re-screen at the commit point, before the burn: oxide's relayer enforces the same policy when
+  // it batches, where a blocked recipient means a burned-but-never-finalized withdrawal. A screener
+  // throw (verdict unknown) aborts too — fail closed.
+  const verdict = await deps.screener.screen(recipient)
+  if (!verdict.compliant) {
+    throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
+  }
+
+  const { params, ...voucher } = await voucherDeps(deps, fragment)
+  const tokenAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
+  if (!tokenAddress) throw new Error("The token isn't available on this network")
+
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const operationId = nextOperationId("paylink-claim")
+  const localId = newWithdrawalLocalId()
+  await store.create({
+    localId,
+    operationId,
+    recipient,
+    // Whoever held the link typed this address; no contact in this browser stands behind it.
+    recipientProvenance: "saved-recipient",
+    source: "paylink",
+    paylinkInitHash: params.initHash.toString(),
+    amount: formatUnits(cashOutNet(params.amount), decimals),
+    tokenSymbol: WALLET_TOKEN_SYMBOL,
+    phase: "submitting",
+    startTime: Date.now(),
+    deployment: await currentDeployment(),
+  })
+
+  try {
+    onStage?.("proving")
+    const exit = await exitPaylinkWithVoucher({
+      ...voucher,
+      params,
+      tokenAddress,
+      signer: deps.teeSigner,
+      l1Recipient: EthAddress.fromString(recipient),
+      operationId,
+    })
+    onStage?.("submitting")
+    // The burn's own figures, not the link packet's: the escrow note is what was spent.
+    const published = await publishedBurn(deps.wallet.node, exit.txHash).catch(() => undefined)
+    const mined = await store.markMined(
+      localId,
+      exit.txHash,
+      exit.blockNumber,
+      (published?.amount ?? exit.amount).toString(),
+      (published?.processorTip ?? WITHDRAW_PROCESSOR_TIP).toString(),
+    )
+    // Mined and irreversible: arming the watcher must not fail the record, and the tracker resumes
+    // from `l2_mined` on the next boot if it does.
+    try {
+      const tracker = await ensureWithdrawalTracker(deps.wallet)
+      await tracker?.watch(mined)
+    } catch (e) {
+      console.warn("paylink cash-out mined; arming the watcher failed, tracking resumes on boot", e)
+    }
+    return mined
+  } catch (err) {
+    // The sponsored send resolves only after the L2 receipt, so a throw here is always pre-mine:
+    // the escrow still holds the funds and the link can be cashed out again.
+    const message = err instanceof Error ? err.message : "Cash-out failed"
+    await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+    throw err
+  }
+}

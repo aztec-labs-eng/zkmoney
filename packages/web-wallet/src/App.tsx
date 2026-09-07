@@ -29,6 +29,7 @@ import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
+import { useSponsoredRailPending } from "./features/onboarding/registrationRail"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
@@ -57,6 +58,7 @@ import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContr
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
+import { BakedProfileNotice } from "./ui/BakedProfileNotice"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
@@ -251,13 +253,16 @@ function WalletGate() {
 }
 
 /**
- * Routes whose only rail is ClaimFPC-sponsored. Eligibility comes from the NameClaim, so a nameless
- * account cannot pay for any of them. The block lands here, on the attempt, and says why — rather
- * than hiding the action up front or letting the flow fail at the fee once it is filled in.
+ * Routes whose only rail is ClaimFPC-sponsored. That rail admits an account the L1 registry
+ * registered, so a nameless account cannot pay for any of them, and a just-registered one cannot
+ * until the NamePortal's L1->L2 message reaches the rollup. Both blocks land here, on the attempt,
+ * and say why — rather than hiding the action up front or letting the flow fail at the fee.
  */
 export function NameGate() {
   const identity = loadWalletIdentity()
+  const registrationPending = useSponsoredRailPending()
   if (identity && !identity.handle) return <NameRequiredScreen />
+  if (registrationPending) return <NameRequiredScreen pending />
   return <Outlet />
 }
 
@@ -311,7 +316,17 @@ export function App({ boot }: { boot: WebBootConfig }) {
                 opener, so booting a PXE there would be a multi-second stall for a window about to
                 close. */}
                     <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
-                    <Route element={<AppShell />}>
+                    <Route
+                      element={
+                        <AppShell
+                          notice={
+                            boot.bootedFromBakedProfile && boot.bakedProfile ? (
+                              <BakedProfileNotice publishedAt={boot.bakedProfile.publishedAt} />
+                            ) : undefined
+                          }
+                        />
+                      }
+                    >
                       {/* Payment-request link entry. The page itself sits outside AccountGate so
                     the SIPA pay-QR paints before PXE is up; the accountless right pane
                     nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
