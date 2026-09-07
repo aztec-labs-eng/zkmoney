@@ -1,0 +1,53 @@
+{
+  "scenario": "activity",
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Ada",
+      "exact": false
+    },
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "24"
+    },
+    {
+      "action": "fill",
+      "label": "Add note (optional)",
+      "value": "Dinner and groceries for the weekend."
+    },
+    {
+      "action": "screenshot",
+      "file": "contact-request-form.png",
+      "state": "Request-from-contact form with amount and note; no request submitted"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Request money",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "contact-request-control.png",
+      "state": "Contact request form final action"
+    },
+    {
+      "action": "goto",
+      "path": "/receive?demo=fresh&flowFixture=off"
+    },
+    {
+      "action": "waitFor",
+      "text": "No contacts yet \u2014 find friends by their @tag from the Contacts page.",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "receive-empty.png",
+      "state": "Receive entry without saved contacts"
+    }
+  ],
+  "finalScreenshot": false,
+  "path": "/receive?flowFixture=success"
+}

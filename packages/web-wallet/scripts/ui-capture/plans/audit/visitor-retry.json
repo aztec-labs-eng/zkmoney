@@ -76,8 +76,19 @@
     },
     {
       "action": "screenshot",
-      "file": "retry-review.png",
-      "state": "Accountless failure returns to confirmation"
+      "file": "retry-recipient.png",
+      "state": "Accountless failure returns to a fresh recipient form after the stored failed row is excluded"
+    },
+    {
+      "action": "fill",
+      "placeholder": "Enter or paste address",
+      "value": "0x7777777777777777777777777777777777777777"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Continue",
+      "exact": true
     },
     {
       "action": "click",

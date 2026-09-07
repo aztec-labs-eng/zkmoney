@@ -55,7 +55,7 @@
     },
     {
       "action": "waitFor",
-      "text": "The request link wasn't created \u2014 try again.",
+      "text": "The paylink wasn't created \u2014 try again.",
       "exact": true
     },
     {

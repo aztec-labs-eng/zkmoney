@@ -40,9 +40,38 @@
       "exact": true
     },
     {
+      "action": "select",
+      "selector": ".ww-select select",
+      "value": "7"
+    },
+    {
+      "action": "click",
+      "selector": ".ww-pay__protect [role=\"switch\"]"
+    },
+    {
+      "action": "fill",
+      "placeholder": "recipient@example.com",
+      "value": "invalid-email"
+    },
+    {
+      "action": "waitFor",
+      "text": "Enter a valid email address",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "invalid-email.png",
+      "state": "Email-protected link options reject an invalid email"
+    },
+    {
+      "action": "fill",
+      "placeholder": "recipient@example.com",
+      "value": "household.expenses.and.travel@example.test"
+    },
+    {
       "action": "screenshot",
       "file": "options.png",
-      "state": "options"
+      "state": "Selected expiry and long email-protected link options"
     },
     {
       "action": "click",
