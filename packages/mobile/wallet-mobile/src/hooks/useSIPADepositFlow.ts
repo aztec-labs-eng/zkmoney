@@ -45,17 +45,26 @@ import { asyncStorageAdapter } from "../platform"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  createRegistrationSipaDeriver,
   deriveStealthKey,
+  fetchSignupResolverOperator,
   getGenerationSipaBroadcasterArtifact,
+  oxideEnvFromTuple,
+  resolveOxideAccountFactory,
   runSipaRecovery,
+  sipaDeployArgCandidates,
   SIPADepositStore,
   setupSipaDiscovery,
   syncSipaDeposits,
   type SIPADepositRecord,
+  type SipaRecoverCandidate,
 } from "@obsidion/front-core"
+import { pendingRegistrationStore } from "../onboarding/pendingRegistrationStore"
 import {
   Network,
+  predictSIPA,
   readDepositFee,
+  readDepositSIPAImplementation,
   readSipaFundingStatus,
   resolveSipaAddress,
   SIPABroadcasterContract,
@@ -723,12 +732,81 @@ export function useSIPADepositFlow({
       if (!tuple?.token) return
       try {
         const stealthKey = await getStealthKey()
+        const deployments =
+          tuple.sipaFactory && tuple.pool && tuple.depositFeeStore && tuple.rollupVersion
+            ? [
+                {
+                  sipaFactory: tuple.sipaFactory as Address,
+                  pool: tuple.pool as Address,
+                  depositFeeStore: tuple.depositFeeStore as Address,
+                  rollupVersion: BigInt(tuple.rollupVersion),
+                  implementation: await readDepositSIPAImplementation(
+                    publicClient as never,
+                    tuple.sipaFactory as Address,
+                  ),
+                },
+              ]
+            : []
+        // A registration SIPA commits to the registration intent, which the pending record does
+        // not persist — re-derive its deploy args from the master secret.
+        const pending = pendingRegistrationStore()
+          .list()
+          .find((r) => r.sipaAddress.toLowerCase() === record.sipaAddress.toLowerCase())
+        const registration: SipaRecoverCandidate[] = []
+        if (pending && tuple.sipaFactory) {
+          const masterSecret = await getSecretKey()
+          if (!masterSecret) throw new Error("Secret key not available")
+          const resolverOperator = await fetchSignupResolverOperator(
+            publicClient as never,
+            tuple,
+            NETWORK,
+          )
+          const env = oxideEnvFromTuple(tuple, {
+            resolverOperator,
+            l1ChainId: TARGET_CHAIN.id,
+            accountFactory: resolveOxideAccountFactory({ tuple }),
+          })
+          const derive = createRegistrationSipaDeriver({
+            publicClient: publicClient as never,
+            env,
+            tuple,
+            network: NETWORK,
+          })
+          const derivation = await derive({
+            owner: pending.account as Address,
+            nameHash: pending.nameHash,
+            l2Address: pending.l2Address,
+            beneficiaryId: pending.beneficiaryId,
+            masterSecret,
+          })
+          registration.push({
+            sipaFactory: tuple.sipaFactory as Address,
+            args: derivation.sipaArgs,
+          })
+        }
         const hash = await runSipaRecovery({
           record,
           stealthKey,
           target,
           token: tuple.token as Address,
           chainId: TARGET_CHAIN.id,
+          deployment: {
+            readDeployed: async (sipa) =>
+              ((await publicClient.getCode({ address: sipa as Hex })) ?? "0x") !== "0x",
+            candidates: [...sipaDeployArgCandidates(record, deployments), ...registration],
+            predict: (candidate) =>
+              predictSIPA(
+                publicClient as never,
+                candidate.sipaFactory,
+                candidate.args.implementation,
+                candidate.args.intentHash,
+                candidate.args.recoveryAddress,
+                candidate.args.rollupVersion,
+                candidate.args.depositPool,
+                candidate.args.depositFeeStore,
+                candidate.args.resweepable,
+              ),
+          },
           sendTransaction: (to, data) => walletConnect.sendL1Transaction(to, data),
           waitForReceipt: async (txHash) => {
             const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash as Hex })
@@ -742,7 +820,7 @@ export function useSIPADepositFlow({
         showErrorModal({ title: "Recovery failed", message, context: "deposit:recovery" })
       }
     },
-    [walletConnect, tuple, getStealthKey, publicClient],
+    [walletConnect, tuple, getStealthKey, getSecretKey, publicClient],
   )
 
   // ────────────────────────────────────────────────────────────────────────
