@@ -111,6 +111,12 @@ export function computeFlags(rawFiles) {
         "packages/mobile/package.json",
         "packages/mobile/pnpm-lock.yaml",
         "packages/mobile/pnpm-workspace.yaml",
+        ".github/scripts/detect-domains.mjs",
+        ".github/scripts/detect-domains.test.mjs",
+        ".github/scripts/check-manifest-factory.sh",
+        ".github/scripts/check-manifest-factory.test.mjs",
+        ".github/scripts/publish-manifest.sh",
+        ".github/scripts/publish-manifest.seed-envelope.test.mjs",
       ),
 
     sdk:
@@ -186,9 +192,9 @@ export function computeFlags(rawFiles) {
         "packages/front-core/src/oxide/",
       ),
 
-    // Self-contained (no @obsidion workspace deps); its tests carry their own fresh-start
-    // migration coverage for both SQL dialects (ci-launch-campaign.yml).
-    launch_campaign: all || any("packages/launch-campaign-web/"),
+    // Its only @obsidion workspace dep is core (the PRF salt); its tests carry their own
+    // fresh-start migration coverage for both SQL dialects (ci-launch-campaign.yml).
+    launch_campaign: all || any("packages/launch-campaign-web/", "packages/core/"),
 
     // Any terraform change. Wider than the root CI applies, because `check` validates the
     // account roots too — credential-free, and the only coverage they get.

@@ -68,9 +68,10 @@ export async function probeAccountResiduals(
   const chainSec = await latestChainSeconds(wallet.node).catch(() => null)
   if (chainSec != null) await pendingPaylinks.reconcile(chainSec)
 
-  const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments(
-    config.oxideProfile,
-  )
+  const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments({
+    ...config.oxideProfile,
+    network: config.network,
+  })
   if (historic.length === 0) {
     console.info("[migration] no historic deployments in manifest")
     return null

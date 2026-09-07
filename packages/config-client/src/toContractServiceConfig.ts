@@ -61,10 +61,11 @@ export function toContractServiceConfig(
     contracts,
     oxide: {
       manifestUrl: version.oxide.manifestUrl,
-      version: version.oxide.stack,
+      portal: version.oxide.portal,
       ...(version.oxide.expectedGitSha === undefined
         ? {}
         : { expectedGitSha: version.oxide.expectedGitSha }),
     },
   }
 }
+

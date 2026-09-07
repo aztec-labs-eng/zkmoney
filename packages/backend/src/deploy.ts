@@ -86,17 +86,17 @@ import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
   carryRetiredClaimFpc,
+  readSeedEnvelope,
   manifestArtifacts,
   manifestClassIds,
   manifestOxideProvenance,
   resolveManifestHandoff,
   writeManifestEnvelope,
-  type ManifestEnvelope,
 } from "./manifestSlice.js"
-import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
 import { bootstrapPasswordFpcForDeploy } from "./fpc/bootstrapPasswordFpcForDeploy.js"
+import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -316,6 +316,8 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
  */
 export async function deployContracts(options: DeployOptions): Promise<void> {
   const manifestHandoff = resolveManifestHandoff(options)
+  // The previous generation's envelope, parsed and shape-checked before any chain call.
+  const seedEnvelope = manifestHandoff ? readSeedEnvelope(manifestHandoff.slicePath) : undefined
 
   // patches/@aztec__aztec.patch is load-bearing: without its universal hunk the ClaimFPC step
   // publishes deployer-bound at the wrong address, and without its fee-policy hunk the run
@@ -377,11 +379,10 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
       : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
-  const {
-    tuple: oxideTuple,
-    manifestUrl: oxideManifestUrl,
-    stack: oxideStack,
-  } = await loadOxideTupleForDeploy(network, SANDBOX_OXIDE_MANIFEST_PATH)
+  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
+    network,
+    SANDBOX_OXIDE_MANIFEST_PATH,
+  )
   const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
   // Oxide owns the account factory on every network and their manifest is the only source.
   // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
@@ -434,19 +435,20 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying anywhere
   // else would fund nothing. Rederiving from the salt and comparing catches an artifact or password
   // that drifted from what oxide seeded.
-  const claimFpcPin = resolveClaimFpcPin(network, oxideTuple)
+  const claimFpcPin = requireClaimFpcPin(network, oxideTuple)
   const claimFpcSalt = Fr.fromHexString(claimFpcPin.salt)
   const claimFpcCounterfactual = await getClaimFpcInstance(
     claimFpcArtifact,
     claimFpcPwHash,
     claimFpcSalt,
   )
-  if (claimFpcCounterfactual.address.toString() !== claimFpcPin.address) {
-    throw new Error(
-      `ClaimFPC counterfactual ${claimFpcCounterfactual.address.toString()} diverges from the ` +
-        `${network} address ${claimFpcPin.address} (${claimFpcPin.source}, salt ${claimFpcPin.salt})`,
-    )
-  }
+  assertClaimFpcPin(network, claimFpcPin, claimFpcCounterfactual.address.toString())
+  // The deployment lands at the counterfactual (asserted below), so the carry is known before the
+  // password-FPC bootstrap and the deployment touch the chain.
+  const retiredClaimFpc = carryRetiredClaimFpc(
+    seedEnvelope,
+    claimFpcCounterfactual.address.toString(),
+  )
 
   // PublicChecks: the canonical instance, required by paylink claim and other public-kernel paths.
   const publicChecks = await getStandardPublicChecks()
@@ -688,33 +690,18 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         addresses[DEFAULT_CONTRACTS.passwordFPC] = passwordFpc.result.instance.address.toString()
       }
       const classIds = await manifestClassIds(manifestArtifacts(artifactByContract))
-      // Displace the still-live previous-generation ClaimFPC before overwriting the envelope.
-      let previousEnvelope: ManifestEnvelope | undefined
-      try {
-        previousEnvelope = JSON.parse(readFileSync(manifestHandoff.slicePath, "utf8"))
-      } catch {
-        previousEnvelope = undefined
-      }
-      const retired = carryRetiredClaimFpc(
-        previousEnvelope,
-        ctx.contract(DEFAULT_CONTRACTS.claimFpc).toString(),
-      )
       writeManifestEnvelope(manifestHandoff.slicePath, {
         network,
         slot: version,
         gitSha: manifestHandoff.gitSha,
-        oxide: manifestOxideProvenance({
-          manifestUrl: oxideManifestUrl,
-          stack: oxideStack,
-          tuple: oxideTuple,
-        }),
+        oxide: manifestOxideProvenance({ manifestUrl: oxideManifestUrl, tuple: oxideTuple }),
         ...buildManifestSlice({
           classIds,
           addresses,
           claimFpcMeta: {
             configHash: claimFpcConfigHash,
             policyManifest: claimFpcPolicyManifest,
-            retired,
+            retired: retiredClaimFpc,
           },
           zkJwtVkeyHash: ZKJWT_VKEY_HASH,
         }),

@@ -7,7 +7,7 @@
  * SponsoredFPC.
  *
  * Run:
- *   OXIDE_MANIFEST_URL=<oxide staging.json> OXIDE_VERSION=v5 \
+ *   OXIDE_MANIFEST_URL=<oxide staging.v4.json> OXIDE_PORTAL=<portal> \
  *     pnpm --prefix packages/sdk vitest run test/testnet/cancel-tx.testnet.test.ts
  *   #    (TESTNET_SKIP=1 disables in CI; TESTNET_FULL_CANCEL=1 opts into the
  *   #     long setup-then-cancel test that submits a real testnet tx.)

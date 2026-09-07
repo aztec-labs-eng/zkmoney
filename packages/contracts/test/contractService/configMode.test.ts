@@ -16,10 +16,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const MANIFEST_URL = "https://manifest.invalid/dev.json"
 const manifestFixture = JSON.parse(
-  readFileSync(resolve(__dirname, "../oxide/fixtures/manifest.json"), "utf-8"),
+  readFileSync(resolve(__dirname, "../oxide/fixtures/manifest.v4.json"), "utf-8"),
 )
-const MANIFEST_L2_TOKEN = manifestFixture.versions.v4.current.l2Token as string
-const OXIDE: OxideEnvProfile = { manifestUrl: MANIFEST_URL, version: "v4" }
+const PINNED = manifestFixture.deployments.find((d: { label: string }) => d.label === "v1")
+const MANIFEST_L2_TOKEN = PINNED.l2Token as string
+const OXIDE: OxideEnvProfile = { manifestUrl: MANIFEST_URL, portal: PINNED.portal }
 
 const hex = (n: number, bytes: number) => "0x" + n.toString(16).padStart(bytes * 2, "0")
 const l2 = (n: number) => hex(n, 32)

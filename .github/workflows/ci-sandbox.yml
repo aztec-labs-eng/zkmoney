@@ -345,6 +345,10 @@ jobs:
 
       # Sandbox-free, but they need the contract artifacts and the built sdk this runner
       # already has: the ClaimFPC config-fingerprint cases.
+      - name: Build @obsidion/config-client
+        if: matrix.group.name == 'helpers + bench'
+        run: pnpm --filter @obsidion/config-client build
+
       - name: Run backend unit tests
         if: matrix.group.name == 'helpers + bench'
         env:

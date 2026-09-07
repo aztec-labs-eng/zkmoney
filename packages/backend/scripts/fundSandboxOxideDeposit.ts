@@ -10,7 +10,6 @@
  * Usage: tsx scripts/fundSandboxOxideDeposit.ts <recipientL2Address> <amountWei>
  * Output line to parse: `DEPOSIT_PARAMS: {"leafIndex":..,"amount":..,"recipient":..,"messageSecret":..}`
  */
-import { readFileSync } from "fs"
 import { resolve } from "path"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -18,7 +17,6 @@ import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import {
@@ -32,13 +30,13 @@ import {
 } from "viem"
 import { mnemonicToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { createAztecDeploymentWallet, DEFAULT_VERSION } from "./deploySandboxOxide.js"
+import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
+import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 
 const HERE = resolve(new URL(".", import.meta.url).pathname)
 const MANIFEST_JSON = resolve(HERE, "../config-service/generated/oxide/sandbox.json")
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 const NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"
-const VERSION = process.env.OXIDE_VERSION || DEFAULT_VERSION
 const DRIVE_TIMEOUT_MS = 3 * 60 * 1000
 
 const erc20Abi = parseAbi([
@@ -54,8 +52,7 @@ async function main(): Promise<void> {
   const recipient = AztecAddress.fromStringUnsafe(recipientArg)
   const amount = BigInt(amountArg)
 
-  const manifest = JSON.parse(readFileSync(MANIFEST_JSON, "utf8"))
-  const { tuple } = extractOxideEnvTuple(manifest, VERSION)
+  const tuple = sandboxTuple(readSandboxManifest(MANIFEST_JSON), sandboxPortal())
   const portal = tuple.portal as Address
   const token = tuple.token as Address
   if (!portal || !token) throw new Error("manifest lacks portal/token")

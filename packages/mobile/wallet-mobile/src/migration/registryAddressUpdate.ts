@@ -11,7 +11,12 @@
  * is testable without live HTTP/RPC.
  */
 import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
-import { extractOxideEnvTuple, requireNonZeroL1Address } from "@obsidion/core/oxide"
+import type { Network } from "@obsidion/core/constants"
+import {
+  extractPinnedOxideEnvTuple,
+  pinnedEntryPolicy,
+  requireNonZeroL1Address,
+} from "@obsidion/core/oxide"
 import {
   AccountServiceClient,
   AccountStorage,
@@ -33,7 +38,9 @@ import { logger } from "@/utils/logger"
 
 export interface RegistryAddressUpdateDeps {
   manifestUrl: string
-  manifestVersion: string
+  portal: string
+  network: Network
+  expectedGitSha?: string
   accountServiceUrl: string
   accountServiceTestMode: boolean
   isTestAccount: boolean
@@ -54,7 +61,9 @@ export interface RegistryAddressUpdateDeps {
 export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () => Promise<void> {
   const {
     manifestUrl,
-    manifestVersion,
+    portal,
+    network,
+    expectedGitSha,
     accountServiceUrl,
     accountServiceTestMode,
     isTestAccount,
@@ -80,7 +89,11 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     }
     if (!accountServiceUrl) throw new Error("registry address update requires ACCOUNT_SERVICE_URL")
 
-    const { tuple } = extractOxideEnvTuple(await fetchManifest(manifestUrl), manifestVersion)
+    const { tuple } = extractPinnedOxideEnvTuple(
+      await fetchManifest(manifestUrl),
+      { portal },
+      pinnedEntryPolicy({ network, expectedGitSha }),
+    )
     if (!tuple.accountMetadataRegistry || !tuple.entryPoint) {
       throw new Error(
         "registry address update: oxide manifest lacks accountMetadataRegistry/entryPoint",

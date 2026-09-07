@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react"
 import { defineConfig, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
+import { bakedConfigProfile } from "./bakedConfigProfile.js"
 
 const require = createRequire(import.meta.url)
 
@@ -133,34 +134,6 @@ function gateServer(server: { middlewares: Connect.Server }) {
 // lazy PXE client's dynamic imports, killing an in-flight sync/prove. Excluding
 // them instead breaks CJS interop (detect-node). Long wallet flows must run
 // against `pnpm build && pnpm preview` (no optimizer); the e2e scripts do.
-/**
- * Emits the config target the build actually baked, so a deploy can assert on it.
- */
-let buildTargetEnv: Record<string, string | undefined> = {}
-const buildTargetManifest: Plugin = {
-  name: "obsidion-build-target-manifest",
-  apply: "build",
-  configResolved(config) {
-    buildTargetEnv = config.env as Record<string, string | undefined>
-  },
-  generateBundle() {
-    const env = buildTargetEnv
-    this.emitFile({
-      type: "asset",
-      fileName: "build-target.json",
-      source: JSON.stringify(
-        {
-          VITE_NETWORK: env.VITE_NETWORK ?? "",
-          VITE_CONFIG_PROFILE_URL: env.VITE_CONFIG_PROFILE_URL ?? "",
-          VITE_CONFIG_EXPECTED_PROFILE_ID: env.VITE_CONFIG_EXPECTED_PROFILE_ID ?? "",
-        },
-        null,
-        2,
-      ),
-    })
-  },
-}
-
 // VITE_PROFILER=true is the only build that carries the profiler, and it downlevels. Zone.js sees an await boundary only when
 // async/await is compiled to a generator driven by a user-space `Promise.resolve().then()`: V8's
 // fast-await path resumes a native async function without ever calling that, and the profiler's
@@ -196,7 +169,8 @@ export default defineConfig({
     sqliteRuntimeAssets,
     wasmContentType,
     basicAuthGate,
-    buildTargetManifest,
+    // Bakes the config profile into the bundle and emits build-target.json.
+    bakedConfigProfile(),
   ],
   // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
   // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.

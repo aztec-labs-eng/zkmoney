@@ -32,6 +32,7 @@ const L2_TOKEN = L2("6")
 const ADMIN_ACCOUNT = L2("a")
 const ACCOUNT_FACTORY = "0x1111111111111111111111111111111111111111"
 const GIT_SHA = "e".repeat(40)
+const PORTAL = "0x4444444444444444444444444444444444444444"
 const VKEY_HASH = L2("f")
 
 const POLICY_MANIFEST = {
@@ -71,11 +72,10 @@ function envelopeDoc(): any {
     gitSha: GIT_SHA,
     oxide: {
       manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-      stack: "v4",
+      portal: PORTAL,
       timestamp: "2026-08-12T00:00:00.000Z",
     },
     contracts: {
-      accountFactory: { address: ACCOUNT_FACTORY },
       adminAccount: { address: ADMIN_ACCOUNT, classId: classIdOf("adminAccount") },
       sponsorFPC: { address: SPONSOR_FPC, classId: classIdOf("sponsorFPC") },
       oidcKeyRegistry: { address: OIDC_KEY_REGISTRY, classId: classIdOf("oidcKeyRegistry") },
@@ -95,30 +95,26 @@ function envelopeDoc(): any {
 
 function manifestDoc(): any {
   return {
-    schemaVersion: "3",
-    shared: {
-      chainId: "31337",
-      token: "0x2222222222222222222222222222222222222222",
-      nameRegistry: "0x3333333333333333333333333333333333333333",
-      accountMetadataRegistry: "0x6666666666666666666666666666666666666666",
-      accountFactory: ACCOUNT_FACTORY,
-    },
-    versions: {
-      // Oxide's stack key, not the wallet version the profile builds.
-      v4: {
-        current: {
-          version: "v4",
-          gitSha: "local",
-          timestamp: "2026-08-12T00:00:00.000Z",
-          portal: "0x4444444444444444444444444444444444444444",
-          pool: "0x5555555555555555555555555555555555555555",
-          l2Token: L2_TOKEN,
-          enclaveUrl: "http://localhost:5071/rpc",
-          rollupVersion: "1821665230",
-        },
-        history: [],
+    schemaVersion: "4",
+    deployments: [
+      {
+        schemaVersion: "1",
+        label: "v4",
+        portal: PORTAL,
+        deployedAt: "2026-08-12T00:00:00.000Z",
+        updatedAt: "2026-08-12T00:00:00.000Z",
+        gitSha: "0".repeat(40),
+        rollupVersion: "1821665230",
+        chainId: "31337",
+        token: "0x2222222222222222222222222222222222222222",
+        l2Token: L2_TOKEN,
+        enclaveUrl: "http://localhost:5071/rpc",
+        pool: "0x5555555555555555555555555555555555555555",
+        nameRegistry: "0x3333333333333333333333333333333333333333",
+        accountMetadataRegistry: "0x6666666666666666666666666666666666666666",
+        accountFactory: ACCOUNT_FACTORY,
       },
-    },
+    ],
   }
 }
 
@@ -164,41 +160,53 @@ describe("sandbox profile document", () => {
     expect(profile.versions[profile.current]).toBeDefined()
   })
 
-  it("records the publish-stamp of the manifest entry it was generated from", async () => {
-    const profile = await build()
-    const recorded = liveVersion(profile).oxide.expectedEntryTimestamp
-    expect(recorded).toBe(manifestDoc().versions.v4.current.timestamp)
-    expect(Date.parse(recorded)).not.toBe(0)
-  })
-
   it("omits the commit pin for a local oxide build", async () => {
     expect(liveVersion(await build()).oxide).not.toHaveProperty("expectedGitSha")
   })
 
   it("pins the entry's commit when the manifest names one", async () => {
     const manifest = manifestDoc()
-    manifest.versions.v4.current.gitSha = "c".repeat(40)
+    manifest.deployments[0].gitSha = "c".repeat(40)
     expect(liveVersion(await build({ manifest })).oxide.expectedGitSha).toBe("c".repeat(40))
   })
 
   it("refuses a manifest with no current entry, so nothing unpinnable is emitted", async () => {
     const manifest = manifestDoc()
-    delete manifest.versions.v4.current
-    await expect(build({ manifest })).rejects.toThrow(/current/)
+    manifest.deployments = []
+    await expect(build({ manifest })).rejects.toThrow(/no deployment for pinned portal/)
   })
 
   it("refuses a current entry without a parseable timestamp", async () => {
     const manifest = manifestDoc()
-    delete manifest.versions.v4.current.timestamp
-    await expect(build({ manifest })).rejects.toThrow(/timestamp/)
+    delete manifest.deployments[0].updatedAt
+    await expect(build({ manifest })).rejects.toThrow(/updatedAt/)
   })
 
-  it("warns when the manifest was republished after the deploy read it", async () => {
+  it("refuses the same portal published at another instant than the deploy read", async () => {
     const manifest = manifestDoc()
-    manifest.versions.v4.current.timestamp = "2026-08-12T05:00:00.000Z"
-    const warn = vi.fn()
-    await build({ manifest, warn })
-    expect(warn.mock.calls.flat().join("\n")).toContain("after the deploy read")
+    manifest.deployments[0].updatedAt = "2026-08-12T05:00:00.000Z"
+    await expect(build({ manifest })).rejects.toThrow(/re-run the deploy/)
+    manifest.deployments[0].updatedAt = "2026-08-12T00:00:00.000+00:00"
+    await expect(build({ manifest })).resolves.toBeDefined()
+  })
+
+  it("refuses an envelope that predates the newest sandbox deployment", async () => {
+    const manifest = manifestDoc()
+    manifest.deployments.push({ ...manifest.deployments[0], label: "v5", portal: "0x" + "9".repeat(40) })
+    await expect(build({ manifest })).rejects.toThrow(/newest sandbox deployment/)
+  })
+
+  it("refuses a manifest without the envelope's portal, naming it", async () => {
+    const manifest = manifestDoc()
+    manifest.deployments[0].portal = "0x" + "9".repeat(40)
+    await expect(build({ manifest })).rejects.toThrow(new RegExp(PORTAL))
+  })
+
+  it("pins the envelope's portal and the sandbox manifest URL", async () => {
+    const oxide = liveVersion(await build()).oxide
+    expect(oxide.portal).toBe(PORTAL)
+    expect(oxide.manifestUrl).toMatch(/\/oxide\/sandbox\.json$/)
+    expect(oxide).not.toHaveProperty("stack")
   })
 
   it("stamps deployedAt from the injected clock, not wall time", async () => {
@@ -237,11 +245,6 @@ describe("sandbox profile document", () => {
     }
   })
 
-  it("skips a legacy envelope's accountFactory — the profile never carries oxide's contract", async () => {
-    const factory = liveVersion(await build()).contracts.accountFactory
-    expect(factory).toBeUndefined()
-  })
-
   it("carries the envelope's vkeys, matching what the fleet compiled", async () => {
     expect(liveVersion(await build()).vkeys).toEqual({ zkJwtVkeyHash: VKEY_HASH })
   })
@@ -255,9 +258,8 @@ describe("sandbox profile document", () => {
     expect(version.paylinkDomain).toBe(ENDPOINTS.paylinkDomain)
   })
 
-  it("names the oxide stack from the manifest, separately from the wallet version", async () => {
+  it("takes the rollup from the pinned entry, separately from the wallet version", async () => {
     const profile = await build()
-    expect(liveVersion(profile).oxide.stack).toBe("v4")
     expect(liveVersion(profile).oxide.manifestUrl).toBe(ENDPOINTS.oxideManifestUrl)
     expect(profile.shared.rollupVersion).toBe("1821665230")
   })
@@ -361,24 +363,17 @@ describe("failure modes", () => {
     await expect(build({ envelope: noHash })).rejects.toThrow(/claimFpc\.meta/)
   })
 
-  it("accepts an envelope without an accountFactory entry", async () => {
-    const envelope = envelopeDoc()
-    delete envelope.contracts.accountFactory
-    const version = liveVersion(await build({ envelope }))
-    expect(version.contracts.accountFactory).toBeUndefined()
-  })
-
   it("fails on a malformed manifest", async () => {
     await expect(build({ manifest: {} })).rejects.toThrow()
     await expect(build({ manifest: { schemaVersion: "3", versions: {} } })).rejects.toThrow(
-      /exactly one versions entry/,
+      /schemaVersion|deployment/,
     )
   })
 
   it("blames the manifest for a missing rollupVersion, not the generated document", async () => {
     const manifest = manifestDoc()
-    delete manifest.versions.v4.current.rollupVersion
-    await expect(build({ manifest })).rejects.toThrow(/manifest has no numeric rollupVersion/)
+    delete manifest.deployments[0].rollupVersion
+    await expect(build({ manifest })).rejects.toThrow(/rollupVersion/)
   })
 })
 

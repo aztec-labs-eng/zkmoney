@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { z } from "zod"
 import { CONTRACT_SERVICE_VERSION, Network, SERVICE_PORTS } from "@obsidion/core/constants"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -53,9 +53,6 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
 const SKIPPED_ENVELOPE_ENTRIES: ReadonlySet<string> = new Set([
   // Deploy-time operator account — no wallet ContractName, so the snapshot would drop it anyway.
   "adminAccount",
-  // Oxide's contract: clients read it from the manifest tuple, never from the profile. A legacy
-  // envelope that still carries the entry is skipped, not copied.
-  "accountFactory",
 ])
 
 export interface SandboxEndpoints {
@@ -106,26 +103,9 @@ export function sandboxEndpoints(
   }
 }
 
-/** The manifest's `versions` key — oxide's stack name, unrelated to the wallet version above it. */
-function manifestStack(manifest: unknown): string {
-  const versions =
-    isRecord(manifest) && isRecord(manifest.versions) ? Object.keys(manifest.versions) : []
-  if (versions.length !== 1) {
-    throw new Error(
-      `sandbox oxide manifest must carry exactly one versions entry (found ` +
-        `${versions.length > 0 ? versions.join(", ") : "none"})`,
-    )
-  }
-  return versions[0]
-}
-
 /** claimFpc's config is load-bearing (sponsorship dies without it) — never half-populated. */
 function requireClaimFpcMeta(meta: unknown): Record<string, unknown> {
-  if (
-    !isRecord(meta) ||
-    typeof meta.configHash !== "string" ||
-    meta.policyManifest === undefined
-  ) {
+  if (!isRecord(meta) || typeof meta.configHash !== "string" || meta.policyManifest === undefined) {
     throw new Error(
       "envelope claimFpc entry carries no configHash/policyManifest meta — the deploy that " +
         "wrote this envelope did not bind a ClaimFPC config; re-run the deploy",
@@ -148,42 +128,28 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )
   }
 
-  const stack = manifestStack(input.manifest)
-  const { tuple } = extractOxideEnvTuple(input.manifest, stack)
-  // Record the entry's real publish-stamp, not the hand-authored sentinel.
-  const manifestVersions = isRecord(input.manifest) ? input.manifest.versions : undefined
-  const stackEntry = isRecord(manifestVersions) ? manifestVersions[stack] : undefined
-  const currentEntry = isRecord(stackEntry) ? stackEntry.current : undefined
-  if (!isRecord(currentEntry)) {
-    throw new Error(`sandbox oxide manifest has no versions["${stack}"].current entry to pin`)
-  }
-  const expectedEntryTimestamp = currentEntry.timestamp
-  if (typeof expectedEntryTimestamp !== "string" || Number.isNaN(Date.parse(expectedEntryTimestamp))) {
-    throw new Error(
-      `sandbox oxide manifest versions["${stack}"].current carries no parseable timestamp to pin ` +
-        `(got ${JSON.stringify(expectedEntryTimestamp)})`,
-    )
-  }
-  // A local oxide build publishes a placeholder sha; only a real commit is a pin.
-  const entryGitSha = currentEntry.gitSha
+  const portal = envelope.oxide.portal
+  const { tuple } = extractPinnedOxideEnvTuple(input.manifest, { portal })
   const expectedGitSha =
-    typeof entryGitSha === "string" && /^[0-9a-f]{40}$/.test(entryGitSha) ? entryGitSha : undefined
-  if (expectedEntryTimestamp !== envelope.oxide.timestamp) {
-    warn(
-      `sandbox profile: the oxide manifest was published ${expectedEntryTimestamp}, after the ` +
-        `deploy read ${envelope.oxide.timestamp} — the served pair may describe two stacks; ` +
-        `re-run the deploy if the oxide stack moved`,
-    )
-  }
-  // Informational in the tuple (absent becomes ""), load-bearing here — it names the rollup the
-  // document is scoped to; blame the manifest rather than let the schema reject its own output.
-  if (!/^\d+$/.test(tuple.rollupVersion)) {
+    /^[0-9a-f]{40}$/.test(tuple.gitSha) && !/^0{40}$/.test(tuple.gitSha) ? tuple.gitSha : undefined
+  const newest = (input.manifest as { deployments?: { portal?: unknown }[] }).deployments?.at(
+    -1,
+  )?.portal
+  if (typeof newest !== "string" || newest.toLowerCase() !== portal.toLowerCase()) {
     throw new Error(
-      `sandbox oxide manifest has no numeric rollupVersion (stack "${stack}", got ` +
-        `${JSON.stringify(tuple.rollupVersion)})`,
+      `sandbox profile: the deploy envelope describes ${portal} but the newest sandbox deployment is ` +
+        `${String(
+          newest,
+        )} — the contract deploy after the roll did not complete; re-run the deploy`,
     )
   }
-
+  if (Date.parse(tuple.timestamp) !== Date.parse(envelope.oxide.timestamp)) {
+    throw new Error(
+      `sandbox profile: deployment ${portal} is published ${tuple.timestamp} but the deploy ` +
+        `read ${envelope.oxide.timestamp} — a fresh sandbox reproduces the same portal address, ` +
+        "so the served pair would describe two stacks; re-run the deploy",
+    )
+  }
   const contracts: Record<string, ConfigContractEntry> = {}
   for (const [name, spec] of Object.entries(CONTRACTS)) {
     const entry = envelope.contracts[name]
@@ -249,9 +215,8 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         paylinkDomain: input.endpoints.paylinkDomain,
         oxide: {
           manifestUrl: input.endpoints.oxideManifestUrl,
-          stack,
+          portal,
           ...(expectedGitSha ? { expectedGitSha } : {}),
-          expectedEntryTimestamp,
         },
         contracts,
         vkeys: envelope.vkeys,

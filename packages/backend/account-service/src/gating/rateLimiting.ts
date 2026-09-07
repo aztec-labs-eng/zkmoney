@@ -25,6 +25,7 @@ import { timingSafeEqual } from "crypto"
 
 import rateLimit from "express-rate-limit"
 import type { Request, RequestHandler } from "express"
+import { PROXY_TOKEN_HEADER, VIEWER_IP_HEADER } from "@obsidion/core/constants"
 
 import type { PgRateLimitStore } from "./PgRateLimitStore.js"
 
@@ -44,8 +45,7 @@ export const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
 const NAME_CHARGES = "onboarding-name-ip"
 
 /** Headers a trusted server-side caller uses to name the viewer it is acting for. */
-export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
-export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
+export { PROXY_TOKEN_HEADER, VIEWER_IP_HEADER }
 
 function presentedToken(req: Request, expected: string): boolean {
   const presented = req.header(PROXY_TOKEN_HEADER) ?? ""

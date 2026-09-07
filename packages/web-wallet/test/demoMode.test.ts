@@ -49,8 +49,7 @@ function demoProfile() {
         paylinkDomain: "http://profile-paylink.test",
         oxide: {
           manifestUrl: "http://profile-oxide.test/sandbox.json",
-          stack: "v5",
-          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
+          portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },

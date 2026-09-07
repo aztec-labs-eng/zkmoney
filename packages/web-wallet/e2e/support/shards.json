@@ -22,7 +22,7 @@
     },
     {
       "name": "onboarding entry",
-      "specs": "onboarding/consent onboarding/invitation onboarding/smoke"
+      "specs": "onboarding/consent onboarding/invitation onboarding/smoke onboarding/bakedProfileFallback"
     },
     {
       "name": "payments",
