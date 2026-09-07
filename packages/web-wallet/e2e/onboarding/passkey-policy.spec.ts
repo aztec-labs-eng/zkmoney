@@ -10,6 +10,8 @@ import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/brow
 
 const IDENTITY_MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
 
+const { defaultBrowserType: _phoneBrowser, ...phoneDevice } = devices["iPhone 15"]
+
 type IdentityMap = {
   entries: Record<string, { prfSlot?: string; isMskRoot?: boolean; authenticatorType?: string }>
 }
@@ -82,8 +84,10 @@ test.describe("laptop", () => {
 })
 
 test.describe("phone", () => {
-  // The device descriptor carries WebKit as its browser; the CDP virtual authenticator is Chromium-only.
-  test.use({ ...devices["iPhone 15"], defaultBrowserType: "chromium" })
+  // Everything the descriptor carries except the browser it names: it asks for WebKit, the CDP
+  // virtual authenticator is Chromium-only, and Playwright refuses `defaultBrowserType` inside a
+  // group because changing it forces a new worker.
+  test.use(phoneDevice)
 
   test("its own passkey binds the account to slot second", async ({ context, page }) => {
     test.setTimeout(300_000)
