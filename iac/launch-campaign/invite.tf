@@ -21,6 +21,7 @@ resource "aws_cloudfront_function" "invite_viewer_request" {
 resource "aws_cloudfront_distribution" "invite" {
   count = local.invite_enabled ? 1 : 0
 
+  web_acl_id      = module.waf.web_acl_arn
   enabled         = true
   is_ipv6_enabled = true
   http_version    = "http2and3"

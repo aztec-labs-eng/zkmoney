@@ -204,6 +204,7 @@ resource "aws_cloudfront_cache_policy" "frontend_html" {
 }
 
 resource "aws_cloudfront_distribution" "frontend" {
+  web_acl_id          = module.waf.web_acl_arn
   enabled             = true
   is_ipv6_enabled     = true
   http_version        = "http2and3"
