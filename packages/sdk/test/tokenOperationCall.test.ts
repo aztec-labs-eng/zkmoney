@@ -66,6 +66,7 @@ describe("buildTokenOperationCall", () => {
     const { contract, calls } = recordingContract(artifact)
     const from = AztecAddress.fromNumberUnsafe(11)
     const l1Recipient = EthAddress.fromNumber(22)
+    const authwitNonce = new Fr(77)
     const op: Operation = {
       kind: "withdraw",
       from,
@@ -73,6 +74,7 @@ describe("buildTokenOperationCall", () => {
       amount: 300n,
       processorTip: 40n,
       proverTip: 5n,
+      authwitNonce,
     }
 
     buildTokenOperationCall(contract, op, [])
@@ -84,7 +86,7 @@ describe("buildTokenOperationCall", () => {
       processor_tip: 40n,
       prover_tip: 5n,
       meta: Array(metaLength(artifact, "withdraw")).fill(Fr.ZERO),
-      authwit_nonce: 0,
+      authwit_nonce: authwitNonce,
     })
   })
 
@@ -93,7 +95,8 @@ describe("buildTokenOperationCall", () => {
     const { contract, calls } = recordingContract(artifact)
     const from = AztecAddress.fromNumberUnsafe(11)
     const to = AztecAddress.fromNumberUnsafe(22)
-    const op: Operation = { kind: "transfer", from, to, amount: 300n }
+    const authwitNonce = new Fr(77)
+    const op: Operation = { kind: "transfer", from, to, amount: 300n, authwitNonce }
 
     buildTokenOperationCall(contract, op, [])
 
@@ -102,7 +105,7 @@ describe("buildTokenOperationCall", () => {
       to,
       amount: 300n,
       meta: Array(metaLength(artifact, "transfer")).fill(Fr.ZERO),
-      authwit_nonce: 0,
+      authwit_nonce: authwitNonce,
     })
   })
 
