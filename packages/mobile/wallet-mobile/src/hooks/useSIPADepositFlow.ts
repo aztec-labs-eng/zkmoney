@@ -759,7 +759,13 @@ export function useSIPADepositFlow({
           .list()
           .find((r) => r.sipaAddress.toLowerCase() === record.sipaAddress.toLowerCase())
         const registration: SipaRecoverCandidate[] = []
-        if (pending && tuple.sipaFactory) {
+        // A record from before the intent committed its payment cannot re-derive its address.
+        if (
+          pending &&
+          pending.fee !== undefined &&
+          pending.beneficiary !== undefined &&
+          tuple.sipaFactory
+        ) {
           const masterSecret = await getSecretKey()
           if (!masterSecret) throw new Error("Secret key not available")
           const resolverOperator = await fetchSignupResolverOperator(
@@ -782,7 +788,8 @@ export function useSIPADepositFlow({
             owner: pending.account as Address,
             nameHash: pending.nameHash,
             l2Address: pending.l2Address,
-            beneficiaryId: pending.beneficiaryId,
+            fee: BigInt(pending.fee),
+            beneficiary: pending.beneficiary as Address,
             masterSecret,
           })
           registration.push({
