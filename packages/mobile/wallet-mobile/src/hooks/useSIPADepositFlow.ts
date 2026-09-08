@@ -748,6 +748,7 @@ export function useSIPADepositFlow({
                   implementation: await readDepositSIPAImplementation(
                     publicClient as never,
                     tuple.sipaFactory as Address,
+                    tuple.pool as Address,
                   ),
                 },
               ]
