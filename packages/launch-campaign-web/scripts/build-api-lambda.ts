@@ -18,13 +18,16 @@ rmSync(zipPath, { force: true })
 mkdirSync(outDir, { recursive: true })
 
 await build({
-  entryPoints: [join(root, "src/api/lambda.ts")],
+  entryPoints: {
+    index: join(root, "src/api/lambda.ts"),
+    authorizer: join(root, "src/api/authorizer.ts"),
+  },
   bundle: true,
   platform: "node",
   target: "node22",
   format: "cjs",
   external: ["pg-native"],
-  outfile: join(outDir, "index.js"),
+  outdir: outDir,
   logLevel: "info",
 })
 
