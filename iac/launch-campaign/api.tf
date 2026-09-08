@@ -112,7 +112,7 @@ resource "aws_lambda_function" "api" {
   # Under API Gateway's hard 29s integration timeout. Proof verification (bb.js wasm) is the
   # slowest request and CPU scales with memory.
   timeout     = 28
-  memory_size = 1024
+  memory_size = 2048
 
   environment {
     # Infrastructure-derived config lives here, not in the secret; function env wins over
