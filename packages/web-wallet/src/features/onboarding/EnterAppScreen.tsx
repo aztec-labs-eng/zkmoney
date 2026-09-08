@@ -77,7 +77,8 @@ export function EnterAppScreen() {
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
 
-  const toClaim = () => navigate("/claim", { replace: true, ...(next ? { state: { next } } : {}) })
+  const toClaim = (search = "") =>
+    navigate(`/claim${search}`, { replace: true, ...(next ? { state: { next } } : {}) })
 
   // The waitlist reports a position when it has one, and the wording only names it then.
   const queuedMessage = (position: number | null) =>
@@ -211,6 +212,10 @@ export function EnterAppScreen() {
     )
   }
 
+  // Leaving the queue card goes back to a signup already begun, not a new one: the tag is reserved
+  // under this account's own key, and the claim server is what settles that when it is submitted.
+  const resuming = refusal?.name === QUEUED_REGISTRATION
+
   if (refusal && !confirming) {
     return (
       <InvitationChrome>
@@ -227,7 +232,7 @@ export function EnterAppScreen() {
                 type="button"
                 className="zkm-btn-reset zkm-pressable ww-invite-pill"
                 data-testid="enter-cancel"
-                onClick={toClaim}
+                onClick={() => toClaim(resuming ? "?resume=1" : "")}
               >
                 {refusal.name === QUEUED_REGISTRATION ? "Continue signing up" : "Cancel sign-in"}
               </button>

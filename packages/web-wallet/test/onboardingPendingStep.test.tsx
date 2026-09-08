@@ -298,7 +298,9 @@ const { LostRegistrationNoticeCard } = await import(
 const { applyIdentityOutcome, getPendingStore } = await import(
   "../src/features/onboarding/webRegistration"
 )
-const { PasskeyMismatchError } = await import("../src/features/onboarding/oxideOnboarding")
+const { NameTakenError, PasskeyMismatchError } = await import(
+  "../src/features/onboarding/oxideOnboarding"
+)
 const realOxideOnboarding = await vi.importActual<
   typeof import("../src/features/onboarding/oxideOnboarding")
 >("../src/features/onboarding/oxideOnboarding")
@@ -943,6 +945,37 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await clickDeposit()
     expect(container.textContent).toContain("all-set")
+  })
+
+  it("resuming with no key to recover from goes to the sign-in screen rather than minting a second one", async () => {
+    h.getAuthService.mockReturnValue({
+      recoverFromCache: async () => undefined,
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    await render("/claim/taga?resume=1")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+    expect(h.navigate).toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
+  })
+
+  it("a name the server refuses returns to the field with the reason, keeping the resume path", async () => {
+    h.getAuthService.mockReturnValue({
+      recoverFromCache: async () => ({ credentialId: "cred-held", expectedAddress: L2_ADDRESS }),
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    h.claimTag.mockRejectedValue(new NameTakenError("reserved", "taga"))
+    await render("/claim/taga?resume=1")
+    await click("landing-signin")
+    await clickDeposit()
+
+    expect(container.textContent).toContain("another account's signup")
+    // Not the retry modal: resubmitting the same name reaches the same refusal.
+    expect(container.textContent).not.toContain("Try again")
+    expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
   })
 
   it("a session still holding a key for a recorded passkey reuses that account instead of minting", async () => {

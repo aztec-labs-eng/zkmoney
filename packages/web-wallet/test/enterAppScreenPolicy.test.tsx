@@ -234,9 +234,10 @@ describe("EnterAppScreen refusals", () => {
     expect(h.saveWalletIdentity).not.toHaveBeenCalled()
     expect(navigatedToClaim()).toBe(false)
 
+    // The exit resumes the signup that is already begun, rather than starting a new one.
     await act(async () => byTestId("enter-cancel")!.click())
     await flush()
-    expect(navigatedToClaim()).toBe(true)
+    expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
   })
 
   it("a queue with no position given says so without inventing one", async () => {

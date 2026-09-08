@@ -41,6 +41,7 @@ import {
   collectOnboardingKeys,
   adoptHandoff,
   getClaimStatus,
+  NameTakenError,
   PasskeyMismatchError,
   resolveHandoff,
   reusePasskeyAccount,
@@ -147,6 +148,10 @@ export function OnboardingScreen({
   // user already holds the shared passkey, so the wizard opens on the create step with entering
   // as the lead instead of asking them to "unlock access" and create.
   const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle)
+  // `?resume=1`: arrived from a signup already begun (the queue card's exit), so the tag they are
+  // about to type may be their own reservation. It proves nothing on its own — the claim server
+  // still decides — it only stops the anonymous availability probe from refusing them first.
+  const resuming = params.get("resume") === "1"
   // The rest of the hand-off contract, all optional: `fee=waived` (the campaign's reservation
   // carried a fee waiver; a hint for the terms step, the claim after the passkey decides),
   // `until=<unix s>` (the reservation deadline), and `cred`/`pk` (the credential id and its raw
@@ -390,8 +395,10 @@ export function OnboardingScreen({
       if (gen !== opGen.current || isGateCancelled(err)) return
       if (keysRef.current) {
         fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
-        setModalError(claimErrorMessage(err, { tag: handle, until: untilHint }))
-        setStep("claim")
+        if (!steerAfterNameRefusal(err)) {
+          setModalError(claimErrorMessage(err, { tag: handle, until: untilHint }))
+          setStep("claim")
+        }
       } else {
         fireEvent("action_failed", {
           action: mode === "create" ? "create_account" : "enter_passkey",
@@ -453,6 +460,15 @@ export function OnboardingScreen({
         )
         if (gen === opGen.current) setObsidionAccount(keys.account)
         return keys
+      }
+      // Resuming a signup means the passkey exists; with nothing here naming its account, the
+      // recovery screen is where it is found again. Creating one would mint a second credential
+      // and a second account, leaving the reservation behind.
+      if (resuming) {
+        go(handle ? `/enter?handle=${encodeURIComponent(handle)}` : "/enter")
+        // Abandon this attempt the way a cancel does, so leaving raises nothing on the way out.
+        opGen.current++
+        throw new Error("resuming through the recovery screen")
       }
       // Creation is always a ceremony, so it holds at the gate like every other flow.
       await gate()
@@ -675,8 +691,10 @@ export function OnboardingScreen({
     } catch (err) {
       fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
       if (gen !== opGen.current) return
-      setModalError(claimErrorMessage(err, { tag: handle, until: untilHint }))
-      setStep("claim")
+      if (!steerAfterNameRefusal(err)) {
+        setModalError(claimErrorMessage(err, { tag: handle, until: untilHint }))
+        setStep("claim")
+      }
     } finally {
       if (gen === opGen.current) setModalBusy(false)
     }
@@ -711,7 +729,7 @@ export function OnboardingScreen({
     setModalRefusal(undefined)
     setInviteNotice(notice)
     setStep("invite")
-    if (pathname.startsWith("/claim")) go("/claim")
+    if (pathname.startsWith("/claim")) go(resuming ? "/claim?resume=1" : "/claim")
   }
 
   const takenNotice = (tag: string): InviteNotice => ({ kind: "taken", handle: tag })
@@ -721,6 +739,17 @@ export function OnboardingScreen({
    * the session so the next tag starts from a fresh passkey, and the landing says what happened.
    */
   const lossHandledFor = useRef<string | undefined>(undefined)
+  /**
+   * A name the server refused sends the user back to the field with the reason, keys still in
+   * hand: the retry modal would resubmit the same name, which reaches the same refusal.
+   */
+  const steerAfterNameRefusal = (err: unknown): boolean => {
+    if (!(err instanceof NameTakenError)) return false
+    setModalBusy(false)
+    steerToInvite({ kind: "error", message: claimErrorMessage(err) })
+    return true
+  }
+
   const restartAfterLoss = (tag: string) => {
     // The direct path and the store listener can both see the same loss; one restart is enough.
     if (lossHandledFor.current === tag) return
@@ -1455,6 +1484,7 @@ export function OnboardingScreen({
         header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
         checkAvailability={step === "invite"}
+        resuming={resuming}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
         onCancelSignIn={cancelUnlock}

@@ -31,6 +31,7 @@ import {
   type AnchorTier,
   type BootstrapKeyProvider,
   type NameClaimResponse,
+  type NameTakenReason,
   type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
   type OxideSignDeps,
@@ -180,6 +181,17 @@ export async function getClaimStatus(handle: string): Promise<ClaimStatus> {
   // Unclaimed names are reserved for whoever typed them; a claimed one (incl. a
   // stale-rollup record) routes to /enter, where the passkey proves ownership.
   return resolution.status === "notFound" ? "reserved" : "claimed"
+}
+
+/**
+ * The tag cannot be claimed, and why. The reason decides where the user goes next, so it survives
+ * as far as the copy rather than collapsing into one failure.
+ */
+export class NameTakenError extends Error {
+  constructor(readonly reason: NameTakenReason, readonly handle: string) {
+    super(`@${handle} is already taken`)
+    this.name = "NameTakenError"
+  }
 }
 
 /** The asserted passkey derives a different account than the one the claim was started with. */
@@ -548,7 +560,7 @@ export async function claimTag(
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
     case "taken":
-      throw new Error(`@${handle} is already taken`)
+      throw new NameTakenError(result.reason, handle)
     case "already_registered":
       throw new Error(
         result.name
