@@ -259,8 +259,8 @@ export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
 
 /**
  * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
- * half of a deposit's cost — the relayer's L1 fee — is oxide's on-chain `DepositFeeStore` and is
- * read from there; this half has no on-chain counterpart, so it is set here.
+ * half of a deposit's cost — the relayer's L1 fee — is the `depositFee()` immutable on the SIPA
+ * implementation and is read from there; this half has no on-chain counterpart, so it is set here.
  */
 export const FEE_JUICE_FUNDING_FEE = 250000000000000000n
 

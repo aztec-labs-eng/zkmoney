@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
@@ -247,106 +248,106 @@ export function WithdrawToWalletModal({
   )
 
   return (
-    <div className="ww-modal-overlay" onClick={dismiss}>
-      <div className="ww-modal ww-deposit-warning ww-fund" onClick={(e) => e.stopPropagation()}>
-        {phase !== "working" && (
-          <>
-            <div className="ww-deposit-warning__close">
-              <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
-            </div>
-            <span className="ww-deposit__connect-icon">
-              <Icon name="tray-withdraw" size={24} color="#fff" />
-            </span>
-            <div>
-              <GradientText size={24} weight={700}>
-                Withdraw
-              </GradientText>
-              <div className="ww-fund__addr">{destination}</div>
-            </div>
-          </>
-        )}
+    <Modal variant="bare" label="Withdraw" className="ww-deposit-warning ww-fund" onClose={phase === "working" ? undefined : onClose}>
+      {phase !== "working" && (
+        <>
+          <div className="ww-deposit-warning__close">
+            <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+          </div>
+          <span className="ww-deposit__connect-icon">
+            <Icon name="tray-withdraw" size={24} color="#fff" />
+          </span>
+          <div>
+            <GradientText size={24} weight={700}>
+              Withdraw
+            </GradientText>
+            <div className="ww-fund__addr">{destination}</div>
+          </div>
+        </>
+      )}
 
-        {phase === "amount" && (
-          <>
-            <div className="ww-fund__fields">
-              <span className="ww-fund__label ww-withdraw__amount-label">
-                Amount
-                <span>
-                  Available: <b>${walletBalance}</b>
-                </span>
+      {phase === "amount" && (
+        <>
+          <div className="ww-fund__fields">
+            <span className="ww-fund__label ww-withdraw__amount-label">
+              Amount
+              <span>
+                Available: <b>${walletBalance}</b>
               </span>
-              <label className="ww-deposit__input ww-fund__amount">
-                <span>
-                  <input
-                    inputMode="decimal"
-                    autoFocus
-                    placeholder={`Minimum ${usdFigure(String(minimum))}`}
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                  <small>${valid ? parsed : 0}</small>
-                </span>
-                <span className="ww-withdraw__amount-side">
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-withdraw__paste"
-                    onClick={() => walletAsset && setAmount(maxAmount)}
-                  >
-                    MAX
-                  </button>
-                  <span className="ww-deposit__pill">{symbol}</span>
-                </span>
-              </label>
-              {overspent && <span className="ww-pay__error">Balance not enough</span>}
-              {breakdown}
-              {!cleared && (
-                <ScreeningNotice
-                  verdict={verdict}
-                  checkingCopy="Checking address…"
-                  blockedFallback="This address can't receive withdrawals."
-                  errorCopy="Couldn't verify this address."
-                  onRetry={rescreen}
+            </span>
+            <label className="ww-deposit__input ww-fund__amount">
+              <span>
+                <input
+                  aria-label="Amount"
+                  inputMode="decimal"
+                  autoFocus
+                  data-autofocus
+                  placeholder={`Minimum ${usdFigure(String(minimum))}`}
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
                 />
-              )}
-            </div>
-            <PrimaryGradientButton
-              title="Withdraw money"
-              isDisabled={!valid || overspent || !cleared}
-              onClick={() => setPhase("confirm")}
-              style={{ width: "100%", height: 48 }}
-            />
-          </>
-        )}
-
-        {phase === "confirm" && (
-          <>
-            <div className="ww-fund__fields">
-              {breakdown}
-              {/* Reachable when the balance lands after continue — the CTA is dead without this. */}
-              {overspent && <span className="ww-pay__error">Balance not enough</span>}
-            </div>
-            <PrimaryGradientButton
-              title={ready ? "Confirm Withdrawal" : "Connecting…"}
-              isDisabled={!ready || !valid || overspent}
-              onClick={run}
-              style={{ width: "100%", height: 48 }}
-            />
-          </>
-        )}
-
-        {phase === "working" && (
-          <PayWorking
-            beat={beat}
-            onCancel={
-              stage === "building"
-                ? () => {
-                    cancelled.current = true
-                  }
-                : undefined
-            }
+                <small>${valid ? parsed : 0}</small>
+              </span>
+              <span className="ww-withdraw__amount-side">
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-withdraw__paste"
+                  onClick={() => walletAsset && setAmount(maxAmount)}
+                >
+                  MAX
+                </button>
+                <span className="ww-deposit__pill">{symbol}</span>
+              </span>
+            </label>
+            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            {breakdown}
+            {!cleared && (
+              <ScreeningNotice
+                verdict={verdict}
+                checkingCopy="Checking address…"
+                blockedFallback="This address can't receive withdrawals."
+                errorCopy="Couldn't verify this address."
+                onRetry={rescreen}
+              />
+            )}
+          </div>
+          <PrimaryGradientButton
+            title="Withdraw money"
+            isDisabled={!valid || overspent || !cleared}
+            onClick={() => setPhase("confirm")}
+            style={{ width: "100%", height: 48 }}
           />
-        )}
-      </div>
-    </div>
+        </>
+      )}
+
+      {phase === "confirm" && (
+        <>
+          <div className="ww-fund__fields">
+            {breakdown}
+            {/* Reachable when the balance lands after continue — the CTA is dead without this. */}
+            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+          </div>
+          <PrimaryGradientButton
+            title={ready ? "Confirm Withdrawal" : "Connecting…"}
+            isDisabled={!ready || !valid || overspent}
+            onClick={run}
+            style={{ width: "100%", height: 48 }}
+          />
+        </>
+      )}
+
+      {phase === "working" && (
+        <PayWorking
+          beat={beat}
+          onCancel={
+            stage === "building"
+              ? () => {
+                  cancelled.current = true
+                }
+              : undefined
+          }
+        />
+      )}
+    </Modal>
   )
 }

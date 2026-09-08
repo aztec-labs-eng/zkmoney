@@ -243,7 +243,6 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const forwarded = sweeps[0]!.args.amount!
     const depositFee = await readDepositFee(
       page,
-      manifestC.deployments.at(-1).depositFeeStore,
       token,
     )
     expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
@@ -347,23 +346,22 @@ async function ethCall(page: import("@playwright/test").Page, to: string, data: 
   return BigInt(result)
 }
 
-/** `DepositFeeStore.depositFee(token)` — the sweep fee the relayer keeps on entry. */
-function readDepositFee(page: import("@playwright/test").Page, feeStore: string, token: string) {
+/** The deposit implementation's `depositFee()` — the sweep fee the relayer keeps on entry. */
+function readDepositFee(page: import("@playwright/test").Page, implementation: string) {
   return ethCall(
     page,
-    feeStore,
+    implementation,
     encodeFunctionData({
       abi: [
         {
           type: "function",
           name: "depositFee",
           stateMutability: "view",
-          inputs: [{ type: "address" }],
+          inputs: [],
           outputs: [{ type: "uint256" }],
         },
       ],
       functionName: "depositFee",
-      args: [token as `0x${string}`],
     }),
   )
 }

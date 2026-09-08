@@ -32,6 +32,7 @@ import {
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { useBack } from "../../ui/hooks"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -70,6 +71,7 @@ import { RequestDetailModal } from "./RequestDetailModal"
  *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
+  const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
   const { tokenService } = useAssetContext()
@@ -97,10 +99,16 @@ export function ContactDetailScreen() {
   }>()
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
   const chatBody = useRef<HTMLDivElement>(null)
+  const chatFooter = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = chatBody.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [messages])
+    if (phone) {
+      const footer = chatFooter.current
+      const latest = footer?.getClientRects().length ? footer : el?.lastElementChild
+      latest?.scrollIntoView({ block: "end" })
+    }
+    else if (el) el.scrollTop = el.scrollHeight
+  }, [messages, phone])
 
   useEffect(() => {
     let cancelled = false
@@ -396,7 +404,7 @@ export function ContactDetailScreen() {
         </div>
       )}
 
-      <div className="ww-chat__foot">
+      <div className="ww-chat__foot" ref={chatFooter}>
         {isL1 && !inlineCard && (
           <>
             <button

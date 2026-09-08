@@ -48,6 +48,7 @@ export function ConfirmTagModal({
               placeholder="tag"
               value={typed}
               autoFocus
+              data-autofocus
               onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
             />
             <span>.zk.money</span>
