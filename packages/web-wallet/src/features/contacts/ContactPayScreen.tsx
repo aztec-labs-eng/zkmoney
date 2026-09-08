@@ -1,3 +1,4 @@
+import { floorToCents, parseAmount } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
@@ -102,7 +103,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   useProvingOutcome(phase === "working" && mode === "send", "send", stage)
 
-  const parsed = Number.parseFloat(amount)
+  const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
@@ -292,7 +293,11 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
                 note={note}
                 isSend={isSend}
                 walletBalance={walletBalance}
-                maxBalance={walletAsset?.balance}
+                maxAmount={
+                  walletAsset
+                    ? floorToCents(walletAsset.balanceAtomic, walletAsset.decimals)
+                    : undefined
+                }
                 overspent={overspent}
                 validAmount={validAmount}
                 onAmount={setAmount}
