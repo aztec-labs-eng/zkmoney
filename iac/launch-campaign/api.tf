@@ -28,7 +28,7 @@ resource "aws_kms_alias" "api_crypto" {
 }
 
 # Static production secrets as one JSON document (BETTER_AUTH_SECRET, X_CLIENT_ID/SECRET,
-# DATABASE_URL, BETTER_AUTH_URL, INVITE_LINK_BASE_URL, INVITE_COOKIE_DOMAIN, XAI_API_KEY,
+# DATABASE_URL, BETTER_AUTH_URL, invite settings, XAI_API_KEY,
 # VAPID_PUBLIC_KEY, BASIC_AUTH_*, CAMPAIGN_ORIGIN_SECRET, ...). The Lambda merges it into process.env on cold start
 # (src/api/aws/secrets.ts). The value is set out-of-band so no secret enters TF state:
 #   aws secretsmanager put-secret-value \
@@ -119,11 +119,21 @@ resource "aws_lambda_function" "api" {
     # same-named secret keys (src/api/aws/secrets.ts).
     variables = merge(
       {
-        CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.api.arn
-        CAMPAIGN_KMS_KEY_ID  = aws_kms_key.api_crypto.arn
-        OG_IMAGE_BUCKET      = aws_s3_bucket.og_images.bucket
-        OG_IMAGE_S3_REGION   = local.region
+        CAMPAIGN_SECRETS_ARN     = aws_secretsmanager_secret.api.arn
+        CAMPAIGN_KMS_KEY_ID      = aws_kms_key.api_crypto.arn
+        DATABASE_CONNECTION_MODE = local.database_connection_mode
+        OG_IMAGE_BUCKET          = aws_s3_bucket.og_images.bucket
+        OG_IMAGE_S3_REGION       = local.region
       },
+      local.rds_proxy_enabled ? {
+        DATABASE_APPLICATION_NAME = "launch-campaign-api-${var.environment}"
+        DATABASE_PROXY_AWS_REGION = local.region
+        DATABASE_PROXY_DATABASE   = aws_db_instance.campaign[0].db_name
+        DATABASE_PROXY_HOST       = aws_db_proxy.campaign[0].endpoint
+        DATABASE_PROXY_PORT       = tostring(aws_db_instance.campaign[0].port)
+        DATABASE_PROXY_USER       = local.db_application_user
+        NODE_EXTRA_CA_CERTS       = "/var/runtime/ca-cert.pem"
+      } : {},
       local.cdn_domain != null ? { OG_IMAGE_PUBLIC_BASE_URL = "https://${local.cdn_domain}" } : {},
     )
   }

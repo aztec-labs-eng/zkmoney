@@ -40,11 +40,12 @@ Switching environments is just running the wrapper with the other environment na
 - `launch-campaign-ci-deploy-<env>` IAM role (dev/staging only; `oidc.tf`): GitHub Actions assumes it via OIDC for code-only Lambda deploys (`update-function-code` on the two functions plus the migrate invoke; CI never runs Terraform). Both trusts match only the default-branch ref (`refs/heads/next`): staging's job runs on pushes to `next`, dev's off a `workflow_run` whose token carries the default branch as its ref (the `launch-campaign-deploy-dev` label gates the job in `deploy-launch-campaign.yml`). Point the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_DEV` / `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secrets at each environment's `ci_deploy_role_arn` output. A later operator `apply` overwrites CI's code deploy with the locally built zip, so rebuild before applying.
 - `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the host for the Vite bundle, private bucket behind Origin Access Control, `/api/*` and `/invite/*` proxied to the API on the same origin. Its viewer-request function (`function/viewer-request.js.tftpl`) is the counterpart of `middleware.ts` on Vercel: basic-auth curtain, origin stamp, viewer address, SPA rewrite; its secrets live in the `launch-campaign-frontend-<env>-auth` KeyValueStore. Hostnames: staging `launch.staging.zk.money`, dev `launch-aws.dev.zk.money` until its cutover (`site_domain`; us-east-1 certificate and records in `dns.tf`).
 - `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, dev/staging `invite-aws.<env>.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode turning `<host>/<code>` into the stamped `/invite/<code>` and redirecting every other path to the site. Shares the site certificate as a SAN.
-- `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its config (`DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) comes from the `launch-campaign-push-<env>` Secrets Manager secret, merged into its env on cold start exactly like the API's; Terraform sets only `CAMPAIGN_SECRETS_ARN`, so no secret enters TF state.
+- `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its secret contains `DATABASE_URL` and VAPID values; Terraform sets the database connection mode and proxy details.
+- `launch-campaign-<env>` RDS Proxy for staging/prod when `rds_proxy_enabled=true`: Lambda clients use IAM tokens and verified TLS; the proxy uses the dedicated `launch-campaign-db-proxy-<env>` credential secret for Postgres.
 
 ## The API secret
 
-The API Lambda reads all static configuration and secrets from the `launch-campaign-api-<env>` secret as one JSON document, merged into its process env on cold start; nothing is set out-of-band on the function itself (Terraform sets only `CAMPAIGN_SECRETS_ARN` and `CAMPAIGN_KMS_KEY_ID`). Fill it before the first invoke:
+The API Lambda reads static secrets from the `launch-campaign-api-<env>` secret as one JSON document, merged into its process env on cold start. Terraform sets infrastructure configuration directly on the function. Fill the secret before the first invoke:
 
 ```shell
 aws secretsmanager put-secret-value \
@@ -53,11 +54,25 @@ aws secretsmanager put-secret-value \
 
 Or from a dotenv file, `pnpm secrets:push <env>` in `packages/launch-campaign-web` (reads `.env.secrets.<env>`, strips local-only keys, pushes, and recycles the Lambda so warm environments pick the change up). The same run also fills the worker's `launch-campaign-push-<env>` secret with the delivery subset (`DATABASE_URL`, the VAPID triple, `DEBUG`) and recycles the worker.
 
-Terraform sets the infrastructure-derived config directly on the function (`OG_IMAGE_BUCKET`, `OG_IMAGE_S3_REGION`, and `OG_IMAGE_PUBLIC_BASE_URL` when the CDN is enabled); function env wins over same-named secret keys. The secret carries the rest. Keys (see `packages/launch-campaign-web/.env.example` for semantics): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `DATABASE_URL`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (env validation requires the pair together; the API itself serves only the public key) (omit what an environment doesn't use; the `OG_IMAGE_S3_ACCESS_KEY_*` pair stays out, the Lambda role covers S3, and `BASIC_AUTH_*` stays out too: the basic auth gate is Vercel-middleware-only, the API runs ungated).
+Terraform sets `DATABASE_CONNECTION_MODE`, proxy details, OG-image infrastructure, and certificates directly on the function; function env wins over same-named secret keys. The secret keeps `DATABASE_URL` for direct operation and rollback. Other keys (see `packages/launch-campaign-web/.env.example`): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY`.
 
 ## The database (staging/prod: RDS; dev: Neon)
 
-Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and both Lambdas joined to the VPC. Staging mirrors prod exactly. Dev has none of this and keeps Neon; its Lambdas stay out of any VPC.
+Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and both Lambdas joined to the VPC. RDS Proxy (`db-proxy.tf`) absorbs Lambda connection bursts with IAM-authenticated, TLS-only clients. Staging defaults to the proxy; prod remains direct until its explicit rollout. Dev has none of this and keeps Neon.
+
+Terraform creates the proxy credential secret as an empty container. On greenfield, create the `campaign_app` role, then manually store its `username` and `password` there. `pnpm secrets:push` does not populate this secret.
+
+### RDS Proxy rollout
+
+An environment without a populated Proxy secret cannot safely provision and cut over in one apply. This sequence is only for greenfield or direct-only environments; staging has completed it and now needs no flags.
+
+1. Apply with `-var rds_proxy_enabled=false -var database_connection_mode=direct`. This creates the empty Proxy secret without changing the database path.
+2. On greenfield, create `campaign_app` below. Otherwise reuse its existing credentials. Manually store `{"username":"campaign_app","password":"<same password as DATABASE_URL>"}` in `launch-campaign-db-proxy-<env>`; no repository script writes this secret.
+3. Apply with `-var rds_proxy_enabled=true -var database_connection_mode=direct` to provision the Proxy without moving traffic.
+4. Wait for its target to report `AVAILABLE`, then smoke-test the still-direct Lambdas.
+5. Apply with `-var rds_proxy_enabled=true -var database_connection_mode=rds-proxy-iam`, then repeat the smoke tests.
+
+Keep the Proxy enabled after cutover. Once production passes, change its checked-in default so ordinary future applies are no-ops.
 
 Operator access goes through the bastion (`rds.tf`): a `t4g.nano` in a private subnet with no public IP, no SSH keys, and no ingress rules; sessions ride SSM Session Manager, so IAM is the authorization and nothing is exposed to the network. The local prerequisite is the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). The master password is RDS-managed and rotating; only the one-time role bootstrap below uses it, and nothing running in AWS can read it. Migrations stay a Lambda invoke task (`src/api/aws/db-admin.ts`, IAM `lambda:InvokeFunction`) since the app's own `DATABASE_URL` covers them. Bring-up after the first apply:
 

@@ -59,11 +59,11 @@ Staging's zone belongs to `iac/accounts/staging`, applied first from its own dir
 
 ### 4. Campaign root
 
-Build the Lambda bundles, then everything in one apply with no flags (API + custom domain + CDN + queue + worker + VPC/RDS/bastion). A fresh bring-up takes 10-15 minutes, RDS and CloudFront dominate:
+Build the Lambda bundles, then create the baseline in direct mode (API + custom domain + CDN + queue + worker + VPC/RDS/bastion). The explicit Proxy flags are required only for fresh bring-up; ordinary applies use staging's already-cut-over defaults. A fresh bring-up takes 10-15 minutes, RDS and CloudFront dominate:
 
 ```sh
 cd packages/launch-campaign-web && pnpm build:api-lambda && pnpm build:push-lambda && cd ../..
-./iac/scripts/tf.sh staging launch-campaign apply
+./iac/scripts/tf.sh staging launch-campaign apply -var rds_proxy_enabled=false -var database_connection_mode=direct
 ```
 
 ### 5. Database app role via the bastion

@@ -36,4 +36,29 @@ describe("postgres driver selection", () => {
     }
     await closeDb(plain)
   })
+
+  it("uses a bounded TLS pool for IAM-authenticated RDS Proxy connections", async () => {
+    const proxied = await createDb({
+      databaseUrl: "postgresql://ignored:ignored@direct.example/db",
+      sqlitePath: ":memory:",
+      rdsProxy: {
+        host: "proxy.example.rds.amazonaws.com",
+        port: 5432,
+        database: "launch_campaign",
+        username: "campaign_app",
+        region: "eu-west-2",
+        applicationName: "launch-campaign-test",
+      },
+    })
+    expect(proxied.kind).toBe("postgres")
+    if (proxied.kind === "postgres") {
+      expect(proxied.pool.options).toMatchObject({
+        host: "proxy.example.rds.amazonaws.com",
+        max: 2,
+      })
+      expect(proxied.pool.options.ssl).toEqual({ rejectUnauthorized: true })
+      expect(typeof proxied.pool.options.password).toBe("function")
+    }
+    await closeDb(proxied)
+  })
 })

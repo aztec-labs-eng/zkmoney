@@ -3,9 +3,8 @@
 // polling, nothing long-running, scale-to-zero. Partial batch responses map the app's "retry"
 // outcome onto SQS redelivery.
 //
-// Bundle with `pnpm build:push-lambda`. Config (DATABASE_URL, VAPID_PUBLIC_KEY,
-// VAPID_PRIVATE_KEY, VAPID_SUBJECT) comes from the launch-campaign-push-<env> Secrets Manager
-// secret, merged into process.env on cold start; Terraform sets only CAMPAIGN_SECRETS_ARN.
+// Bundle with `pnpm build:push-lambda`. The secret contains DATABASE_URL and VAPID keys. Terraform
+// supplies the connection mode and proxy details directly on the function.
 import createDebug from "debug"
 import { loadSecretsIntoEnv } from "./aws/secrets"
 import { createDb, type Db } from "./db"
@@ -22,10 +21,10 @@ async function boot(): Promise<void> {
   const secretId = process.env.CAMPAIGN_SECRETS_ARN?.trim()
   if (secretId) await loadSecretsIntoEnv(secretId)
   else if (deployed) throw new Error("CAMPAIGN_SECRETS_ARN is not set on the function")
-  // Without this guard a missing DATABASE_URL falls back to SQLite at a relative path, which on
-  // Lambda's read-only filesystem surfaces as EROFS instead of the real problem.
-  if (deployed && !process.env.DATABASE_URL?.trim()) {
-    throw new Error("DATABASE_URL missing from the push worker secret")
+  // Without this guard missing database config falls back to SQLite on Lambda's read-only disk.
+  const dbEnv = loadDbEnv()
+  if (deployed && !dbEnv.databaseUrl && !dbEnv.rdsProxy) {
+    throw new Error("database configuration missing from the push worker")
   }
   // debug computed its enabled set at module import, before the secret merge; re-apply.
   if (process.env.DEBUG) createDebug.enable(process.env.DEBUG)

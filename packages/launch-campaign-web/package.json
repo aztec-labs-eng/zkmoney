@@ -38,6 +38,7 @@
     "@aws-sdk/client-secrets-manager": "^3.658.0",
     "@aws-sdk/client-sqs": "^3.1109.0",
     "@aws-sdk/client-ssm": "^3.658.0",
+    "@aws-sdk/rds-signer": "^3.1109.0",
     "@aztec/bb.js": "5.0.0-nightly.20260324",
     "@neondatabase/serverless": "^1.1.0",
     "@noir-lang/noir_js": "1.0.0-beta.20",

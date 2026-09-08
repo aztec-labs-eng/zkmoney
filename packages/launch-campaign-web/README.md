@@ -89,9 +89,7 @@ Sessions are Better Auth defaults: opaque tokens stored in the `session` table a
 HTTP-only `SameSite=Lax` cookie (`__Secure-` prefixed and `Secure` on https base URLs). No JWT or
 cookie cache, so sign-out revokes server-side immediately.
 
-**Database.** Deployed environments use PostgreSQL (`DATABASE_URL`, required whenever the code
-runs in Lambda; env validation in `src/api/env.ts` fails the function loudly if it's missing;
-`AWS_LAMBDA_FUNCTION_NAME`, set by the runtime itself, is the deployed marker). Neon URLs
+**Database.** Deployed environments use PostgreSQL. `DATABASE_URL` remains in Secrets Manager for direct connections and rollback; Terraform selects that route or supplies IAM-authenticated RDS Proxy settings. `AWS_LAMBDA_FUNCTION_NAME`, set by the runtime itself, is the deployed marker, and environment validation in `src/api/env.ts` fails loudly if neither route is configured. Neon URLs
 (`*.neon.tech`, pooled or direct) automatically get the `@neondatabase/serverless` driver
 (pg-compatible, WebSocket transport); any other Postgres uses node-postgres. Local dev and tests
 use SQLite via `node:sqlite` (dev: `.data/launch-campaign.sqlite`, auto-migrated on boot; tests:
@@ -111,8 +109,8 @@ Better Auth upgrades by adding a new numbered file; `tests/migrations.test.ts` f
 checked-in schema no longer satisfies what Better Auth expects. Postgres is never migrated at
 runtime: run
 `DATABASE_URL=... pnpm db:migrate` against the deployed database before the first deploy and after
-adding a migration (the CLI prefers `DATABASE_URL_UNPOOLED` when set, as in Neon's Vercel env
-file: the migration advisory lock needs a direct connection, not a transaction-mode pooler).
+adding a migration (the CLI prefers `DATABASE_URL_UNPOOLED` when explicitly set; RDS Proxy pins
+the migration session while its advisory lock is held).
 `pnpm db:reset` fully resets the same database: it drops every table (cascade on Postgres) and
 re-runs all migrations from scratch. It is deliberately unautomatable, taking no flags and
 refusing to run without an interactive terminal; the only way through is typing `reset` at its
