@@ -105,9 +105,8 @@ module "backend_tier" {
   domain_owner_key_mode = "kms"
 
   zkmoney_api_image_tag = var.zkmoney_api_image_tag
-  # prod: brand-new family — the track data source errors before the first backend roll registers
-  # it, and the pinned bootstrap tag is never pushed, so the service sits failed until that roll.
-  zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, var.environment == "prod" ? false : true)
+  # Both tiers have registered task definitions; CI roll jobs own the image.
+  zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
 
