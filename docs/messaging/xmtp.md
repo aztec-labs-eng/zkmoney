@@ -93,7 +93,7 @@ Payment requests are shipped. A request is off-chain metadata plus a notificatio
 - `pot-signature` gossips one member's off-chain Schnorr approval of a pot payout, so any member can execute it. Detail in `docs/paylink/split-links.md`.
 - `group-expense`, `group-expense-void`, `group-settlement` and `group-settled` are the group ledger's signed entries. No money moves on any of them but the last, which reports a settling transfer's hash. Detail in `docs/paylink/groups.md`.
 
-`requestId` is a `0x`-hex BN254 field. Fulfilment has no XMTP message: the fulfilling L2 send carries the request id as the on-chain `Transfer.meta` reference entry.
+On the request lifecycle kinds `requestId` is a `0x`-hex BN254 field, so it fits the on-chain reference entry. Fulfilment has no XMTP message: the fulfilling L2 send carries the request id as the on-chain `Transfer.meta` reference entry. The pot and group-ledger kinds mint a bounded dedupe string instead, since no transfer ever fulfils one.
 
 Fallback text is generic: `Payment request` or `Request declined`. This keeps request details out of fallback rendering for clients without the codec.
 
