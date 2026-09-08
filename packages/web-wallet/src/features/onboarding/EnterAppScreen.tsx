@@ -42,7 +42,10 @@ export function EnterAppScreen() {
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
   const { setObsidionAccount } = useAccountContext()
-  const next = useNextRoute()
+  // Router state normally, and the URL when this screen replaced its own document. Only a path
+  // inside the wallet counts: as a URL the destination is anyone's to write.
+  const routedNext = useNextRoute() ?? params.get("next") ?? undefined
+  const next = routedNext?.startsWith("/") && !routedNext.startsWith("//") ? routedNext : undefined
   const handle = normalizeTag(params.get("handle") ?? "") ?? ""
   // Dev-only `/enter?mock=confirm`: opens the confirm-tag modal with no passkey prompt.
   const mock = import.meta.env.DEV && params.get("mock") === "confirm"
@@ -86,16 +89,26 @@ export function EnterAppScreen() {
   // logout(): the front-core store singletons still cache the previous account's state.
   const previousStorageId = useRef(getActiveStorageId())
 
+  /**
+   * This screen again, for the account recovery just committed. The tag and the destination come
+   * along; the chooser flag does not, so the reloaded document opens from the cached key instead
+   * of asking for another passkey.
+   */
+  const enterAgain = () => {
+    const carried = new URLSearchParams(params)
+    carried.delete("choose")
+    carried.delete("next")
+    if (next) carried.set("next", next)
+    const query = carried.toString()
+    return query ? `/enter?${query}` : "/enter"
+  }
+
   const finish = async (
     account: ObsidionAccount,
     entered: { handle?: string; address: string },
   ) => {
     setObsidionAccount(account)
     await saveWalletIdentity({ ...entered, claimedAt: Date.now() })
-    if (previousStorageId.current && previousStorageId.current !== getActiveStorageId()) {
-      location.assign(peekClaimStash() ? "/" : next ?? "/")
-      return
-    }
     // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
     // A stashed inbound paylink claims on Home (ClaimLinkModal), not back on /link's split layout.
     navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
@@ -134,6 +147,13 @@ export function EnterAppScreen() {
         throw e
       }
       settled = true
+      // Recovery commits the account it found, which moves the storage pointer under record stores
+      // this document has already loaded. There is no way to release them in place, so the document
+      // is replaced as soon as the switch is known — before anything reads a record.
+      if (previousStorageId.current && previousStorageId.current !== getActiveStorageId()) {
+        location.assign(enterAgain())
+        return
+      }
       if (result.entered) {
         await finish(result.account, { handle: result.handle, address: result.address })
       } else if (result.reason === "unknown") {

@@ -92,11 +92,13 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 // `isPasskeyPolicyError` is an `instanceof` check.
 const policyErrors = () => import("@obsidion/passkey-web")
 
-async function render(path = "/enter") {
+type Entry = { pathname: string; search?: string; state?: unknown }
+
+async function render(path: string | Entry = "/enter") {
   const { EnterAppScreen } = await import("../src/features/onboarding/EnterAppScreen")
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[path as string]}>
         <EnterAppScreen />
       </MemoryRouter>,
     )
@@ -347,5 +349,86 @@ describe("EnterAppScreen refusals", () => {
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(refused()).toBeNull()
     expect(navigatedToClaim()).toBe(true)
+  })
+})
+
+/**
+ * Recovery can commit an account other than the one this tab holds, which moves the storage
+ * pointer under record stores that are already loaded. The document is replaced when it does.
+ */
+describe("EnterAppScreen account switch", () => {
+  const assign = vi.fn()
+  const commits = (id: string) =>
+    h.enterWithPasskey.mockImplementationOnce(async () => {
+      localStorage.setItem("webwallet.storageId", id)
+      return nameless("campaign")
+    })
+
+  beforeEach(() => {
+    assign.mockClear()
+    vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
+    localStorage.setItem("webwallet.storageId", "storage-a")
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("continues in place when recovery finds the account the tab already held", async () => {
+    commits("storage-a")
+    answers({ status: "granted" })
+    await render()
+    expect(assign).not.toHaveBeenCalled()
+    expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+  })
+
+  it("replaces the document before asking the waitlist when a different account is committed", async () => {
+    commits("storage-b")
+    answers({ status: "granted" })
+    await render()
+    expect(assign).toHaveBeenCalledWith("/enter")
+    // Nothing after the switch runs against the previous account's loaded records.
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(navigatedToClaim()).toBe(false)
+  })
+
+  it("does not replace the document a second time once it has reloaded", async () => {
+    localStorage.setItem("webwallet.storageId", "storage-b")
+    commits("storage-b")
+    answers({ status: "granted" })
+    await render()
+    expect(assign).not.toHaveBeenCalled()
+    expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+  })
+
+  it("carries the tag and the onward destination across, and drops the chooser flag", async () => {
+    commits("storage-b")
+    await render({
+      pathname: "/enter",
+      search: "?handle=alice&choose=1",
+      state: { next: "/request#gift" },
+    })
+    expect(assign).toHaveBeenCalledWith("/enter?handle=alice&next=%2Frequest%23gift")
+  })
+
+  it("refuses an onward destination that leaves this wallet", async () => {
+    commits("storage-b")
+    await render({ pathname: "/enter", state: { next: "https://evil.test/steal" } })
+    expect(assign).toHaveBeenCalledWith("/enter")
+  })
+
+  it("the reloaded document still finishes at the carried destination", async () => {
+    localStorage.setItem("webwallet.storageId", "storage-b")
+    commits("storage-b")
+    answers({ status: "granted" })
+    await render({ pathname: "/enter", search: "?next=%2Frequest%23gift" })
+    expect(assign).not.toHaveBeenCalled()
+    expect(h.navigate).toHaveBeenCalledWith("/request#gift", { replace: true })
+  })
+
+  it("a carried destination that leaves this wallet is not followed", async () => {
+    localStorage.setItem("webwallet.storageId", "storage-b")
+    commits("storage-b")
+    answers({ status: "granted" })
+    await render({ pathname: "/enter", search: "?next=https%3A%2F%2Fevil.test%2Fsteal" })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 })
