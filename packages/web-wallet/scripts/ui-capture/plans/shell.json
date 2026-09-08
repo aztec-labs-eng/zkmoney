@@ -19,11 +19,11 @@
     {
       "action": "screenshot",
       "file": "notifications.png",
-      "state": "Notifications contained within the phone header"
+      "state": "Phone Notifications sheet"
     },
     {
       "action": "press",
-      "role": "button",
+      "role": "dialog",
       "name": "Notifications",
       "exact": true,
       "key": "Escape"

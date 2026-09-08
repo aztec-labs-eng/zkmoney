@@ -95,7 +95,10 @@ export async function installCaptureGuard(context, base, report, extraPrefixes =
       report.requestErrors.push({ url: url.href, error: String(error) })
       await route.abort("failed").catch(() => {})
     } finally {
-      await response?.dispose()
+      // Browser teardown may finish while a routed response releases its buffer.
+      await response?.dispose().catch((error) => {
+        if (!String(error).includes("Target page, context or browser has been closed")) throw error
+      })
     }
   })
   if (typeof context.routeWebSocket !== "function") {

@@ -6,13 +6,16 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AppNotificationStore,
   type AppNotificationEntry,
   type IStorageAdapter,
 } from "@obsidion/front-core"
 import { NotificationsPanel, freshToasts, toastKey } from "../src/ui/NotificationsPanel"
+
+const layout = vi.hoisted(() => ({ phone: false }))
+vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => layout.phone }))
 
 declare global {
   // eslint-disable-next-line no-var
@@ -38,6 +41,7 @@ describe("NotificationsPanel", () => {
   let root: Root
 
   beforeEach(async () => {
+    layout.phone = false
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -121,6 +125,25 @@ describe("NotificationsPanel", () => {
     await act(async () => row.click())
     expect(store.get("send:1")?.dismissedAt).toBeUndefined()
   })
+
+  it("uses a dismissible native sheet on phones and the existing panel on desktop", async () => {
+    layout.phone = true
+    const close = vi.fn()
+    await act(async () => root.render(<MemoryRouter><NotificationsPanel onClose={close} /></MemoryRouter>))
+    const dialog = container.querySelector("dialog")!
+    expect(dialog.open).toBe(true)
+    expect(dialog.getAttribute("aria-label")).toBe("Notifications")
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Close notifications"]')!.click())
+    expect(close).toHaveBeenCalledOnce()
+    close.mockClear()
+    await act(async () => dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })))
+    expect(close).toHaveBeenCalledOnce()
+    layout.phone = false
+    await act(async () => root.render(<MemoryRouter><NotificationsPanel onClose={close} /></MemoryRouter>))
+    expect(container.querySelector("dialog")).toBeNull()
+    expect(container.querySelector('.ww-notifications[role="dialog"]')).not.toBeNull()
+  })
+
 })
 
 describe("freshToasts", () => {

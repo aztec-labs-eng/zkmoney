@@ -45,6 +45,9 @@ export function MobileMenu({ children, onClose }: { children: ReactNode; onClose
           first?.focus()
         }
       }}
+      onClose={(event) => {
+        if (event.target === event.currentTarget && !event.currentTarget.open) onClose()
+      }}
       onCancel={(event) => {
         event.preventDefault()
         onClose()

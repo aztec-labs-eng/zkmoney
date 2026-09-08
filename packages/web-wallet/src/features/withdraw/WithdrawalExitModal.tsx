@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 /**
  * The one exit from a withdrawal the relayer has not released: submit the Pool batch carrying it
  * yourself. There is nothing to choose — the burn fixed the recipient and the amount — so this is a
@@ -93,100 +94,98 @@ export function WithdrawalExitModal({
   }
 
   return (
-    <div className="ww-modal-overlay" onClick={phase === "working" ? undefined : onClose}>
-      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 12,
-          }}
-        >
-          <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-            {phase === "done" ? "Withdrawal released" : "Withdrawal taking too long"}
-          </span>
-          {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
-        </div>
-
-        {phase === "form" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {swap ? SWAP_EXPLAINER : EXPLAINER}
-            </p>
-            <div>
-              <ConfirmationSheetDetailRow label="Amount" value={amount} />
-              <ConfirmationSheetDetailRow
-                label={swap ? "Released to" : "Recipient"}
-                value={releasedTo}
-              />
-              {swap && (
-                <ConfirmationSheetDetailRow
-                  label="Then swapped to"
-                  value={`${swap} for ${recipient}`}
-                />
-              )}
-              <ConfirmationSheetDetailRow
-                label="Network"
-                value={l1ChainFor(config.l1ChainId).name}
-              />
-            </div>
-            <PrimaryGradientButton title="Finalize this withdrawal" onClick={() => void submit()} />
-          </div>
-        )}
-
-        {phase === "working" && (
-          <div style={{ padding: "24px 0" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <Spinner size={20} />
-              <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Preparing…"}</span>
-            </div>
-            {stage === "awaiting-browser" && submitUrl && (
-              <p
-                style={{
-                  color: "var(--text-secondary)",
-                  fontSize: 13,
-                  lineHeight: 1.5,
-                  margin: "12px 0 0 32px",
-                }}
-              >
-                A page opened in your regular browser at{" "}
-                <span style={{ fontFamily: "monospace" }}>{submitUrl}</span>. If nothing appeared,{" "}
-                <span
-                  role="button"
-                  onClick={() => copy(submitUrl)}
-                  style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
-                >
-                  {copied ? "copied" : "copy link"}
-                </span>{" "}
-                and open it there yourself.
-              </p>
-            )}
-          </div>
-        )}
-
-        {phase === "done" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ textAlign: "center", padding: "16px 0 0" }}>
-              <DoubleCheckIcon size={40} />
-              <p
-                style={{
-                  color: "var(--text-secondary)",
-                  fontSize: 14,
-                  lineHeight: 1.45,
-                  margin: "12px 0 0",
-                }}
-              >
-                {swap
-                  ? `${amount} released to the swap escrow. Your recipient is paid in ${swap} once a relayer runs the swap.`
-                  : `${amount} released to ${recipient}.`}
-              </p>
-            </div>
-            {txHash && <HashRow label="Transaction ID" hash={txHash} url={l1TxUrl(txHash)} />}
-            <PrimaryGradientButton title="Done" onClick={onClose} />
-          </div>
-        )}
+    <Modal variant="bare" label="Withdrawal recovery" onClose={phase === "working" ? undefined : onClose}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: 12,
+        }}
+      >
+        <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
+          {phase === "done" ? "Withdrawal released" : "Withdrawal taking too long"}
+        </span>
+        {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
       </div>
-    </div>
+
+      {phase === "form" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
+            {swap ? SWAP_EXPLAINER : EXPLAINER}
+          </p>
+          <div>
+            <ConfirmationSheetDetailRow label="Amount" value={amount} />
+            <ConfirmationSheetDetailRow
+              label={swap ? "Released to" : "Recipient"}
+              value={releasedTo}
+            />
+            {swap && (
+              <ConfirmationSheetDetailRow
+                label="Then swapped to"
+                value={`${swap} for ${recipient}`}
+              />
+            )}
+            <ConfirmationSheetDetailRow
+              label="Network"
+              value={l1ChainFor(config.l1ChainId).name}
+            />
+          </div>
+          <PrimaryGradientButton title="Finalize this withdrawal" onClick={() => void submit()} />
+        </div>
+      )}
+
+      {phase === "working" && (
+        <div style={{ padding: "24px 0" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <Spinner size={20} />
+            <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Preparing…"}</span>
+          </div>
+          {stage === "awaiting-browser" && submitUrl && (
+            <p
+              style={{
+                color: "var(--text-secondary)",
+                fontSize: 13,
+                lineHeight: 1.5,
+                margin: "12px 0 0 32px",
+              }}
+            >
+              A page opened in your regular browser at{" "}
+              <span style={{ fontFamily: "monospace" }}>{submitUrl}</span>. If nothing appeared,{" "}
+              <span
+                role="button"
+                onClick={() => copy(submitUrl)}
+                style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
+              >
+                {copied ? "copied" : "copy link"}
+              </span>{" "}
+              and open it there yourself.
+            </p>
+          )}
+        </div>
+      )}
+
+      {phase === "done" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ textAlign: "center", padding: "16px 0 0" }}>
+            <DoubleCheckIcon size={40} />
+            <p
+              style={{
+                color: "var(--text-secondary)",
+                fontSize: 14,
+                lineHeight: 1.45,
+                margin: "12px 0 0",
+              }}
+            >
+              {swap
+                ? `${amount} released to the swap escrow. Your recipient is paid in ${swap} once a relayer runs the swap.`
+                : `${amount} released to ${recipient}.`}
+            </p>
+          </div>
+          {txHash && <HashRow label="Transaction ID" hash={txHash} url={l1TxUrl(txHash)} />}
+          <PrimaryGradientButton title="Done" onClick={onClose} />
+        </div>
+      )}
+    </Modal>
   )
 }

@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
@@ -142,183 +143,181 @@ export function ClaimToL1Modal({
     amountAtomic > WITHDRAW_PROCESSOR_TIP ? amountAtomic - WITHDRAW_PROCESSOR_TIP : 0n
 
   return (
-    <div className="ww-modal-overlay" onClick={dismiss}>
-      <div className="ww-modal ww-deposit-warning ww-fund" onClick={(e) => e.stopPropagation()}>
-        {phase !== "working" && (
-          <>
-            <div className="ww-deposit-warning__close">
-              <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+    <Modal variant="bare" label="Withdraw to Ethereum" className="ww-deposit-warning ww-fund" onClose={phase === "working" ? undefined : onClose}>
+      {phase !== "working" && (
+        <>
+          <div className="ww-deposit-warning__close">
+            <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+          </div>
+          <span className="ww-deposit__connect-icon">
+            <Icon name="tray-withdraw" size={24} color="#fff" />
+          </span>
+          <div>
+            <GradientText size={24} weight={700}>
+              Withdraw to Ethereum
+            </GradientText>
+            <div className="ww-fund__addr">
+              {phase === "confirm"
+                ? destination
+                : "The address and amount are public on Ethereum. Arrives in about 15 minutes."}
             </div>
-            <span className="ww-deposit__connect-icon">
-              <Icon name="tray-withdraw" size={24} color="#fff" />
-            </span>
-            <div>
-              <GradientText size={24} weight={700}>
-                Withdraw to Ethereum
-              </GradientText>
-              <div className="ww-fund__addr">
-                {phase === "confirm"
-                  ? destination
-                  : "The address and amount are public on Ethereum. Arrives in about 15 minutes."}
-              </div>
-            </div>
-          </>
-        )}
+          </div>
+        </>
+      )}
 
-        {phase === "recipient" && (
-          <>
-            <div className="ww-deposit__fields">
-              <label className="ww-withdraw__field">
-                <span>Wallet name (optional)</span>
-                <span className="ww-withdraw__box">
-                  <input
-                    placeholder="e.g. Rainbow"
-                    value={walletName}
-                    onChange={(e) => setWalletName(e.target.value)}
-                  />
-                </span>
-              </label>
-              <label className="ww-withdraw__field">
-                <span>Address</span>
-                <span className="ww-withdraw__box">
-                  <input
-                    placeholder="Enter or paste address"
-                    spellCheck={false}
-                    value={recipient}
-                    onChange={(e) => setRecipient(e.target.value)}
-                  />
-                  {recipient ? (
-                    <button
-                      type="button"
-                      className="zkm-btn-reset ww-withdraw__clear"
-                      aria-label="Clear address"
-                      onClick={() => setRecipient("")}
-                    >
-                      <Icon name="x" size={12} />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="zkm-btn-reset ww-withdraw__paste"
-                      onClick={paste}
-                    >
-                      Paste <Icon name="copy" size={12} />
-                    </button>
-                  )}
-                </span>
-              </label>
-              {saved.length > 0 && (
-                <div className="ww-withdraw__saved">
-                  <span className="ww-withdraw__saved-title">Saved wallets</span>
-                  {saved.map((w) => (
-                    <button
-                      key={w.address}
-                      type="button"
-                      className="zkm-btn-reset zkm-pressable ww-withdraw__saved-row"
-                      onClick={() => pick(w)}
-                    >
-                      <Icon name="wallet" size={18} color="var(--text-secondary)" />
-                      <b>{w.name}</b>
-                      <span>{shortAddr(w.address)}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              {!isDesktopL1SubmitActive() && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-                  onClick={() => {
-                    if (!l1.account) return void l1.connect()
-                    setRecipient(l1.account)
-                    setWalletName((n) => n || l1.walletName || "")
-                  }}
-                >
-                  <span className="ww-deposit__connect-icon">
-                    <img src={connectIcon} alt="" width={24} height={24} />
-                  </span>
-                  <span className="ww-deposit__connect-text">
-                    <b>{l1.account ? "Use your connected wallet" : "Connect your wallet"}</b>
-                    <span>
-                      {l1.account
-                        ? `${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`
-                        : "Use WalletConnect, Rainbow, or MetaMask"}
-                    </span>
-                  </span>
-                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-                </button>
-              )}
-              {valid && !cleared && (
-                <ScreeningNotice
-                  verdict={verdict}
-                  checkingCopy="Checking address…"
-                  blockedFallback="This address can't receive withdrawals."
-                  errorCopy="Couldn't verify this address."
-                  onRetry={rescreen}
+      {phase === "recipient" && (
+        <>
+          <div className="ww-deposit__fields">
+            <label className="ww-withdraw__field">
+              <span>Wallet name (optional)</span>
+              <span className="ww-withdraw__box">
+                <input
+                  placeholder="e.g. Rainbow"
+                  value={walletName}
+                  onChange={(e) => setWalletName(e.target.value)}
                 />
-              )}
-            </div>
-            <PrimaryGradientButton
-              title="Continue"
-              isDisabled={!valid || !cleared}
-              onClick={() => setPhase("confirm")}
-              style={{ width: "100%", height: 48 }}
-            />
-          </>
-        )}
+              </span>
+            </label>
+            <label className="ww-withdraw__field">
+              <span>Address</span>
+              <span className="ww-withdraw__box">
+                <input
+                  placeholder="Enter or paste address"
+                  spellCheck={false}
+                  value={recipient}
+                  onChange={(e) => setRecipient(e.target.value)}
+                />
+                {recipient ? (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-withdraw__clear"
+                    aria-label="Clear address"
+                    onClick={() => setRecipient("")}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-withdraw__paste"
+                    onClick={paste}
+                  >
+                    Paste <Icon name="copy" size={12} />
+                  </button>
+                )}
+              </span>
+            </label>
+            {saved.length > 0 && (
+              <div className="ww-withdraw__saved">
+                <span className="ww-withdraw__saved-title">Saved wallets</span>
+                {saved.map((w) => (
+                  <button
+                    key={w.address}
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-withdraw__saved-row"
+                    onClick={() => pick(w)}
+                  >
+                    <Icon name="wallet" size={18} color="var(--text-secondary)" />
+                    <b>{w.name}</b>
+                    <span>{shortAddr(w.address)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {!isDesktopL1SubmitActive() && (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+                onClick={() => {
+                  if (!l1.account) return void l1.connect()
+                  setRecipient(l1.account)
+                  setWalletName((n) => n || l1.walletName || "")
+                }}
+              >
+                <span className="ww-deposit__connect-icon">
+                  <img src={connectIcon} alt="" width={24} height={24} />
+                </span>
+                <span className="ww-deposit__connect-text">
+                  <b>{l1.account ? "Use your connected wallet" : "Connect your wallet"}</b>
+                  <span>
+                    {l1.account
+                      ? `${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`
+                      : "Use WalletConnect, Rainbow, or MetaMask"}
+                  </span>
+                </span>
+                <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+              </button>
+            )}
+            {valid && !cleared && (
+              <ScreeningNotice
+                verdict={verdict}
+                checkingCopy="Checking address…"
+                blockedFallback="This address can't receive withdrawals."
+                errorCopy="Couldn't verify this address."
+                onRetry={rescreen}
+              />
+            )}
+          </div>
+          <PrimaryGradientButton
+            title="Continue"
+            isDisabled={!valid || !cleared}
+            onClick={() => setPhase("confirm")}
+            style={{ width: "100%", height: 48 }}
+          />
+        </>
+      )}
 
-        {phase === "confirm" && (
-          <>
-            <div className="ww-fund__fields">
-              <div className="ww-deposit__facts">
-                <div className="ww-deposit__fact">
-                  <span>To</span>
-                  <b>{destination}</b>
-                </div>
-                <div className="ww-deposit__fact">
-                  <span>Network</span>
-                  <b>
-                    <img src={ethIcon} alt="" width={16} height={16} />
-                    Ethereum (ERC20)
-                  </b>
-                </div>
-                <div className="ww-deposit__fact">
-                  <span>Paylink amount</span>
-                  <b>{usdFigure(link.amount)}</b>
-                </div>
-                <div className="ww-deposit__fact">
-                  <span>Fee</span>
-                  <b>-{usdFigure(WITHDRAW_TIP_DISPLAY)}</b>
-                </div>
-                <hr className="ww-divider" />
-                <div className="ww-deposit__fact">
-                  <span>You receive</span>
-                  <b>{usdFigure(formatUnits(received, DEFAULT_DECIMALS))}</b>
-                </div>
+      {phase === "confirm" && (
+        <>
+          <div className="ww-fund__fields">
+            <div className="ww-deposit__facts">
+              <div className="ww-deposit__fact">
+                <span>To</span>
+                <b>{destination}</b>
+              </div>
+              <div className="ww-deposit__fact">
+                <span>Network</span>
+                <b>
+                  <img src={ethIcon} alt="" width={16} height={16} />
+                  Ethereum (ERC20)
+                </b>
+              </div>
+              <div className="ww-deposit__fact">
+                <span>Paylink amount</span>
+                <b>{usdFigure(link.amount)}</b>
+              </div>
+              <div className="ww-deposit__fact">
+                <span>Fee</span>
+                <b>-{usdFigure(WITHDRAW_TIP_DISPLAY)}</b>
+              </div>
+              <hr className="ww-divider" />
+              <div className="ww-deposit__fact">
+                <span>You receive</span>
+                <b>{usdFigure(formatUnits(received, DEFAULT_DECIMALS))}</b>
               </div>
             </div>
-            <PrimaryGradientButton
-              title={ready ? "Confirm Withdrawal" : "Connecting…"}
-              isDisabled={!ready}
-              onClick={run}
-              style={{ width: "100%", height: 48 }}
-            />
-          </>
-        )}
-
-        {phase === "working" && (
-          <PayWorking
-            beat={beat}
-            onCancel={
-              stage === "building"
-                ? () => {
-                    cancelled.current = true
-                  }
-                : undefined
-            }
+          </div>
+          <PrimaryGradientButton
+            title={ready ? "Confirm Withdrawal" : "Connecting…"}
+            isDisabled={!ready}
+            onClick={run}
+            style={{ width: "100%", height: 48 }}
           />
-        )}
-      </div>
-    </div>
+        </>
+      )}
+
+      {phase === "working" && (
+        <PayWorking
+          beat={beat}
+          onCancel={
+            stage === "building"
+              ? () => {
+                  cancelled.current = true
+                }
+              : undefined
+          }
+        />
+      )}
+    </Modal>
   )
 }
