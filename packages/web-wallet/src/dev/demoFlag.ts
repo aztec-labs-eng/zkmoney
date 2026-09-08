@@ -8,9 +8,10 @@
  * guarded here to `false` and drops the demo chunk entirely.
  */
 
-export const DEMO_SCENARIOS = ["recovery", "activity", "fresh", "empty", "onboarding"] as const
+import scenarios from "./demoScenarios.json"
 
-export type DemoScenario = (typeof DEMO_SCENARIOS)[number]
+export type DemoScenario = keyof typeof scenarios
+export const DEMO_SCENARIOS = /* @__PURE__ */ Object.keys(scenarios) as DemoScenario[]
 
 /** What a bare `?demo` picks. */
 export const DEMO_DEFAULT_SCENARIO: DemoScenario = "recovery"

@@ -13,6 +13,8 @@ import { selectedViewports, FIXTURE_TIME, locatorFor, runStep, settle } from "./
 import { startVideo, requireVideoTools } from "./video.mjs"
 import { externalOutputDir, outputDirectory, writeOutputFile } from "./output.mjs"
 
+const scenarioNames = Object.keys(JSON.parse(await readFile(new URL("../../src/dev/demoScenarios.json", import.meta.url), "utf8")))
+
 const HELP = `Capture the web wallet with local demo fixtures (no sandbox or personal skills).
 
 From packages/web-wallet:
@@ -21,7 +23,7 @@ From packages/web-wallet:
 
 Options:
   --path PATH            Direct route after fixture bootstrap
-  --scenario NAME        activity (default), fresh, empty, recovery, or onboarding
+  --scenario NAME        ${scenarioNames.join(", ")} (default: activity)
   --plan FILE            JSON interaction plan; CLI values override plan values
   --preset SIZE|all      390x844 (default), 402x879, 390x667, or all three
   --viewport WIDTHxHEIGHT  Custom CSS viewport (e.g. 1280x832); excludes --preset
@@ -60,7 +62,7 @@ async function main() {
   const planFile = args.plan ? path.resolve(args.plan) : null
   const plan = planFile ? JSON.parse(await readFile(planFile, "utf8")) : {}
   const scenario = args.scenario ?? plan.scenario ?? "activity"
-  if (!["activity", "fresh", "empty", "recovery", "onboarding"].includes(scenario)) throw new Error(`Unknown scenario: ${scenario}`)
+  if (!scenarioNames.includes(scenario)) throw new Error(`Unknown scenario: ${scenario}`)
   const viewports = selectedViewports(args.preset ?? (args.viewport ? undefined : plan.preset), args.viewport ?? (args.preset ? undefined : plan.viewport))
   const insets = safeArea(args["safe-area"] ?? plan.safeArea)
   const colorScheme = args["color-scheme"] ?? plan.colorScheme ?? "dark"
