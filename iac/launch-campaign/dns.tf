@@ -13,9 +13,12 @@ locals {
     var.web_domain != null ? var.web_domain : lookup(local.default_web_domains, var.environment, null)
   )
 
-  # The AWS front end (frontend.tf, invite.tf). Staging serves the canonical name and its scoped
-  # wildcard hosts PR previews; dev keeps a parallel name until its own cutover.
-  default_site_domains   = { dev = "launch-aws.dev.zk.money", staging = "launch.staging.zk.money" }
+  # Staging/prod use their canonical names; dev keeps a parallel AWS host.
+  default_site_domains = {
+    dev     = "launch-aws.dev.zk.money"
+    staging = "launch.staging.zk.money"
+    prod    = "launch.zk.money"
+  }
   default_invite_domains = { dev = "invite-aws.dev.zk.money", staging = "invite-aws.staging.zk.money" }
   default_preview_domains = {
     staging = "*.launch.staging.zk.money"

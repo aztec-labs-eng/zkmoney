@@ -56,7 +56,7 @@ variable "web_vercel_target" {
 }
 
 variable "site_domain" {
-  description = "Hostname of the parallel AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default (dev/staging: launch-aws.<env>.zk.money; none for prod, which serves on the CloudFront hostname). An empty string skips custom DNS even where a default exists."
+  description = "Hostname of the AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default: dev launch-aws.dev.zk.money, staging launch.staging.zk.money, prod launch.zk.money. An empty string skips custom DNS even where a default exists."
   type        = string
   default     = null
 }

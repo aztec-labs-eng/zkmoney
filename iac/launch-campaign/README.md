@@ -108,6 +108,8 @@ The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1
 
 `frontend.tf` and `invite.tf` host the campaign's static bundle. Staging serves the canonical `launch.staging.zk.money` and the scoped preview wildcard `*.launch.staging.zk.money` from AWS; dev serves the parallel `launch-aws.dev.zk.money` beside Vercel's `launch.dev.zk.money` until its own cutover.
 
+Prod defaults to `launch.zk.money`: applying this root creates its certificate, CloudFront alias and Route 53 A/AAAA aliases. An existing CNAME at that name must be removed before creating the aliases. Basic auth is required by default; populate the KeyValueStore keys below before expecting the site to serve. Set `site_domain=""` to provision without the custom hostname.
+
 ```text
 Route 53 -> CloudFront, site distribution (viewer-request function on every behavior)
   /api/*      -> the campaign API (api_domain, else the execute-api endpoint)
