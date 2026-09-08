@@ -283,6 +283,14 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
 export const TRANSFER_META_LEN = 7
 
 /**
+ * Length of the `meta` passthrough on the oxide token's `withdraw`, delivered back to the withdrawer
+ * as the `Withdraw` event. Same capacity as `TRANSFER_META_LEN`; the wallet fills it with the swap
+ * escrow args a fresh device needs to re-find the withdrawal (sdk `withdrawMeta.ts`), and a direct
+ * withdrawal sends it all-zero.
+ */
+export const WITHDRAW_META_LEN = 7
+
+/**
  * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
  * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
  * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would
@@ -294,6 +302,7 @@ export const MAX_TAG_LENGTH = 32
 
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
+export const emptyWithdrawMeta = (): number[] => new Array<number>(WITHDRAW_META_LEN).fill(0)
 
 /** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
  * its own L2 ops. Matches the backend deploy's minimum funding threshold. */

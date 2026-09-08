@@ -20,14 +20,14 @@ the sdk's
 ## Oxide source revision
 
 The repository commits `vendor/oxide` as gitlink
-[`5e839cdbfedb7cba359c20efa0324d52ab3af184`](https://github.com/aztec-labs-eng/oxide/tree/5e839cdbfedb7cba359c20efa0324d52ab3af184).
+[`af3f5e94835216ba3340be46fd7a684997fc61f6`](https://github.com/aztec-labs-eng/oxide/tree/af3f5e94835216ba3340be46fd7a684997fc61f6).
 All Oxide contract behavior in this document was checked against that pin, including
-[`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/Pool.sol),
-[`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/OxidePortal.sol),
+[`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/l1-contracts/src/periphery/Pool.sol),
+[`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/l1-contracts/src/core/OxidePortal.sol),
 and
-[`Caps.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/Caps.sol).
+[`Caps.sol`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/l1-contracts/src/core/Caps.sol).
 The pin also contains
-[`engineering-design-docs/sipa.md`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md).
+[`engineering-design-docs/sipa.md`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/engineering-design-docs/sipa.md).
 Oxide `main` deleted `engineering-design-docs/tipped_withdrawal.md` when it removed strict
 `processWithdrawals` and `RewardFloors`. The copy retained at revision
 [`a1294664791d86a3b5b3e9a9da30e4140908cbfd`](https://github.com/aztec-labs-eng/oxide/tree/a1294664791d86a3b5b3e9a9da30e4140908cbfd)
@@ -158,9 +158,9 @@ For a normal withdrawal, the Portal:
 The enclave is a protocol co-signer, not a custodian. It cannot redirect a valid user's withdrawal,
 and it never holds the escrowed ERC-20. Its registration and signing keys are security-sensitive.
 For the current architecture, use the committed Oxide pin's
-[Enclave](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/oxide.md#enclave)
+[Enclave](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/engineering-design-docs/oxide.md#enclave)
 and
-[TEE registration](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/oxide.md#tee-registration)
+[TEE registration](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/engineering-design-docs/oxide.md#tee-registration)
 sections. `docs/bridge/tee-operations.md` predates the current fleet and attestation architecture.
 ULT-639 is marking it RETIRED/STALE, and it must not be used as a current attestation runbook.
 
@@ -185,9 +185,9 @@ bundle allows submission but not redirection: any processor can submit it throug
 the Portal verifies the proof, signature, membership/nullifier constraints, and recipient. These are
 migration and recovery operations, not retries of the ordinary client phase machine. Use the
 committed pin's
-[`IOxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/interfaces/IOxidePortal.sol)
+[`IOxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/l1-contracts/src/core/interfaces/IOxidePortal.sol)
 and
-[`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/OxidePortal.sol)
+[`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/l1-contracts/src/core/OxidePortal.sol)
 for the exact witness fields and checks. The
 [`tipped_withdrawal.md` “Oxide-Style Portal” section](https://github.com/aztec-labs-eng/oxide/blob/a1294664791d86a3b5b3e9a9da30e4140908cbfd/engineering-design-docs/tipped_withdrawal.md#oxide-style-portal)
 on the `v4` branch provides historical context. Its separate `refundWithdrawal` path does not exist
