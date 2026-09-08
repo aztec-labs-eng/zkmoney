@@ -32,8 +32,10 @@ export async function saveContactEmail(email: string): Promise<void> {
 export async function fetchSessionUser(): Promise<WaitlistUser | null> {
   const res = await fetch("/api/auth/get-session", { headers: { accept: "application/json" } })
   if (!res.ok) throw new Error(`get-session failed: ${res.status}`)
-  const session = (await res.json()) as SessionResponse | null
-  if (!session) return null
+  // A signed-out answer is not always `null`: an expired or unrecognised cookie comes back as a
+  // session object carrying no user, and reading a handle off that takes the app down on load.
+  const session = (await res.json()) as Partial<SessionResponse> | null
+  if (!session?.user) return null
   // A signed-in user who hasn't reserved a name yet has no `handle`; the siwe plugin's `name` is the
   // raw wallet address, never a tag. Treat "no handle" as "not on the waitlist" (pick a name) rather
   // than rendering the address as the tag.
