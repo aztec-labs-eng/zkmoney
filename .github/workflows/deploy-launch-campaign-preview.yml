@@ -16,9 +16,6 @@ permissions:
   pull-requests: write
   deployments: write
 
-concurrency:
-  group: deploy-launch-campaign-preview-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: true
 
 env:
   PKG_DIR: packages/launch-campaign-web
@@ -31,14 +28,19 @@ jobs:
     timeout-minutes: 5
     outputs:
       deploy: ${{ steps.decide.outputs.deploy }}
+      preview_mode: ${{ steps.decide.outputs.preview_mode }}
+      paired_wallet_url: ${{ steps.decide.outputs.paired_wallet_url }}
       pr_number: ${{ steps.decide.outputs.pr_number }}
       head_sha: ${{ steps.decide.outputs.head_sha }}
       trusted_ref: ${{ steps.decide.outputs.trusted_ref }}
       run_id: ${{ steps.decide.outputs.run_id }}
+    environment: Preview
     steps:
       - name: Decide and authorize
         id: decide
         uses: actions/github-script@v7
+        env:
+          WALLET_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
         with:
           script: |
             const out = (key, value) => core.setOutput(key, value);
@@ -71,9 +73,13 @@ jobs:
             if (full.head.repo.full_name !== context.repo.owner + '/' + context.repo.repo) {
               return skip('PR #' + pr.number + ' is from a fork');
             }
+            if (full.base.repo.full_name !== context.repo.owner + '/' + context.repo.repo ||
+                (full.base.ref !== 'next' && !full.base.ref.startsWith('feature/'))) {
+              return skip('PR #' + pr.number + ' targets disallowed base ' + full.base.label);
+            }
             const labels = (full.labels || []).map((label) => label.name);
-            if (full.draft && !labels.includes('vercel-deploy')) {
-              return skip('PR #' + pr.number + ' is a draft without the vercel-deploy label');
+            if (!labels.includes('preview-full') && !labels.includes('preview-campaign')) {
+              return skip('PR #' + pr.number + ' no longer requests a campaign preview');
             }
             if (full.head.sha !== run.head_sha) {
               return skip(
@@ -82,25 +88,14 @@ jobs:
               );
             }
 
-            const relevant = [
-              'packages/launch-campaign-web/',
-              'packages/design-system/',
-              'packages/core/',
-              'pnpm-lock.yaml',
-              'pnpm-workspace.yaml',
-              'package.json',
-            ];
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: pr.number,
-              per_page: 100,
-            });
-            const touchesPage = files.some((file) =>
-              relevant.some((prefix) => file.filename.startsWith(prefix)),
-            );
-            if (!touchesPage) {
-              return skip('PR #' + pr.number + ' does not touch the launch campaign page');
+            const paired = labels.includes('preview-full');
+            out('preview_mode', paired ? 'full' : 'standalone');
+            if (paired) {
+              const zone = process.env.WALLET_HOST_ZONE;
+              if (!zone || zone.startsWith('REPLACE_ME_')) {
+                return core.setFailed('WEB_WALLET_PREVIEW_HOST_ZONE is unset');
+              }
+              out('paired_wallet_url', `https://wallet-pr-${pr.number}.${zone}`);
             }
 
             out('pr_number', String(pr.number));
@@ -166,7 +161,15 @@ jobs:
           echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | .key' | sed 's/^/  /'
 
       - name: Assert the artifact was built for staging
+        env:
+          PREVIEW_MODE: ${{ needs.gate.outputs.preview_mode }}
+          PAIRED_WALLET_URL: ${{ needs.gate.outputs.paired_wallet_url }}
         run: |
+          [ "$(cat "$PKG_DIR/dist/preview-mode.txt")" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }
+          rm "$PKG_DIR/dist/preview-mode.txt"
+          if [ "$PREVIEW_MODE" = "full" ]; then
+            VITE_WALLET_URL="$PAIRED_WALLET_URL"
+          fi
           baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the preview bundle"; exit 1; }; }
           [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on launch-campaign-staging"; exit 1; }
           [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on launch-campaign-staging"; exit 1; }
