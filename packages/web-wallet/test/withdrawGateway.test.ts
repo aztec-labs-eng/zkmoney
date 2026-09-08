@@ -114,6 +114,30 @@ describe("submitSponsoredWithdrawal", () => {
     expect(record?.processorTip).toBeUndefined()
   })
 
+  it("keeps a mined burn at l2_mined when the watcher boot rejects after markMined", async () => {
+    // The boot is memoized per module; a fresh import guarantees the withdrawal path is the one
+    // that boots it. First tuple read stamps the deployment pre-record; the second is the boot.
+    vi.resetModules()
+    const fresh = await import("../src/features/withdraw/withdrawGateway")
+    mockTuple.mockReturnValueOnce({}).mockImplementation(() => {
+      throw new Error("manifest 503")
+    })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    const record = await fresh.submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn())
+
+    expect(record.phase).toBe("l2_mined")
+    const stored = fresh.getWithdrawalStore().get(record.localId)
+    expect(stored?.phase).toBe("l2_mined")
+    expect(stored?.l2TxHash).toBe(L2_TX)
+    expect(stored?.error).toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("watcher arm failed"),
+      expect.any(Error),
+    )
+    warn.mockRestore()
+  })
+
   it("drops the seeded record when the stage callback cancels before the burn", async () => {
     const cancel = (stage: string) => {
       if (stage === "proving") throw new Error("Cancelled")
