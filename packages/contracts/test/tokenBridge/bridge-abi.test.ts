@@ -171,7 +171,7 @@ describe("OxideToken artifact — oxide surface", () => {
       expect(params[3].type.width).toBe(128)
       expect(params[4].type.kind).toBe("integer")
       expect(params[4].type.width).toBe(128)
-      // Both metas fill the private-event payload to capacity, so they share one length.
+      // The wallet sizes both metas from one constant; this assertion is what keeps that true.
       expect(params[5].type.kind).toBe("array")
       expect(params[5].type.length).toBe(TRANSFER_META_LEN)
       expect(params[6].type.kind).toBe("field")
