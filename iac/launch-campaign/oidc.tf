@@ -8,8 +8,9 @@
 # workflow_run whose token also carries the default branch as its ref), and the GitHub environment
 # `launch-campaign-<env>` for the front-end publish job, which runs inside that environment (an
 # environment replaces the ref in the OIDC subject; the environment's own branch policy is `next`).
-# Only workflow definitions merged to next can assume either role; the launch-campaign-deploy-dev
-# label gates the dev jobs. Prod has no role.
+# Only workflow definitions merged to next can assume either role. The dev role is currently
+# unused by CI (the auto dev-tier label path was retired); staging's job runs on pushes to next.
+# Prod has no role.
 
 locals {
   ci_deploy_enabled = contains(["dev", "staging"], var.environment)
