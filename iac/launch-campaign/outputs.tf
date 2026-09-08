@@ -104,8 +104,8 @@ output "frontend_auth_kvs_arn" {
 }
 
 output "api_endpoint" {
-  description = "The HTTP API's execute-api endpoint; serves the backend even without the custom domain (smoke tests, dev)."
-  value       = aws_apigatewayv2_api.api.api_endpoint
+  description = "Stamped CloudFront origin when no custom domain exists; null when execute-api is disabled. Smoke tests use the site URL."
+  value       = local.api_domain != null ? null : aws_apigatewayv2_api.api.api_endpoint
 }
 
 output "api_custom_domain_target" {
@@ -116,6 +116,15 @@ output "api_custom_domain_target" {
 output "api_secret_name" {
   description = "Fill this Secrets Manager secret with the API's JSON env (see api.tf) before the first invoke."
   value       = aws_secretsmanager_secret.api.name
+}
+
+output "api_gateway_id" {
+  description = "HTTP API id for resetting authorizer caches during origin-secret rotation."
+  value       = aws_apigatewayv2_api.api.id
+}
+
+output "authorizer_lambda_name" {
+  value = aws_lambda_function.authorizer.function_name
 }
 
 output "waf_web_acl_arn" {

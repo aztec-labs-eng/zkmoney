@@ -11,7 +11,13 @@
 
 import { readFileSync } from "node:fs"
 import { parseEnv } from "node:util"
-import { LambdaClient, UpdateFunctionConfigurationCommand } from "@aws-sdk/client-lambda"
+import {
+  GetFunctionCommand,
+  LambdaClient,
+  ResourceNotFoundException,
+  UpdateFunctionConfigurationCommand,
+  waitUntilFunctionUpdatedV2,
+} from "@aws-sdk/client-lambda"
 import { PutSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
 import { createPosthogFactsSender } from "../src/api/posthog"
 import { defaultRegion, selectAwsProfile } from "./aws-profile"
@@ -77,10 +83,41 @@ async function push(secretId: string, functionName: string, payload: Record<stri
       Description: `secrets update ${new Date().toISOString()}`,
     }),
   )
-  console.log(`${functionName}: environments recycling; next invoke cold-starts on the new secret`)
+  await waitUntilFunctionUpdatedV2(
+    { client: lambda, maxWaitTime: 120 },
+    { FunctionName: functionName },
+  )
+  console.log(`${functionName}: update complete; new invocations load the new secret`)
 }
 
 await push(`launch-campaign-api-${env}`, `launch-campaign-api-${env}`, values)
+
+// Recycle the other reader of the API document before the operator resets API Gateway's cache
+// and changes edge stamps. Age-based refresh is a fallback, not the rotation synchronization.
+const authorizerName = `launch-campaign-authorizer-${env}`
+let authorizerExists = true
+try {
+  await lambda.send(new GetFunctionCommand({ FunctionName: authorizerName }))
+} catch (error) {
+  if (!(error instanceof ResourceNotFoundException)) throw error
+  authorizerExists = false
+  console.log(`${authorizerName}: not created by Terraform yet; skipping`)
+}
+if (authorizerExists) {
+  await lambda.send(
+    new UpdateFunctionConfigurationCommand({
+      FunctionName: authorizerName,
+      Description: `secrets update ${new Date().toISOString()}`,
+    }),
+  )
+  await waitUntilFunctionUpdatedV2(
+    { client: lambda, maxWaitTime: 120 },
+    { FunctionName: authorizerName },
+  )
+  console.log(
+    `${authorizerName}: update complete; reset the HTTP API authorizer cache before switching edge stamps (iac/launch-campaign/waf-rollout.md#origin-secret-rotation)`,
+  )
+}
 
 const workerValues = Object.fromEntries(
   WORKER_KEYS.filter((key) => values[key] !== undefined).map((key) => [key, values[key]]),

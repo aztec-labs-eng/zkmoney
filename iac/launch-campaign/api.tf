@@ -1,7 +1,7 @@
 # The campaign API: one Node 22 Lambda serving the whole backend
 # (packages/launch-campaign-web/src/api/lambda.ts) behind an API Gateway HTTP API (payload v2,
-# $default route and stage). Vercel hosts only the static front end and rewrites /api/:path* and
-# /invite/:code to this API's custom domain. The Lambda's static secrets live in one Secrets
+# $default route and stage). CloudFront and the remaining Vercel dev host stamp API-bound
+# requests; authorizer.tf rejects unstamped origin calls. Static secrets live in one Secrets
 # Manager JSON document, and its CryptoAdapter encrypts OAuth tokens at rest against a rotated
 # customer-managed KMS key.
 #
@@ -166,6 +166,8 @@ resource "aws_cloudwatch_log_group" "api_gateway" {
 resource "aws_apigatewayv2_api" "api" {
   name          = local.api_function_name
   protocol_type = "HTTP"
+  # Without a custom domain CloudFront still uses execute-api as its stamped origin.
+  disable_execute_api_endpoint = local.api_domain != null
 }
 
 resource "aws_apigatewayv2_integration" "api" {
@@ -176,9 +178,12 @@ resource "aws_apigatewayv2_integration" "api" {
 }
 
 resource "aws_apigatewayv2_route" "api_default" {
-  api_id    = aws_apigatewayv2_api.api.id
-  route_key = "$default"
-  target    = "integrations/${aws_apigatewayv2_integration.api.id}"
+  api_id             = aws_apigatewayv2_api.api.id
+  route_key          = "$default"
+  target             = "integrations/${aws_apigatewayv2_integration.api.id}"
+  authorization_type = "CUSTOM"
+  authorizer_id      = aws_apigatewayv2_authorizer.edge_stamp.id
+  depends_on         = [aws_lambda_permission.authorizer]
 }
 
 resource "aws_apigatewayv2_stage" "api_default" {
@@ -186,7 +191,7 @@ resource "aws_apigatewayv2_stage" "api_default" {
   name        = "$default"
   auto_deploy = true
 
-  # The API is ungated (basic auth is Vercel-edge only), so unthrottled floods still invoke and bill.
+  # The stamp gate rejects direct requests; the stage throttle also bounds authorizer traffic.
   default_route_settings {
     throttling_burst_limit = 200
     throttling_rate_limit  = 100
@@ -203,6 +208,7 @@ resource "aws_apigatewayv2_stage" "api_default" {
       status           = "$context.status"
       responseLength   = "$context.responseLength"
       integrationError = "$context.integrationErrorMessage"
+      authorizerError  = "$context.authorizer.error"
     })
   }
 }
