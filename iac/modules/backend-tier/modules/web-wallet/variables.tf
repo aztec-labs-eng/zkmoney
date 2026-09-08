@@ -16,7 +16,7 @@ variable "preview_wildcard_alias" {
 }
 
 variable "campaign_origin" {
-  description = "Origin of the launch campaign allowed to frame /bridge.html (e.g. \"https://launch.staging.zk.money\"): adds a frame-ancestors response-headers policy and a /bridge.html behavior on the canonical distribution, and exempts that path from basic auth on the canonical host. Needs exactly one alias. Null = no bridge behavior, everything DENY."
+  description = "Origin of the launch campaign allowed to frame /bridge.html (e.g. \"https://launch.staging.zk.money\"): adds a /bridge.html behavior whose frame-ancestors admits this origin and its *.<host> PR previews, and exempts that path from basic auth on the canonical host and on wallet-pr-<n> preview hosts. Needs exactly one alias. Null = no bridge behavior, everything DENY."
   type        = string
   default     = null
 

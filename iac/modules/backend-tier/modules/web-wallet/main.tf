@@ -174,8 +174,11 @@ resource "aws_cloudfront_response_headers_policy" "security" {
 }
 
 # The bridge page the launch campaign frames: the same headers as `security` minus DENY, plus the
-# single CSP directive that names the campaign as its one allowed framer. Created only with a
-# campaign origin, and attached only to the /bridge.html behavior of the canonical distribution.
+# single CSP directive that names who may frame it — the campaign, and the campaign's own PR
+# previews, which serve under that host's wildcard (iac/launch-campaign dns.tf) and frame a paired
+# wallet preview the same way. The directive only stops the embed being refused; the page it
+# guards still accepts messages from the one origin its own build names. Created only with a
+# campaign origin, and attached only to the /bridge.html behavior.
 resource "aws_cloudfront_response_headers_policy" "bridge" {
   count = var.campaign_origin == null ? 0 : 1
 
@@ -189,7 +192,7 @@ resource "aws_cloudfront_response_headers_policy" "bridge" {
       override        = true
     }
     content_security_policy {
-      content_security_policy = "frame-ancestors ${var.campaign_origin}"
+      content_security_policy = "frame-ancestors ${var.campaign_origin} https://*.${trimprefix(var.campaign_origin, "https://")}"
       override                = true
     }
   }
