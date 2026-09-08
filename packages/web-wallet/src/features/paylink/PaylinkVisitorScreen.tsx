@@ -46,7 +46,7 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
         <span className="ww-paylink-summary__label">
           {withdrawal ? "You withdrew" : "Someone sent you"}
         </span>
-        <span className="ww-paylink-summary__amount">${link.amount}</span>
+        {link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>}
         {link.flavor === "email" && link.email && !withdrawal && (
           <span className="ww-paylink-summary__note">Locked to {link.email}</span>
         )}

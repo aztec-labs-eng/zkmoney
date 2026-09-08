@@ -138,12 +138,20 @@ export function ClaimToL1Modal({
       ? `${name} · ${shortAddr(recipient)}`
       : shortAddr(recipient)
     : ""
-  const amountAtomic = parseUnits(link.amount, DEFAULT_DECIMALS)
+  // No amount until the escrow note is read; the burn cannot be priced before then.
+  const amountAtomic = link.amount ? parseUnits(link.amount, DEFAULT_DECIMALS) : undefined
   const received =
-    amountAtomic > WITHDRAW_PROCESSOR_TIP ? amountAtomic - WITHDRAW_PROCESSOR_TIP : 0n
+    amountAtomic && amountAtomic > WITHDRAW_PROCESSOR_TIP
+      ? amountAtomic - WITHDRAW_PROCESSOR_TIP
+      : 0n
 
   return (
-    <Modal variant="bare" label="Withdraw to Ethereum" className="ww-deposit-warning ww-fund" onClose={phase === "working" ? undefined : onClose}>
+    <Modal
+      variant="bare"
+      label="Withdraw to Ethereum"
+      className="ww-deposit-warning ww-fund"
+      onClose={phase === "working" ? undefined : onClose}
+    >
       {phase !== "working" && (
         <>
           <div className="ww-deposit-warning__close">
@@ -284,7 +292,7 @@ export function ClaimToL1Modal({
               </div>
               <div className="ww-deposit__fact">
                 <span>Paylink amount</span>
-                <b>{usdFigure(link.amount)}</b>
+                <b>{link.amount ? usdFigure(link.amount) : "…"}</b>
               </div>
               <div className="ww-deposit__fact">
                 <span>Fee</span>
@@ -293,13 +301,13 @@ export function ClaimToL1Modal({
               <hr className="ww-divider" />
               <div className="ww-deposit__fact">
                 <span>You receive</span>
-                <b>{usdFigure(formatUnits(received, DEFAULT_DECIMALS))}</b>
+                <b>{amountAtomic ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : "…"}</b>
               </div>
             </div>
           </div>
           <PrimaryGradientButton
-            title={ready ? "Confirm Withdrawal" : "Connecting…"}
-            isDisabled={!ready}
+            title={ready && amountAtomic ? "Confirm Withdrawal" : "Connecting…"}
+            isDisabled={!ready || !amountAtomic}
             onClick={run}
             style={{ width: "100%", height: 48 }}
           />

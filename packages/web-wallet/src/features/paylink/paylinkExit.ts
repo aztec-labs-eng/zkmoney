@@ -81,11 +81,6 @@ export function linkEscrowInitHash(fragment: string): string {
   return decodePaylinkInline(fragment).initHash.toString()
 }
 
-/** The escrow's balance as the link states it: what the burn takes, tip included. */
-export function linkEscrowAmount(fragment: string): bigint {
-  return decodePaylinkInline(fragment).amount
-}
-
 /** What the recipient is left with after the tip the portal pays whoever finalizes on L1. */
 export function cashOutNet(amountAtomic: bigint): bigint {
   const net = amountAtomic - WITHDRAW_PROCESSOR_TIP
