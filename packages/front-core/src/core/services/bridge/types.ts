@@ -110,6 +110,10 @@ export interface WithdrawalRecord {
   /** The counterfactual SwapEscrow the burn pays into — the on-chain release recipient. */
   swapEscrow?: Address
 
+  /**
+   * Wallet randomness the escrow address commits to and the recovery key derives from. Written
+   * BEFORE the burn signs, and carried in the burn's `Withdraw` event so a rescan rebuilds it.
+   */
   swapNonce?: Hex
 
   /**
@@ -153,6 +157,12 @@ export interface WithdrawalRecord {
 
   /** The burn spent a paylink escrow (`claim_to_l1`), not the account balance. */
   source?: "paylink"
+
+  /**
+   * Recreated from the burn's `Withdraw` event by a rescan (`rebuildWithdrawals`), not written at
+   * Confirm: no submit-time quote or FPC cut, and `startTime` is the burn's block time.
+   */
+  rebuilt?: boolean
 
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance

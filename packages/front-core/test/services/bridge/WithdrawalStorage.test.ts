@@ -44,23 +44,6 @@ describe("WithdrawalStorage", () => {
     resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
   })
 
-  describe("nextSwapNonce", () => {
-    it("starts at zero and counts one past the highest stored index", async () => {
-      const store = await newStore()
-      expect(store.nextSwapNonce()).toBe(`0x${"00".repeat(32)}`)
-      await store.create(makeRecord({ localId: "a", swapNonce: `0x${"00".repeat(31)}05` }))
-      await store.create(makeRecord({ localId: "b", swapNonce: `0x${"00".repeat(31)}02` }))
-      expect(store.nextSwapNonce()).toBe(`0x${"00".repeat(31)}06`)
-    })
-
-    it("ignores direct withdrawals and records with a random nonce", async () => {
-      const store = await newStore()
-      await store.create(makeRecord({ localId: "direct" }))
-      await store.create(makeRecord({ localId: "random", swapNonce: `0x${"77".repeat(32)}` }))
-      expect(store.nextSwapNonce()).toBe(`0x${"00".repeat(32)}`)
-    })
-  })
-
   describe("create", () => {
     it("inserts a fresh submitting-phase record fetchable by localId with no endTime", async () => {
       const store = await newStore()

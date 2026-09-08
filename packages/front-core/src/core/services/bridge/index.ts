@@ -17,8 +17,11 @@ export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmoun
 
 export { withdrawalRecipients } from "./withdrawalRecipients"
 export type { WithdrawalRecipients } from "./withdrawalRecipients"
-export { decodeSwapNonceIndex, encodeSwapNonceIndex, swapEscrowTarget } from "./swapEscrowArgs"
+export { swapEscrowTarget } from "./swapEscrowArgs"
 export type { SwapEscrowTarget } from "./swapEscrowArgs"
+
+export { rebuildWithdrawals } from "./withdrawalRescan"
+export type { WithdrawalRescanDeps } from "./withdrawalRescan"
 
 export { WITHDRAWAL_STEPS, withdrawalStepIndex } from "./withdrawalSteps"
 export type { WithdrawalStep } from "./withdrawalSteps"

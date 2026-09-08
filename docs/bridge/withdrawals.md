@@ -58,7 +58,7 @@ by the escrow's own ClaimFPC voucher) passes the same processor tip.
 
 The burn publishes the L1 recipient, amount, both tips, randomness, and enclave signature in the
 per-withdrawal L2 log. Processors use the log and the transaction effect to reconstruct the Portal
-payload and membership data. The hosted processor batches candidates and sends
+payload and membership data. The burn also delivers a private `Withdraw` event to the withdrawer (`from`, `l1_recipient`, `amount`, and a 7-field `meta` passthrough); the wallet reads its own events back to rebuild withdrawal records a device never had (see [Swap-on-withdraw](#swap-on-withdraw)). The hosted processor batches candidates and sends
 `Pool.processWithdrawals*`; the Pool performs reward/subsidy accounting and dispatches each Portal
 operation, while the Portal enforces custody and validity.
 
@@ -137,6 +137,8 @@ If the swap does not get executed by relayers users have 2 options:
 
 - **Run the swap yourself**
 - **Recover the DAI** using the recovery address.
+
+Both need the escrow args the burn committed to, and the recovery key is derived from the wallet secret and the escrow nonce. The wallet writes the args to the local withdrawal record before the burn signs, and also sends them in the burn's `Withdraw.meta` (sdk `withdrawMeta.ts`: route, recipient, factory, recovery address, relayer tip, nonce). A device that lost its records rebuilds them from its own `Withdraw` events (`rebuildWithdrawals` in front-core, run once per page load by the web wallet): every burn becomes an `l2_mined` record the tracker walks forward, and a swap's meta is trusted only when its args derive the escrow the burn actually paid. Rebuilt records carry no submit-time quote or FPC cut, so the detail sheet shows no fee breakdown for them.
 
 ## Enclave co-signature and Portal verification
 

@@ -1,21 +1,6 @@
-import { pad, toHex, type Address, type Hex } from "viem"
+import type { Address } from "viem"
 import { swapRouteForOutput, type SwapEscrowArgs } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "./types"
-
-/** Nonces at or above this are the random ones older records carry, not indices. */
-const SWAP_NONCE_INDEX_LIMIT = 1n << 32n
-
-export function encodeSwapNonceIndex(index: bigint): Hex {
-  if (index < 0n || index >= SWAP_NONCE_INDEX_LIMIT) {
-    throw new Error(`encodeSwapNonceIndex: index out of range: ${index}`)
-  }
-  return pad(toHex(index), { size: 32 })
-}
-
-export function decodeSwapNonceIndex(nonce: Hex): bigint | undefined {
-  const index = BigInt(nonce)
-  return index < SWAP_NONCE_INDEX_LIMIT ? index : undefined
-}
 
 type SwapEscrowFields = Pick<
   WithdrawalRecord,

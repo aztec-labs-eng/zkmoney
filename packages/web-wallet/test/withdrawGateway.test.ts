@@ -4,8 +4,9 @@
  * what the recipient is left with, since nothing reads it back off chain.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { parseUnits, type Address, type Hex } from "viem"
+import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SWAP_ON_WITHDRAW_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { decodeWithdrawMeta, type ScannedWithdrawEvent } from "@obsidion/sdk"
 import { deriveSwapEscrowRecoveryKey } from "@obsidion/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
@@ -52,6 +53,8 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
 // must hand to the burn UNTOUCHED — the broadcast rides the burn tx as a TEE-unsigned call.
 const BROADCAST_INTERACTION = { kind: "broadcast-interaction" }
 const broadcastTier = vi.fn(() => BROADCAST_INTERACTION)
+// The rescan's event source reads PXE; the test hands it the events directly.
+const scannedEvents = vi.fn<() => ScannedWithdrawEvent[]>(() => [])
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   ensureContractRegisteredInPXE: vi.fn(async () => {}),
@@ -59,9 +62,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   SIPABroadcasterContract: {
     at: vi.fn(() => ({ methods: { broadcast_l1_operation_16k: broadcastTier } })),
   },
+  createWithdrawEventSource: vi.fn(() => ({
+    headBlock: async () => 100,
+    listWithdrawals: async () => scannedEvents(),
+    blockTimestampMs: async () => 1_234_000,
+  })),
 }))
 
-const { getWithdrawalStore, submitSponsoredWithdrawal } = await import(
+const { getWithdrawalStore, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "../src/features/withdraw/withdrawGateway"
 )
 
@@ -131,6 +139,14 @@ describe("submitSponsoredWithdrawal", () => {
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
+  it("sends no withdraw meta on the direct DAI path", async () => {
+    const d = deps()
+    await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn())
+    const exitCall = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
+      .calls[0]!
+    expect((exitCall[3] as { meta?: unknown }).meta).toBeUndefined()
+  })
+
   it("leaves every swap field unset and rides no broadcast on the direct DAI path", async () => {
     const d = deps()
     const record = await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn())
@@ -181,6 +197,67 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect(
       (exitCall[3] as { teeUnsignedInteractions?: unknown[] }).teeUnsignedInteractions,
     ).toEqual([BROADCAST_INTERACTION])
+
+    // The burn's Withdraw event carries the escrow args, so a rescan rebuilds this record.
+    expect(decodeWithdrawMeta((exitCall[3] as { meta?: bigint[] }).meta)).toEqual({
+      swap: {
+        output: "USDC",
+        recipient: getAddress(RECIPIENT),
+        factory: getAddress(SWAP_TUPLE.swapEscrowFactory),
+        recoveryAddress: record.swapRecoveryAddress,
+        relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
+        nonce: record.swapNonce,
+      },
+    })
+  })
+
+  it("rebuilds the records a rescan finds and skips the burns already stored", async () => {
+    localStorage.setItem(
+      "webwallet.identity",
+      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
+    )
+    const d = deps()
+    const known = await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn(), undefined, "USDC")
+    scannedEvents.mockReturnValue([
+      {
+        txHash: known.l2TxHash!,
+        blockNumber: 42,
+        l1Recipient: known.swapEscrow!,
+        amount: parseUnits("120", 18),
+      },
+      {
+        txHash: `0x${"0b".repeat(32)}`,
+        blockNumber: 50,
+        l1Recipient: known.swapEscrow!,
+        amount: parseUnits("60", 18),
+        swap: {
+          output: "USDC",
+          recipient: RECIPIENT,
+          factory: getAddress(SWAP_TUPLE.swapEscrowFactory),
+          recoveryAddress: known.swapRecoveryAddress!,
+          relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
+          nonce: known.swapNonce!,
+        },
+      },
+    ])
+
+    const rebuilt = await rescanWithdrawals(d.wallet, d.tokenService)
+
+    expect(rebuilt).toHaveLength(1)
+    expect(rebuilt[0]).toMatchObject({
+      l2TxHash: `0x${"0b".repeat(32)}`,
+      phase: "l2_mined",
+      amount: "60",
+      recipient: RECIPIENT,
+      swapEscrow: known.swapEscrow,
+      swapNonce: known.swapNonce,
+      swapRecoveryAddress: known.swapRecoveryAddress,
+      startTime: 1_234_000,
+      rebuilt: true,
+    })
+    expect(getWithdrawalStore().list()).toHaveLength(2)
+    // Memoized per page load: a second call is the same pass.
+    expect(await rescanWithdrawals(d.wallet, d.tokenService)).toBe(rebuilt)
   })
 
   it("persists the FPC cut and the confirm-time quote for the detail sheet", async () => {

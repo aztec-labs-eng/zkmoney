@@ -59,6 +59,8 @@ export function withdrawTransitions(
   const events: FunnelEvent[] = []
   const next: ReportedPhases = {}
   for (const r of records) {
+    // A rescan's timestamps are the burn's, not this session's: nothing to measure.
+    if (r.rebuilt) continue
     const prior = reported[r.localId]
     if (r.phase === "finalizing_l1") {
       if (prior === undefined)

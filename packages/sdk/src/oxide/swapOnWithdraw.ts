@@ -54,6 +54,13 @@ export function swapRouteForOutput(output: SwapOnWithdrawOutput): SwapRoute {
   return ROUTE_BY_OUTPUT[output]
 }
 
+/** Inverse of `swapRouteForOutput`; undefined for a route id no output maps to. */
+export function swapOutputForRoute(route: number): SwapOnWithdrawOutput | undefined {
+  return (Object.keys(ROUTE_BY_OUTPUT) as SwapOnWithdrawOutput[]).find(
+    (output) => ROUTE_BY_OUTPUT[output] === route,
+  )
+}
+
 /** Everything the portal and the escrow take out of a burn before the swap runs. */
 export interface SwapDeductions {
   processorTip: bigint
