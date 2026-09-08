@@ -232,3 +232,48 @@ test("reconciliation binds original assertions to real states and pinned focused
     assert.throws(() => validateManifest(changed), /capture state|Focused test|declare acceptance|Duplicate reconciliation|assertion cells|coverage counts/)
   }
 })
+
+// This exercises the real freeze/verify path, including metadata provenance and current hashes.
+test("profile freeze generates current test hashes without line pins and rejects tampered derived inputs", async (t) => {
+  const f = await repoFixture(t)
+  const { AUDIT, PLAN_ROOT, compileProfile } = await import("../profiles.mjs")
+  await mkdir(path.join(f.worktree, AUDIT), { recursive: true })
+  await mkdir(path.join(f.worktree, PLAN_ROOT), { recursive: true })
+  const relativePlan = `${PLAN_ROOT}/test.json`
+  await writeFile(path.join(f.worktree, relativePlan), jsonBytes({ scenario: "activity", steps: [{ action: "screenshot", file: "screen.png" }], finalScreenshot: false,
+    audit: { id: "test", evidenceClass: "fixture-ui", limitations: "Synthetic only", profiles: { smoke: ["phone"], full: ["phone"] },
+      checks: [{ id: "ready", description: "Synthetic ready state", files: ["screen.png"], tests: [{ path: "fixture.txt", name: "is ready" }], limits: "No actual wallet evidence" }] } }))
+  await writeFile(path.join(f.worktree, "fixture.txt"), 'it("is ready", () => {})\n')
+  await writeFile(path.join(f.worktree, AUDIT, "requirements.json"), jsonBytes({ schemaVersion: 1, checks: [] }))
+  await writeFile(path.join(f.worktree, AUDIT, "profiles.json"), jsonBytes({ schemaVersion: 1, fixtureTime: f.spec.fixtureTime,
+    profiles: { smoke: { scope: "pre-final-implementation", record: false }, full: { scope: "final-integrated" } },
+    inputPaths: [AUDIT, PLAN_ROOT, "fixture.txt"], runtimeInputRoots: ["dist"], externalGates: f.spec.externalGates, environmentGroups: {},
+    environments: { phone: { viewport: { width: 390, height: 667 }, colorScheme: "dark", safeArea: null, record: true } } }))
+  f.git("add", "."); f.git("commit", "-qm", "Add generated profile fixture")
+  const manifest = await freezeManifest(undefined, f.worktree, undefined, { profile: "smoke" })
+  await verifySource(manifest, f.worktree)
+  assert.equal(manifest.reconciliation.generated, true)
+  assert.equal(manifest.reconciliation.data.testFiles[0].sha256, hash('it("is ready", () => {})\n'))
+  assert.equal(manifest.cells[0].record, false)
+  for (const mutate of [
+    (m) => { m.reconciliation.data.assertions[0].description = "changed" },
+    (m) => { m.reconciliation.generatedFrom[0].sha256 = "0".repeat(64) },
+    (m) => { m.reconciliation.generatedFrom = [] },
+  ]) {
+    const changed = structuredClone(manifest); mutate(changed)
+    assert.throws(() => validateManifest(changed), /reconciliation/)
+  }
+  await assert.rejects(() => freezeManifest(undefined, f.worktree, undefined, { profile: "full" }), /explicit approval/)
+  await assert.rejects(() => freezeManifest(f.specFile, f.worktree, undefined, { profile: "smoke" }), /exactly one/)
+  // Moving and editing the test updates its generated hash with no flow/config edit.
+  await writeFile(path.join(f.worktree, "fixture.txt"), '\n\n// changed implementation\nit("is ready", () => { assert.ok(true) })\n')
+  f.git("add", "."); f.git("commit", "-qm", "Change only supporting test")
+  const updated = await freezeManifest(undefined, f.worktree, undefined, { profile: "smoke" })
+  assert.notEqual(updated.reconciliation.data.testFiles[0].sha256, manifest.reconciliation.data.testFiles[0].sha256)
+  assert.equal(updated.reconciliation.data.assertions[0].focusedTests[0].name, "is ready")
+  await assert.rejects(() => verifySource(manifest, f.worktree), /frozen source/)
+  await writeFile(path.join(f.worktree, "fixture.txt"), 'it("renamed", () => {})\n')
+  await assert.rejects(() => compileProfile(f.worktree, "smoke"), /Missing named test/)
+  await rm(path.join(f.worktree, "fixture.txt"))
+  await assert.rejects(() => compileProfile(f.worktree, "smoke"), /ENOENT/)
+})

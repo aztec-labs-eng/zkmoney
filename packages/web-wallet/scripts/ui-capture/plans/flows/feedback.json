@@ -70,5 +70,97 @@
   ],
   "finalScreenshot": false,
   "path": "/settings?flowFixture=retry",
-  "recordHoldMs": 0
+  "recordHoldMs": 0,
+  "audit": {
+    "id": "feedback",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "settings-04",
+        "description": "Bug report fields and diagnostics",
+        "limits": "Bug text form shown. Attachment is commented out; diagnostics live in global error report, not this form.",
+        "inheritedLimits": "Bug text form shown. Attachment is commented out; diagnostics live in global error report, not this form.",
+        "files": [
+          "form.png"
+        ],
+        "also": {
+          "panels": [
+            "bug-report.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+            "name": "Feedback headings clear Close through form states, scrolling and native dismissal",
+            "scope": "Actual local Feedback and bug-report UI with simulated submissions: heading/Close bounds, resizable text-area scrolling, Tab containment, Done/Close/Escape/native dismissal and Settings focus return at phone presets, simulated insets and desktop. No external submission or device proof; execution must be recorded separately."
+          }
+        ]
+      },
+      {
+        "id": "settings-05",
+        "description": "Bug report pending/success/error retry",
+        "limits": "Simulated feedback endpoint; no actual message was sent.",
+        "inheritedLimits": "Simulated feedback endpoint; no actual message was sent.",
+        "files": [
+          "failed.png",
+          "sending.png",
+          "sent.png",
+          "settings-return.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+            "name": "Feedback headings clear Close through form states, scrolling and native dismissal",
+            "scope": "Actual local Feedback and bug-report UI with simulated submissions: heading/Close bounds, resizable text-area scrolling, Tab containment, Done/Close/Escape/native dismissal and Settings focus return at phone presets, simulated insets and desktop. No external submission or device proof; execution must be recorded separately."
+          }
+        ]
+      },
+      {
+        "id": "settings-09",
+        "description": "Dialog dismissal and focus return",
+        "limits": "Shared modal lifecycle tests plus focused rating and bug-report dismissal to their Settings openers. Other product opener/destination pairs require their own evidence.",
+        "inheritedLimits": "Shared modal lifecycle tests plus dismissal; each product opener/destination not independently asserted.",
+        "files": [
+          "settings-return.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/modal.test.tsx",
+            "name": "is named, takes focus on open, and hands it back on close"
+          },
+          {
+            "path": "packages/web-wallet/test/modal.test.tsx",
+            "name": "keeps Tab inside the sheet in both directions"
+          },
+          {
+            "path": "packages/web-wallet/test/modal.test.tsx",
+            "name": "Escape closes only when the sheet is closable"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/dialog.test.mjs",
+            "name": "shared dialog traps focus, keeps nested Escape local, and restores focus and scroll ownership"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+            "name": "Feedback headings clear Close through form states, scrolling and native dismissal",
+            "scope": "Actual local Feedback and bug-report UI with simulated submissions: heading/Close bounds, resizable text-area scrolling, Tab containment, Done/Close/Escape/native dismissal and Settings focus return at phone presets, simulated insets and desktop. No external submission or device proof; execution must be recorded separately."
+          }
+        ]
+      }
+    ]
+  }
 }

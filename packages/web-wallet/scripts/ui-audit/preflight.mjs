@@ -1,9 +1,11 @@
+import { compileProfile } from "./profiles.mjs"
 import { realpath } from "node:fs/promises"
 import { same } from "./catalog.mjs"
 import { gitSource, hash, jsonBytes, readJson, requireThat, runtimeIdentities, runtimeInputs } from "./io.mjs"
 
-export async function compareRuntime({ specFile, worktree, compareWorktree }) {
-  const specification = await readJson(specFile)
+export async function compareRuntime({ specFile, profile, worktree, compareWorktree }) {
+  requireThat(Boolean(specFile) !== Boolean(profile), "Choose exactly one of --spec or --profile")
+  const specification = profile ? await compileProfile(worktree, profile) : await readJson(specFile)
   const roots = await Promise.all([worktree, compareWorktree].map((root) => realpath(root)))
   requireThat(roots[0] !== roots[1], "Compare two independent worktree roots")
   const snapshots = []

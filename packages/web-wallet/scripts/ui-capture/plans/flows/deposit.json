@@ -108,5 +108,196 @@
     }
   ],
   "finalScreenshot": false,
-  "recordHoldMs": 0
+  "recordHoldMs": 0,
+  "audit": {
+    "id": "deposit",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
+    "profiles": {
+      "full": [
+        "phones",
+        "1280x832-dark",
+        "390x667-dark-insets"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light",
+        "390x667-dark-insets"
+      ],
+      "smoke": [
+        "390x667-dark"
+      ]
+    },
+    "checks": [
+      {
+        "id": "deposit-01",
+        "description": "Deposit privacy intro and Got it",
+        "limits": "Current capture fixtures and focused tests cover the named presentation or behavior; no real operation or physical device result is implied.",
+        "files": [
+          "privacy.png"
+        ]
+      },
+      {
+        "id": "deposit-02",
+        "description": "Deposit asset/form and connect controls",
+        "limits": "Only normal entry/connected route.",
+        "inheritedLimits": "Only normal entry/connected route.",
+        "files": [
+          "address.png"
+        ]
+      },
+      {
+        "id": "deposit-05",
+        "description": "One-time address warning and copy",
+        "limits": "Plan exercises Show QR warning, not Copy; persistence covered by behavior tests.",
+        "inheritedLimits": "Plan exercises Show QR warning, not Copy; persistence covered by behavior tests.",
+        "files": [
+          "one-time-warning.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/oneTimeAddressWarning.test.tsx",
+            "name": "shows the warning on copy, and persists hide only after checkbox + Got it"
+          },
+          {
+            "path": "packages/web-wallet/test/oneTimeAddressWarning.test.tsx",
+            "name": "does not persist hide when the checkbox is checked but the modal is closed"
+          },
+          {
+            "path": "packages/web-wallet/test/oneTimeAddressWarning.test.tsx",
+            "name": "skips the warning on Show QR once hide is persisted"
+          }
+        ]
+      },
+      {
+        "id": "deposit-06",
+        "description": "Generated deposit QR and copy controls",
+        "limits": "QR shown; copy/actual pixel decode not exercised by plan.",
+        "inheritedLimits": "QR shown; copy/actual pixel decode not exercised by plan.",
+        "files": [
+          "qr.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/depositScreenGate.test.tsx",
+            "name": "encodes an EIP-681 transfer URI so a wallet scan pre-fills send"
+          }
+        ]
+      },
+      {
+        "id": "deposit-08",
+        "description": "Funding amount and validation",
+        "limits": "Normal amount captured; validation behavior tests do not verify phone error layout.",
+        "inheritedLimits": "Normal amount captured; validation behavior tests do not verify phone error layout.",
+        "files": [
+          "amount.png"
+        ],
+        "also": {
+          "deposit-funding-retry": [
+            "address.png",
+            "amount.png",
+            "below-minimum.png",
+            "funding-error.png",
+            "one-time-warning.png",
+            "privacy.png",
+            "qr.png",
+            "retry-review.png",
+            "review.png",
+            "submitted-detail.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/depositFromWalletModal.test.tsx",
+            "name": "charges amount + fee and blocks when that total exceeds the balance"
+          },
+          {
+            "path": "packages/web-wallet/test/depositFromWalletModal.test.tsx",
+            "name": "stays enabled when the balance could not be read"
+          },
+          {
+            "path": "packages/web-wallet/test/depositFromWalletModal.test.tsx",
+            "name": "cannot submit until the fee is known"
+          }
+        ]
+      },
+      {
+        "id": "deposit-09",
+        "description": "Funding confirmation",
+        "limits": "Current capture fixtures and focused tests cover the named presentation or behavior; no real operation or physical device result is implied.",
+        "files": [
+          "review.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/depositFromWalletModal.test.tsx",
+            "name": "confirms before transferring the charged total, and cannot be dismissed mid-transfer"
+          }
+        ]
+      },
+      {
+        "id": "deposit-10",
+        "description": "Funding working/progress",
+        "limits": "Simulated operation; no browser wallet approval.",
+        "inheritedLimits": "Simulated operation; no browser wallet approval.",
+        "files": [
+          "working.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/depositFromWalletModal.test.tsx",
+            "name": "confirms before transferring the charged total, and cannot be dismissed mid-transfer"
+          }
+        ]
+      },
+      {
+        "id": "deposit-11",
+        "description": "Funding success/detail UI",
+        "limits": "Persisted submitted/pending detail, not settled or credited deposit.",
+        "inheritedLimits": "Persisted submitted/pending detail, not settled or credited deposit.",
+        "files": [
+          "submitted-detail.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/depositFromWalletModal.test.tsx",
+            "name": "hands off once broadcast and reports a later confirmation failure to the caller"
+          }
+        ]
+      },
+      {
+        "id": "deposit-21",
+        "description": "Gross amount and fee/shortfall display",
+        "limits": "Normal fee visible; insufficient total and shortfall are behavior-only here.",
+        "inheritedLimits": "Normal fee visible; insufficient total and shortfall are behavior-only here.",
+        "files": [
+          "amount.png",
+          "review.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/depositFromWalletModal.test.tsx",
+            "name": "charges amount + fee and blocks when that total exceeds the balance"
+          },
+          {
+            "path": "packages/web-wallet/test/depositFromWalletModal.test.tsx",
+            "name": "cannot submit until the fee is known"
+          }
+        ]
+      },
+      {
+        "id": "F11",
+        "description": "Deposit privacy Got it retains safe-area clearance",
+        "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
+        "regression": true,
+        "files": [
+          "privacy.png"
+        ]
+      }
+    ]
+  }
 }

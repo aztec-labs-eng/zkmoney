@@ -60,5 +60,26 @@
       "state": "L2 contact removed from local demo store"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "contact-delete-l2",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Keep and Delete mutate only the fresh local demo contact store.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ],
+      "bounded": [
+        "phones"
+      ]
+    }
+  }
 }

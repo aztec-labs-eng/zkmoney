@@ -23,5 +23,39 @@
       "state": "Registration terms: deposit control after scrolling"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "registration-terms",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing DEV preview only. Paid pre-passkey terms have no checkbox; standard is the idle claim-retry sheet. Neither plan submits registration, passkeys or an actual retry.",
+    "profiles": {
+      "full": [
+        "phones",
+        "390x667-dark-insets"
+      ]
+    },
+    "checks": [
+      {
+        "id": "onboarding-04",
+        "description": "Terms checkbox and deposit control reachability",
+        "limits": "No terms checkbox exists. Deposit 15 DAI is trial-hit-tested without accepting terms, creating a passkey or depositing.",
+        "inheritedLimits": "Deposit button reachability recorded; verify actual checkbox presence rather than inventing one.",
+        "files": [
+          "registration-terms.png",
+          "terms-controls.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/onboardingPendingStep.test.tsx",
+            "name": "quotes the terms and the campaign's benefits, then goes on to the passkey"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/registration.test.mjs",
+            "name": "registration keeps phone Close outside scrolling text and preserves paid and terms gates",
+            "scope": "Actual browser geometry and native dismissal with existing demo fixtures: free, paid pending and paid terms at three phone sizes, simulated insets and desktop. No free pre-passkey, live registration or device proof."
+          }
+        ]
+      }
+    ]
+  }
 }

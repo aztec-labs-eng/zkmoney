@@ -145,5 +145,49 @@
   ],
   "finalScreenshot": false,
   "recordHoldMs": 0,
-  "path": "/deposit?flowFixture=retry"
+  "path": "/deposit?flowFixture=retry",
+  "audit": {
+    "id": "deposit-funding-retry",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "deposit-12",
+        "description": "Funding error/retry",
+        "limits": "The existing deposit operation fails before onSubmitted and retries. Result is a simulated submitted detail, not a settled or credited deposit.",
+        "inheritedLimits": "No funding error/retry screenshot. Existing operation retry can fail before onSubmitted.",
+        "files": [
+          "address.png",
+          "amount.png",
+          "below-minimum.png",
+          "funding-error.png",
+          "one-time-warning.png",
+          "privacy.png",
+          "qr.png",
+          "retry-review.png",
+          "review.png",
+          "submitted-detail.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/depositFromWalletModal.test.tsx",
+            "name": "hands off once broadcast and reports a later confirmation failure to the caller"
+          }
+        ]
+      }
+    ]
+  }
 }

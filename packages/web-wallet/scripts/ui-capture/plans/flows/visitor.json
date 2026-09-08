@@ -120,5 +120,168 @@
   "ready": {
     "selector": ".ww-invite"
   },
-  "recordHoldMs": 0
+  "recordHoldMs": 0,
+  "audit": {
+    "id": "visitor",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
+    "profiles": {
+      "full": [
+        "phones",
+        "1280x832-dark",
+        "390x667-dark-insets"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "visitor-01",
+        "description": "Visitor amount and Receive/Withdraw choices",
+        "limits": "Current capture fixtures and focused tests cover the named presentation or behavior; no real operation or physical device result is implied.",
+        "files": [
+          "visitor-choice.png"
+        ]
+      },
+      {
+        "id": "visitor-04",
+        "description": "Already claimed/expired visitor link",
+        "limits": "Claimed covered; expired variant absent.",
+        "inheritedLimits": "Claimed covered; expired variant absent.",
+        "files": [
+          "claimed.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/paylinkVisitorScreen.test.tsx",
+            "name": "says a claimed link is spent, and offers nothing to do"
+          }
+        ]
+      },
+      {
+        "id": "visitor-05",
+        "description": "Accountless exit recipient and wallet connection",
+        "limits": "Recipient form shown; wallet chooser not exercised.",
+        "inheritedLimits": "Recipient form shown; wallet chooser not exercised.",
+        "files": [
+          "recipient.png"
+        ]
+      },
+      {
+        "id": "visitor-07",
+        "description": "Accountless confirmation and back",
+        "limits": "Closing the confirmation returns to visitor choices. It does not provide an in-sheet Back/edit action.",
+        "inheritedLimits": "Confirmation shown; Back not exercised.",
+        "files": [
+          "review.png"
+        ],
+        "also": {
+          "visitor-retry": [
+            "closed-to-visitor.png",
+            "invalid-recipient.png",
+            "retry-recipient.png",
+            "withdraw-error.png",
+            "withdrawal.png"
+          ]
+        }
+      },
+      {
+        "id": "visitor-08",
+        "description": "Accountless proving/submitting; no passkey signing-end event",
+        "limits": "Accepted visitor working.png already shows simulated Waiting for Aztec confirmation, not active proving. Accountless route has no passkey signing-end event. Retain any required active-operation evidence separately.",
+        "inheritedLimits": "Accepted visitor working.png already shows simulated Waiting for Aztec confirmation, not active proving. Accountless route has no passkey signing-end event. Retain any required active-operation evidence separately.",
+        "files": [
+          "working.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/paylinkCashOut.test.ts",
+            "name": "burns through the voucher rail with the link's escrow as the only identity"
+          }
+        ]
+      },
+      {
+        "id": "visitor-09",
+        "description": "Accountless success UI",
+        "limits": "Persisted burn-submitted withdrawal display, not final L1 payout.",
+        "inheritedLimits": "Persisted burn-submitted withdrawal display, not final L1 payout.",
+        "files": [
+          "visitor-withdrawal.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/paylinkVisitorScreen.test.tsx",
+            "name": "tells the holder who cashed it out that the money is theirs and moving"
+          }
+        ]
+      },
+      {
+        "id": "visitor-13",
+        "description": "Voucher available and no-voucher signup branches",
+        "limits": "Current capture fixtures and focused tests cover the named presentation or behavior; no real operation or physical device result is implied.",
+        "files": [
+          "registration-choice.png",
+          "visitor-choice.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/paylinkVisitorScreen.test.tsx",
+            "name": "opens on signup for a link that carries no voucher"
+          },
+          {
+            "path": "packages/web-wallet/test/paylinkVisitorScreen.test.tsx",
+            "name": "asks how they want the money when the link can pay its own way out"
+          }
+        ]
+      },
+      {
+        "id": "visitor-14",
+        "description": "Long locked email identity",
+        "limits": "Read actual fixture email length before calling it a long-identity stress case.",
+        "inheritedLimits": "Read actual fixture email length before calling it a long-identity stress case.",
+        "files": [
+          "email-visitor.png"
+        ]
+      },
+      {
+        "id": "visitor-15",
+        "description": "Persisted paylink-source withdrawal summary after accountless burn resolves",
+        "limits": "Typed persisted paylink-source withdrawal after simulated burn.",
+        "inheritedLimits": "Typed persisted paylink-source withdrawal after simulated burn.",
+        "files": [
+          "visitor-withdrawal.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/paylinkCashOut.test.ts",
+            "name": "records the burn as a paylink cash-out, with what the recipient is left with"
+          }
+        ]
+      },
+      {
+        "id": "guards-05",
+        "description": "Public link remains identity-free",
+        "limits": "Uses demo=onboarding and original route guards; no identity seeded.",
+        "inheritedLimits": "Uses demo=onboarding and original route guards; no identity seeded.",
+        "files": [
+          "visitor-choice.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/linkView.test.tsx",
+            "name": "hands a visitor with no account to the signup page"
+          }
+        ]
+      }
+    ],
+    "profileLimitations": {
+      "design-corrections": "Changed upstream ClaimToL1 traversal with simulated service results. visitor working.png is the persisted public Waiting for Aztec confirmation page, not the busy modal; visitor-withdrawal.png is Waiting to be proven. No cash-out completion."
+    }
+  }
 }

@@ -132,5 +132,377 @@
       "state": "View all routes to Activity"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "shell",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof.",
+    "profiles": {
+      "full": [
+        "phones",
+        "390x667-dark-insets",
+        "402x678-dark-figma-content"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light",
+        "390x667-dark-insets",
+        "402x678-dark-figma-content"
+      ],
+      "smoke": [
+        "390x667-dark"
+      ]
+    },
+    "checks": [
+      {
+        "id": "shell-01",
+        "description": "Compact identity, bell, menu and collapsed search",
+        "limits": "Static plans cover visible surfaces; focused shell tests cover lifecycle and gates. Real Safari focus, keyboard and toolbar behavior remains pending.",
+        "files": [
+          "home.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/mobileShell.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "shell-02",
+        "description": "Expand Home search and focus field",
+        "limits": "Static plans cover visible surfaces; focused shell tests cover lifecycle and gates. Real Safari focus, keyboard and toolbar behavior remains pending.",
+        "files": [
+          "search.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/mobileShell.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "shell-03",
+        "description": "Open primary menu from Home",
+        "limits": "Static plans cover visible surfaces; focused shell tests cover lifecycle and gates. Real Safari focus, keyboard and toolbar behavior remains pending.",
+        "files": [
+          "menu.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/mobileShell.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "shell-04",
+        "description": "Reach all eight destinations and logout",
+        "limits": "Static plans cover visible surfaces; focused shell tests cover lifecycle and gates. Real Safari focus, keyboard and toolbar behavior remains pending.",
+        "files": [
+          "menu-end.png",
+          "menu.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/mobileShell.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "shell-05",
+        "description": "Close menu through close control",
+        "limits": "Static plans cover visible surfaces; focused shell tests cover lifecycle and gates. Real Safari focus, keyboard and toolbar behavior remains pending.",
+        "files": [
+          "activity.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/mobileShell.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "shell-08",
+        "description": "Navigate from menu and dismiss it",
+        "limits": "Static plans cover visible surfaces; focused shell tests cover lifecycle and gates. Real Safari focus, keyboard and toolbar behavior remains pending.",
+        "files": [
+          "activity.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/mobileShell.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "shell-11",
+        "description": "Search to menu: prior surface no longer interactive",
+        "limits": "Static plans cover visible surfaces; focused shell tests cover lifecycle and gates. Real Safari focus, keyboard and toolbar behavior remains pending.",
+        "files": [
+          "menu.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/mobileShell.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "home-02",
+        "description": "Populated balance and payment actions",
+        "limits": "Captured Home data is seeded. Registration notice variants are supported by focused tests; no new registry fixture or liveAssetsLoaded override is introduced.",
+        "files": [
+          "home.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/secureNameNotice.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "home-04",
+        "description": "Populated Transactions list",
+        "limits": "Captured Home data is seeded. Registration notice variants are supported by focused tests; no new registry fixture or liveAssetsLoaded override is introduced.",
+        "files": [
+          "activity.png",
+          "home.png",
+          "menu-end.png",
+          "menu.png",
+          "notifications.png",
+          "pending.png",
+          "search.png",
+          "transactions.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/secureNameNotice.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "home-05",
+        "description": "Pending list",
+        "limits": "Captured Home data is seeded. Registration notice variants are supported by focused tests; no new registry fixture or liveAssetsLoaded override is introduced.",
+        "files": [
+          "activity.png",
+          "home.png",
+          "menu-end.png",
+          "menu.png",
+          "notifications.png",
+          "pending.png",
+          "search.png",
+          "transactions.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/secureNameNotice.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "home-06",
+        "description": "View all navigates to Activity",
+        "limits": "Captured Home data is seeded. Registration notice variants are supported by focused tests; no new registry fixture or liveAssetsLoaded override is introduced.",
+        "files": [
+          "activity.png"
+        ],
+        "also": {
+          "empty-surfaces": [
+            "activity-empty.png",
+            "home-funded-empty.png",
+            "missing-contact.png",
+            "not-found.png",
+            "notifications-empty.png",
+            "send-empty.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/secureNameNotice.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "home-07",
+        "description": "Long activity row identities and amounts",
+        "limits": "Captured Home data is seeded. Registration notice variants are supported by focused tests; no new registry fixture or liveAssetsLoaded override is introduced.",
+        "files": [
+          "activity.png",
+          "home.png",
+          "menu-end.png",
+          "menu.png",
+          "notifications.png",
+          "pending.png",
+          "search.png",
+          "transactions.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/secureNameNotice.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "activity-02",
+        "description": "All populated activity groups",
+        "limits": "Named flow plans do not traverse the populated Activity groups; 782 shell integration pending.",
+        "inheritedLimits": "Named flow plans do not traverse the populated Activity groups; 782 shell integration pending.",
+        "files": [
+          "activity.png",
+          "home.png",
+          "menu-end.png",
+          "menu.png",
+          "notifications.png",
+          "pending.png",
+          "search.png",
+          "transactions.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/activityView.test.ts",
+            "name": "labels paylink and faucet rows and signs their amounts like mobile"
+          },
+          {
+            "path": "packages/web-wallet/test/activityView.test.ts",
+            "name": "filters non-activity rows and sorts newest first"
+          }
+        ]
+      },
+      {
+        "id": "activity-03",
+        "description": "Pending activity filter",
+        "limits": "Pending filter not clicked by flow plans; reconcile 782 shell evidence.",
+        "inheritedLimits": "Pending filter not clicked by flow plans; reconcile 782 shell evidence.",
+        "files": [
+          "activity.png",
+          "home.png",
+          "menu-end.png",
+          "menu.png",
+          "notifications.png",
+          "pending.png",
+          "search.png",
+          "transactions.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/activityView.test.ts",
+            "name": "marks pending and failed rows"
+          }
+        ]
+      },
+      {
+        "id": "activity-04",
+        "description": "Long address and request title rows",
+        "limits": "Phase 0 long-row geometry still needs capture; helper tests only verify content values.",
+        "inheritedLimits": "Phase 0 long-row geometry still needs capture; helper tests only verify content values.",
+        "files": [
+          "activity.png",
+          "home.png",
+          "menu-end.png",
+          "menu.png",
+          "notifications.png",
+          "pending.png",
+          "search.png",
+          "transactions.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/activityView.test.ts",
+            "name": "truncates an unsaved send address and passes an unsaved tag through raw"
+          }
+        ]
+      },
+      {
+        "id": "activity-13",
+        "description": "Close/Escape and focus restoration",
+        "limits": "Generic shared dialog focus tests do not certify final NotificationsPanel focus.",
+        "inheritedLimits": "Generic shared dialog focus tests do not certify final NotificationsPanel focus.",
+        "files": [
+          "activity.png",
+          "home.png",
+          "menu-end.png",
+          "menu.png",
+          "notifications.png",
+          "pending.png",
+          "search.png",
+          "transactions.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/modal.test.tsx",
+            "name": "is named, takes focus on open, and hands it back on close"
+          },
+          {
+            "path": "packages/web-wallet/test/modal.test.tsx",
+            "name": "Escape closes only when the sheet is closable"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/dialog.test.mjs",
+            "name": "shared dialog traps focus, keeps nested Escape local, and restores focus and scroll ownership"
+          }
+        ]
+      },
+      {
+        "id": "F3",
+        "description": "Activity and recovery address titles retain useful characters",
+        "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
+        "regression": true,
+        "files": [
+          "activity.png"
+        ],
+        "also": {
+          "deposit-recovery": [
+            "below-fee-detail.png",
+            "above-cap-detail.png"
+          ]
+        }
+      },
+      {
+        "id": "F4",
+        "description": "Request counterparty tag retains more than bare @",
+        "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
+        "regression": true,
+        "files": [
+          "activity.png",
+          "pending.png"
+        ]
+      },
+      {
+        "id": "F5",
+        "description": "Paylink/request label remains useful on Home and feed",
+        "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
+        "regression": true,
+        "files": [
+          "home.png",
+          "transactions.png",
+          "activity.png"
+        ]
+      }
+    ]
+  }
 }

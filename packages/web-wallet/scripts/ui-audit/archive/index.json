@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "source": "7be2c36a4edc329d1953b4573b0e444f817c2c04",
+  "purpose": "Historical audit inputs recoverable from this Git commit. Completed reports and receipts retain their original source identities. These are not maintained profile inputs.",
+  "files": [
+    {
+      "path": "packages/web-wallet/scripts/ui-audit/final-spec.json",
+      "sha256": "b06d48ad6c8cf3e5f90ed8d185370982ea116e7ea9507646754a60b4904d408a"
+    },
+    {
+      "path": "packages/web-wallet/scripts/ui-audit/assertions.json",
+      "sha256": "5fe4121e84cb5a1fc72ed48a207db7e59e9793e2a29a49ff4100d91e6fd7c691"
+    },
+    {
+      "path": "packages/web-wallet/scripts/ui-audit/bounded-spec.json",
+      "sha256": "2cb83d3c56b5194d6f2737f27792d8224fea7d92377511c49d9028ddf47a059f"
+    },
+    {
+      "path": "packages/web-wallet/scripts/ui-audit/design-fidelity-v1/spec.json",
+      "sha256": "db952b126321c093e0df3bf14937a72dd71abb6ce769bc69fcbe14fe69f6e590"
+    },
+    {
+      "path": "packages/web-wallet/scripts/ui-audit/design-fidelity-v1/README.md",
+      "sha256": "af05d377986ab8b0599f5faee8d78913d8445cc9032d7278f3fe51bcc65c8530"
+    },
+    {
+      "path": "packages/web-wallet/scripts/ui-audit/design-fidelity-v1/report.json",
+      "savedAs": "packages/web-wallet/scripts/ui-audit/archive/design-fidelity-v1/report.json",
+      "sha256": "8764dc2759dfcb9604a0149d7babcd39ce7f8406168897a6e8a30637158c5c5c"
+    },
+    {
+      "path": "packages/web-wallet/scripts/ui-audit/design-fidelity-v1/historical-18c3-states.json",
+      "savedAs": "packages/web-wallet/scripts/ui-audit/archive/design-fidelity-v1/historical-18c3-states.json",
+      "sha256": "fb0543a18cb9d05cbe10cb7b8b18b4eb303f8269ed661b5774f1aff764e211ba"
+    }
+  ]
+}

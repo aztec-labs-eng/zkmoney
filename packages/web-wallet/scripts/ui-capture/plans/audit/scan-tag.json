@@ -71,5 +71,117 @@
       "state": "Editing the one-shot scanned tag displays local contact results"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "scan-tag",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "search-13",
+        "description": "Scanned searchTag route state consumed once",
+        "limits": "Lookup and fresh verification use deterministic capture fixtures; focused tests exercise races and persistence errors. No live registry success claim.",
+        "files": [
+          "edited-search.png",
+          "tag-destination.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/inlineContactSearch.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/contactsView.test.ts"
+          }
+        ]
+      },
+      {
+        "id": "scanner-05",
+        "description": "Live rear-camera viewfinder",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "live.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      },
+      {
+        "id": "scanner-16",
+        "description": "Unsaved tag opens one-shot Contacts searchTag state",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "edited-search.png",
+          "tag-destination.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      }
+    ]
+  }
 }

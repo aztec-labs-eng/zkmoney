@@ -60,5 +60,65 @@
       "state": "Direct callback with no token or active popup; no Google sign-in or valid authentication result"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "guard-and-login",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark"
+      ]
+    },
+    "checks": [
+      {
+        "id": "onboarding-17",
+        "description": "Enter/log-in and confirm tag",
+        "limits": "Existing confirm-tag DEV preview is captured without a real passkey/login ceremony.",
+        "inheritedLimits": "Entry/confirm-tag browser captures absent.",
+        "files": [
+          "callback-without-popup.png",
+          "confirm-tag-controls.png",
+          "confirm-tag.png",
+          "wallet-guard.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/invitationStepLanding.test.tsx",
+            "name": "offers passkeys to a returning account"
+          }
+        ]
+      },
+      {
+        "id": "guards-02",
+        "description": "Wallet route without identity goes to claim",
+        "limits": "A clean onboarding context navigates to /activity and WalletGate returns it to /claim without identity.",
+        "inheritedLimits": "Test delegates no-identity handling to WalletGate; not a direct guard assertion. Need no-identity wallet route plan.",
+        "files": [
+          "callback-without-popup.png",
+          "confirm-tag-controls.png",
+          "confirm-tag.png",
+          "wallet-guard.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/nameGate.test.tsx",
+            "name": "does not block before an identity exists — WalletGate owns that case"
+          }
+        ]
+      },
+      {
+        "id": "guards-09",
+        "description": "Google OAuth callback without active popup displays safe completion/error",
+        "limits": "Direct callback without a token or popup records the existing no-token relay result and completion text locally; no Google sign-in is attempted.",
+        "inheritedLimits": "OAuth callback without popup has no capture plan; do not attempt a real Google flow during isolated audit.",
+        "files": [
+          "callback-without-popup.png"
+        ]
+      }
+    ]
+  }
 }

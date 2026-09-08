@@ -95,5 +95,46 @@
   ],
   "finalScreenshot": false,
   "path": "/withdraw?flowFixture=success",
-  "recordHoldMs": 0
+  "recordHoldMs": 0,
+  "audit": {
+    "id": "withdraw-swap",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "withdraw-05",
+        "description": "Receive-asset picker and long option",
+        "limits": "Asset picker shown; long option text not seeded.",
+        "inheritedLimits": "Asset picker shown; long option text not seeded.",
+        "files": [
+          "asset-options.png"
+        ],
+        "also": {
+          "withdraw-quote-states": [
+            "15-unavailable-asset-options.png",
+            "unavailable-asset-options.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/noFundsGuards.test.tsx",
+            "name": "offers all receive assets with accessible state and carries the selection into the modal"
+          }
+        ]
+      }
+    ]
+  }
 }

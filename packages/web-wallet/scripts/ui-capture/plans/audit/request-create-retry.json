@@ -99,5 +99,42 @@
   ],
   "finalScreenshot": false,
   "recordHoldMs": 0,
-  "path": "/receive?flowFixture=retry"
+  "path": "/receive?flowFixture=retry",
+  "audit": {
+    "id": "request-create-retry",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "receive-08",
+        "description": "Request mint failure/retry",
+        "limits": "The added retry plan fails the existing simulated deposit-address derivation once and then mints/stores the actual request packet. It does not simulate storage failure or live address derivation.",
+        "inheritedLimits": "Persistence failure behavior exists; UI retry capture absent. Existing flowFixture=retry can fail deposit-address derivation.",
+        "files": [
+          "create-error.png",
+          "created-details.png",
+          "retry-ready.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/requestLinkCreation.test.ts",
+            "name": "does not reveal a result when persistence fails"
+          }
+        ]
+      }
+    ]
+  }
 }

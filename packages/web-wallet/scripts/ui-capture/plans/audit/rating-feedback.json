@@ -113,5 +113,72 @@
     }
   ],
   "finalScreenshot": false,
-  "recordHoldMs": 0
+  "recordHoldMs": 0,
+  "audit": {
+    "id": "rating-feedback",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Existing capture-only feedback adapter fails once then succeeds. No real feedback is transmitted.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ],
+      "bounded": [
+        "phones"
+      ]
+    },
+    "checks": [
+      {
+        "id": "settings-02",
+        "description": "Feedback form long text",
+        "limits": "Separate rating FeedbackModal is captured; this is distinct from Report a bug.",
+        "inheritedLimits": "G6: feedback.json opens Report a bug only; separate rating/text FeedbackModal never opens.",
+        "files": [
+          "bad-with-note.png",
+          "closed.png",
+          "empty.png",
+          "failed.png",
+          "good.png",
+          "sending.png",
+          "sent.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+            "name": "Feedback headings clear Close through form states, scrolling and native dismissal",
+            "scope": "Actual local Feedback and bug-report UI with simulated submissions: heading/Close bounds, resizable text-area scrolling, Tab containment, Done/Close/Escape/native dismissal and Settings focus return at phone presets, simulated insets and desktop. No external submission or device proof; execution must be recorded separately."
+          }
+        ]
+      },
+      {
+        "id": "settings-03",
+        "description": "Feedback pending/success/error retry",
+        "limits": "Existing simulated feedback service covers pending, failure/retry and success UI; no report is sent externally.",
+        "inheritedLimits": "G6: shared submit hook exists but FeedbackModal controls/states need plan; fixture feedback adapter can serve it.",
+        "files": [
+          "bad-with-note.png",
+          "closed.png",
+          "empty.png",
+          "failed.png",
+          "good.png",
+          "sending.png",
+          "sent.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/feedback.test.mjs",
+            "name": "Feedback headings clear Close through form states, scrolling and native dismissal",
+            "scope": "Actual local Feedback and bug-report UI with simulated submissions: heading/Close bounds, resizable text-area scrolling, Tab containment, Done/Close/Escape/native dismissal and Settings focus return at phone presets, simulated insets and desktop. No external submission or device proof; execution must be recorded separately."
+          }
+        ]
+      }
+    ]
+  }
 }

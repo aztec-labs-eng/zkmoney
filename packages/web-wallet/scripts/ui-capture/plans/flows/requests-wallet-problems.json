@@ -101,5 +101,28 @@
     }
   ],
   "finalScreenshot": false,
-  "recordHoldMs": 0
+  "recordHoldMs": 0,
+  "audit": {
+    "id": "requests-wallet-problems",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark"
+      ]
+    },
+    "checks": [
+      {
+        "id": "requestlanding-14",
+        "description": "Existing wallet validation transport failure",
+        "limits": "Current capture fixtures and focused tests cover the named presentation or behavior; no real operation or physical device result is implied.",
+        "files": [
+          "wallet-network-error.png"
+        ]
+      }
+    ]
+  }
 }

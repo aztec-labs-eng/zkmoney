@@ -89,5 +89,43 @@
   ],
   "finalScreenshot": false,
   "path": "/withdraw?flowFixture=retry",
-  "recordHoldMs": 0
+  "recordHoldMs": 0,
+  "audit": {
+    "id": "withdraw-retry",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "withdraw-13",
+        "description": "Failed withdrawal and retry",
+        "limits": "Simulated failure, retry and failed notification.",
+        "inheritedLimits": "Simulated failure, retry and failed notification.",
+        "files": [
+          "failure.png",
+          "retry-result.png",
+          "retry-signing.png"
+        ],
+        "also": {
+          "withdraw-post-signing-failure": [
+            "failed-notification.png",
+            "notifications-result.png",
+            "post-signing-error.png"
+          ]
+        }
+      }
+    ]
+  }
 }

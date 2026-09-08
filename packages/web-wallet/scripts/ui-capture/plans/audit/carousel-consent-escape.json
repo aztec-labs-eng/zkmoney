@@ -74,5 +74,18 @@
       "state": "Consent dismissed; identity-free mock returns through the route guard"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "carousel-consent-escape",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing post-signup mock with no identity. Consent choices use the real local settings path; the resulting route guard is not proof of signup. Demo analytics remain disabled.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "bounded": [
+        "phones"
+      ]
+    }
+  }
 }

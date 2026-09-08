@@ -75,5 +75,49 @@
       "state": "Consent dismissed; identity-free mock returns through the route guard"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "carousel-consent-allow",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing post-signup mock with no identity. Consent choices use the real local settings path; the resulting route guard is not proof of signup. Demo analytics remain disabled.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "bounded": [
+        "phones"
+      ]
+    },
+    "checks": [
+      {
+        "id": "onboarding-26",
+        "description": "Analytics consent allow/decline dialog",
+        "limits": "G4: consent appears only after final carousel action; plan stops at slide 1. Allow/decline need explicit evidence.",
+        "inheritedLimits": "G4: consent appears only after final carousel action; plan stops at slide 1. Allow/decline need explicit evidence.",
+        "files": [
+          "consent-dismissed.png",
+          "consent.png"
+        ],
+        "also": {
+          "carousel-consent-decline": [
+            "consent-dismissed.png",
+            "consent.png",
+            "slide-1.png",
+            "slide-2.png",
+            "slide-3.png"
+          ],
+          "carousel-consent-escape": [
+            "consent-dismissed.png",
+            "consent.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/onboardingPendingStep.test.tsx",
+            "name": "Let's go! asks for analytics consent before entering the wallet"
+          }
+        ]
+      }
+    ]
+  }
 }

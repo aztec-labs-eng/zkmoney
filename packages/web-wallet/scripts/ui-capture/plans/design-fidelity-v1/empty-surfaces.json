@@ -118,5 +118,21 @@
   "path": "/",
   "ready": {
     "testId": "wallet-balance"
+  },
+  "audit": {
+    "id": "empty-surfaces",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checksFrom": "packages/web-wallet/scripts/ui-capture/plans/audit/empty-surfaces.json"
   }
 }

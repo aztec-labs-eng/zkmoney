@@ -25,5 +25,17 @@
     { "action": "waitFor", "selector": "button[aria-label=\"Open menu\"]:focus" },
     { "action": "screenshot", "file": "torch-return.png", "state": "Share returns to a fresh scanner with torch off; final scanner dismissal stops tracks and restores menu focus" }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "scan-torch",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Controlled canvas media advertises torch capability through the approved capture-only option. Real production capability gate and scanner/Share controller; simulated light, not physical hardware. The plan checks pressed states and stopped tracks; camera/App tests separately assert torchChanges and activeTorchTracks.",
+    "profiles": {
+      "design-corrections": [
+        "390x667-dark",
+        "402x678-dark-figma-content",
+        "390x667-light-insets"
+      ]
+    }
+  }
 }

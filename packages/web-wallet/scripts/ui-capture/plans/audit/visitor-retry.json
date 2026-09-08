@@ -113,5 +113,85 @@
     "role": "button",
     "name": "Withdraw to Ethereum",
     "exact": true
+  },
+  "audit": {
+    "id": "visitor-retry",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "visitor-06",
+        "description": "Accountless recipient invalid/screened error",
+        "limits": "Screening refusal behavior tested; invalid/screened phone error absent.",
+        "inheritedLimits": "Screening refusal behavior tested; invalid/screened phone error absent.",
+        "files": [
+          "closed-to-visitor.png",
+          "invalid-recipient.png",
+          "retry-recipient.png",
+          "withdraw-error.png",
+          "withdrawal.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/paylinkCashOut.test.ts",
+            "name": "refuses a blocked recipient before anything is burned or written"
+          }
+        ]
+      },
+      {
+        "id": "visitor-10",
+        "description": "Accountless failure/retry",
+        "limits": "Existing accountless operation retry is simulated. The submitting row temporarily unmounts the sheet; failure returns to a fresh recipient form. The retry re-enters the address. Any result is burn-submitted, not L1 payout.",
+        "inheritedLimits": "Failed local row tested; operation retry available but no visitor failure/retry plan.",
+        "files": [
+          "closed-to-visitor.png",
+          "invalid-recipient.png",
+          "retry-recipient.png",
+          "withdraw-error.png",
+          "withdrawal.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/paylinkCashOut.test.ts",
+            "name": "keeps a failed attempt as a failed record — the escrow still holds the money"
+          }
+        ]
+      },
+      {
+        "id": "visitor-11",
+        "description": "Close preserves visitor origin and link",
+        "limits": "Close returns to choice in behavior test; no browser plan.",
+        "inheritedLimits": "Close returns to choice in behavior test; no browser plan.",
+        "files": [
+          "closed-to-visitor.png",
+          "invalid-recipient.png",
+          "retry-recipient.png",
+          "withdraw-error.png",
+          "withdrawal.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/paylinkVisitorScreen.test.tsx",
+            "name": "opens the cash-out sheet, and closing it returns to the choice"
+          }
+        ]
+      }
+    ],
+    "profileLimitations": {
+      "design-corrections": "Changed upstream ClaimToL1 failure and retry traversal. Error, fresh recipient form and persisted pending withdrawal are simulated; no payout or completed withdrawal."
+    }
   }
 }

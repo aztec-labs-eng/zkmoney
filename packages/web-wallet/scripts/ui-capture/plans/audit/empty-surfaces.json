@@ -99,5 +99,91 @@
   "path": "/",
   "ready": {
     "testId": "wallet-balance"
+  },
+  "audit": {
+    "id": "empty-surfaces",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ]
+    },
+    "checks": [
+      {
+        "id": "home-03",
+        "description": "Empty activity feed with funded wallet",
+        "limits": "Captured Home data is seeded. Registration notice variants are supported by focused tests; no new registry fixture or liveAssetsLoaded override is introduced.",
+        "files": [
+          "activity-empty.png",
+          "home-funded-empty.png",
+          "missing-contact.png",
+          "not-found.png",
+          "notifications-empty.png",
+          "send-empty.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/secureNameNotice.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "activity-01",
+        "description": "Empty activity",
+        "limits": "No fresh /activity plan at fa52; final shell plan must be reconciled after release.",
+        "inheritedLimits": "No fresh /activity plan at fa52; final shell plan must be reconciled after release.",
+        "files": [
+          "activity-empty.png",
+          "home-funded-empty.png",
+          "missing-contact.png",
+          "not-found.png",
+          "notifications-empty.png",
+          "send-empty.png"
+        ]
+      },
+      {
+        "id": "activity-09",
+        "description": "Notifications empty",
+        "limits": "Notifications empty not covered by flow plans; coordinate final 782/784 shell evidence.",
+        "inheritedLimits": "Notifications empty not covered by flow plans; coordinate final 782/784 shell evidence.",
+        "files": [
+          "activity-empty.png",
+          "home-funded-empty.png",
+          "missing-contact.png",
+          "not-found.png",
+          "notifications-empty.png",
+          "send-empty.png"
+        ]
+      },
+      {
+        "id": "conversation-13",
+        "description": "Missing/loading contact detail",
+        "limits": "Missing contact branch exists; no missing/initial-loading contact capture.",
+        "inheritedLimits": "Missing contact branch exists; no missing/initial-loading contact capture.",
+        "files": [
+          "activity-empty.png",
+          "home-funded-empty.png",
+          "missing-contact.png",
+          "not-found.png",
+          "notifications-empty.png",
+          "send-empty.png"
+        ]
+      },
+      {
+        "id": "guards-01",
+        "description": "Unknown route branded 404",
+        "limits": "Branded unknown route is captured in a clean fresh demo context.",
+        "inheritedLimits": "No unknown-route capture plan.",
+        "files": [
+          "activity-empty.png",
+          "home-funded-empty.png",
+          "missing-contact.png",
+          "not-found.png",
+          "notifications-empty.png",
+          "send-empty.png"
+        ]
+      }
+    ]
   }
 }

@@ -106,5 +106,173 @@
       "state": "Existing contact destination; controlled camera stopped"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "scan-manual-pending",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "scanner-02",
+        "description": "Camera loading and unanswered permission with manual paste",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "camera-pending.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      },
+      {
+        "id": "scanner-15",
+        "description": "Registered tag and legacy tag route",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "existing-contact.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      },
+      {
+        "id": "scanner-23",
+        "description": "Navigation stops camera",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "existing-contact.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      },
+      {
+        "id": "scanner-25",
+        "description": "Late permission result after close is stopped",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "existing-contact.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      }
+    ]
+  }
 }

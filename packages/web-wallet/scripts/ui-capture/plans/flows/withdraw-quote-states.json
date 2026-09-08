@@ -150,5 +150,58 @@
     }
   ],
   "finalScreenshot": false,
-  "recordHoldMs": 0
+  "recordHoldMs": 0,
+  "audit": {
+    "id": "withdraw-quote-states",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "withdraw-07",
+        "description": "Quote loading/failure and retry",
+        "limits": "Existing loading/unavailable and ready illustrative quote plans are distinct. The ready amount is an illustrative 24.1 USDC fixture, not market quote accuracy.",
+        "inheritedLimits": "Loading/unavailable captured; actual behavior permits continue without estimate, no dedicated Retry button. Ordinary withdraw-swap amount/review shows Loading. Settled illustrative24.1USDC quote evidence is only the separate three-leaf manager supplement; no quote accuracy claim.",
+        "files": [
+          "quote-loading.png",
+          "quote-unavailable.png",
+          "review-without-estimate.png"
+        ],
+        "also": {
+          "withdraw-ready-quote": [
+            "amount.png",
+            "asset-options-last-reachable.png",
+            "asset-options.png",
+            "review.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/withdrawQuote.test.tsx",
+            "name": "exposes idle, loading, and exact stablecoin ready states"
+          },
+          {
+            "path": "packages/web-wallet/test/withdrawQuote.test.tsx",
+            "name": "makes testnet and failed quotes unavailable without blocking"
+          },
+          {
+            "path": "packages/web-wallet/test/withdrawQuote.test.tsx",
+            "name": "ignores a stale response after the amount and route change"
+          }
+        ]
+      }
+    ]
+  }
 }

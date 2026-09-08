@@ -66,5 +66,199 @@
       "operation": "assertStopped"
     }
   ],
-  "state": "Scanner closed after reciprocal Share handoff; camera stopped"
+  "state": "Scanner closed after reciprocal Share handoff; camera stopped",
+  "audit": {
+    "id": "scan-reciprocal",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending.",
+    "profiles": {
+      "full": [
+        "phones",
+        "390x667-dark-insets",
+        "402x678-dark-figma-content"
+      ]
+    },
+    "checks": [
+      {
+        "id": "shell-09",
+        "description": "Menu to Share without two active overlays",
+        "limits": "Static plans cover visible surfaces; focused shell tests cover lifecycle and gates. Real Safari focus, keyboard and toolbar behavior remains pending.",
+        "files": [
+          "scan-to-share.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/mobileShell.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "share-11",
+        "description": "Scan instead callback available after 785",
+        "limits": "Actual production packet mint/codec with local persistence, plus simulated mint failure. Web Share outcomes are focused mocks; physical QR scanning remains pending.",
+        "files": [
+          "scan-live.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/shareTagModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "scanner-01",
+        "description": "Open from Home and Contacts",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "scan-live.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      },
+      {
+        "id": "scanner-26",
+        "description": "Scan to Show my QR stops camera",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "scan-to-share.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      },
+      {
+        "id": "scanner-27",
+        "description": "Share Scan instead starts fresh camera session",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "scan-live.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      },
+      {
+        "id": "scanner-28",
+        "description": "Reciprocal close/back restores originating surface and focus",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "final.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      }
+    ]
+  }
 }

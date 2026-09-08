@@ -57,5 +57,46 @@
   ],
   "finalScreenshot": false,
   "recordHoldMs": 0,
-  "path": "/contacts/alexandriaaaaaaaaaaaaaaaaaaaaaaa/send?flowFixture=success"
+  "path": "/contacts/alexandriaaaaaaaaaaaaaaaaaaaaaaa/send?flowFixture=success",
+  "audit": {
+    "id": "send-amount-guards",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "send-03",
+        "description": "Invalid and insufficient amount",
+        "limits": "Zero and nonnumeric amount forms are planned. Insufficient balance is focused-test evidence only: demo cached assets do not mark live assets loaded, and no flag override is introduced.",
+        "inheritedLimits": "Amount guards have focused tests; invalid and insufficient phone form captures remain.",
+        "files": [
+          "invalid.png",
+          "valid.png",
+          "zero.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/noFundsGuards.test.tsx",
+            "name": "blocks an empty account — the balance is known to be $0"
+          },
+          {
+            "path": "packages/web-wallet/test/noFundsGuards.test.tsx",
+            "name": "blocks more than the balance, allows up to it"
+          }
+        ]
+      }
+    ]
+  }
 }

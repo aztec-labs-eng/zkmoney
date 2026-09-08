@@ -79,5 +79,45 @@
       "state": "Registration awaiting deposit: scrolled to final controls"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "environment-baseline",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Representative environment or desktop regression with local demo state. Historical baseline keeps its original source identity; browser preference is not a product theme.",
+    "profiles": {
+      "full": [
+        "639x832-dark",
+        "640x832-dark",
+        "641x832-dark",
+        "1180x832-dark",
+        "1181x832-dark",
+        "1280x832-dark",
+        "1280x832-light"
+      ],
+      "design-corrections": [
+        "639x832-dark",
+        "640x832-dark",
+        "641x832-dark",
+        "1280x832-dark",
+        "1280x832-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "F8",
+        "description": "New-paylink Next reachable by internal scroll plus bottom inset; old caption caused apparent clipping",
+        "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
+        "regression": true,
+        "files": [
+          "paylink-amount.png"
+        ],
+        "also": {
+          "paylink-create-retry": [
+            "amount-note.png",
+            "options.png"
+          ]
+        }
+      }
+    ]
+  }
 }

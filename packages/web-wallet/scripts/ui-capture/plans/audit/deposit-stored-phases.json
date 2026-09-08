@@ -127,5 +127,41 @@
   "path": "/activity",
   "ready": {
     "selector": ".ww-activity__list"
+  },
+  "audit": {
+    "id": "deposit-stored-phases",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "deposit-13",
+        "description": "Awaiting/funded/sweeping/claimed detail rows",
+        "limits": "Additional stored recovery fixture phases are opened directly. They demonstrate persisted UI states, not transitions or chain completion.",
+        "inheritedLimits": "G3: activity/recovery typed rows exist, but no named deposit-detail traversal covers all phases.",
+        "files": [
+          "claimed-bottom.png",
+          "claimed.png",
+          "recovered-bottom.png",
+          "recovered.png",
+          "submitted-sweep-bottom.png",
+          "submitted-sweep.png",
+          "young-sweep-bottom.png",
+          "young-sweep.png"
+        ]
+      }
+    ]
   }
 }

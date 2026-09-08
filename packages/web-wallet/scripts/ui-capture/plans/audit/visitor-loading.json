@@ -12,5 +12,40 @@
   "bootstrap": "/link?demo=onboarding&flowFixture=loading&flowEntry=visitor",
   "ready": {
     "selector": ".ww-invite"
+  },
+  "audit": {
+    "id": "visitor-loading",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ]
+    },
+    "checks": [
+      {
+        "id": "visitor-03",
+        "description": "Visitor link status loading/unverified/error",
+        "limits": "Existing forced link-status loading is captured; transport/unverified variants are not invented.",
+        "inheritedLimits": "No loading/unverified/error screenshot; loading adapter available.",
+        "files": [
+          "loading.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/paylinkVisitorScreen.test.tsx",
+            "name": "holds the buttons back while the chain read is in flight"
+          },
+          {
+            "path": "packages/web-wallet/test/paylinkVisitorScreen.test.tsx",
+            "name": "withholds the cash-out until the enclave co-signer is connected"
+          },
+          {
+            "path": "packages/web-wallet/test/linkView.test.tsx",
+            "name": "refines the visitor page's status from the chain without a passkey"
+          }
+        ]
+      }
+    ]
   }
 }

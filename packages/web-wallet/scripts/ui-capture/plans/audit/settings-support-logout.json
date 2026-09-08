@@ -89,5 +89,91 @@
   ],
   "finalScreenshot": false,
   "recordHoldMs": 0,
-  "path": "/settings"
+  "path": "/settings",
+  "audit": {
+    "id": "settings-support-logout",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "shell-10",
+        "description": "Menu to logout confirmation then cancel",
+        "limits": "Static plans cover visible surfaces; focused shell tests cover lifecycle and gates. Real Safari focus, keyboard and toolbar behavior remains pending.",
+        "files": [
+          "logout-cancelled.png",
+          "logout.png",
+          "settings.png",
+          "support-copied.png",
+          "support-id.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/mobileShell.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "settings-06",
+        "description": "Support ID loading/display/copy",
+        "limits": "Support ID is synchronous, not a loading state. The display and Copy ID feedback are captured locally; nothing is sent to support.",
+        "inheritedLimits": "Support ID display/copy behavior tested; loading/display phone capture absent.",
+        "files": [
+          "logout-cancelled.png",
+          "logout.png",
+          "settings.png",
+          "support-copied.png",
+          "support-id.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/supportIdModal.test.tsx",
+            "name": "shows the raw base id, not a derived wire id"
+          },
+          {
+            "path": "packages/web-wallet/test/supportIdModal.test.tsx",
+            "name": "Copy puts exactly the base id on the clipboard and confirms"
+          }
+        ]
+      },
+      {
+        "id": "settings-07",
+        "description": "Logout confirm/cancel",
+        "limits": "Menu to Logout, confirmation and Cancel are captured without logging out.",
+        "inheritedLimits": "Shared modal test only; Logout content and Cancel lifecycle need final shell plan.",
+        "files": [
+          "logout-cancelled.png",
+          "logout.png",
+          "settings.png",
+          "support-copied.png",
+          "support-id.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/modal.test.tsx",
+            "name": "is named, takes focus on open, and hands it back on close"
+          },
+          {
+            "path": "packages/web-wallet/test/modal.test.tsx",
+            "name": "Escape closes only when the sheet is closable"
+          }
+        ]
+      }
+    ]
+  }
 }

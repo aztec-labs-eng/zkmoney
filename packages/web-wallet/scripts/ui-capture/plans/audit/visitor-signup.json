@@ -23,5 +23,32 @@
       "state": "Receive opens embedded signup with the stashed visitor link; signup not submitted"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "visitor-signup",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ]
+    },
+    "checks": [
+      {
+        "id": "visitor-02",
+        "description": "Receive opens embedded signup and can back out",
+        "limits": "Receive opens embedded signup and stashes the link. There is no dedicated return-to-choice control on this embedded form; no unsupported Back claim.",
+        "inheritedLimits": "No Receive/signup/back traversal in visitor plan; no-voucher auto-signup is separate.",
+        "files": [
+          "embedded-signup.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/paylinkVisitorScreen.test.tsx",
+            "name": "hands a visitor who picks an account to signup, and keeps them there"
+          }
+        ]
+      }
+    ]
+  }
 }

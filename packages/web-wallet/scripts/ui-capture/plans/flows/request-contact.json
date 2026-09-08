@@ -58,5 +58,62 @@
     }
   ],
   "finalScreenshot": false,
-  "path": "/receive?flowFixture=success"
+  "path": "/receive?flowFixture=success",
+  "audit": {
+    "id": "request-contact",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ],
+      "smoke": [
+        "390x667-dark"
+      ]
+    },
+    "checks": [
+      {
+        "id": "receive-05",
+        "description": "Request-from-contact review",
+        "limits": "Current capture fixtures and focused tests cover the named presentation or behavior; no real operation or physical device result is implied.",
+        "files": [
+          "review.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/requestContactModal.test.tsx",
+            "name": "reviews then delivers the request with the trimmed note"
+          }
+        ]
+      },
+      {
+        "id": "receive-06",
+        "description": "Request send pending and sent UI",
+        "limits": "Simulated delivery; real local row/navigation only.",
+        "inheritedLimits": "Simulated delivery; real local row/navigation only.",
+        "files": [
+          "conversation.png",
+          "submitting.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/requestContactModal.test.tsx",
+            "name": "cannot be dismissed while the request is in flight"
+          },
+          {
+            "path": "packages/web-wallet/test/requestContactModal.test.tsx",
+            "name": "stays open and skips onRequested when delivery fails"
+          }
+        ]
+      }
+    ]
+  }
 }

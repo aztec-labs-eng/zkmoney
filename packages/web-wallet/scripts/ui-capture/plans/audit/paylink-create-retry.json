@@ -178,5 +178,89 @@
   ],
   "finalScreenshot": false,
   "recordHoldMs": 0,
-  "path": "/links/new?flowFixture=retry"
+  "path": "/links/new?flowFixture=retry",
+  "audit": {
+    "id": "paylink-create-retry",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "paylink-01",
+        "description": "Create amount and note",
+        "limits": "Amount screenshot inherited; note filled before options without own amount/note shot.",
+        "inheritedLimits": "Amount screenshot inherited; note filled before options without own amount/note shot.",
+        "files": [
+          "amount-note.png",
+          "created.png",
+          "creation-error.png",
+          "invalid-email.png",
+          "options-back.png",
+          "options.png",
+          "recovered.png",
+          "recovery-error.png",
+          "recovery-retry.png",
+          "review.png"
+        ]
+      },
+      {
+        "id": "paylink-05",
+        "description": "Create failure/retry",
+        "limits": "Existing creation service retry is exercised; actual stored packet is rendered after the simulated retry.",
+        "inheritedLimits": "No create failure/retry plan; existing paylink-create operation supports retry.",
+        "files": [
+          "amount-note.png",
+          "created.png",
+          "creation-error.png",
+          "invalid-email.png",
+          "options-back.png",
+          "options.png",
+          "recovered.png",
+          "recovery-error.png",
+          "recovery-retry.png",
+          "review.png"
+        ]
+      },
+      {
+        "id": "paylink-16",
+        "description": "Recovery failure/retry",
+        "limits": "Existing recovery operation retries after a simulated failure and updates the real local refunded row; no funds movement proved.",
+        "inheritedLimits": "Error handling tested; recovery retry capture absent, operation control supports failure/retry.",
+        "files": [
+          "amount-note.png",
+          "created.png",
+          "creation-error.png",
+          "invalid-email.png",
+          "options-back.png",
+          "options.png",
+          "recovered.png",
+          "recovery-error.png",
+          "recovery-retry.png",
+          "review.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/linkRecoverSheet.test.tsx",
+            "name": "maps a lost race to the shared already-spent copy, not a stack"
+          },
+          {
+            "path": "packages/web-wallet/test/linkRecoverSheet.test.tsx",
+            "name": "keeps every other failure reportable"
+          }
+        ]
+      }
+    ]
+  }
 }

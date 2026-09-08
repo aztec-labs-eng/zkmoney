@@ -8,5 +8,31 @@
     { "action": "reachable", "role": "button", "name": "Claim @tag", "exact": true },
     { "action": "reachable", "role": "button", "name": "Close", "exact": true }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "standard",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing DEV preview only. Paid pre-passkey terms have no checkbox; standard is the idle claim-retry sheet. Neither plan submits registration, passkeys or an actual retry.",
+    "profiles": {
+      "full": [
+        "phones"
+      ]
+    },
+    "checks": [
+      {
+        "id": "onboarding-07",
+        "description": "Claim retry modal",
+        "limits": "Standard captures the idle claim retry sheet and reachable Claim @tag/Close. It does not execute failure to retry; the DEV click would schedule a mock all-set transition after 200 seconds.",
+        "files": [
+          "standard.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/onboardingPendingStep.test.tsx",
+            "name": "a failed claim after passkey lands on the claim retry modal"
+          }
+        ]
+      }
+    ]
+  }
 }

@@ -78,5 +78,203 @@
   ],
   "finalScreenshot": false,
   "path": "/withdraw?flowFixture=success",
-  "recordHoldMs": 0
+  "recordHoldMs": 0,
+  "audit": {
+    "id": "withdraw",
+    "evidenceClass": "simulated-service-ui",
+    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ],
+      "smoke": [
+        "390x667-dark"
+      ]
+    },
+    "checks": [
+      {
+        "id": "withdraw-02",
+        "description": "Long wallet label and recipient",
+        "limits": "40-byte address and ordinary alias entered; final long label from Contacts fixture remains to integrate.",
+        "inheritedLimits": "40-byte address and ordinary alias entered; final long label from Contacts fixture remains to integrate.",
+        "files": [
+          "amount.png"
+        ],
+        "also": {
+          "withdraw-amount-guards": [
+            "cleared.png",
+            "closed-to-recipient.png",
+            "invalid-recipient.png",
+            "review.png",
+            "zero.png"
+          ]
+        }
+      },
+      {
+        "id": "withdraw-06",
+        "description": "Amount validation/insufficient funds",
+        "limits": "Zero amount is planned. Insufficient balance depends on live assetsLoaded; existing cached demo does not establish it. Focused amount-guard tests remain separate.",
+        "inheritedLimits": "Normal amount shot; invalid/insufficient states behavior-only.",
+        "files": [
+          "amount.png"
+        ],
+        "also": {
+          "withdraw-post-signing-failure": [
+            "amount.png"
+          ],
+          "withdraw-quote-states": [
+            "22-unavailable-amount.png",
+            "unavailable-amount.png"
+          ],
+          "withdraw-retry": [
+            "amount.png"
+          ],
+          "withdraw-swap": [
+            "amount.png"
+          ],
+          "withdraw-amount-guards": [
+            "cleared.png",
+            "closed-to-recipient.png",
+            "invalid-recipient.png",
+            "review.png",
+            "zero.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/withdrawToWalletModal.test.tsx",
+            "name": "MAX leaves room for the tip in exact token units and is not overspent"
+          },
+          {
+            "path": "packages/web-wallet/test/withdrawToWalletModal.test.tsx",
+            "name": "blocks a charged total above the balance by one atomic unit"
+          },
+          {
+            "path": "packages/web-wallet/test/withdrawToWalletModal.test.tsx",
+            "name": "refuses amounts the decimal-safe parse rejects even when parseFloat accepts them"
+          }
+        ]
+      },
+      {
+        "id": "withdraw-08",
+        "description": "Confirmation with full amount/fee/minimum details",
+        "limits": "Both loading and ready illustrative quote confirmations are planned. Ordinary simulated withdrawal result remains Confirming on Aztec.",
+        "inheritedLimits": " Ordinary withdraw-swap amount/review shows Loading. Settled illustrative24.1USDC quote evidence is only the separate three-leaf manager supplement; no quote accuracy claim.",
+        "files": [
+          "review.png"
+        ],
+        "also": {
+          "withdraw-swap": [
+            "review.png"
+          ],
+          "withdraw-quote-states": [
+            "review-final-controls.png"
+          ],
+          "withdraw-post-signing-failure": [
+            "review.png"
+          ],
+          "withdraw-retry": [
+            "review.png"
+          ],
+          "withdraw-ready-quote": [
+            "amount.png",
+            "asset-options-last-reachable.png",
+            "asset-options.png",
+            "review.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/withdrawToWalletModal.test.tsx",
+            "name": "burns the typed amount plus the tip and carries the wallet name"
+          },
+          {
+            "path": "packages/web-wallet/test/withdrawToWalletModal.test.tsx",
+            "name": "keeps the dollar You receive row on the direct DAI route"
+          },
+          {
+            "path": "packages/web-wallet/test/withdrawSwapMinimum.test.tsx",
+            "name": "shows the all-in swap fee"
+          }
+        ]
+      },
+      {
+        "id": "withdraw-10",
+        "description": "Signing/building and cancellation",
+        "limits": "Simulated signing sampled; no cancellation plan for withdrawal.",
+        "inheritedLimits": "Simulated signing sampled; no cancellation plan for withdrawal.",
+        "files": [
+          "signing.png"
+        ],
+        "also": {
+          "withdraw-post-signing-failure": [
+            "signing.png"
+          ],
+          "withdraw-swap": [
+            "signing.png"
+          ]
+        }
+      },
+      {
+        "id": "withdraw-11",
+        "description": "Signing-to-notifications handoff",
+        "limits": "Production handoff triggered by simulated passkey-end event.",
+        "inheritedLimits": "Production handoff triggered by simulated passkey-end event.",
+        "files": [
+          "notifications-pending.png"
+        ],
+        "also": {
+          "withdraw-post-signing-failure": [
+            "notifications-pending.png"
+          ],
+          "withdraw-swap": [
+            "notifications-pending.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/withdrawToWalletModal.test.tsx",
+            "name": "hands off to the notification bar once the passkey ceremony ends"
+          }
+        ]
+      },
+      {
+        "id": "withdraw-12",
+        "description": "Pending and done detail",
+        "limits": "Ordinary result remains Confirming on Aztec; does not establish settled L1 completion. G3 stored detail/finalization traversal remains after release.",
+        "inheritedLimits": "Ordinary result remains Confirming on Aztec; does not establish settled L1 completion. G3 stored detail/finalization traversal remains after release.",
+        "files": [
+          "notifications-pending.png",
+          "notifications-result.png"
+        ],
+        "also": {
+          "withdraw-swap": [
+            "notifications-result.png"
+          ],
+          "withdrawal-recovery": [
+            "delayed-detail-controls.png",
+            "delayed-detail.png",
+            "manual-form-controls.png",
+            "manual-form.png",
+            "submitted-detail-controls.png",
+            "submitted-detail.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/withdrawFunnel.test.ts",
+            "name": "reports finalized with the L1 wait and total, once"
+          }
+        ]
+      }
+    ]
+  }
 }

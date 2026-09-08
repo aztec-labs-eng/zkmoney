@@ -49,5 +49,36 @@
     }
   ],
   "finalScreenshot": false,
-  "path": "/receive?flowFixture=success"
+  "path": "/receive?flowFixture=success",
+  "audit": {
+    "id": "receive-contact-form",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "receive-04",
+        "description": "Request-from-contact form",
+        "limits": "The existing contact request form and final control are captured without submitting a request.",
+        "inheritedLimits": "Form traversed without a form screenshot.",
+        "files": [
+          "contact-request-control.png",
+          "contact-request-form.png",
+          "receive-empty.png"
+        ]
+      }
+    ]
+  }
 }

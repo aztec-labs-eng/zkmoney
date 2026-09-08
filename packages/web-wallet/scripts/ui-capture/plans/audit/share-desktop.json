@@ -24,5 +24,20 @@
       "exact": true
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "share-desktop",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Representative environment or desktop regression with local demo state. Historical baseline keeps its original source identity; browser preference is not a product theme.",
+    "profiles": {
+      "full": [
+        "1280x832-dark",
+        "1280x832-light"
+      ],
+      "design-corrections": [
+        "1280x832-dark",
+        "1280x832-light"
+      ]
+    }
+  }
 }

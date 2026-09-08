@@ -127,5 +127,50 @@
       "state": "L1 contact removed from local demo store"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "contact-edit-delete",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Public local contact store mutations in a fresh demo context. Long alias, Keep and Delete; no registry or chain claim.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ],
+      "bounded": [
+        "phones"
+      ]
+    },
+    "checks": [
+      {
+        "id": "conversation-11",
+        "description": "Rename and remove confirmation dialogs",
+        "limits": "L1 name editing and L1/L2 delete confirmations are captured. The dynamic avatar regression has package-owned tests and separate before/after evidence.",
+        "inheritedLimits": "G5: actual Edit name / Delete inline confirmation controls exist; no plan opens them.",
+        "files": [
+          "delete-confirm.png",
+          "deleted.png",
+          "edit-name.png",
+          "empty-name.png",
+          "kept.png",
+          "long-name-form.png",
+          "renamed.png"
+        ],
+        "also": {
+          "contact-delete-l2": [
+            "delete-confirm.png",
+            "deleted.png",
+            "kept.png"
+          ]
+        }
+      }
+    ]
+  }
 }

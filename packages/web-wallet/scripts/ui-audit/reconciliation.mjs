@@ -1,15 +1,28 @@
-import { isHash, nonempty, relativeFile, requireThat } from "./io.mjs"
+import { hash, jsonBytes, isHash, nonempty, relativeFile, requireThat } from "./io.mjs"
 
 /** Reconciliation records planned coverage, never a visual or behavioral pass. */
 export function validateReconciliation(manifest) {
-  if (manifest.reconciliationPath === undefined) {
-    requireThat(manifest.reconciliation === undefined, "Reconciliation requires its declared source path")
-    return
-  }
-  relativeFile(manifest.reconciliationPath)
   const record = manifest.reconciliation
-  requireThat(record?.path === manifest.reconciliationPath && isHash(record.sha256), "Reconciliation input identity is missing")
-  requireThat(manifest.inputs.some((input) => input.path === record.path && input.sha256 === record.sha256), "Reconciliation differs from frozen inputs")
+  if (record?.generated === true) {
+    requireThat(manifest.reconciliationPath === undefined, "Generated reconciliation cannot name a legacy source path")
+    requireThat(isHash(record.sha256) && record.sha256 === hash(jsonBytes(record.data)), "Generated reconciliation bytes differ")
+    requireThat(Array.isArray(record.generatedFrom) && record.generatedFrom.length > 0, "Generated reconciliation requires its input identities")
+    const sources = new Set()
+    for (const input of record.generatedFrom) {
+      relativeFile(input.path)
+      requireThat(!sources.has(input.path) && isHash(input.sha256), "Duplicate or invalid generated reconciliation input")
+      sources.add(input.path)
+      requireThat(manifest.inputs.some((entry) => entry.path === input.path && entry.sha256 === input.sha256), `Generated reconciliation input differs: ${input.path}`)
+    }
+  } else {
+    if (manifest.reconciliationPath === undefined) {
+      requireThat(record === undefined, "Reconciliation requires its declared source path")
+      return
+    }
+    relativeFile(manifest.reconciliationPath)
+    requireThat(record?.path === manifest.reconciliationPath && isHash(record.sha256), "Reconciliation input identity is missing")
+    requireThat(manifest.inputs.some((input) => input.path === record.path && input.sha256 === record.sha256), "Reconciliation differs from frozen inputs")
+  }
   const data = record.data
   requireThat(data?.schemaVersion === 1 && Array.isArray(data.assertions) && Array.isArray(data.phase0Regressions) && Array.isArray(data.testFiles), "Invalid assertion reconciliation")
   requireThat(data.counts?.originalAssertions === data.assertions.length && data.counts?.phase0Regressions === data.phase0Regressions.length, "Reconciliation assertion count differs")

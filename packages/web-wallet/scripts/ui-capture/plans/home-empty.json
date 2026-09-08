@@ -22,5 +22,40 @@
       "state": "Empty-wallet deposit prompt reached by scrolling"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "home-empty",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light",
+        "402x678-dark-figma-content"
+      ]
+    },
+    "checks": [
+      {
+        "id": "home-01",
+        "description": "Zero balance with empty-wallet deposit prompt",
+        "limits": "Captured Home data is seeded. Registration notice variants are supported by focused tests; no new registry fixture or liveAssetsLoaded override is introduced.",
+        "files": [
+          "deposit-prompt.png",
+          "empty.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/secureNameNotice.test.tsx"
+          }
+        ]
+      }
+    ]
+  }
 }

@@ -41,5 +41,18 @@
   ],
   "finalScreenshot": false,
   "recordHoldMs": 0,
-  "path": "/activity"
+  "path": "/activity",
+  "audit": {
+    "id": "desktop-activity",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "1280x832-dark"
+      ],
+      "design-corrections": [
+        "1280x832-dark"
+      ]
+    }
+  }
 }

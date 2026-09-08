@@ -17,5 +17,44 @@
       "exact": true
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "contacts-empty",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "contacts-01",
+        "description": "Empty contacts",
+        "limits": "Seeded directory and genuine stored activity timestamps. Pixel inspection and navigation checks remain distinct from registry or network proof.",
+        "files": [
+          "contacts-empty.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/contactsView.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/contactActivity.test.tsx"
+          },
+          {
+            "path": "packages/front-core/test/recentContacts.test.ts"
+          }
+        ]
+      }
+    ]
+  }
 }

@@ -103,5 +103,89 @@
       "key": "Escape"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "withdrawal-recovery",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Seeded delayed and already-submitted withdrawal details. Finalize this withdrawal is hit-tested only; no manual operation is submitted.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ],
+      "bounded": [
+        "phones"
+      ]
+    },
+    "checks": [
+      {
+        "id": "withdraw-14",
+        "description": "Long status fact rows including spinner",
+        "limits": "G3: no long status/detail fixture shot; Phase 0 row geometry remains to capture.",
+        "inheritedLimits": "G3: no long status/detail fixture shot; Phase 0 row geometry remains to capture.",
+        "files": [
+          "delayed-detail-controls.png",
+          "delayed-detail.png",
+          "manual-form-controls.png",
+          "manual-form.png",
+          "submitted-detail-controls.png",
+          "submitted-detail.png"
+        ]
+      },
+      {
+        "id": "withdraw-15",
+        "description": "Manual-finalization form",
+        "limits": "Existing manual-finalization form and controls are captured without submitting finalization.",
+        "inheritedLimits": "G3: manual-finalization UI behavior exists, no phone capture plan.",
+        "files": [
+          "delayed-detail-controls.png",
+          "delayed-detail.png",
+          "manual-form-controls.png",
+          "manual-form.png",
+          "submitted-detail-controls.png",
+          "submitted-detail.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/withdrawalExitSheet.test.tsx",
+            "name": "promises only what the Pool route delivers: gas out, tip back, no redirect"
+          },
+          {
+            "path": "packages/web-wallet/test/withdrawalExitSheet.test.tsx",
+            "name": "shows the two facts the burn already fixed, and finalizes from the button"
+          }
+        ]
+      },
+      {
+        "id": "activity-05",
+        "description": "Multiple row actions wrap whole controls",
+        "limits": "Phase 0 multi-action wrapping needs actual relevant stored request rows and visual review.",
+        "inheritedLimits": "Phase 0 multi-action wrapping needs actual relevant stored request rows and visual review.",
+        "files": [
+          "delayed-detail-controls.png",
+          "delayed-detail.png",
+          "manual-form-controls.png",
+          "manual-form.png",
+          "submitted-detail-controls.png",
+          "submitted-detail.png"
+        ]
+      },
+      {
+        "id": "F6",
+        "description": "Check again and Finalize manually wrap as whole actions",
+        "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
+        "regression": true,
+        "files": [
+          "delayed-detail-controls.png"
+        ]
+      }
+    ]
+  }
 }

@@ -146,5 +146,23 @@
       "state": "Final Share Close returns to the phone menu trigger"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "scan-reciprocal",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending.",
+    "profiles": {
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light",
+        "390x667-dark-insets",
+        "402x678-dark-figma-content"
+      ]
+    },
+    "checksFrom": "packages/web-wallet/scripts/ui-capture/plans/audit/scan-reciprocal.json"
+  }
 }

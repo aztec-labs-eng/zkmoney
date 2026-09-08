@@ -80,5 +80,57 @@
       "exact": true
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "share-tag-retry",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "share-02",
+        "description": "Mint failure with retry",
+        "limits": "Actual production packet mint/codec with local persistence, plus simulated mint failure. Web Share outcomes are focused mocks; physical QR scanning remains pending.",
+        "files": [
+          "share-error.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/shareTagModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      },
+      {
+        "id": "share-03",
+        "description": "Retry creates usable connect link",
+        "limits": "Actual production packet mint/codec with local persistence, plus simulated mint failure. Web Share outcomes are focused mocks; physical QR scanning remains pending.",
+        "files": [
+          "share-ready.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/shareTagModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          }
+        ]
+      }
+    ]
+  }
 }

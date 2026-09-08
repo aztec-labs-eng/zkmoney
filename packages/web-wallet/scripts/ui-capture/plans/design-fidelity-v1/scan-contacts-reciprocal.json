@@ -122,5 +122,21 @@
       "state": "Closing the Contacts-origin scanner restores focus to its adjacent Scan action"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "scan-contacts-reciprocal",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Controlled live canvas camera and deterministic contact lookup. Actual scanner/Share controller and local focus paths; no physical camera, external service, chain completion or design sign-off. The focused scanner browser tests separately prove route history and successful unsaved destination behavior.",
+    "profiles": {
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light",
+        "390x667-dark-insets"
+      ]
+    }
+  }
 }

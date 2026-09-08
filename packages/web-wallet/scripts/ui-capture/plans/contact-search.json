@@ -98,5 +98,156 @@
       "state": "Verified contact saved and opened"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "contact-search",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "contacts-09",
+        "description": "Contact row opens detail",
+        "limits": "Seeded directory and genuine stored activity timestamps. Pixel inspection and navigation checks remain distinct from registry or network proof.",
+        "files": [
+          "added.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/contactsView.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/contactActivity.test.tsx"
+          },
+          {
+            "path": "packages/front-core/test/recentContacts.test.ts"
+          }
+        ]
+      },
+      {
+        "id": "search-01",
+        "description": "Local contact match",
+        "limits": "Lookup and fresh verification use deterministic capture fixtures; focused tests exercise races and persistence errors. No live registry success claim.",
+        "files": [
+          "local.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/inlineContactSearch.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/contactsView.test.ts"
+          }
+        ]
+      },
+      {
+        "id": "search-02",
+        "description": "Registry looking-up state",
+        "limits": "Lookup and fresh verification use deterministic capture fixtures; focused tests exercise races and persistence errors. No live registry success claim.",
+        "files": [
+          "lookup.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/inlineContactSearch.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/contactsView.test.ts"
+          }
+        ]
+      },
+      {
+        "id": "search-03",
+        "description": "Resolved unsaved tag with Add action",
+        "limits": "Lookup and fresh verification use deterministic capture fixtures; focused tests exercise races and persistence errors. No live registry success claim.",
+        "files": [
+          "resolved.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/inlineContactSearch.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/contactsView.test.ts"
+          }
+        ]
+      },
+      {
+        "id": "search-04",
+        "description": "Not-found state",
+        "limits": "Lookup and fresh verification use deterministic capture fixtures; focused tests exercise races and persistence errors. No live registry success claim.",
+        "files": [
+          "not-found.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/inlineContactSearch.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/contactsView.test.ts"
+          }
+        ]
+      },
+      {
+        "id": "search-08",
+        "description": "Save pending and prevent duplicate activation",
+        "limits": "Lookup and fresh verification use deterministic capture fixtures; focused tests exercise races and persistence errors. No live registry success claim.",
+        "files": [
+          "verifying.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/inlineContactSearch.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/contactsView.test.ts"
+          }
+        ]
+      },
+      {
+        "id": "search-09",
+        "description": "Fresh verification succeeds then opens contact",
+        "limits": "Lookup and fresh verification use deterministic capture fixtures; focused tests exercise races and persistence errors. No live registry success claim.",
+        "files": [
+          "added.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/inlineContactSearch.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/contactsView.test.ts"
+          }
+        ]
+      },
+      {
+        "id": "search-11",
+        "description": "Save error and retry",
+        "limits": "Lookup and fresh verification use deterministic capture fixtures; focused tests exercise races and persistence errors. No live registry success claim.",
+        "files": [
+          "verification-error.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/inlineContactSearch.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/contactsView.test.ts"
+          }
+        ]
+      }
+    ]
+  }
 }

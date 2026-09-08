@@ -120,5 +120,75 @@
       "key": "Escape"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "transaction-details",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Existing isolated fixture rendering and navigation only. Transaction outcomes, where present, are simulated; no live completion, passkey or physical device claim.",
+    "profiles": {
+      "full": [
+        "phones",
+        "1280x832-dark",
+        "390x667-dark-insets"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light",
+        "390x667-dark-insets"
+      ]
+    },
+    "checks": [
+      {
+        "id": "activity-06",
+        "description": "Transaction detail settled",
+        "limits": "Received filter selects the stored Bo 120 DAI transaction. This is fixture history, not an observed settlement.",
+        "files": [
+          "received-controls.png",
+          "received.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/txDetailModal.test.tsx",
+            "name": "plain receive: Received header, five rows, dialog with a working close"
+          }
+        ]
+      },
+      {
+        "id": "activity-07",
+        "description": "Transaction detail pending long status",
+        "limits": "The first Open transaction details is the stored pending 18 DAI send. It has no settled receipt/footer. Capture waits for the detail and settles before screenshots.",
+        "inheritedLimits": "Pending long-status detail not captured by first arbitrary transaction plan.",
+        "files": [
+          "transaction-bottom.png",
+          "transaction.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/txDetailModal.test.tsx",
+            "name": "pending send: -- date and hash, Sending badge, no See all"
+          }
+        ]
+      },
+      {
+        "id": "F2",
+        "description": "Pending transaction status fact row grows; settle opening animation before comparison",
+        "limits": "Compare the actual named state and geometry against the original Phase 0 finding; nearby captures and runtime ok are not a visual pass.",
+        "regression": true,
+        "files": [
+          "transaction.png",
+          "transaction-bottom.png"
+        ],
+        "also": {
+          "withdrawal-recovery": [
+            "delayed-detail.png",
+            "delayed-detail-controls.png"
+          ]
+        }
+      }
+    ]
+  }
 }

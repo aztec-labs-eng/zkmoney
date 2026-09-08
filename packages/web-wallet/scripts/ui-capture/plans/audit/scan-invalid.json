@@ -68,5 +68,104 @@
       "state": "Manual valid tag reaches existing contact after camera error"
     }
   ],
-  "finalScreenshot": false
+  "finalScreenshot": false,
+  "audit": {
+    "id": "scan-invalid",
+    "evidenceClass": "fixture-ui",
+    "limitations": "Controlled camera frames and permissions with production decoder and classifier. Existing confirmation/navigation only; no contacts added or payments accepted. Physical camera behavior remains pending.",
+    "profiles": {
+      "full": [
+        "phones"
+      ],
+      "design-corrections": [
+        "390x667-dark",
+        "390x844-dark",
+        "390x844-light",
+        "402x879-dark",
+        "402x879-light",
+        "390x667-light"
+      ]
+    },
+    "checks": [
+      {
+        "id": "scanner-09",
+        "description": "Malformed/unsupported payload retry",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "camera-invalid.png"
+        ],
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      },
+      {
+        "id": "scanner-10",
+        "description": "Camera and manual paste classify identically",
+        "limits": "Controlled media and permissions with the production decoder/classifier. Focused browser and unit tests cover lifecycle/payload combinations beyond named screenshots. No physical camera or deployed-origin proof.",
+        "externalGateIds": [
+          "ios-device",
+          "android-device",
+          "camera-policy",
+          "deployed-origin"
+        ],
+        "files": [
+          "camera-invalid.png"
+        ],
+        "also": {
+          "scan-manual-denied": [
+            "invalid-connect.png"
+          ]
+        },
+        "tests": [
+          {
+            "path": "packages/web-wallet/test/scanPayload.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scanHandoff.test.ts"
+          },
+          {
+            "path": "packages/web-wallet/test/scannerModal.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/test/useScanShare.test.tsx"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-app.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-surface.test.mjs"
+          },
+          {
+            "path": "packages/web-wallet/scripts/ui-capture/test/scanner-worker.test.mjs"
+          }
+        ]
+      }
+    ]
+  }
 }
