@@ -53,6 +53,7 @@ import { MigrationDetectionMount } from "./features/migration/MigrationDetection
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { TransferScannerMount } from "./platform/transactions/TransferScannerMount"
+import { WithdrawScannerMount } from "./platform/transactions/WithdrawScannerMount"
 import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
@@ -242,6 +243,7 @@ function WalletGate() {
       {!isDemoMode() && <PaylinkClaimMount />}
       {/* Chain-native incoming-transfer ingest — independent of XMTP and the leader lock. */}
       {!isDemoMode() && <TransferScannerMount />}
+      {!isDemoMode() && <WithdrawScannerMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <Outlet />

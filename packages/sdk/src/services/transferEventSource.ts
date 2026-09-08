@@ -68,17 +68,7 @@ export function createTransferEventSource(deps: {
         }),
       )
     },
-    async anchorBlock() {
-      try {
-        const header = await deps.wallet.pxe.getSyncedBlockHeader()
-        return Number(header.globalVariables.blockNumber.toString())
-      } catch (err) {
-        // PXE throws this shape only before the first sync ("not-yet-synchronized PXE"); anything
-        // else is a real store/backend fault and must fail the tick, not masquerade as anchor 0.
-        if (err instanceof Error && err.message.includes("not-yet-synchronized")) return 0
-        throw err
-      }
-    },
+    anchorBlock: () => pxeAnchorBlock(deps.wallet),
     async blockTimestampMs(blockNumber) {
       try {
         const block = await deps.wallet.node.getBlockData(BlockNumber(blockNumber))
@@ -88,5 +78,18 @@ export function createTransferEventSource(deps: {
         return undefined
       }
     },
+  }
+}
+
+/** PXE's synced block: the highest block whose private events a scan can see. 0 before the first sync. */
+export async function pxeAnchorBlock(wallet: ObsidionWallet): Promise<number> {
+  try {
+    const header = await wallet.pxe.getSyncedBlockHeader()
+    return Number(header.globalVariables.blockNumber.toString())
+  } catch (err) {
+    // PXE throws this shape only before the first sync ("not-yet-synchronized PXE"); anything
+    // else is a real store/backend fault and must fail the tick, not masquerade as anchor 0.
+    if (err instanceof Error && err.message.includes("not-yet-synchronized")) return 0
+    throw err
   }
 }

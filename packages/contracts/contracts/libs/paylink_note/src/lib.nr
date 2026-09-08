@@ -206,7 +206,15 @@ pub fn execute_claim_to_l1(
     l1_recipient.validate();
 
     OxideToken::at(token_address)
-        .withdraw(contract_address, l1_recipient, amount_val, processor_tip, prover_tip, 0)
+        .withdraw(
+            contract_address,
+            l1_recipient,
+            amount_val,
+            processor_tip,
+            prover_tip,
+            [0; OxideToken::WITHDRAW_META_LEN],
+            0,
+        )
         .call(context);
 }
 

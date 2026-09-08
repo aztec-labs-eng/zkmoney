@@ -283,6 +283,13 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
 export const TRANSFER_META_LEN = 7
 
 /**
+ * Length of the `meta` passthrough on the oxide token's `withdraw`, delivered back to the withdrawer
+ * in its `Withdraw` event. Same derivation and drift test as `TRANSFER_META_LEN`; the wallet's layout
+ * is sdk `withdrawMeta.ts`.
+ */
+export const WITHDRAW_META_LEN = 7
+
+/**
  * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
  * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
  * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would

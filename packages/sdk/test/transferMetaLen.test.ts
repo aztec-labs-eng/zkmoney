@@ -7,13 +7,13 @@
 import { describe, expect, it } from "vitest"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { TRANSFER_META_LEN, WITHDRAW_META_LEN } from "@obsidion/core/constants"
 
-async function metaParamLength(artifact: ContractArtifact): Promise<number> {
-  const transfer = artifact.functions.find((f) => f.name === "transfer")
-  expect(transfer, `${artifact.name} has no transfer function`).toBeDefined()
-  const meta = transfer!.parameters.find((p) => p.name === "meta")
-  expect(meta, `${artifact.name}.transfer has no meta parameter`).toBeDefined()
+async function metaParamLength(artifact: ContractArtifact, fn = "transfer"): Promise<number> {
+  const target = artifact.functions.find((f) => f.name === fn)
+  expect(target, `${artifact.name} has no ${fn} function`).toBeDefined()
+  const meta = target!.parameters.find((p) => p.name === "meta")
+  expect(meta, `${artifact.name}.${fn} has no meta parameter`).toBeDefined()
   expect(meta!.type.kind).toBe("array")
   return (meta!.type as unknown as { length: number }).length
 }
@@ -42,6 +42,15 @@ describe("TRANSFER_META_LEN", () => {
   it.each(ARTIFACTS)("matches %s.transfer's meta array length", async (_name, load) => {
     const artifact = loadContractArtifact((await load()).default as NoirCompiledContract)
     expect(await metaParamLength(artifact)).toBe(TRANSFER_META_LEN)
+  })
+})
+
+describe("WITHDRAW_META_LEN", () => {
+  it("matches OxideToken.withdraw's meta array length", async () => {
+    const artifact = loadContractArtifact(
+      (await ARTIFACTS[0]![1]()).default as NoirCompiledContract,
+    )
+    expect(await metaParamLength(artifact, "withdraw")).toBe(WITHDRAW_META_LEN)
   })
 })
 

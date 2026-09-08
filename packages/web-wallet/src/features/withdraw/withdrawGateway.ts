@@ -24,32 +24,34 @@ import {
 } from "@obsidion/core/constants"
 import {
   ContractService,
-  ensureContractRegisteredInPXE,
-  fetchWithdrawalsWithIds,
-  getSipaBroadcasterArtifact,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
-  nextOperationId,
-  planSwapOnWithdraw,
-  readFpcFundingCut,
-  SIPABroadcasterContract,
-  swapBroadcastCall,
   type ObsidionAccount,
   type ObsidionWallet,
+  SIPABroadcasterContract,
   type SwapOnWithdrawPlan,
   type SwapOnWithdrawQuote,
   type TokenService,
+  buildWithdrawMeta,
+  ensureContractRegisteredInPXE,
+  fetchWithdrawalsWithIds,
+  getSipaBroadcasterArtifact,
+  nextOperationId,
+  planSwapOnWithdraw,
+  readFpcFundingCut,
+  swapBroadcastCall,
 } from "@obsidion/sdk"
 import {
+  type AddressScreener,
+  type WithdrawalDeployment,
+  type WithdrawalRecord,
+  WithdrawalStorage,
+  WithdrawalTrackingService,
+  decodeSwapNonceIndex,
   deriveSwapEscrowRecoveryKey,
   newWithdrawalLocalId,
   resolveWithdrawalWiring,
   withdrawalRecipients,
-  type WithdrawalDeployment,
-  WithdrawalStorage,
-  WithdrawalTrackingService,
-  type AddressScreener,
-  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -297,7 +299,21 @@ async function submitSponsoredWithdrawalFlow(
       {
         operationId,
         userAccount: deps.account,
-        ...(swap ? { teeUnsignedInteractions: [swap.broadcast] } : {}),
+        ...(swap
+          ? {
+              teeUnsignedInteractions: [swap.broadcast],
+              // The escrow args ride the withdrawer's own `Withdraw` event, so a fresh PXE rebuilds
+              // this record (`WithdrawEventScanner`) without the local store.
+              withdrawMeta: buildWithdrawMeta({
+                kind: "swap",
+                recipient,
+                output: swapOutput!,
+                nonceIndex: decodeSwapNonceIndex(swap.plan.escrowArgs.nonce)!,
+                factory: swap.factory,
+                relayerTip: swap.plan.escrowArgs.relayerTip,
+              }),
+            }
+          : {}),
       },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)

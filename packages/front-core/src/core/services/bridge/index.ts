@@ -60,3 +60,6 @@ export type { BridgeGroup, GroupProvenance } from "./groupBridgeHistory"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"
 export type { WithdrawalWiring } from "./withdrawalWiring"
+
+export * from "./WithdrawEventScanner"
+export { createWithdrawEventSource } from "@obsidion/sdk"

@@ -87,6 +87,8 @@ export type Operation =
       /** Salt for the `#[authorize_once]` authwit hash on delegated calls. Zero when
        *  `from` is the caller itself. */
       authwitNonce?: Fr
+      /** `withdraw`'s passthrough blob (see `services/withdrawMeta.ts`). Zero-filled when absent. */
+      meta?: Fr[]
     }
   | {
       /**

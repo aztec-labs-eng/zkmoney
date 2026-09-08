@@ -32,6 +32,7 @@ import {
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
+import { emptyWithdrawMeta } from "./withdrawMeta.js"
 import type {
   DepositSpendMetadataResolver,
   Operation,
@@ -309,6 +310,7 @@ export class TokenService extends ServiceContractBase {
           op.amount,
           op.processorTip,
           op.proverTip,
+          op.meta ?? emptyWithdrawMeta(),
           op.authwitNonce ?? 0,
         ).with({ capsules })
       case "outerCall":
@@ -910,6 +912,8 @@ export class TokenService extends ServiceContractBase {
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
       /** Non-token calls riding the burn batch unsigned by the TEE (swap-on-withdraw broadcast). */
       teeUnsignedInteractions?: ContractFunctionInteraction[]
+      /** The escrow args a swap commits to, for the withdrawer's `Withdraw` event (`withdrawMeta.ts`). */
+      withdrawMeta?: Fr[]
     }>,
   ): Promise<{
     txHash: string
@@ -956,6 +960,7 @@ export class TokenService extends ServiceContractBase {
       // Compat-only: obsidion does not pay a prover tip.
       proverTip: 0n,
       authwitNonce,
+      ...(options?.withdrawMeta ? { meta: options.withdrawMeta } : {}),
     }
     const withdrawInteraction = this.buildTokenOperationCall(tokenContract, withdrawOp, [])
     const intentHash = await computeAuthWitMessageHash(

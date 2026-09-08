@@ -333,14 +333,14 @@ export function worstTransferMarginal(): ClaimFpcMeasuredTx {
 }
 
 /** Worst-case oxide_token.withdraw marginal: a ladder spend with a change note only, the L2->L1
- * message, the withdrawal publishing log, publish_da included. */
+ * message, the withdrawal publishing log, the Withdraw event log, publish_da included. */
 export function worstWithdrawMarginal(): ClaimFpcMeasuredTx {
   return privateSideEffectGas(
     mergeEffects(
       spendEffects({ recipientNote: false, transferEventLog: false }),
       {
         ...NO_EFFECTS,
-        privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH],
+        privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH, DELIVERY_LOG_LENGTH],
         l2ToL1Msgs: 1,
       },
       publishDaCeilingEffects(),
@@ -350,7 +350,7 @@ export function worstWithdrawMarginal(): ClaimFpcMeasuredTx {
 
 /** Worst-case paylink_direct.claim_to_l1 marginal: the escrow note's nullifier, then the burn a
  * withdraw makes -- a ladder spend with a change note only, the L2->L1 message, the withdrawal
- * publishing log -- and publish_da at its cap. */
+ * publishing log, the Withdraw event log -- and publish_da at its cap. */
 export function worstPaylinkClaimToL1Marginal(): ClaimFpcMeasuredTx {
   return privateSideEffectGas(
     mergeEffects(
@@ -358,7 +358,7 @@ export function worstPaylinkClaimToL1Marginal(): ClaimFpcMeasuredTx {
       spendEffects({ recipientNote: false, transferEventLog: false }),
       {
         ...NO_EFFECTS,
-        privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH],
+        privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH, DELIVERY_LOG_LENGTH],
         l2ToL1Msgs: 1,
       },
       publishDaCeilingEffects(),

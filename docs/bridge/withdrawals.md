@@ -138,6 +138,8 @@ If the swap does not get executed by relayers users have 2 options:
 - **Run the swap yourself**
 - **Recover the DAI** using the recovery address.
 
+The escrow's `nonce` is the wallet's swap-withdrawal index as bytes32 (`WithdrawalStorage.nextSwapNonce`), and the recovery key is derived from the master secret and that nonce. The remaining escrow args the address commits to ride the burn in the oxide token's `Withdraw` event, delivered to the withdrawer (sdk `withdrawMeta.ts`: recipient, route, nonce index, factory, relayer tip). A fresh PXE re-finds every withdrawal the account made from those events, and `WithdrawEventScanner` rebuilds the records — a direct withdrawal from its tx hash alone, a swap from the meta, proven by predicting the escrow against the event's `l1_recipient` — so a second device recovers a stuck escrow and continues the nonce index instead of restarting it. Withdrawals made before the event existed are recoverable only from their stored record.
+
 ## Enclave co-signature and Portal verification
 
 The user's account authorization and the enclave signature perform different checks. The user
