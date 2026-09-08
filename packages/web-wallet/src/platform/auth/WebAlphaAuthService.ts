@@ -94,6 +94,25 @@ export type StoredAccountSnapshot =
   | { kind: "webauthn"; credentialId: string; pubkey: string; address: string }
   | { kind: "other" }
 
+/**
+ * Puts a pointer pair back after a write that could not complete. Clearing is the fallback and the
+ * answer for a tab that held no session: a removal frees space rather than needing it, and half a
+ * session on disk is worse than none.
+ */
+function restorePointers(held: { storageId: string | null; credentialId: string | null }): void {
+  try {
+    if (!held.storageId) return clearActiveStorage()
+    // Only what actually moved is written back: the key the store just refused is usually the one
+    // that never changed, and rewriting it would fail the restore for nothing.
+    if (getActiveStorageId() !== held.storageId) setActiveStorageId(held.storageId)
+    if (getActiveCredentialId() === held.credentialId) return
+    if (held.credentialId) setActiveCredentialId(held.credentialId)
+    else clearActiveCredentialId()
+  } catch {
+    clearActiveStorage()
+  }
+}
+
 const hexBytes = (hex: string) => new Uint8Array(Buffer.from(hex.replace(/^0x/i, ""), "hex"))
 const sameHex = (a: string, b: string) =>
   a.replace(/^0x/i, "").toLowerCase() === b.replace(/^0x/i, "").toLowerCase()
@@ -519,11 +538,19 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
     const credentialId = this.providerCredential.get(input.authProvider)
     if (stillOwns && !stillOwns()) return false
-    // The pointers are a few dozen bytes. A store that will not take them will not take anything,
-    // so nothing is installed and the caller hears about it with the previous session still whole.
-    setActiveStorageId(storageId)
-    if (credentialId) setActiveCredentialId(credentialId)
-    else clearActiveCredentialId()
+    // The pointers are a few dozen bytes and they belong together: a namespace beside another
+    // session's credential is exactly the drift this guards against. A store that refuses either
+    // one refuses everything, so nothing is installed, what was there is put back, and the caller
+    // hears about it.
+    const held = { storageId: getActiveStorageId(), credentialId: getActiveCredentialId() }
+    try {
+      setActiveStorageId(storageId)
+      if (credentialId) setActiveCredentialId(credentialId)
+      else clearActiveCredentialId()
+    } catch (err) {
+      restorePointers(held)
+      throw err
+    }
 
     this.epoch++
     this.restoreSuppressed = false

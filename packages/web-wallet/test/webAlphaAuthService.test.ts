@@ -48,11 +48,15 @@ const deriveFor = (expected: Fr, address: string) => async (candidate: Fr) =>
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-const stubLocalStorage = () => {
+/** `refuse` names the keys this store rejects writes for; everything else behaves normally. */
+const stubLocalStorage = (refuse: () => readonly string[] = () => []) => {
   const map = new Map<string, string>()
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => void map.set(k, v),
+    setItem: (k: string, v: string) => {
+      if (refuse().includes(k)) throw new Error("QuotaExceededError")
+      map.set(k, v)
+    },
     removeItem: (k: string) => void map.delete(k),
   })
   return () => vi.unstubAllGlobals()
@@ -1122,6 +1126,41 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
+  it("a pointer write refused halfway puts the previous session's pointers back", async () => {
+    let refused: readonly string[] = []
+    const restore = stubLocalStorage(() => refused)
+    try {
+      const { service } = laptop()
+      const first = await service.createPasskey("@alice")
+      await record(service, first, ADDR)
+      await service.commitSecret({
+        secretKey: first.secretKey,
+        authProvider: first.authProvider,
+      })
+      const held = { id: getActiveStorageId(), cred: getActiveCredentialId() }
+
+      // The namespace write lands, the credential write does not: the pair must not be left split
+      // across two accounts, which would run this key against the other one's records.
+      const second = await service.createPasskey("@bob")
+      refused = ["webwallet.credentialId"]
+      await expect(
+        service.commitSecret({
+          secretKey: second.secretKey,
+          authProvider: second.authProvider,
+        }),
+      ).rejects.toThrow()
+      refused = []
+
+      expect(getActiveStorageId()).toBe(held.id)
+      expect(getActiveCredentialId()).toBe(held.cred)
+      expect(readCachedMsk()).toMatchObject({ storageId: held.id, credentialId: held.cred })
+      // The session that was there is still the one this tab holds.
+      expect((await service.getSecretKey())?.toString()).toBe(first.secretKey.toString())
+    } finally {
+      restore()
+    }
+  })
+
   it("a refused key cache keeps the namespace, and the reload asks for the passkey", async () => {
     const map = new Map<string, string>()
     vi.stubGlobal("localStorage", {
@@ -1173,37 +1212,6 @@ describe("WebAlphaAuthService cached key restore", () => {
       // Alice's key belongs to nobody now that the tab holds Bob's session.
       expect(readCachedMsk()).toBeNull()
       expect(getActiveCredentialId()).toBe(b.credentialId)
-    } finally {
-      vi.unstubAllGlobals()
-    }
-  })
-
-  it("a refused credential pointer fails the commit and leaves the previous session standing", async () => {
-    const map = new Map<string, string>()
-    let refuse = false
-    vi.stubGlobal("localStorage", {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        if (refuse && k === "webwallet.credentialId") throw new Error("QuotaExceededError")
-        map.set(k, v)
-      },
-      removeItem: (k: string) => void map.delete(k),
-    })
-    try {
-      const { service } = laptop()
-      const a = await service.createPasskey("@alice")
-      await record(service, a, "0xa")
-      await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
-      const aStorageId = getActiveStorageId()
-      refuse = true
-      const b = await service.createPasskey("@bob")
-      await expect(
-        service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider }),
-      ).rejects.toThrow()
-      // Alice's session is the one on disk, and it is whole: no half-written tuple to reload into.
-      expect(getActiveCredentialId()).toBe(a.credentialId)
-      expect(readCachedMsk()?.credentialId).toBe(a.credentialId)
-      expect(aStorageId).not.toBeNull()
     } finally {
       vi.unstubAllGlobals()
     }
