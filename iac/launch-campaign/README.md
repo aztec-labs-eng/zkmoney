@@ -58,7 +58,7 @@ Terraform sets `DATABASE_CONNECTION_MODE`, proxy details, OG-image infrastructur
 
 ## The database (staging/prod: RDS; dev: Neon)
 
-Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and both Lambdas joined to the VPC. RDS Proxy (`db-proxy.tf`) absorbs Lambda connection bursts with IAM-authenticated, TLS-only clients. Dev has none of this and keeps Neon.
+Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and both Lambdas joined to the VPC. RDS Proxy (`db-proxy.tf`) absorbs Lambda connection bursts with IAM-authenticated, TLS-only clients. Staging defaults to the proxy; prod remains direct until its explicit rollout. Dev has none of this and keeps Neon.
 
 Terraform creates the proxy credential secret as an empty container. On greenfield, create the `campaign_app` role, then manually store its `username` and `password` there. `pnpm secrets:push` does not populate this secret.
 

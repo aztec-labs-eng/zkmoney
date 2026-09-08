@@ -77,7 +77,7 @@ resource "aws_lambda_function" "push_worker" {
     variables = merge(
       {
         CAMPAIGN_SECRETS_ARN     = aws_secretsmanager_secret.push_worker.arn
-        DATABASE_CONNECTION_MODE = var.database_connection_mode
+        DATABASE_CONNECTION_MODE = local.database_connection_mode
       },
       local.rds_proxy_enabled ? {
         DATABASE_APPLICATION_NAME = "launch-campaign-push-worker-${var.environment}"

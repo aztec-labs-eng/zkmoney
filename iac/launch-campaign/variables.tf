@@ -98,23 +98,23 @@ variable "rds_deletion_protection" {
 }
 
 variable "rds_proxy_enabled" {
-  description = "Creates the staging/prod RDS Proxy after its credential secret is populated. Keep true after creation; database_connection_mode controls routing."
+  description = "Creates the staging/prod RDS Proxy after its credential secret is populated. Null enables it only in staging; override during prod rollout or rollback."
   type        = bool
-  default     = false
+  default     = null
 }
 
 variable "database_connection_mode" {
-  description = "Selects the Lambda database path. Pass this and rds_proxy_enabled together after creating the proxy."
+  description = "Selects the Lambda database path. Null uses RDS Proxy IAM in staging and direct connections elsewhere."
   type        = string
-  default     = "direct"
+  default     = null
 
   validation {
-    condition     = contains(["direct", "rds-proxy-iam"], var.database_connection_mode)
+    condition     = var.database_connection_mode == null || contains(["direct", "rds-proxy-iam"], var.database_connection_mode)
     error_message = "database_connection_mode must be \"direct\" or \"rds-proxy-iam\"."
   }
 
   validation {
-    condition     = var.database_connection_mode != "rds-proxy-iam" || (var.rds_proxy_enabled && var.environment != "dev")
+    condition     = coalesce(var.database_connection_mode, var.environment == "staging" ? "rds-proxy-iam" : "direct") != "rds-proxy-iam" || (coalesce(var.rds_proxy_enabled, var.environment == "staging") && var.environment != "dev")
     error_message = "rds-proxy-iam requires rds_proxy_enabled=true in staging or prod."
   }
 }

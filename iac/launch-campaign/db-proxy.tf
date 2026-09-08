@@ -2,8 +2,9 @@
 # remains available for rollback; DATABASE_CONNECTION_MODE selects the active path.
 
 locals {
-  rds_proxy_enabled   = local.rds_enabled && var.rds_proxy_enabled
-  db_application_user = "campaign_app"
+  rds_proxy_enabled        = local.rds_enabled && coalesce(var.rds_proxy_enabled, var.environment == "staging")
+  database_connection_mode = coalesce(var.database_connection_mode, var.environment == "staging" ? "rds-proxy-iam" : "direct")
+  db_application_user      = "campaign_app"
   # aws_db_proxy does not expose ResourceId. Its ARN ends in the required prx-* identifier.
   db_proxy_resource_id = local.rds_proxy_enabled ? regex("prx-[^:]+$", aws_db_proxy.campaign[0].arn) : null
 }

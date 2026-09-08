@@ -121,7 +121,7 @@ resource "aws_lambda_function" "api" {
       {
         CAMPAIGN_SECRETS_ARN     = aws_secretsmanager_secret.api.arn
         CAMPAIGN_KMS_KEY_ID      = aws_kms_key.api_crypto.arn
-        DATABASE_CONNECTION_MODE = var.database_connection_mode
+        DATABASE_CONNECTION_MODE = local.database_connection_mode
         OG_IMAGE_BUCKET          = aws_s3_bucket.og_images.bucket
         OG_IMAGE_S3_REGION       = local.region
       },
