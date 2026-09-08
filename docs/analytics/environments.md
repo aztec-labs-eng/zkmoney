@@ -15,7 +15,7 @@ All existing data belongs to staging. Production starts with separate databases 
 
 While the staging wallet’s basic-auth gate is enabled, campaign pings and paylink landing beacons cannot reach its hosted proxy. Disarm that gate for their end-to-end rollout verification. Authenticated same-origin hosted wallet requests continue to work with the gate enabled.
 
-Campaign databases remain operational databases for their respective deployments. This change does not combine their users, invitations, or credentials. Error reports remain in the appropriate analytics Postgres database. When that environment’s capture key is configured, a durable worker forwards sanitized copies as `error_reported`. Raw diagnostics and stored client report IDs stay in Postgres; each exported report has its own random identity. Wallet consent, demo suppression, anonymous IDs, event/property allowlists, paylink peppers, and the delayed/coarsened paylink export still apply.
+Campaign databases remain operational databases for their respective deployments. This change does not combine their users, invitations, or credentials. Error reports remain in the appropriate analytics Postgres database. When that environment’s capture key is configured, a durable worker forwards sanitized copies as `error_reported`. Raw diagnostics and stored client report IDs stay in Postgres; each exported report has its own random identity. See [Error reports](./dashboards.md#error-reports-ult-827) for export policy, recovery, backfill, and retention. Wallet consent, demo suppression, anonymous IDs, event/property allowlists, paylink peppers, and the delayed/coarsened paylink export still apply.
 
 ## Configuration
 

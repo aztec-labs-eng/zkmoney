@@ -29,7 +29,8 @@
     "ui:capture": "node scripts/ui-capture/capture.mjs",
     "test:ui-capture": "node --test --test-concurrency=1 scripts/ui-capture/test/*.test.mjs",
     "test:contacts-layout": "node --test --test-concurrency=1 test/browser/contactsGeometry.browser.mjs",
-    "test:qr": "vitest run --config vitest.qr.config.ts"
+    "test:qr": "vitest run --config vitest.qr.config.ts",
+    "test:reports": "vitest run --config vitest.reports.config.ts"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",

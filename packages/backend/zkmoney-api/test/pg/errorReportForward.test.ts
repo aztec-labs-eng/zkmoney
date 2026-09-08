@@ -3,6 +3,7 @@ import pg from "pg"
 import express from "express"
 import type { Server } from "node:http"
 import type { AddressInfo } from "node:net"
+import { backfillErrorReports } from "../../src/posthog/errorReportBackfill.js"
 import { ErrorReportForwarder } from "../../src/posthog/errorReportForward.js"
 import { createErrorReportsRouter } from "../../src/routes/errorReports.js"
 
@@ -249,6 +250,69 @@ describe("durable error report forwarding", () => {
     release()
     expect(await pending).toBe(1)
     await stopped
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("retained report backfill", () => {
+  const options = () => ({
+    environment: "staging" as const,
+    from: new Date(Date.now() - 89 * 86400000).toISOString(),
+    to: new Date(Date.now() + 1000).toISOString(),
+    afterId: "0",
+    limit: 2,
+    classifyLegacy: false,
+    apply: false,
+  })
+
+  it("previews without mutation, preserves unknown origins and pages within explicit bounds", async () => {
+    await insert(null)
+    await insert("production")
+    await insert("staging")
+    await insert("staging")
+    const legacy = await row()
+    expect(await backfillErrorReports(pool, options())).toMatchObject({
+      scanned: 2,
+      queued: 0,
+      legacy: 0,
+      nextAfterId: "4",
+    })
+    expect((await row()).report_environment).toBeNull()
+    const applied = await backfillErrorReports(pool, {
+      ...options(),
+      classifyLegacy: true,
+      apply: true,
+    })
+    expect(applied).toMatchObject({ scanned: 2, queued: 2, legacy: 1, nextAfterId: "3" })
+    expect((await row()).posthog_uuid).toBe(legacy.posthog_uuid)
+    expect((await row()).created_at).toEqual(legacy.created_at)
+    expect(
+      await backfillErrorReports(pool, { ...options(), classifyLegacy: true, apply: true }),
+    ).toMatchObject({ queued: 0 })
+    expect(
+      await backfillErrorReports(pool, { ...options(), afterId: applied.nextAfterId, apply: true }),
+    ).toMatchObject({ queued: 1, scanned: 1 })
+    expect(
+      (await pool.query("SELECT * FROM error_reports WHERE id = 2")).rows[0].report_environment,
+    ).toBe("production")
+  })
+
+  it("uses the live transformation and UUID and does not requeue acknowledged events", async () => {
+    await insert(null)
+    const original = await row()
+    await backfillErrorReports(pool, { ...options(), apply: true, classifyLegacy: true })
+    const send = vi.fn<typeof fetch>(async () => ack())
+    const worker = new ErrorReportForwarder(pool, destination, send)
+    expect(await worker.runOnce()).toBe(1)
+    const body = JSON.parse(send.mock.calls[0][1]!.body as string)
+    expect(body.historical_migration).toBe(true)
+    expect(body.batch[0].uuid).toBe(original.posthog_uuid)
+    expect(body.batch[0].timestamp).toBe(original.created_at.toISOString())
+    expect(body.batch[0].properties.error_category).toBe("network")
+    expect(
+      await backfillErrorReports(pool, { ...options(), apply: true, classifyLegacy: true }),
+    ).toMatchObject({ queued: 0 })
+    expect(await worker.runOnce()).toBe(0)
     expect(send).toHaveBeenCalledTimes(1)
   })
 })
