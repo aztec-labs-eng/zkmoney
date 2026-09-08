@@ -8,19 +8,22 @@ name: Cleanup Web Wallet Preview
 
 on:
   pull_request_target:
-    types: [closed, unlabeled]
+    types: [closed, unlabeled, edited]
 
 permissions:
   id-token: write
   contents: read
+  pull-requests: read
 
 concurrency:
-  group: web-wallet-preview-${{ github.event.pull_request.number }}
+  group: web-wallet-preview-${{ github.event.pull_request.number }}${{ github.event.action == 'unlabeled' && !contains(fromJSON('["preview-full", "preview-wallet"]'), github.event.label.name) && github.run_id || '' }}
   cancel-in-progress: true
 
 jobs:
   cleanup:
-    if: github.event.action == 'closed' || github.event.label.name == 'ui'
+    if: >-
+      github.event.action == 'closed' || github.event.action == 'edited' ||
+      contains(fromJSON('["preview-full", "preview-wallet"]'), github.event.label.name)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: staging
@@ -28,18 +31,39 @@ jobs:
       AWS_REGION: eu-west-2
       HANDLE: wallet-pr-${{ github.event.pull_request.number }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Check whether the preview is still requested
+        id: selection
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+            });
+            const labels = (pr.labels || []).map((label) => label.name);
+            const eligible = pr.state === 'open' &&
+              pr.head.repo.full_name === context.repo.owner + '/' + context.repo.repo &&
+              pr.base.repo.full_name === context.repo.owner + '/' + context.repo.repo &&
+              (pr.base.ref === 'next' || pr.base.ref.startsWith('feature/'));
+            const selected = labels.includes('preview-full') || labels.includes('preview-wallet');
+            core.setOutput('remove', !eligible || !selected);
+
+      - if: steps.selection.outputs.remove == 'true'
+        uses: actions/checkout@v4
         with:
           # Trusted code only — the base repo's default branch, never the PR head.
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - if: steps.selection.outputs.remove == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Delete the preview prefix + invalidate
+        if: steps.selection.outputs.remove == 'true'
         run: |
           read -r BUCKET DIST_ID < <(
             .github/scripts/read-ssm-facts.sh staging \

@@ -27,7 +27,6 @@ export type OxideSandboxOutputs = {
   paymaster: string
   sipaFactory: string
   sipaResolver: string
-  depositFeeStore: string
   resolverProofVerifier: string
   zkTranscriptLib?: string
   certManager?: string
@@ -37,6 +36,10 @@ export type OxideSandboxOutputs = {
   unprocessedDepositRefundVerifier?: string
   portal: string
   pool: string
+  /** The blessed implementations this generation's SIPA addresses commit to. A consumer derives
+   *  against these, never against a live factory read. */
+  depositSIPAImplementation?: string
+  registrationSIPAImplementation?: string
   subsidyManager: string
   withdrawalSubsidyManager: string
   operationExecutor: string
@@ -104,6 +107,12 @@ export function sandboxDeployment(
     rollupVersion: outputs.rollupVersion,
     chainId: meta.chainId,
     pool: outputs.pool,
+    ...(outputs.depositSIPAImplementation
+      ? { depositSIPAImplementation: outputs.depositSIPAImplementation }
+      : {}),
+    ...(outputs.registrationSIPAImplementation
+      ? { registrationSIPAImplementation: outputs.registrationSIPAImplementation }
+      : {}),
     l2Token: outputs.l2Token,
     l2SipaBroadcaster: outputs.l2SipaBroadcaster,
     enclaveUrl: meta.enclaveUrl,
@@ -127,7 +136,6 @@ export function sandboxDeployment(
     namePortal: outputs.namePortal ?? ZERO_L1,
     sipaFactory: outputs.sipaFactory,
     sipaResolver: outputs.sipaResolver,
-    depositFeeStore: outputs.depositFeeStore,
     token: outputs.token,
     resolverProofVerifier: outputs.resolverProofVerifier,
     zkTranscriptLib: outputs.zkTranscriptLib ?? ZERO_L1,

@@ -13,6 +13,7 @@ const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`
 const L2 = `0x${"cc".repeat(32)}`
 const TOKEN = `0x${"22".repeat(20)}`
+const IMPLEMENTATION = `0x${"77".repeat(20)}`
 const RELAYER_FEE = 250_000n
 // The payer must cover the whole quoted fee, not just the relayer half the store returns.
 const FEE = quotedDepositFee(RELAYER_FEE, Network.TESTNET)
@@ -26,13 +27,20 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readDepositFee: (...args: unknown[]) => readDepositFeeMock(...args),
 }))
 
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  depositSipaImplementation: async () => IMPLEMENTATION,
+}))
+
 const tuple = {
   token: TOKEN,
   l2Token: `0x${"33".repeat(32)}`,
   registry: `0x${"44".repeat(20)}`,
   sipaResolver: `0x${"66".repeat(20)}`,
   ensDomain: "sandbox.oxide",
-  depositFeeStore: `0x${"55".repeat(20)}`,
+  sipaFactory: `0x${"55".repeat(20)}`,
+  pool: `0x${"66".repeat(20)}`,
+  rollupVersion: "4127419662",
 } as OxideEnvTuple
 
 const resolved: RegistryTagResolution = {

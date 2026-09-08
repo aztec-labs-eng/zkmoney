@@ -183,6 +183,10 @@ function AccountGate() {
   )
 }
 
+const DemoEmptyBalance = import.meta.env.DEV
+  ? lazy(() => import("./dev/DemoEmptyBalance"))
+  : () => null
+
 /**
  * The asset layer (token service, balances, TEE-signer connect) — mounted only
  * around the wallet + paylink surfaces that consume it. Onboarding stays out of
@@ -199,6 +203,11 @@ function AssetGate({
 }) {
   return (
     <AssetProvider assetOptions={assetOptions}>
+      {import.meta.env.DEV && isDemoMode() && (
+        <Suspense fallback={null}>
+          <DemoEmptyBalance />
+        </Suspense>
+      )}
       {/* L1 address screening for the surfaces below it (withdraw recipient, deposit EOA). */}
       <ScreeningProvider screener={screener}>
         <Outlet />
@@ -352,7 +361,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                         >
                           {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
                         unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
-                          <Route element={<SidebarLayout />}>
+                          <Route element={<SidebarLayout mobilePageHeaderPaths={["/contacts"]} />}>
                             <Route element={<WalletGate />}>
                               <Route index element={<HomeScreen />} />
                               <Route path="activity" element={<ActivityScreen />} />

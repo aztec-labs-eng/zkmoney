@@ -8,6 +8,9 @@ import { logout } from "../features/identity/logout"
 import glow from "../assets/home/glow.svg"
 import { BrandLockup } from "./BrandLockup"
 import { LogoutModal } from "./LogoutModal"
+import { MobileMenu } from "./MobileMenu"
+import { PhoneIcon, type PhoneIconName } from "./PhoneIcon"
+import { usePhoneLayout } from "./usePhoneLayout"
 import {
   NotificationsPanel,
   freshToasts,
@@ -22,6 +25,7 @@ import {
 } from "@obsidion/front-core"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../dev/demoFlag"
+import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
 
 /**
@@ -38,7 +42,7 @@ export function AppShell({ notice }: { notice?: ReactNode }) {
   )
 }
 
-type NavItem = { label: string; icon: string; path: string }
+type NavItem = { label: string; icon: PhoneIconName; path: string }
 
 const NAV_MAIN: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
@@ -46,6 +50,15 @@ const NAV_MAIN: NavItem[] = [
   { label: "Deposit", icon: "coins", path: "/deposit" },
   { label: "Send", icon: "send", path: "/send" },
   { label: "Receive", icon: "arrow-down", path: "/receive" },
+  { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
+  { label: "Activity", icon: "history-clock", path: "/activity" },
+]
+const NAV_PHONE: NavItem[] = [
+  { label: "Home", icon: "home", path: "/" },
+  { label: "Contacts", icon: "person", path: "/contacts" },
+  { label: "Deposit", icon: "coins", path: "/deposit" },
+  { label: "Receive", icon: "arrow-down", path: "/receive" },
+  { label: "Send", icon: "send", path: "/send" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
@@ -67,24 +80,69 @@ function activePath(pathname: string): string {
   return "/"
 }
 
-/**
- * Wallet layout: fixed sidebar menu beside a scrolling content column over the
- * brand glow. Phones hide the sidebar behind a hamburger; it slides in as a
- * full-height drawer (CSS-only swap — see shell.css breakpoints).
- */
-export function SidebarLayout() {
+type ShellActions = { openMenu: () => void; openShareTag: () => void }
+const ShellActionsContext = createContext<ShellActions | null>(null)
+
+/** Page headers use the same menu and Share entry points as the shell. */
+export function useShellActions(): ShellActions {
+  const actions = useContext(ShellActionsContext)
+  if (!actions) throw new Error("Shell actions require SidebarLayout")
+  return actions
+}
+
+/** Wallet navigation and the responsive header around guarded routes. */
+export function SidebarLayout({
+  mobilePageHeaderPaths = [],
+}: {
+  mobilePageHeaderPaths?: readonly string[]
+}) {
   const navigate = useNavigate()
   const location = useLocation()
   const identity = loadWalletIdentity()
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
+  const phone = usePhoneLayout()
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchButton = useRef<HTMLButtonElement>(null)
+  const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState(false)
   const [shareTag, setShareTag] = useState(false)
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
+  const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
 
-  useEffect(() => setOpen(false), [location.pathname])
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false)
+    searchButton.current?.focus({ preventScroll: true })
+  }, [])
+  const openMenu = useCallback(() => {
+    setSearchOpen(false)
+    setNotificationsOpen(false)
+    setOpen(true)
+  }, [setNotificationsOpen])
+  const openShareTag = useCallback(() => {
+    setOpen(false)
+    setSearchOpen(false)
+    setNotificationsOpen(false)
+    setShareTag(true)
+  }, [setNotificationsOpen])
+  const shellActions = useMemo(() => ({ openMenu, openShareTag }), [openMenu, openShareTag])
+
+  useEffect(() => {
+    if (!unlocked) setSearchOpen(false)
+  }, [unlocked])
+
+  useEffect(() => {
+    setOpen(false)
+    setSearchOpen(false)
+  }, [location.key, phone])
+  useEffect(() => {
+    if (notificationsOpen) {
+      setSearchOpen(false)
+      setOpen(false)
+    }
+  }, [notificationsOpen])
 
   const go = (item: NavItem) => {
     setOpen(false)
@@ -98,122 +156,190 @@ export function SidebarLayout() {
       className={["zkm-btn-reset ww-nav-item", active === item.path ? "ww-nav-item--active" : ""]
         .filter(Boolean)
         .join(" ")}
+      aria-current={active === item.path ? "page" : undefined}
       onClick={() => go(item)}
     >
-      <Icon name={item.icon} size={24} />
+      {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
       <span>{item.label}</span>
     </button>
   )
 
-  return (
-    <div className="ww-shell">
-      <img className="ww-shell__glow" src={glow} alt="" aria-hidden />
-      <header className="ww-mobilebar">
+  const navigation = (
+    <nav
+      className={phone ? "ww-sidebar ww-sidebar--open" : "ww-sidebar"}
+      aria-label="Primary navigation"
+    >
+      <div className="ww-sidebar__head">
         <BrandLockup />
-        <button
-          type="button"
-          className="zkm-btn-reset ww-iconbtn"
-          aria-label="Open menu"
-          onClick={() => setOpen(true)}
-        >
-          <Icon name="menu" size={24} />
-        </button>
-      </header>
-      {open && <div className="ww-drawer-scrim" onClick={() => setOpen(false)} />}
-      <nav className={["ww-sidebar", open ? "ww-sidebar--open" : ""].filter(Boolean).join(" ")}>
-        <div className="ww-sidebar__head">
-          <BrandLockup />
-          <div className="ww-sidebar__head-actions">
-            <button
-              type="button"
-              className="zkm-btn-reset ww-iconbtn ww-iconbtn--brand"
-              aria-label="Share @tag"
-              onClick={() => setShareTag(true)}
-            >
+        <div className="ww-sidebar__head-actions">
+          <button
+            type="button"
+            className="zkm-btn-reset ww-iconbtn ww-iconbtn--brand"
+            aria-label="Share @tag"
+            onClick={openShareTag}
+          >
+            {phone ? (
+              <PhoneIcon name="qr-code" color="#fff" />
+            ) : (
               <Icon name="qr-code" size={24} color="#fff" />
-            </button>
-            <button
-              type="button"
-              className="zkm-btn-reset ww-iconbtn"
-              aria-label="Close menu"
-              onClick={() => setOpen(false)}
-            >
-              <Icon name="x" size={24} />
-            </button>
-          </div>
+            )}
+          </button>
+          <button
+            type="button"
+            className="zkm-btn-reset ww-iconbtn"
+            aria-label="Close menu"
+            onClick={() => setOpen(false)}
+          >
+            {phone ? <PhoneIcon name="x" color="#fff" /> : <Icon name="x" size={24} />}
+          </button>
         </div>
+      </div>
+      <hr className="ww-divider" />
+      <div className="ww-sidebar__menu">
+        {(phone ? NAV_PHONE : NAV_MAIN).map(navButton)}
         <hr className="ww-divider" />
-        <div className="ww-sidebar__menu">
-          {NAV_MAIN.map(navButton)}
-          <hr className="ww-divider" />
-          {navButton(NAV_SETTINGS)}
-        </div>
-        <button
-          type="button"
-          className="zkm-btn-reset ww-nav-item"
-          onClick={() => setLogoutPrompt(true)}
-        >
-          <Icon name="logout" size={24} />
-          <span>Logout</span>
-        </button>
-      </nav>
-      <main className="ww-main">
-        <div className="ww-content">
-          <div className="ww-topbar">
-            <TagSearchBar />
-            <div className="ww-topbar__actions">
-              {unlocked && <NotificationsBell />}
-              <button
-                type="button"
-                className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
-                aria-label="Share @tag"
-                onClick={() => setShareTag(true)}
-              >
-                <Icon name="qr-code" size={24} />
-              </button>
-              {identity && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-account"
-                  onClick={() => navigate("/settings")}
-                >
-                  <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
-                  <span className="ww-account__meta">
-                    {identity.handle ? (
+        {navButton(NAV_SETTINGS)}
+      </div>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-nav-item"
+        onClick={() => {
+          setOpen(false)
+          setSearchOpen(false)
+          setNotificationsOpen(false)
+          setLogoutPrompt(true)
+        }}
+      >
+        {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}
+        <span>Logout</span>
+      </button>
+    </nav>
+  )
+
+  const account = identity && (!phone || unlocked) && (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-account"
+      aria-label={
+        identity.handle
+          ? `Account settings, @${identity.handle}.zk.money`
+          : `Account settings, ${identity.address.slice(0, 8)}… no name yet`
+      }
+      onClick={() => navigate("/settings")}
+    >
+      <GradientInitialAvatar
+        name={identity.handle ?? identity.address}
+        size={40}
+        ringed={!phone}
+        style={phone ? { padding: 1 } : undefined}
+      />
+      <span className="ww-account__meta">
+        {identity.handle ? (
+          <>
+            <span>@{identity.handle}</span>
+            <span>.zk.money</span>
+          </>
+        ) : (
+          <>
+            <span>{`${identity.address.slice(0, 8)}…`}</span>
+            <span>no name yet</span>
+          </>
+        )}
+      </span>
+    </button>
+  )
+
+  return (
+    <ShellActionsContext.Provider value={shellActions}>
+      <div className={phone && location.pathname === "/" ? "ww-shell ww-shell--home" : "ww-shell"}>
+        <img className="ww-shell__glow" src={glow} alt="" aria-hidden />
+        {phone
+          ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>
+          : navigation}
+        <main className="ww-main">
+          <div className="ww-content">
+            {!pageHeader && (
+              <div className="ww-shell-header">
+                <div className="ww-topbar">
+                  {!phone && <TagSearchBar />}
+                  <div className="ww-topbar__actions">
+                    {phone && account}
+                    {unlocked && <NotificationsBell />}
+                    {!phone && (
+                      <button
+                        type="button"
+                        className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
+                        aria-label="Share @tag"
+                        onClick={openShareTag}
+                      >
+                        <Icon name="qr-code" size={24} />
+                      </button>
+                    )}
+                    {!phone && account}
+                    {phone && !unlocked && <BrandLockup />}
+                    {phone && (
                       <>
-                        <span>@{identity.handle}</span>
-                        <span>.zk.money</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>{`${identity.address.slice(0, 8)}…`}</span>
-                        <span>no name yet</span>
+                        {unlocked && (
+                          <button
+                            ref={searchButton}
+                            type="button"
+                            className="zkm-btn-reset ww-iconbtn"
+                            aria-label={searchOpen ? "Close search" : "Open search"}
+                            aria-expanded={searchOpen}
+                            aria-controls={searchOpen ? "wallet-search" : undefined}
+                            onClick={() => {
+                              setNotificationsOpen(false)
+                              setSearchOpen(!searchOpen)
+                            }}
+                          >
+                            <PhoneIcon name={searchOpen ? "x" : "search"} size={30} color="#fff" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="zkm-btn-reset ww-iconbtn"
+                          aria-label="Open menu"
+                          aria-haspopup="dialog"
+                          aria-expanded={open}
+                          aria-controls={open ? "wallet-menu" : undefined}
+                          onClick={openMenu}
+                        >
+                          <PhoneIcon name="menu" size={30} color="#fff" />
+                        </button>
                       </>
                     )}
-                  </span>
-                </button>
-              )}
-            </div>
+                  </div>
+                </div>
+                {phone && unlocked && searchOpen && (
+                  <div id="wallet-search" className="ww-mobile-search">
+                    <TagSearchBar autoFocus onDismiss={closeSearch} />
+                  </div>
+                )}
+              </div>
+            )}
+            <Outlet />
           </div>
-          <Outlet />
-        </div>
-      </main>
-      {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
-      {shareTag && <ShareTagModal onClose={() => setShareTag(false)} />}
-    </div>
+        </main>
+        {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
+        {shareTag && <ShareTagModal onClose={() => setShareTag(false)} />}
+      </div>
+    </ShellActionsContext.Provider>
   )
 }
 
 /** Bell + dropdown. Closing by any route marks everything read (mobile parity). */
 function NotificationsBell() {
+  const phone = usePhoneLayout()
   const navigate = useNavigate()
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
   const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications(webStorage)
-  const close = useCallback(() => {
-    setOpen(false)
-    void markAllRead()
-  }, [markAllRead])
+  const wasOpen = useRef(open)
+  useEffect(() => {
+    if (wasOpen.current && !open) void markAllRead()
+    wasOpen.current = open
+  }, [open, markAllRead])
+  const close = useCallback(() => setOpen(false), [setOpen])
 
   // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind the
   // bell. An id leaves the queue once its toast has shown.
@@ -274,7 +400,7 @@ function NotificationsBell() {
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
       >
-        <Icon name="bell" size={24} />
+        {phone ? <PhoneIcon name="bell" color="#fff" /> : <Icon name="bell" size={24} />}
         {unreadCount > 0 && <span className="ww-notifications__bell-dot" />}
       </button>
       {open && <NotificationsPanel onClose={close} />}

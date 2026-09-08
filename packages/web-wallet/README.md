@@ -141,6 +141,10 @@ persisted, so the wallet never carries a live link to a social account. Allow po
 Testnet additionally needs ClaimFPC deployed and recorded under `claimFpc` in the registry —
 sponsored onboarding and the paylink rail both fail closed without it.
 
+## Phone UI captures
+
+Run `pnpm ui:capture --plan scripts/ui-capture/plans/phone.json --preset all` for isolated demo captures at 390×844, 402×879, and 390×667. Add `--record` for matching-size WebM recordings. The command owns its local config and server; generated output stays outside the repository. See [the capture guide](scripts/ui-capture/README.md) for setup, route/interaction plans, safe-area conventions, and the separate real-device verification requirements.
+
 ## Demo mode
 
 `pnpm dev` then open `http://localhost:5173/?demo=recovery`. The wallet comes up populated — no
@@ -159,21 +163,17 @@ writing fixtures.
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `recovery` | The SIPA recovery exit: every branch of `recoveryReasonFor` (unsweepable, stuck, too-young, both terminal phases, and one record with no note secret) |
 | `activity` | The full feed: transactions in every status, withdrawals in every phase, incoming/outgoing/link payment requests, and contacts with chat history      |
+| `onboarding` | Identity-free onboarding; combine with the existing `/claim?mock=create`, `claiming`, `deposit`, or `funded` states |
 | `fresh`    | An onboarded but empty wallet                                                                                                                         |
 
-Every scenario seeds a claimed identity, an unlocked session and a balance. `recovery` is the
+Wallet scenarios seed a claimed identity, an unlocked session and a balance. The onboarding scenario primes local configuration and leaves the identity and injected provider untouched. `recovery` is the
 flagship: its deposits carry real message secrets and the recovery addresses actually derived from
 them, so clicking **Recover** runs the real `runSipaRecovery` — signature and all — against a fake
 injected wallet, and the record flips to `recovered` live.
 
 ### How it fits together
 
-`src/dev/demoFlag.ts` is a leaf the production gates import; everything heavier lives behind a
-dynamic `import()` in `main.tsx`. Six production seams know demo mode exists, each a guarded
-one-liner: the seed call in `main.tsx`, `PxeBoot`'s ready-without-booting, `AccountGate`'s
-contract-service bypass, the skipped `XmtpMount`, `UnlockGate`'s open, and `primeOxideTuple` in
-`config/oxideTuple.ts`. Everything else the seeder writes is ordinary state through the real store
-classes.
+`src/dev/demoFlag.ts` is a small module used by the startup gates; heavier fixtures load through a dynamic import in `main.tsx`. Demo mode seeds state before rendering, skips PXE and contract-service startup, leaves the unlock gate open, skips XMTP, and primes the local Oxide tuple. The demo wagmi configuration creates no connectors, so wallet-connector configuration and analytics requests do not run. Fixtures use the application's real store classes.
 
 To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtures to
 `demoFixtures.ts` (typed as the real record types), and a branch to `seedDemo`. Cover it in
@@ -304,12 +304,14 @@ completes. Pointing it at the deployed wallet takes local `:5173` out of service
 
 ### PR previews
 
-Adding the `ui` label to a PR builds its bundle against the STAGING stack and serves
+Draft and ready PRs use the same explicit opt-in. `preview-full` builds both wallet and campaign; `preview-wallet` and `preview-campaign` select each app independently. With no preview labels, neither app previews. Selected apps rebuild on pushes regardless of changed paths. Changes to an app’s specific label or `preview-full` rebuild it while selected and clean it up otherwise. The `ui` label does not request previews.
+
+Adding `preview-wallet` or `preview-full` to a same-repo PR targeting `next` or `feature/*` builds its bundle against the STAGING stack and serves
 it at `https://wallet-pr-<n>.staging.zk.money` — one shared preview distribution routes each host
 to the staging wallet bucket's `previews/wallet-pr-<n>/` prefix, sharing staging's backend,
 deployed contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml` builds,
 `deploy-web-wallet-preview.yml` publishes over `workflow_run`, `cleanup-web-wallet-preview.yml`
-deletes the prefix on close or `ui` removal). The RP ID is the preview zone (`staging.zk.money`), a
+deletes the prefix on close, an ineligible base change, or removal of the last wallet preview label). The RP ID is the preview zone (`staging.zk.money`), a
 registrable-domain suffix of every preview host, so one passkey and its account work across all
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
 keeps its own `wallet.staging.zk.money` RP, so its passkeys don't cross into previews unless ops

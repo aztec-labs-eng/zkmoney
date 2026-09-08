@@ -86,12 +86,15 @@ export async function healRegistrationDeposits(config: WebWalletConfig): Promise
   const seeder = makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId })
   let seeded = 0
   for (const record of candidates) {
+    // A record from before the intent committed its payment cannot re-derive its address.
+    if (record.fee === undefined || record.beneficiary === undefined) continue
     try {
       const derivation = await derive({
         owner: record.account as Address,
         nameHash: record.nameHash,
         l2Address: record.l2Address,
-        beneficiaryId: record.beneficiaryId,
+        fee: BigInt(record.fee),
+        beneficiary: record.beneficiary as Address,
         masterSecret: secret,
       })
       if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) continue

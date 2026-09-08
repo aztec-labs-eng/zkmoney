@@ -25,11 +25,6 @@ permissions:
   # download-artifact needs actions:read to pull from the triggering build run.
   actions: read
 
-# workflow_run always reports the default branch as github.ref; key on the PR head branch so
-# previews for different PRs never cancel each other.
-concurrency:
-  group: deploy-web-wallet-preview-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: true
 
 jobs:
   gate:
@@ -84,13 +79,13 @@ jobs:
             if (full.head.repo.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
               return skip(`PR #${pr.number} is from a fork`);
             }
-            const defaultBranch = context.payload.repository.default_branch;
             if (full.base.repo.full_name !== `${context.repo.owner}/${context.repo.repo}` ||
-                (full.base.ref !== defaultBranch && !full.base.ref.startsWith('feature/'))) {
+                (full.base.ref !== 'next' && !full.base.ref.startsWith('feature/'))) {
               return skip(`PR #${pr.number} targets disallowed base ${full.base.label}`);
             }
-            if (!(full.labels || []).map((l) => l.name).includes('ui')) {
-              return skip(`PR #${pr.number} no longer carries the ui label`);
+            const labels = (full.labels || []).map((label) => label.name);
+            if (!labels.includes('preview-full') && !labels.includes('preview-wallet')) {
+              return skip(`PR #${pr.number} no longer requests a wallet preview`);
             }
 
             // The artifact is pinned to the build run; a stale run defers to the newer build so
