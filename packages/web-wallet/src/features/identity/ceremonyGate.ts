@@ -22,10 +22,12 @@ export type GateState =
   | { kind: "probing" }
   /**
    * `reach` is what the browser said about reaching another device, so the steps can name one.
-   * `proceed` takes the route the user picked, which is what opens the browser's sheet on the
-   * phone or on the security key rather than on whichever one the browser prefers.
+   * `proceed` takes the route the user picked where there was one to pick: a creation asks for a
+   * cross-device authenticator, so naming the route opens the sheet on it. An assertion offers no
+   * choice and passes none — the browser weighs a hint against what it can already reach — and the
+   * gate is then only the moment before the sheet, which is worth having on its own.
    */
-  | { kind: "awaiting-action"; proceed: (hint: PasskeyHint) => void; reach: PhoneReach }
+  | { kind: "awaiting-action"; proceed: (hint?: PasskeyHint) => void; reach: PhoneReach }
 
 export type CeremonyGate = () => Promise<void>
 
@@ -94,7 +96,7 @@ export function useCeremonyGate(posture: () => DevicePosture = currentDevicePost
           // A button from an earlier render must not release a later call's waiter.
           if (pending.current !== attempt) return
           pending.current = undefined
-          getAuthService().useLaptopRoute([hint])
+          if (hint) getAuthService().useLaptopRoute([hint])
           setState(IDLE)
           resolve()
         },

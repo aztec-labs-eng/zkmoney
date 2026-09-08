@@ -208,7 +208,7 @@ export function EnterAppScreen() {
       <InvitationChrome>
         <div className="ww-passkey-sheet">
           <PhoneSteps
-            onChoose={gateState.proceed}
+            onContinue={() => gateState.proceed()}
             onCancel={() => {
               cancelGate()
               toClaim()

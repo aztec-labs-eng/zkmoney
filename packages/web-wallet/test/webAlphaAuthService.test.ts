@@ -1266,7 +1266,7 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
 })
 
 describe("the wallet's own checks around the shared ceremony sequence", () => {
-  it("laptop: a locally answered second assertion in public-key recovery is refused", async () => {
+  it("laptop: a locally answered second assertion in public-key recovery is accepted", async () => {
     const inner = new FakePasskeyCeremony({ route: "cross-device" })
     let asserts = 0
     const ceremony: PasskeyCeremony = {
@@ -1279,17 +1279,20 @@ describe("the wallet's own checks around the shared ceremony sequence", () => {
     const options = { rpId: "localhost", ceremony, posture: () => "laptop" as const }
     const creator = new WebAlphaAuthService({ storage: new MemoryStorage(), ...options })
     const created = await creator.createPasskey("@alice")
-    // A fresh browser holds no record, so recovery takes the second, salt-free assertion.
+    // A fresh browser holds no record, so recovery takes the second, salt-free assertion. The
+    // device that answers it is not the account's business: a laptop holding a synced copy signs
+    // on the spot rather than being sent back to the phone for a signature over a random challenge.
     const fresh = new WebAlphaAuthService({ storage: new MemoryStorage(), ...options })
-    await expect(fresh.recoverPasskey(created.credentialId)).rejects.toMatchObject({
-      name: "PhoneRequiredError",
-    })
+    const recovered = await fresh.recoverPasskey(created.credentialId)
+    expect(recovered.pubkey).toBe(created.pubkey)
     expect(asserts).toBe(2)
-    // The first assertion reads both salts; the second only signs.
+    // The first assertion reads both salts and takes the route steering; the second only signs.
     expect(inner.assertRequests[0]!.prfSecondSalt).toBeDefined()
     expect(inner.assertRequests[1]!.prfFirstSalt).toBeUndefined()
     expect(inner.assertRequests[1]!.prfSecondSalt).toBeUndefined()
     expect(inner.assertRequests[1]!.hints).toBeUndefined()
+    expect(inner.assertRequests[1]!.transports).toBeUndefined()
+    expect(inner.assertRequests[1]!.credentialIds).toEqual([created.credentialId])
   })
 
   it("a rotated credential is refused before the gates, on recovery and on adoption", async () => {

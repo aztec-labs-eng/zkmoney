@@ -1281,11 +1281,19 @@ export function OnboardingScreen({
           }
           actions={
             termsBusy && gateState.kind === "awaiting-action" ? (
-              <PhoneSteps
-                onChoose={gateState.proceed}
-                onCancel={cancelModalOp}
-                reach={gateState.reach}
-              />
+              passkeyEntry ? (
+                <PhoneSteps
+                  onContinue={() => gateState.proceed()}
+                  onCancel={cancelModalOp}
+                  reach={gateState.reach}
+                />
+              ) : (
+                <PhoneSteps
+                  onChoose={gateState.proceed}
+                  onCancel={cancelModalOp}
+                  reach={gateState.reach}
+                />
+              )
             ) : termsBusy ? (
               <OnboardingSpinnerBody
                 label={
@@ -1368,7 +1376,7 @@ export function OnboardingScreen({
             <>
               {gateState.kind === "awaiting-action" && (
                 <PhoneSteps
-                  onChoose={gateState.proceed}
+                  onContinue={() => gateState.proceed()}
                   onCancel={cancelGate}
                   reach={gateState.reach}
                 />

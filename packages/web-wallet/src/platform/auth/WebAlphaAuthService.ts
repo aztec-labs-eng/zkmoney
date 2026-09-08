@@ -19,11 +19,8 @@ import {
   RotatedCredentialError,
   candidatePubkeys,
   candidatesFrom,
-  checkRoute,
   currentDevicePosture,
   currentPhoneReach,
-  hintsFor,
-  offerableTransports,
   preferredSlot,
   recordPasskeyEnvironment,
   recoverPubkeyFromAssertions,
@@ -603,15 +600,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (record) {
       pubkey = new Uint8Array(Buffer.from(record.pubkey, "hex"))
     } else {
-      // Fresh browser: one signature yields two candidate keys, a second one settles it.
+      // Fresh browser: the public key is recovered from two signatures over different challenges.
+      // This one sends no salts, so it reads no key material and nothing about the account depends
+      // on which device answers — the credential is already pinned, and the first assertion decided
+      // the route. It is deliberately left unsteered and unchecked: a laptop holding a synced copy
+      // answers it on the spot, where demanding the phone a second time refuses an answer that was
+      // never going to be wrong.
       const second = await this.ceremony.assert({
         rpId: this.rpId,
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         credentialIds: [assertion.credentialId],
-        transports: offerableTransports(posture, known?.transports),
-        hints: hintsFor(posture, this.hints),
       })
-      checkRoute(posture, second.authenticatorAttachment, false)
       pubkey = await recoverPubkeyFromAssertions(assertion, second)
     }
     return this.recovered(assertion, candidates, pubkey, presigned, record)
