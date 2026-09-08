@@ -99,7 +99,7 @@ resource "aws_wafv2_web_acl" "this" {
         aggregate_key_type    = "IP"
         evaluation_window_sec = 300
         dynamic "scope_down_statement" {
-          for_each = var.rate_limit_uri_regex == null ? [] : [var.rate_limit_uri_regex]
+          for_each = var.rate_limit_uri_regex != null && var.rate_limit_additional_host_path == null ? [var.rate_limit_uri_regex] : []
           content {
             regex_match_statement {
               regex_string = scope_down_statement.value
@@ -109,6 +109,54 @@ resource "aws_wafv2_web_acl" "this" {
               text_transformation {
                 priority = 0
                 type     = "NONE"
+              }
+            }
+          }
+        }
+        dynamic "scope_down_statement" {
+          for_each = var.rate_limit_additional_host_path == null ? [] : [var.rate_limit_additional_host_path]
+          content {
+            or_statement {
+              statement {
+                regex_match_statement {
+                  regex_string = var.rate_limit_uri_regex
+                  field_to_match {
+                    uri_path {}
+                  }
+                  text_transformation {
+                    priority = 0
+                    type     = "NONE"
+                  }
+                }
+              }
+              statement {
+                and_statement {
+                  statement {
+                    byte_match_statement {
+                      positional_constraint = "EXACTLY"
+                      search_string         = lower(scope_down_statement.value.host)
+                      field_to_match {
+                        single_header { name = "host" }
+                      }
+                      text_transformation {
+                        priority = 0
+                        type     = "LOWERCASE"
+                      }
+                    }
+                  }
+                  statement {
+                    regex_match_statement {
+                      regex_string = scope_down_statement.value.uri_regex
+                      field_to_match {
+                        uri_path {}
+                      }
+                      text_transformation {
+                        priority = 0
+                        type     = "NONE"
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -128,6 +176,10 @@ resource "aws_wafv2_web_acl" "this" {
   }
   tags = var.tags
   lifecycle {
+    precondition {
+      condition     = var.rate_limit_additional_host_path == null || var.rate_limit_uri_regex != null
+      error_message = "rate_limit_additional_host_path requires rate_limit_uri_regex for the primary paths."
+    }
     precondition {
       condition     = length(setsubtract(toset(keys(var.managed_rule_overrides)), toset(keys(local.managed_groups)))) == 0
       error_message = "managed_rule_overrides must name an enabled managed group."

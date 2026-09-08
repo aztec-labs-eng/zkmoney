@@ -49,6 +49,23 @@ variable "rate_limit_uri_regex" {
   }
 }
 
+variable "rate_limit_additional_host_path" {
+  description = "Additional host/path pair sharing the rate budget with rate_limit_uri_regex. Host is matched exactly, case-insensitively. Null adds no alternative."
+  type = object({
+    host      = string
+    uri_regex = string
+  })
+  default = null
+  validation {
+    condition = var.rate_limit_additional_host_path == null ? true : (
+      length(var.rate_limit_additional_host_path.host) > 0 &&
+      length(var.rate_limit_additional_host_path.uri_regex) > 0 &&
+      length(var.rate_limit_additional_host_path.uri_regex) <= 512
+    )
+    error_message = "rate_limit_additional_host_path requires a host and a nonempty URI regex of at most 512 characters."
+  }
+}
+
 variable "sampled_requests_enabled" {
   description = "Enable request samples. Logging redaction does NOT protect samples; disable when requests carry credentials."
   type        = bool
