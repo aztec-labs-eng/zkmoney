@@ -51,6 +51,11 @@ export type RecoveryMetadata = {
   isMskRoot: boolean
   /** Which authenticator class roots the credential (default `"platform"` when absent). */
   authenticatorType?: "platform" | "security-key"
+  /**
+   * Transports the creation response named for the authenticator. A later sign-in sends them with
+   * the credential so the browser offers the devices the passkey actually lives on.
+   */
+  transports?: readonly string[]
 }
 
 /** Input to the commit step — reseeds the Keychain and seeds the caches. */
@@ -123,6 +128,8 @@ export interface AlphaAuthService {
     prfAaguid?: string
     /** Which authenticator class roots the credential (default `"platform"`). */
     authenticatorType?: "platform" | "security-key"
+    /** Transports the creation response named, for the record a later sign-in reads. */
+    transports?: readonly string[]
   }>
 
   /**

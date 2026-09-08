@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   checkRoute,
+  offerableTransports,
   hintsFor,
   isSecurityKey,
   requestedAttachment,
@@ -45,6 +46,23 @@ describe("telling a security key from a phone", () => {
     ).toBe(false)
     expect(isSecurityKey({ authenticatorAttachment: "platform", transports: ["usb"] })).toBe(false)
     expect(isSecurityKey({ transports: ["usb"] })).toBe(false)
+  })
+})
+
+describe("the transports a ceremony offers", () => {
+  it("a laptop drops the device's own, which the route rule would refuse anyway", () => {
+    expect(offerableTransports("laptop", ["hybrid", "internal"])).toEqual(["hybrid"])
+    expect(offerableTransports("laptop", ["usb", "nfc"])).toEqual(["usb", "nfc"])
+  })
+
+  it("a phone keeps its own, the only answer it accepts", () => {
+    expect(offerableTransports("phone", ["hybrid", "internal"])).toEqual(["hybrid", "internal"])
+  })
+
+  it("nothing left to offer sends nothing, so the browser opens its own list", () => {
+    expect(offerableTransports("laptop", ["internal"])).toBeUndefined()
+    expect(offerableTransports("laptop", [])).toBeUndefined()
+    expect(offerableTransports("laptop", undefined)).toBeUndefined()
   })
 })
 

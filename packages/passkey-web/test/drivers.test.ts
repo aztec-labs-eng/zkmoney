@@ -426,6 +426,30 @@ describe("runPasskeyAssertion", () => {
     expect(ceremony.assertRequests[0]!.prfSecondSalt).toHaveLength(32)
   })
 
+  it("laptop: the record's transports reach the ceremony, minus the device's own", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "cross-device" })
+    const created = await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    await runPasskeyAssertion(ceremony, {
+      posture: "laptop",
+      rpId: "localhost",
+      challenge: CHALLENGE,
+      credentialIds: [created.credentialId],
+      transports: ["hybrid", "internal"],
+    })
+    expect(ceremony.assertRequests[0]!.transports).toEqual(["hybrid"])
+  })
+
+  it("laptop: a credential with no recorded transports names none", async () => {
+    const { ceremony, result } = await assertion("laptop", { route: "cross-device" })
+    await result
+    expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
+  })
+
   it("laptop: a local answer is refused, after the observer saw it", async () => {
     const { result, phases } = await assertion("laptop", { route: "local" })
     await expect(result).rejects.toThrow(named("PhoneRequiredError"))

@@ -60,6 +60,12 @@ export type PasskeyAssertRequest = {
   challenge: Uint8Array
   /** Constrain the OS sheet to these credentials (base64url ids). */
   credentialIds?: string[]
+  /**
+   * Transports recorded for those credentials when they were created. The browser offers the
+   * authenticators they name, so a sign-in reaches the phone or the key without going through a
+   * list of everything it could try.
+   */
+  transports?: readonly string[]
   hints?: readonly PasskeyHint[]
   prfFirstSalt?: Uint8Array
   prfSecondSalt?: Uint8Array
@@ -382,6 +388,9 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       allowCredentials: request.credentialIds?.map((id) => ({
         id: base64UrlToBytes(id) as BufferSource,
         type: "public-key" as const,
+        ...(request.transports?.length
+          ? { transports: request.transports as AuthenticatorTransport[] }
+          : {}),
       })),
       ...(request.hints ? { hints: request.hints } : {}),
       extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),

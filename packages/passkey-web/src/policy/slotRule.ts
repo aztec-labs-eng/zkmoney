@@ -46,11 +46,31 @@ export function checkRoute(
 export const requestedAttachment = (posture: DevicePosture): PasskeyAttachment =>
   posture === "laptop" ? "cross-platform" : "platform"
 
+/** The device's own authenticator, as a transport list names it. */
+const LOCAL_TRANSPORT = "internal"
+
+/**
+ * The transports a ceremony may offer for a recorded credential. A laptop drops the device's own:
+ * the route rule refuses an answer from it, so offering the copy synced to this computer would put
+ * a dead end at the top of the browser's list. Nothing is invented — a list that empties out is
+ * dropped, leaving the browser to offer everything as it does for a credential with no record.
+ */
+export function offerableTransports(
+  posture: DevicePosture,
+  transports?: readonly string[],
+): readonly string[] | undefined {
+  if (!transports?.length) return undefined
+  const offered =
+    posture === "laptop" ? transports.filter((t) => t !== LOCAL_TRANSPORT) : transports
+  return offered.length ? offered : undefined
+}
+
 /**
  * Steering for the browser sheet, sent only where a consumer asks for it. A laptop may use a phone
- * over QR or a security key, and a hint opens the sheet past whichever route it does not name, so
- * none is sent by default and the browser offers both. Phones send none: their own passkey is the
- * only route the policy accepts there.
+ * over QR or a security key, and a hint leans the sheet towards the route it names — decisively at
+ * creation, which also asks for a cross-device authenticator outright, and as a preference the
+ * browser may overrule at sign-in. None is sent by default, so the browser offers both. Phones send
+ * none either way: their own passkey is the only route the policy accepts there.
  */
 export function hintsFor(
   posture: DevicePosture,

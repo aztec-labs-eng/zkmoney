@@ -23,6 +23,7 @@ import {
   currentDevicePosture,
   currentPhoneReach,
   hintsFor,
+  offerableTransports,
   preferredSlot,
   recordPasskeyEnvironment,
   recoverPubkeyFromAssertions,
@@ -199,13 +200,18 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** One PRF-reading assertion that also signs the setup message, checked against the route. */
-  private async assertForRecovery(posture: DevicePosture, credentialIds?: string[]) {
+  private async assertForRecovery(
+    posture: DevicePosture,
+    credentialIds?: string[],
+    transports?: readonly string[],
+  ) {
     const challenge = await getSetupChallenge()
     const assertion = await runPasskeyAssertion(this.ceremony, {
       posture,
       rpId: this.rpId,
       challenge: new Uint8Array(challenge),
       credentialIds,
+      transports,
       laptopHints: this.hints,
       observe: async ({ result }) => {
         // Assertions carry no provider id; the creation record does, when this browser made the
@@ -425,6 +431,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     prfSlot?: PrfSlot
     prfAaguid?: string
     authenticatorType?: "platform" | "security-key"
+    transports?: readonly string[]
   }> {
     const posture = this.posture()
     updateStatus?.("Creating passkey…")
@@ -467,6 +474,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       prfSlot: slot,
       prfAaguid: created.aaguid,
       authenticatorType: "platform",
+      transports: created.transports,
     }
   }
 
@@ -580,9 +588,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const rootId = asked?.discover
       ? undefined
       : asked?.credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
+    // The record for that credential, when this browser holds one: what it says about reaching the
+    // authenticator is what steers the sheet. A credential this browser never saw sends nothing.
+    const known = rootId ? await this.identityMap.get(rootId) : undefined
     const { assertion, presigned } = await this.assertForRecovery(
       posture,
       rootId ? [rootId] : undefined,
+      known?.transports,
     )
     const record = await this.rootRecord(assertion.credentialId)
     const candidates = toFrCandidates(candidatesFrom(assertion))
@@ -596,6 +608,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         rpId: this.rpId,
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         credentialIds: [assertion.credentialId],
+        transports: offerableTransports(posture, known?.transports),
         hints: hintsFor(posture, this.hints),
       })
       checkRoute(posture, second.authenticatorAttachment, false)

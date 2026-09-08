@@ -69,8 +69,27 @@ async function record(
     pubkey: created.pubkey,
     prfSlot: created.prfSlot,
     isMskRoot: true,
+    transports: created.transports,
   })
 }
+
+describe("WebAlphaAuthService transports", () => {
+  it("a recorded credential is asked for over the transports its creation named", async () => {
+    const { service, ceremony } = laptop({ transports: ["hybrid", "internal"] })
+    const created = await service.createPasskey("@alice")
+    await record(service, created, "0xabc")
+    await service.recoverPasskey(created.credentialId)
+    // The device's own is dropped: a laptop cannot use the copy synced to it.
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["hybrid"])
+  })
+
+  it("a credential this browser never recorded is asked for over none", async () => {
+    const { service, ceremony } = laptop({ transports: ["hybrid", "internal"] })
+    const created = await service.createPasskey("@alice")
+    await service.recoverPasskey(created.credentialId)
+    expect(ceremony.assertRequests.at(-1)!.transports).toBeUndefined()
+  })
+})
 
 describe("WebAlphaAuthService.createPasskey", () => {
   it("laptop: asks a phone for the passkey and binds the account to slot first", async () => {
