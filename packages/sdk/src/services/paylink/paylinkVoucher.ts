@@ -7,7 +7,7 @@
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
 import type { EthAddress } from "@aztec/aztec.js/addresses"
-import { Contract } from "@aztec/aztec.js/contracts"
+import { Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
@@ -110,6 +110,8 @@ export interface PaylinkExitArgs extends PaylinkVoucherDeps {
   /** Defaults to the wallet's flat processor tip; the portal pays `amount - tips` on L1. */
   processorTip?: bigint
   proverTip?: bigint
+  /** Non-token calls riding the burn unsigned by the TEE: a swap escrow's deploy broadcast. */
+  teeUnsignedInteractions?: ContractFunctionInteraction[]
   operationId?: string
 }
 
@@ -174,6 +176,10 @@ export async function exitPaylinkWithVoucher(
         keys,
       ),
       operationClassWitnesses: [await contractClassWitness(instance)],
+      teeUnsignedInteractions: args.teeUnsignedInteractions,
+      // The link's amount sizes any swap escrow the caller planned; a note holding less would
+      // strand the burn in an escrow that never executes.
+      expectedWithdrawalAmount: params.amount,
     },
   )
 

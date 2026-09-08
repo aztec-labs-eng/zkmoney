@@ -155,7 +155,7 @@ still carries one. The email flavour's exit is not sponsored yet.
 In the web wallet every direct link is vouchered when the creator's allowance covers the gift
 (`voucherAvailable`, checked on the review sheet), and the link page offers a visitor with no
 account "Withdraw to Ethereum" beside signup whenever the escrow still holds a use
-(`useLinkVoucher`). The burn is recorded in the same withdrawal store as the wallet's own, with
+(`useLinkVoucher`), held until the page's own status read is over: both reads register the escrow in the PXE, and two registrations of one contract at once corrupt the store. The cash-out takes the same output asset choice as an account holder's withdrawal: a non-DAI output burns to oxide's swap escrow with the deploy broadcast riding the voucher batch (`teeUnsignedInteractions`). The burn is recorded in the same withdrawal store as the wallet's own, with
 provenance `paylink-voucher` and the link's init hash, so the tracker walks it to `done` and
 reopening the link in the same browser shows the withdrawal's progress instead of "already claimed".
 
