@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest"
+import { exportErrorReport, type StoredErrorReport } from "../src/posthog/errorReportExport.js"
+
+const report: StoredErrorReport = {
+  posthog_uuid: "64d29034-0510-4e84-89bc-30dca6bd9339",
+  created_at: new Date("2026-09-01T12:34:56.789Z"),
+  report_environment: "staging",
+  title: "Unexpected error",
+  message: "Failed to fetch https://node.example/alice?token=secret",
+  detail:
+    "TypeError: Failed to fetch alice@private.example\n    at alice (https://wallet.example/src/DepositScreen.tsx:42:7)\n    at secret (/home/alice/private.ts:12:3)",
+  context: "deposit:send",
+  platform: "web",
+  app_version: "1.2.3",
+}
+
+describe("error report export", () => {
+  it("keeps categories and reviewed stack locations without free text or identity", () => {
+    const event = exportErrorReport({
+      ...report,
+      session_id: "analytics-id",
+      user_agent: "private",
+    } as StoredErrorReport)
+    expect(event).toMatchObject({
+      uuid: report.posthog_uuid,
+      distinct_id: `error-report:${report.posthog_uuid}`,
+      timestamp: report.created_at.toISOString(),
+      properties: {
+        title: "Unexpected error",
+        error_category: "network",
+        error_type: "TypeError",
+        context: "deposit:send",
+        platform: "web",
+        app_version: "1.2.3",
+        $process_person_profile: false,
+        $process_person_profiles: false,
+        $geoip_disable: true,
+      },
+    })
+    expect(event.properties.diagnostic_detail).toContain("DepositScreen.tsx:42:7")
+    for (const secret of [
+      "alice",
+      "private",
+      "https:",
+      "analytics-id",
+      "user_agent",
+      "session_id",
+      "secret",
+    ]) {
+      expect(JSON.stringify(event)).not.toContain(secret)
+    }
+  })
+  it.each([
+    "alice",
+    "alice@example.com",
+    "@alice",
+    `0x${"a".repeat(40)}`,
+    "<script>alert(1)</script>",
+    '{"token":"secret"}',
+  ])("omits unsupported content: %s", (secret) => {
+    const event = exportErrorReport({
+      ...report,
+      title: secret,
+      message: secret,
+      detail: secret,
+      platform: secret,
+      context: secret,
+      app_version: secret,
+    })
+    expect(JSON.stringify(event)).not.toContain(secret)
+    expect(event.properties).toMatchObject({
+      title: "Reported error",
+      platform: "unknown",
+      context: "unknown",
+      app_version: "unknown",
+      error_category: "unknown",
+    })
+  })
+  it("has stable identity and timestamp; separate reports never share identity", () => {
+    expect(exportErrorReport(report)).toEqual(exportErrorReport(report))
+    expect(
+      exportErrorReport({ ...report, posthog_uuid: "96285fce-6aba-48f9-808f-89e986743994" })
+        .distinct_id,
+    ).not.toBe(exportErrorReport(report).distinct_id)
+  })
+  it("validates persisted routing and report identity", () => {
+    expect(() => exportErrorReport({ ...report, posthog_uuid: "bad" })).toThrow()
+    expect(() =>
+      exportErrorReport({ ...report, report_environment: null } as unknown as StoredErrorReport),
+    ).toThrow()
+  })
+  it.each(["dev", "a".repeat(40), "1.2.3-rc.2"])(
+    "accepts a supported build identity: %s",
+    (version) => {
+      expect(exportErrorReport({ ...report, app_version: version }).properties.app_version).toBe(
+        version,
+      )
+    },
+  )
+})
+
+it("retains minified build locations without exporting bundle names or URLs", () => {
+  const event = exportErrorReport({
+    ...report,
+    detail:
+      "TypeError: secret\n    at secret (https://private.example/assets/index-private.js:25:9876)",
+  })
+  expect(event.properties.diagnostic_detail).toContain("JavaScript:25:9876")
+  expect(event.properties.diagnostic_detail).not.toContain("private")
+})
+
+it.each([
+  "load@https://private.example/index-secret.js:11:22\nnext@https://private.example/index-secret.js:33:44",
+  "load@https://private.example/index-secret.js:11:22\n@https://private.example/index-secret.js:33:44",
+])("keeps the first Firefox/Safari frame without a Chromium header", (detail) => {
+  const event = exportErrorReport({ ...report, detail })
+  expect(event.properties.diagnostic_detail).toContain("JavaScript:11:22")
+  expect(event.properties.diagnostic_detail).toContain("JavaScript:33:44")
+  expect(event.properties.error_type).toBe("Unknown")
+  expect(JSON.stringify(event)).not.toContain("private")
+  expect(JSON.stringify(event)).not.toContain("secret")
+})
