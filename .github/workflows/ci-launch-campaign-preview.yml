@@ -1,0 +1,106 @@
+name: CI — Launch Campaign Preview
+
+# Builds a PR's launch-campaign front end against the deployed staging stack and uploads the static
+# bundle as an artifact. This workflow deliberately holds no deploy credentials: it checks out and
+# executes unreviewed PR code, while Deploy Launch Campaign Preview consumes the artifact over
+# workflow_run from the default branch's trusted copy of that workflow.
+#
+# The Preview environment contains only public, client-bundled LAUNCH_CAMPAIGN_PREVIEW_* variables.
+# Keep them equal to the launch-campaign-staging environment's corresponding VITE_* values. Drafts
+# build only when the existing vercel-deploy label explicitly opts them in; ready PRs build
+# automatically, preserving the old launch-campaign preview trigger surface.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    paths:
+      - "packages/launch-campaign-web/**"
+      - "packages/design-system/**"
+      - "packages/core/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/workflows/ci-launch-campaign-preview.yml"
+      - ".github/workflows/deploy-launch-campaign.yml"
+      - ".github/workflows/deploy-launch-campaign-preview.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-launch-campaign-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: >-
+      (github.event.action != 'labeled' || github.event.label.name == 'vercel-deploy') &&
+      (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name,
+      'vercel-deploy'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: Preview
+    env:
+      VITE_SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
+      VITE_WALLET_URL: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL }}
+      VITE_PASSKEY_RP_ID: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID }}
+      VITE_ENS_DOMAIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN }}
+      VITE_REGISTRATION_MIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_MIN }}
+      VITE_REGISTRATION_FEE: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_FEE }}
+      VITE_REGISTRATION_TOKEN_SYMBOL: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_TOKEN_SYMBOL }}
+      VITE_REGISTRATION_TOKEN_DECIMALS:
+        ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_TOKEN_DECIMALS }}
+      VITE_WALLETCONNECT_PROJECT_ID: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_WALLETCONNECT_PROJECT_ID }}
+      VITE_ZKMONEY_API_URL: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL }}
+      VITE_CAMPAIGN_ENV: staging
+      VITE_ENABLE_DEV_TOOLS: "true"
+    steps:
+      - name: Check preview configuration
+        run: |
+          missing=""
+          for pair in VITE_SITE_ORIGIN:LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN \
+                      VITE_WALLET_URL:LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL \
+                      VITE_PASSKEY_RP_ID:LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID \
+                      VITE_ENS_DOMAIN:LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN; do
+            var="${pair%%:*}"; name="${pair##*:}"; value="${!var}"
+            case "$value" in ""|REPLACE_ME_*) missing="$missing $name" ;; esac
+          done
+          [ -z "$missing" ] || { echo "::error::Preview environment variables unset or placeholders:$missing"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          # Nothing here needs a token; do not leave one where install lifecycle scripts can read it.
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --filter @obsidion/launch-campaign-web typecheck
+
+      - name: Build
+        run: pnpm --filter @obsidion/launch-campaign-web build
+
+      - name: Assert staging config reached the bundle
+        run: |
+          baked() { grep -rqF -- "$1" packages/launch-campaign-web/dist || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
+          baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
+          baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          baked "\"$VITE_PASSKEY_RP_ID\"" VITE_PASSKEY_RP_ID
+          baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: launch-campaign-preview-dist
+          path: packages/launch-campaign-web/dist
+          if-no-files-found: error
+          retention-days: 3

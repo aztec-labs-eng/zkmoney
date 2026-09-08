@@ -78,6 +78,16 @@ output "frontend_distribution_id" {
   value       = aws_cloudfront_distribution.frontend.id
 }
 
+output "frontend_preview_url_pattern" {
+  description = "Stable staging-backed PR preview pattern, or null where previews are disabled."
+  value       = local.preview_enabled ? "https://pr-<number>.${local.preview_host_zone}" : null
+}
+
+output "frontend_preview_distribution_id" {
+  description = "Shared staging-backed PR preview distribution, or null where previews are disabled."
+  value       = local.preview_enabled ? aws_cloudfront_distribution.frontend_preview[0].id : null
+}
+
 output "frontend_auth_kvs_arn" {
   description = "KeyValueStore holding the edge secrets (basic-auth, origin-secret); written out-of-band, see README."
   value       = aws_cloudfront_key_value_store.frontend_auth.arn
