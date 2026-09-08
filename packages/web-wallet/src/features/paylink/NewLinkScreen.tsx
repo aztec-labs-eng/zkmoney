@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
-import { formatUnits } from "viem"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
@@ -27,7 +26,7 @@ import {
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
-import { amountError, parseAmount, usd } from "../../ui/format"
+import { amountError, floorToCents, parseAmount, usd } from "../../ui/format"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -238,7 +237,7 @@ export function NewLinkScreen() {
                         className="zkm-btn-reset ww-pay__max"
                         onClick={() =>
                           walletAsset &&
-                          setAmount(formatUnits(walletAsset.balanceAtomic, walletAsset.decimals))
+                          setAmount(floorToCents(walletAsset.balanceAtomic, walletAsset.decimals))
                         }
                       >
                         MAX

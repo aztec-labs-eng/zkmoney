@@ -10,7 +10,7 @@ export function PayAmountForm({
   note,
   isSend,
   walletBalance,
-  maxBalance,
+  maxAmount,
   overspent,
   validAmount,
   onAmount,
@@ -22,8 +22,8 @@ export function PayAmountForm({
   isSend: boolean
   /** Two-decimal display balance. */
   walletBalance: string
-  /** Exact balance for MAX; the rounded display value can over- or under-shoot it. */
-  maxBalance?: number
+  /** Balance floored to cents, for MAX. */
+  maxAmount?: string
   overspent: boolean
   validAmount: boolean
   onAmount: (value: string) => void
@@ -52,7 +52,7 @@ export function PayAmountForm({
               <button
                 type="button"
                 className="zkm-btn-reset ww-pay__max"
-                onClick={() => maxBalance != null && onAmount(String(maxBalance))}
+                onClick={() => maxAmount != null && onAmount(maxAmount)}
               >
                 MAX
               </button>
