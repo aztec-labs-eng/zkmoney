@@ -197,7 +197,7 @@ describe("seeded session", () => {
     }
   })
 
-  it.each(["recovery", "activity", "fresh"])(
+  it.each(["recovery", "activity", "fresh", "empty"])(
     "opens the wallet route gate for the %s scenario",
     async (scenario) => {
       await seed(scenario)
@@ -237,6 +237,17 @@ describe("seeded session", () => {
     ])
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
     expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(DEMO_BALANCE_RAW)
+  })
+
+  it("seeds the empty scenario with a known zero balance and no transactions", async () => {
+    await seed("empty")
+    const { BalanceStorage, TransactionStorage } = await import("@obsidion/front-core")
+    const { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import("../src/dev/demoFixtures")
+    const { getConfig } = await import("../src/config/env")
+    const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
+    expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
+    const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
+    expect(await TransactionStorage.get(new WebStorageAdapter()).getTransactions()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {

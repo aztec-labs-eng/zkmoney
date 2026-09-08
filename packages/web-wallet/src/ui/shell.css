@@ -164,18 +164,30 @@
   background: var(--gradient-brand);
 }
 
-.ww-mobilebar {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px;
+/* Search sits below the compact phone row; desktop keeps its single top bar. */
+.ww-shell-header {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: none;
 }
-.ww-drawer-scrim {
+.ww-menu-dialog {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+.ww-menu-dialog::backdrop {
   background: rgba(7, 7, 7, 0.65);
-  animation: ww-fade-in 0.18s ease;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
 }
 
 .ww-main {
@@ -882,14 +894,6 @@
   }
 }
 
-/* Phone widths: the wallet card's 40px padding leaves its feed rows too little title room. */
-@media (max-width: 640px) {
-  .ww-home__wallet {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-}
-
 /* Routed flows (send, withdraw, receive…) render as a narrow column inside the content area. */
 .ww-flow {
   width: 100%;
@@ -977,44 +981,298 @@
   }
 }
 
-/* Phones: the sidebar becomes a hamburger drawer; the search pill hides; modals present as bottom sheets. */
+/* Mid-width layouts retain desktop navigation without compressing the content below phone width. */
+@media (min-width: 641px) and (max-width: 960px) {
+  .ww-sidebar {
+    width: 200px;
+    padding: 24px 12px;
+  }
+  .ww-content {
+    padding: 24px 20px 48px;
+    gap: 24px;
+  }
+  .ww-topbar {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .ww-topbar__actions {
+    flex-basis: 100%;
+  }
+  .ww-shell .ww-search {
+    max-width: none;
+  }
+  .ww-home__wallet {
+    padding: 24px 16px;
+  }
+  .ww-home__wallet .zkm-quick-actions {
+    gap: 12px;
+  }
+  .ww-home-txns {
+    padding: 12px;
+  }
+  .ww-home-txns__bar {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}
+
+/* Phone content grows with its header and scrolls as one page. Fixed overlays own their insets. */
 @media (max-width: 640px) {
   .ww-shell {
     flex-direction: column;
   }
-  .ww-mobilebar {
-    display: flex;
-  }
-  .ww-sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    z-index: 50;
-    width: min(402px, 100vw);
-    transform: translateX(-100%);
-    transition: transform 0.22s ease;
+  .ww-menu-dialog .ww-sidebar {
+    position: static;
+    width: min(402px, 100%);
+    height: 100%;
+    padding: calc(40px + var(--ww-safe-area-top)) calc(40px + var(--ww-safe-area-right))
+      calc(24px + var(--ww-safe-area-bottom)) calc(40px + var(--ww-safe-area-left));
     border-right: 0;
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
+    background: #131313;
+    overscroll-behavior: contain;
+    gap: 24px;
   }
-  .ww-sidebar--open {
-    transform: none;
+  .ww-sidebar__head {
+    flex-wrap: wrap;
+    row-gap: 16px;
   }
   .ww-sidebar__head-actions {
     display: flex;
+    margin-left: auto;
+    gap: 20px;
+  }
+  .ww-sidebar__head-actions:has(> :nth-child(3)) {
+    gap: 8px;
+  }
+  .ww-menu-dialog .ww-sidebar > * {
+    flex-shrink: 0;
+  }
+  .ww-menu-dialog .ww-divider {
+    overflow: visible;
+    position: relative;
+    height: 0;
+  }
+  .ww-menu-dialog .ww-divider::after {
+    content: "";
+    position: absolute;
+    inset: -1px 0 auto;
+    height: 1px;
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .ww-sidebar__menu {
+    flex: none;
   }
   .ww-main {
     height: auto;
+    min-height: 100dvh;
     overflow: visible;
   }
   .ww-content {
-    padding: 0 16px 48px;
+    min-height: 100dvh;
+    padding: calc(16px + var(--ww-safe-area-top)) calc(16px + var(--ww-safe-area-right))
+      calc(24px + var(--ww-safe-area-bottom)) calc(16px + var(--ww-safe-area-left));
     gap: 24px;
   }
-  .ww-shell .ww-search {
-    display: none;
+  .ww-topbar {
+    position: relative;
+  }
+  .ww-topbar .ww-brand {
+    margin-right: auto;
+  }
+  .ww-shell .ww-topbar .ww-notifications__anchor {
+    position: static;
+  }
+  .ww-topbar .ww-notifications__anchor > button {
+    position: relative;
+  }
+  .ww-shell .ww-topbar .ww-notifications,
+  .ww-shell .ww-topbar .ww-notifications__toast {
+    top: calc(100% + 12px);
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+  }
+  .ww-topbar .ww-notifications__toast .zkm-toast__message {
+    flex: 1;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ww-topbar .ww-notifications__toast > svg,
+  .ww-topbar .ww-notifications__toast > button {
+    flex-shrink: 0;
   }
   .ww-topbar__actions {
     flex: 1;
+    min-width: 0;
+    gap: 8px;
+  }
+  .ww-topbar .ww-account {
+    margin-right: auto;
+    gap: 12px;
+    height: 50px;
+    padding: 0 12px 0 5px;
+    background: var(--surface-faint);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  }
+  .ww-topbar .ww-account .zkm-avatar {
+    box-shadow: inset 0 0 0 1px #9c04ff;
+  }
+  .ww-topbar .ww-account__meta {
+    flex-direction: column;
+    align-items: flex-start;
+    font-size: 14px;
+    gap: 2px;
+  }
+  .ww-topbar .ww-account__meta span:last-child {
+    font-size: 12px;
+    letter-spacing: 1px;
+  }
+  .ww-topbar .ww-account__meta span {
+    max-width: 100%;
+  }
+  .ww-topbar .ww-iconbtn--lg {
+    width: 40px;
+    height: 40px;
+  }
+  .ww-mobile-search .ww-search {
+    display: flex;
+    width: 100%;
+    max-width: none;
+    padding: 14px 16px;
+  }
+  .ww-shell--home > .ww-shell__glow {
+    object-fit: none;
+    object-position: calc(50% + 41.12px) 71.36px;
+  }
+  .ww-shell--home .ww-content {
+    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
+      calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
+    gap: 39px;
+  }
+  .ww-home {
+    flex-direction: column;
+    gap: 24px;
+  }
+  .ww-home__wallet {
+    padding: 0;
+    gap: 24px;
+    background: none;
+    box-shadow: none;
+  }
+  .ww-home__wallet .ww-home__phone-actions {
+    gap: clamp(12px, calc((100vw - 330px) / 3), 24px);
+  }
+  .ww-home__phone-actions .zkm-quick-action {
+    min-width: 0;
+  }
+  .ww-home__phone-actions .zkm-quick-action__tile {
+    width: 100%;
+    height: 70.5px;
+    color: var(--text-secondary);
+  }
+  .ww-home__balance-label {
+    line-height: normal;
+  }
+  .ww-home__balance-value {
+    font-size: 50px;
+    overflow-wrap: anywhere;
+  }
+  .ww-home__balance-value--long {
+    font-size: clamp(24px, 8.5vw, 40px);
+  }
+  .ww-home__cta {
+    min-height: 300px;
+    padding: 24px 32px;
+    justify-content: center;
+    background: var(--surface-faint);
+  }
+  .ww-home__deposit-art {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+  }
+  .ww-home__deposit-coins {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1253 / 582;
+    margin-bottom: -40px;
+    overflow: hidden;
+  }
+  .ww-home__cta .ww-home__deposit-coins img {
+    position: absolute;
+    top: -49.48%;
+    left: -6.23%;
+    width: 111.89%;
+    max-width: none;
+    height: 192.78%;
+  }
+  .ww-home__deposit-token {
+    position: relative;
+    flex: none;
+    margin: 3.462px 0;
+    transform: rotate(-2.11deg);
+    display: flex;
+    align-items: center;
+    gap: 5.593px;
+    box-sizing: border-box;
+    width: 188.966px;
+    height: 50.603px;
+    padding: 11.187px;
+    border: 0.744px solid rgba(189, 189, 189, 0.05);
+    border-radius: 11.187px;
+    background: rgba(132, 132, 132, 0.2);
+    /* Web Figma 10881:33998: zero-refraction glass with a 51.386px blur radius. */
+    backdrop-filter: blur(51.386px);
+    box-shadow: inset -0.744px 0 11.907px rgba(255, 255, 255, 0.25);
+  }
+  .ww-home__deposit-token-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 30.85px;
+    height: 30.85px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.2);
+  }
+  .ww-home__cta .ww-home__deposit-token-icon img {
+    width: 16px;
+    height: 16px;
+  }
+  .ww-home__deposit-token-label {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+    color: var(--text-secondary);
+    font-size: 9.772px;
+  }
+  .ww-home__deposit-token-label strong {
+    font-size: 12.437px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .ww-home__deposit-token-label small {
+    display: inline-flex;
+    align-items: center;
+    height: 14.213px;
+    padding: 0 3.553px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.1);
+    font-size: 6.31px;
+    color: #fff;
+  }
+  .ww-home-txns {
+    padding: 16px;
+  }
+  .ww-home-txns__bar {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .ww-home-txns__tabs {
+    gap: 20px;
   }
   .ww-modal-overlay {
     align-items: flex-end;

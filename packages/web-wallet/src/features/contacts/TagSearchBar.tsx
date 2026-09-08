@@ -18,7 +18,13 @@ import { useInlineContactSearch } from "./useInlineContactSearch"
  * Top-bar @tag search: the Contacts search (local filter + inline registry resolution + add) in a
  * pill with a dropdown of results. Picking a row routes into the contact.
  */
-export function TagSearchBar() {
+export function TagSearchBar({
+  autoFocus = false,
+  onDismiss,
+}: {
+  autoFocus?: boolean
+  onDismiss?: () => void
+}) {
   const navigate = useNavigate()
   const { contacts, refresh } = useContactsDirectory()
   const [query, setQuery] = useState("")
@@ -53,16 +59,31 @@ export function TagSearchBar() {
   const open = focused && (filtered.length > 0 || panel.kind !== "none")
 
   return (
-    <div className="ww-search" ref={root}>
+    <div
+      className="ww-search"
+      ref={root}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) {
+          setFocused(false)
+        }
+      }}
+    >
       <Icon name="search" size={18} />
       <input
         type="search"
+        aria-label="Search @tag"
+        autoFocus={autoFocus}
         placeholder="Search @tag"
         inputMode="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => setFocused(true)}
-        onKeyDown={(e) => e.key === "Escape" && setFocused(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setFocused(false)
+            onDismiss?.()
+          }
+        }}
       />
       <span>.zk.money</span>
       {open && (
