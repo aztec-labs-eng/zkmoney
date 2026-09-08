@@ -1,3 +1,4 @@
+import { parseAmount } from "../../ui/format"
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
@@ -341,7 +342,7 @@ export function ContactDetailScreen() {
   // resolve against. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
   const selected = selectedContactOf(entry)
   const payable = selected.addressKind === "aztec-l2" && Boolean(selected.address && entry.tag)
-  const parsedAmount = Number.parseFloat(requestAmount)
+  const parsedAmount = parseAmount(requestAmount)
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
   const inlineCard = confirmingDelete || renaming || requesting
   return (

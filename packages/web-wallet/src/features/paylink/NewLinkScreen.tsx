@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
-import { formatUnits } from "viem"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
@@ -29,7 +28,7 @@ import { rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
-import { usd } from "../../ui/format"
+import { amountError, floorToCents, parseAmount, usd } from "../../ui/format"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -88,7 +87,7 @@ export function NewLinkScreen() {
     }
   }, [phase, handOff])
 
-  const parsed = Number.parseFloat(amount)
+  const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed >= MIN_AMOUNT
   const trimmedEmail = email.trim()
   // Minimal address-shape check; the SDK enforces the 64-byte cap at create.
@@ -239,14 +238,14 @@ export function NewLinkScreen() {
                     value={amount}
                     onChange={setAmount}
                     onSubmit={() => canNext && setPhase("options")}
-                    error={overspent ? "Balance not enough" : undefined}
+                    error={overspent ? "Balance not enough" : amountError(amount)}
                     trailing={
                       <button
                         type="button"
                         className="zkm-btn-reset ww-pay__max"
                         onClick={() =>
                           walletAsset &&
-                          setAmount(formatUnits(walletAsset.balanceAtomic, walletAsset.decimals))
+                          setAmount(floorToCents(walletAsset.balanceAtomic, walletAsset.decimals))
                         }
                       >
                         MAX

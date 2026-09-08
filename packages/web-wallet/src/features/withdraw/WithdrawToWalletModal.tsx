@@ -16,7 +16,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { shortAddr, usd, usdFigure } from "../../ui/format"
+import { amountError, floorToCents, parseAmount, shortAddr, usd, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
@@ -96,7 +96,7 @@ export function WithdrawToWalletModal({
   }, [phase, handOff])
 
   const symbol = walletAsset?.symbol ?? "zkUSD"
-  const parsed = Number.parseFloat(amount)
+  const parsed = parseAmount(amount)
   // A swap route must also leave the escrow something to swap once the tips and the portal's FPC cut
   // come out, or the plan throws at submit. That floor is per-deployment, so it comes off the
   // manifest; the flat $1 stays the direct route's own minimum.
@@ -123,10 +123,7 @@ export function WithdrawToWalletModal({
     valid &&
     parseUnits(charged, DEFAULT_DECIMALS) > (walletAsset?.balanceAtomic ?? 0n)
   const maxAmount = walletAsset
-    ? formatUnits(
-        bigIntMax(walletAsset.balanceAtomic - WITHDRAW_PROCESSOR_TIP, 0n),
-        DEFAULT_DECIMALS,
-      )
+    ? floorToCents(bigIntMax(walletAsset.balanceAtomic - WITHDRAW_PROCESSOR_TIP, 0n), DEFAULT_DECIMALS)
     : "0"
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
@@ -300,6 +297,7 @@ export function WithdrawToWalletModal({
               </span>
             </label>
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
             {breakdown}
             {!cleared && (
               <ScreeningNotice
