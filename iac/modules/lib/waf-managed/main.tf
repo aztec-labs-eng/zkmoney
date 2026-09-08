@@ -206,7 +206,7 @@ resource "aws_wafv2_web_acl_logging_configuration" "this" {
   resource_arn            = aws_wafv2_web_acl.this.arn
   log_destination_configs = [trimsuffix(aws_cloudwatch_log_group.waf[0].arn, ":*")]
   dynamic "redacted_fields" {
-    for_each = toset(["authorization", "cookie", "x-campaign-origin-verify"])
+    for_each = toset(var.redacted_headers)
     content {
       single_header {
         name = redacted_fields.value

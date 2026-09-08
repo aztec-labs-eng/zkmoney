@@ -73,9 +73,19 @@ variable "sampled_requests_enabled" {
 }
 
 variable "log_retention_days" {
-  description = "CloudWatch log retention; null disables logging. Authorization, Cookie and the origin stamp are redacted."
+  description = "CloudWatch log retention; null disables logging. redacted_headers and the query string are redacted."
   type        = number
   default     = null
+}
+
+variable "redacted_headers" {
+  description = "Request headers redacted from WAF logs. Lower case; the query string is always redacted."
+  type        = list(string)
+  default     = ["authorization", "cookie"]
+  validation {
+    condition     = alltrue([for h in var.redacted_headers : h == lower(h) && length(h) > 0])
+    error_message = "redacted_headers must be nonempty lower-case header names."
+  }
 }
 
 variable "block_anonymous_ips" {
