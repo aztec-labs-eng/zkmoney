@@ -19,7 +19,7 @@ export interface WithdrawalRescanDeps {
   tokenSymbol: string
   /** Stamped on every rebuilt record: the deployment whose token the events came from. */
   deployment?: WithdrawalDeployment
-  /** First block to scan. Default 0. */
+  /** First block to scan. Default 1, the lowest PXE accepts. */
   fromBlock?: number
   /** Stands in for a burn whose block time cannot be read. Defaults to Date.now. */
   now?: () => number
@@ -29,7 +29,7 @@ export interface WithdrawalRescanDeps {
 export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<WithdrawalRecord[]> {
   await deps.store.load()
   const head = await deps.source.headBlock()
-  const events = await deps.source.listWithdrawals(deps.fromBlock ?? 0, head + 1)
+  const events = await deps.source.listWithdrawals(deps.fromBlock ?? 1, head + 1)
   const created: WithdrawalRecord[] = []
   for (const event of [...events].sort((a, b) => a.blockNumber - b.blockNumber)) {
     if (deps.store.getByL2TxHash(event.txHash)) continue

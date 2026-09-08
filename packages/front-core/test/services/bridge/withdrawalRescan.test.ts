@@ -99,7 +99,7 @@ describe("rebuildWithdrawals", () => {
       now: () => 9_999,
     })
 
-    expect(source.listWithdrawals).toHaveBeenCalledWith(0, 41)
+    expect(source.listWithdrawals).toHaveBeenCalledWith(1, 41)
     expect(rebuilt.map((r) => r.l2TxHash)).toEqual([DIRECT_TX, SWAP_TX])
     expect(store.list()).toHaveLength(3)
     expect(store.get("known")?.phase).toBe("done")
