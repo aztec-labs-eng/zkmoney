@@ -10,6 +10,7 @@ import {
 } from "@obsidion/front-core"
 import {
   CONNECT_STASH_KEY,
+  autoAddsOnOpen,
   captureConnectStash,
   confirmConnect,
   hasConnectStash,
@@ -191,6 +192,30 @@ describe("previewConnect", () => {
     )
     expect(preview.pending).toBe(true)
     expect(preview.contact.addressKind).toBe("pending-handshake")
+  })
+})
+
+/* ------------------------------ auto-add gate ------------------------------ */
+
+describe("autoAddsOnOpen", () => {
+  it("only a registry-verified, routable sharer skips the confirm", async () => {
+    const verified = await previewOf(stashToPayload({ hash: `#${packet()}` }), {
+      verifyTag: async () => ({ l2Address: PEER_L2, xmtpAddress: PEER_XMTP }),
+    })
+    expect(autoAddsOnOpen(verified)).toBe(true)
+
+    const unverified = await previewOf(stashToPayload({ hash: `#${packet()}` }), {
+      verifyTag: async () => null,
+    })
+    expect(autoAddsOnOpen(unverified)).toBe(false)
+
+    const pending = await previewOf(
+      stashToPayload({ hash: `#${packet({ l2Address: undefined })}` }),
+      {
+        verifyTag: async () => null,
+      },
+    )
+    expect(autoAddsOnOpen(pending)).toBe(false)
   })
 })
 
