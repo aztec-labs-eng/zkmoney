@@ -415,6 +415,31 @@ resource "aws_cloudfront_distribution" "previews" {
     }
   }
 
+  # The hand-off bridge on a preview host. The wildcard alias resolves here, not to the canonical
+  # distribution, so the bridge policy has to be attached on this one too: the default behavior
+  # above serves `security`, whose DENY makes the page unframeable and the hand-off fall back to a
+  # second passkey prompt. Same page, same viewer-request function — which is what routes the
+  # request into the host's own previews/ prefix, so each preview frames its own bridge.
+  dynamic "ordered_cache_behavior" {
+    for_each = var.campaign_origin == null ? [] : ["/bridge.html"]
+    content {
+      path_pattern           = ordered_cache_behavior.value
+      allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+      cached_methods         = ["GET", "HEAD"]
+      target_origin_id       = local.s3_origin_id
+      viewer_protocol_policy = "redirect-to-https"
+      compress               = true
+
+      cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.bridge[0].id
+
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.viewer_request.arn
+      }
+    }
+  }
+
   restrictions {
     geo_restriction { restriction_type = "none" }
   }
