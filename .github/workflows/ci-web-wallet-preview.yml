@@ -85,6 +85,9 @@ jobs:
     outputs:
       provisioned: ${{ steps.check.outputs.provisioned }}
     steps:
+      # The L1 RPC is the one preview setting read from a secret first: previews sit on the staging
+      # tier, so staging's own endpoint is the right one, and a key in a repository variable would
+      # be readable by everyone and unmasked in logs. The plaintext variable stays as the fallback.
       - name: Check preview configuration presence
         id: check
         env:
@@ -94,7 +97,7 @@ jobs:
           V_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           V_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
-          V_L1: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          V_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           V_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
           V_PREDICATE_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           V_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
@@ -159,7 +162,7 @@ jobs:
           # Pairs with staging's account_service_test_mode tfvar. The GitHub Environment scopes
           # this value independently from the canonical staging wallet build.
           VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
-          VITE_L1_RPC_URL: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
@@ -172,7 +175,7 @@ jobs:
       - name: Assert baked config reached the bundle
         env:
           V_NODE: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
-          V_L1: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          V_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           V_PREDICATE_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
         run: |
           cd packages/web-wallet
