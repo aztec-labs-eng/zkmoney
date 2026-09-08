@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { isDecimalAmount, validateAmount } from "../../src/utils/validate"
+import { decimalPlaces, isDecimalAmount, validateAmount } from "../../src/utils/validate"
 
 describe("isDecimalAmount", () => {
   it("accepts exactly the non-negative text parseUnits accepts", () => {
@@ -17,9 +17,20 @@ describe("isDecimalAmount", () => {
   })
 })
 
+describe("decimalPlaces", () => {
+  it("counts digits after the point", () => {
+    expect(decimalPlaces("12")).toBe(0)
+    expect(decimalPlaces("12.")).toBe(0)
+    expect(decimalPlaces(".5")).toBe(1)
+    expect(decimalPlaces("1.11111111")).toBe(8)
+  })
+})
+
 describe("validateAmount", () => {
-  it("needs a decimal shape and a positive value", () => {
+  it("needs a decimal shape, at most cents, and a positive value", () => {
     expect(validateAmount("1.5")).toBe(true)
+    expect(validateAmount("1.50")).toBe(true)
+    expect(validateAmount("1.111")).toBe(false)
     expect(validateAmount("0")).toBe(false)
     expect(validateAmount("1e3")).toBe(false)
   })

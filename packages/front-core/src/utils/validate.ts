@@ -28,14 +28,19 @@ export const validateEthereumAddress = (address: string): boolean => {
   return ETHEREUM_ADDRESS_REGEX.test(address)
 }
 
+/** Amounts are dollars: cents are the finest unit a user may type, matching the mobile numpad. */
+export const AMOUNT_MAX_DECIMALS = 2
+
 /**
  * Plain non-negative decimal (`12`, `1.5`, `.5`) — the only shape viem's `parseUnits` accepts from
  * typed text. `Number()` alone lets `1e3`, `0x10` and `Infinity` through and viem throws on them.
  */
 export const isDecimalAmount = (text: string): boolean => /^(\d+\.?\d*|\.\d+)$/.test(text)
 
+export const decimalPlaces = (text: string): number => text.split(".")[1]?.length ?? 0
+
 export const validateAmount = (amount: string): boolean =>
-  isDecimalAmount(amount) && Number(amount) > 0
+  isDecimalAmount(amount) && decimalPlaces(amount) <= AMOUNT_MAX_DECIMALS && Number(amount) > 0
 
 // Zod schema for validating addContact inputs
 export const addContactSchema = z

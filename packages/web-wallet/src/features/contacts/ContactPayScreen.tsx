@@ -1,4 +1,4 @@
-import { parseAmount } from "../../ui/format"
+import { floorToCents, parseAmount } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
@@ -293,7 +293,11 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
                 note={note}
                 isSend={isSend}
                 walletBalance={walletBalance}
-                maxBalance={walletAsset?.balance}
+                maxAmount={
+                  walletAsset
+                    ? floorToCents(walletAsset.balanceAtomic, walletAsset.decimals)
+                    : undefined
+                }
                 overspent={overspent}
                 validAmount={validAmount}
                 onAmount={setAmount}
