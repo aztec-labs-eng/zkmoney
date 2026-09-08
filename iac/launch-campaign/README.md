@@ -62,6 +62,18 @@ Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two A
 
 Terraform creates the proxy credential secret as an empty container. On greenfield, create the `campaign_app` role, then manually store its `username` and `password` there. `pnpm secrets:push` does not populate this secret.
 
+### RDS Proxy rollout
+
+An environment without a populated Proxy secret cannot safely provision and cut over in one apply. This sequence is only for greenfield or direct-only environments; staging has completed it and now needs no flags.
+
+1. Apply with `-var rds_proxy_enabled=false -var database_connection_mode=direct`. This creates the empty Proxy secret without changing the database path.
+2. On greenfield, create `campaign_app` below. Otherwise reuse its existing credentials. Manually store `{"username":"campaign_app","password":"<same password as DATABASE_URL>"}` in `launch-campaign-db-proxy-<env>`; no repository script writes this secret.
+3. Apply with `-var rds_proxy_enabled=true -var database_connection_mode=direct` to provision the Proxy without moving traffic.
+4. Wait for its target to report `AVAILABLE`, then smoke-test the still-direct Lambdas.
+5. Apply with `-var rds_proxy_enabled=true -var database_connection_mode=rds-proxy-iam`, then repeat the smoke tests.
+
+Keep the Proxy enabled after cutover. Once production passes, change its checked-in default so ordinary future applies are no-ops.
+
 Operator access goes through the bastion (`rds.tf`): a `t4g.nano` in a private subnet with no public IP, no SSH keys, and no ingress rules; sessions ride SSM Session Manager, so IAM is the authorization and nothing is exposed to the network. The local prerequisite is the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). The master password is RDS-managed and rotating; only the one-time role bootstrap below uses it, and nothing running in AWS can read it. Migrations stay a Lambda invoke task (`src/api/aws/db-admin.ts`, IAM `lambda:InvokeFunction`) since the app's own `DATABASE_URL` covers them. Bring-up after the first apply:
 
 ```shell
