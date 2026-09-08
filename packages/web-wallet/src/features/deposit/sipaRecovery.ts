@@ -331,7 +331,8 @@ async function registrationCandidate(
   record: SIPADepositRecord,
 ): Promise<SipaRecoverCandidate | null> {
   const pending = registrationRecordForSipa(record.sipaAddress)
-  if (!pending) return null
+  // Legacy records lack the payment committed into the address; do not substitute a current quote.
+  if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const config = getConfig()
@@ -346,7 +347,8 @@ async function registrationCandidate(
     owner: pending.account as Address,
     nameHash: pending.nameHash,
     l2Address: pending.l2Address,
-    beneficiaryId: pending.beneficiaryId,
+    fee: BigInt(pending.fee),
+    beneficiary: pending.beneficiary,
     masterSecret: msk,
   })
   return {

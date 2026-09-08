@@ -46,6 +46,8 @@ const OXIDE_CHAIN = {
   sipaResolver: "L1",
   resolverProofVerifier: "L1",
   pool: "L1",
+  depositSIPAImplementation: "L1",
+  registrationSIPAImplementation: "L1",
   subsidyManager: "L1",
   withdrawalSubsidyManager: "L1",
   swapEscrowFactory: "L1",
