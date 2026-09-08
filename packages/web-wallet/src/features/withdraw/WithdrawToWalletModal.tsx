@@ -15,7 +15,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { parseAmount, shortAddr, usd, usdFigure } from "../../ui/format"
+import { amountError, parseAmount, shortAddr, usd, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
@@ -298,6 +298,7 @@ export function WithdrawToWalletModal({
                 </span>
               </label>
               {overspent && <span className="ww-pay__error">Balance not enough</span>}
+              {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
               {breakdown}
               {!cleared && (
                 <ScreeningNotice

@@ -1,17 +1,18 @@
-import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
+import { formatDateLabel, formatTimeLabel, isDecimalAmount } from "@obsidion/front-core"
 
 /** `0x1234…abcd` — the app-wide middle ellipsis for addresses and hashes. */
 export function shortAddr(value: string): string {
   return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
 }
 
-/**
- * Typed amount as a number, or NaN unless it is a plain non-negative decimal (`12`, `1.5`, `.5`).
- * The same text is later fed to viem's `parseUnits`, which throws on anything else (`2-`, `1e3`, spaces),
- * so screens gate on this rather than on the lenient `parseFloat`.
- */
+/** Typed amount as a number, or NaN when the text is not a plain decimal (`2-`, `1e3`, spaces). */
 export function parseAmount(text: string): number {
-  return /^(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : NaN
+  return isDecimalAmount(text) ? Number(text) : NaN
+}
+
+/** Field message for typed amount text that is not a number; nothing while the field is empty. */
+export function amountError(text: string): string | undefined {
+  return text && !isDecimalAmount(text) ? "Enter a number" : undefined
 }
 
 /** `$12.34` — two-decimal dollars for a whole-token (USD-pegged) display amount. */

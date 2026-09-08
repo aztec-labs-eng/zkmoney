@@ -28,9 +28,14 @@ export const validateEthereumAddress = (address: string): boolean => {
   return ETHEREUM_ADDRESS_REGEX.test(address)
 }
 
-export const validateAmount = (amount: string): boolean => {
-  return !Number.isNaN(Number(amount)) && Number(amount) > 0
-}
+/**
+ * Plain non-negative decimal (`12`, `1.5`, `.5`) — the only shape viem's `parseUnits` accepts from
+ * typed text. `Number()` alone lets `1e3`, `0x10` and `Infinity` through and viem throws on them.
+ */
+export const isDecimalAmount = (text: string): boolean => /^(\d+\.?\d*|\.\d+)$/.test(text)
+
+export const validateAmount = (amount: string): boolean =>
+  isDecimalAmount(amount) && Number(amount) > 0
 
 // Zod schema for validating addContact inputs
 export const addContactSchema = z
