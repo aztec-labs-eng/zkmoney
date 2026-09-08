@@ -805,7 +805,7 @@ jobs:
 
       - name: SDK paylink swap through relayer
         if: matrix.shard.name == 'paylink swap'
-        run: pnpm test:paylink-relayer 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
+        run: set -o pipefail; pnpm test:paylink-relayer 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
         working-directory: packages/sdk
         timeout-minutes: 10
 
