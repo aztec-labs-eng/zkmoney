@@ -231,8 +231,8 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await expect(modal.getByText(/· balance/)).toHaveCount(0)
     await modal.getByRole("button", { name: "Close" }).click()
 
-    // Value continuity: the one Sweep since Migrate is the migration SIPA entering portal B; what
-    // it forwarded is what the wallet shows. $85 gross less A's processor tip and B's deposit fee
+    // Value continuity: the one Sweep since Migrate is the migration SIPA entering portal C; what
+    // it forwarded is what the wallet shows. $85 gross less A's processor tip and C's deposit fee
     // is the floor (a funded subsidy manager can credit some back).
     const sweeps = await l1.getLogs({
       event: parseAbiItem("event Sweep(uint256 index, uint256 amount)"),
@@ -242,7 +242,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const forwarded = sweeps[0]!.args.amount!
     const depositFee = await readDepositFee(
       page,
-      manifestB.deployments.at(-1).depositSIPAImplementation,
+      manifestC.deployments.at(-1).depositSIPAImplementation as string,
     )
     expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
     // The reload restored the Withdraw route the pre-roll burn left the app on.
