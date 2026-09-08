@@ -4,6 +4,7 @@ import { recentContacts, type ContactActivitySources } from "../src/utils/recent
 import type { ContactRow } from "../src/hooks/useContactsDirectory"
 import type { PaylinkTransaction, TokenTransaction } from "../src/types/transactions"
 import type { PaymentRequest } from "../src/core/storages/RequestStorage"
+import type { WithdrawalRecord } from "../src/core/services/bridge/types"
 
 const row = (tag: string, overrides: Partial<ContactRow> = {}): ContactRow => ({
   id: tag,
@@ -217,5 +218,56 @@ describe("recentContacts", () => {
     expect(ids(recentContacts([b, a, c, a], sources))).toEqual(["a", "b", "c"])
     expect(ids(recentContacts([b, a, c], sources, 1))).toEqual(["a"])
     expect(recentContacts([a], sources, 0)).toEqual([])
+  })
+
+  describe("withdrawal cancellation", () => {
+    const withdrawal = (overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
+      localId: "withdrawal",
+      recipient: "0xabc",
+      recipientProvenance: "saved-recipient",
+      amount: "1",
+      tokenSymbol: "DAI",
+      phase: "done",
+      startTime: 10,
+      ...overrides,
+    })
+    const earlier = row("earlier", { address: "0xabc", addressKind: "ethereum-l1" })
+    const completed = row("completed", { address: "0xdef", addressKind: "ethereum-l1" })
+    const aborted = row("aborted", { address: "0x123", addressKind: "ethereum-l1" })
+
+    it.each([
+      { cancelReason: "before-signing", l2TxHash: undefined },
+      { cancelReason: "via-on-chain-race", l2TxHash: "0x1234" },
+    ] satisfies Pick<WithdrawalRecord, "cancelReason" | "l2TxHash">[])(
+      "ignores $cancelReason withdrawals without displacing earlier activity",
+      (cancellation) => {
+        const cancelled = withdrawal({ phase: "failed", startTime: 30, ...cancellation })
+        expect(recentContacts([earlier], { withdrawals: [cancelled] })).toEqual([])
+        expect(
+          ids(
+            recentContacts(
+              [earlier, completed, aborted],
+              {
+                withdrawals: [
+                  withdrawal(),
+                  withdrawal({ localId: "completed", recipient: "0xdef", startTime: 20 }),
+                  { ...cancelled, localId: "cancelled" },
+                  { ...cancelled, localId: "aborted", recipient: "0x123", startTime: 40 },
+                ],
+              },
+              2,
+            ),
+          ),
+        ).toEqual(["completed", "earlier"])
+      },
+    )
+
+    it.each(["submitting", "done", "failed"] as const)(
+      "retains %s withdrawals without a cancellation reason",
+      (phase) => {
+        const record = withdrawal({ phase, error: phase === "failed" ? "Cancelled" : undefined })
+        expect(ids(recentContacts([earlier], { withdrawals: [record] }))).toEqual(["earlier"])
+      },
+    )
   })
 })

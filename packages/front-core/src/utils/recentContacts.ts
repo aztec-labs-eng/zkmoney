@@ -82,8 +82,10 @@ export function recentContacts(
     if (!isUnfundedSipaDeposit(deposit))
       recordL1(deposit.walletAddress, deposit.walletProvider, deposit.startTime)
   }
-  for (const withdrawal of sources.withdrawals ?? [])
+  for (const withdrawal of sources.withdrawals ?? []) {
+    if (withdrawal.phase === "failed" && withdrawal.cancelReason !== undefined) continue
     recordL1(withdrawal.recipient, withdrawal.walletProvider, withdrawal.startTime)
+  }
   return rows
     .filter((contact) => times.has(contact.id))
     .sort((a, b) => times.get(b.id)! - times.get(a.id)! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
