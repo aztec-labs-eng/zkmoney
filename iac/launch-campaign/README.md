@@ -43,17 +43,6 @@ Switching environments is just running the wrapper with the other environment na
 - `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its secret contains `DATABASE_URL` and VAPID values; Terraform sets the database connection mode and proxy details.
 - `launch-campaign-<env>` RDS Proxy for staging/prod when `rds_proxy_enabled=true`: Lambda clients use IAM tokens and verified TLS; the proxy uses the dedicated `launch-campaign-db-proxy-<env>` credential secret for Postgres.
 
-## Campaign WAF
-
-`waf.tf` attaches one CloudFront-scope ACL to the canonical site and optional invite distribution.
-Every environment defaults to count mode: managed rules and the API/invite rate rule observe
-traffic without blocking. Logs are retained for 30 days with sensitive headers and query strings
-redacted; request sampling is disabled. The shared preview distribution, OG CDN and direct API
-origins are outside this attachment. Origin lockdown is a separate rollout.
-
-See [waf-rollout.md](waf-rollout.md) for plan expectations, observation, per-environment blocking
-promotion and rollback. Do not change the shared count-mode default to promote one environment.
-
 ## The API secret
 
 The API Lambda reads static secrets from the `launch-campaign-api-<env>` secret as one JSON document, merged into its process env on cold start. Terraform sets infrastructure configuration directly on the function. Fill the secret before the first invoke:
