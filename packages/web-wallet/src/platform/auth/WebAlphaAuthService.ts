@@ -492,15 +492,25 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Nothing is held or pointed at until every value the switch needs exists. Under the session
-   * lock, the key and the tab's binding move together, before anything touches the store, so every
-   * write that follows lands under the new session whatever the store does. Then the pointers,
-   * then the cache; a commit without a passkey (the demo seed) caches nothing and removes a passkey
-   * session's cache and credential pointer. A blocked or full localStorage leaves the session in
-   * memory only, and no partial tuple on disk.
+   * Nothing is held or pointed at until every value the switch needs exists. The pointers go down
+   * first, so every write that follows lands under the new session, and the key is installed only
+   * once they are there. A store that refuses them refuses everything, so that throws and the
+   * previous session stands. The cached key is the one part that may be missing and still leave a
+   * usable session: without it a reload asks for the passkey, which the wallet already knows how
+   * to do. A commit without a passkey (the demo seed) caches nothing and removes a passkey
+   * session's cache and credential pointer.
    */
   async commitSecret(input: CommitSecretInput): Promise<void> {
     await this.commit(input)
+  }
+
+  /**
+   * Whether this session's key is on disk. False after a commit whose cache write was refused: the
+   * session is usable in this tab, and the next reload will ask for the passkey.
+   */
+  keyCached(): boolean {
+    const id = getActiveStorageId()
+    return id !== null && readCachedMsk()?.storageId === id
   }
 
   /** `stillOwns` lets a ceremony that outlived its session (a commit or clear landed while its
@@ -509,27 +519,35 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
     const credentialId = this.providerCredential.get(input.authProvider)
     if (stillOwns && !stillOwns()) return false
+    // The pointers are a few dozen bytes. A store that will not take them will not take anything,
+    // so nothing is installed and the caller hears about it with the previous session still whole.
+    setActiveStorageId(storageId)
+    if (credentialId) setActiveCredentialId(credentialId)
+    else clearActiveCredentialId()
+
     this.epoch++
     this.restoreSuppressed = false
     this.msk = input.secretKey
     this.authProvider = input.authProvider
     this.derivedKeys.clear()
+
     try {
-      setActiveStorageId(storageId)
       if (credentialId) {
-        setActiveCredentialId(credentialId)
         writeCachedMsk({ v: 1, storageId, credentialId, msk: input.secretKey.toString() })
       } else {
-        clearActiveCredentialId()
         clearCachedMsk()
       }
     } catch (err) {
+      // The cache is the large write and the one a full store refuses. Losing it costs a passkey
+      // prompt on the next reload, not the session: the pointers stay, so this account's namespace
+      // and credential are still what the tab reads and writes. An older session's key must not be
+      // left sitting there, though — it belongs to nobody now.
       try {
-        clearActiveStorage()
+        clearCachedMsk()
       } catch {
-        // The store refused the writes; it refuses the removals too.
+        // A store refusing removals as well leaves the stale blob; the next commit overwrites it.
       }
-      console.warn("session not persisted; the key stays in memory for this tab only", err)
+      console.warn("key not cached; this browser will ask for the passkey on the next load", err)
     }
     return true
   }

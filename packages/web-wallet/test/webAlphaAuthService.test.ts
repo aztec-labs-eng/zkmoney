@@ -1096,7 +1096,7 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
-  it("a blocked localStorage leaves the session unlocked in memory only", async () => {
+  it("a store that refuses the pointers fails the commit rather than half-doing it", async () => {
     vi.stubGlobal("localStorage", {
       getItem: () => null,
       setItem: () => {
@@ -1109,11 +1109,12 @@ describe("WebAlphaAuthService cached key restore", () => {
     try {
       const { service } = laptop()
       const created = await service.createPasskey("@alice")
+      // Two dozen bytes refused means the store is refusing everything. The caller hears about it
+      // instead of being handed a session with nowhere to write.
       await expect(
         service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider }),
-      ).resolves.toBeUndefined()
-      expect(service.isUnlocked()).toBe(true)
-      // The store refused every write: nothing on disk, the key lives in this tab only.
+      ).rejects.toThrow()
+      expect(service.isUnlocked()).toBe(false)
       expect(getActiveStorageId()).toBeNull()
       expect(getActiveCredentialId()).toBeNull()
     } finally {
@@ -1121,7 +1122,63 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
-  it("a write that fails half-way leaves no tuple behind, and the tab bound to the new key", async () => {
+  it("a refused key cache keeps the namespace, and the reload asks for the passkey", async () => {
+    const map = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (k === "webwallet.msk") throw new Error("QuotaExceededError")
+        map.set(k, v)
+      },
+      removeItem: (k: string) => void map.delete(k),
+    })
+    try {
+      const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      // The session is usable here and coherent on disk: this account's namespace and credential,
+      // no key — which is what an ordinary locked session looks like.
+      expect(service.isUnlocked()).toBe(true)
+      expect(getActiveStorageId()).not.toBeNull()
+      expect(getActiveCredentialId()).toBe(created.credentialId)
+      expect(readCachedMsk()).toBeNull()
+      expect(service.keyCached()).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("a refused key cache leaves no earlier session's key readable", async () => {
+    const map = new Map<string, string>()
+    let refuse = false
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (refuse && k === "webwallet.msk") throw new Error("QuotaExceededError")
+        map.set(k, v)
+      },
+      removeItem: (k: string) => void map.delete(k),
+    })
+    try {
+      const { service } = laptop()
+      const a = await service.createPasskey("@alice")
+      await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
+      expect(readCachedMsk()).not.toBeNull()
+      refuse = true
+      const b = await service.createPasskey("@bob")
+      await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
+      // Alice's key belongs to nobody now that the tab holds Bob's session.
+      expect(readCachedMsk()).toBeNull()
+      expect(getActiveCredentialId()).toBe(b.credentialId)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("a refused credential pointer fails the commit and leaves the previous session standing", async () => {
     const map = new Map<string, string>()
     let refuse = false
     vi.stubGlobal("localStorage", {
@@ -1137,13 +1194,16 @@ describe("WebAlphaAuthService cached key restore", () => {
       const a = await service.createPasskey("@alice")
       await record(service, a, "0xa")
       await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
+      const aStorageId = getActiveStorageId()
       refuse = true
       const b = await service.createPasskey("@bob")
-      await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
-      expect(service.isUnlocked()).toBe(true)
-      expect(getActiveStorageId()).toBeNull()
-      expect(getActiveCredentialId()).toBeNull()
-      expect(readCachedMsk()).toBeNull()
+      await expect(
+        service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider }),
+      ).rejects.toThrow()
+      // Alice's session is the one on disk, and it is whole: no half-written tuple to reload into.
+      expect(getActiveCredentialId()).toBe(a.credentialId)
+      expect(readCachedMsk()?.credentialId).toBe(a.credentialId)
+      expect(aStorageId).not.toBeNull()
     } finally {
       vi.unstubAllGlobals()
     }
