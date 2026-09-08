@@ -242,7 +242,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const forwarded = sweeps[0]!.args.amount!
     const depositFee = await readDepositFee(
       page,
-      token,
+      manifestB.deployments.at(-1).depositSIPAImplementation,
     )
     expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
     // The reload restored the Withdraw route the pre-roll burn left the app on.
