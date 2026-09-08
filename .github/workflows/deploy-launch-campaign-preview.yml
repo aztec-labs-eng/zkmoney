@@ -166,14 +166,28 @@ jobs:
           echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | .key' | sed 's/^/  /'
 
       - name: Assert the artifact was built for staging
+        env:
+          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
         run: |
           baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the preview bundle"; exit 1; }; }
+          # The wallet destination has two admissible values, both known here: the canonical staging
+          # wallet, or this PR's own wallet preview, which the build bakes when the PR carries the
+          # `ui` label. The preview host sits in the same zone as the canonical one, one label up.
+          baked_wallet() {
+            local host="${VITE_WALLET_URL#https://}"
+            host="${host%%/*}"
+            local paired="https://wallet-pr-${PR_NUMBER}.${host#*.}"
+            grep -rqF -- "$VITE_WALLET_URL" "$PKG_DIR/dist" && return 0
+            grep -rqF -- "$paired" "$PKG_DIR/dist" && return 0
+            echo "::error::VITE_WALLET_URL: the bundle names neither $VITE_WALLET_URL nor $paired"
+            exit 1
+          }
           [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on launch-campaign-staging"; exit 1; }
           [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on launch-campaign-staging"; exit 1; }
           [ -n "${VITE_PASSKEY_RP_ID:-}" ] || { echo "::error::VITE_PASSKEY_RP_ID is not set on launch-campaign-staging"; exit 1; }
           [ -n "${VITE_ENS_DOMAIN:-}" ] || { echo "::error::VITE_ENS_DOMAIN is not set on launch-campaign-staging"; exit 1; }
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
-          baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          baked_wallet
           baked "\"$VITE_PASSKEY_RP_ID\"" VITE_PASSKEY_RP_ID
           baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
 
