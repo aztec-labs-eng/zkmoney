@@ -18,9 +18,47 @@ variable "scope" {
 }
 
 variable "rate_limit_per_5min" {
-  description = "Per-IP request limit per 5-minute window. WAFv2's rate limit window is fixed at 5 minutes. Tune per service traffic profile; 2000 = ~7 RPS sustained per IP."
+  description = "Per-IP request limit over this module's 300-second evaluation window; enforcement is approximate. 2000 = ~7 RPS sustained per IP."
   type        = number
   default     = 2000
+  validation {
+    condition     = var.rate_limit_per_5min >= 10 && var.rate_limit_per_5min <= 2000000000 && floor(var.rate_limit_per_5min) == var.rate_limit_per_5min
+    error_message = "rate_limit_per_5min must be an integer between 10 and 2000000000."
+  }
+}
+
+variable "count_mode" {
+  description = "Count every managed rule and the rate rule for rollout. Individual overrides keep evaluation running through the whole managed group."
+  type        = bool
+  default     = false
+}
+
+variable "managed_rule_overrides" {
+  description = "Managed group name to rule names permanently forced to Count, including after count_mode is disabled."
+  type        = map(list(string))
+  default     = {}
+}
+
+variable "rate_limit_uri_regex" {
+  description = "Optional regex matching viewer URI paths counted by the rate rule, before CloudFront rewrites. Null counts all paths."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.rate_limit_uri_regex == null ? true : length(var.rate_limit_uri_regex) > 0 && length(var.rate_limit_uri_regex) <= 512
+    error_message = "rate_limit_uri_regex must be null or a nonempty regex of at most 512 characters."
+  }
+}
+
+variable "sampled_requests_enabled" {
+  description = "Enable request samples. Logging redaction does NOT protect samples; disable when requests carry credentials."
+  type        = bool
+  default     = true
+}
+
+variable "log_retention_days" {
+  description = "CloudWatch log retention; null disables logging. Authorization, Cookie and the origin stamp are redacted."
+  type        = number
+  default     = null
 }
 
 variable "block_anonymous_ips" {

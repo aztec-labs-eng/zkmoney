@@ -36,3 +36,6 @@ terraform fmt -check -diff -recursive iac/
 for root in iac/deployment iac/accounts/dev iac/accounts/staging iac/accounts/prod iac/launch-campaign; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done
+
+# Exercise module input combinations with AWS mocked; no credentials or live resources.
+(cd iac/modules/lib/waf-managed && terraform init -backend=false -input=false && terraform test)
