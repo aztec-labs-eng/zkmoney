@@ -10,7 +10,12 @@ import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission } from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
-import { PasskeyRefusal, UNPAID_REGISTRATION, type RefusalState } from "../identity/PasskeyRefusal"
+import {
+  ADMISSION_UNAVAILABLE,
+  PasskeyRefusal,
+  QUEUED_REGISTRATION,
+  type RefusalState,
+} from "../identity/PasskeyRefusal"
 import { PhoneSteps } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
@@ -70,6 +75,12 @@ export function EnterAppScreen() {
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
 
   const toClaim = () => navigate("/claim", { replace: true, ...(next ? { state: { next } } : {}) })
+
+  // The waitlist reports a position when it has one, and the wording only names it then.
+  const queuedMessage = (position: number | null) =>
+    `This passkey signed up and your tag is held for you${
+      position === null ? "" : `. You're number ${position.toLocaleString()} in line`
+    }. Pick it back up below to deposit and skip the queue.`
 
   // The account active when this screen opened. Entering a different one must reload, like
   // logout(): the front-core store singletons still cache the previous account's state.
@@ -131,15 +142,11 @@ export function EnterAppScreen() {
         claimRef.current = result.claim
         accountRef.current = result.account
         setConfirming(true)
-      } else if (result.anchor === "campaign") {
-        // Only the campaign vouched for the key: the signup exists, the deposit never landed, and
-        // there is no wallet to open yet. Saying so beats "no wallet for this passkey", which reads
-        // as a wrong passkey. /claim is where the reservation — held under this account's own
-        // bootstrap key — is picked back up.
-        setRefusal({ name: UNPAID_REGISTRATION, message: "" })
       } else {
-        // No Registry record: a nameless account re-enters when admission allows (same decision
-        // as at signup); anyone still in line goes to /claim, whose steps handle the wait.
+        // A recovered account with no name: the waitlist decides, and it decides for everyone.
+        // Which probe recognised the key says nothing about the person — it describes this attempt,
+        // and once an account has been recovered the resolver answers from the stored address
+        // instead, so a rule keyed on it would stop applying on the retry.
         const check = await checkAdmission(
           result.bootstrap,
           result.account.getAddress().toString(),
@@ -147,7 +154,14 @@ export function EnterAppScreen() {
         )
         if (check.status === "granted") {
           await finish(result.account, { address: result.account.getAddress().toString() })
+        } else if (check.status === "queued") {
+          // A held tag whose turn has not come. The exit picks that reservation back up rather
+          // than starting a signup from nothing.
+          setRefusal({ name: QUEUED_REGISTRATION, message: queuedMessage(check.queuePosition) })
+        } else if (check.status === "unavailable") {
+          setRefusal({ name: ADMISSION_UNAVAILABLE, message: "" })
         } else {
+          // A key the waitlist has never seen: an ordinary signup, not a resumption.
           toClaim()
         }
       }
@@ -195,7 +209,7 @@ export function EnterAppScreen() {
                 data-testid="enter-cancel"
                 onClick={toClaim}
               >
-                {refusal.name === UNPAID_REGISTRATION ? "Continue signing up" : "Cancel sign-in"}
+                {refusal.name === QUEUED_REGISTRATION ? "Continue signing up" : "Cancel sign-in"}
               </button>
             }
           />
