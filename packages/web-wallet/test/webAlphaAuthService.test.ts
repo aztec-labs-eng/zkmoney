@@ -200,6 +200,29 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(ceremony.assertRequests).toHaveLength(1)
   })
 
+  it("a chained assertion carrying signed extension bytes is not reused for the setup witness", async () => {
+    const { service, ceremony } = laptop({ prfAtCreate: false, extensionBytes: 10 })
+    const result = await service.createPasskey("@alice")
+    expect(ceremony.assertRequests).toHaveLength(1)
+    // The held assertion signed more than the witness carries, so setup asks for a fresh one that
+    // sends no salts — and therefore carries nothing past the header.
+    await result.authProvider.createAuthWit(await computeIntentsOnlySignatureHash([]))
+    expect(ceremony.assertRequests).toHaveLength(2)
+    const fresh = ceremony.assertRequests[1]!
+    expect(fresh.prfFirstSalt).toBeUndefined()
+    expect(fresh.prfSecondSalt).toBeUndefined()
+  })
+
+  it("an incompatible held assertion is spent once: the next witness does not re-examine it", async () => {
+    const { service, ceremony } = laptop({ prfAtCreate: false, extensionBytes: 10 })
+    const result = await service.createPasskey("@alice")
+    const hash = await computeIntentsOnlySignatureHash([])
+    await result.authProvider.createAuthWit(hash)
+    await result.authProvider.createAuthWit(hash)
+    // One assertion for the chain, then one per witness — never a re-run of the discarded one.
+    expect(ceremony.assertRequests).toHaveLength(3)
+  })
+
   it("no PRF from create nor the chained assertion is a hard stop, and the next attempt is fresh", async () => {
     const { service, ceremony } = laptop({ prfAtCreate: false, prfAtAssert: false })
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({ name: "NoPrfError" })

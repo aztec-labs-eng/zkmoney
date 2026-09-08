@@ -49,6 +49,7 @@ import {
   type RecoverPasskeyResult,
   type RecoveryMetadata,
   type WebAuthnSignResult,
+  WITNESS_AUTHENTICATOR_DATA_LEN,
   WebAuthnAlphaAuthProvider,
   computeIntentsOnlySignatureHash,
   deriveMskFromPrfOutput,
@@ -275,8 +276,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
       async (challenge: Buffer) => {
         if (held && held.challenge.equals(challenge)) {
           const { result } = held
+          // Spent either way: a result the witness cannot carry is dropped rather than kept for a
+          // later attempt that would reach the same verdict.
           held = undefined
-          return result
+          // The witness carries the fixed authenticator-data header and nothing after it. An
+          // authenticator that signed extension output past that header signed a longer message
+          // than the account contract reconstructs, so its signature would not verify. A fresh
+          // assertion sends no PRF salts, so it carries no extension output to trip on.
+          if (result.authenticatorData.length === WITNESS_AUTHENTICATOR_DATA_LEN) return result
         }
         return sign(challenge)
       },

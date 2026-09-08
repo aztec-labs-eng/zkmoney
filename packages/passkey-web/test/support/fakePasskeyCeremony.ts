@@ -73,6 +73,13 @@ export type FakeCeremonyOptions = {
   aaguid?: string
   /** The transports the create response reports; absent by default, and never on an assertion. */
   transports?: readonly string[]
+  /**
+   * Bytes of signed extension output appended to the authenticator-data header, as an authenticator
+   * that answers a PRF request with `hmac-secret` would. They go in before the signature is made,
+   * so the response really is signed over the longer buffer — appending them afterwards would
+   * describe a signature no authenticator produces.
+   */
+  extensionBytes?: number
 }
 
 /** Deterministic authenticator: real P-256 signatures, PRF from a per-credential secret. */
@@ -137,8 +144,11 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
   private authData(): Uint8Array {
     const be = this.backupEligible()
     if (be === undefined) return new Uint8Array(20)
-    const buf = crypto.getRandomValues(new Uint8Array(37))
-    buf[32] = be ? 0x1d : 0x05
+    const extra = this.opts.extensionBytes ?? 0
+    const buf = crypto.getRandomValues(new Uint8Array(37 + extra))
+    // Flags: bit 7 marks extension data present, which is what makes the trailing bytes signed
+    // content rather than padding.
+    buf[32] = (be ? 0x1d : 0x05) | (extra > 0 ? 0x80 : 0)
     return buf
   }
 
