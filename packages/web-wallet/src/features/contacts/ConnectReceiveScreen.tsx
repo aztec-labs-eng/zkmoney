@@ -118,7 +118,7 @@ export function ConnectReceiveScreen() {
                 size={72}
                 style={{ margin: "0 auto" }}
               />
-              <div style={{ fontSize: 22, fontWeight: 700, marginTop: 12 }}>{handle}</div>
+              <div className="ww-connect__identity" style={{ fontSize: 22, fontWeight: 700, marginTop: 12 }}>{handle}</div>
               <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 2 }}>
                 {verified ? "Verified on zk.money" : "Unverified"}
               </div>

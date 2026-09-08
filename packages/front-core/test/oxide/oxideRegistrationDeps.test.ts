@@ -101,7 +101,6 @@ describe("fetchSignupResolverOperator", () => {
   const LIVE_TUPLE = {
     accountMetadataRegistry: "0x0000000000000000000000000000000000000011",
     pool: "0x0000000000000000000000000000000000000002",
-    depositFeeStore: "0x0000000000000000000000000000000000000003",
     resolverGatewayUrl: "https://gw.example",
   } as unknown as OxideEnvTuple
 
@@ -119,7 +118,6 @@ describe("fetchSignupResolverOperator", () => {
     )
     expect(sdkMocks.selectManifestResolverOperator).toHaveBeenCalledWith(records, {
       pool: LIVE_TUPLE.pool,
-      depositFeeStore: LIVE_TUPLE.depositFeeStore,
       resolverGatewayUrl: LIVE_TUPLE.resolverGatewayUrl,
       preferredOwner: PREFERRED_RESOLVER_OWNER,
       failOnAmbiguousMatch: false,
@@ -127,7 +125,7 @@ describe("fetchSignupResolverOperator", () => {
   })
 
   it("throws before any read when the manifest lacks the resolver-selection surface", async () => {
-    const tuple = { ...LIVE_TUPLE, depositFeeStore: undefined } as unknown as OxideEnvTuple
+    const tuple = { ...LIVE_TUPLE, pool: undefined } as unknown as OxideEnvTuple
     await expect(fetchSignupResolverOperator({} as never, tuple, Network.TESTNET)).rejects.toThrow(
       /resolver-selection surface/,
     )

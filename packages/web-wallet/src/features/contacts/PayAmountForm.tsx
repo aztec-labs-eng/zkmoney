@@ -41,6 +41,7 @@ export function PayAmountForm({
           placeholder="$0.00"
           inputMode="decimal"
           autoFocus
+          className="ww-autofocus"
           value={amount}
           onChange={onAmount}
           onSubmit={go}

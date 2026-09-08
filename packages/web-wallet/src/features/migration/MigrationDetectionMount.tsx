@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 /**
  * Boot-time migration detection: pop the "Migration detected" modal when the signed-in account
  * still holds residual funds on a retired oxide deployment (`probeAccountResiduals`). Mounted
@@ -128,17 +129,8 @@ export function MigrationDetectionMount() {
   if (dismissed || residuals.length === 0) return null
 
   return (
-    <div
-      className="ww-modal-overlay"
-      onClick={() => {
-        if (!migrating) setDismissed(true)
-      }}
-    >
-      <div
-        className="ww-modal"
-        data-testid="migration-detected-modal"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal variant="bare" label="Migration detected" onClose={migrating ? undefined : () => setDismissed(true)}>
+      <div data-testid="migration-detected-modal">
         <h2>Migration detected</h2>
         <p>
           Your funds live on a retired deployment. Migrate them to keep everything in one place.
@@ -172,6 +164,6 @@ export function MigrationDetectionMount() {
           </button>
         ) : null}
       </div>
-    </div>
+    </Modal>
   )
 }

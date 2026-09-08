@@ -146,7 +146,6 @@ describe("ContractService", () => {
       accountFactory: "0xb22f566d8dc7b00d26fe4269e671a4afddce4999",
       entryPoint: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
       ensDomain: "oxide.eth",
-      depositFeeStore: "0x3333333333333333333333333333333333333333",
       resolverGatewayUrl: "https://resolver.oxide.example/gateway",
     }
     const prodManifest = { schemaVersion: "4", deployments: [prodEntry] }

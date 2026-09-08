@@ -229,6 +229,10 @@ async function submitSponsoredWithdrawalFlow(
       swapEscrowFactory,
       output: swapOutput,
       l1Recipient: recipient,
+      // The address the swap output was going to anyway, so a route that cannot deliver leaves the
+      // funds recoverable by the same person. Already committed as `recipient` in these same args,
+      // so naming it twice reveals nothing further.
+      recoveryAddress: recipient,
       amount: parseUnits(amountDisplay, DEFAULT_DECIMALS),
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,

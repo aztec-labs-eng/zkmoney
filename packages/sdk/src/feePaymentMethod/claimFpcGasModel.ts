@@ -21,7 +21,7 @@
  *     the measured table to the gas, and their budgets carry no headroom.
  *   - Spends (transfer, withdraw, paylink deposit): the oxide token spends notes through a recursion
  *     ladder, so these are budgeted at the ladder's sponsored maximum plus publish_da at its cap.
- *   - Txs with public calls (broadcast_sipa, paylink claims): priced as whole txs at AVM rates plus
+ *   - Txs with public calls (broadcast_sipa_*, paylink claims): priced as whole txs at AVM rates plus
  *     the measured AVM execution gas; the entry then covers whatever the base and the other entries
  *     in the batch do not.
  */
@@ -215,8 +215,9 @@ export const giftVoucherEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
-/** broadcast_sipa's private part: the SIPANote and its delivery log. The intent payload rides the
- * public `sipa_broadcast_event` call it enqueues (sipa_broadcaster main.nr). */
+/** A broadcast's private part: the SIPANote and its delivery log. The intent payload rides the
+ * public `sipa_broadcast_event` call it enqueues (sipa_broadcaster main.nr), so one shape serves
+ * every `broadcast_sipa_*` tier — the tiers differ in circuit size, not in metered gas. */
 export const sipaBroadcastEffects = (): SideEffects => ({
   nullifiers: 0,
   noteHashes: 1,
