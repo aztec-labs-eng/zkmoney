@@ -1,3 +1,4 @@
+import { parseAmount } from "../../ui/format"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
@@ -101,7 +102,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   useProvingOutcome(phase === "working" && mode === "send", "send", stage)
 
-  const parsed = Number.parseFloat(amount)
+  const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.

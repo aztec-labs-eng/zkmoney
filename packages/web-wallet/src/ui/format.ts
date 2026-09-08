@@ -5,6 +5,15 @@ export function shortAddr(value: string): string {
   return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
 }
 
+/**
+ * Typed amount as a number, or NaN unless it is a plain non-negative decimal (`12`, `1.5`, `.5`).
+ * The same text is later fed to viem's `parseUnits`, which throws on anything else (`2-`, `1e3`, spaces),
+ * so screens gate on this rather than on the lenient `parseFloat`.
+ */
+export function parseAmount(text: string): number {
+  return /^(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : NaN
+}
+
 /** `$12.34` — two-decimal dollars for a whole-token (USD-pegged) display amount. */
 export function usd(amount: number): string {
   return `$${amount.toFixed(2)}`

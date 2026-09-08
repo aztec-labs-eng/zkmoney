@@ -5,7 +5,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { shortAddr, usdFigure } from "../../ui/format"
+import { parseAmount, shortAddr, usdFigure } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useCopy } from "../../ui/hooks"
@@ -90,7 +90,7 @@ export function DepositFromWalletModal({
   const balance = useL1TokenBalance({ account: l1.account, wrongChain: l1.wrongChain })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
 
-  const parsed = Number.parseFloat(amount)
+  const parsed = parseAmount(amount)
   const minimum = 1
   const valid = Number.isFinite(parsed) && parsed >= minimum
   // The typed amount is what lands; the wallet is charged that plus the fee.

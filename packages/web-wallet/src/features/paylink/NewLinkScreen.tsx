@@ -26,7 +26,7 @@ import {
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
-import { usd } from "../../ui/format"
+import { parseAmount, usd } from "../../ui/format"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -85,7 +85,7 @@ export function NewLinkScreen() {
     }
   }, [phase, handOff])
 
-  const parsed = Number.parseFloat(amount)
+  const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed >= MIN_AMOUNT
   const trimmedEmail = email.trim()
   // Minimal address-shape check; the SDK enforces the 64-byte cap at create.
