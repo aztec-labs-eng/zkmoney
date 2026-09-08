@@ -40,7 +40,7 @@
     },
     {
       "path": "packages/front-core/test/recentContacts.test.ts",
-      "sha256": "84c106e6b93b9981979d240c7714f351d627cdaa8ec4908f890d018be38bd8e1"
+      "sha256": "e158355a41455b3eaa54143490b3580afd6c005c6d5cbceb4ff856ccc98f7a11"
     },
     {
       "path": "packages/web-wallet/test/inlineContactSearch.test.tsx",
