@@ -7,6 +7,7 @@ import {
 } from "@obsidion/front-core"
 import { ContactRow, GradientText, avatarColors } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
+import { useShellActions } from "../../ui/AppShell"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack } from "../../ui/hooks"
 import { TagSearchBar } from "./TagSearchBar"
@@ -45,6 +46,7 @@ function ContactGroup({ label, contacts, phone }: {
 export function ContactsScreen() {
   const { contacts } = useContactsDirectory()
   const phone = usePhoneLayout()
+  const { openScanner, scannerAvailable } = useShellActions()
   const back = useBack("/")
   const sources = useContactActivity(phone)
   const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
@@ -66,6 +68,12 @@ export function ContactsScreen() {
       {phone && (
         <div className="ww-contacts__search">
           <TagSearchBar />
+          {scannerAvailable && (
+            <button type="button" className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
+              aria-label="Scan QR code" onClick={openScanner}>
+              <PhoneIcon name="scan" size={20.16} color="#fff" />
+            </button>
+          )}
         </div>
       )}
       <MessagingBanner />

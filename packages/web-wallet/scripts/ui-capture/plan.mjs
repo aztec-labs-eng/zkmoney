@@ -1,4 +1,5 @@
 import { urlAtOrigin, viewportFrom } from "./capture-support.mjs"
+import { cameraStep } from "./camera.mjs"
 
 export const PHONE_PRESETS = ["390x844", "402x879", "390x667"]
 export const FIXTURE_TIME = "2026-09-01T12:00:00.000Z"
@@ -37,6 +38,7 @@ export async function runStep(page, step, context) {
   const timeout = context.timeout
   const locator = () => locatorFor(page, step)
   switch (step.action) {
+    case "camera": await cameraStep(page, step); return
     case "goto":
       await page.goto(urlAtOrigin(context.base, step.path), { waitUntil: "domcontentloaded", timeout })
       return

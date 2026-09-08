@@ -528,6 +528,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.0.0
         version: 19.1.11(@types/react@19.1.17)
+      jsdom:
+        specifier: ^25.0.1
+        version: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       react:
         specifier: 19.2.0
         version: 19.2.0
@@ -543,6 +546,9 @@ importers:
       vite:
         specifier: ^6.0.11
         version: 6.4.3(@types/node@22.19.20)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+      vitest:
+        specifier: ^2.1.5
+        version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)
 
   packages/desktop-download-web:
     dependencies:
@@ -1296,6 +1302,9 @@ importers:
       '@xmtp/browser-sdk':
         specifier: 7.0.0
         version: 7.0.0(@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       react:
         specifier: 19.2.0
         version: 19.2.0
@@ -1339,9 +1348,6 @@ importers:
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
-      jsqr:
-        specifier: 1.4.0
-        version: 1.4.0
       typescript:
         specifier: 5.7.3
         version: 5.7.3

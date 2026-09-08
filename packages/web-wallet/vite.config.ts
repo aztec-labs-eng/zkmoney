@@ -6,7 +6,7 @@ import { defineConfig, loadEnv, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
-import { assertCampaignEnv, campaignOriginFrom } from "./src/config/campaignOrigin"
+import { assertCampaignEnv } from "./src/config/campaignOrigin"
 
 const require = createRequire(import.meta.url)
 
@@ -108,13 +108,9 @@ const wasmContentType: Plugin = {
   },
 }
 
-const BRIDGE_PATH = "/bridge.html"
-const pathOf = (url: string | undefined) => (url ?? "").split("?")[0]
-
 // The same site-wide gate `middleware.ts` applies on Vercel, so a locally served build behaves like
 // the deployment. Off unless BASIC_AUTH_USER is exported into the shell — vite's `.env` files feed
-// `import.meta.env`, not `process.env`, so a value in `.env.production` would not reach this. The
-// bridge page is exempt, as on the deployed host: a frame cannot answer a 401.
+// `import.meta.env`, not `process.env`, so a value in `.env.production` would not reach this.
 const basicAuthGate: Plugin = {
   name: "basic-auth-gate",
   configureServer: gateServer,
@@ -123,27 +119,11 @@ const basicAuthGate: Plugin = {
 
 function gateServer(server: { middlewares: Connect.Server }) {
   server.middlewares.use((req, res, next) => {
-    if (pathOf(req.url) === BRIDGE_PATH) return next()
     if (checkBasicAuth(req.headers.authorization) !== "challenge") return next()
     res.statusCode = 401
     res.setHeader("WWW-Authenticate", BASIC_AUTH_CHALLENGE)
     res.end("Authentication required")
   })
-}
-
-// The deployed host serves `/bridge.html` frameable by the campaign origin and nothing else (a
-// dedicated response-headers policy on that path); dev and preview do the same so the local pair
-// exercises the real header.
-function bridgeFrameHeaders(campaignOrigin: string): Plugin {
-  const install = (server: { middlewares: Connect.Server }) => {
-    server.middlewares.use((req, res, next) => {
-      if (campaignOrigin && pathOf(req.url) === BRIDGE_PATH) {
-        res.setHeader("Content-Security-Policy", `frame-ancestors ${campaignOrigin}`)
-      }
-      next()
-    })
-  }
-  return { name: "bridge-frame-headers", configureServer: install, configurePreviewServer: install }
 }
 
 // Vite 8's Rolldown bundler handles aztec.js's web workers and .wasm assets
@@ -195,7 +175,6 @@ export default defineConfig(({ mode }) => {
       sqliteRuntimeAssets,
       wasmContentType,
       basicAuthGate,
-      bridgeFrameHeaders(campaignOriginFrom(env.VITE_CAMPAIGN_URL)),
       // Bakes the config profile into the bundle and emits build-target.json.
       bakedConfigProfile(),
     ],
@@ -207,7 +186,8 @@ export default defineConfig(({ mode }) => {
     // ("does not provide an export named 'contentTypeToString'").
     optimizeDeps: {
       exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk", "@xmtp/content-type-primitives"],
-      include: ["@xmtp/proto"],
+      // The lazy module worker needs jsQR’s CommonJS entry before its first camera frame.
+      include: ["@xmtp/proto", "jsqr"],
     },
     server: {
       headers: crossOriginIsolation,

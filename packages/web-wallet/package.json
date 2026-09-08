@@ -12,6 +12,7 @@
     "typecheck": "pnpm run build:passkey-web && tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "pnpm run build:passkey-web && vitest run",
     "test:watch": "pnpm run build:passkey-web && vitest",
+    "test:scan-qr": "vitest run --config vitest.scan-qr.config.ts",
     "sandbox:up": "../../scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "../../scripts/dev-env/sandbox-down.sh",
     "test:e2e": "playwright test",
@@ -26,7 +27,8 @@
     "test:e2e:handoff-bridge": "playwright test -c playwright.bridge.config.ts",
     "test:iac:viewer": "node --test ../../iac/modules/backend-tier/modules/web-wallet/function/viewer-request.test.mjs",
     "ui:capture": "node scripts/ui-capture/capture.mjs",
-    "test:ui-capture": "node --test scripts/ui-capture/test/*.test.mjs",
+    "test:ui-capture": "node --test --test-concurrency=1 scripts/ui-capture/test/*.test.mjs",
+    "test:contacts-layout": "node --test --test-concurrency=1 test/browser/contactsGeometry.browser.mjs",
     "test:qr": "vitest run --config vitest.qr.config.ts"
   },
   "dependencies": {
@@ -49,6 +51,7 @@
     "@rainbow-me/rainbowkit": "^2.2.11",
     "@tanstack/react-query": "^5",
     "@xmtp/browser-sdk": "7.0.0",
+    "jsqr": "1.4.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-router-dom": "^6.30.0",
@@ -65,7 +68,6 @@
     "@vitejs/plugin-react": "^6.0.1",
     "buffer": "^6.0.3",
     "jsdom": "^25.0.1",
-    "jsqr": "1.4.0",
     "typescript": "5.7.3",
     "vite": "^8.0.10",
     "vite-plugin-node-polyfills": "^0.28.0",

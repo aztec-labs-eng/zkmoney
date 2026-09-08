@@ -18,7 +18,7 @@ function Sheet({
       <div className="ww-modal__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-      <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+      <GradientText className="ww-feedback__title" gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
         {title}
       </GradientText>
       {children}
