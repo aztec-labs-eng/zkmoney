@@ -332,6 +332,8 @@ async function registrationCandidate(
 ): Promise<SipaRecoverCandidate | null> {
   const pending = registrationRecordForSipa(record.sipaAddress)
   if (!pending) return null
+  // A record from before the intent committed its payment cannot re-derive its address.
+  if (pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const config = getConfig()
@@ -346,7 +348,8 @@ async function registrationCandidate(
     owner: pending.account as Address,
     nameHash: pending.nameHash,
     l2Address: pending.l2Address,
-    beneficiaryId: pending.beneficiaryId,
+    fee: BigInt(pending.fee),
+    beneficiary: pending.beneficiary as Address,
     masterSecret: msk,
   })
   return {
