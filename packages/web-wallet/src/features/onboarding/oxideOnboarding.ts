@@ -64,7 +64,7 @@ import type { CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { awaitHandoffMaterial } from "../../platform/storage/handoffMaterial"
-import { handoffAnchorTiers, recoveryAnchorTiers, requireResolved } from "./recoveryProbes"
+import { anchorTiers, requireResolved } from "./recoveryProbes"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 export type ClaimStatus = "reserved" | "claimed"
@@ -73,8 +73,15 @@ export type EnterResult =
   | { entered: true; handle: string; address: string; account: ObsidionAccount }
   /** The passkey's predicted account has no Registry record: a nameless account, or onboarding
    *  died before the claim. The caller decides — nameless re-entry needs the recovered account
-   *  and the bootstrap key for the admission check. */
-  | { entered: false; reason: "unclaimed"; account: ObsidionAccount; bootstrap: PrivateKeyAccount }
+   *  and the bootstrap key for the admission check, and `anchor` says which record vouched for the
+   *  key, since only the campaign's names a signup whose deposit never landed. */
+  | {
+      entered: false
+      reason: "unclaimed"
+      account: ObsidionAccount
+      bootstrap: PrivateKeyAccount
+      anchor: string
+    }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
   | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
   /** No anchor named either candidate key. Nothing was committed or written. */
@@ -349,7 +356,7 @@ export async function resolveHandoff(
   gate: CeremonyGate,
 ): Promise<ResolvedHandoff> {
   const deriveAddress = deriveAddressWith(wallet)
-  const tiers = await handoffAnchorTiers(config)
+  const tiers = await anchorTiers(config)
   const decide = async (recovered: RecoverPasskeyResult) => {
     const narrowed = await narrowToHint(recovered, hints, deriveAddress)
     let result = await resolveRecoveredMsk(narrowed, deriveAddress, tiers)
@@ -682,10 +689,10 @@ export async function enterWithPasskey(
   const resolved = await resolveRecoveredMsk(
     recovered,
     deriveAddressWith(wallet),
-    options.tiers ?? (await recoveryAnchorTiers(config)),
+    options.tiers ?? (await anchorTiers(config)),
   )
   if (resolved.kind === "unknown") return { entered: false, reason: "unknown" }
-  const { msk, slot } = requireResolved(resolved)
+  const { msk, slot, tier } = requireResolved(resolved)
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = usertagFor(config.rpId, recovered.credentialId)
 
@@ -701,6 +708,7 @@ export async function enterWithPasskey(
       reason: "unclaimed",
       account: unclaimed,
       bootstrap: deriveBootstrapKey(msk),
+      anchor: tier,
     }
   }
 

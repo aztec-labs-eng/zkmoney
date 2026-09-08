@@ -10,7 +10,7 @@ import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission } from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
-import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
+import { PasskeyRefusal, UNPAID_REGISTRATION, type RefusalState } from "../identity/PasskeyRefusal"
 import { PhoneSteps } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
@@ -131,6 +131,12 @@ export function EnterAppScreen() {
         claimRef.current = result.claim
         accountRef.current = result.account
         setConfirming(true)
+      } else if (result.anchor === "campaign") {
+        // Only the campaign vouched for the key: the signup exists, the deposit never landed, and
+        // there is no wallet to open yet. Saying so beats "no wallet for this passkey", which reads
+        // as a wrong passkey. /claim is where the reservation — held under this account's own
+        // bootstrap key — is picked back up.
+        setRefusal({ name: UNPAID_REGISTRATION, message: "" })
       } else {
         // No Registry record: a nameless account re-enters when admission allows (same decision
         // as at signup); anyone still in line goes to /claim, whose steps handle the wait.
@@ -189,7 +195,7 @@ export function EnterAppScreen() {
                 data-testid="enter-cancel"
                 onClick={toClaim}
               >
-                Cancel sign-in
+                {refusal.name === UNPAID_REGISTRATION ? "Continue signing up" : "Cancel sign-in"}
               </button>
             }
           />

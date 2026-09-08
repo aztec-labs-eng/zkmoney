@@ -8,9 +8,22 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 
 export type { RefusalState }
 
+/**
+ * The name the sign-in screen keys a signup that was never paid for. Not an error the ceremony can
+ * raise: the passkey worked, and what is missing is the deposit.
+ */
+export const UNPAID_REGISTRATION = "UnpaidRegistrationError"
+
 /** The wallet's own refusal beside the shared rows: raised by onboarding, keyed by name like the rest. */
 const WALLET_ROWS: Record<string, RefusalRow> = {
   PasskeyMismatchError: { title: "This passkey opens a different account", retry: true },
+  [UNPAID_REGISTRATION]: {
+    title: "Your tag is reserved, not paid for",
+    retry: false,
+    message:
+      "This passkey signed up, but no deposit has landed for it yet, so there is no wallet to " +
+      "open. Pick your tag again to get the address to send to.",
+  },
 }
 
 export function refusalFor(error: { name: string }): RefusalRow {

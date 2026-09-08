@@ -29,29 +29,23 @@ vi.mock("../src/features/identity/admission", () => ({
   verifyAdmission: vi.fn(),
 }))
 
-const { campaignCandidateProbe, handoffAnchorTiers, recoveryAnchorTiers, requireResolved } =
-  await import("../src/features/onboarding/recoveryProbes")
+const { campaignCandidateProbe, anchorTiers, requireResolved } = await import(
+  "../src/features/onboarding/recoveryProbes"
+)
 
-describe("recoveryAnchorTiers", () => {
-  it("is the Registry record and nothing else", async () => {
-    const tiers = await recoveryAnchorTiers({} as never)
-    expect(tiers.map((t) => t.name)).toEqual(["registry"])
-    expect(tiers[0]!.probes).toHaveLength(1)
-  })
-})
-
-describe("handoffAnchorTiers", () => {
+describe("anchorTiers", () => {
   it("adds the campaign's signup record after the Registry wherever a campaign is configured, gate or no gate", async () => {
     const withCampaign = {
       campaignUrl: "https://launch.test.invalid",
       admissionGate: false,
     } as never
-    expect((await handoffAnchorTiers(withCampaign)).map((t) => t.name)).toEqual([
-      "registry",
-      "campaign",
-    ])
-    const none = { campaignUrl: "", admissionGate: false } as never
-    expect((await handoffAnchorTiers(none)).map((t) => t.name)).toEqual(["registry"])
+    expect((await anchorTiers(withCampaign)).map((t) => t.name)).toEqual(["registry", "campaign"])
+  })
+
+  it("is the Registry record and nothing else where no campaign is configured", async () => {
+    const tiers = await anchorTiers({ campaignUrl: "", admissionGate: false } as never)
+    expect(tiers.map((t) => t.name)).toEqual(["registry"])
+    expect(tiers[0]!.probes).toHaveLength(1)
   })
 })
 

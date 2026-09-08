@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   enterWithPasskey: vi.fn(),
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
+  saveWalletIdentity: vi.fn(),
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -43,7 +44,9 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
 }))
 vi.mock("../src/features/identity/admission", () => ({ checkAdmission: vi.fn() }))
-vi.mock("../src/features/identity/walletIdentity", () => ({ saveWalletIdentity: vi.fn() }))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  saveWalletIdentity: h.saveWalletIdentity,
+}))
 vi.mock("../src/features/paylink/claimStash", () => ({ peekClaimStash: () => undefined }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
@@ -160,6 +163,27 @@ describe("EnterAppScreen refusals", () => {
     expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
     expect(container.textContent).not.toMatch(/create/i)
     expect(navigatedToClaim()).toBe(false)
+  })
+
+  it("a signup only the campaign vouches for says the deposit is missing, not the passkey", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unclaimed",
+      anchor: "campaign",
+      account: { getAddress: () => ({ toString: () => "0xacc" }) },
+      bootstrap: {},
+    })
+    await render()
+    expect(refused()?.dataset.reason).toBe("UnpaidRegistrationError")
+    expect(container.textContent).toContain("no deposit has landed")
+    expect(container.textContent).not.toContain("No wallet was found")
+    // The wallet is not opened and nothing navigates on its own: the exit is the way on.
+    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(navigatedToClaim()).toBe(false)
+
+    await act(async () => byTestId("enter-cancel")!.click())
+    await flush()
+    expect(navigatedToClaim()).toBe(true)
   })
 
   it("an anchor that could not answer is reported and still keeps the user off /claim", async () => {
