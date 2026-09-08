@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react"
 import { defineConfig, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
+import { bakedConfigProfile } from "./bakedConfigProfile.js"
 
 const require = createRequire(import.meta.url)
 
@@ -133,12 +134,34 @@ function gateServer(server: { middlewares: Connect.Server }) {
 // lazy PXE client's dynamic imports, killing an in-flight sync/prove. Excluding
 // them instead breaks CJS interop (detect-node). Long wallet flows must run
 // against `pnpm build && pnpm preview` (no optimizer); the e2e scripts do.
+// VITE_PROFILER=true is the only build that carries the profiler, and it downlevels. Zone.js sees an await boundary only when
+// async/await is compiled to a generator driven by a user-space `Promise.resolve().then()`: V8's
+// fast-await path resumes a native async function without ever calling that, and the profiler's
+// spans then all land as roots. `chrome54` is the newest engine predating async/await, so it forces
+// exactly that lowering, and it lowers the whole bundle — a dep that keeps native async/await
+// breaks the chain on its own. A browser target rather than an `esNNNN` one because the wallet and
+// aztec are full of `10n`: the chunk pass downgrades an un-lowerable BigInt literal to a warning,
+// where an ES target refuses the build outright.
+//
+// This is `build.target` alone, so it is a whole-bundle pass over the emitted chunks — `oxc.target`
+// would lower the same code per module but hard-fails on those BigInt literals, and it is the
+// dev-server path anyway, which long wallet flows already cannot use (see optimizeDeps below).
+// Profile against `pnpm build && pnpm preview`.
+//
+// The lowering is not free: a profiling build's absolute timings run slower than production's, so
+// read proportions from it and compare only against another profiling build, never against a
+// production one.
+//
+// Reads process.env, not import.meta.env: this is the config that BAKES the latter.
+const buildTarget = process.env.VITE_PROFILER === "true" ? "chrome54" : undefined
+
 export default defineConfig({
   // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
   // builds emit circuit/oracle traces.
   define: {
     "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
   },
+  ...(buildTarget ? { build: { target: buildTarget } } : {}),
   plugins: [
     react(),
     nodePolyfills({ include: ["buffer", "assert", "util"] }),
@@ -146,6 +169,8 @@ export default defineConfig({
     sqliteRuntimeAssets,
     wasmContentType,
     basicAuthGate,
+    // Bakes the config profile into the bundle and emits build-target.json.
+    bakedConfigProfile(),
   ],
   // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
   // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
@@ -155,7 +180,8 @@ export default defineConfig({
   // ("does not provide an export named 'contentTypeToString'").
   optimizeDeps: {
     exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk", "@xmtp/content-type-primitives"],
-    include: ["@xmtp/proto"],
+    // The lazy module worker needs jsQR’s CommonJS entry before its first camera frame.
+    include: ["@xmtp/proto", "jsqr"],
   },
   server: {
     headers: crossOriginIsolation,

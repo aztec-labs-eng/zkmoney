@@ -85,7 +85,7 @@ export class SplitPaylinkProcessor extends BasePaylinkProcessor {
       memberCount,
       SPLIT_MODE_CODES[args.mode ?? "multisig"],
       args.threshold,
-      args.until_claimable,
+      args.window.untilClaimable,
       args.token,
     ] as unknown as FieldLike[]
   }

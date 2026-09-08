@@ -29,12 +29,18 @@ jobs:
         suite:
           # ── Backend services ─────────────────────────────────────────────
           # Node-only — no Aztec, Foundry or oxide submodule.
-          - name: address-registry
-            run: cd packages/backend/address-registry && pnpm test
-
-          - name: config-service
+          - name: config-client
             build_core: true
-            run: cd packages/backend/config-service && pnpm test
+            run: cd packages/config-client && pnpm test && pnpm typecheck:test
+
+          - name: config-service-host
+            build_core: true
+            # `build` is this package's typecheck (tsc --noEmit) — the sandbox-profile generator has
+            # no other gate.
+            run: cd packages/backend/config-service && pnpm test && pnpm build
+
+          - name: oidc-jwk-cron
+            run: cd packages/backend/oidc-jwk-cron && pnpm test
 
           - name: zkmoney-api
             run: cd packages/backend/zkmoney-api && pnpm test
@@ -49,6 +55,32 @@ jobs:
           - name: core-isolation
             build_core: true
             run: node scripts/verify-core-isolation.mjs
+
+          # ── PRF salt pin ─────────────────────────────────────────────────
+          # The label and 32 bytes every wallet master key derives from live in
+          # core; this pins them, and their SHA-256 relationship, from the built output.
+          - name: core-prf-salt
+            build_core: true
+            run: pnpm --filter @obsidion/core test
+
+          # ── SDK Transfer.meta codec ──────────────────────────────────────
+          # Sandbox-free wire-format guard: the TLV encode/decode unit suite.
+          # needs_oxide only so the root install resolves the sdk's workspace deps.
+          - name: sdk-transfer-meta
+            needs_oxide: true
+            build_core: true
+            run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.test.ts
+
+          # ── Routing ──────────────────────────────────────────────────────
+          # A routing rule that stops firing looks exactly like a passing suite.
+          - name: detect-domains
+            run: node --test .github/scripts/detect-domains.test.mjs
+
+          - name: check-manifest-factory
+            run: node --test .github/scripts/check-manifest-factory.test.mjs
+
+          - name: seed-envelope
+            run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
 
           # ── Mobile wallet ────────────────────────────────────────────────
           # Needs the oxide submodule + Foundry: vitest aliases @obsidion/sdk to source,

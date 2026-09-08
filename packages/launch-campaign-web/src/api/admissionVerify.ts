@@ -4,6 +4,7 @@
 // (src/registration/campaignKeys.ts). A personal-sign over a namespaced, timestamped preimage
 // proves key possession; no session, no cookies, so the route can be CORS-open.
 
+import { CAMPAIGN_ADMISSION_PREIMAGE_PREFIX } from "@obsidion/core/constants"
 import { recoverMessageAddress } from "viem"
 import type { AdmissionState } from "../../lib/rewards/constants"
 import { dbGet, type Db } from "./db"
@@ -14,7 +15,7 @@ export const ADMISSION_VERIFY_MAX_SKEW_SECONDS = 300
 
 /** Replicated byte-identically in the wallet client; a mismatch fails the recovery, never opens. */
 export function admissionVerifyPreimage(address: string, timestamp: number): string {
-  return `OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:${address.toLowerCase()}:${timestamp}`
+  return `${CAMPAIGN_ADMISSION_PREIMAGE_PREFIX}${address.toLowerCase()}:${timestamp}`
 }
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/

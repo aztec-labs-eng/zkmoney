@@ -172,7 +172,7 @@ export const useAsset = (options?: UseAssetOptions) => {
           loadAssets({ bypassLoadingCheck: true, tokenService })
         }
       } else {
-        // TokenService is single-asset (the consolidated assertedToken) —
+        // TokenService is single-asset (the consolidated oxideToken) —
         // no token name to pass. The relayer-sender registration side effect
         // is preserved via the `relayerUrl` positional arg.
         // Generation seam: a v4-canonical device constructs the v4-origin
@@ -201,11 +201,11 @@ export const useAsset = (options?: UseAssetOptions) => {
           initialTokens = []
           for (const symbol of options.initialTokensToLoad) {
             // initialTokensToLoad carries DISPLAY symbols; map to the contract
-            // identity for address resolution. The ticker is the assertedToken's
+            // identity for address resolution. The ticker is the oxideToken's
             // display symbol, not a ContractName, and superseded tickers resolve
             // here too so a caller pinned to an older one still finds the token.
             const contractName: ContractName = isWalletTokenSymbol(symbol)
-              ? "assertedToken"
+              ? "oxideToken"
               : (symbol as ContractName)
             const addr = await ContractService.getInstance().getContractAddress(contractName)
             const constEntry = assetConstants[symbol as keyof AssetConstants]
@@ -246,37 +246,27 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
   }, [obsidionWallet, tokenService, obsidionAccount, tokenInitRetryTick])
 
-  // Background-connect the TEE signer once a `TokenService` is in place.
+  // Connect the TEE signer in the background, with no account behind it: a visitor cashing a paylink
+  // out has a signer source and no `TokenService`. The signer fans into the token service below.
   //
-  // Connect is OFF the asset-bootstrap critical path: `TokenService.create`
-  // is called above with `teeSigner=undefined`; the signer fans in via
-  // `setTeeSigner` (TokenService) and through `AssetContext` to
-  // `PaylinkService` (see `usePaylink`'s effect) once the connect resolves.
-  // While it loads, any signing op throws via `getTeeSigner()` with the
-  // "TEE signer not wired" error, which the mobile send-flow surfaces.
+  // The hook is environment-agnostic: it drives whatever `teeSignerSource` is injected. `load()`
+  // returns `undefined` for a benign skip and throws for a real failure. `subscribe` lets a source
+  // (e.g. the oxide manifest) request a reconnect; a `generation` token discards a connect
+  // superseded by a newer one.
   //
-  // The hook is environment-agnostic: it drives whatever `teeSignerSource`
-  // is injected. `load()` returns `undefined` for a benign skip and throws
-  // for a real failure. `subscribe` lets a source (e.g. the oxide manifest)
-  // request a reconnect; a `generation` token discards a connect superseded
-  // by a newer one.
+  // Failure recovery cannot lean on `subscribe` alone: the oxide client only ticks it when the
+  // manifest tuple CHANGES, so on a static manifest (sandbox, e2e) a single transient connect
+  // failure would otherwise leave the signer disconnected until app restart. A failed connect
+  // therefore self-retries with backoff (4s doubling to a 60s cap), and each attempt is bounded by
+  // a watchdog so a hung fetch also feeds the retry loop.
   //
-  // Failure recovery cannot lean on `subscribe` alone: the oxide client only
-  // ticks it when the manifest tuple CHANGES, so on a static manifest
-  // (sandbox, e2e) a single transient connect failure would otherwise leave
-  // the signer disconnected until app restart. A failed connect therefore
-  // self-retries with backoff (4s doubling to a 60s cap), and each attempt
-  // is bounded by a watchdog so a hung fetch also feeds the retry loop.
-  //
-  // Stale-clear: each connect clears state first, and the cleanup calls
-  // `tokenService.setTeeSigner(undefined)` so a prior signer cannot linger
-  // across an account / source / manifest change. In-flight signing ops
-  // resolve lazily via `getTeeSigner()`, so an op mid-proving when a roll
-  // lands fails at submit and the user retries — accepted (rolls are rare).
+  // Each connect clears the signer first, so a prior one cannot linger across a source or manifest
+  // change. In-flight signing ops resolve lazily via `getTeeSigner()`, so an op mid-proving when a
+  // roll lands fails at submit and the user retries — accepted (rolls are rare).
   const teeSignerSource = options?.teeSignerSource
   useEffect(() => {
     setTeeSignerState(undefined)
-    if (!tokenService || !teeSignerSource) return
+    if (!teeSignerSource) return
 
     let active = true
     let generation = 0
@@ -288,11 +278,9 @@ export const useAsset = (options?: UseAssetOptions) => {
         clearTimeout(retryTimer)
         retryTimer = null
       }
-      // Clear first so a prior signer cannot linger across a reconnect (a
-      // manifest roll fires `subscribe` → `connect` without re-running the
-      // effect, so the cleanup below does not run between attempts).
+      // A manifest roll fires `subscribe` → `connect` without re-running the effect, so the clear
+      // happens here, per attempt.
       setTeeSignerState(undefined)
-      tokenService.setTeeSigner(undefined)
       try {
         const signer = await withTimeout(
           teeSignerSource.load(),
@@ -308,7 +296,6 @@ export const useAsset = (options?: UseAssetOptions) => {
           source: teeSignerSource.label,
         })
         setTeeSignerState(signer)
-        tokenService.setTeeSigner(signer)
       } catch (err) {
         if (!active || gen !== generation) return
         const delay = Math.min(4000 * 2 ** retryAttempt, 60_000)
@@ -328,11 +315,16 @@ export const useAsset = (options?: UseAssetOptions) => {
       active = false
       if (retryTimer) clearTimeout(retryTimer)
       unsubscribe?.()
-      // Supported clear path on ServiceBase — drop a stale signer if the
-      // service instance is reused after a config switch.
-      tokenService.setTeeSigner(undefined)
     }
-  }, [tokenService, teeSignerSource])
+  }, [teeSignerSource])
+
+  // Fan the connected signer into the token service; the cleanup drops it from the service that
+  // held it, so a stale signer never survives a reconnect or a service reused after a config switch.
+  useEffect(() => {
+    if (!tokenService || !teeSigner) return
+    tokenService.setTeeSigner(teeSigner)
+    return () => tokenService.setTeeSigner(undefined)
+  }, [tokenService, teeSigner])
 
   // Keep track of all tokens
   useEffect(() => {
@@ -446,7 +438,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       refreshDebounceRef.current = setTimeout(async () => {
         if (cancelled) return
         try {
-          const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+          const tokenAddr = await ContractService.getInstance().getContractAddress("oxideToken")
           if (!tokenAddr) return
           const walletAsset = assetConstants.DAI
           await loadAssets({
@@ -533,7 +525,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       refreshDebounceRef.current = setTimeout(async () => {
         if (cancelled) return
         try {
-          const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
+          const tokenAddr = await ContractService.getInstance().getContractAddress("oxideToken")
           if (!tokenAddr) return
           const walletAsset = assetConstants.DAI
           await loadAssets({
@@ -573,7 +565,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   // the asset set. An upgraded install can carry a pre-cutover row against the
   // current token address with 6-dp decimals (it touched staging on a 6-dp
   // build); left alone that wins in createAssetWithBalance and mis-scales
-  // paylink escrow amounts by 10^12. Scoped to the active assertedToken address
+  // paylink escrow amounts by 10^12. Scoped to the active oxideToken address
   // ONLY — a symbol/name match would wrongly rewrite a legitimately different
   // old-address record. Best-effort: any failure (address unresolved, storage
   // error) is swallowed so a refresh can never block asset loading.
@@ -588,7 +580,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     const network = currentNetwork?.type
     if (!network) return
     try {
-      const activeAddress = await ContractService.getInstance().getContractAddress("assertedToken")
+      const activeAddress = await ContractService.getInstance().getContractAddress("oxideToken")
       if (!activeAddress) return
       const addressStr = activeAddress.toString()
       const liveDecimals = tokenDecimalsForNetwork(network)
@@ -823,12 +815,12 @@ export const useAsset = (options?: UseAssetOptions) => {
     return isSameAccount
   }
 
-  // Refresh balances when an incoming XMTP-driven transfer is written into
-  // the local store. `incomingTransfer` fires from
+  // Refresh balances when an incoming transfer is written into the local
+  // store. `incomingTransfer` fires from
   // `TransactionStore.addIncomingTokenTransaction` after the lock-protected
   // write, by which point the recipient's PXE has already ingested the
-  // spendable note (via the verifier adapter's `offchain_receive` simulate
-  // + `registerSender` setup). Without this subscription, the home/asset
+  // spendable note (the scanner's `getPrivateEvents` call syncs PXE
+  // first). Without this subscription, the home/asset
   // balance stays at whatever the last `loadAssets` call cached, and the
   // user has to pull-to-refresh or restart to see the new amount.
   //

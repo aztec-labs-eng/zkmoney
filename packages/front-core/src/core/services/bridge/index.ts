@@ -8,11 +8,15 @@ export type {
   WithdrawalCancelReason,
   WithdrawalPhase,
   WithdrawalProvenance,
+  WithdrawalDeployment,
   WithdrawalRecord,
 } from "./types"
 
-export { withdrawalAmounts } from "./withdrawalAmounts"
-export type { WithdrawalAmounts } from "./withdrawalAmounts"
+export { swapWithdrawalAmounts, withdrawalAmounts } from "./withdrawalAmounts"
+export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmounts"
+
+export { withdrawalRecipients } from "./withdrawalRecipients"
+export type { WithdrawalRecipients } from "./withdrawalRecipients"
 
 export { WITHDRAWAL_STEPS, withdrawalStepIndex } from "./withdrawalSteps"
 export type { WithdrawalStep } from "./withdrawalSteps"

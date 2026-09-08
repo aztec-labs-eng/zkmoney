@@ -136,7 +136,7 @@ export function BootSplash() {
       }}
     >
       <Spinner size={28} />
-      <span style={{ color: "var(--text-secondary)" }}>Starting private environment…</span>
+      <span style={{ color: "var(--text-secondary)" }}>Loading zk.money…</span>
     </div>
   )
 }

@@ -4,34 +4,38 @@
  * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
-import type { Address, Hex, PublicClient } from "viem"
+import { type Address, type Hex, type PublicClient } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   type R1PublicKeyArg,
   type SipaDeployArgs,
   getAccountNonce,
   getAuthKeys,
-  getUser,
   getUserOpHash,
+  getUserRecord,
+  hasUserRecord,
   predictAccountAddress,
   predictSIPA,
+  readAccountMetadataRegistry,
+  readNameOf,
   readUserAddress,
 } from "@oxide/l1-contracts"
-import type { OxideEnvTuple, RegistrationRecord } from "@obsidion/core/types"
+import type { OxideEnvTuple, RegistrationIntent } from "@obsidion/core/types"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import {
   MAX_NONCE,
   Network,
   SipaSelfResolver,
-  fetchSipaResolverRecords,
+  fetchSipaResolverOperators,
   readDepositFee,
   readFundingTransfers,
+  readSipaFundingStatus,
   readRegistrationSIPAImplementation,
   readSweepEvents,
   resolverSelectionPolicy,
-  selectManifestSipaResolver,
-  type SipaResolverRecord,
+  selectManifestResolverOperator,
+  type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
@@ -43,72 +47,80 @@ import type {
   RegistrationSipaDeriver,
 } from "./oxideRegistration"
 import { deriveStealthKey } from "./oxideAccountKeys"
-import { encodeRegistrationData, registrationCommitment } from "./oxideRegistrationData"
+import {
+  encodeRegistrationData,
+  encodeUserRecord,
+  registrationCommitment,
+} from "./oxideRegistrationData"
 import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 
 /**
- * The resolver owner to record into `User.resolver` at signup, read from the live
- * Registry: `getResolvers()` → the record matching the manifest's pool + fee store
- * (+ gateway URL), preferring the known operator EOA among matches. Same selection
- * the SIPA discovery path uses, so signup and discovery always agree on the
- * resolver.
+ * The operator EOA to record into `UserRecord.resolverOperator` at signup, read from the live
+ * AccountMetadataRegistry: the `ResolverOperatorUpdated` history → the record matching the
+ * manifest's portal + fee store (+ gateway URL), preferring the known operator EOA among matches.
+ * Same selection the SIPA discovery path uses, so signup and discovery always agree on the operator.
  */
-export async function fetchSignupResolver(
+export async function fetchSignupResolverOperator(
   publicClient: PublicClient,
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<Address> {
-  const { registry, pool, depositFeeStore } = tuple
-  if (!registry || !pool || !depositFeeStore) {
+  const { accountMetadataRegistry, pool } = tuple
+  if (!accountMetadataRegistry || !pool) {
     throw new Error(
-      "oxide manifest lacks the resolver-selection surface (registry / pool / depositFeeStore) — " +
-        "signup needs it to record a live resolver",
+      "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / pool) — " +
+        "signup needs it to record a live resolver operator",
     )
   }
-  const records = await fetchSipaResolverRecords(
-    publicClient as Parameters<typeof fetchSipaResolverRecords>[0],
-    registry as Parameters<typeof fetchSipaResolverRecords>[1],
+  const records = await fetchSipaResolverOperators(
+    publicClient as Parameters<typeof fetchSipaResolverOperators>[0],
+    accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
   )
-  const record = selectManifestSipaResolver(records, {
+  const record = selectManifestResolverOperator(records, {
     pool,
-    depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...resolverSelectionPolicy(network),
   })
-  logger.info("[oxideRegistration] signup resolver:", record.owner, `(${records.length} records)`)
+  logger.info(
+    "[oxideRegistration] signup resolver operator:",
+    record.owner,
+    `(${records.length} records)`,
+  )
   return record.owner as Address
 }
 
 /**
- * The a1 account factory to predict against. On mainnet oxide ships no factory
- * (prod.json's `accountFactory` is zero), so we deploy our own OxideAccountFactory
- * and read it from the published address registry — L1-format + non-zero validated,
- * failing closed rather than predicting a garbage account from a stale/empty slot.
- * On testnet/sandbox the factory is oxide's, carried in the manifest tuple, returned
- * unchanged (validation stays mainnet-only so testnet behavior is byte-for-byte).
+ * The a1 account factory to predict against. Oxide owns the factory on every network and their
+ * manifest tuple is the only source — L1-format + non-zero validated, failing closed rather than
+ * predicting a garbage account from an absent field or mainnet's zero placeholder (which their
+ * manifest ships until their ERC-4337 stack lands there).
  */
-export async function resolveOxideAccountFactory(deps: {
-  network: Network
-  tuple: OxideEnvTuple
-  getRegistryL1Addresses: () => Promise<{ factory: string }>
-}): Promise<Address> {
-  if (deps.network !== Network.MAINNET) {
-    return deps.tuple.accountFactory as Address
-  }
-  const { factory } = await deps.getRegistryL1Addresses()
-  return requireNonZeroL1Address(factory, "l1Addresses.mainnet.factory") as Address
+export function resolveOxideAccountFactory(deps: { tuple: OxideEnvTuple }): Address {
+  return requireNonZeroL1Address(deps.tuple.accountFactory, "accountFactory") as Address
 }
+
+/**
+ * `namePortalRecipient` for a deployment where no L2 contract gates on the name message. The
+ * controller skips `NamePortal.notify` on the zero word, so nothing is emitted.
+ */
+export const NO_NAME_PORTAL_RECIPIENT: Hex = `0x${"00".repeat(32)}`
 
 /**
  * Map a resolved OxideEnvTuple into the a1 registration env. The a1 inputs
  * (registry / entryPoint / ensDomain, plus the resolved factory) are required —
  * a missing field means this deployment isn't a1-capable. The factory is supplied
- * (from `resolveOxideAccountFactory`) rather than read off the tuple, since on
- * mainnet it comes from the registry, not the manifest.
+ * (from `resolveOxideAccountFactory`) so it arrives validated, not raw off the tuple.
  */
 export function oxideEnvFromTuple(
   tuple: OxideEnvTuple,
-  opts: { resolver: Address; l1ChainId: number; accountFactory: Address },
+  opts: {
+    resolverOperator: Address
+    l1ChainId: number
+    accountFactory: Address
+    /** {@link OxideRegistrationEnv.namePortalRecipient} — not a tuple field; the caller names the
+     *  L2 contract that gates on the message, or the zero word for none. */
+    namePortalRecipient: Hex
+  },
 ): OxideRegistrationEnv {
   const { registry, entryPoint, ensDomain, token } = tuple
   if (!registry || !opts.accountFactory || !ensDomain || !token) {
@@ -131,10 +143,11 @@ export function oxideEnvFromTuple(
     // Retained for the minimal migration relay (updateUserL2Address); registration itself is bundler-free.
     entryPoint: entryPoint as Address | undefined,
     ensDomain,
-    resolver: opts.resolver,
+    resolverOperator: opts.resolverOperator,
     rollupVersion: BigInt(tuple.rollupVersion),
     l1ChainId: opts.l1ChainId,
     feeToken: token as Address,
+    namePortalRecipient: opts.namePortalRecipient,
   }
 }
 
@@ -159,66 +172,76 @@ export function createRegistrationSipaDeriver(deps: {
   tuple: OxideEnvTuple
   network: Network
 }): RegistrationSipaDeriver {
-  const { pool, depositFeeStore } = deps.tuple
-  if (!pool || !depositFeeStore) {
-    throw new Error("oxide manifest lacks pool / depositFeeStore — registration SIPA derivation needs them")
+  const { pool, accountMetadataRegistry } = deps.tuple
+  if (!pool || !accountMetadataRegistry) {
+    throw new Error(
+      "oxide manifest lacks pool / accountMetadataRegistry — registration SIPA derivation needs them",
+    )
   }
-  let resolverRecord: SipaResolverRecord | undefined
-  const getResolver = async (): Promise<SipaResolverRecord> => {
-    if (resolverRecord) return resolverRecord
-    const records = await fetchSipaResolverRecords(deps.publicClient, deps.env.registry)
-    resolverRecord = selectManifestSipaResolver(records, {
+  const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
+  let operatorRecord: SipaResolverOperatorRecord | undefined
+  const getResolverOperator = async (): Promise<SipaResolverOperatorRecord> => {
+    if (operatorRecord) return operatorRecord
+    const records = await fetchSipaResolverOperators(
+      deps.publicClient,
+      accountMetadataRegistry as Address,
+    )
+    operatorRecord = selectManifestResolverOperator(records, {
       pool,
-      depositFeeStore,
       resolverGatewayUrl: deps.tuple.resolverGatewayUrl,
       ...resolverSelectionPolicy(deps.network),
     })
-    return resolverRecord
+    return operatorRecord
   }
 
   return async (input) => {
-    const resolver = await getResolver()
+    const operator = await getResolverOperator()
     const stealth = deriveStealthKey(input.masterSecret)
     const { day, nonce } = registrationDayNonce(input.nameHash)
-    const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
+    const selfResolver = new SipaSelfResolver(stealth.scalar, operator.resolverPublicKey)
     const resolution = await selfResolver.resolve(AztecAddress.fromStringUnsafe(input.l2Address), day, nonce)
-    const record: RegistrationRecord = {
-      nameHash: input.nameHash,
+    const intent: RegistrationIntent = {
       owner: input.owner,
-      publicKey: { x: stealth.publicKey.x, y: stealth.publicKey.y },
-      l2Address: input.l2Address,
-      resolver: resolver.owner as Hex,
-      rollupVersion: deps.env.rollupVersion,
-      beneficiaryId: BigInt(input.beneficiaryId),
+      nameHash: input.nameHash,
+      record: {
+        l2Address: input.l2Address,
+        rollupVersion: deps.env.rollupVersion,
+        publicKey: { x: stealth.publicKey.x, y: stealth.publicKey.y },
+        resolverOperator: operator.owner as Hex,
+      },
+      fee: input.fee,
+      beneficiary: input.beneficiary,
       // The remainder recipient the SIPA base bridges the post-fee deposit to: the owner's stealth
       // recipient commitment, the same value the broadcast SIPANote commits to.
       recipientCommitment: resolution.recipientHash.toString() as Hex,
+      namePortalRecipient: deps.env.namePortalRecipient,
     }
-    const registrationData = encodeRegistrationData(record)
+    const registrationData = encodeRegistrationData(intent)
+    const recordData = encodeUserRecord(intent.owner, intent.nameHash, intent.record)
     // The registration SIPA is the registration intent: a RegistrationSIPA clone whose single
     // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
     // (predictSIPA), delegating to the registration implementation and non-resweepable.
-    const registration = registrationCommitment(record)
-    const implementation = await readRegistrationSIPAImplementation(deps.publicClient, deps.env.registry)
+    const registration = registrationCommitment(intent)
+    const implementation = await readRegistrationSIPAImplementation(
+      deps.publicClient,
+      sipaFactory,
+      pool as Address,
+    )
     const recoveryAddress = resolution.recoveryAddress.toString() as Address
     const sipaArgs: SipaDeployArgs = {
       implementation,
       intentHash: registration,
       recoveryAddress,
       rollupVersion: deps.env.rollupVersion,
-      depositPool: resolver.depositPool,
-      depositFeeStore: resolver.depositFeeStore,
       resweepable: false,
     }
     const sipaAddress = await predictSIPA(
       deps.publicClient,
-      deps.env.registry,
+      sipaFactory,
       implementation,
       registration,
       recoveryAddress,
       deps.env.rollupVersion,
-      resolver.depositPool,
-      resolver.depositFeeStore,
       false,
     )
     return {
@@ -226,6 +249,7 @@ export function createRegistrationSipaDeriver(deps: {
       recipientCommitment: resolution.recipientHash.toString() as Hex,
       sipaArgs,
       registrationData,
+      recordData,
       registration,
       stealthScalar: stealth.scalar,
       // The note-delivery pair the new broadcast passes so the contract recomputes this same
@@ -262,8 +286,10 @@ const REGISTRATION_IMMUTABLES_ABI = [
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
-  depositFeeStore: Address
-  /** AccountRegistry — holds the schedule immutables on pre-controller-split pins. */
+  /** The blessed RegistrationSIPA implementation. Its `depositFee()` is the skim this rail's own
+   *  sweep pays — a heavier one than a plain deposit's, and the reason the two are read apart. */
+  registrationImplementation: Address
+  /** NameRegistry — holds the schedule immutables on pre-controller-split pins. */
   registry: Address
   /** The blessed RegistrationController; when present its immutables price the default floor
    *  (the schedule moved off the registry at the controller split). */
@@ -302,6 +328,14 @@ export function createRegistrationDepositReader(deps: {
         amount: t.amount,
         txHash: t.txHash,
       })),
+    readBalance: async (sipa, token) =>
+      (
+        await readSipaFundingStatus(deps.publicClient, {
+          sipa,
+          token,
+          implementation: deps.registrationImplementation,
+        })
+      ).balance,
     readSweeps: async (sipa) =>
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
@@ -310,11 +344,12 @@ export function createRegistrationDepositReader(deps: {
         terms
           ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
           : registrationImmutables(),
-        readDepositFee(deps.publicClient, deps.depositFeeStore, token),
+        readDepositFee(deps.publicClient, deps.registrationImplementation),
       ])
       const owed = schedule.min + schedule.fee
       return owed > skim ? owed : skim
     },
+    scheduleFee: () => registrationImmutables().then((schedule) => schedule.fee),
   }
 }
 
@@ -326,7 +361,13 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
       predictAccountAddress(client, factory, bootstrap),
     getAccountNonce: (entryPoint, account) => getAccountNonce(client, entryPoint, account),
     readUserAddress: (registry, nameHash) => readUserAddress(client, registry, nameHash),
-    getUser: (registry, account) => getUser(client, registry, account),
+    readNameOf: (registry, account) => readNameOf(client, registry, account),
+    readAccountMetadataRegistry: (registry) => readAccountMetadataRegistry(client, registry),
+    // getUserRecord reverts on an account with no record, so the presence check gates it.
+    readUserRecord: async (accountMetadataRegistry, account) =>
+      (await hasUserRecord(client, accountMetadataRegistry, account))
+        ? await getUserRecord(client, accountMetadataRegistry, account)
+        : null,
     getUserOpHash: (entryPoint, op) =>
       getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
     getAuthKeys: (account) => getAuthKeys(client, account),

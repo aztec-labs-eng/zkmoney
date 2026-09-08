@@ -15,8 +15,11 @@ export const DEMO_L1_ACCOUNT = "0x7c4a1b9d2ef3a5b60c81de4f72a93b5c6d0e8f14" as H
 /** What `balanceOf` reports for a deposit address, so both exits' balance guards pass. */
 export const DEMO_SIPA_BALANCE = 2_500_000_000_000_000_000n
 
-/** `DepositFeeStore.depositFee` — under the balance above, so a demo deposit reads as sweepable. */
+/** The implementation's `depositFee()` — under the balance above, so a demo deposit reads sweepable. */
 export const DEMO_DEPOSIT_FEE = 1_000_000_000_000_000n
+
+/** What `SIPAFactory.{deposit,registration}ImplementationFor` answers; only its shape matters here. */
+const DEMO_SIPA_IMPLEMENTATION = 0x5117a0000000000000000000000000000000119en
 
 /**
  * How long a submitted transaction stays pending, so a flow's "Waiting for L1 confirmation" stage
@@ -32,8 +35,9 @@ const GAS_PRICE = 1_500_000_000n
 const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
-  depositFee: toFunctionSelector("depositFee(address)"),
-  predictSIPA: toFunctionSelector("predictSIPA(bytes32,address,uint256,address,address,bool)"),
+  depositFee: toFunctionSelector("depositFee()"),
+  implementationFor: toFunctionSelector("implementationFor(address,uint8)"),
+  predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,address,uint256,bool)"),
   isWithdrawalSpent: toFunctionSelector("$isWithdrawalSpent(bytes32)"),
   decimals: toFunctionSelector("decimals()"),
   symbol: toFunctionSelector("symbol()"),
@@ -73,6 +77,8 @@ function randomHex(bytes: number): Hex {
 function contractRead(data?: Hex): Hex {
   const selector = data?.slice(0, 10)
   if (selector === SELECTOR.depositFee) return word(DEMO_DEPOSIT_FEE)
+  // The demo serves one implementation for every intent, so the intent argument is not read.
+  if (selector === SELECTOR.implementationFor) return word(DEMO_SIPA_IMPLEMENTATION)
   if (selector === SELECTOR.decimals) return word(BigInt(DEMO_TOKEN_DECIMALS))
   // A `string` return is head+tail, not a bare word — the balance default would decode as garbage.
   if (selector === SELECTOR.symbol) {
@@ -82,7 +88,8 @@ function contractRead(data?: Hex): Hex {
   // the balance default would decode as `true` and abort the flow as already released.
   if (selector === SELECTOR.isWithdrawalSpent) return word(0n)
   if (selector === SELECTOR.predictSIPA) {
-    const sipa = predictions.get(commitmentKey(data!.slice(10, 74)))
+    // `intentHash` is the second argument: skip the selector and the `implementation` word.
+    const sipa = predictions.get(commitmentKey(data!.slice(74, 138)))
     return word(BigInt(sipa ?? `0x${"00".repeat(20)}`))
   }
   // `balanceOf`, and a harmless default for any other bare-uint256 read.

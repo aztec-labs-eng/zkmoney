@@ -21,8 +21,10 @@ import {
   isPaylinkAlreadySpentRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
   getPaylinkServiceFactory,
+  paylinkWindows,
 } from "src/core"
 import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
+import { patchClaimRowMemo } from "./readPaylinkMemo"
 import {
   useAccountContext,
   useAssetContext,
@@ -216,6 +218,8 @@ export const usePaylinkEmail = () => {
          * the run parks on `confirmGate`).
          */
         onRowPersisted?: () => void
+        /** Free-text memo the claimer sees; escrowed in the note and shown on both activity rows. */
+        memo?: string
       },
       /**
        * Explicit claim-window length in seconds. Mirrors
@@ -255,13 +259,16 @@ export const usePaylinkEmail = () => {
 
         // Compute timestamps
         const nowSeconds = BigInt(Math.floor(Date.now() / 1000))
-        const fromClaimable = nowSeconds
         const useOverride =
           expirySecondsOverride !== undefined &&
           Number.isFinite(expirySecondsOverride) &&
           expirySecondsOverride > 0
-        const untilClaimable =
-          nowSeconds + BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400)
+        // No grace: claimable immediately; the refund window makes cancel-before-claim unnecessary.
+        const windows = paylinkWindows(
+          nowSeconds,
+          BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400),
+          0n,
+        )
 
         const { atomic: amountBigInt, human: amountHuman } = parseEscrowAmount(
           amount,
@@ -276,12 +283,12 @@ export const usePaylinkEmail = () => {
           // PaylinkNote; the SDK's EmailPaylinkProcessor asserts it is present
           // (PaylinkEmail.deposit takes vkey_hash as a deposit arg).
           vkey_hash: Fr.fromString(ZKJWT_VKEY_HASH),
-          from_claimable: fromClaimable,
-          until_claimable: untilClaimable,
+          window: windows,
           registry_address: oidcKeyRegistryAddress,
           // Binds the paylink's secrets to the creator, so every escrow is recoverable from the
           // passkey alone. Undefined falls back to random secrets that live only on the local row.
           masterSecret: await getSecretKey(),
+          memo: opts?.memo,
         }
 
         const usedToken = {
@@ -302,6 +309,7 @@ export const usePaylinkEmail = () => {
           to: email,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: selectedAsset.address,
+          memo: opts?.memo,
         })
         // Lazy-start: the synth row now exists — let a speculative caller
         // anchor its cancel-ownership on this boundary (fires before the run
@@ -350,8 +358,9 @@ export const usePaylinkEmail = () => {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
           taggingSecret: paylinkParams.taggingSecret?.toString(),
-          fromClaimable: Number(fromClaimable),
-          untilClaimable: Number(untilClaimable),
+          fromClaimable: Number(windows.fromClaimable),
+          untilClaimable: Number(windows.untilClaimable),
+          refundableUntil: Number(windows.refundableUntil),
         })
 
         const paymentLink = await paylinkService.generatePaymentLink({ ...paylinkParams, email })
@@ -543,6 +552,12 @@ export const usePaylinkEmail = () => {
         // Claim only RECEIVES notes; no spend-metadata resolver needed
         // (the SDK's claim path doesn't go through buildTeeOperation
         // with nullified notes).
+        await patchClaimRowMemo(
+          paylinkService,
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+          queueId,
+        )
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams,
@@ -693,6 +708,12 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
+        await patchClaimRowMemo(
+          paylinkService,
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+          queueId,
+        )
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams,
@@ -784,7 +805,7 @@ export const usePaylinkEmail = () => {
   )
 
   /**
-   * Refund a paylink (either pre-claim grace period or post-claim window expiry).
+   * Refund a paylink (inside the refund window, or after the claim window expires).
    *
    * Mirrors `refundPaylink` in `usePaylink.ts` — hook owns
    * `kind: "paylink-refund"`, `flavor: "email"`.
@@ -793,7 +814,6 @@ export const usePaylinkEmail = () => {
     async (
       ids: { queueId: string; operationId: string },
       paylinkParams: PaylinkParams,
-      gracePeriod: boolean,
       opts: {
         isCancelled: () => boolean
         onPreDispatchAbortTerminalized?: () => void
@@ -877,8 +897,7 @@ export const usePaylinkEmail = () => {
           paylinkParams.secret,
           paylinkParams.initHash,
           paylinkParams.taggingSecret,
-          new TxHash(Fr.fromString(paylinkParams.txHash)),
-          gracePeriod,
+          paylinkParams.txHash ? new TxHash(Fr.fromString(paylinkParams.txHash)) : undefined,
           {
             operationId,
             kind: "paylink-refund",

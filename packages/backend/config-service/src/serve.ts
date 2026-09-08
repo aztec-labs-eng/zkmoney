@@ -1,7 +1,7 @@
 import express from "express"
 import cors from "cors"
 import { existsSync, readFileSync } from "fs"
-import { join, resolve } from "path"
+import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { DEFAULT_PROFILES_DIR, loadProfileFile, loadProfilesDir } from "./profiles.ts"
@@ -14,8 +14,9 @@ import { DEFAULT_PROFILES_DIR, loadProfileFile, loadProfilesDir } from "./profil
 
 export interface ConfigServiceOptions {
   profilesDir?: string
-  /** Same escape hatch as address-registry's serve.ts; route path kept identical for the eventual conversion. */
   oxideSandboxManifestPath?: string
+  /** Retired-deployment manifest a second relayer finalizes against after a sandbox portal roll. */
+  oxideSandboxHistoricManifestPath?: string
 }
 
 const PROFILE_FILE_RE = /^[a-z0-9][a-z0-9-]{0,63}\.json$/
@@ -54,13 +55,33 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
     }
   })
 
-  app.get("/oxide/sandbox.json", (req, res) => {
+  app.get("/oxide/sandbox.json", (_req, res) => {
     const manifestPath = options.oxideSandboxManifestPath ?? process.env.OXIDE_SANDBOX_MANIFEST_PATH
     if (!manifestPath || !existsSync(manifestPath)) {
-      res.status(404).json({ ok: false, error: `sandbox oxide manifest not found at ${manifestPath ?? "(unset)"}` })
+      res.status(404).json({
+        ok: false,
+        error: `sandbox oxide manifest not found at ${manifestPath ?? "(unset)"}`,
+      })
       return
     }
     res.type("application/json").send(readFileSync(manifestPath, "utf8"))
+  })
+
+  app.get("/oxide/sandbox.historic.json", (_req, res) => {
+    // Defaults to the live manifest's sibling: rollSandboxPortal.ts writes both into one directory.
+    const livePath = options.oxideSandboxManifestPath ?? process.env.OXIDE_SANDBOX_MANIFEST_PATH
+    const historicPath =
+      options.oxideSandboxHistoricManifestPath ??
+      process.env.OXIDE_SANDBOX_HISTORIC_MANIFEST_PATH ??
+      (livePath ? join(dirname(livePath), "sandbox.historic.json") : undefined)
+    if (!historicPath || !existsSync(historicPath)) {
+      res.status(404).json({
+        ok: false,
+        error: `sandbox historic oxide manifest not found at ${historicPath ?? "(unset)"}`,
+      })
+      return
+    }
+    res.type("application/json").send(readFileSync(historicPath, "utf8"))
   })
 
   app.use((_req, res) => {

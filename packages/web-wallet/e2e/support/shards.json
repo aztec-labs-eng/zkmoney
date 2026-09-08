@@ -1,0 +1,44 @@
+{
+  "$comment": [
+    "CI shard groups for the Playwright e2e. Each shard is a separate GitHub runner with its OWN",
+    "sandbox \u2014 its own anvil, chain clock and L1 nonces \u2014 which is why sharding is safe where",
+    "parallel workers against one chain are not.",
+    "",
+    "Groups are sized to finish inside the runner's job ceiling, which the 8-core pool enforces at",
+    "15 minutes: a shard that overruns is reclaimed mid-step, with no failing step to point at.",
+    "",
+    "Splitting used to be a poor trade \u2014 a shard's fixed cost was ~11 min of setup and bring-up, so",
+    "another runner bought a minute of wall clock for six of machine time. Bring-up on 8 cores is",
+    "~3.4 min, which halves that fixed cost and makes a narrower group worth its runner.",
+    "",
+    "`specs` are Playwright path filters; a folder name claims everything under it, and a file name",
+    "claims just that file. verify-shards.mjs fails the run if a spec under e2e/ is missing from",
+    "every group or claimed by two, so a new spec cannot silently never run."
+  ],
+  "shards": [
+    {
+      "name": "onboarding claim",
+      "specs": "onboarding/claim onboarding/recovery"
+    },
+    {
+      "name": "onboarding entry",
+      "specs": "onboarding/consent onboarding/invitation onboarding/smoke onboarding/bakedProfileFallback"
+    },
+    {
+      "name": "payments",
+      "specs": "payments/"
+    },
+    {
+      "name": "bridge deposit",
+      "specs": "bridge/deposit"
+    },
+    {
+      "name": "bridge withdraw",
+      "specs": "bridge/withdraw"
+    },
+    {
+      "name": "migration",
+      "specs": "migration/"
+    }
+  ]
+}

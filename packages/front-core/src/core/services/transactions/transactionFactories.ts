@@ -139,3 +139,8 @@ export function createTransactionObject(params: Partial<TxParams>): Transaction 
   logger.error(`${LOG_PREFIX} Could not classify transaction`, params)
   return undefined
 }
+
+/** Canonical lowercase tx-hash form; dedup and lookups compare on this. */
+export function normalizeTxHash(txHash: string): string {
+  return txHash.toLowerCase()
+}

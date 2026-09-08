@@ -6,7 +6,7 @@
  * `--inliner-aggressiveness 0` flag oxide's deploy pipeline uses.
  *
  * `VERIFY_ONCHAIN_CLASS_ID=1` is the check that matters: it resolves the live instance from the
- * staging manifest's `v5.current.l2SipaBroadcaster` and compares the class the wallet's PXE would
+ * entry `OXIDE_PORTAL` pins in `OXIDE_MANIFEST_URL` and compares the class the wallet's PXE would
  * have to register against. A divergence there means every SIPA boot fails with "No artifact
  * registered for contract class".
  *
@@ -25,11 +25,12 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Pinned at the vendor@09d12e57 SIPA-intent rework: the broadcaster collapses to one generic
-// `broadcast_sipa(recipient, shared_secret_salt, intent_hash_hi/lo, implementation, …, intent_payload)`
-// and `broadcast_registration_sipa` is gone — the source change moves the class id. VERIFY_ONCHAIN_CLASS_ID
-// can't confirm here yet: the intent-shape instance isn't deployed to staging.
-const EXPECTED_CLASS_ID = "0x25a1f775b0b8bbf64e2f3c6e98f83f27713448f5f77bff7be650fb0c624a8599"
+// Pinned at vendor/oxide 7f946bb0. The broadcast metadata dropped `deposit_fee_store` with the
+// DepositFeeStore itself — SIPA_INTENT_BROADCAST_METADATA_FIELDS went 6 to 5, with `implementation`
+// already carrying what the relayer needs. The class id commits to the private function signatures,
+// so losing an argument moves it. The tier sizes (8 / 80 / 800 payload fields) are unchanged.
+// VERIFY_ONCHAIN_CLASS_ID can't confirm here yet: this broadcaster isn't deployed to staging.
+const EXPECTED_CLASS_ID = "0x2f682697bc6741eb42a0d0c38e8deaeda1182e42f45618ac341b62782e1c3787"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

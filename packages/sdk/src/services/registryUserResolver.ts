@@ -1,9 +1,10 @@
 /**
- * Registry User-record read — the forward-resolution primitive behind
- * send-to-tag. Composes the Registry's two reads: `readUserAddress`
- * (nameHash → account address) then `getUser` (account address → User
- * struct), returning the recipient's on-chain record or `null` when the name
- * is unregistered.
+ * Registry user-record read — the forward-resolution primitive behind
+ * send-to-tag. Names and metadata sit in separate registries, so this composes
+ * `readUserAddress` on the NameRegistry (nameHash → account address) with
+ * `getUserRecord` on the AccountMetadataRegistry (account address → UserRecord),
+ * returning the recipient's on-chain record or `null` when the name resolves to
+ * nothing.
  *
  * Lives in sdk because these are contract reads; front-core never originates a
  * contract call — it composes this primitive with the wire-nameHash builder in
@@ -11,7 +12,7 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { getUser, readUserAddress, type K1PointArg } from "@oxide/l1-contracts"
+import { getUserRecord, hasUserRecord, readUserAddress, type K1PointArg } from "@oxide/l1-contracts"
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
@@ -33,29 +34,33 @@ export interface RegistryUserRecord {
   sipaStealthPublicKey: K1PointArg
   /** Rollup the record is scoped to; a mismatch means the recipient is stale. */
   rollupVersion: bigint
-  resolver: Address
 }
 
 /**
- * Read the Registry User record for `nameHash`. Returns `null` ONLY when the
- * name is unregistered (`userByNameHash` reads the zero address); any RPC /
- * transport failure propagates as a throw. The forward-resolution contract
- * treats null as a permanent absence and a throw as a retryable transport
- * error, so the two must never be conflated.
+ * Read the user record `nameHash` resolves to. Returns `null` ONLY for a
+ * permanent absence — the name owns no account, or that account carries no
+ * record in the AccountMetadataRegistry; any RPC / transport failure propagates
+ * as a throw. The forward-resolution contract treats null as absence and a
+ * throw as a retryable transport error, so the two must never be conflated.
+ *
+ * The `hasUserRecord` probe is load-bearing: `getUserRecord` REVERTS for an
+ * account with no record, and at the call site a revert is indistinguishable
+ * from a transport failure.
  */
 export async function readUserByNameHash(
   publicClient: PublicClient,
-  registry: Address,
+  nameRegistry: Address,
+  accountMetadataRegistry: Address,
   nameHash: Hex,
 ): Promise<RegistryUserRecord | null> {
-  const account = await readUserAddress(publicClient, registry, nameHash)
+  const account = await readUserAddress(publicClient, nameRegistry, nameHash)
   if (account.toLowerCase() === ZERO_ADDRESS) return null
-  const user = await getUser(publicClient, registry, account)
+  if (!(await hasUserRecord(publicClient, accountMetadataRegistry, account))) return null
+  const record = await getUserRecord(publicClient, accountMetadataRegistry, account)
   return {
     account,
-    l2Address: user.l2Address,
-    sipaStealthPublicKey: user.publicKey,
-    rollupVersion: user.rollupVersion,
-    resolver: user.resolver,
+    l2Address: record.l2Address,
+    sipaStealthPublicKey: record.publicKey,
+    rollupVersion: record.rollupVersion,
   }
 }

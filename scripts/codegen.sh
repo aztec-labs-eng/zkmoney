@@ -71,6 +71,23 @@ find packages/contracts -name "codegenCache.json" -type f -delete
 # Define directories to skip codegen
 SKIP_DIRS=("authenticators/interface")  # Replace with your specific paths
 
+# Contracts a default (untargeted) run skips, mirroring build_contracts.sh. Without it codegen
+# reports a failure row for a contract the build never produced, and regenerates its binding from
+# a stale gitignored target/ left on disk.
+DEFAULT_EXCLUDE_CONTRACTS=("obsidion_fpc")
+
+# Match against slash-bounded path components so "obsidion_fpc" cannot also catch a sibling.
+is_default_excluded() {
+  local dir="$1"
+  local pat
+  for pat in "${DEFAULT_EXCLUDE_CONTRACTS[@]}"; do
+    if [[ "/$dir/" == *"/${pat%/}/"* ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Function to check if CONTRACT_DIR is in SKIP_DIRS
 should_skip() {
   local dir="$1"
@@ -161,6 +178,14 @@ for NARGO_FILE in $(find packages/contracts/contracts -type f -name "Nargo.toml"
   if [[ -n "$TARGET_CONTRACT" && ! "$CONTRACT_DIR" == *"$TARGET_CONTRACT"* ]]; then
     if [[ "$DEBUG" -eq 1 ]]; then
       echo "Debug: Skipping because it doesn't match the target: $TARGET_CONTRACT"
+    fi
+    continue
+  fi
+
+  # Skip default-excluded contracts unless explicitly targeted
+  if [[ -z "$TARGET_CONTRACT" ]] && is_default_excluded "$CONTRACT_DIR"; then
+    if [[ "$DEBUG" -eq 1 ]]; then
+      echo "Debug: Skipping default-excluded contract: $CONTRACT_DIR"
     fi
     continue
   fi

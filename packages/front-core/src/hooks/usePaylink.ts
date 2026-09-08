@@ -14,6 +14,7 @@ import {
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
 import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
+import { patchClaimRowMemo } from "./readPaylinkMemo"
 import { selectWalletAsset } from "../utils/tokenIdentity"
 import {
   TxLifecycleService,
@@ -24,6 +25,7 @@ import {
   isPaylinkAlreadySpentRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
   getPaylinkServiceFactory,
+  paylinkWindows,
 } from "src/core"
 import {
   useAccountContext,
@@ -230,6 +232,8 @@ export const usePaylink = () => {
          * the run parks on `confirmGate`).
          */
         onRowPersisted?: () => void
+        /** Free-text memo the claimer sees; escrowed in the note and shown on both activity rows. */
+        memo?: string
       },
       /**
        * Explicit claim-window length in seconds.
@@ -263,13 +267,16 @@ export const usePaylink = () => {
         const hash = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect, "")
 
         const nowSeconds = BigInt(Math.floor(Date.now() / 1000))
-        const fromClaimable = nowSeconds
         const useOverride =
           expirySecondsOverride !== undefined &&
           Number.isFinite(expirySecondsOverride) &&
           expirySecondsOverride > 0
-        const untilClaimable =
-          nowSeconds + BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400)
+        // No grace: claimable immediately; the refund window makes cancel-before-claim unnecessary.
+        const windows = paylinkWindows(
+          nowSeconds,
+          BigInt(useOverride ? expirySecondsOverride : expirationDays * 86400),
+          0n,
+        )
         const { atomic: amountBigInt, human: amountHuman } = parseEscrowAmount(
           amount,
           selectedAsset.decimals,
@@ -279,11 +286,11 @@ export const usePaylink = () => {
           amount: amountBigInt,
           hash,
           token: AztecAddress.fromStringUnsafe(selectedAsset.address),
-          from_claimable: fromClaimable,
-          until_claimable: untilClaimable,
+          window: windows,
           // Binds the paylink's secrets to the creator, so every escrow is recoverable from the
           // passkey alone. Undefined falls back to random secrets that live only on the local row.
           masterSecret: await getSecretKey(),
+          memo: opts?.memo,
         }
 
         const usedToken = {
@@ -303,6 +310,7 @@ export const usePaylink = () => {
           token: { ...usedToken },
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           tokenAddress: selectedAsset.address,
+          memo: opts?.memo,
         })
         // Lazy-start: the synth row now exists — let a speculative caller
         // anchor its cancel-ownership on this boundary (fires before the run
@@ -354,8 +362,9 @@ export const usePaylink = () => {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
           taggingSecret: paylinkParams.taggingSecret?.toString(),
-          fromClaimable: Number(fromClaimable),
-          untilClaimable: Number(untilClaimable),
+          fromClaimable: Number(windows.fromClaimable),
+          untilClaimable: Number(windows.untilClaimable),
+          refundableUntil: Number(windows.refundableUntil),
         })
 
         const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
@@ -573,6 +582,12 @@ export const usePaylink = () => {
         // a `resolveSpendMetadata` resolver. Required-resolver flows
         // (sendToken, exitToL1Private, createPaylinkContract via
         // prepareDepositSubmit) are wired in their own call sites.
+        await patchClaimRowMemo(
+          paylinkService,
+          DEFAULT_CONTRACTS.paylinkDirect,
+          paylinkParams,
+          queueId,
+        )
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkDirect,
           paylinkParams,
@@ -695,7 +710,6 @@ export const usePaylink = () => {
     async (
       ids: { queueId: string; operationId: string },
       paylinkParams: PaylinkParams,
-      gracePeriod: boolean,
       opts: {
         isCancelled: () => boolean
         onPreDispatchAbortTerminalized?: () => void
@@ -786,8 +800,7 @@ export const usePaylink = () => {
           paylinkParams.secret,
           paylinkParams.initHash,
           paylinkParams.taggingSecret,
-          new TxHash(Fr.fromString(paylinkParams.txHash)),
-          gracePeriod,
+          paylinkParams.txHash ? new TxHash(Fr.fromString(paylinkParams.txHash)) : undefined,
           {
             operationId,
             kind: "paylink-refund",

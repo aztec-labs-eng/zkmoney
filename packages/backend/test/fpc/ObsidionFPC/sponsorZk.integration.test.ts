@@ -173,7 +173,9 @@ async function getObsidionFPCArtifact() {
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
 }
 
-describe("ZK Sponsor Flow Integration", () => {
+// Skipped: obsidion_fpc is excluded from the default contract build, so the artifact this suite
+// deploys does not exist. To run it: `pnpm build-contracts -c obsidion_fpc`, then drop the skip.
+describe.skip("ZK Sponsor Flow Integration", () => {
   let deployerAccount: BaseAccount
   let wallet: ObsidionWalletTest
   let deployOptions: SendInteractionOptions

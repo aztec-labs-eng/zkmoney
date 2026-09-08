@@ -4,8 +4,8 @@
  * `SIPANote` from its L2 account, and the PXE only decodes notes from
  * registered senders, for contracts whose artifact it holds. So:
  *
- *   1. read the resolver records off the L1 `Registry` (sdk reads) and pick
- *      the one matching the live manifest pool + fee store,
+ *   1. read the resolver records off the L1 `AccountMetadataRegistry` (sdk
+ *      reads) and pick the one matching the live manifest pool + fee store,
  *   2. register the broadcast account as a discovery sender (v5:
  *      `registerTaggingSecretSource`; 4.3.0: `registerSender` — duck-typed),
  *   3. `pxe.registerContract(Publisher)` — instance from the node at the
@@ -25,10 +25,10 @@ import type { PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   Network,
-  fetchSipaResolverRecords,
+  fetchSipaResolverOperators,
   resolverSelectionPolicy,
-  selectManifestSipaResolver,
-  type SipaResolverRecord,
+  selectManifestResolverOperator,
+  type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { getGenerationSipaBroadcasterArtifact } from "./generationSipaBroadcasterArtifact"
 import { canonicalGenerationStack } from "src/core"
@@ -57,8 +57,8 @@ export interface SipaDiscoveryNode {
 }
 
 export interface SipaDiscoverySetup {
-  /** The selected resolver record (l2Address = the registered sender). */
-  resolver: SipaResolverRecord
+  /** The selected resolver-operator record (l2Address = the registered sender). */
+  resolver: SipaResolverOperatorRecord
   /** The registered Publisher address (= the manifest `l2SipaBroadcaster`). */
   broadcaster: AztecAddress
 }
@@ -74,32 +74,46 @@ export async function setupSipaDiscovery(deps: {
   publicClient: PublicClient
   tuple: OxideEnvTuple
   network: Network
+  /**
+   * Deployment whose resolver record to use when none matches `tuple` — a same-rollup roll
+   * re-points the shared resolver at the new pool, but the sender identity discovery needs is
+   * unchanged. Pass the live tuple when `tuple` is a retired one.
+   */
+  resolverFallbackTuple?: OxideEnvTuple
 }): Promise<SipaDiscoverySetup> {
   const { pxe, node, publicClient, tuple, network } = deps
-  const { registry, pool, depositFeeStore, l2SipaBroadcaster } = tuple
-  if (!registry || !pool || !depositFeeStore || !l2SipaBroadcaster) {
+  const { accountMetadataRegistry, pool, l2SipaBroadcaster } = tuple
+  if (!accountMetadataRegistry || !pool || !l2SipaBroadcaster) {
     throw new Error(
-      "oxide manifest lacks the SIPA surface (registry / pool / depositFeeStore / l2SipaBroadcaster) — " +
+      "oxide manifest lacks the SIPA surface " +
+        "(accountMetadataRegistry / pool / l2SipaBroadcaster) — " +
         "SIPA discovery requires a dev.json-shaped deployment",
     )
   }
 
   // sdk's reads are typed against @aztec/viem; a plain-viem client is
   // runtime-identical but nominally distinct to tsc — bridge at the call boundary.
-  const records = await fetchSipaResolverRecords(
-    publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
-    registry as Parameters<typeof fetchSipaResolverRecords>[1],
+  const records = await fetchSipaResolverOperators(
+    publicClient as unknown as Parameters<typeof fetchSipaResolverOperators>[0],
+    accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
   )
-  // resolverSignup is permissionless, so match the gateway URL too and apply the
+  // updateResolverOperator is permissionless, so match the gateway URL too and apply the
   // shared per-network anti-squatter policy — a squatter can copy every record
   // field except the owner key (testnet prefers the known operator; mainnet
   // fails closed on ambiguity).
-  const resolver = selectManifestSipaResolver(records, {
-    pool,
-    depositFeeStore,
-    resolverGatewayUrl: tuple.resolverGatewayUrl,
-    ...resolverSelectionPolicy(network),
-  })
+  const select = (t: OxideEnvTuple) =>
+    selectManifestResolverOperator(records, {
+      pool: t.pool!,
+      resolverGatewayUrl: t.resolverGatewayUrl,
+      ...resolverSelectionPolicy(network),
+    })
+  let resolver: SipaResolverOperatorRecord
+  try {
+    resolver = select(tuple)
+  } catch (error) {
+    if (!deps.resolverFallbackTuple) throw error
+    resolver = select(deps.resolverFallbackTuple)
+  }
   // Duck-typed like registerContractInPXE: the v5 PXE registers senders via
   // registerTaggingSecretSource; the 4.3.0 PXE via registerSender.
   const resolverAddress = AztecAddress.fromStringUnsafe(resolver.l2Address)
@@ -108,7 +122,9 @@ export async function setupSipaDiscovery(deps: {
   } else if (typeof pxe.registerSender === "function") {
     await pxe.registerSender(resolverAddress)
   } else {
-    throw new Error("SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender")
+    throw new Error(
+      "SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender",
+    )
   }
 
   const broadcaster = AztecAddress.fromStringUnsafe(l2SipaBroadcaster)

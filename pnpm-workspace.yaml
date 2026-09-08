@@ -1,12 +1,12 @@
 packages:
   - packages/core
+  - packages/config-client
   - packages/contracts
   - packages/proving-progress
   - packages/sdk
   - packages/front-core
   - packages/backend
   - packages/backend/account-service
-  - packages/backend/address-registry
   - packages/backend/config-service
   - packages/backend/oidc-jwk-cron
   - packages/backend/zkmoney-api

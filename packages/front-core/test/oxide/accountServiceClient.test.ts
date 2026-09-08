@@ -6,8 +6,11 @@ import {
   AccountServiceError,
   ATTEST_KEY_PREIMAGE,
   BUNDLER_BUNDLE_PREIMAGE,
+  claimRefusalReason,
   DOMAIN_SIGN_PREIMAGE,
+  isClaimConflict,
   PAYMASTER_SPONSOR_PREIMAGE,
+  withClaimRetry,
   sponsorRequestFingerprint,
   type SponsorResponse,
   type UserOpJson,
@@ -64,6 +67,100 @@ describe("account-service preimage parity (pinned)", () => {
   })
 })
 
+describe("claim refusal classifiers", () => {
+  const refusal = (status: number, reason: string) =>
+    new AccountServiceError(status, "refused", { error: "refused", reason })
+
+  it("names the one 409 no in-window retry can clear", () => {
+    expect(claimRefusalReason(refusal(409, "claim_conflict"))).toBe("claim_conflict")
+    expect(isClaimConflict(refusal(409, "claim_conflict"))).toBe(true)
+    expect(isClaimConflict(refusal(409, "claim_inflight"))).toBe(false)
+    expect(isClaimConflict(refusal(409, "claim_superseded"))).toBe(false)
+    expect(isClaimConflict(refusal(409, "name_reserved"))).toBe(false)
+    expect(isClaimConflict(refusal(503, "claim_conflict"))).toBe(false)
+    expect(isClaimConflict(new Error("claim_conflict"))).toBe(false)
+  })
+})
+
+describe("withClaimRetry", () => {
+  const refusal = (status: number, reason: string, retryAfterSec?: number) =>
+    new AccountServiceError(status, "refused", { error: "refused", reason }, retryAfterSec)
+
+  // A virtual clock: the budget is spent by the naps the retry itself asks for, so a test never
+  // waits and the attempt count is exactly what the budget pays for.
+  const virtualClock = () => {
+    let ms = 0
+    return {
+      now: () => ms,
+      sleep: async (by: number) => {
+        ms += by
+      },
+    }
+  }
+
+  it("waits out a claim_conflict and returns the claim the retry wins", async () => {
+    const clock = virtualClock()
+    const onWait = vi.fn()
+    const attempt = vi
+      .fn()
+      .mockRejectedValueOnce(refusal(409, "claim_conflict"))
+      .mockRejectedValueOnce(refusal(409, "claim_conflict"))
+      .mockResolvedValueOnce("claim")
+
+    expect(await withClaimRetry(attempt, { ...clock, onWait })).toBe("claim")
+    expect(attempt).toHaveBeenCalledTimes(3)
+    expect(onWait.mock.calls).toEqual([["claim_conflict"]])
+  })
+
+  it("waits out the other two self-clearing refusals", async () => {
+    for (const reason of ["claim_inflight", "claim_superseded"]) {
+      const attempt = vi
+        .fn()
+        .mockRejectedValueOnce(refusal(409, reason))
+        .mockResolvedValueOnce("ok")
+      expect(await withClaimRetry(attempt, virtualClock())).toBe("ok")
+      expect(attempt).toHaveBeenCalledTimes(2)
+    }
+  })
+
+  it("fails fast on every terminal refusal, spending no wait on it", async () => {
+    const terminal = [
+      refusal(409, "name_reserved"),
+      refusal(403, "name_blocked"),
+      refusal(429, "claim_attempts_exhausted", 600),
+      new Error("network down"),
+    ]
+    for (const err of terminal) {
+      const onWait = vi.fn()
+      const attempt = vi.fn().mockRejectedValue(err)
+      await expect(withClaimRetry(attempt, { ...virtualClock(), onWait })).rejects.toBe(err)
+      expect(attempt).toHaveBeenCalledTimes(1)
+      expect(onWait).not.toHaveBeenCalled()
+    }
+  })
+
+  it("surfaces the refusal that outlasted the budget, so the caller can name the hold", async () => {
+    const err = refusal(409, "claim_conflict")
+    const attempt = vi.fn().mockRejectedValue(err)
+
+    await expect(withClaimRetry(attempt, virtualClock())).rejects.toBe(err)
+    // Backoff doubles from 400ms to a 6s cap, so the default budget buys a bounded handful.
+    expect(attempt.mock.calls.length).toBeGreaterThan(4)
+    expect(attempt.mock.calls.length).toBeLessThan(15)
+  })
+
+  it("never starts a wait it cannot finish inside the budget", async () => {
+    const attempt = vi.fn().mockRejectedValue(refusal(409, "claim_inflight", 600))
+    const onWait = vi.fn()
+
+    await expect(withClaimRetry(attempt, { ...virtualClock(), onWait })).rejects.toMatchObject({
+      status: 409,
+    })
+    expect(attempt).toHaveBeenCalledTimes(1)
+    expect(onWait).not.toHaveBeenCalled()
+  })
+})
+
 describe("AccountServiceClient HTTP", () => {
   const fetchMock = vi.fn()
   beforeEach(() => {
@@ -74,6 +171,57 @@ describe("AccountServiceClient HTTP", () => {
 
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
+
+  it("reads availability from the open route, with no credential", async () => {
+    fetchMock.mockResolvedValueOnce(json({ status: "reserved" }))
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+
+    expect(await client.availableName(`0x${"ab".repeat(32)}`)).toBe("reserved")
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`https://acct.test/domain/available?nameHash=0x${"ab".repeat(32)}`)
+    expect(init.method).toBe("GET")
+    expect(init.headers).toBeUndefined()
+  })
+
+  it("retries a read whose fetch rejected, since nothing was processed", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("network down"))
+      .mockResolvedValueOnce(json({ status: "available" }))
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+
+    expect(await client.availableName(`0x${"cd".repeat(32)}`)).toBe("available")
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("never retries a 429 — the budget is spent by retrying, not by waiting", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "slow down" }), {
+        status: 429,
+        headers: { "Content-Type": "application/json", "Retry-After": "600" },
+      }),
+    )
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+
+    await expect(client.availableName(`0x${"ef".repeat(32)}`)).rejects.toMatchObject({
+      status: 429,
+      retryAfterSec: 600,
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("never replays /domain/sign, which the service counts even when the reply is lost", async () => {
+    fetchMock.mockRejectedValue(new TypeError("network down"))
+    const client = new AccountServiceClient("https://acct.test", { testMode: true })
+
+    await expect(
+      client.signDomain({
+        keyId: "k",
+        nameHash: `0x${"11".repeat(32)}`,
+        userAddress: "0x2222222222222222222222222222222222222222",
+      }),
+    ).rejects.toThrow()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 
   it("gates /paymaster/sponsor with the assertion header and returns the sponsored fields", async () => {
     fetchMock.mockResolvedValueOnce(json(SPONSORED))

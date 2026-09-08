@@ -1,12 +1,12 @@
 /**
- * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, and signal it fulfilled / declined back to the requester.
+ * Orchestrator for the payment-request lifecycle over XMTP: announce a request or a pot invite to a
+ * contact, signal a decline or an accept back to the requester, and gossip a pot payout signature
+ * to the roster. (Fulfilment rides the on-chain `Transfer.meta`, not XMTP.)
  *
- * Three entry points — `announce`, `signalFulfilled`, `signalDeclined`. Each
- * mirrors `TransferBroadcaster.broadcast`: resolve `canMessage`, build the
- * codec content, ship it through the injected `IXmtpSender`, and return a
- * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
- * a status so callers pick their own UI policy. No retry, no persistence.
+ * Every entry point follows one pipeline: resolve `canMessage`, build the codec content, ship it
+ * through the injected `IXmtpSender`, and return a discriminated `BroadcastStatus`. **Never
+ * throws** — every failure surface is a status so callers pick their own UI policy. No retry, no
+ * persistence.
  *
  * Depends only on `@obsidion/sdk`'s pure builders + the injected `IXmtpSender`
  * adapter — no React Native, no XMTP SDK, no PXE imports. The mobile workspace
@@ -17,7 +17,6 @@ import {
   buildPaymentRequest,
   buildPaymentRequestAccepted,
   buildPaymentRequestDeclined,
-  buildPaymentRequestFulfilled,
   buildPotSignature,
   type PotPayoutModeWire,
 } from "@obsidion/sdk"
@@ -32,7 +31,7 @@ type WithPotName<T> = T & { potName?: string }
 export interface AnnounceRequestInput {
   /** Requester's resolved XMTP address (from the ens-gateway tag lookup). */
   recipientXmtpAddress: string | null | undefined
-  /** Join key minted by the requester; echoed back on fulfill/decline. */
+  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfilment. */
   requestId: string
   /** Requester's normalized Aztec tag — the payee. */
   requesterTag: string
@@ -60,14 +59,6 @@ export interface AnnounceRequestInput {
   potName?: string
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
-}
-
-/** Inputs to `signalFulfilled` — sent by the payer back to the requester. */
-export interface SignalFulfilledInput {
-  recipientXmtpAddress: string | null | undefined
-  requestId: string
-  fulfillmentTxHash: string
-  networkId: string
 }
 
 /** Inputs to `signalDeclined` — sent by the payer back to the requester. */
@@ -130,16 +121,6 @@ export class RequestBroadcaster {
       }
       return buildPaymentRequest(args)
     })
-  }
-
-  async signalFulfilled(input: SignalFulfilledInput): Promise<BroadcastStatus> {
-    return this.send(input.recipientXmtpAddress, () =>
-      buildPaymentRequestFulfilled({
-        requestId: input.requestId,
-        fulfillmentTxHash: input.fulfillmentTxHash,
-        networkId: input.networkId,
-      }),
-    )
   }
 
   async signalDeclined(input: SignalDeclinedInput): Promise<BroadcastStatus> {

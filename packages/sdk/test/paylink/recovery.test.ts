@@ -26,7 +26,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { PaylinkService, type RecoveredPaylink } from "../../src/services/PaylinkService"
 import { epochDay } from "../../src/utils/helper.js"
 import { SENDER_ACCOUNT_INDEX, getChainTimestamp, waitForPaylinkDepositMined } from "../utils"
-import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
@@ -52,7 +52,7 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: SENDER_ACCOUNT_INDEX,
       holderAccountIndex: SENDER_ACCOUNT_INDEX,
       initialFundHuman: "1000",
@@ -88,16 +88,20 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
   it("recovers a direct and an email escrow from one master secret, then refunds both", async () => {
     const masterSecret = Fr.random()
     const now = await getChainTimestamp(node)
-    // Claim window opens in the future, so both escrows sit in the grace period and
-    // refund_pre_claim is the valid exit.
-    const window = { from_claimable: BigInt(now + 86400), until_claimable: BigInt(now + 86500) }
+    // Claim window opens in the future; the refund window is open now, so the in-window refund
+    // is the valid exit.
+    const window = {
+      fromClaimable: BigInt(now + 86400),
+      untilClaimable: BigInt(now + 86500),
+      refundableUntil: BigInt(now + 86500),
+    }
 
     const direct = await paylinkService.createPaylinkContract(
       {
         amount: AMOUNT,
         hash: await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect),
         token,
-        ...window,
+        window,
         masterSecret,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
@@ -116,7 +120,7 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
         // exercises the recovery path.
         registry_address: AztecAddress.fromBigIntUnsafe(55n),
         vkey_hash: Fr.random(),
-        ...window,
+        window,
         masterSecret,
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -171,7 +175,6 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
         hit.initHash,
         hit.taggingSecret,
         hit.txHash,
-        true,
         undefined,
       )
       await refund.txHash

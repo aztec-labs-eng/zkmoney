@@ -29,7 +29,7 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
  *   re-inclusion inside grace (quiet re-confirm, no alert) — with that path's invariants.
  *
  * XMTP is deliberately absent: it only delivers the recipient's txHash hint. Rows enter
- * the watch set here exactly as TransferReceiver / hint promotion would insert them.
+ * the watch set here exactly as the transfer scanner would insert them.
  */
 
 const L1_RPC = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
@@ -153,7 +153,12 @@ describe("reorg e2e (sandbox)", () => {
         return await deployMethod.send(deployOpts)
       } catch (err) {
         const msg = String((err as { message?: string })?.message ?? err)
-        const transient = msg.includes("Reference block") || msg.includes("Existing nullifier")
+        // "Block hash … not found when resolving query" is the node refusing a query anchored on
+        // a block the rollback pruned — the PXE re-anchors on its next sync.
+        const transient =
+          msg.includes("Reference block") ||
+          msg.includes("Existing nullifier") ||
+          (msg.includes("Block hash") && msg.includes("not found"))
         if (attempt >= 4 || !transient) throw err
         await new Promise((r) => setTimeout(r, 4_000))
       }
@@ -341,32 +346,43 @@ describe("reorg e2e (sandbox)", () => {
     }
   }
 
+  /**
+   * The self-proving sandbox can finalize the tx despite PROVER_TEST_DELAY_MS — before the
+   * rollback lands, or mid-wait on a slow runner whose send→rollback span outlives the prover
+   * delay. A finalized block cannot unwind (impossible on a real network), so no demote or
+   * later terminal ever fires; the wallet stops watching at FINALIZED by design, and the honest
+   * assertion is the held terminal row. The receipt is polled directly because the monitor's
+   * proven slow lane can lag the chain by minutes.
+   */
+  const finalizedDespiteRollback = async (hash: string) =>
+    outcomesFor(hash).some((o) => o.type === "finalized") ||
+    (await receiptNode.getTxReceipt(hash)).status === "finalized"
+
+  const closeAsFinalized = async (kind: string, hash: string, monitor: { stop(): void }) => {
+    expect((await rowFor(hash)).status).toBe(TRANSACTION_STATUS.SUCCESS)
+    console.log(
+      `[reorg e2e] ${kind} tx ${hash}: finalized despite the rollback — watch closed by design`,
+    )
+    monitor.stop()
+  }
+
   const assertRecovers = async (kind: "send" | "receive") => {
     // Grace outlasts the observation window (detection + re-confirm) so the no-alert invariant
     // holds in both branches — otherwise it expires mid-observation and mints the very alert
     // this leg asserts never happens.
     const { monitor, tx, anchorHash } = await includeAndReorg(kind, REORG_DETECT_MS + 360_000)
 
-    const preReorg = await receiptNode.getTxReceipt(tx.hash)
-    if (
-      outcomesFor(tx.hash).some((o) => o.type === "finalized") ||
-      preReorg.status === "finalized"
-    ) {
-      // The self-proving sandbox finalized the tx before the rollback landed and will now
-      // unwind a "finalized" block — impossible on a real network. The wallet stops
-      // watching at FINALIZED by design, so the honest assertion is the held terminal row.
-      expect((await rowFor(tx.hash)).status).toBe(TRANSACTION_STATUS.SUCCESS)
-      console.log(
-        `[reorg e2e] ${kind} tx ${tx.hash}: finalized before the rollback — watch closed by design`,
-      )
-      monitor.stop()
-      return
-    }
+    if (await finalizedDespiteRollback(tx.hash)) return closeAsFinalized(kind, tx.hash, monitor)
     await waitForWithActivity(
-      "demote outcome",
-      () => outcomesFor(tx.hash).some((o) => o.type === "demoted"),
+      "demote or finalized outcome",
+      async () =>
+        outcomesFor(tx.hash).some((o) => o.type === "demoted") ||
+        (await finalizedDespiteRollback(tx.hash)),
       REORG_DETECT_MS,
     )
+    if (!outcomesFor(tx.hash).some((o) => o.type === "demoted")) {
+      return closeAsFinalized(kind, tx.hash, monitor)
+    }
     // Give the sequencer every chance to re-include: re-gossip the original tx and supply
     // fresh activity (the sandbox only builds blocks on activity). Best-effort — the automine
     // sequencer usually re-includes the restored tx at the same height within ms (see
@@ -428,20 +444,22 @@ describe("reorg e2e (sandbox)", () => {
    */
   const assertAlertsAsFailed = async (kind: "send" | "receive") => {
     const { monitor, tx } = await includeAndReorg(kind, 4_000, { extraDepth: 3 })
+    if (await finalizedDespiteRollback(tx.hash)) return closeAsFinalized(kind, tx.hash, monitor)
     // The chain decides which designed terminal follows the demote: eviction (dropped →
     // terminal failed, alert), grace-expiry (still pending at deadline, alert), or
     // re-inclusion inside grace (quiet re-confirm, no alert — the debounce working).
     await waitForWithActivity(
-      "a designed terminal outcome",
-      () =>
+      "a designed terminal or finalized outcome",
+      async () =>
         outcomesFor(tx.hash).some(
           (o) => o.type === "grace-expired" || o.type === "failed" || o.type === "re-confirmed",
-        ),
+        ) || (await finalizedDespiteRollback(tx.hash)),
       REORG_DETECT_MS,
     )
     const terminal = outcomesFor(tx.hash).find(
       (o) => o.type === "grace-expired" || o.type === "failed" || o.type === "re-confirmed",
-    )!
+    )
+    if (!terminal) return closeAsFinalized(kind, tx.hash, monitor)
     expect((await rowFor(tx.hash)).reorgEpoch).toBeGreaterThanOrEqual(1)
 
     if (terminal.type === "re-confirmed") {

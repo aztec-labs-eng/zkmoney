@@ -31,8 +31,9 @@ zk.money's own contract set, as distinct from oxide's.
 - **The App-Attest verifier circuit** and its pinned
   [verification key](glossary.md#vk-verification-key).
 
-**On L1:** only the contracts we deploy ourselves on mainnet, where oxide ships none —
-`OxideAccountFactory` and `OxidePaymaster`.
+**On L1:** nothing on mainnet. The `OxideAccountFactory` is oxide-owned on every network and read
+from their manifest; the self-mode `OxidePaymaster` is dev-only (production sponsorship is
+Pimlico-hosted).
 
 **The TS calling surface** (`@obsidion/sdk`, with the `core` and `contracts` layers under it) — the
 service classes both clients drive these contracts through. Scored here rather than on the client
@@ -192,9 +193,10 @@ expected peak.
    2. **Status:** RED
    3. **Justification:** The mainnet launch intentionally ships without `sponsorFPC` — its
       sponsorship is unconditional, so anyone can drain it, and on mainnet its reserve is real
-      money. The user-visible consequence: `recoverSigningKey` is disabled at launch, because its
-      recovery transaction pays through `sponsorFPC`'s private fee entrypoint. The initial mainnet
-      product has no signing-key recovery.
+      money. The user-visible consequence at launch: signing-key recovery was disabled, because its
+      recovery transaction paid through `sponsorFPC`'s private fee entrypoint; the on-chain
+      recovery entrypoint has since been removed from the account contract. The product has no
+      signing-key recovery.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
@@ -218,8 +220,8 @@ expected peak.
 Every component or component group this one depends on. Both external and internal dependencies.
 
 1. Aztec rollup - external - when it halts: no sends, claims, or fee payments
-2. Ethereum L1 - external - when it fails: the self-deployed factory and paymaster are unreachable,
-   so onboarding stops
+2. Ethereum L1 - external - when it fails: oxide's factory and the Pimlico-hosted sponsorship are
+   unreachable, so onboarding stops
 3. Deployments (address registry + the `artifactHash` gate) - internal - when it publishes wrongly:
    clients resolve the wrong contracts
 4. Backend services (`oidc-jwk-cron`) - internal - when the [JWK](glossary.md#jwk-and-jwks) worker

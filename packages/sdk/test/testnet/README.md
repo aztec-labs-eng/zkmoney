@@ -23,16 +23,18 @@ Operator-run before merge of any cancel/speedup-touching PR.
 
 The test account does NOT need a pre-funded fee-juice balance. All txs
 go through the Obsidion-deployed `sponsorFPC`, the same fee path the
-mobile wallet uses on testnet. Resolved through the local
-**address-registry** server (port 8082) — start it before running the
-suite:
+mobile wallet uses on testnet. Seeded from the committed staging profile
+document's live version — so nothing has to be running.
+
+The oxide manifest pointer is required env: the token overlay and the
+TEE signer resolve through it.
 
 ```bash
-pnpm --prefix packages/backend/address-registry start
+export OXIDE_MANIFEST_URL=https://<oxide-env-registry>/staging.v4.json
+export OXIDE_PORTAL=0x<pinned-portal>
 ```
 
-Without the registry running, `setupTestnet()` cannot resolve the
-sponsorFPC address and the suite errors out at `beforeAll`.
+Without the pair, `setupTestnet()` errors out at `beforeAll`.
 
 > **Do NOT use upstream Aztec's `SponsoredFPC`** (sponsored.aztec at
 > `0x02a4...`). It is a different FPC with 0 fee juice on testnet, and
@@ -49,7 +51,7 @@ pre-funded keys, no manual onboarding.**
 
 ## Running
 
-Pre-req: address-registry server up (`pnpm --prefix packages/backend/address-registry start`).
+Pre-req: `OXIDE_MANIFEST_URL` + `OXIDE_PORTAL` exported (see above).
 
 ```bash
 # Always-on smoke tests (~30-60s each — setup tx + build-path prove)
@@ -72,16 +74,19 @@ TESTNET_SKIP=1 pnpm --prefix packages/sdk test
 
 The default node URL is pinned in `packages/core/src/constants/index.ts`
 as `TESTNET_NODE_URL`. Override via `TESTNET_NODE_URL_OVERRIDE` for
-forks / staging. `TESTNET_ADDRESS_REGISTRY_URL` overrides the registry
-endpoint (default `http://localhost:8082/addresses`).
+forks / staging. `TESTNET_PROFILE_PATH` overrides the profile document
+(default `packages/backend/config-service/profiles/staging-v5.json`).
 
 ## Env vars
 
 | Var | Default | Purpose |
 |---|---|---|
 | `TESTNET_SKIP` | unset | `1` skips every testnet suite. Set in CI. |
+| `OXIDE_MANIFEST_URL` / `OXIDE_PORTAL` | **required** | The oxide manifest pointer (token overlay + TEE signer). |
+| `OXIDE_EXPECTED_GIT_SHA` | unset | Same-sha drift pin for the manifest. |
 | `TESTNET_NODE_URL_OVERRIDE` | unset | Override the canonical testnet node URL (forks, staging). |
-| `TESTNET_ADDRESS_REGISTRY_URL` | `http://localhost:8082/addresses` | Override the address-registry endpoint. |
+| `TESTNET_PROFILE_PATH` | the committed staging document | Override the profile document path. |
+| `TESTNET_L1_RPC_URL` | unset | L1 JSON-RPC for the TEE binding (`attachTeeSigner`). |
 | `TESTNET_FULL_CANCEL` | unset | `1` opts into the cancel race tests. |
 | `TESTNET_FULL_SPEEDUP` | unset | `1` opts into the speedup race tests. |
 | `TESTNET_DUPLICATE_NULLIFIER_CAPTURE` | unset | `1` opts into the duplicate-nullifier capture run. |

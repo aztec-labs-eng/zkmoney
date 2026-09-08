@@ -23,7 +23,21 @@ export const PAGE_BUDGET = 300
 /** Top-level `docs/` is the documentation vault — its .obsidian config and stray .txt included. */
 export const DOC_PREFIXES = ["docs/"]
 
-export const isDoc = (f) => /\.mdx?$/.test(f) || DOC_PREFIXES.some((p) => f.startsWith(p))
+/**
+ * Markdown that a deployed page bundles at build time is that page's source, not vault prose: the
+ * download page imports it with `?raw`, and its route/link tests read it. Editing one changes what
+ * ships, so it must not be stripped before the flags are computed.
+ */
+export const BUNDLED_DOC_PATHS = [
+  "packages/desktop-download-web/content/",
+  "packages/web-wallet-desktop/USER-GUIDE.md",
+  "packages/web-wallet-desktop/HOW-IT-WORKS.md",
+]
+
+export const isBundledDoc = (f) => BUNDLED_DOC_PATHS.some((p) => f.startsWith(p))
+
+export const isDoc = (f) =>
+  !isBundledDoc(f) && (/\.mdx?$/.test(f) || DOC_PREFIXES.some((p) => f.startsWith(p)))
 
 export const stripDocs = (files) => (files.includes(ALL) ? files : files.filter((f) => !isDoc(f)))
 
@@ -81,6 +95,7 @@ export function computeFlags(rawFiles) {
       all ||
       any(
         "packages/backend/",
+        "packages/config-client/",
         "packages/core/",
         "packages/sdk/",
         "packages/contracts/",
@@ -96,6 +111,12 @@ export function computeFlags(rawFiles) {
         "packages/mobile/package.json",
         "packages/mobile/pnpm-lock.yaml",
         "packages/mobile/pnpm-workspace.yaml",
+        ".github/scripts/detect-domains.mjs",
+        ".github/scripts/detect-domains.test.mjs",
+        ".github/scripts/check-manifest-factory.sh",
+        ".github/scripts/check-manifest-factory.test.mjs",
+        ".github/scripts/publish-manifest.sh",
+        ".github/scripts/publish-manifest.seed-envelope.test.mjs",
       ),
 
     sdk:
@@ -121,7 +142,14 @@ export function computeFlags(rawFiles) {
     // job) — the only per-PR CI that reaches the package; deploys live on
     // deploy-desktop-download-web.yml. design-system is in scope because main.tsx bundles its
     // CSS + fonts via relative imports.
-    desktop_download_page: all || any("packages/desktop-download-web/", "packages/design-system/"),
+    desktop_download_page:
+      all ||
+      any(
+        "packages/desktop-download-web/",
+        "packages/design-system/",
+        "packages/web-wallet-desktop/USER-GUIDE.md",
+        "packages/web-wallet-desktop/HOW-IT-WORKS.md",
+      ),
 
     // bb-rn parity on macos-15 (ci-bb-rn.yml) — the scarcest runner minutes in the repo, so this
     // list stays tight.
@@ -134,18 +162,7 @@ export function computeFlags(rawFiles) {
         "packages/contracts/contracts/alpha/alpha_account/Nargo.toml",
       ),
 
-    // Drift guards (ci-drift-guards.yml), one flag per job so a paylink edit doesn't pay for the
-    // 30-minute nargo+bb VK rebuild and vice versa.
-    drift_vk:
-      all ||
-      any(
-        "packages/contracts/circuits/app_attest_chain/",
-        "packages/contracts/contracts/libs/app_attest_chain/",
-        "packages/core/src/constants/",
-        "packages/sdk/scripts/app-attest/",
-      ) ||
-      exact("packages/sdk/package.json", "packages/contracts/package.json"),
-
+    // Drift guard (ci-drift-guards.yml).
     drift_pay:
       all ||
       any(
@@ -155,7 +172,6 @@ export function computeFlags(rawFiles) {
         "packages/core/src/constants/",
       ) ||
       exact(
-        "packages/backend/address-registry/deployed-contracts.json",
         "packages/backend/src/deploy.ts",
         "packages/backend/scripts/check-paylink-freshness.ts",
         "packages/backend/src/checkPaylinkFreshness.test.ts",
@@ -164,11 +180,21 @@ export function computeFlags(rawFiles) {
         "packages/contracts/package.json",
       ),
 
-    backend: all || any("packages/backend/", "packages/core/src/constants/"),
+    // front-core/src/oxide is here because account-service duplicates front-core's manifest loader
+    // (it cannot take the @aztec weight) and a parity test in the backend suite is what holds the two
+    // together. Editing front-core must run that test, and `app` alone would not reach it.
+    backend:
+      all ||
+      any(
+        "packages/backend/",
+        "packages/config-client/",
+        "packages/core/src/constants/",
+        "packages/front-core/src/oxide/",
+      ),
 
-    // Self-contained (no @obsidion workspace deps); its tests carry their own fresh-start
-    // migration coverage for both SQL dialects (ci-launch-campaign.yml).
-    launch_campaign: all || any("packages/launch-campaign-web/"),
+    // Its only @obsidion workspace dep is core (the PRF salt); its tests carry their own
+    // fresh-start migration coverage for both SQL dialects (ci-launch-campaign.yml).
+    launch_campaign: all || any("packages/launch-campaign-web/", "packages/core/"),
 
     // Any terraform change. Wider than the root CI applies, because `check` validates the
     // account roots too — credential-free, and the only coverage they get.
@@ -186,6 +212,11 @@ export function computeFlags(rawFiles) {
  * proving-progress -> contracts -> build-oxide-tee (vendor/oxide) -> sdk, over @obsidion/core.
  */
 function sandboxFlags(all, any, exact) {
+  // The sandbox workflow defines every suite below and gates each on its own input, so a change to
+  // it has to be exercised by all of them — nothing else books them for a CI-only change. Narrower
+  // than the `.github/**` catch-all, which stays absent: editing another workflow books nothing.
+  const sandboxCi = exact(".github/workflows/ci-sandbox.yml")
+
   const chain = any(
     "packages/core/",
     "packages/contracts/",
@@ -193,19 +224,28 @@ function sandboxFlags(all, any, exact) {
     "packages/proving-progress/",
     "vendor/oxide",
   )
-  const web = any("packages/front-core/", "packages/web-wallet/", "packages/design-system/")
+  // The config-client leaf is a runtime dependency of the web wallet: it resolves the profile the
+  // e2e suite boots from, so a leaf-only change has to reach the jobs that exercise that boot.
+  const web = any(
+    "packages/front-core/",
+    "packages/web-wallet/",
+    "packages/design-system/",
+    "packages/config-client/",
+  )
 
   return {
     // vitest over packages/contracts/test — @obsidion/core and the artifact only. The class-id
     // suites pin ids of contracts compiled out of vendor/oxide, so a submodule bump reddens them.
-    sbx_contracts_unit: all || any("packages/contracts/", "packages/core/", "vendor/oxide"),
+    sbx_contracts_unit:
+      sandboxCi || all || any("packages/contracts/", "packages/core/", "vendor/oxide"),
 
     // oidc-jwk-cron is imported by the sdk email-paylink suites (OidcKeyRegistryServer source).
     // No shard imports front-core — the vitest `src` alias serves test/testnet only.
-    sbx_sdk: all || chain || any("packages/backend/oidc-jwk-cron/"),
+    sbx_sdk: sandboxCi || all || chain || any("packages/backend/oidc-jwk-cron/"),
 
     // Reads packages/backend's src/, scripts/ and test/ — not the nine service sub-packages.
     sbx_fpc:
+      sandboxCi ||
       all ||
       chain ||
       any("packages/backend/src/", "packages/backend/scripts/", "packages/backend/test/") ||
@@ -216,14 +256,29 @@ function sandboxFlags(all, any, exact) {
       ),
 
     // No @obsidion/web-ds dependency, so design-system does not reach it.
-    sbx_front_core: all || chain || any("packages/front-core/"),
+    sbx_front_core: sandboxCi || all || chain || any("packages/front-core/"),
+    sbx_profile_consumers:
+      sandboxCi ||
+      all ||
+      chain ||
+      any(
+        "packages/cli/xmtp-bot/",
+        "packages/web-bench/",
+        "packages/config-client/",
+        // xmtp-bot imports front-core's built dist, and this job builds it for that reason — a
+        // breaking export there must run the typecheck that catches it.
+        "packages/front-core/",
+      ),
 
     // @obsidion/web-ds is aliased to design-system source in vitest.config.ts and vite.config.ts.
-    sbx_web_wallet: all || chain || web,
+    sbx_web_wallet: sandboxCi || all || chain || web,
 
     // sandbox:up starts anvil, an aztec node and seven backend services, so the whole backend
-    // tree counts here — the only job for which it does.
-    sbx_e2e: all || chain || web || any("packages/backend/"),
+    // tree counts here — the only job for which it does. The workflow itself is named too: it
+    // defines this suite, so a change to it has to be exercised by it, and nothing else books
+    // the suite for a CI-only change. That is narrower than the `.github/**` catch-all above,
+    // which stays absent on purpose.
+    sbx_e2e: sandboxCi || all || chain || web || any("packages/backend/"),
   }
 }
 

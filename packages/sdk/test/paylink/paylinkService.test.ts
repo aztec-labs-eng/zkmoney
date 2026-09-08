@@ -1,10 +1,19 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import type { PaylinkWindow } from "@obsidion/core/types"
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
+import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
+import { readFileSync } from "fs"
+import { resolve } from "path"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import type { NoirCompiledContract } from "@aztec/stdlib/noir"
+import type { ContractArtifact } from "@aztec/aztec.js/abi"
 import { EMAIL_LEN, poseidon2HashPackedString } from "../../src/email/utils.js"
 import { DEFAULT_CONTRACTS, hashAndTruncate } from "../../src/index.js"
+import type { ContractName, ContractService } from "../../src/index.js"
 import { ZKJWT_VKEY_HASH } from "../../../core/src/constants/index.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
@@ -36,7 +45,9 @@ describe("PaylinkService Encryption and URL Tests", () => {
         paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
         amount: 1_000_000n,
         commitment: Fr.random(),
-        taggingPublicKey: (await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })).taggingPublicKey,
+        taggingPublicKey: (
+          await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
+        ).taggingPublicKey,
       }
 
       const service = new PaylinkService(null as any, null as any, null as any, null as any)
@@ -56,9 +67,9 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
 
     it("throws on a URL with no fragment", async () => {
-      await expect(PaylinkService.parsePaylinkUrl("https://paylink.zk.money/claim")).rejects.toThrow(
-        "Invalid paylink URL format",
-      )
+      await expect(
+        PaylinkService.parsePaylinkUrl("https://paylink.zk.money/claim"),
+      ).rejects.toThrow("Invalid paylink URL format")
     })
   })
 
@@ -146,7 +157,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
         service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input),
       ).rejects.toThrow("exceeds 64 byte limit")
     })
-
   })
 
   describe("Getting contract name for type", () => {
@@ -179,8 +189,11 @@ describe("PaylinkService Encryption and URL Tests", () => {
       amount: BigInt(1000000),
       hash: Fr.random(),
       token: await AztecAddress.random(),
-      from_claimable: BigInt(1718582400),
-      until_claimable: BigInt(1718582400) + BigInt(86400),
+      window: {
+        fromClaimable: BigInt(1718582400),
+        untilClaimable: BigInt(1718582400) + BigInt(86400),
+        refundableUntil: 0n,
+      },
       registry_address: await AztecAddress.random(),
       vkey_hash: Fr.fromHexString(ZKJWT_VKEY_HASH),
     }
@@ -205,11 +218,21 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.registry_address,
         mockEmailInput.vkey_hash,
         mockEmailInput.hash,
-        mockEmailInput.from_claimable,
-        mockEmailInput.until_claimable,
+        mockEmailInput.window.fromClaimable,
+        mockEmailInput.window.untilClaimable,
+        mockEmailInput.window.refundableUntil,
         mockEmailInput.token,
         senderAddress,
+        buildPaylinkMemo(undefined),
       ])
+    })
+
+    it("escrows the memo as the trailing deposit arg", async () => {
+      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
+        ...mockEmailInput,
+        memo: "hi",
+      })
+      expect(args.at(-1)).toEqual(buildPaylinkMemo("hi"))
     })
 
     it("should reject a missing sender for email paylink", () => {
@@ -289,51 +312,139 @@ describe("PaylinkService Encryption and URL Tests", () => {
       ).toThrow("token must be provided")
     })
 
-    it("should reject non-bigint timestamps", () => {
-      const invalidInput = {
-        ...mockEmailInput,
-        from_claimable: "123456" as any,
-      }
-      expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
-      ).toThrow("from_claimable must be a bigint")
+    const withWindow = (over: Partial<PaylinkWindow>) => ({
+      ...mockEmailInput,
+      window: { ...mockEmailInput.window, ...over },
+    })
 
-      const invalidInput2 = {
-        ...mockEmailInput,
-        until_claimable: 123456 as any,
-      }
+    it("should reject non-bigint timestamps", () => {
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
-      ).toThrow("until_claimable must be a bigint")
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ fromClaimable: "123456" as any }),
+        ),
+      ).toThrow("fromClaimable must be a bigint")
+      expect(() =>
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ untilClaimable: 123456 as any }),
+        ),
+      ).toThrow("untilClaimable must be a bigint")
+      expect(() =>
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ refundableUntil: 1 as any }),
+        ),
+      ).toThrow("refundableUntil must be a bigint")
     })
 
     it("should reject negative timestamps", () => {
-      const invalidInput = {
-        ...mockEmailInput,
-        from_claimable: -1n,
-      }
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
-      ).toThrow("from_claimable must be non-negative")
-
-      const invalidInput2 = {
-        ...mockEmailInput,
-        until_claimable: -1n,
-      }
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ fromClaimable: -1n }),
+        ),
+      ).toThrow("fromClaimable must be non-negative")
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
-      ).toThrow("until_claimable must be non-negative")
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ untilClaimable: -1n }),
+        ),
+      ).toThrow("untilClaimable must be non-negative")
+      expect(() =>
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ refundableUntil: -1n }),
+        ),
+      ).toThrow("refundableUntil must be non-negative")
     })
 
     it("should reject invalid timestamp range", () => {
-      const invalidInput = {
-        ...mockEmailInput,
-        from_claimable: 1000n,
-        until_claimable: 500n,
-      }
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
-      ).toThrow("until_claimable must be greater than from_claimable")
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ fromClaimable: 1000n, untilClaimable: 500n, refundableUntil: 0n }),
+        ),
+      ).toThrow("untilClaimable must be greater than fromClaimable")
     })
+
+    it("should reject a refund window outliving the claim window", () => {
+      expect(() =>
+        service.getConstructorArgs(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          withWindow({ refundableUntil: mockEmailInput.window.untilClaimable + 1n }),
+        ),
+      ).toThrow("refundableUntil must not exceed untilClaimable")
+    })
+  })
+})
+
+describe("escrow class assertion", () => {
+  // The artifact this binary would bundle, and the class derived from it — the value the assert
+  // compares against in either mode. Read rather than hardcoded, so a recompile moves both sides.
+  let artifact: ContractArtifact
+  let artifactClassId: string
+
+  beforeAll(async () => {
+    artifact = loadContractArtifact(
+      JSON.parse(
+        readFileSync(
+          resolve(
+            __dirname,
+            "../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+          ),
+          "utf-8",
+        ),
+      ) as NoirCompiledContract,
+    )
+    artifactClassId = (await getContractClassFromArtifact(artifact)).id.toString()
+  })
+
+  /** A contract service that serves one artifact and whatever class id the config states. */
+  const fakeContractService = (configuredClassId?: string | Error) =>
+    ({
+      getArtifactForContract: async () => artifact,
+      getConfiguredClassId: () => {
+        if (configuredClassId instanceof Error) throw configuredClassId
+        return configuredClassId
+      },
+    } as unknown as ContractService)
+
+  const derive = async (
+    contractService: ContractService,
+    type: ContractName = DEFAULT_CONTRACTS.paylinkDirect,
+  ) => {
+    const service = new PaylinkService(null as any, null as any, null as any, contractService)
+    const paylinkKeys = await derivePaylinkKeys({
+      secretKey: Fr.random(),
+      taggingSecret: Fr.random(),
+    })
+    return service.getContractInstance(type, [], undefined, paylinkKeys)
+  }
+
+  it("compares against the served class id when a config states one", async () => {
+    const { instance } = await derive(fakeContractService(artifactClassId))
+    expect(instance.currentContractClassId.toString()).toBe(artifactClassId)
+  })
+
+  it("accepts a served class id in upper case", async () => {
+    const upper = `0x${artifactClassId.slice(2).toUpperCase()}`
+    await expect(derive(fakeContractService(upper))).resolves.toBeDefined()
+  })
+
+  it("rejects a served class id the binary does not compile to, naming both", async () => {
+    const served = `0x${"9".repeat(64)}`
+    await expect(derive(fakeContractService(served))).rejects.toThrow(served)
+    await expect(derive(fakeContractService(served))).rejects.toThrow(artifactClassId)
+  })
+
+  it("fails closed when the config states no class for a supported type", async () => {
+    const refused = new Error("The config profile states no class id for paylinkDirect")
+    await expect(derive(fakeContractService(refused))).rejects.toThrow(/states no class id/)
+  })
+
+  it("skips the assert on a local-ledger service, which states no class ids", async () => {
+    const { instance } = await derive(fakeContractService(undefined))
+    expect(instance.currentContractClassId.toString()).toBe(artifactClassId)
   })
 })

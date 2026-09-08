@@ -52,6 +52,12 @@ export {
   type PotMemberSignature,
 } from "./potSigning.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
+export {
+  exitPaylinkWithVoucher,
+  paylinkVoucherUses,
+  type PaylinkExitArgs,
+  type PaylinkVoucherDeps,
+} from "./paylinkVoucher.js"
 export { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 export {
   buildPaylinkNoteView,

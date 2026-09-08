@@ -1,5 +1,4 @@
 import { formatUnits } from "viem"
-import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 
 /** Amount in the token's display units, trimmed. */
@@ -8,9 +7,10 @@ export function formatTokenAmount(amount: bigint, decimals: number, symbol: stri
 }
 
 export interface DepositTerms {
-  /** `AccountRegistry.REGISTRATION_MIN`, in the fee token's base units. */
+  /** `RegistrationController.REGISTRATION_MIN`, in the fee token's base units. Shown as the opening
+   *  balance: it is not spent on the tag, it lands in the wallet. */
   minimum: bigint
-  /** `AccountRegistry.REGISTRATION_FEE`, in the fee token's base units; owed unless `free`. */
+  /** `RegistrationController.REGISTRATION_FEE`, in the fee token's base units; owed unless `free`. */
   fee: bigint
   tokenSymbol: string
   tokenDecimals: number
@@ -24,38 +24,27 @@ export function depositTotal({ minimum, fee, free }: DepositTerms): bigint {
 }
 
 /**
- * The minimum / fee / total breakdown shared by the terms step and the deposit reveal, in the
- * design kit's detail rows; the reservation deadline sits with them when known.
+ * What the deposit buys: the total, ruled off from the split it covers.
  */
 export function DepositTermsRows({
-  deadline,
+  networkLabel,
   ...terms
 }: DepositTerms & {
-  /** NameClaim deadline, unix seconds. */
-  deadline?: number
+  /** The chain the deposit is sent on, e.g. "Ethereum (ERC20)". */
+  networkLabel?: string
 }) {
   const { minimum, fee, tokenSymbol, tokenDecimals, free } = terms
   const amount = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
   const total = depositTotal(terms)
   return (
     <div className="ww-deposit-terms">
-      <ConfirmationSheetDetailRow label="Minimum deposit" value={amount(minimum)} />
+      <ConfirmationSheetDetailRow label="Total to send" value={<strong>{amount(total)}</strong>} />
       <ConfirmationSheetDetailRow
-        label="Registration fee"
+        label="Tag price"
         value={free ? <span style={{ color: "var(--accent-green)" }}>Waived</span> : amount(fee)}
       />
-      {!free && fee > 0n && (
-        <ConfirmationSheetDetailRow
-          label="Total to send"
-          value={<strong>{amount(total)}</strong>}
-        />
-      )}
-      {deadline !== undefined && (
-        <ConfirmationSheetDetailRow
-          label="Reserved until"
-          value={`${formatDateLabel(deadline * 1000)}, ${formatTimeLabel(deadline * 1000)}`}
-        />
-      )}
+      <ConfirmationSheetDetailRow label="Opening balance" value={amount(minimum)} />
+      {networkLabel && <ConfirmationSheetDetailRow label="Network" value={networkLabel} />}
     </div>
   )
 }

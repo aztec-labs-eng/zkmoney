@@ -15,6 +15,7 @@ import {
 import { composeWireNameHash } from "../../src/core/services/wireDomain"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+const AMR = "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
 const ENS_DOMAIN = "oxidestaging.eth"
 const CHAIN_ID = 11155111 // Sepolia
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
@@ -28,12 +29,11 @@ const ALICE_NAME_HASH = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a133
 
 function userRecord(overrides: { rollupVersion?: bigint } = {}) {
   return {
-    nameHash: ALICE_NAME_HASH,
     l2Address: L2_ADDRESS,
     rollupVersion: overrides.rollupVersion ?? 4n,
     // Registry field name; the resolver re-exposes it as `sipaStealthPublicKey`.
     publicKey: STEALTH,
-    resolver: "0x00000000000000000000000000000000000000cc",
+    resolverOperator: "0x00000000000000000000000000000000000000cc",
   }
 }
 
@@ -48,8 +48,9 @@ function stubClient(opts: {
     readContract: async (params: { functionName: string; args: unknown[] }) => {
       calls.push({ functionName: params.functionName, args: params.args })
       if (opts.throws) throw new Error("RPC down")
-      if (params.functionName === "userByNameHash") return opts.account
-      if (params.functionName === "getUser") return opts.user
+      if (params.functionName === "ownerOf") return opts.account
+      if (params.functionName === "hasUserRecord") return opts.user !== undefined
+      if (params.functionName === "getUserRecord") return opts.user
       if (params.functionName === "getData") return opts.getData ? opts.getData() : "0x"
       throw new Error(`unexpected read: ${params.functionName}`)
     },
@@ -61,6 +62,7 @@ function resolver(client: PublicClient) {
   return new RegistryTagResolver({
     client,
     registry: REGISTRY,
+    accountMetadataRegistry: AMR,
     ensDomain: ENS_DOMAIN,
     chainId: CHAIN_ID,
   })
@@ -129,6 +131,11 @@ describe("RegistryTagResolver.resolveTag", () => {
     expect(await resolver(client).resolveTag("ghost", 4n)).toEqual({ status: "notFound" })
   })
 
+  it("returns notFound when the name's account carries no metadata record", async () => {
+    const { client } = stubClient({ account: ACCOUNT })
+    expect(await resolver(client).resolveTag("alice", 4n)).toEqual({ status: "notFound" })
+  })
+
   it("returns staleRollup when the record is scoped to a different rollup", async () => {
     const { client } = stubClient({ account: ACCOUNT, user: userRecord({ rollupVersion: 3n }) })
     expect(await resolver(client).resolveTag("alice", 4n)).toEqual({ status: "staleRollup" })
@@ -161,12 +168,21 @@ describe("RegistryTagResolver.resolveTag", () => {
     expect(calls).toHaveLength(0)
   })
 
-  it("reads the Registry for X-handle shapes (short, underscored) and hyphenated tags", async () => {
+  it("reads the Registry for short, leading-underscore and hyphenated tags", async () => {
     const { client, calls } = stubClient({ account: ZERO })
 
-    for (const tag of ["x", "honk_the_g00se", "honk-goose"]) {
+    for (const tag of ["x", "_alice", "honk-goose"]) {
       await resolver(client).resolveTag(tag, 4n)
     }
     expect(calls).toHaveLength(3)
+  })
+
+  it("refuses a tag ENSIP-15 would reject before it reads", async () => {
+    const { client, calls } = stubClient({ account: ZERO })
+
+    for (const tag of ["honk_the_g00se", "xn--foo"]) {
+      await expect(resolver(client).resolveTag(tag, 4n)).rejects.toBeInstanceOf(TagValidationError)
+    }
+    expect(calls).toHaveLength(0)
   })
 })

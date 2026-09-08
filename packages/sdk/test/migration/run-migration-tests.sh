@@ -8,7 +8,7 @@
 #      this committed-reproduced snapshot, NOT a test-time worktree build. Living test
 #      helpers are vendored into generations/v4/tests/_vendored.
 #   3. asserted seed (generations/v4/tests, :8080): alpha account funded with portal-backed
-#      AssertedToken (the constrained-delivery token — the suite's only substrate)
+#      OxideToken (the constrained-delivery token — the suite's only substrate)
 #      via a real L1 deposit → L2 claim, plus transfers
 #   4. governance cutover, then v4-exit (freeze + frozen-notes escape to L1)
 #   5. migration.test.ts + reclaim.test.ts in THIS tree against :8081
@@ -100,7 +100,7 @@ fi
 # dual-tree files come from this branch; the shared v4 helpers come frozen with
 # the alpha sources (the snapshot cut leaves an alpha worktree at $V4_TREE). All
 # deep `../../src/...` imports rewrite to the snapshot's @obsidion/sdk-impl-v4
-# export surface. See DESIGN.md §3.4 (generation coexistence).
+# export surface.
 log "vendoring v4 test helpers into $V4_TESTS/_vendored"
 V="$V4_TESTS/_vendored"
 rm -rf "$V"; mkdir -p "$V/migration" "$V/utils/tee" "$V/services/paylink"
@@ -133,6 +133,8 @@ cp "$SDK_DIR/src/services/paylink/paylinkEscrowNotes.ts" "$V/services/paylink/"
 cp "$REPO_ROOT/packages/front-core/src/core/migration/v4GenerationStack.ts" "$V/migration/"
 [[ -d "$V4_TREE/packages/sdk" ]] ||
   die "alpha worktree missing at $V4_TREE — needed for the frozen v4 test helpers; run scripts/snapshot-v4.sh first"
+# Frozen-tree spellings: these paths name files as they exist in $V4_TREE, and the vendored
+# basenames are what generations/v4/tests import. A rename in THIS tree must not reach them.
 for f in test/utils/assertedTokenOxideSandbox.ts test/utils/helper.ts test/utils/constants.ts; do
   cp "$V4_TREE/packages/sdk/$f" "$V/utils/" 2>/dev/null || true
 done
@@ -160,7 +162,7 @@ for root, _, files in os.walk(sys.argv[1]):
 PY
 
 # ---------------------------------------------------------------- 3. asserted seed on v4
-# AssertedToken (the constrained-delivery token) is the ONLY substrate in this suite.
+# OxideToken (the constrained-delivery token) is the ONLY substrate in this suite.
 
 # A just-booted rollup prices L2 gas ~40000x its floor (it tracks the L1 base fee, which collapses
 # once the deploy burst clears) and only walks down as blocks are produced — a quiet chain stays
@@ -214,7 +216,7 @@ else
   rm -rf "$PXE_DIR"
   rm -f "$HARNESS_DIR"/state/prove-ceiling-*
   settle_v4_gas_price
-  log "phase-2 seed: portal-backed AssertedToken balance on v4 (snapshot @ :8080)"
+  log "phase-2 seed: portal-backed OxideToken balance on v4 (snapshot @ :8080)"
   (cd "$V4_TESTS" &&
     AZTEC_NODE_URL="http://localhost:8080" \
     MIGRATION_ASSERTED_SEED=1 \
@@ -304,7 +306,9 @@ jq -n \
   --arg bc "$BC" \
   --arg sm "$EXIT_SUBSIDY_MANAGER" \
   --arg rv "$(jq -r '.v5RollupVersion' "$BROADCAST_STACK")" \
-  '{schemaVersion:"3",shared:{accountRegistry:$reg},versions:{v5:{current:{portal:$portal,pool:$pool,depositSubsidyManager:$sm,l2Token:"0x0101010101010101010101010101010101010101010101010101010101010101",l2SipaBroadcaster:$bc,operationExecutor:$exec,enclaveUrl:"http://localhost:5071/rpc",rollupVersion:$rv}}}}' \
+  --arg amr "$(jq -r '.accountMetadataRegistry // "0x0000000000000000000000000000000000000000"' "$BROADCAST_STACK")" \
+  --arg sf "$(jq -r '.sipaFactory // "0x0000000000000000000000000000000000000000"' "$BROADCAST_STACK")" \
+  '{schemaVersion:"4",deployments:[{portal:$portal,label:"sandbox",deployedAt:"1970-01-01T00:00:00.000Z",updatedAt:"1970-01-01T00:00:00.000Z",gitSha:"0000000000000000000000000000000000000000",rollupVersion:$rv,chainId:"31337",nameRegistry:$reg,accountMetadataRegistry:$amr,sipaFactory:$sf,pool:$pool,depositSubsidyManager:$sm,l2Token:"0x0101010101010101010101010101010101010101010101010101010101010101",l2SipaBroadcaster:$bc,operationExecutor:$exec,fpcFunder:"0x0000000000000000000000000000000000000000",enclaveUrl:"http://localhost:5071/rpc"}]}' \
   >"$MANIFEST"
 
 log "phase-2b: start relayer (l1-operations)"
@@ -314,8 +318,8 @@ log "phase-2b: start relayer (l1-operations)"
 "$REPO_ROOT/packages/backend/oxide-relayer/run.sh" --build-only
 RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
 L1_PRIVATE_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6 \
-  node "$RELAYER_BIN" run --env-registry "$MANIFEST" --version v5 \
-  --l1-rpc http://localhost:8545 --aztec-node http://localhost:8081 \
+  node "$RELAYER_BIN" run --deployment-env-manifest "$MANIFEST" --portal "$(jq -r '.v4Portal' "$BROADCAST_STACK")" \
+  --read-l1-rpc http://localhost:8545 --aztec-node http://localhost:8081 \
   --modes l1-operations --signer env --private-key-env L1_PRIVATE_KEY \
   --allow-unprofitable true --sqlite-path "$STATE_DIR/relayer.sqlite3" >"$STATE_DIR/relayer.log" 2>&1 &
 RELAYER_PID=$!

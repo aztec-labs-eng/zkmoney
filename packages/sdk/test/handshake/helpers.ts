@@ -9,7 +9,6 @@ import {
 } from "@aztec/standard-contracts/handshake-registry"
 import {
   ContractService,
-  CONTRACT_SERVICE_VERSION,
   EcdsaK256AlphaAuthProvider,
   Network,
   NodeContractServiceStorage,
@@ -43,11 +42,18 @@ export async function ensureHandshakeRegistryPublished(
  * Creates a fresh (non-genesis-funded) Obsidion account on the given wallet's PXE. The account is
  * initializerless: it deploys/initializes itself via `entrypoint_setup` inside its first
  * (sponsored) transaction. Mirrors alpha_account.test.ts `createAlphaTestAccount`.
+ *
+ * Pass `reuse` to rebuild an existing identity on another PXE — the address derives from
+ * `secretKey`, so the same keys on an empty store are a device restore.
  */
-export async function createFreshAccount(wallet: ObsidionWalletTest): Promise<{
+export async function createFreshAccount(
+  wallet: ObsidionWalletTest,
+  reuse?: { secretKey: Fr; signingKey: Buffer },
+): Promise<{
   account: ObsidionAccount
   authProvider: EcdsaK256AlphaAuthProvider
   secretKey: Fr
+  signingKey: Buffer
 }> {
   // Re-point the ContractService singleton at THIS wallet's PXE before creating the account:
   // ObsidionAccountContractManager captures ContractService.getInstance() and registers the
@@ -56,19 +62,18 @@ export async function createFreshAccount(wallet: ObsidionWalletTest): Promise<{
   // references in previously created managers keep pointing at their original instance.
   ContractService.resetInstance()
   ContractService.getInstance(
-    new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX),
+    new NodeContractServiceStorage(Network.SANDBOX),
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,
-    { useHardcodedArtifact: true },
-    "",
+    { source: "local-ledger", oxideEnvProfile: null },
   )
 
-  const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+  const signingKey = reuse?.signingKey ?? new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
   const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
-  const secretKey = Fr.random()
+  const secretKey = reuse?.secretKey ?? Fr.random()
   const account = await wallet.createObsidionAccount(secretKey, authProvider)
-  return { account, authProvider, secretKey }
+  return { account, authProvider, secretKey, signingKey }
 }
 
 /** The `{from, to, amount}` field shape of the token `Transfer` events. */

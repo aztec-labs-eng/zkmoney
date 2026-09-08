@@ -71,7 +71,8 @@ function record(over: Partial<PendingRegistrationRecord> = {}): Omit<PendingRegi
     l2Address: L2_ADDRESS,
     l1ChainId: 11155111,
     sipaAddress: SIPA,
-    beneficiaryId: 1,
+    fee: "1",
+    beneficiary: "0x00000000000000000000000000000000000000b5",
     depositToken: FEE_TOKEN,
     broadcast: true,
     phase: "awaiting_deposit",
@@ -95,17 +96,22 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
     l1: {
       predictAccountAddress: vi.fn(async () => ACCOUNT),
       readUserAddress: vi.fn(async () => zeroAddress),
-      getUser: vi.fn(async () => ({
-        nameHash: `0x${"00".repeat(32)}`,
+      readNameOf: vi.fn(async () => `0x${"00".repeat(32)}`),
+      readAccountMetadataRegistry: vi.fn(async () => OTHER),
+      readUserRecord: vi.fn(async () => ({
         l2Address: L2_ADDRESS,
         rollupVersion: 3n,
+        publicKey: { x: 1n, y: 2n },
+        resolverOperator: OTHER,
       })),
       ...l1Over,
     },
     deposits: {
       readFunding: vi.fn(async () => []),
+      readBalance: vi.fn(async () => 0n),
       readSweeps: vi.fn(async () => []),
       floor: vi.fn(async () => 0n),
+      scheduleFee: vi.fn(async () => 1n),
     },
     pendingStore: store,
     // A stub client: readNameClaimLog is mocked, so only its presence matters.
@@ -751,12 +757,12 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
       sign: {
         masterSecret: MASTER_SECRET,
         accountService: { signDomain },
-        beneficiaryId: 1,
         broadcast,
         deriveRegistrationSipa: vi.fn(async () => ({
           sipaAddress: SIPA,
           sipaArgs: {},
           registrationData: `0x${"ab".repeat(32)}`,
+          recordData: `0x${"ba".repeat(32)}`,
           registration: `0x${"cd".repeat(32)}`,
           stealthScalar: 1n,
         })),

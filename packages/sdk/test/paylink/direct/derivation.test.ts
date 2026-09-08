@@ -31,7 +31,7 @@ import {
   setupAdditionalPXE,
   waitForPaylinkDepositMined,
 } from "../../utils"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
@@ -53,7 +53,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: SENDER_ACCOUNT_INDEX,
       holderAccountIndex: SENDER_ACCOUNT_INDEX,
       initialFundHuman: "1000",
@@ -66,7 +66,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     node = sandbox.node
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
     senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
@@ -142,8 +142,11 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
         amount: 1000000n,
         hash: commitment,
         token,
-        from_claimable: 0n,
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 0n,
+        },
         paylinkKeys: creatorPaylinkKeys,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
@@ -193,23 +196,25 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     expect(isClaimedAfter).toBe(true)
   }, 600_000)
 
-  it("deposit -> refund (grace period) with tagging-public-key reconstruction", async () => {
+  it("deposit -> refund (in window) with tagging-public-key reconstruction", async () => {
     const creatorPaylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
     const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
     expect(
       creatorPaylinkKeys.taggingPublicKey.equals(defaultDerivedKeys.masterTaggingPublicKey),
     ).toBe(false)
 
-    // Window starts in the future so we sit in the pre-claim grace period and
-    // refund_pre_claim is valid.
+    // Claim window starts in the future; the refund window is open now.
     const now = await getChainTimestamp(node)
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
         hash: await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect),
         token,
-        from_claimable: BigInt(now + 86400),
-        until_claimable: BigInt(now + 86500),
+        window: {
+          fromClaimable: BigInt(now + 86400),
+          untilClaimable: BigInt(now + 86500),
+          refundableUntil: BigInt(now + 86500),
+        },
         paylinkKeys: creatorPaylinkKeys,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
@@ -231,7 +236,6 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       paylinkParams.initHash,
       paylinkParams.taggingSecret,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
-      true,
       undefined,
     )
     await refundResult.txHash

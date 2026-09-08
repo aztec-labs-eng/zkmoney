@@ -11,6 +11,7 @@
  * discoverable one under the shared rpId (so a wallet-created passkey enters too).
  */
 
+import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import { bytesToHex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { BrowserPasskeyCeremony, type PasskeyCeremony } from "./passkeyCeremony"
@@ -21,18 +22,17 @@ import {
   deriveCampaignBootstrapKey,
   deriveCampaignMsk,
 } from "./campaignKeys"
-import { buildSiweMessage, CAMPAIGN_SIWE_CHAIN_ID } from "./siweMessage"
+import { buildSiweMessage, CAMPAIGN_SIWE_CHAIN_ID, siweDomain } from "./siweMessage"
 import {
+  fetchReservationOwner,
   isNameBlocked,
   isNameReserved,
   isRateLimited,
   isTransientConflict,
-  reservationOwnerAddress,
   reserveName as reserveNameOnAccountService,
   type NameClaimResponse,
 } from "./accountServiceClient"
 
-const RP_NAME = "zk.money"
 /** Public material of the passkey this origin last used; a hand-off hint, never a create/assert
  * decision (see `IdentityEntry`). */
 const PASSKEY_HINT_KEY = "lcw.passkey-hint"
@@ -40,11 +40,12 @@ const PASSKEY_HINT_KEY = "lcw.passkey-hint"
 function rpId(): string {
   // Byte-for-byte the wallet's own rule (`VITE_PASSKEY_RP_ID ?? "localhost"`, web-wallet config/env).
   // The passkey MUST share the wallet's rpId so the wallet re-derives the same credential: "localhost"
-  // in dev (rpId ignores the port, so a :3000 credential works on the wallet's :5173), and the
-  // deployment sets VITE_PASSKEY_RP_ID="auth.zk.money" in prod (the same rpId the wallet uses via
-  // WebAuthn related-origins) — NEVER window.location.hostname (the campaign subdomain), which would
-  // bind the credential to a host the wallet can't assert against. Prod also needs campaign.zk.money
-  // + wallet.zk.money in @obsidion/auth-web's /.well-known/webauthn related-origins list.
+  // in dev (rpId ignores the port, so a :3000 credential works on the wallet's :5173), and deploys
+  // bake the wallet's value (staging: "staging.zk.money" via deploy-launch-campaign.yml's
+  // STAGING_PASSKEY_RP_ID, kept equal to the wallet deploy's WEB_WALLET_PASSKEY_RP_ID — a registrable
+  // suffix of both origins, so no related-origins document is involved). NEVER
+  // window.location.hostname (the campaign subdomain), which would bind the credential to a host the
+  // wallet can't assert against.
   return import.meta.env.VITE_PASSKEY_RP_ID || "localhost"
 }
 
@@ -119,7 +120,7 @@ export async function ensureCampaignIdentity(
   } else {
     const created = await ceremony.create({
       rpId: rpId(),
-      rpName: RP_NAME,
+      rpName: PASSKEY_RP_NAME,
       // The passkey's display name, as the wallet names its own: the tag it will register.
       userName: handle,
       prfFirstSalt: MSK_PRF_SALT,
@@ -174,7 +175,7 @@ export async function ensureSignedIn(
   const { nonce } = (await nonceRes.json()) as { nonce: string }
 
   const message = buildSiweMessage({
-    domain: window.location.host,
+    domain: siweDomain(import.meta.env.VITE_SITE_ORIGIN, window.location.host),
     address: identity.address,
     uri: window.location.origin,
     chainId: CAMPAIGN_SIWE_CHAIN_ID,
@@ -204,9 +205,11 @@ export type ReserveOutcome =
 
 /**
  * Reserve `handle` (bare tag, e.g. "alice") through the claim server, signing in first if needed.
- * The `userAddress` bound to the claim is this app's own bootstrap EOA, not a predicted OxideAccount
- * — see `accountServiceClient.reservationOwnerAddress`. `ensDomain` is the wire domain the wallet
- * will register against (matches its own `oxideEnvTuple.ensDomain`).
+ * The `userAddress` bound to the claim is the OxideAccount the wallet will register with, predicted
+ * by the claim server from this identity's bootstrap EOA (`/api/registration/account`), so the
+ * wallet's own `/domain/sign` on the same keyId replays this claim instead of conflicting with it.
+ * `ensDomain` is the wire domain the wallet will register against (matches its own
+ * `oxideEnvTuple.ensDomain`).
  */
 export async function reserveName(
   handle: string,
@@ -215,8 +218,8 @@ export async function reserveName(
 ): Promise<ReserveOutcome> {
   const identity = await ensureSignedIn(entry, handle)
   const nameHash = composeWireNameHash(handle, ensDomain)
-  const userAddress = reservationOwnerAddress(identity.bootstrap)
   try {
+    const userAddress = await fetchReservationOwner(identity.bootstrap.address)
     const claim = await reserveNameOnAccountService(identity.bootstrap, nameHash, userAddress)
     return { kind: "reserved", claim }
   } catch (err) {

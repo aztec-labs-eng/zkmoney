@@ -9,6 +9,20 @@
  * server's siwe plugin config always agree. */
 export const CAMPAIGN_SIWE_CHAIN_ID = 1
 
+/**
+ * The domain the sign-in message names. better-auth's siwe plugin accepts only the host of the API's
+ * BETTER_AUTH_URL, so a build carries the canonical site origin (VITE_SITE_ORIGIN) and every host
+ * serving it, canonical or parallel, signs the same domain. Without one, the page host.
+ */
+export function siweDomain(siteOrigin: string | undefined, pageHost: string): string {
+  if (!siteOrigin) return pageHost
+  try {
+    return new URL(siteOrigin).host
+  } catch {
+    return pageHost
+  }
+}
+
 export interface SiweMessageInput {
   domain: string
   address: string

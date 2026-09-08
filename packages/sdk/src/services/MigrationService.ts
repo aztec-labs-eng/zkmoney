@@ -1,6 +1,6 @@
 /**
  * User-perspective v4→v5 migration steps (phase 2, exit-and-reclaim): freeze-aware exit of
- * AssertedToken notes from a demoted rollup's portal to L1, and the deposit→claim that brings
+ * OxideToken notes from a demoted rollup's portal to L1, and the deposit→claim that brings
  * the recovered ERC20 balance onto the new rollup.
  *
  * Source-compatible with BOTH trees — this tree and the v4 (alpha) worktree the migration
@@ -136,7 +136,7 @@ async function loadPortalCtor(): Promise<PortalCtor> {
   return ctor
 }
 
-/** AssertedToken bound to the acting wallet (structural — any generated contract class fits). */
+/** OxideToken bound to the acting wallet (structural — any generated contract class fits). */
 type TokenContract = { address: AztecAddress; methods: Record<string, (...args: any[]) => any> }
 
 /**
@@ -228,7 +228,7 @@ export class MigrationService {
   }
 
   /**
-   * Enumerate the owner's AssertedToken notes still exitable through the frozen portal
+   * Enumerate the owner's OxideToken notes still exitable through the frozen portal
    * (unspent on L2 and not already drained on L1) and their total amount.
    */
   async getExitableNotes(): Promise<{ notes: NullificationEffectData[]; amount: bigint }> {
@@ -287,8 +287,8 @@ export class MigrationService {
   }
 
   /**
-   * Exit a swept-but-never-claimed deposit off the frozen portal to L1 (see DESIGN.md §3.4 for
-   * the full flavor description). No PXE note exists for it, so it's invisible to
+   * Exit a swept-but-never-claimed deposit off the frozen portal to L1. No PXE note exists for
+   * it, so it's invisible to
    * {@link getExitableNotes}; per-deposit inputs are injected — enumeration lives in front-core.
    * Returns the escrowed amount, released in full to the recipient.
    */
@@ -466,7 +466,7 @@ export class MigrationService {
   }
 
   /**
-   * Exit a deposit whose message was never absorbed into PROVEN history (see DESIGN.md §3.4).
+   * Exit a deposit whose message was never absorbed into PROVEN history.
    * The circuit proves the leaf slot lies beyond the frozen tree's absorption boundary, so unlike
    * {@link exitFrozenDeposit} there is no `messageKey` inclusion witness — but the L1 submit needs
    * `inboxSiblingPath` (an L1 inbox membership proof), which is INJECTED like every other input.

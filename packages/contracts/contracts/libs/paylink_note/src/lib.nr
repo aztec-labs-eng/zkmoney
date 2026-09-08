@@ -2,32 +2,47 @@ use oxide_token_contract::OxideToken;
 use aztec::{
     context::PrivateContext,
     macros::notes::note,
+    messages::logs::note::MAX_NOTE_PACKED_LEN,
     note::{lifecycle::destroy_note, note_getter::get_note},
     oracle::logging::debug_log_format,
     protocol::{
-        address::AztecAddress,
+        address::{AztecAddress, EthAddress},
         traits::{Deserialize, FromField, Packable, Serialize, ToField},
     },
-    utils::comparison::Comparator,
 };
 use poseidon::poseidon2::Poseidon2;
-use aztec::public_checks::privately_check_timestamp;
+
+/// `Transfer.meta` width. The claim and refund payouts carry the note's memo in it.
+pub global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
-/// - data: packed amount and claimable timestamps
+/// - data: packed amount and claim window
+/// - refundable_until: end of the creator refund window, which opens at creation
 /// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email
 ///   paylinks set these to zero.
+/// - memo: the leading `Transfer.meta` field (the wallet's TLV format), forwarded on claim/refund
 #[derive(Eq, Packable, Serialize, Deserialize)]
 #[note]
 pub struct PaylinkNote {
     pub hash: Field,
     pub sender_hash: Field,
     pub data: Field,
+    pub refundable_until: Field,
     pub oidc_key_registry: AztecAddress,
     pub vkey_hash: Field,
     pub token_address: AztecAddress,
+    pub memo: Field,
+}
+
+/// Expands the note's memo into a full `Transfer.meta`: memo first, zero fill after. One field is all
+/// that fits beside the other seven note fields in one private log.
+pub fn memo_to_meta(memo: Field) -> [Field; TRANSFER_META_LEN] {
+    std::static_assert(8 <= MAX_NOTE_PACKED_LEN, "PaylinkNote exceeds the private log");
+    let mut meta: [Field; TRANSFER_META_LEN] = [0; TRANSFER_META_LEN];
+    meta[0] = memo;
+    meta
 }
 
 // =============================================
@@ -93,16 +108,42 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
     (amount, from_claimable, until_claimable)
 }
 
+/// Deposit-time window invariants shared by every flavor. The refund window opens at creation and
+/// may overlap the claim window but never outlive it; past `until_claimable` the expired refund
+/// branch takes over.
+pub fn assert_windows(from_claimable: u64, until_claimable: u64, refundable_until: u64) {
+    assert(from_claimable < until_claimable, "until_claimable must exceed from_claimable");
+    assert(refundable_until <= until_claimable, "refundable_until must not exceed until_claimable");
+}
+
+// =============================================
+// TIME GATES (no public calls)
+// =============================================
+
+/// Enforces `from <= now <= until` from the tx's own anchor block: the anchor already lies at or
+/// past `from` and inclusion comes later still; the tx expires at `until`, so an over-late tx is
+/// never included. A too-early call fails here in simulation, a too-late one is refused at send.
+pub fn enforce_window(from: u64, until: u64, context: &mut PrivateContext) {
+    assert(context.get_anchor_block_header().timestamp() >= from, "window not open");
+    context.set_expiration_timestamp(until);
+}
+
+/// True once the anchor block already lies past `until`; inclusion is later still.
+pub fn is_past(until: u64, context: &PrivateContext) -> bool {
+    context.get_anchor_block_header().timestamp() > until
+}
+
 // =============================================
 // TRANSFER HELPER
 // =============================================
 
-/// Calls OxideToken::transfer.
+/// Calls OxideToken::transfer. `meta` lands unparsed in the recipient's `Transfer` event.
 pub fn transfer(
     from: AztecAddress,
     to: AztecAddress,
     amount: u128,
     token_address: AztecAddress,
+    meta: [Field; TRANSFER_META_LEN],
     context: &mut PrivateContext,
 ) {
     debug_log_format(
@@ -114,10 +155,7 @@ pub fn transfer(
         [amount as Field, token_address.to_field()],
     );
     debug_log_format("[PAYLINK_TRANSFER] nonce=0 (hardcoded)", []);
-    // Empty meta: paylinks carry their context in the note, not the transfer passthrough.
-    OxideToken::at(token_address)
-        .transfer(from, to, amount, [0; OxideToken::TRANSFER_META_LEN], 0)
-        .call(context);
+    OxideToken::at(token_address).transfer(from, to, amount, meta, 0).call(context);
     debug_log_format("[PAYLINK_TRANSFER] transfer call complete", []);
 }
 
@@ -133,13 +171,43 @@ pub fn execute_claim(
     until_claimable_val: u64,
     token_address: AztecAddress,
     amount_val: u128,
+    meta: [Field; TRANSFER_META_LEN],
     context: &mut PrivateContext,
 ) {
-    // Enforce claim window: from_claimable <= now <= until_claimable
-    privately_check_timestamp(Comparator.GTE, from_claimable_val, context);
-    privately_check_timestamp(Comparator.LTE, until_claimable_val, context);
+    enforce_window(from_claimable_val, until_claimable_val, context);
 
-    transfer(contract_address, sender, amount_val, token_address, context);
+    transfer(
+        contract_address,
+        sender,
+        amount_val,
+        token_address,
+        meta,
+        context,
+    );
+}
+
+/// Shared L1 claim: enforces the claim window, then burns the escrow's note to `l1_recipient`
+/// through the token's `withdraw`. The escrow is `from`, so no authwit is needed. Tips come out
+/// of the L1 payout at the portal; the token rejects `tips > amount`.
+pub fn execute_claim_to_l1(
+    l1_recipient: EthAddress,
+    processor_tip: u128,
+    prover_tip: u128,
+    contract_address: AztecAddress,
+    from_claimable_val: u64,
+    until_claimable_val: u64,
+    token_address: AztecAddress,
+    amount_val: u128,
+    context: &mut PrivateContext,
+) {
+    enforce_window(from_claimable_val, until_claimable_val, context);
+    // Neither the token nor the enclave bounds the recipient field; an over-wide value would burn
+    // to an address L1 can never reconstruct.
+    l1_recipient.validate();
+
+    OxideToken::at(token_address)
+        .withdraw(contract_address, l1_recipient, amount_val, processor_tip, prover_tip, 0)
+        .call(context);
 }
 
 pub fn get_note_and_unpack_data(
@@ -156,17 +224,18 @@ pub fn get_note_and_unpack_data(
 // REFUND (shared across paylink flavors)
 // =============================================
 
-/// Shared refund logic. Returns (from_claimable, until_claimable)
-/// so the caller can enforce the appropriate timestamp check.
+/// Shared refund logic. Reads note, checks the sender binding, transfers tokens, then gates on
+/// time from the anchor block: past `until_claimable` nothing more is needed; otherwise the tx
+/// must land by `refundable_until` (the refund window opens at creation).
 pub fn execute_refund(
     sender: AztecAddress,
     contract_address: AztecAddress,
     storage_slot: Field,
     context: &mut PrivateContext,
-) -> (u64, u64) {
+) {
     let sender_hash = Poseidon2::hash([sender.to_field()], 1);
     let note = _get_note(context, storage_slot);
-    let (amount_val, from_claimable_val, until_claimable_val) = unpack_data(note.data);
+    let (amount_val, _, until_claimable_val) = unpack_data(note.data);
 
     assert(sender_hash == note.sender_hash, "not the sender of the note");
 
@@ -175,10 +244,13 @@ pub fn execute_refund(
         sender,
         amount_val,
         note.token_address,
+        memo_to_meta(note.memo),
         context,
     );
 
-    (from_claimable_val, until_claimable_val)
+    if !is_past(until_claimable_val, context) {
+        context.set_expiration_timestamp(note.refundable_until as u64);
+    }
 }
 
 // =============================================
@@ -212,4 +284,28 @@ fn test_pack_unpack_timestamp_like_values() {
     assert_eq(unpacked_amount, amount);
     assert_eq(unpacked_from, from_claimable);
     assert_eq(unpacked_until, until_claimable);
+}
+
+#[test]
+fn test_memo_to_meta_prefix_and_zero_fill() {
+    let meta = memo_to_meta(7);
+    assert_eq(meta[0], 7);
+    for i in 1..TRANSFER_META_LEN {
+        assert_eq(meta[i], 0);
+    }
+}
+
+#[test(should_fail_with = "until_claimable must exceed from_claimable")]
+fn test_assert_windows_rejects_empty_claim_window() {
+    assert_windows(100, 100, 100);
+}
+
+#[test(should_fail_with = "refundable_until must not exceed until_claimable")]
+fn test_assert_windows_rejects_refund_window_past_expiry() {
+    assert_windows(0, 100, 101);
+}
+
+#[test]
+fn test_assert_windows_accepts_overlapping_windows() {
+    assert_windows(10, 100, 100);
 }

@@ -102,14 +102,12 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
     compute_intents_hash(capsuled_intent_hashes)
 }
 
-pub fn handle_recovery_fee(
-    context: &mut PrivateContext,
-    address: AztecAddress,
-    fee_method: u8,
-    fee_call: FunctionCall,
-) {
-    let _ = address;
-    set_as_fee_payer(context, fee_method);
+/// Pay for a cancel through an FPC fee call. The account never nominates itself as fee payer here,
+/// so the callee must: a call that only spends leaves the tx with no fee payer, which the kernel
+/// rejects. The call runs as the
+/// account, so it must never target the account itself: that would satisfy `enable_key`'s sender check.
+pub fn handle_cancel_fee(context: &mut PrivateContext, address: AztecAddress, fee_call: FunctionCall) {
+    assert(fee_call.target_address != address, "cancel: fee call cannot target the account");
     AppPayload::execute_call(context, fee_call);
 }
 
@@ -144,7 +142,7 @@ pub fn verify_master_key_ownership(
     };
 
     let computed_address = AztecAddress::compute(public_keys, partial_address);
-    assert(computed_address == address, "recovery: address mismatch");
+    assert(computed_address == address, "master key: address mismatch");
 }
 
 // =============================================
@@ -161,9 +159,8 @@ pub fn verify_master_key_ownership(
 // Witness-correctness for `verify_master_key_ownership` (correct +
 // incorrect ovsk/tsk witnesses) requires PXE oracle mocking that Noir's
 // `#[test]` framework does not support; that scenario is covered by the
-// real-PXE SDK integration test in `packages/sdk/test/alpha_account/
-// entrypoint-cancel.test.ts` and
-// `packages/contracts/test/entrypoint-cancel.test.ts`.
+// real-PXE SDK tests `packages/sdk/test/alpha_account/entrypoint-cancel.test.ts`
+// (sandbox) and `packages/sdk/test/testnet/cancel-tx*.testnet.test.ts`.
 
 #[test]
 fn test_cancellation_nullifier_matches_tx_nonce_domain() {

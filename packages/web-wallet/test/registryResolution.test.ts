@@ -4,13 +4,15 @@
  * (add-contact confirm, handshake verifyTag) refetches — a manifest rotated between resolution and
  * commit surfaces as staleRollup instead of persisting the stale record.
  */
+import { GENERATIONS } from "@obsidion/core/constants"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
+const METADATA_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f56360"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}`
-const MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
+const MANIFEST_URL = "http://oxide-manifest.test/sandbox.json"
 
 // Mutable stubs the mocked viem client and fetch read on every call.
 const state = vi.hoisted(() => ({
@@ -26,15 +28,15 @@ vi.mock("viem", async (importOriginal) => {
     ...actual,
     createPublicClient: () => ({
       readContract: async ({ functionName }: { functionName: string }) => {
-        if (functionName === "userByNameHash") return state.account
-        if (functionName === "getUser")
+        if (functionName === "ownerOf") return state.account
+        if (functionName === "hasUserRecord") return state.account !== ZERO
+        if (functionName === "getUserRecord")
           return {
-            nameHash: "0x00",
             l2Address: L2_ADDRESS,
             rollupVersion: state.recordRollupVersion,
             // Registry field name; the resolver re-exposes it as `sipaStealthPublicKey`.
             publicKey: { x: 1n, y: 2n },
-            resolver: state.account,
+            resolverOperator: state.account,
           }
         if (functionName === "getData") return "0x"
         throw new Error(`unexpected read: ${functionName}`)
@@ -49,28 +51,85 @@ vi.stubGlobal("fetch", async (url: string) => {
   return {
     ok: true,
     json: async () => ({
-      schemaVersion: "2",
-      versions: {
-        v4: {
-          current: {
-            timestamp: "2026-07-29T00:00:00Z",
-            portal: REGISTRY,
-            token: REGISTRY,
-            l2Token: L2_ADDRESS,
-            enclaveUrl: "http://localhost:9999",
-            rollupVersion: state.manifestRollupVersion,
-            registry: REGISTRY,
-            ensDomain: "oxidestaging.eth",
-          },
+      schemaVersion: "4",
+      deployments: [
+        {
+          schemaVersion: "1",
+          label: "v4",
+          portal: REGISTRY,
+          deployedAt: "2026-07-29T00:00:00Z",
+          updatedAt: "2026-07-29T00:00:00Z",
+          rollupVersion: state.manifestRollupVersion,
+          chainId: "31337",
+          token: REGISTRY,
+          l2Token: L2_ADDRESS,
+          enclaveUrl: "http://localhost:9999",
+          nameRegistry: REGISTRY,
+          accountMetadataRegistry: METADATA_REGISTRY,
+          ensDomain: "oxidestaging.eth",
         },
-      },
+      ],
     }),
   }
 })
 
-/** Fresh module graph so the getOxideTuple cache starts empty per test. */
+/**
+ * The sandbox profile whose version supplies the binder's oxide pointer — `getConfig()` serves
+ * only what `resolveBootConfig` seeded.
+ */
+function bootProfile() {
+  // The rollup gate compares against the compiled canonical generation; deriving it keeps this
+  // fixture valid across GENERATIONS bumps.
+  const canonical = GENERATIONS.find((g) => g.status === "canonical")!
+  return {
+    profileId: "sandbox",
+    network: "sandbox",
+    publishedAt: "2026-08-12T00:00:00.000Z",
+    shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: String(canonical.version) },
+    current: "0.0.1",
+    versions: {
+      "0.0.1": {
+        schemaVersion: "1",
+        deployedAt: "2026-08-12T00:00:00.000Z",
+        nodeUrl: "http://profile-node.test",
+        l1RpcUrl: "http://profile-l1.test",
+        accountServiceUrl: "http://profile-account.test",
+        zkmoneyApiUrl: "http://profile-api.test",
+        paylinkDomain: "http://profile-paylink.test",
+        oxide: {
+          manifestUrl: MANIFEST_URL,
+          portal: REGISTRY,
+        },
+        contracts: {
+          accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
+        },
+      },
+    },
+  }
+}
+
+const serveProfile = () =>
+  (async () => ({
+    ok: true,
+    status: 200,
+    json: async () => bootProfile(),
+  })) as unknown as typeof fetch
+
+/**
+ * Fresh module graph so the getOxideTuple cache starts empty per test. Seeding order matters:
+ * reset first, then boot the config inside that graph, then import the binder — a config seeded
+ * before the reset would be wiped with the old graph.
+ */
 async function loadBinder() {
   vi.resetModules()
+  const { resolveBootConfig } = await import("../src/config/env")
+  await resolveBootConfig({
+    env: {
+      VITE_CONFIG_PROFILE_URL: "http://localhost:8083/profiles/sandbox.json",
+      VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
+    },
+    fetchImpl: serveProfile(),
+  })
   return import("../src/features/contacts/registryResolution")
 }
 

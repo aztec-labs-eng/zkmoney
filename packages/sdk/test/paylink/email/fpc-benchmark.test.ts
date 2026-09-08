@@ -24,7 +24,7 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
@@ -65,7 +65,9 @@ const profile = shouldProfile()
 
 // ── Test suite ──
 
-describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
+// Skipped: obsidion_fpc is excluded from the default contract build, so the artifact this suite
+// deploys does not exist. To run it: `pnpm build-contracts -c obsidion_fpc`, then drop the skip.
+describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   const benchmarkResults: BenchmarkEntry[] = []
   let wallet: ObsidionWalletTest
   let deployerAccount: BaseAccount
@@ -89,7 +91,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let receiverSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
-  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
+  let teeSigner: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["teeSigner"]
 
   // ObsidionFPC fixture (populated in beforeAll)
   let fpcFixture: ObsidionFPCFixture
@@ -105,11 +107,11 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   const recipientEmail = "johnny@obsidion.xyz"
 
   beforeAll(async () => {
-    // ── 1. Asserted-token sandbox bring-up ──
+    // ── 1. Oxide-token sandbox bring-up ──
     // The zk fixture is bound to a single account; route all three roles to
     // DEFAULT_ACCOUNT_INDEX and align the sandbox's relayer + holder there too
     // so the L1 deposit / lazy-claim deposit seeds that same account's private balance.
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: DEFAULT_ACCOUNT_INDEX,
       holderAccountIndex: DEFAULT_ACCOUNT_INDEX,
       initialFundHuman: "1000",
@@ -141,7 +143,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
     // Deploy email registry via server (same pattern as happy-path-zk)
@@ -282,8 +284,11 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           token: token,
           registry_address: oidcKeyRegistryAddress,
           vkey_hash: fixtureVkeyHash(fixture),
-          from_claimable: 0n,
-          until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+          window: {
+            fromClaimable: 0n,
+            untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+            refundableUntil: 0n,
+          },
         masterSecret: Fr.random(),
       },
         DEFAULT_CONTRACTS.paylinkEmail,
@@ -383,7 +388,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         { email: recipientEmail },
       )
 
-      // Set claim window far in the future so we're in the grace period
+      // Claim window opens later; the refund window is open now
       const paylinkParams = await paylinkService.createPaylinkContract(
         {
           amount: 1000000n,
@@ -391,8 +396,11 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           token: token,
           registry_address: oidcKeyRegistryAddress,
           vkey_hash: fixtureVkeyHash(fixture),
-          from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-          until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
+          window: {
+            fromClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+            untilClaimable: BigInt((await getChainTimestamp(node)) + 86500),
+            refundableUntil: BigInt((await getChainTimestamp(node)) + 86400),
+          },
         masterSecret: Fr.random(),
       },
         DEFAULT_CONTRACTS.paylinkEmail,
@@ -403,7 +411,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
-        functionName: "deposit (refund_pre_claim)",
+        functionName: "deposit (refund in window)",
         txInspection: await inspectTransaction(
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           node,
@@ -413,7 +421,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
       const balanceBefore = await tokenService.getBalance(senderAccount)
 
-      // Refund during grace period with sponsor_zk FPC
+      // Refund inside the refund window with sponsor_zk FPC
       const refundPaymentMethod = await buildZkPaymentMethod(
         fpcFixture,
         gasSettings,
@@ -426,7 +434,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         paylinkParams.initHash,
         paylinkParams.taggingSecret!,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
-        true, // grace period
         {
           sendOptions: {
             from: senderAccount.getAddress(),
@@ -440,7 +447,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
-        functionName: "refund_pre_claim",
+        functionName: "refund (in window)",
         txInspection: await inspectTransaction(
           new TxHash(Fr.fromString((await refundResult.txPromise).txHash)),
           node,

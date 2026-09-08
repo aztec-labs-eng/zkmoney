@@ -1,6 +1,6 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
 
@@ -21,9 +21,12 @@ function fragmentFor(over: Partial<RequestInlinePacket> = {}): string {
     tokenSymbol: "DAI",
     networkId: ROLLUP,
     sipaAddress: SIPA,
+    note: "Pizza dinner",
     ...over,
   })
 }
+
+const { resolve } = vi.hoisted(() => ({ resolve: vi.fn() }))
 
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => null,
@@ -49,16 +52,18 @@ vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ token: L1_TOKEN, l2Token: L2_TOKEN }),
   requireTupleField: (tuple: Record<string, unknown>, key: string) => tuple[key],
 }))
-// The slow leg (deposit-fee read + tag pin) — never settles, so the pre-resolve UI is what renders.
 vi.mock("../src/features/requests/accountlessRequest", () => ({
-  resolveAccountlessRequest: () => new Promise(() => {}),
+  resolveAccountlessRequest: resolve,
 }))
-vi.mock("uqr", () => ({
-  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
+// The sheet pulls wagmi/RainbowKit; the landing is what these cover.
+vi.mock("../src/features/requests/ExternalWalletPayModal", () => ({
+  ExternalWalletPayModal: () => <div>pay-sheet</div>,
 }))
 vi.mock("@obsidion/web-ds", () => ({
   AuroraBackground: () => null,
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  Icon: () => null,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick: () => void }) => (
     <button onClick={onClick}>{title}</button>
   ),
@@ -73,12 +78,18 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-describe("RequestLandingScreen accountless embedded SIPA", () => {
+describe("RequestLandingScreen accountless landing", () => {
   let container: HTMLDivElement
   let root: Root
+  let navigate: NavigateFunction
+  function RouterControls() {
+    navigate = useNavigate()
+    return null
+  }
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    resolve.mockReset()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -89,41 +100,137 @@ describe("RequestLandingScreen accountless embedded SIPA", () => {
     container.remove()
   })
 
-  async function render(fragment: string) {
+  async function render(fragment: string, strict = false) {
     await act(async () => {
-      root.render(
+      const tree = (
         <MemoryRouter initialEntries={[`/request#${fragment}`]}>
+          <RouterControls />
           <Routes>
             <Route path="/request" element={<RequestLandingScreen />}>
-              <Route index element={<div />} />
+              <Route index element={<div>signup</div>} />
             </Route>
           </Routes>
-        </MemoryRouter>,
+        </MemoryRouter>
       )
+      root.render(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree)
     })
   }
 
-  function qrUri(): string | undefined {
-    return container
-      .querySelector('[aria-label="Payment QR code"] svg')
-      ?.getAttribute("data-uri") as string | undefined
+  const button = (text: string) =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))!
+  const click = async (text: string) => {
+    await act(async () => {
+      button(text).dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
   }
 
-  it("paints an any-amount link from the fragment, without waiting on the fee read", async () => {
-    await render(fragmentFor({ amountAtomic: 0n }))
-
-    // A scannable EIP-681 URI — token and chain included, never a bare address.
-    expect(qrUri()).toBe(`ethereum:${L1_TOKEN}@${CHAIN_ID}/transfer?address=${SIPA}`)
-    expect(container.textContent).toContain(SIPA)
-    expect(container.textContent).not.toContain("up to a minute")
-  })
-
-  it("holds the QR for a fixed-amount link until the fee is known", async () => {
+  it("holds the external-wallet row until the address and fee resolve", async () => {
+    resolve.mockReturnValue(new Promise(() => {}))
     await render(fragmentFor())
 
-    // The URI must carry amount + deposit fee; painting early would tell the payer to underpay.
-    expect(qrUri()).toBeUndefined()
-    expect(container.textContent).toContain("spinner")
-    expect(container.textContent).not.toContain("up to a minute")
+    expect(container.textContent).toContain("Someone requested")
+    expect(container.textContent).toContain("$1")
+    expect(container.textContent).toContain("Pizza dinner")
+    // Signing up never waits on the L1 legs; quoting an onchain payment does.
+    expect(button("Pay with zk.money").disabled).toBe(false)
+    expect(button("Pay with an external wallet").disabled).toBe(true)
+  })
+
+  it("quotes amount plus fee and opens the pay sheet once resolved", async () => {
+    resolve.mockResolvedValue({
+      sipaAddress: SIPA,
+      feeAtomic: 500_000n,
+      grossAtomic: 1_500_000n,
+      paymentUri: `ethereum:${L1_TOKEN}@${CHAIN_ID}/transfer?address=${SIPA}&uint256=1500000`,
+    })
+    await render(fragmentFor())
+
+    expect(button("Pay with an external wallet").textContent).toContain("Pay $1.50 with fee")
+    await click("Pay with an external wallet")
+    expect(container.textContent).toContain("pay-sheet")
+  })
+
+  it("reuses one resolve across StrictMode replay and lets the live subscriber finish", async () => {
+    let finish!: (result: unknown) => void
+    resolve.mockReturnValue(new Promise((done) => { finish = done }))
+    await render(fragmentFor(), true)
+    expect(resolve).toHaveBeenCalledTimes(1)
+    await act(async () => finish({
+      sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 1_500_000n,
+      paymentUri: `ethereum:${L1_TOKEN}@${CHAIN_ID}/transfer?address=${SIPA}&uint256=1500000`,
+    }))
+    expect(button("Pay with an external wallet").disabled).toBe(false)
+    expect(button("Pay with an external wallet").textContent).toContain("Pay $1.50 with fee")
+  })
+
+  it("starts one new operation for retry after failure under StrictMode", async () => {
+    resolve.mockRejectedValueOnce(new Error("RPC unavailable"))
+    let finish!: (result: unknown) => void
+    resolve.mockImplementationOnce(() => new Promise((done) => { finish = done }))
+    await render(fragmentFor(), true)
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain("RPC unavailable")
+    await click("Try again")
+    expect(resolve).toHaveBeenCalledTimes(2)
+    expect(button("Pay with an external wallet").disabled).toBe(true)
+    await act(async () => finish({ sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 1_500_000n, paymentUri: "ethereum:capture" }))
+    expect(button("Pay with an external wallet").disabled).toBe(false)
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(["resolve", "reject"])("ignores a stale %s after an in-flight fragment replacement", async (outcome) => {
+    let finishOld!: (result: unknown) => void
+    let rejectOld!: (error: Error) => void
+    resolve.mockImplementationOnce(() => new Promise((done, fail) => { finishOld = done; rejectOld = fail }))
+    resolve.mockResolvedValueOnce({ sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 2_500_000n, paymentUri: "ethereum:new" })
+    await render(fragmentFor(), true)
+    const nextId = `0x${"0b".repeat(32)}`
+    await act(async () => navigate(`/request#${fragmentFor({ requestId: nextId, amountAtomic: 2_000_000n })}`))
+    expect(resolve).toHaveBeenCalledTimes(2)
+    expect(resolve.mock.calls[1][0].requestId).toBe(nextId)
+    expect(button("Pay with an external wallet").textContent).toContain("Pay $2.50 with fee")
+    await act(async () => {
+      if (outcome === "reject") rejectOld(new Error("stale failure"))
+      else finishOld({ sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 1_500_000n, paymentUri: "ethereum:old" })
+    })
+    expect(container.textContent).not.toContain("stale failure")
+    expect(button("Pay with an external wallet").textContent).toContain("Pay $2.50 with fee")
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not reopen a previous packet's payment sheet after the fragment changes", async () => {
+    resolve.mockResolvedValue({ sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 1_500_000n, paymentUri: "ethereum:capture" })
+    await render(fragmentFor(), true)
+    await click("Pay with an external wallet")
+    expect(container.textContent).toContain("pay-sheet")
+    await act(async () => navigate(`/request#${fragmentFor({ requestId: `0x${"0c".repeat(32)}` })}`))
+    expect(container.textContent).not.toContain("pay-sheet")
+    expect(button("Pay with an external wallet").disabled).toBe(false)
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
+  it("leaves an unmounted landing untouched when its resolution settles", async () => {
+    let finish!: (result: unknown) => void
+    resolve.mockImplementation(() => new Promise((done) => { finish = done }))
+    await render(fragmentFor(), true)
+    await act(async () => root.render(<div>Left the request</div>))
+    await act(async () => finish({ sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 1_500_000n, paymentUri: "ethereum:capture" }))
+    expect(container.textContent).toBe("Left the request")
+    expect(resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps packet guards ahead of address resolution under StrictMode", async () => {
+    await render(fragmentFor({ expiresAt: Date.now() - 1000 }), true)
+    expect(container.textContent).toContain("This payment request has expired")
+    expect(resolve).not.toHaveBeenCalled()
+  })
+
+  it("hands the fragment to the signup outlet, to be replayed once there is an identity", async () => {
+    resolve.mockReturnValue(new Promise(() => {}))
+    await render(fragmentFor())
+
+    await click("Pay with zk.money")
+    expect(container.textContent).toContain("signup")
+    expect(container.textContent).not.toContain("Choose a method to pay")
   })
 })

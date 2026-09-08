@@ -6,7 +6,7 @@ title: SIPA Deposits
 
 SIPA is the live L1→L2 deposit flow. A sender resolves a fresh counterfactual L1 address, transfers the supported ERC-20 to it, and a permissionless processor deploys and sweeps that address through the Oxide Pool and Portal. The recipient discovers a private L2 notification, records the settled deposit locally, and consumes it in a later transfer or withdrawal.
 
-This document expands [DESIGN.md §2.4](../../DESIGN.md#24-l1l2-token-bridge) and [§3.4.4](../../DESIGN.md#344-sipa-deposit-note-discovery-setup). The behavior below was verified against the current wallet implementation, including [`SIPADepositStore`](../../packages/front-core/src/core/services/deposits/SIPADepositStore.ts), [`syncSipaDeposits`](../../packages/front-core/src/oxide/sipaClaims.ts), the [SIPA claim and self-sweep builders](../../packages/sdk/src/services/sipaClaim.ts), [CCIP-Read resolution](../../packages/sdk/src/services/sipaResolve.ts), and the [`recoverERC20` implementation](../../packages/front-core/src/oxide/sipaRecovery.ts).
+The behavior below was verified against the current wallet implementation, including [`SIPADepositStore`](../../packages/front-core/src/core/services/deposits/SIPADepositStore.ts), [`syncSipaDeposits`](../../packages/front-core/src/oxide/sipaClaims.ts), the [SIPA claim and self-sweep builders](../../packages/sdk/src/services/sipaClaim.ts), [CCIP-Read resolution](../../packages/sdk/src/services/sipaResolve.ts), and the [`recoverERC20` implementation](../../packages/front-core/src/oxide/sipaRecovery.ts).
 
 ## Oxide source revision
 
@@ -75,7 +75,7 @@ The phases are ordered, but a record may skip some phases. Third-party records s
 
 ## Sweep economics and recovery
 
-The SIPA's configured `DepositFeeStore` supplies a flat fee in raw token units at sweep time. At the committed Oxide pin, `Pool.relayedDeposit` requires the gross balance to be strictly greater than that fee, forwards `gross - fee` to the Portal, and pays the fee to the processor; any configured subsidy is separate. UI and records therefore use the gross amount before a sweep is known and the net amount once the `Sweep` event is available.
+The SIPA's intent implementation pins a flat `depositFee()` in raw token units, so the deposit and registration families price their sweeps apart — the registration one registers a name on the way through and charges more. At the committed Oxide pin, the SIPA passes its own fee to `Pool.relayedDeposit`, which requires the gross balance to be strictly greater than it, forwards `gross - fee` to the Portal, and pays the fee to the processor; any configured subsidy is separate. UI and records therefore use the gross amount before a sweep is known and the net amount once the `Sweep` event is available.
 
 If the balance is equal to or below the fee, the Pool rejects the sweep and the wallet marks the record `recoverable` instead of retrying forever. Recovery also handles other unsweepable conditions, such as a deposit that cannot pass the deployed transaction cap. The recipient derives the SIPA recovery private key from its stealth private scalar plus the note secret, verifies that it maps to the SIPA's committed recovery address, and signs the EIP-191 digest over `(SIPA address, chain id, target, token, nonce)`. The SIPA checks the signer, consumes the nonce once, and transfers its entire token balance to `target`. Any EOA may submit that signed `recoverERC20` call; the submitter only pays gas and cannot redirect the signed target.
 
@@ -104,11 +104,11 @@ At the committed Oxide pin, `Caps.sol` implements a refillable token bucket in r
 
 For each launch or redeploy, operators must set and review the rate and global limit in deployment configuration, record the intended raw-unit values and token decimals, and verify the live deployment. Do not copy these values from documentation. At minimum:
 
-1. Confirm the manifest's token, Portal, Pool, fee store, subsidy manager, Registry, and broadcaster addresses all belong to the same deployment and rollup version.
+1. Confirm the manifest's token, Portal, Pool, subsidy manager, Registry, SIPAFactory, and broadcaster addresses all belong to the same deployment and rollup version.
 2. Read the deployed Portal's `RATE()`, `GLOBAL_LIMIT()`, `getCurrentAvailable()`, `$cachedAvailable()`, and `$lastUpdatedTime()` at a recorded block and compare them with the approved deployment inputs.
 3. Verify the deployed bytecode/source metadata contains the intended generated `TX_AMOUNT_CAP`; it is a compile-time constant and has no independent public getter in `Caps.sol`.
 4. Test raw token amounts around the intended per-transaction and bucket limits in the launch environment, including refill behavior when `RATE` is non-zero.
-5. Verify the DepositFeeStore's live flat fee separately. A fee and a cap are independent controls, and both affect whether a funded SIPA can sweep.
+5. Verify each blessed implementation's live `depositFee()` separately, deposit and registration alike. A fee and a cap are independent controls, and both affect whether a funded SIPA can sweep.
 
 ## Trust summary
 

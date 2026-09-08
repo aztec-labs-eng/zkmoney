@@ -1,6 +1,7 @@
 import type { FieldLike } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { decodePaylinkMemo } from "../transferMeta.js"
 
 /** Unpacked `PaylinkNote.data` — amount + claim window timestamps. */
 export type PaylinkNoteData = {
@@ -17,13 +18,18 @@ export type RawPaylinkNote = {
   hash: Fr
   sender_hash: Fr
   data: Fr
+  refundable_until: Fr
   oidc_key_registry: AztecAddress
   vkey_hash: Fr
   token_address: AztecAddress
+  /** Leading `Transfer.meta` field, forwarded on claim/refund. */
+  memo: Fr
 }
 
-/** Display-ready paylink note — output of `PaylinkService.sync_notes`. */
-export type PaylinkNoteView = RawPaylinkNote & {
+/** Display-ready paylink note — output of `PaylinkService.sync_notes`. `memo` is the decoded text. */
+export type PaylinkNoteView = Omit<RawPaylinkNote, "memo"> & {
+  /** Creator's memo, decoded from the note; absent when none was set. */
+  memo?: string
   amount: bigint
   tokenAddress: AztecAddress
   /** Unix seconds — claim window opens (grace period ends). */
@@ -34,15 +40,26 @@ export type PaylinkNoteView = RawPaylinkNote & {
   validUntil: string
   /** Same as `claimableUntil`. */
   expiresAt: number
+  /** Unix seconds — end of the creator refund window, which opens at creation. */
+  refundableUntil: number
   isInGracePeriod: boolean
   isClaimable: boolean
   isExpired: boolean
+  /** Creator can refund now: not yet past `refundableUntil`, or past `claimableUntil`. */
+  isRefundable: boolean
   status: PaylinkClaimWindowStatus
 }
 
 function fieldToBytes(data: FieldLike): Buffer {
-  const fr = data instanceof Fr ? data : Fr.fromString(String(data))
-  return fr.toBuffer()
+  return toFr(data).toBuffer()
+}
+
+function toFr(data: FieldLike): Fr {
+  return data instanceof Fr ? data : Fr.fromString(String(data))
+}
+
+function fieldToBigInt(data: FieldLike): bigint {
+  return toFr(data).toBigInt()
 }
 
 /**
@@ -81,27 +98,32 @@ export function buildPaylinkNoteView(
   const { amount, from_claimable, until_claimable } = unpackPaylinkData(raw.data)
   const claimableFrom = Number(from_claimable)
   const claimableUntil = Number(until_claimable)
+  const refundableUntil = Number(fieldToBigInt(raw.refundable_until))
   const isInGracePeriod = nowSec < claimableFrom
   const isExpired = nowSec > claimableUntil
   const isClaimable = !isInGracePeriod && !isExpired
+  const isRefundable = nowSec <= refundableUntil || isExpired
 
   const status: PaylinkClaimWindowStatus = isInGracePeriod
     ? "gracePeriod"
     : isExpired
-      ? "expired"
-      : "claimable"
+    ? "expired"
+    : "claimable"
 
   return {
     ...raw,
+    memo: decodePaylinkMemo(raw.memo),
     amount,
     tokenAddress: raw.token_address,
     claimableFrom,
     claimableUntil,
     validUntil: new Date(claimableUntil * 1000).toISOString(),
     expiresAt: claimableUntil,
+    refundableUntil,
     isInGracePeriod,
     isClaimable,
     isExpired,
+    isRefundable,
     status,
   }
 }

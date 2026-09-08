@@ -16,8 +16,8 @@ const RECORD_TOKEN = `0x${"33".repeat(20)}` as Address
 const WALLET = `0x${"44".repeat(20)}` as Address
 const TYPED = `0x${"55".repeat(20)}` as Address
 const REGISTRY = `0x${"66".repeat(20)}` as Address
+const SIPA_FACTORY = `0x${"77".repeat(20)}` as Address
 const POOL = `0x${"77".repeat(20)}` as Address
-const FEE_STORE = `0x${"88".repeat(20)}` as Address
 const SUBSIDY = `0x${"aa".repeat(20)}` as Address
 const COMMITMENT = `0x${"1f".repeat(32)}` as Hex
 const RECOVERY_ADDRESS = `0x${"bb".repeat(20)}` as Address
@@ -33,8 +33,13 @@ const bridge = vi.hoisted(() => ({
 vi.mock("../src/features/deposit/l1Wallet", () => l1Clients)
 vi.mock("../src/platform/desktopBridge", () => bridge)
 
-const { SELF_BROADCAST_RESWEEPABLE, TX_AMOUNT_CAP, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
-  await import("@obsidion/sdk")
+const {
+  SELF_BROADCAST_RESWEEPABLE,
+  TX_AMOUNT_CAP,
+  buildDepositIntent,
+  encodeSweep,
+  MULTICALL3_ADDRESS,
+} = await import("@obsidion/sdk")
 const { canSelfSweep, selfSweepDeposit, sweepChannel, sweepDeployArgs, sweepManifestFrom } =
   await import("../src/features/deposit/sipaSweep")
 const { STUCK_SWEEP_MS } = await import("../src/features/deposit/sipaRecovery")
@@ -51,7 +56,6 @@ const sweepCalldata = (token: Address, relayer: Address): Hex =>
   encodeSweep({
     token,
     relayer,
-    subsidyManager: SUBSIDY,
     intentData: depositIntent.intentData,
     proofs: depositIntent.proofs,
   })
@@ -74,10 +78,8 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
   } as SIPADepositRecord)
 
 const manifest = {
-  registry: REGISTRY,
+  sipaFactory: SIPA_FACTORY,
   pool: POOL,
-  depositFeeStore: FEE_STORE,
-  subsidyManager: SUBSIDY,
   rollupVersion: 4127419662n,
   token: TUPLE_TOKEN,
 }
@@ -93,8 +95,8 @@ const tuple = {
   pcr0: "0".repeat(96),
   rollupVersion: "4127419662",
   registry: REGISTRY,
+  sipaFactory: SIPA_FACTORY,
   pool: POOL,
-  depositFeeStore: FEE_STORE,
   subsidyManager: SUBSIDY,
 } satisfies OxideEnvTuple
 
@@ -124,12 +126,16 @@ describe("canSelfSweep", () => {
     expect(canSelfSweep(record({ recoveryAddress: "" }), NOW)).toBe(false)
   })
 
+  it("offers it to a stale broadcast record no relayer ever acknowledged", () => {
+    expect(canSelfSweep(record({ phase: "broadcast", startTime: 0 }), NOW)).toBe(true)
+    expect(canSelfSweep(record({ phase: "broadcast", startTime: NOW - 1 }), NOW)).toBe(false)
+  })
+
   it("withholds it on every other phase", () => {
     for (const phase of [
       "resolved",
       "funding",
       "funded",
-      "broadcast",
       "pendingClaim",
       "claimed",
       "failed",
@@ -141,13 +147,20 @@ describe("canSelfSweep", () => {
 })
 
 describe("sweepManifestFrom", () => {
-  it("reads the six fields the derivation and the sweep bind to", () => {
+  it("reads the four fields the derivation and the sweep bind to", () => {
     expect(sweepManifestFrom(tuple)).toEqual(manifest)
   })
 
   it("names the manifest field a thin deployment is missing", () => {
+    const { sipaFactory: _dropped, ...thin } = tuple
+    expect(() => sweepManifestFrom(thin)).toThrow(/sipaFactory/)
+  })
+
+  // The sweep no longer takes the subsidy manager — the subsidy is claimed by the manager itself
+  // through `sweepForSubsidy`. A deployment that omits it still sweeps.
+  it("builds without the subsidy manager", () => {
     const { subsidyManager: _dropped, ...thin } = tuple
-    expect(() => sweepManifestFrom(thin)).toThrow(/subsidyManager/)
+    expect(sweepManifestFrom(thin)).toEqual(manifest)
   })
 
   it("refuses a non-numeric rollupVersion the CREATE2 derivation binds to", () => {
@@ -165,8 +178,6 @@ describe("sweepDeployArgs", () => {
       intentHash: depositIntent.intentHash,
       recoveryAddress: RECOVERY_ADDRESS,
       rollupVersion: 4127419662n,
-      depositPool: POOL,
-      depositFeeStore: FEE_STORE,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     })
   })
@@ -254,7 +265,7 @@ describe("selfSweepDeposit", () => {
     expect(to).toBe(MULTICALL3_ADDRESS)
     const decoded = decodeFunctionData({ abi: multicall3Abi, data })
     const [calls] = decoded.args as unknown as [{ target: Address; callData: Hex }[]]
-    expect(calls.map((c) => c.target.toLowerCase())).toEqual([REGISTRY, SIPA])
+    expect(calls.map((c) => c.target.toLowerCase())).toEqual([SIPA_FACTORY, SIPA])
     // The tip returns to the submitter, not to a relayer.
     expect(calls[1]!.callData).toBe(sweepCalldata(RECORD_TOKEN, WALLET))
   })

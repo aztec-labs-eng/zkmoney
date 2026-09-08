@@ -1,10 +1,10 @@
 /**
- * Forward tag resolution against the oxide Registry — the replacement for the
+ * Forward tag resolution against the oxide registries — the replacement for the
  * legacy ens-gateway `/resolve-l2`. Normalizes + validates the bare tag,
- * composes the wire nameHash, and reads the recipient's Registry User record
- * through the sdk primitive. front-core owns the tag→nameHash composition and
- * the result shaping; the contract read itself originates in sdk
- * (`readUserByNameHash`).
+ * composes the wire nameHash, and reads the recipient's metadata record through
+ * the sdk primitive. front-core owns the tag→nameHash composition and the result
+ * shaping; the contract reads originate in sdk (`readUserByNameHash`, which pairs
+ * the NameRegistry's owner lookup with the AccountMetadataRegistry's record).
  *
  * The discriminated result preserves the two load-bearing semantics of the
  * legacy resolver:
@@ -19,16 +19,19 @@
 
 import type { Address, PublicClient } from "viem"
 import { readUserByNameHash, readXmtpBinding } from "@obsidion/sdk"
-import { normalizeTag, validateTag } from "../../utils/normalizeTag"
+import { normalizeTag } from "../../utils/normalizeTag"
 import { composeWireNameHash } from "./wireDomain"
 
 export interface RegistryTagResolverConfig {
-  /** viem read client for the Registry's chain (passed opaquely to the sdk read). */
+  /** viem read client for the registries' chain (passed opaquely to the sdk read). */
   client: PublicClient
+  /** NameRegistry — resolves `nameHash → account`. */
   registry: Address
+  /** AccountMetadataRegistry — holds the account's l2Address, stealth key and rollup version. */
+  accountMetadataRegistry: Address
   /** Wire domain (`tuple.ensDomain`): `oxidestaging.eth` on testnet, `zk.money` on mainnet. */
   ensDomain: string
-  /** L1 chain id the Registry + accounts live on — scopes the XMTP binding signature. */
+  /** L1 chain id the registries + accounts live on — scopes the XMTP binding signature. */
   chainId: number
 }
 
@@ -67,13 +70,15 @@ export class RegistryTagResolver {
 
   async resolveTag(tag: string, currentRollupVersion: bigint): Promise<RegistryTagResolution> {
     const normalized = normalizeTag(tag)
-    const validation = validateTag(normalized)
-    if (!validation.valid) {
-      throw new TagValidationError(validation.error ?? `Invalid tag: ${tag}`)
-    }
+    if (normalized === null) throw new TagValidationError(`Invalid tag: ${tag}`)
 
     const nameHash = composeWireNameHash(normalized, this.config.ensDomain)
-    const record = await readUserByNameHash(this.config.client, this.config.registry, nameHash)
+    const record = await readUserByNameHash(
+      this.config.client,
+      this.config.registry,
+      this.config.accountMetadataRegistry,
+      nameHash,
+    )
     if (record === null) return { status: "notFound" }
     if (record.rollupVersion !== currentRollupVersion) return { status: "staleRollup" }
 
@@ -83,11 +88,7 @@ export class RegistryTagResolver {
     // failure. Scoped to this read so a throw cannot mask notFound/staleRollup.
     let xmtpAddress: string | null = null
     try {
-      const binding = await readXmtpBinding(
-        this.config.client,
-        record.account,
-        this.config.chainId,
-      )
+      const binding = await readXmtpBinding(this.config.client, record.account, this.config.chainId)
       xmtpAddress = binding?.xmtpAddress ?? null
     } catch {
       xmtpAddress = null

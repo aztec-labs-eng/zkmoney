@@ -81,14 +81,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   private clearGeneration = 0
 
   // Caller invariant: do NOT call createPasskey while getSecretKey is in
-  // flight. The two are meant to run serially. This matters doubly now that
-  // rotation is detected via the cached MSK: a rotation caller
-  // (useAccount.recoverSigningKey) MUST have a settled, successful
-  // `await authService.getSecretKey()` before invoking createPasskey —
-  // a cold cache is treated as a fresh account and mints a new PRF-derived
-  // MSK. If a future caller violates this invariant, add
-  // `await this.inFlightMSK` at the top of createPasskey before inspecting
-  // cachedMSK.
+  // flight. The two are meant to run serially.
 
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
     if (this.cachedProvider) return this.cachedProvider
@@ -209,12 +202,6 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     prfAaguid?: string
     authenticatorType?: "platform" | "security-key"
   }> {
-    // Snapshot before any await: rotation (recoverSigningKey) re-keys the
-    // signing credential of the EXISTING account, so the MSK must not change
-    // and the new credential's PRF output is ignored. Rotation callers warm
-    // the cache first (see the caller-invariant note above) — a cold cache
-    // always means a fresh account.
-    const existingMSK = this.cachedMSK
     // INPUT dispatch mode (which authenticator to offer): "combined" presents both
     // on iOS 26.4+ ("Let's go"), "security-key" forces the YubiKey (fallback
     // button), "platform" forces iCloud/etc. The OUTPUT authenticator type is read
@@ -222,41 +209,28 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     const mode = opts?.mode ?? "platform"
 
     updateStatus?.("Creating passkey...")
-    // Rotation (existingMSK warm) reuses the MSK and ignores the new
-    // credential's PRF, so it is exempt from the iOS-18 platform-PRF floor; a
-    // fresh root create requires PRF and is gated before the passkey is minted.
-    // (Rotation is platform-only; a security-key root always requires PRF and is
-    // gated at the iOS 26.4 floor inside createNewWebauthnCredential.)
-    const credential = await this.passkeyAPI.createNewWebauthnCredential(accountName, {
-      mode,
-      requirePlatformPrf: !existingMSK,
-    })
+    // PRF is required and gated before the passkey is minted: platform at the
+    // iOS-18 floor, security key at the iOS 26.4 floor, both inside
+    // createNewWebauthnCredential.
+    const credential = await this.passkeyAPI.createNewWebauthnCredential(accountName, { mode })
 
     // The authenticator type is what the ceremony actually PRODUCED (detected from
     // the credential class), not the requested mode.
     const authenticatorType = credential.authenticatorType
 
-    let effectiveSecret: Fr
-    if (existingMSK) {
-      // Rotation: keep the existing MSK; the new credential only replaces the
-      // signer. Its PRF output (and slot) are intentionally ignored.
-      effectiveSecret = Fr.fromBuffer(Buffer.from(existingMSK))
-    } else {
-      // Fresh account: the MSK IS the credential's PRF output for the chosen
-      // slot (reduced into the field) — never a locally minted random — so it
-      // can always be regenerated from the passkey itself at login. No PRF, no
-      // account.
-      if (!credential.prfOutput) {
-        // The provider was ALREADY accepted (createNewWebauthnCredential ran the
-        // slot decision / acceptance gate), so this is a retryable no-PRF, not a
-        // provider-switch — typed so the onboarding catch shows retry copy.
-        throw new PasskeyCreateError("no-prf", {
-          aaguid: credential.prfAaguid,
-          credentialId: credential.credentialId,
-        })
-      }
-      effectiveSecret = deriveMskFromPrfOutput(credential.prfOutput)
+    // The MSK IS the credential's PRF output for the chosen slot (reduced into
+    // the field) — never a locally minted random — so it can always be
+    // regenerated from the passkey itself at login. No PRF, no account.
+    if (!credential.prfOutput) {
+      // The provider was ALREADY accepted (createNewWebauthnCredential ran the
+      // slot decision / acceptance gate), so this is a retryable no-PRF, not a
+      // provider-switch — typed so the onboarding catch shows retry copy.
+      throw new PasskeyCreateError("no-prf", {
+        aaguid: credential.prfAaguid,
+        credentialId: credential.credentialId,
+      })
     }
+    const effectiveSecret = deriveMskFromPrfOutput(credential.prfOutput)
 
     const pubkeyBuf: Buffer = credential.pubkey as Buffer
     const signFn = this.createSignFn(credential.credentialId, authenticatorType)

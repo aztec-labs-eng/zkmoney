@@ -35,7 +35,7 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
@@ -76,13 +76,13 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let oidcKeyRegistryService: OidcKeyRegistryService
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
-  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
+  let teeSigner: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
     // Depositor is `accounts[RECEIVER_ACCOUNT_INDEX]` (= 2) per this test's
     // naming. Fund that account by aligning the sandbox's relayer/holder
     // indices.
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: RECEIVER_ACCOUNT_INDEX,
       holderAccountIndex: RECEIVER_ACCOUNT_INDEX,
       initialFundHuman: "1000",
@@ -107,7 +107,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
 
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
@@ -221,8 +221,11 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
-        from_claimable: 0n,
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,

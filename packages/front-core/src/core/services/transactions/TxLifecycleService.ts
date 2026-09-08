@@ -823,6 +823,7 @@ export class TxLifecycleService {
       partialAddress?: string
       tokenAddress?: string
       paylink?: string
+      memo?: string
       kind?: "paylink-create" | "paylink-claim" | "paylink-refund"
     },
   ): Promise<void> {
@@ -901,6 +902,8 @@ export class TxLifecycleService {
       taggingSecret?: string
       fromClaimable?: number
       untilClaimable?: number
+      memo?: string
+      refundableUntil?: number
     },
   ): Promise<void> {
     await TransactionStorage.get().patchPaylinkSynthRow(queueId, fields)

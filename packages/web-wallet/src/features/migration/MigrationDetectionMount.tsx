@@ -1,0 +1,169 @@
+import { Modal } from "../../ui/Modal"
+/**
+ * Boot-time migration detection: pop the "Migration detected" modal when the signed-in account
+ * still holds residual funds on a retired oxide deployment (`probeAccountResiduals`). Mounted
+ * inside WalletGate (post-PXE, post-unlock) because the probes need the wallet + account.
+ *
+ * Paylinks still inside their claim window cannot be refunded yet; `probeAccountResiduals` hands
+ * them to `PendingPaylinkMigrationService`, which waits out the window and mints a reclaim
+ * notification once chain time passes it.
+ *
+ * Close is a SESSION dismiss only — funds on a retired deployment stay detectable, so the modal
+ * returns next boot until they are migrated. Detection failures are swallowed: this must never
+ * break the wallet's boot. Migrate runs `IntraRollupMigrationService` for a private-balance residual.
+ */
+import { useCallback, useEffect, useMemo, useState } from "react"
+import {
+  checkSpentViaPaylinkService,
+  useAccountContext,
+  useAssetContext,
+  useAztecContext,
+  useContractServiceContext,
+} from "@obsidion/front-core"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { IntraRollupMigrationError, PaylinkService } from "@obsidion/sdk"
+import { showReportableError } from "../../errors/errorModal"
+import { shortAddr } from "../../ui/format"
+import type { HistoricResidualSummary } from "./historicResiduals"
+import { probeAccountResiduals } from "./probeAccountResiduals"
+import { runIntraRollupMigration } from "./runIntraRollupMigration"
+
+function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
+  const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
+  return new Date(latest * 1000).toLocaleDateString()
+}
+
+export function MigrationDetectionMount() {
+  const { obsidionWallet } = useAztecContext()
+  const { obsidionAccount } = useAccountContext()
+  const { tokenService, loadAssets } = useAssetContext()
+  const { contractService } = useContractServiceContext()
+  const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
+  const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
+  const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
+  const [dismissed, setDismissed] = useState(false)
+  const [migrating, setMigrating] = useState(false)
+  const [phase, setPhase] = useState("")
+
+  // Same nullifier read the claim reconciler uses; absent until the asset/contract services exist.
+  // Memoized: it keys the probe effect, and a fresh identity per render would re-run it forever.
+  const checkSpent = useMemo(
+    () =>
+      obsidionWallet && obsidionAccount && tokenService && contractService
+        ? checkSpentViaPaylinkService(
+            new PaylinkService(obsidionWallet, obsidionAccount, tokenService, contractService),
+          )
+        : undefined,
+    [obsidionWallet, obsidionAccount, tokenService, contractService],
+  )
+
+  const refresh = useCallback(async () => {
+    if (!obsidionWallet || !obsidionAccount) return
+    let found: Awaited<ReturnType<typeof probeAccountResiduals>>
+    try {
+      found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
+    } catch (error) {
+      console.warn("[migration] re-probe failed:", error)
+      return
+    }
+    if (!found) {
+      setResiduals([])
+      return
+    }
+    setCurrent(found.current)
+    setResiduals(found.residuals)
+    setPendingWithdrawals(found.pendingWithdrawals)
+  }, [obsidionWallet, obsidionAccount, checkSpent])
+
+  useEffect(() => {
+    if (!obsidionWallet || !obsidionAccount) return
+    let cancelled = false
+    void (async () => {
+      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
+      if (cancelled || !found) return
+      setCurrent(found.current)
+      setResiduals(found.residuals)
+      setPendingWithdrawals(found.pendingWithdrawals)
+    })().catch((error) => console.warn("[migration] boot probe failed:", error))
+    return () => {
+      cancelled = true
+    }
+  }, [obsidionWallet, obsidionAccount, checkSpent])
+
+  const migratable = residuals.find((r) => r.balance > 0n)
+
+  const onMigrate = async () => {
+    if (
+      !migratable ||
+      !current ||
+      !obsidionWallet ||
+      !obsidionAccount ||
+      !tokenService ||
+      !contractService
+    ) {
+      return
+    }
+    setMigrating(true)
+    setPhase("migrating")
+    try {
+      await runIntraRollupMigration({
+        wallet: obsidionWallet,
+        account: obsidionAccount,
+        contractService,
+        toTokenService: tokenService,
+        historic: migratable.tuple,
+        current,
+      })
+      await loadAssets({ bypassLoadingCheck: true })
+      await refresh()
+      setPhase("")
+    } catch (error) {
+      const phaseLabel = error instanceof IntraRollupMigrationError ? error.phase : undefined
+      setPhase(phaseLabel ? `failed at ${phaseLabel}` : "failed")
+      showReportableError(error, "migration:intra-rollup")
+    } finally {
+      setMigrating(false)
+    }
+  }
+
+  if (dismissed || residuals.length === 0) return null
+
+  return (
+    <Modal variant="bare" label="Migration detected" onClose={migrating ? undefined : () => setDismissed(true)}>
+      <div data-testid="migration-detected-modal">
+        <h2>Migration detected</h2>
+        <p>
+          Your funds live on a retired deployment. Migrate them to keep everything in one place.
+        </p>
+        {residuals.map((r) => (
+          <p key={r.tuple.portal} className="ww-text-muted">
+            {shortAddr(r.tuple.portal)} → {shortAddr(current?.portal ?? "")}
+            {r.balance > 0n ? " · balance" : ""}
+            {r.sweptDeposits > 0 ? ` · ${r.sweptDeposits} unclaimed deposit(s)` : ""}
+            {r.inTransitDeposits > 0 ? ` · ${r.inTransitDeposits} deposit(s) in transit` : ""}
+            {r.paylinkEscrows > 0 ? ` · ${r.paylinkEscrows} open paylink(s)` : ""}
+            {r.lockedPaylinks.length > 0
+              ? ` · ${r.lockedPaylinks.length} paylink(s) locked until ${lockedUntilLabel(
+                  r.lockedPaylinks,
+                )} — we'll notify you when they can be reclaimed`
+              : ""}
+          </p>
+        ))}
+        {pendingWithdrawals > 0 ? (
+          <p className="ww-text-muted" data-testid="migration-pending-withdrawals">
+            {pendingWithdrawals} withdrawal(s) in progress — unaffected by migration.
+          </p>
+        ) : null}
+        {phase ? <p className="ww-text-muted">{phase}</p> : null}
+        <button type="button" onClick={() => setDismissed(true)} disabled={migrating}>
+          Close
+        </button>
+        {migratable ? (
+          <button type="button" onClick={() => void onMigrate()} disabled={migrating}>
+            {migrating ? "Migrating…" : "Migrate"}
+          </button>
+        ) : null}
+      </div>
+    </Modal>
+  )
+}

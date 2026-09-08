@@ -22,7 +22,6 @@ on:
 
 env:
   AZTEC_VERSION: 5.2.0
-  USE_LOCAL_ARTIFACT: "true"
 
 jobs:
   reorg-e2e:
@@ -67,23 +66,22 @@ jobs:
       - name: Add Aztec binaries to PATH
         run: .github/scripts/add-aztec-to-path.sh
 
-      # Same key expression as ci-sandbox's build-contracts job so warm caches are shared
-      # across the two workflows.
-      - name: Cache contract artifacts
-        id: cache-contracts
+      # Same store as ci-sandbox's build-contracts job, keyed the same way, so the two
+      # workflows share every package object.
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
         uses: actions/cache@v4
         with:
-          path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml',
-            'pnpm-workspace.yaml', 'vendor/oxide/noir-projects/**/src/**/*.nr',
-            'vendor/oxide/noir-projects/**/Nargo.toml') }}
+          path: .noir-store
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v2-
+
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -101,9 +99,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prod=false
 
-      - name: Build contracts (cache miss only)
-        if: steps.cache-contracts.outputs.cache-hit != 'true'
-        run: pnpm build-contracts
+      # exclude-args names every package restored above, so only the misses compile.
+      - name: Build contracts (cache misses only)
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      # Unconditional: a store restored through the prefix key can carry objects
+      # this commit no longer wants, and save prunes them.
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
 
       # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
       # the whole build step is skipped on a hit instead. Every job building this chain shares

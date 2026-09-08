@@ -13,13 +13,15 @@ import { readFileSync } from "node:fs"
 import { parseEnv } from "node:util"
 import { LambdaClient, UpdateFunctionConfigurationCommand } from "@aws-sdk/client-lambda"
 import { PutSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
-import { selectAwsProfile } from "./aws-profile"
+import { defaultRegion, selectAwsProfile } from "./aws-profile"
 
-// Never part of any deployed secret: the Lambda roles cover S3/SQS, SQLite and VITE_* are
-// local-only, PUSH_SQS_* is broadcast-CLI config, Terraform sets the OG bucket/region/CDN
-// base directly on the function (which wins over secret keys anyway), and BASIC_AUTH_* is
-// Vercel-middleware-only (the API runs ungated).
+// Never part of any deployed secret: Terraform owns infrastructure configuration, Lambda roles
+// cover AWS access, and the remaining patterns are local or Vercel-only.
 const DROP = [
+  /^DATABASE_CONNECTION_MODE$/,
+  /^DATABASE_PROXY_/,
+  /^DATABASE_APPLICATION_NAME$/,
+  /^NODE_EXTRA_CA_CERTS$/,
   /^OG_IMAGE_S3_ACCESS_KEY_/,
   /^OG_IMAGE_(BUCKET|S3_REGION|PUBLIC_BASE_URL)$/,
   /^SQLITE_PATH$/,
@@ -29,7 +31,13 @@ const DROP = [
 ]
 
 // What the push worker reads (push-lambda.ts); everything else stays API-only.
-const WORKER_KEYS = ["DATABASE_URL", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "DEBUG"]
+const WORKER_KEYS = [
+  "DATABASE_URL",
+  "VAPID_PUBLIC_KEY",
+  "VAPID_PRIVATE_KEY",
+  "VAPID_SUBJECT",
+  "DEBUG",
+]
 
 const [env = "dev", file = `.env.secrets.${env}`] = process.argv.slice(2)
 if (!["dev", "staging", "prod"].includes(env)) {
@@ -42,7 +50,7 @@ const values = parseEnv(readFileSync(file, "utf8")) as Record<string, string>
 const dropped = Object.keys(values).filter((key) => DROP.some((re) => re.test(key)))
 for (const key of dropped) delete values[key]
 
-const region = process.env.AWS_REGION ?? "eu-west-2"
+const region = process.env.AWS_REGION ?? defaultRegion(env)
 if (Object.keys(values).length === 0) {
   console.error(`${file} parsed to zero keys; refusing to overwrite the secrets`)
   process.exit(1)

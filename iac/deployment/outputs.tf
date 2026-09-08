@@ -3,24 +3,9 @@
 # doesn't run are null there. (The prod deploy role's oidc_role_arn lives in
 # iac/accounts/prod/deploy-role.tf.)
 
-output "address_registry_distribution_domain" {
-  description = "Public CDN domain for addresses/<version>.json."
-  value       = module.backend_tier.address_registry_distribution_domain
-}
-
-output "address_registry_bucket" {
-  description = "Address-registry S3 bucket — the contract-deploy workflow / runbook uploads addresses/*.json here."
-  value       = module.backend_tier.address_registry_bucket
-}
-
-output "address_registry_url" {
-  description = "ADDRESS_REGISTRY_URL for the tier's services (raw CloudFront domain; also reachable at https://addresses.<zone>/)."
-  value       = module.backend_tier.address_registry_url
-}
-
-output "address_registry_distribution_id" {
-  description = "CloudFront distribution ID — for cache invalidations after publishing addresses."
-  value       = module.backend_tier.address_registry_distribution_id
+output "deploy_state_bucket" {
+  description = "Private bucket holding the contracts deploy's bridge-claim resume state."
+  value       = module.backend_tier.deploy_state_bucket
 }
 
 output "secret_path_prefixes" {

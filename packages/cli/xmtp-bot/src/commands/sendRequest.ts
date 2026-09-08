@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { Fr } from "@aztec/aztec.js/fields"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
@@ -52,15 +52,15 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
     identity,
     nodeUrl: opts.config.aztecNodeUrl,
     network: opts.config.network,
-    addressRegistryUrl: opts.config.addressRegistryUrl,
+    snapshot: opts.config.snapshot,
+    oxidePointer: opts.config.oxidePointer,
     l1RpcUrl: opts.config.l1RpcUrl,
-    oxideManifestUrl: opts.config.oxideManifestUrl,
-    oxideManifestVersion: opts.config.oxideManifestVersion,
   })
 
   const { parseUnits } = await import("viem")
   const amountAtomic = parseUnits(opts.amount, wallet.tokenDecimals)
-  const requestId = randomUUID()
+  // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
+  const requestId = Fr.random().toString()
   const networkId = `aztec-${opts.config.network}`
 
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })

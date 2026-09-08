@@ -469,26 +469,6 @@ describe("PasskeyAPIMobile — iOS PRF floors (gate at the create/recover entry 
     expect(createSecurityKeyMock).not.toHaveBeenCalled()
   })
 
-  it("rotation (requirePlatformPrf:false) is exempt — mints a replacement signer on iOS 17", async () => {
-    setIosVersion("17.5")
-    createPlatformKeyMock.mockResolvedValue(
-      createResult({
-        id: "cred-rot",
-        aaguid: ZERO_AAGUID,
-        cls: "platform",
-        prf: { first: PRF_FIRST },
-      }),
-    )
-
-    const result = await api.createNewWebauthnCredential("@alice", {
-      mode: "platform",
-      requirePlatformPrf: false,
-    })
-
-    expect(createPlatformKeyMock).toHaveBeenCalledTimes(1)
-    expect(result.credentialId).toBe("cred-rot")
-  })
-
   it("security-key create on iOS 17 throws the 26.4 floor BEFORE minting — createSecurityKey is never called", async () => {
     setIosVersion("17.5")
     // Security keys have their own, higher floor (iOS 26.4) — they do NOT fall

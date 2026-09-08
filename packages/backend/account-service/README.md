@@ -2,9 +2,8 @@
 
 Obsidion's **name-claim server** for deposit-gated registration
 (`docs/proposals/registration-fee.md`): signs the EIP-712 `NameClaim` that authorizes an L1 account
-to claim an oxide `Registry` name, plus an operator-signed campaign fee waiver issued beside it.
-
-Design: DESIGN.md §3.5 (backend services).
+to claim an oxide `Registry` name, plus the operator-signed `SignedTerms` issued beside it that set
+the registration fee and minimum deposit for that name.
 
 ## Status
 
@@ -16,13 +15,15 @@ Design: DESIGN.md §3.5 (backend services).
   a global reservation lock (`name_reservations`) refuses a name already held by a different
   credential subject, closing the gap the per-device ledger cannot see (it only knows "did THIS
   device claim this name," never "does ANY device hold it").
-- ✅ **campaign fee waiver** (`src/services/domain/feeWaiver.ts`) — an EIP-712 signature over
-  `(nameHash, owner, nonce, deadline)`, pinned byte-for-byte against oxide PR #504's
-  `AccountRegistry.FEE_WAIVER_TYPEHASH` (not yet vendored — `test/feeWaiver.test.ts` re-derives the
-  digest independently from the literal Solidity strings), attached beside the NameClaim when
-  `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has room. `waiver_grants` persists the nonce
-  alongside the grant, so a name already granted stays idempotent AND keeps its original nonce
-  rather than minting a second live one — the contract's `usedWaiverNonces` is single-use and a
+- ✅ **signed registration terms** (`src/services/domain/registrationTerms.ts`) — an EIP-712
+  `SignedTerms(nameHash, owner, fee, minDeposit, nonce, deadline)` under the
+  `Oxide RegistrationController` domain, pinned byte-for-byte against the RegistrationController
+  contract (`test/registrationTerms.test.ts`), attached beside the NameClaim whenever the resolved
+  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_WAIVED_REGISTRATION_*`,
+  0/0 by default) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has room, the
+  standard one (`ACCOUNT_REGISTRATION_*`, mandatory once a controller exists) after. `terms_grants`
+  persists nonce and amounts per name, so a re-sign reproduces the original quote under a fresh
+  deadline rather than minting a second live nonce — the contract's nonce is single-use and a
   separate namespace from the domain-auth nonce.
 - ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
@@ -35,11 +36,57 @@ self-mode paymaster/bundler, the op-shape allowlist, the per-subject sponsorship
 receipt cache) and the X-session + App-Attest credential gates. Migrations 011–013 drop their
 tables.
 
+## Boot config
+
+The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names —
+the only source, on every tier: the chain id from the document's `shared`
+block, then the `Registry` and (when present) `RegistrationController` from the oxide manifest the
+resolved version points at. `src/profileBoot.ts` refuses a document whose `network` or `profileId`
+disagrees with `NETWORK` / `CONFIG_EXPECTED_PROFILE_ID`, and a manifest whose chain id disagrees
+with the profile's. The L1 RPC is the one value the env wins on: a non-blank
+`OXIDE_ACCOUNT_L1_RPC_URL` overrides the profile's public node, because a keyed endpoint is a
+credential the public document cannot carry. Everything else (keys, schedules, limits) stays env.
+
+## Entitlements (who gets a free tag)
+
+`SignedTerms` quotes the reduced schedule only for a subject holding a row in `entitlements`, and
+the standard schedule for everyone else — so a free tag cannot be issued to someone who has not
+earned one. The row is keyed by the bootstrap address the credential gate recovers, so it follows
+the person rather than one name, and survives them picking a different tag. A standard quote
+upgrades to reduced once the row appears (nonce preserved, never the reverse), because the campaign
+reserves a name before anything is earned.
+
+**`POST /domain/entitlements` needs a bearer token, and is unmounted without one.** The campaign
+writes the row server-to-server when a user reaches a qualifying state; no user request reaches this
+route, so it is gated by a shared secret rather than the bootstrap-key credential:
+
+```shell
+ACCOUNT_ENTITLEMENTS_TOKEN=$(openssl rand -hex 32)
+```
+
+**One variable, the same name in both services**, because it is one secret — naming it twice only
+creates a way to set it on one side and forget the other. Set it in this service's env (the ECS task
+definition's secrets, not a plain env var — it grants the ability to hand out free tags) and to the
+identical value in the campaign's Secrets Manager document. Leaving `ACCOUNT_ENTITLEMENTS_TOKEN` unset does not open the route: it is
+never mounted, so an unconfigured deployment answers 404 and cannot be written to at all. Callers
+present it as `Authorization: Bearer <token>`; a mismatch is a 401, compared in constant time.
+
+```shell
+curl -X POST "$ACCOUNT_SERVICE_URL/domain/entitlements" \
+  -H "authorization: Bearer $ACCOUNT_ENTITLEMENTS_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"subject":"0x…","camp":"zkmoney"}'
+```
+
+The write is idempotent: the first camp recorded stands, so a re-send after a restart is a no-op.
+
 ## Flow
 
 Every mutating route is credential-gated: the request carries a bootstrap-key signature over that
 route's service-namespaced preimage, so a signature minted for one operation cannot be spent on
-another. `IS_TEST_MODE=true` makes the gate a pass-through for local dev.
+another. `IS_TEST_MODE=true` makes the gate a pass-through for local dev. The exception is
+`POST /domain/entitlements` above, whose caller is a service rather than a user: it carries a shared
+bearer token instead, and `IS_TEST_MODE` does not relax it.
 
 ```mermaid
 sequenceDiagram
@@ -54,8 +101,8 @@ sequenceDiagram
   AS->>DB: reserve domain_claims — one live claim per device and name
   AS->>AS: sign the EIP-712 NameClaim with the domainOwner key
   AS->>DB: finalize — stored claim replays free while in window
-  AS->>DB: tryGrantWaiver — attaches a fee waiver if the campaign cap allows it
-  AS-->>App: signature, nonce, deadline, optional waiver
+  AS->>DB: getOrCreateTerms — the reduced schedule while the cap has room, the standard one after
+  AS-->>App: signature, nonce, deadline, optional terms
 ```
 
 Load-bearing details:
@@ -70,21 +117,43 @@ Load-bearing details:
 - **The global reservation is the scarce resource across devices.** `name_reservations` holds one
   row per name, refreshed atomically for the same holder or handed to a new one once its deadline
   lapses.
-- **The waiver degrades, never fails the claim.** If the waiver store errors, the NameClaim is still
-  returned without a waiver — it is a bonus, not the essential grant.
-- **The deadline clock refuses rather than degrades.** The NameClaim/waiver deadline is signed
-  against chain time whenever `OXIDE_ACCOUNT_L1_RPC_URL` is configured. A configured-but-unreadable
-  clock is a 503 with `Retry-After`, thrown before the ledger is touched so no attempt is consumed,
-  bridged through RPC blips by a ~60s last-good staleness cache. Wall clock only when no L1 RPC is
-  configured at all.
+- **Terms degrade, never fail the claim.** If the terms store errors, the NameClaim is still
+  returned without terms — the contract's immutable schedule then applies.
+- **The deadline clock refuses rather than degrades.** The NameClaim/terms deadline is signed
+  against chain time — the profile always supplies an L1 RPC, and `OXIDE_ACCOUNT_L1_RPC_URL`
+  overrides it with a keyed endpoint. A configured-but-unreadable clock is a 503 with
+  `Retry-After`, thrown before the ledger is touched so no attempt is consumed, bridged through RPC
+  blips by a ~60s last-good staleness cache.
 
 ## Rate limiting
 
 Counters live in Postgres (`rate_limit_counters`, migration 007), shared by every replica — so
 scaling the service out does not multiply the budget by the replica count.
 
-One namespace: `onboarding-gated` on `/domain/sign`, keyed on IP (pre-gate — the device keyId is
-caller-supplied and untrusted until the gate verifies it), 40 requests / 15min.
+Two ceilings on `/domain/sign`, both keyed on the viewer address (pre-gate — the device keyId is
+caller-supplied and untrusted until the gate verifies it): `onboarding-gated`, 2 names / 10min, and
+`onboarding-requests`, 40 requests / 10min.
+
+The name budget buys distinct names, not requests. A viewer coming back for a name it was already
+charged for — a re-issued claim, a reload, a resumed ceremony — is waved through, so no client can
+lock itself out of its own registration; the `onboarding-name-ip` namespace holds those markers,
+claimed atomically so two concurrent submissions of the same new name cannot each spend a slot, and
+given back when the limiter refuses. A body with no well-formed `nameHash` is charged every time, or
+a malformed flood would be free after its first request. Riding free is not unlimited: the request
+ceiling always applies, because every free retry still costs credential recovery, an L1 clock read,
+ledger work and a signature.
+
+### Naming the viewer behind a server-side caller
+
+The launch campaign calls `/domain/sign` from its own backend, so the address this service sees is
+the campaign's egress and every campaign visitor would share one budget. `ACCOUNT_TRUSTED_PROXY_TOKEN`
+lets it say who it is acting for: present the token in `x-obsidion-proxy-token` and the viewer in
+`x-obsidion-viewer-ip`, and the limiter keys on the latter. Without a matching token the headers are
+ignored — they are trivially forged otherwise. Set the same value on both services; unset disables
+the mechanism.
+
+`x-forwarded-for` cannot do this job. CloudFront and the ALB append to whatever the campaign writes,
+so `trust proxy` resolves the campaign's own Lambda rather than the address it meant to name.
 
 **Store failures pass the request through.** A limiter bounds load, so refusing everyone because a
 counter is unreadable causes a bigger outage than the load would.
@@ -100,10 +169,11 @@ docker compose up -d                 # postgres:16-alpine
 pnpm db:migrate
 ENABLED_SERVICES=domain \
 IS_TEST_MODE=true \
-OXIDE_ACCOUNT_CHAIN_ID=31337 \
-OXIDE_ACCOUNT_REGISTRY=0x... \
+CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \
+CONFIG_EXPECTED_PROFILE_ID=sandbox \
+NETWORK=sandbox \
 OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY=0x... \
-  pnpm start
+  pnpm start                         # config-service host serving on 8083
 ```
 
 ```sh
@@ -125,15 +195,16 @@ outside `IS_TEST_MODE` unless `ALLOW_RAW_KEYS=true` — staging/prod use
 
 ```
 app.ts                              createApp(config) factory + guarded main()
-src/config.ts                       loadConfig(): AccountServiceConfig
+src/config.ts                       loadConfig(profile): AccountServiceConfig
+src/profileBoot.ts                  the config-profile + oxide-manifest resolver (chain id, Registry, controller)
 src/clients.ts                      viem L1 client for the domain signer's chain-time clock
 src/signers/OperatorSigner          KMS-or-privkey domainOwner signer
-src/services/domain/                DomainService: NameClaim + fee-waiver signer
+src/services/domain/                DomainService: NameClaim + SignedTerms signer
 src/gating/bootstrapKeyCredential.ts the sole /domain/sign credential (bootstrap-key signature)
 src/gating/credential.ts            credential gate: preimage binding + subject resolution
 src/gating/rateLimiting.ts          onboarding-gated limiter
 src/stores/PgClaimStore.ts          domain_claims — per-device NameClaim ledger
-src/stores/PgNamePolicyStore.ts     name_reservations + name_blocklist + waiver_grants
+src/stores/PgNamePolicyStore.ts     name_reservations + name_blocklist + terms_grants
 src/db/                             pool + migrate + migrations
 src/middleware/validation           zod validateRequest
 ```

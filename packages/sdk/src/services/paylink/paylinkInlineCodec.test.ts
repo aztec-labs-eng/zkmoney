@@ -50,7 +50,9 @@ function expectRoundTrip(params: PaylinkParams) {
   const decoded = decodePaylinkInline(encodePaylinkInline(params))
   expect(decoded.secret.toString()).toBe(params.secret.toString())
   expect(decoded.initHash.toString()).toBe(params.initHash.toString())
-  expect(Fr.fromString(decoded.txHash).toString()).toBe(Fr.fromString(params.txHash).toString())
+  expect(decoded.txHash && Fr.fromString(decoded.txHash).toString()).toBe(
+    params.txHash && Fr.fromString(params.txHash).toString(),
+  )
   expect(decoded.paylinkType).toBe(params.paylinkType)
   expect(decoded.amount).toBe(params.amount)
   expect(decoded.taggingPublicKey?.equals(params.taggingPublicKey)).toBe(true)
@@ -191,6 +193,10 @@ describe("paylinkInlineCodec", () => {
     ).toThrow(/one signer pubkey per member/)
   })
 
+  it("round-trips without a funding tx hash", () => {
+    expect(expectRoundTrip(makeParams({ txHash: undefined })).txHash).toBeUndefined()
+  })
+
   it("round-trips the escrow tag secret, and omits it when absent", () => {
     const escrowTagSecret = TAGGING_PUBLIC_KEY // any Grumpkin point serialises the same way
     const withSecret = expectRoundTrip(makeParams({ escrowTagSecret }))
@@ -286,7 +292,7 @@ describe("paylinkInlineCodec", () => {
       expect(decoded.paylinkType).toBe("paylinkDirect")
       expect(decoded.secret.toString()).toBe(new Fr(0xaaaan).toString())
       expect(decoded.initHash.toString()).toBe(new Fr(0xbbbbn).toString())
-      expect(Fr.fromString(decoded.txHash).toString()).toBe(new Fr(0xccccn).toString())
+      expect(Fr.fromString(decoded.txHash!).toString()).toBe(new Fr(0xccccn).toString())
       expect(decoded.amount).toBe(1_000_000_000_000_000_000n)
       expect(decoded.commitment).toBeUndefined()
       expect(decoded.taggingPublicKey.toBuffer().toString("hex")).toBe(GOLDEN_TAGGING_PUBLIC_KEY)
@@ -302,7 +308,7 @@ describe("paylinkInlineCodec", () => {
       expect(decoded.paylinkType).toBe("paylinkEmail")
       expect(decoded.secret.toString()).toBe(new Fr(0xaaaan).toString())
       expect(decoded.initHash.toString()).toBe(new Fr(0xbbbbn).toString())
-      expect(Fr.fromString(decoded.txHash).toString()).toBe(new Fr(0xccccn).toString())
+      expect(Fr.fromString(decoded.txHash!).toString()).toBe(new Fr(0xccccn).toString())
       expect(decoded.amount).toBe(1_000_000_000_000_000_000n)
       expect(decoded.commitment?.toString()).toBe(new Fr(0xddddn).toString())
       expect(decoded.taggingPublicKey.toBuffer().toString("hex")).toBe(GOLDEN_TAGGING_PUBLIC_KEY)
@@ -423,7 +429,7 @@ describe("paylinkInlineCodec", () => {
 
     it("rejects a missing required key", () => {
       const m = base()
-      m.delete(5) // txHash
+      m.delete(3) // secret
       expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
     })
 

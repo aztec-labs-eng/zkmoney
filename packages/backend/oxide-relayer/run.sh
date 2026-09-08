@@ -6,8 +6,8 @@
 # script is sandbox tooling and has no production path.
 #
 # Withdrawals ride --allow-unprofitable: the relayer EOA (a local anvil key)
-# absorbs the finalization gas, so the SubsidyManager (passed from the manifest
-# as both the deposit and withdrawal subsidy-manager) needs no reward funding.
+# absorbs the finalization gas, so the subsidy managers the relayer reads from
+# the pinned manifest entry need no reward funding.
 #
 # The relayer is built and run from a SELF-CONTAINED COPY of
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it
@@ -20,25 +20,25 @@
 #
 # Usage:
 #   ./run.sh [--rebuild | --build-only] [extra relayer args…]
-#   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts);
-#   inline env vars still override it. Modes default to deposits-only — withdrawals
-#   need a registered enclave (FleetSigner.connect fails without one), so set
-#   OXIDE_RELAYER_MODES=deposits,withdrawals once the enclave is registered
+#   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
+#   which sets OXIDE_RELAYER_MODES=deposits,l1-operations — l1-operations submits
+#   broadcast L1 operations such as swap-on-withdraw escrow deploys, with the
+#   caveat on --allow-unprofitable below); inline env
+#   vars still override it. Withdrawals additionally need a registered enclave
+#   (FleetSigner.connect fails without one), so add them once one is registered
 #   (start-servers-sandbox.sh --with-enclave does this).
 #
 # Env (any of these can live in .env.sandbox instead of the command line):
 #   L1_PRIVATE_KEY         required — the relayer EOA key (a local anvil key;
 #                          any key boots with --disable-submission true)
 #   OXIDE_ENV_REGISTRY_URL required — the local sandbox manifest URL/path
-#                          (address-registry's /oxide/sandbox.json); no default,
+#                          (config-service's /oxide/sandbox.json); no default,
 #                          so a missing sandbox manifest fails loudly here
+#   OXIDE_PORTAL           required — the deployment in `deployments[]` this
+#                          relayer serves (deploySandboxOxide.ts writes the pin)
 #   L1_RPC_URL             optional L1 RPC (default: http://localhost:8545)
 #   AZTEC_NODE_URL         optional Aztec node RPC (default: http://localhost:8080)
 #   RELAYER_WORKDIR        optional override for the runtime copy location
-#
-# --deposit-subsidy-manager (and --withdrawal-subsidy-manager in withdrawals
-# mode) are read from the live sandbox manifest at every start — the manager
-# rolls with each deployment and a stale value points at a retired contract.
 set -euo pipefail
 
 SERVICE_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -113,47 +113,60 @@ if [[ "$BUILD_ONLY" == "1" ]]; then
   exit 0
 fi
 
-# Required to run (not to --build-only); a missing manifest fails loudly here, not mid-run.
+# Required to run (not to --build-only); a missing manifest or pin fails loudly here, not mid-run.
 ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
+PORTAL="${OXIDE_PORTAL:?set OXIDE_PORTAL, written to .env.sandbox by deploySandboxOxide.ts}"
 # The relayer's state DB is deployment-scoped: it refuses to reuse one deployment's
-# DB for another. Namespace the sqlite file by manifest name AND l2Token fingerprint —
-# the name alone is stable across redeploys at the same URL (always "sandbox" locally),
-# and the portal is no better (CREATE-deterministic on a fresh anvil: same deployer key
-# and nonces reproduce the same address). l2Token is the key the relayer's own
-# "state database deployment mismatch" guard compares, and it varies per deployment.
-read -r SUBSIDY_MANAGER WITHDRAWAL_SUBSIDY_MANAGER L2_TOKEN <<<"$(node -e '
+# DB for another. Namespace the sqlite file by l2Token fingerprint — the manifest name is
+# stable across redeploys at the same URL (always "sandbox" locally), and the portal is
+# no better (CREATE-deterministic on a fresh anvil: same deployer key and nonces
+# reproduce the same address). l2Token is the key the relayer's own
+# "state database deployment mismatch" guard compares, and it varies per deployment. The
+# `{portal}` placeholder in the path is the relayer's own: it substitutes each deployment's
+# portal when a rolled manifest holds several, one DB per portal.
+L2_TOKEN="$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
-  const c = m.versions?.[process.argv[2]]?.current
-  if (!c?.depositSubsidyManager) throw new Error("no versions." + process.argv[2] + ".current.depositSubsidyManager in the manifest")
-  if (!c.withdrawalSubsidyManager) throw new Error("no versions." + process.argv[2] + ".current.withdrawalSubsidyManager in the manifest")
-  if (!c.l2Token) throw new Error("no versions." + process.argv[2] + ".current.l2Token in the manifest")
-  console.log(c.depositSubsidyManager, c.withdrawalSubsidyManager, c.l2Token)
-})' "$ENV_REGISTRY_URL" "${OXIDE_VERSION:-v4}")"
-DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
-echo "== manifest: $ENV_REGISTRY_URL =="
-echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
-echo "== withdrawalSubsidyManager (live manifest): $WITHDRAWAL_SUBSIDY_MANAGER =="
+  const pin = process.argv[2].toLowerCase()
+  const c = (m.deployments ?? []).find(d => String(d.portal).toLowerCase() === pin)
+  if (!c) throw new Error("no deployment " + process.argv[2] + " in the manifest")
+  if (!c.l2Token) throw new Error("deployment " + process.argv[2] + " has no l2Token")
+  console.log(c.l2Token)
+})' "$ENV_REGISTRY_URL" "$PORTAL")"
+# Tag on l2Token (the relayer adds the portal): keying on the manifest basename would fork the DB when the same
+# deployment is later served from a different file (e.g. a roll moves it into the historic
+# manifest), losing the relayer's prior discoveries for that deployment.
+DEPLOYMENT_TAG="$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
+echo "== manifest: $ENV_REGISTRY_URL (portal $PORTAL) =="
 echo "== state db tag: $DEPLOYMENT_TAG =="
 
 # The Pool draws deposit and withdrawal subsidies from distinct manager contracts,
-# both published in the sandbox manifest. Each is passed for its address but left
-# unfunded — --allow-unprofitable covers withdrawals too, so the relayer finalizes
-# zero-tip exits by absorbing the gas itself instead of drawing a subsidy reward.
+# both read by the relayer from the pinned manifest entry and left unfunded —
+# --allow-unprofitable covers withdrawals too, so the relayer finalizes exits by
+# absorbing the gas itself instead of drawing a subsidy reward.
+#
+# The flag also removes the floor for l1-operations, and there it is currently HARMFUL: the
+# submitter accepts a zero-payout quote, so it fires the escrow `deploy` while the withdrawal is
+# still in flight. That call is a balance-gated no-op, mines successfully, and the operation is
+# marked `executed` for good — so the swap never runs once the funds land. It cannot simply be
+# turned off either: ChainlinkPriceOracle resolves to the MAINNET feed address on a local devnet
+# and nothing etches a stub there, so pricing a minPayout would throw. The fix is upstream (defer a
+# zero-payout operation under every policy); until the pin carries it, complete a sandbox swap by
+# calling SwapEscrowFactory.deploy yourself.
+#
 # deposits-only is the baseline; withdrawals additionally need a registered
 # enclave. --resolver-scope all is the relayer's own CLI default, stated explicitly.
 MODES="${OXIDE_RELAYER_MODES:-deposits}"
 ARGS=(run
-  --deployment-env-manifest "$ENV_REGISTRY_URL" --version "${OXIDE_VERSION:-v4}"
+  --deployment-env-manifest "$ENV_REGISTRY_URL" --portal "$PORTAL"
   --read-l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
   --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}"
   --modes "$MODES"
   --signer env --private-key-env L1_PRIVATE_KEY
-  --deposit-subsidy-manager "$SUBSIDY_MANAGER"
   --resolver-scope all
   --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
-  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3")
-if [[ "$MODES" == *withdrawals* ]]; then
-  ARGS+=(--withdrawal-subsidy-manager "$WITHDRAWAL_SUBSIDY_MANAGER")
-fi
+  # {portal} is resolved per deployment by the relayer: one manifest can serve several
+  # (a roll appends the new portal beside the retired ones), and it refuses to let them
+  # share a database. The l2Token tag still scopes the whole set to one anvil run.
+  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.{portal}.sqlite3")
 
 exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" "${ARGS[@]}" "$@"

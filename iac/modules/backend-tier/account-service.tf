@@ -1,4 +1,4 @@
-# account-service — L1 ERC-4337 onboarding operator (DESIGN.md §3.5). The one signing key
+# account-service — the registration claim server. The one signing key
 # (domainOwner) is held per domain_owner_key_mode: a KMS key wired as an ARN + kms:Sign grant, or a
 # raw SSM SecureString + ALLOW_RAW_KEYS.
 
@@ -40,15 +40,15 @@ module "account_service" {
   track_deployed_image = var.account_service_track_deployed_image
   container_port       = 5060
 
-  # min == max == 1 disables autoscaling. The service is per-request stateless
-  # (bundling is Pimlico-hosted); raise when load warrants it.
+  # min == max == 1 disables autoscaling. The service is per-request stateless; raise when load
+  # warrants it.
   desired_count = 1
   autoscale = {
     min        = 1
     max        = 1
     target_cpu = 60
   }
-  # Pin to on-demand FARGATE (no Spot) — a funded operator with in-flight L1 txs.
+  # Pin to on-demand FARGATE (no Spot) — the signer behind every registration.
   is_critical = true
 
   env = merge(
@@ -57,27 +57,32 @@ module "account_service" {
       OBSIDION_SECRETS_SOURCE = "aws"
       OBSIDION_TIER           = var.env
       AWS_REGION              = var.aws_region
-      # Which sub-services mount. A phased first deploy can set "domain" to prove
-      # App-Attest with zero funds at risk, then flip the tfvar to add paymaster,bundler.
-      ENABLED_SERVICES       = var.account_service_enabled_services
+      # "domain" is the only sub-service the claim server mounts; config.ts refuses any other name.
+      ENABLED_SERVICES = var.account_service_enabled_services
+      # Unread by a profile-fed image (the profile supplies the chain id); kept for an image that
+      # predates the profile and still reads it at boot.
       OXIDE_ACCOUNT_CHAIN_ID = var.account_service_chain_id
+      # NameClaim signature lifetime. 14 days, just under the 15-day reservation hold, so a
+      # signed claim never outlives the tag it reserves. The code default (1h) expires claims
+      # mid-onboarding.
+      OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS = "1209600"
     },
-    # Only on tiers with an ENS domain. The redirect URI must match the X app registration
-    # byte-for-byte — pointing it at a preview or localhost takes the deployed wallet out of
-    # service, since there is only one.
-    local.account_service_browser_capable ? {
-      OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = local.account_service_accepted_credentials
-      OXIDE_ACCOUNT_X_REDIRECT_URI       = var.account_service_x_redirect_uri
-      OXIDE_ACCOUNT_ENS_DOMAIN           = var.account_service_ens_domain
-      # Declared here, not in the SSM bundle: the bundle never overrides an existing process.env
-      # key, so the tier's floor stays a reviewable diff rather than a parameter value.
-      OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS = var.account_service_x_min_account_age_days
+    # Profile mode. OXIDE_ACCOUNT_CHAIN_ID above and the SSM addresses are KEPT alongside these:
+    # this file applies on merge to next while whatever image is deployed keeps running, so an image
+    # that predates the profile must still find what it reads. Retire them once none can be live.
+    # NETWORK is new to this service — the resolver compares it against the document's own network,
+    # and it comes from l2_network so the cron and this service cannot disagree about the tier's
+    # chain.
+    var.enable_account_service_profile ? {
+      NETWORK                    = var.l2_network
+      CONFIG_PROFILE_URL         = local.config_profile_url
+      CONFIG_EXPECTED_PROFILE_ID = var.config_expected_profile_id
     } : {},
-    # Sandbox-parity onboarding: any tag, no X / App Attest, rate limits off. ALLOW_TEST_MODE is
-    # the deliberate override for config.ts's fail-closed refusal of IS_TEST_MODE on a deployed
-    # tier. Always declared (not merged conditionally): the task def outranks the SSM bundle, so
-    # pinning "false" here means an SSM parameter named IS_TEST_MODE can never flip a tier — the
-    # only path to test mode is this reviewable tfvar, which prod refuses outright.
+    # Sandbox-parity onboarding: any tag, no bootstrap-key credential, rate limits off.
+    # ALLOW_TEST_MODE is the deliberate override for config.ts's fail-closed refusal of IS_TEST_MODE
+    # on a deployed tier. Always declared (not merged conditionally): the task def outranks the SSM
+    # bundle, so pinning "false" here means an SSM parameter named IS_TEST_MODE can never flip a
+    # tier — the only path to test mode is this reviewable tfvar, which prod refuses outright.
     {
       IS_TEST_MODE    = var.account_service_test_mode ? "true" : "false"
       ALLOW_TEST_MODE = var.account_service_test_mode ? "true" : "false"
@@ -128,9 +133,10 @@ resource "aws_iam_role_policy" "account_service_kms_sign" {
   policy = data.aws_iam_policy_document.account_service_kms_sign[0].json
 }
 
-# The origin-request policy is a WHITELIST — every header a credential gate reads MUST be listed in
-# forward_headers, or the edge strips it and every gated request 401s while the credential-free
-# /xauth/* routes keep working, which makes it look like a client bug.
+# The origin-request policy is a WHITELIST — every header the credential gate or trusted campaign
+# proxy reads MUST be listed in forward_headers. Otherwise the edge strips it: missing credential
+# headers make gated requests 401, while missing proxy headers collapse every campaign viewer onto
+# the campaign Lambda's egress-address rate-limit bucket.
 module "account_service_cloudfront" {
   source = "../lib/cloudfront-origin"
 
@@ -142,14 +148,14 @@ module "account_service_cloudfront" {
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
-  forward_headers = concat(
-    ["Host", "Authorization", "Origin", "x-app-attest-assertion"],
-    local.account_service_browser_capable ? [
-      "x-obsidion-session",
-      "x-obsidion-session-signature",
-      "x-obsidion-session-counter",
-    ] : []
-  )
+  forward_headers = [
+    "Host",
+    "Authorization",
+    "Origin",
+    "x-obsidion-bootstrap-signature",
+    "x-obsidion-proxy-token",
+    "x-obsidion-viewer-ip",
+  ]
 
   origin_custom_headers = local.origin_verify_headers
 
@@ -173,5 +179,24 @@ resource "aws_route53_record" "account_service" {
     name                   = module.account_service_cloudfront.distribution_domain
     zone_id                = module.account_service_cloudfront.hosted_zone_id
     evaluate_target_health = false
+  }
+}
+
+# Profile mode needs the store that serves the document. account-service itself is unconditional and
+# prod runs it with the store off, so the dependency cannot be asserted on the service — it hangs off
+# the switch instead. A `check` block would only warn, and a warning still applies a task that cannot
+# boot.
+resource "terraform_data" "account_service_profile_contract" {
+  # Counted so a tier with the switch off gets no state addition either — the precondition still
+  # runs wherever the resource exists, which is exactly where the dependency applies.
+  count = var.enable_account_service_profile ? 1 : 0
+
+  input = var.enable_account_service_profile
+
+  lifecycle {
+    precondition {
+      condition     = !var.enable_account_service_profile || var.enable_config_service
+      error_message = "enable_account_service_profile requires enable_config_service: account-service reads its chain id, L1 RPC, Registry and RegistrationController from a config profile served by that store."
+    }
   }
 }

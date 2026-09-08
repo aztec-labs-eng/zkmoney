@@ -23,7 +23,62 @@ const injected = () =>
     request: (args: { method: string; params?: unknown[] }) => Promise<unknown>
   }
 
+/**
+ * The wallet boots from a config profile and `seedDemo` reads `getConfig()`, so the module graph
+ * needs a resolved boot before seeding — the same precondition main.tsx establishes. Served from a
+ * stub, one document per fresh graph (`vi.resetModules` wipes the seeded config with the graph).
+ */
+const F32 = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
+
+function demoProfile() {
+  return {
+    profileId: "sandbox",
+    network: "sandbox",
+    publishedAt: "2026-08-12T00:00:00.000Z",
+    expiresAt: "2099-01-01T00:00:00.000Z",
+    shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1821665230" },
+    current: "0.0.1",
+    versions: {
+      "0.0.1": {
+        schemaVersion: "1",
+        deployedAt: "2026-08-12T00:00:00.000Z",
+        nodeUrl: "http://profile-node.test",
+        l1RpcUrl: "http://profile-l1.test",
+        accountServiceUrl: "http://profile-account.test",
+        zkmoneyApiUrl: "http://profile-analytics.test",
+        paylinkDomain: "http://profile-paylink.test",
+        oxide: {
+          manifestUrl: "http://profile-oxide.test/sandbox.json",
+          portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
+        },
+        contracts: {
+          accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
+          obsidionAccountAlpha: { classId: F32(102) },
+          paylinkDirect: { classId: F32(106) },
+        },
+      },
+    },
+  }
+}
+
+async function bootConfig() {
+  const { resolveBootConfig } = await import("../src/config/env")
+  const serve = (async () =>
+    new Response(JSON.stringify(demoProfile()), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })) as unknown as typeof fetch
+  await resolveBootConfig({
+    env: {
+      VITE_CONFIG_PROFILE_URL: "http://localhost:8083/profiles/sandbox.json",
+      VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
+    },
+    fetchImpl: serve,
+  })
+}
+
 async function seed(scenario: string) {
+  await bootConfig()
   const { seedDemo } = await import("../src/dev/seedDemo")
   await seedDemo(scenario as never)
 }
@@ -98,10 +153,12 @@ describe("explorer links", () => {
 
   it("links L1 hashes in demo mode, where the chain carries no explorer", async () => {
     window.history.replaceState({}, "", "/?demo=activity")
+    await bootConfig()
     expect((await l1TxUrl())("0xabc")).toBe("https://sepolia.etherscan.io/tx/0xabc")
   })
 
   it("leaves the hash bare off demo when the chain carries no explorer", async () => {
+    await bootConfig()
     const { getConfig } = await import("../src/config/env")
     expect(getConfig().l1Chain.blockExplorers).toBeUndefined()
     expect((await l1TxUrl())("0xabc")).toBeUndefined()
@@ -109,6 +166,7 @@ describe("explorer links", () => {
 
   it("links L2 hashes in demo mode at the local node", async () => {
     window.history.replaceState({}, "", "/?demo=activity")
+    await bootConfig()
     const { l2TxUrl } = await import("../src/lib/explorer")
     const { getConfig } = await import("../src/config/env")
     const config = getConfig()
@@ -117,7 +175,29 @@ describe("explorer links", () => {
 })
 
 describe("seeded session", () => {
-  it.each(["recovery", "activity", "fresh"])(
+  it("keeps onboarding identity-free without replacing the provider or fetch", async () => {
+    const provider = { request: vi.fn() }
+    const originalProvider = Object.getOwnPropertyDescriptor(window, "ethereum")
+    Object.defineProperty(window, "ethereum", { value: provider, configurable: true })
+    try {
+      const fetchBefore = globalThis.fetch
+      await seed("onboarding")
+      const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
+      const { getOxideTuple } = await import("../src/config/oxideTuple")
+      const { getConfig } = await import("../src/config/env")
+      const { DEMO_OXIDE_TUPLE } = await import("../src/dev/demoFixtures")
+      expect(loadWalletIdentity()).toBeNull()
+      expect(window.ethereum).toBe(provider)
+      expect(globalThis.fetch).toBe(fetchBefore)
+      expect(await getOxideTuple(getConfig())).toEqual(DEMO_OXIDE_TUPLE)
+      expect(provider.request).not.toHaveBeenCalled()
+    } finally {
+      if (originalProvider) Object.defineProperty(window, "ethereum", originalProvider)
+      else delete window.ethereum
+    }
+  })
+
+  it.each(["recovery", "activity", "fresh", "empty"])(
     "opens the wallet route gate for the %s scenario",
     async (scenario) => {
       await seed(scenario)
@@ -157,6 +237,17 @@ describe("seeded session", () => {
     ])
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
     expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(DEMO_BALANCE_RAW)
+  })
+
+  it("seeds the empty scenario with a known zero balance and no transactions", async () => {
+    await seed("empty")
+    const { BalanceStorage, TransactionStorage } = await import("@obsidion/front-core")
+    const { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import("../src/dev/demoFixtures")
+    const { getConfig } = await import("../src/config/env")
+    const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
+    expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
+    const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
+    expect(await TransactionStorage.get(new WebStorageAdapter()).getTransactions()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
@@ -199,6 +290,7 @@ describe("existing wallet guard", () => {
   it("refuses on a passkey from an onboarding that never claimed a handle", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     window.history.replaceState({}, "", "/?demo=recovery")
+    await bootConfig()
     const { isDemoMode } = await import("../src/dev/demoFlag")
     const { WebPasskeyIdentityMap } = await import("../src/platform/auth/WebPasskeyIdentityMap")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
@@ -299,7 +391,7 @@ describe("recovery scenario", () => {
     const { sweepManifestFrom } = await import("../src/features/deposit/sipaSweep")
     const tuple = await getOxideTuple(getConfig())
     // Thin fixtures would fail here, naming the field — not at the wallet prompt.
-    expect(sweepManifestFrom(tuple).registry).toBe(tuple.registry)
+    expect(sweepManifestFrom(tuple).sipaFactory).toBe(tuple.sipaFactory)
   })
 
   it("derives each recovery address from the record's own secret", async () => {
@@ -690,14 +782,14 @@ describe("fake L1", () => {
     }
     const uint = (hex: `0x${string}`) => decodeAbiParameters([{ type: "uint256" }], hex)[0]
 
-    const feeAbi = parseAbi(["function depositFee(address token) view returns (uint256)"])
+    const feeAbi = parseAbi(["function depositFee() view returns (uint256)"])
     const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
     const predictAbi = parseAbi([
-      "function predictSIPA(bytes32 recipientCommitment, address recoveryAddress, uint256 rollupVersion, address depositPool, address depositFeeStore, bool resweepable) view returns (address)",
+      "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable) view returns (address)",
     ])
 
     // Balance strictly above the fee — the funding guard reads the deposit as sweepable.
-    const fee = uint(await call(encodeFunctionData({ abi: feeAbi, args: [stuck.tokenAddress!] })))
+    const fee = uint(await call(encodeFunctionData({ abi: feeAbi })))
     const balance = uint(
       await call(encodeFunctionData({ abi: balanceAbi, args: [stuck.sipaAddress] })),
     )
@@ -705,16 +797,15 @@ describe("fake L1", () => {
     expect(balance).toBe(DEMO_SIPA_BALANCE)
     expect(balance > fee).toBe(true)
 
-    // The Registry reproduces the fixture's own address, so the deploy guard passes.
+    // The SIPAFactory reproduces the fixture's own address, so the deploy guard passes.
     const predicted = await call(
       encodeFunctionData({
         abi: predictAbi,
         args: [
+          "0xde9050000000000000000000000000000000117e",
           stuck.recipientHash as `0x${string}`,
           stuck.recoveryAddress as `0x${string}`,
           1n,
-          "0x9001000000000000000000000000000000000001",
-          "0xfee500000000000000000000000000000000f0ee",
           true,
         ],
       }),

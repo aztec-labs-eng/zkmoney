@@ -1,206 +1,193 @@
 /**
- * SIPA resolver discovery — unit tests. Pure L1-read composition, so the
- * PublicClient is a stub dispatching on functionName; no network, no PXE.
- * The live acceptance (real Registry on Sepolia against live dev.json) is
- * env-gated behind LIVE_OXIDE=1 so default runs stay network-free.
+ * SIPA resolver-operator discovery — unit tests. Pure L1-read composition, so the
+ * PublicClient is a stub dispatching on functionName (plus the
+ * `ResolverOperatorUpdated` log scan the candidate set comes from); no network,
+ * no PXE. The live acceptance (the real AccountMetadataRegistry on Sepolia against
+ * live dev.json) is env-gated behind LIVE_OXIDE=1 so default runs stay network-free.
  */
 
 import { describe, expect, it } from "vitest"
 import { createPublicClient, http, type PublicClient } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
-  fetchSipaResolverRecords,
-  selectManifestSipaResolver,
-  type SipaResolverRecord,
+  fetchSipaResolverOperators,
+  selectManifestResolverOperator,
+  type SipaResolverOperatorRecord,
 } from "../../src/services/sipaResolverDiscovery.js"
 
-const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
+const LIVE_MANIFEST_URL =
+  process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
+const LIVE_PORTAL = process.env.OXIDE_PORTAL ?? ""
+const METADATA_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const OWNER_LIVE = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 const OWNER_STALE = "0x1111111111111111111111111111111111111111"
 const L2_LIVE = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
 const L2_STALE = "0x1e3946ea94b923f81e234eae1f8428873771588422e4f1002e6cea39162a04db"
 const POOL_LIVE = "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"
 const POOL_STALE = "0xe49aBA0d10B72b11bd39a2E204f4d3aA9C466f78"
-const FEE_STORE = "0x6f94c6c6014199ae899e086ec75b6a2245371ce3"
+const ZERO = "0x0000000000000000000000000000000000000000"
 
-/** resolvers(owner) tuple as the Registry ABI returns it (positional). */
-const RECORDS: Record<string, [unknown, string, string, string, string]> = {
-  [OWNER_LIVE]: [
-    { x: 1n, y: 2n },
-    L2_LIVE,
-    "https://gw.live/{sender}/{data}.json",
-    POOL_LIVE,
-    FEE_STORE,
-  ],
-  [OWNER_STALE]: [
-    { x: 3n, y: 4n },
-    L2_STALE,
-    "https://gw.stale/{sender}/{data}.json",
-    POOL_STALE,
-    FEE_STORE,
-  ],
+/** resolverOperators(owner) tuple as the AccountMetadataRegistry ABI returns it (positional). */
+const RECORDS: Record<string, [unknown, string, string, string]> = {
+  [OWNER_LIVE]: [{ x: 1n, y: 2n }, L2_LIVE, "https://gw.live/{sender}/{data}.json", POOL_LIVE],
+  [OWNER_STALE]: [{ x: 3n, y: 4n }, L2_STALE, "https://gw.stale/{sender}/{data}.json", POOL_STALE],
 }
 
+/**
+ * `owners` is the ResolverOperatorUpdated history — repeats are expected (one log per
+ * re-registration) and the reader dedupes them.
+ */
 function stubClient(owners: string[]): PublicClient {
   return {
+    getContractEvents: async (args: { eventName: string }) => {
+      if (args.eventName !== "ResolverOperatorUpdated") {
+        throw new Error(`unexpected event scan: ${args.eventName}`)
+      }
+      return owners.map((owner) => ({ args: { resolverOperator: owner } }))
+    },
     readContract: async (args: { functionName: string; args?: unknown[] }) => {
-      if (args.functionName === "getResolvers") return owners
-      if (args.functionName === "resolvers") {
+      if (args.functionName === "resolverOperators") {
         const [owner] = args.args as [string]
-        const record = RECORDS[owner]
-        if (!record) throw new Error(`no stub record for ${owner}`)
-        return record
+        // An address with a log but no record reads back zero-initialized (empty url).
+        return RECORDS[owner] ?? [{ x: 0n, y: 0n }, `0x${"00".repeat(32)}`, "", ZERO]
       }
       throw new Error(`unexpected read: ${args.functionName}`)
     },
   } as unknown as PublicClient
 }
 
-describe("fetchSipaResolverRecords", () => {
-  it("maps every registered owner to its resolver record", async () => {
-    const records = await fetchSipaResolverRecords(stubClient([OWNER_LIVE, OWNER_STALE]), REGISTRY)
+describe("fetchSipaResolverOperators", () => {
+  it("maps every logged operator to its current record, deduping repeat registrations", async () => {
+    const records = await fetchSipaResolverOperators(
+      stubClient([OWNER_LIVE, OWNER_STALE, OWNER_LIVE]),
+      METADATA_REGISTRY,
+    )
     expect(records).toHaveLength(2)
     expect(records[0]).toEqual({
       owner: OWNER_LIVE,
       l2Address: L2_LIVE,
       url: "https://gw.live/{sender}/{data}.json",
-      depositPool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
+      oxidePortal: POOL_LIVE,
       // The self-resolve ECDH counterparty; the FPC pins these limbs in its config.
       resolverPublicKey: { x: 1n, y: 2n },
     })
     expect(records[1].owner).toBe(OWNER_STALE)
   })
 
-  it("returns an empty array when no resolver is registered", async () => {
-    expect(await fetchSipaResolverRecords(stubClient([]), REGISTRY)).toEqual([])
+  it("drops an address that has a log but no record (empty url sentinel)", async () => {
+    expect(await fetchSipaResolverOperators(stubClient([ZERO]), METADATA_REGISTRY)).toEqual([])
+  })
+
+  it("returns an empty array when no operator has ever registered", async () => {
+    expect(await fetchSipaResolverOperators(stubClient([]), METADATA_REGISTRY)).toEqual([])
   })
 })
 
-describe("selectManifestSipaResolver", () => {
-  const records: SipaResolverRecord[] = [
+describe("selectManifestResolverOperator", () => {
+  const records: SipaResolverOperatorRecord[] = [
     {
       owner: OWNER_STALE,
       l2Address: L2_STALE,
       url: "https://gw.stale/{sender}/{data}.json",
-      depositPool: POOL_STALE,
-      depositFeeStore: FEE_STORE,
+      oxidePortal: POOL_STALE,
     },
     {
       owner: OWNER_LIVE,
       l2Address: L2_LIVE,
       url: "https://gw.live/{sender}/{data}.json",
-      depositPool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
+      oxidePortal: POOL_LIVE,
     },
-  ] as SipaResolverRecord[]
+  ] as SipaResolverOperatorRecord[]
 
-  it("picks the record matching the manifest pool + fee store, skipping stale ones", () => {
-    const chosen = selectManifestSipaResolver(records, {
-      pool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
-    })
+  it("picks the record matching the manifest pool, skipping stale ones", () => {
+    const chosen = selectManifestResolverOperator(records, { pool: POOL_LIVE })
     expect(chosen.owner).toBe(OWNER_LIVE)
     expect(chosen.l2Address).toBe(L2_LIVE)
   })
 
   it("matches case-insensitively (manifest vs checksummed record casing)", () => {
-    const chosen = selectManifestSipaResolver(records, {
-      pool: POOL_LIVE.toLowerCase(),
-      depositFeeStore: FEE_STORE.toUpperCase().replace("0X", "0x"),
-    })
+    const chosen = selectManifestResolverOperator(records, { pool: POOL_LIVE.toLowerCase() })
     expect(chosen.owner).toBe(OWNER_LIVE)
   })
 
   it("throws when no record matches the live deployment", () => {
     expect(() =>
-      selectManifestSipaResolver(records, {
+      selectManifestResolverOperator(records, {
         pool: "0x9999999999999999999999999999999999999999",
-        depositFeeStore: FEE_STORE,
       }),
-    ).toThrow(/no resolver record matches/)
+    ).toThrow(/no resolver-operator record matches/)
   })
 
   it("also matches the gateway URL when the manifest carries one", () => {
     expect(() =>
-      selectManifestSipaResolver(records, {
+      selectManifestResolverOperator(records, {
         pool: POOL_LIVE,
-        depositFeeStore: FEE_STORE,
         resolverGatewayUrl: "https://gw.other/{sender}/{data}.json",
       }),
-    ).toThrow(/no resolver record matches/)
-    const chosen = selectManifestSipaResolver(records, {
+    ).toThrow(/no resolver-operator record matches/)
+    const chosen = selectManifestResolverOperator(records, {
       pool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
       resolverGatewayUrl: "https://gw.live/{sender}/{data}.json",
     })
     expect(chosen.owner).toBe(OWNER_LIVE)
   })
 
   it("prefers the known operator over an earlier squatter with identical record fields", () => {
-    const squatter: SipaResolverRecord = {
+    const squatter: SipaResolverOperatorRecord = {
       owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
       l2Address: L2_STALE,
       url: "https://gw.live/{sender}/{data}.json",
-      depositPool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
-    } as SipaResolverRecord
-    const chosen = selectManifestSipaResolver([squatter, ...records], {
+      oxidePortal: POOL_LIVE,
+    } as SipaResolverOperatorRecord
+    const chosen = selectManifestResolverOperator([squatter, ...records], {
       pool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
       preferredOwner: OWNER_LIVE.toLowerCase(),
     })
     expect(chosen.owner).toBe(OWNER_LIVE)
     // without the preference, ordering would have picked the squatter
-    const unpreferred = selectManifestSipaResolver([squatter, ...records], {
+    const unpreferred = selectManifestResolverOperator([squatter, ...records], {
       pool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
     })
     expect(unpreferred.owner).toBe(squatter.owner)
   })
 })
 
-describe("selectManifestSipaResolver — failOnAmbiguousMatch (mainnet fail-closed)", () => {
-  const twoMatching: SipaResolverRecord[] = [
+describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-closed)", () => {
+  const twoMatching: SipaResolverOperatorRecord[] = [
     {
       owner: OWNER_LIVE,
       l2Address: L2_LIVE,
       url: "https://gw.live/{sender}/{data}.json",
-      depositPool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
+      oxidePortal: POOL_LIVE,
     },
     {
       owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
       l2Address: L2_STALE,
       url: "https://gw.live/{sender}/{data}.json",
-      depositPool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
+      oxidePortal: POOL_LIVE,
     },
-  ] as SipaResolverRecord[]
+  ] as SipaResolverOperatorRecord[]
 
   it("fails closed on multiple manifest-matching candidates with no preferred owner", () => {
     expect(() =>
-      selectManifestSipaResolver(twoMatching, {
+      selectManifestResolverOperator(twoMatching, {
         pool: POOL_LIVE,
-        depositFeeStore: FEE_STORE,
         failOnAmbiguousMatch: true,
       }),
     ).toThrow(/anti-squatter fail-closed/)
   })
 
   it("returns the sole candidate under failOnAmbiguousMatch when unambiguous", () => {
-    const chosen = selectManifestSipaResolver([twoMatching[0]!], {
+    const chosen = selectManifestResolverOperator([twoMatching[0]!], {
       pool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
       failOnAmbiguousMatch: true,
     })
     expect(chosen.owner).toBe(OWNER_LIVE)
   })
 
   it("still honors a matching preferred owner even with failOnAmbiguousMatch set", () => {
-    const chosen = selectManifestSipaResolver(twoMatching, {
+    const chosen = selectManifestResolverOperator(twoMatching, {
       pool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
       preferredOwner: OWNER_LIVE,
       failOnAmbiguousMatch: true,
     })
@@ -208,19 +195,18 @@ describe("selectManifestSipaResolver — failOnAmbiguousMatch (mainnet fail-clos
   })
 
   it("first-matches (no throw) when failOnAmbiguousMatch is off — testnet behavior", () => {
-    const chosen = selectManifestSipaResolver(twoMatching, {
+    const chosen = selectManifestResolverOperator(twoMatching, {
       pool: POOL_LIVE,
-      depositFeeStore: FEE_STORE,
     })
     expect(chosen.owner).toBe(OWNER_LIVE)
   })
 })
 
-describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver discovery", () => {
-  it("selects the Labs resolver record consistent with the live manifest", async () => {
-    const manifest = await (await fetch("https://d1162cdsa8f9md.cloudfront.net/dev.json")).json()
-    const { tuple } = extractOxideEnvTuple(manifest, "v4")
-    if (!tuple.registry || !tuple.pool || !tuple.depositFeeStore) {
+describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver-operator discovery", () => {
+  it("selects the Labs operator record consistent with the live manifest", async () => {
+    const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
+    const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
+    if (!tuple.accountMetadataRegistry || !tuple.pool) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
 
@@ -228,12 +214,9 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver discovery
       transport: http(process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com"),
     }) as PublicClient
 
-    const records = await fetchSipaResolverRecords(client, tuple.registry as never)
-    const chosen = selectManifestSipaResolver(records, {
-      pool: tuple.pool,
-      depositFeeStore: tuple.depositFeeStore,
-    })
-    // The resolver's L2 broadcast account — the registerSender target.
+    const records = await fetchSipaResolverOperators(client, tuple.accountMetadataRegistry as never)
+    const chosen = selectManifestResolverOperator(records, { pool: tuple.pool })
+    // The operator's L2 broadcast account — the registerSender target.
     expect(chosen.l2Address).toBe(L2_LIVE)
     expect(chosen.url).toBe(tuple.resolverGatewayUrl)
   }, 60_000)

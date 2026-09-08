@@ -10,8 +10,6 @@ export interface ProfileState {
   route: ProfileRoute
   activeSheet: ProfileActiveSheet
   editTagState: ProfileSubmitState
-  recoveringSigningKey: boolean
-  recoveryStatus: string
 }
 
 export type ProfileAction =
@@ -21,17 +19,12 @@ export type ProfileAction =
   | { type: "TAG_SUBMIT_START" }
   | { type: "TAG_SUBMIT_ERROR"; message: string }
   | { type: "TAG_SUBMIT_SUCCESS" }
-  | { type: "RECOVER_KEY_START" }
-  | { type: "RECOVER_KEY_STATUS"; message: string }
-  | { type: "RECOVER_KEY_DONE"; success: boolean }
   | { type: "RESET" }
 
 export const INITIAL_PROFILE_STATE: ProfileState = {
   route: "root",
   activeSheet: "none",
   editTagState: { isSubmitting: false, errorMessage: undefined },
-  recoveringSigningKey: false,
-  recoveryStatus: "",
 }
 
 export function profileReducer(state: ProfileState, action: ProfileAction): ProfileState {
@@ -52,13 +45,6 @@ export function profileReducer(state: ProfileState, action: ProfileAction): Prof
         activeSheet: "none",
         editTagState: { isSubmitting: false, errorMessage: undefined },
       }
-    case "RECOVER_KEY_START":
-      if (state.recoveringSigningKey) return state
-      return { ...state, recoveringSigningKey: true, recoveryStatus: "" }
-    case "RECOVER_KEY_STATUS":
-      return { ...state, recoveryStatus: action.message }
-    case "RECOVER_KEY_DONE":
-      return { ...state, recoveringSigningKey: false }
     case "RESET":
       return INITIAL_PROFILE_STATE
   }

@@ -23,15 +23,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 
 const INSTANCE_ADDR = AztecAddress.fromBigIntUnsafe(33n)
 const USER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
 const TOKEN_ADDR = AztecAddress.fromBigIntUnsafe(44n)
 const FPC_ADDR = AztecAddress.fromBigIntUnsafe(55n)
 
-const { depositSpy, claimSpy, TAG_SECRET } = vi.hoisted(() => ({
+const { depositSpy, claimSpy, claimToL1Spy, TAG_SECRET } = vi.hoisted(() => ({
   depositSpy: vi.fn(() => ({ __fake: "depositInteraction" })),
   claimSpy: vi.fn(() => ({ __fake: "claimInteraction" })),
+  claimToL1Spy: vi.fn(() => ({ __fake: "claimToL1Interaction" })),
   TAG_SECRET: { __fake: "escrowTagSecret" },
 }))
 
@@ -42,7 +44,9 @@ vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
     ...actual,
     Contract: {
       ...(actual.Contract as object),
-      at: vi.fn(() => ({ methods: { deposit: depositSpy, claim: claimSpy } })),
+      at: vi.fn(() => ({
+        methods: { deposit: depositSpy, claim: claimSpy, claim_to_l1: claimToL1Spy },
+      })),
     },
   }
 })
@@ -73,7 +77,11 @@ vi.mock("../../src/services/claimSponsor.js", () => ({
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
   registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),
-  buildAccountBatchCall: vi.fn(async () => ({ __fake: "accountCall" })),
+  authorizeSponsoredBatch: vi.fn(async () => ({
+    accountCall: { __fake: "accountCall" },
+    intentHashes: [],
+    combinedAuthWitness: { __fake: "authWitness" },
+  })),
 }))
 
 vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
@@ -128,7 +136,7 @@ function makeAccount() {
 
 function makeService() {
   const sendTx = vi.fn(async (_payload: unknown, _opts: unknown) => ({
-    receipt: { txHash: { toString: () => "0xabc" } },
+    receipt: { txHash: { toString: () => "0xabc" }, blockNumber: 7 },
   }))
   const wallet: any = { node: {}, sendTx, registerSender: vi.fn(async () => undefined) }
   const tokenService: any = {
@@ -142,7 +150,10 @@ function makeService() {
     wallet,
     makeAccount(),
     tokenService,
-    { getArtifactForContract: vi.fn(async () => ({ __fake: "artifact" })) } as any,
+    {
+      getArtifactForContract: vi.fn(async () => ({ __fake: "artifact" })),
+      getConfiguredClassId: vi.fn(() => undefined),
+    } as any,
     undefined,
     { __fake: "teeSigner" } as any,
   )
@@ -161,6 +172,7 @@ function makeService() {
 }
 
 const sponsor = {
+  railId: 0,
   fpcAddress: FPC_ADDR,
   fpcArtifact: { __fake: "fpcArtifact" } as any,
   policy: { __fake: "policy" } as any,
@@ -188,7 +200,11 @@ describe("sponsored paylink dispatch — tag sender", () => {
       {
         amount: linkParams.amount,
         token: TOKEN_ADDR,
-        until_claimable: 86_400n,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: 86_400n,
+          refundableUntil: 0n,
+        },
         masterSecret: Fr.fromString("0x99"),
       },
       sponsor,
@@ -227,6 +243,44 @@ describe("sponsored paylink dispatch — tag sender", () => {
       escrow: INSTANCE_ADDR,
       secret: TAG_SECRET,
     })
+  })
+
+  it("claimSponsoredPaylinkToL1 burns the escrow to the L1 recipient through the same sponsored rail", async () => {
+    const { service, sendTx } = makeService()
+    const l1Recipient = EthAddress.fromString("0x1111111111111111111111111111111111111111")
+
+    const result = await service.claimSponsoredPaylinkToL1(
+      linkParams,
+      l1Recipient,
+      { processorTip: 5n, proverTip: 0n },
+      sponsor,
+      { operationId: "op-l1" },
+    )
+
+    expect(result).toEqual({ txHash: "0xabc", blockNumber: 7 })
+    expect(claimToL1Spy).toHaveBeenCalledWith(l1Recipient, 5n, 0n)
+    expect(claimSpy).not.toHaveBeenCalled()
+    const opts = sendTx.mock.calls[0]![1] as any
+    expect(opts.sendMessagesAs).toBe(USER_ADDR)
+    expect(opts.additionalScopes).toEqual([USER_ADDR, INSTANCE_ADDR])
+    expect(opts.kind).toBe("paylink-claim")
+    expect(opts.operationId).toBe("op-l1")
+    expect(registerEscrowTagSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ escrow: INSTANCE_ADDR, secret: TAG_SECRET }),
+    )
+  })
+
+  it("claimSponsoredPaylinkToL1 refuses an email link", async () => {
+    const { service, sendTx } = makeService()
+    await expect(
+      service.claimSponsoredPaylinkToL1(
+        { ...linkParams, paylinkType: DEFAULT_CONTRACTS.paylinkEmail },
+        EthAddress.ZERO,
+        { processorTip: 0n, proverTip: 0n },
+        sponsor,
+      ),
+    ).rejects.toThrow(/direct-paylink/)
+    expect(sendTx).not.toHaveBeenCalled()
   })
 
   it("claimSponsoredPaylink registers nothing for a link with no tag secret", async () => {

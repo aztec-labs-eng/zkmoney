@@ -1,15 +1,9 @@
 /**
  * Node-side Aztec sandbox wallet bootstrap.
  *
- * Mirrors the bootstrap pattern from `packages/backend/bridge-relayer/src/createRelayerBackend.ts`
- * and the deploy-script's sponsor-FPC handling in `packages/backend/src/deploy.ts`:
  *   - in-process PXE via `ObsidionWalletBackend.create(node)` (`@aztec/pxe/server`)
- *   - sponsor FPC: prefer the deployed sandbox SponsorFPC fetched via
- *     `ContractService` from `address-registry`; fall back to Aztec Labs'
- *     default `SponsoredFPC` only if the registry has no entry
  *   - deterministic Schnorr admin account derived from the CLI's Aztec secret
  *
- * NOTE: the previous `drip(amount)` faucet wrapper has been removed in U7.
  * The wallet must be pre-funded via the L1-deposit flow before
  * `transferToTag` will succeed — see `commands/sendPayment.ts` for the
  * known-regression note.
@@ -28,7 +22,6 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import {
   ContractService,
   NodeContractServiceStorage,
-  CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   Network,
   ObsidionFeeJuicePaymentMethod,
@@ -42,6 +35,8 @@ import {
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import type { ContractServiceConfig } from "@obsidion/core/types"
+import type { EffectiveOxidePointer } from "./config.ts"
 import type { Identity } from "./identity.ts"
 import { updatePersistedIdentity } from "./identity.ts"
 import { log } from "./log.ts"
@@ -49,7 +44,6 @@ import { log } from "./log.ts"
 export interface AztecWallet {
   /** L2 address of the CLI account on the sandbox. */
   l2Address: string
-  /** Default token (DAI) address resolved from the address registry. */
   defaultTokenAddress: string
   tokenSymbol: string
   tokenDecimals: number
@@ -64,7 +58,13 @@ export interface AztecWallet {
    * `TransferEvent` via PXE sync — no offchain envelope is shipped on the
    * XMTP wire.
    */
-  transferToTag(args: { recipientL2Address: string; amount: string }): Promise<{
+  transferToTag(args: {
+    recipientL2Address: string
+    amount: string
+    requestId?: string
+    senderTag?: string
+    memo?: string
+  }): Promise<{
     txHash: string
     amountAtomic: bigint
   }>
@@ -89,18 +89,16 @@ export interface GetOrCreateWalletOptions {
   identity: Identity
   nodeUrl: string
   network: string
-  addressRegistryUrl: string
-  /** L1 + manifest config for the TEE co-signer (sends dispatch through it). */
+  snapshot: ContractServiceConfig
+  oxidePointer: EffectiveOxidePointer
   l1RpcUrl: string
-  oxideManifestUrl: string
-  oxideManifestVersion: string
 }
 
 /**
  * Resolve the fee payment method for sandbox txs.
  *
  * Priority (matches deploy.ts setupFeePaymentMethod):
- *   1. Our deployed `sponsorFPC` from the address registry, wrapped in
+ *   1. Our deployed `sponsorFPC` from the profile snapshot, wrapped in
  *      `ObsidionFeeJuicePaymentMethod` (the FPC the wallet uses in production).
  *   2. Aztec Labs' default `SponsoredFPC` registered manually on the PXE.
  */
@@ -111,7 +109,10 @@ async function resolveFeePaymentMethod(
   const ourFpc = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (ourFpc) {
     try {
-      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+      const artifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.sponsorFPC,
+        ourFpc,
+      )
       const instance = await backend.node.getContract(ourFpc)
       if (instance) {
         await backend.pxe.registerContractClass(artifact)
@@ -142,13 +143,13 @@ async function resolveFeePaymentMethod(
 }
 
 export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise<AztecWallet> {
-  const { identity, nodeUrl, network, addressRegistryUrl } = opts
+  const { identity, nodeUrl, network } = opts
 
   log.info("connecting to Aztec node", { nodeUrl })
   const aztecNode = createNode(nodeUrl, AZTEC_NODE_API_KEY)
 
   // Prover off on sandbox (fast iteration), on for testnet/mainnet where the
-  // network rejects unproven txs. Matches `bridge-relayer` (createRelayerBackend.ts:79).
+  // network rejects unproven txs.
   const proverEnabled = network !== Network.SANDBOX
   const backend = await ObsidionWalletBackend.create(aztecNode, { proverEnabled })
   log.info(`PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
@@ -158,16 +159,22 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   // process.
   ContractService.resetInstance()
   const networkType: NetworkType = network as NetworkType
-  const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, networkType)
+  const csStorage = new NodeContractServiceStorage(networkType)
   const contractService = ContractService.getInstance(
     csStorage,
     aztecNode,
     backend.pxe,
     networkType,
-    { useHardcodedArtifact: true },
-    addressRegistryUrl,
+    {
+      source: "profile",
+      config: opts.snapshot,
+      oxideEnvProfile: {
+        manifestUrl: opts.oxidePointer.manifestUrl,
+        portal: opts.oxidePointer.portal,
+        expectedGitSha: opts.oxidePointer.expectedGitSha,
+      },
+    },
   )
-  await contractService.fetchAddressesForRegistry()
 
   const sponsoredFeePaymentMethod = await resolveFeePaymentMethod(backend, contractService)
 
@@ -187,8 +194,8 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     updatePersistedIdentity(identity, { l2Address })
   }
 
-  // TokenService now owns contract registration, artifact lookup, decimal
-  // handling, AND the L1<->L2 bridge surface (post-U3 merge). The mobile
+  // TokenService owns contract registration, artifact lookup, decimal
+  // handling, AND the L1<->L2 bridge surface. The mobile
   // wallet uses the same service, so the bot stays in lock-step with the
   // deployed token's actual ABI.
   const tokenService = await TokenService.create(backend, account)
@@ -199,8 +206,9 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   // clear error if a send runs without one.
   try {
     const tuple = await loadOxideManifestTuple({
-      manifestUrl: opts.oxideManifestUrl,
-      version: opts.oxideManifestVersion,
+      manifestUrl: opts.oxidePointer.manifestUrl,
+      portal: opts.oxidePointer.portal,
+      expectedGitSha: opts.oxidePointer.expectedGitSha,
       network: network as Network,
     })
     // Read-only viem surface; the mnemonic is anvil's public dev one (sandbox) and
@@ -265,18 +273,20 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       const result = await tokenService.sendToken(recipientAddress, args.amount, {
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
+        requestId: args.requestId,
+        senderTag: args.senderTag,
+        memo: args.memo,
         sendOptions: {
           from: account.getAddress(),
           fee: { paymentMethod: sponsoredFeePaymentMethod },
         },
       })
 
-      // Early-broadcast mode: we send the message as soon as the tx is submitted.
       const txHashString = await result.txHash
       const sentTxEffects = (await result.sentTx) as { amount?: bigint }
       const amountAtomic = sentTxEffects?.amount ?? 0n
 
-      log.info("transfer submitted (early broadcast)", {
+      log.info("transfer submitted", {
         txHash: txHashString,
         amountAtomic: amountAtomic.toString(),
       })

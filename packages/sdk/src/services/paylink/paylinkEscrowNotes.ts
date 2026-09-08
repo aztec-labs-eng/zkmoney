@@ -1,5 +1,5 @@
 /**
- * Discover an unclaimed paylink's escrowed AssertedToken note straight from the PXE note store,
+ * Discover an unclaimed paylink's escrowed OxideToken note straight from the PXE note store,
  * and reconstruct the `NullificationEffectData` the frozen-notes exit proof consumes — WITHOUT
  * simulating a spend.
  *
@@ -73,7 +73,7 @@ export async function noteDaoToNullificationEffect(
 }
 
 /**
- * Discover the escrow note(s) an unclaimed paylink holds in the AssertedToken, as
+ * Discover the escrow note(s) an unclaimed paylink holds in the OxideToken, as
  * `NullificationEffectData[]` ready for `MigrationService.exitPaylinkEscrow`.
  *
  * The paylink contract (instance + keys) MUST be registered in the PXE before calling — an

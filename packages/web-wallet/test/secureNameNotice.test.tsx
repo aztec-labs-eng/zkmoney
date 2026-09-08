@@ -33,6 +33,8 @@ vi.mock("../src/config/oxideTuple", () => ({
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  Icon: () => null,
+  Spinner: () => null,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
     <button onClick={onClick}>{title}</button>
   ),
@@ -55,7 +57,6 @@ const record = (over: Partial<PendingRegistrationRecord> = {}) => ({
   l2Address: L2_ADDRESS,
   l1ChainId: 11155111,
   sipaAddress: "0x00000000000000000000000000000000000000c3" as Hex,
-  beneficiaryId: 1,
   depositToken: "0x00000000000000000000000000000000000000d4" as Hex,
   broadcast: true,
   phase: "awaiting_deposit" as const,
@@ -107,7 +108,7 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toBe("")
   })
 
-  it("tells a free-name user the minimum and the time left, and leads to the address", async () => {
+  it("tells a free-name user it costs nothing, and leads to the address", async () => {
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms({
@@ -122,15 +123,14 @@ describe("SecureNameNoticeCard", () => {
     await render()
     await settleReads()
 
-    expect(container.textContent).toContain("Secure @taga")
-    expect(container.textContent).toContain(
-      "Deposit at least 5 DAI within 3 days to keep @taga. The registration fee is waived.",
-    )
+    expect(container.textContent).toContain("Activate account")
+    expect(container.textContent).toContain("Reserved until")
+    expect(container.textContent).toContain("Deposit 5 DAI to claim it free.")
     await act(async () => container.querySelector("button")!.click())
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
-  it("quotes minimum plus fee when nothing is waived, and goes away once the deposit is seen", async () => {
+  it("quotes the tag fee when nothing is waived, and goes away once the deposit is seen", async () => {
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms({
@@ -145,13 +145,14 @@ describe("SecureNameNoticeCard", () => {
     await render()
     await settleReads()
     expect(container.textContent).toContain(
-      "Deposit at least 15 DAI within 5 hours to register @taga.",
+      "Deposit 15 DAI: 10 DAI tag plus 5 DAI opening balance.",
     )
 
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
     })
-    expect(container.textContent).toBe("")
+    // Funded and broadcast is precisely the claiming state, so the hero holds rather than leaves.
+    expect(container.textContent).toContain("Claiming @taga")
   })
 })
 
@@ -168,8 +169,10 @@ describe("SecureNameNoticeCard — expired reservation", () => {
       await getPendingStore().upsert(ACCOUNT, {}, record())
     })
     await render()
-    expect(container.textContent).toContain("Your reservation for @taga has expired")
-    expect(container.querySelector("button")?.textContent).toBe("Register again")
+    expect(container.textContent).toContain("@taga is free again")
+    expect(container.textContent).toContain("Your reservation ended.")
+    // The banner is the control now, so the whole card is the click target.
+    expect(container.querySelector("button")?.getAttribute("aria-label")).toBe("Activate @taga")
     await act(async () => container.querySelector("button")!.click())
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })

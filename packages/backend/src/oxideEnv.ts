@@ -1,24 +1,24 @@
 /**
- * The oxide env tuple for a deploy target, sdk-free so registry tooling can load it without a
- * @obsidion/sdk build. `deployContracts` runs ContractService with the oxide overlay deliberately
- * disabled (the local registry file is its source of truth), so the manifest is loaded here rather
- * than through `getOxideClient()`. Sandbox reads the file `deploySandboxOxide.ts` just wrote; other
- * networks fetch the shipped profile.
+ * The oxide env tuple for a deploy target, sdk-free so deploy tooling can load it without the
+ * @obsidion/sdk build. `deployContracts` runs ContractService with the
+ * oxide overlay deliberately disabled (the run's own deployments are its source of truth), so the
+ * manifest is loaded here rather than through `getOxideClient()`. Sandbox reads the file
+ * `deploySandboxOxide.ts` just wrote, pinned by the sandbox portal; other networks take the
+ * `OXIDE_MANIFEST_URL`/`OXIDE_PORTAL` pair, which the caller supplies — there is no baked
+ * per-network pointer to fall back to.
  *
  * The source is returned alongside the tuple: the deployment manifest pins the entry this read
- * resolved, and `versions.<stack>.current` moves under it.
+ * resolved.
  */
-import { readFileSync } from "fs"
-import { OXIDE_ENV_PROFILES, Network } from "@obsidion/core/constants"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { Network } from "@obsidion/core/constants"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { readSandboxManifest, sandboxPortal, sandboxTuple } from "../scripts/sandboxManifest.js"
 
 export interface OxideTupleForDeploy {
   tuple: OxideEnvTuple
   /** Where the manifest was read from. */
   manifestUrl: string
-  /** The lookup key — `tuple.version` echoes the entry it found, not the key asked for. */
-  stack: string
 }
 
 export async function loadOxideTupleForDeploy(
@@ -27,24 +27,19 @@ export async function loadOxideTupleForDeploy(
 ): Promise<OxideTupleForDeploy> {
   const override = process.env.OXIDE_MANIFEST_URL
   if (network === Network.SANDBOX && !override) {
-    const manifest = JSON.parse(readFileSync(sandboxManifestPath, "utf8"))
-    const stack = process.env.OXIDE_SANDBOX_VERSION || "v4"
-    return {
-      tuple: extractOxideEnvTuple(manifest, stack).tuple,
-      manifestUrl: sandboxManifestPath,
-      stack,
-    }
+    const tuple = sandboxTuple(readSandboxManifest(sandboxManifestPath), sandboxPortal())
+    return { tuple, manifestUrl: sandboxManifestPath }
   }
 
-  const profile = OXIDE_ENV_PROFILES[network]
-  const manifestUrl = override ?? profile?.manifestUrl
-  const stack = process.env.OXIDE_VERSION ?? profile?.version
-  if (!manifestUrl || !stack) {
+  const manifestUrl = override
+  const portal = process.env.OXIDE_PORTAL
+  if (!manifestUrl || !portal) {
     throw new Error(
-      `no oxide manifest profile for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_VERSION`,
+      `no oxide manifest pointer for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_PORTAL`,
     )
   }
   const response = await fetch(manifestUrl)
   if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
-  return { tuple: extractOxideEnvTuple(await response.json(), stack).tuple, manifestUrl, stack }
+  const { tuple } = extractPinnedOxideEnvTuple(await response.json(), { portal })
+  return { tuple, manifestUrl }
 }

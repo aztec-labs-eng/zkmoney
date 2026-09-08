@@ -2,7 +2,7 @@
  * Drift guard for TRANSFER_META_LEN: the `meta` passthrough length is aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, so an SDK bump can move it. Both tokens are asserted because
  * paylink_note and deposit call `transfer` on whichever asset address they are handed — the
- * asserted token on testnet+, TestToken on sandbox — and a length mismatch is a selector mismatch.
+ * oxide token on testnet+, TestToken on sandbox — and a length mismatch is a selector mismatch.
  */
 import { describe, expect, it } from "vitest"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
@@ -42,5 +42,34 @@ describe("TRANSFER_META_LEN", () => {
   it.each(ARTIFACTS)("matches %s.transfer's meta array length", async (_name, load) => {
     const artifact = loadContractArtifact((await load()).default as NoirCompiledContract)
     expect(await metaParamLength(artifact)).toBe(TRANSFER_META_LEN)
+  })
+})
+
+const ESCROWS: Array<[string, () => Promise<{ default: unknown }>]> = [
+  [
+    "PaylinkDirect",
+    () =>
+      import(
+        "../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+        {
+          with: { type: "json" },
+        }
+      ),
+  ],
+  [
+    "PaylinkEmail",
+    () =>
+      import("../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json", {
+        with: { type: "json" },
+      }),
+  ],
+]
+
+describe("paylink memo", () => {
+  it.each(ESCROWS)("%s.deposit escrows the memo as one field", async (_name, load) => {
+    const artifact = loadContractArtifact((await load()).default as NoirCompiledContract)
+    const deposit = artifact.functions.find((f) => f.name === "deposit")
+    const memo = deposit?.parameters.find((p) => p.name === "memo")
+    expect(memo?.type.kind).toBe("field")
   })
 })

@@ -240,8 +240,8 @@ describe("buildChatMessages", () => {
   })
 
   it("hides a fulfilled outgoing request when its fulfilling transaction renders in the chat", () => {
-    // The requestee's payment arrives twice: as a `request-fulfilled` flip
-    // (fulfillmentTxHash) and as the transfer itself (same txHash). The
+    // The fulfilled row records the fulfilling transfer's hash (fulfillmentTxHash),
+    // and the transfer itself renders in the chat (same txHash). The
     // transaction bubble takes precedence — the request row must not render.
     const fulfilled = request({
       id: "r-paid",
@@ -307,7 +307,7 @@ describe("buildChatMessages", () => {
   })
 
   it("matches XMTP-received transfers via senderL2Address when from is a tag", () => {
-    // TransferReceiver writes the sender's tag into `from` and the canonical
+    // The transfer scanner writes the sender's tag into `from` and the canonical
     // L2 address into `senderL2Address` — the contact's stored address must
     // match the latter for the receive to land in chat history.
     const xmtpReceive = tokenTx({

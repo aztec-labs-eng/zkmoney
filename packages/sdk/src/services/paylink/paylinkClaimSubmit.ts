@@ -83,7 +83,7 @@ export interface PreparedPaylinkClaimSubmit {
  * Each leaf service (email / direct) builds its own
  * `interaction` with the verifier-specific args, then defers to this
  * helper for the TEE-aware preparation. Refund builds its own
- * `refund_pre_claim()` / `refund_post_claim()` interaction.
+ * `refund(sender, nonce)` interaction.
  *
  * Note: this helper is claim+refund-only. Paylink deposit
  * (`PaylinkService.createPaylinkContract`) calls `buildTeeOperation`
@@ -111,9 +111,9 @@ export async function preparePaylinkClaimSubmit(args: {
     batchSender,
   )
 
-  // Step 2. Paylink-flavoured spend-metadata resolver. The deposit tx hash
-  // overrides the nullification effect's `creationTxHash` (which can be
-  // `TxHash.zero()` if the paylink contract hasn't synced its own note).
+  // Step 2. Paylink-flavoured spend-metadata resolver. A link-carried deposit tx
+  // hash wins; otherwise the nullification effect's own `creationTxHash` anchors
+  // the note.
   const resolveSpendMetadata = makePaylinkSpendMetadataResolver(
     submitContext.paylinkInstance,
     submitContext.depositTxHash,

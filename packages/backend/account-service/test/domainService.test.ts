@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import express from "express"
 import type { AddressInfo } from "node:net"
 import type { Address, Hex } from "viem"
+import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 
 import { DomainService } from "../src/services/domain/domain_service.js"
 import type { DomainConfig } from "../src/services/domain/config.js"
@@ -174,6 +175,32 @@ describe("DomainService — attempts exhaustion", () => {
   })
 })
 
+describe("DomainService — predicted account, the subject a campaign reservation binds", () => {
+  const FACTORY = `0x${"22".repeat(20)}` as Address
+  const BOOTSTRAP = "0xABebE3ce3c1382633b13f0EE11e3E07CbA852C58" as Address
+  const PREDICTED = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
+
+  it("predicts with oxide's own helper; the vector is pinned in launch-campaign-web/tests/campaignAccount.test.ts", () => {
+    const { service } = makeService(undefined, undefined, {
+      config: { ...CONFIG, accountFactory: FACTORY },
+    })
+    expect(service.predictAccount(BOOTSTRAP)).toBe(PREDICTED)
+    expect(service.predictAccount(BOOTSTRAP)).toBe(predictAccountAddressLocally(FACTORY, BOOTSTRAP))
+  })
+
+  it("refuses with a 503 when the manifest carries no account factory", () => {
+    const { service } = makeService()
+    let caught: unknown
+    try {
+      service.predictAccount(BOOTSTRAP)
+    } catch (err) {
+      caught = err
+    }
+    expect(caught).toBeInstanceOf(HttpError)
+    expect(caught).toMatchObject({ status: 503 })
+  })
+})
+
 describe("DomainService — typed 409 reasons", () => {
   it("distinguishes conflict / inflight on the wire — all wait-and-retry, never 'taken'", async () => {
     const conflicted = makeService(undefined, { kind: "conflict" })
@@ -326,6 +353,7 @@ describe("DomainService — signed registration terms", () => {
       { fee: TERMS_CONFIG.registrationFee, minDeposit: TERMS_CONFIG.registrationMin },
       { fee: TERMS_CONFIG.waivedFee, minDeposit: TERMS_CONFIG.waivedMin },
       TERMS_CONFIG.reducedTermsMax,
+      false,
     )
   })
 
@@ -374,13 +402,17 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
     await new Promise((r) => server.once("listening", r))
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     try {
-      const body = JSON.stringify({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+      // A distinct name per attempt: the budget is charged per name, so a repeat would ride free.
       let limited: Response | undefined
       for (let i = 0; i < ONBOARDING_GATED_MAX + 1 && !limited; i++) {
         const res = await fetch(`${base}/domain/sign`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body,
+          body: JSON.stringify({
+            keyId: "d",
+            nameHash: `0x${i.toString(16).padStart(64, "0")}`,
+            userAddress: USER,
+          }),
         })
         if (res.status === 429) limited = res
       }

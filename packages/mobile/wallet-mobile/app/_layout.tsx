@@ -44,7 +44,7 @@ import type { GenerationManifestEntry } from "@obsidion/core/types"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { ContractServiceOptions, OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
 import { resolveWithdrawalWiring } from "@obsidion/front-core"
 import {
@@ -83,14 +83,15 @@ import {
   IS_TEST_ACCOUNT,
   NETWORK,
   ENABLE_MAINNET,
-  USE_HARDCODED_ARTIFACT,
-  ADDRESS_REGISTRY_URL,
   NODE_URL,
+  NODE_URL_EXPLICIT,
   NODE_API_KEY,
   L1_RPC_URL,
   OXIDE_ENV_OVERRIDE,
+  setOxideEnvProfile,
   toDeviceUrl,
 } from "../src/config"
+import { resolveProfileBoot, type MobileProfileBoot } from "../src/boot/profileBoot"
 import { TARGET_CHAIN } from "../src/wallet/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
@@ -100,7 +101,7 @@ import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
-import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { TransferScannerMount } from "../src/backend/transactions/TransferScannerMount"
 import { RegistrationResumeMount } from "../src/backend/oxide/RegistrationResumeMount"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { RequestResultProvider } from "../src/requests/RequestResultProvider"
@@ -122,23 +123,73 @@ void pendingRegistrationStore().load()
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
 const contractServiceOptions = {
-  useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
-  // An unset EXPO_PUBLIC_ADDRESS_REGISTRY_URL means "use the default
-  // registry" — pass undefined so ContractService resolves its per-network
-  // default. NEVER pass "" from mobile: the empty string is the deploy
-  // script's local-source-of-truth sentinel and would disable both the
-  // registry fetch and the oxide manifest overlay.
-  addressRegistryURL: ADDRESS_REGISTRY_URL || undefined,
-  // The oxide manifest profile selected by EXPO_PUBLIC_OXIDE_ENV (config.ts).
-  // `undefined` for staging/unset → ContractService resolves the per-network
-  // default; the dev profile for EXPO_PUBLIC_OXIDE_ENV=dev. Same exported value
-  // the config.ts release guards inspect, so guard and runtime fetch can never
-  // diverge (origin D3).
   oxideEnvProfile: OXIDE_ENV_OVERRIDE,
   // Hardcoded-artifact generation seam: on a v4-canonical device the on-chain
   // classes are the v4 compilation, so registration uses the vendored v4 set.
   resolveGenerationArtifact,
   onL1AddressesLoaded: setL1Addresses,
+}
+
+function profileContractServiceOptions(boot: MobileProfileBoot): ContractServiceOptions {
+  return {
+    ...contractServiceOptions,
+    source: "profile",
+    config: boot.snapshot,
+    oxideEnvProfile: boot.oxideProfile,
+  }
+}
+
+/** The in-flight boot, so a doubled mount joins it rather than issuing a second fetch. */
+let bootAttempt: Promise<MobileProfileBoot> | undefined
+
+/**
+ * Resolves the config profile BEFORE the provider tree exists. `ObsidionCoreProvider` takes
+ * `contractServiceOptions` and `networkConfig` as its own props and builds the service on its first
+ * render (adopting an existing one thereafter), so options arriving on a later render never reach
+ * it — the profile has to be in hand before it mounts.
+ */
+function ProfileBootGate({ children }: { children: (boot: MobileProfileBoot) => React.ReactNode }) {
+  const [boot, setBoot] = useState<MobileProfileBoot | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    setError(null)
+    bootAttempt ??= resolveProfileBoot()
+    bootAttempt
+      .then((next) => {
+        // Past this check the result is the one being mounted, so it is also the one that owns the
+        // oxide accessor — an abandoned attempt must not leave its pointer installed.
+        if (cancelled) return
+        setOxideEnvProfile(next.oxideProfile)
+        setBoot(next)
+      })
+      .catch((err: unknown) => {
+        logger.error("[_layout.tsx] config profile boot failed:", err)
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [attempt])
+
+  // No PXE, no node client: a failed or missing profile must not start a wallet against whatever
+  // defaults happen to be compiled in.
+  if (!boot) {
+    return (
+      <NativeBootLoadingView
+        style={styles.bootLoading}
+        loadingStage={error ? "" : "Loading configuration…"}
+        unlockErrorMessage={error ?? ""}
+        onRetryUnlock={() => {
+          bootAttempt = undefined
+          setAttempt((n) => n + 1)
+        }}
+      />
+    )
+  }
+  return <>{children(boot)}</>
 }
 
 function PXEInitializer({ children }: { children: React.ReactNode }) {
@@ -292,8 +343,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // this same mode-resolved crypto provider.
           ZkJwtStorage.get(encryptedAdapter)
           // Build a MasterKeyProvider that derives ovsk + tsk from the
-          // unlocked MSK via the same recovery helpers used by
-          // `recover_account`.
+          // unlocked MSK for `entrypoint_cancel`.
           const masterKeyProvider = new MobileMasterKeyProvider(authService)
           setPxeStage("Setting up secure environment…")
           // Generation seam: a stack:"v4" canonical generation must build its
@@ -485,7 +535,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <PaylinkClaimReconcilerMount />
       <RegistrationResumeMount />
-      <PendingHintPollerMount asyncStorage={asyncStorageAdapter} />
+      <TransferScannerMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>
           <TxLifecycleBoot />
@@ -634,8 +684,7 @@ function TxLifecycleBoot() {
         // takes a `TxHash`. Convert the string to a `TxHash` before the call —
         // the node client rejects a raw string, and a plain cast lets the
         // throw slip past the poll loop's swallowed catch, stranding every
-        // poll-tracked row at PENDING. Mirrors the same probe in
-        // pendingHintPollerWiring + XmtpInboxReceiverDriverMount.
+        // poll-tracked row at PENDING.
         //
         // Note: TxLifecycleService is a singleton; on a wallet identity
         // change the second `.get(...)` call returns the existing instance
@@ -738,7 +787,7 @@ function TxLifecycleBoot() {
   // was backgrounded. Idempotent — `resumeAll` dedupes via `activeProbes`.
   // Also fires a single-flight oxide-manifest refresh: the enclave may have
   // rolled while backgrounded; if the applied tuple changes, the front-core
-  // subscriptions (useAsset reconnect / provider reset flow) react.
+  // subscribers (useAsset reconnect) react.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
       if (next !== "active") return
@@ -829,8 +878,8 @@ function WithdrawalTrackingBoot() {
     const client = ContractService.getInstance().getOxideClient()
     const seed = client?.getCurrentTuple()
     if (seed) wire(seed)
-    // A cached tuple can apply before this subscriber attaches (hence the seed
-    // above); subscribe() covers the live-fetch apply on a cold cache.
+    // A tuple can already be applied when this subscriber attaches (hence the
+    // seed above); subscribe() covers every apply after that.
     const unsubscribe = client?.subscribe(wire)
 
     return () => {
@@ -867,46 +916,50 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ConfigProvider service={configService}>
-        <ObsidionCoreProvider
-          networkConfig={{
-            activeNetwork: NETWORK,
-            nodeUrl: NODE_URL || undefined,
-            nodeApiKey: NODE_API_KEY,
-            l1RpcUrl: L1_RPC_URL || undefined,
-            enableMainnet: ENABLE_MAINNET,
-          }}
-          storageAdapter={asyncStorageAdapter}
-          contractServiceStorage={contractServiceStorage}
-          contractServiceOptions={contractServiceOptions}
-          isTestAccount={IS_TEST_ACCOUNT}
-        >
-          <PXEInitializer>
-            <UserProfileProvider>
-              <BottomSheetProvider>
-                <PaylinkClaimProvider>
-                  <Stack screenOptions={{ headerShown: false }}>
-                    <Stack.Screen name="(tabs)" />
-                    <Stack.Screen name="profile" />
-                    <Stack.Screen name="settings" />
-                    <Stack.Screen name="onboarding" />
-                  </Stack>
-                  {/* Global paylink-claim sheet + deeplink listener. Lives over
-                    every tab (inside BottomSheetProvider for tab-bar hiding and
-                    ObsidionAppProvider for the claim hooks) so a deeplinked
-                    link surfaces the Accept/Decline sheet over Home, not just
-                    inside the Send tab. */}
-                  <PaylinkClaimMount />
-                  {/* Inbound payment-request deeplinks route to the Send tab's
-                    fulfill flow (see PaymentRequestClaimMount). */}
-                  <PaymentRequestClaimMount />
-                  {/* Global error/info modal: see src/errors/errorModal.ts. */}
-                  <ErrorModalHost />
-                </PaylinkClaimProvider>
-              </BottomSheetProvider>
-            </UserProfileProvider>
-            <StatusBar style="light" />
-          </PXEInitializer>
-        </ObsidionCoreProvider>
+        <ProfileBootGate>
+          {(boot) => (
+            <ObsidionCoreProvider
+              networkConfig={{
+                activeNetwork: NETWORK,
+                nodeUrl: (NODE_URL_EXPLICIT ? NODE_URL : boot.nodeUrl) || undefined,
+                nodeApiKey: NODE_API_KEY,
+                l1RpcUrl: L1_RPC_URL || undefined,
+                enableMainnet: ENABLE_MAINNET,
+              }}
+              storageAdapter={asyncStorageAdapter}
+              contractServiceStorage={contractServiceStorage}
+              contractServiceOptions={profileContractServiceOptions(boot)}
+              isTestAccount={IS_TEST_ACCOUNT}
+            >
+              <PXEInitializer>
+                <UserProfileProvider>
+                  <BottomSheetProvider>
+                    <PaylinkClaimProvider>
+                      <Stack screenOptions={{ headerShown: false }}>
+                        <Stack.Screen name="(tabs)" />
+                        <Stack.Screen name="profile" />
+                        <Stack.Screen name="settings" />
+                        <Stack.Screen name="onboarding" />
+                      </Stack>
+                      {/* Global paylink-claim sheet + deeplink listener. Lives over
+                        every tab (inside BottomSheetProvider for tab-bar hiding and
+                        ObsidionAppProvider for the claim hooks) so a deeplinked
+                        link surfaces the Accept/Decline sheet over Home, not just
+                        inside the Send tab. */}
+                      <PaylinkClaimMount />
+                      {/* Inbound payment-request deeplinks route to the Send tab's
+                        fulfill flow (see PaymentRequestClaimMount). */}
+                      <PaymentRequestClaimMount />
+                      {/* Global error/info modal: see src/errors/errorModal.ts. */}
+                      <ErrorModalHost />
+                    </PaylinkClaimProvider>
+                  </BottomSheetProvider>
+                </UserProfileProvider>
+                <StatusBar style="light" />
+              </PXEInitializer>
+            </ObsidionCoreProvider>
+          )}
+        </ProfileBootGate>
       </ConfigProvider>
     </SafeAreaProvider>
   )

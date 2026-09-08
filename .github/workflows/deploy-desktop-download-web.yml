@@ -34,9 +34,8 @@ name: Deploy Desktop Download Web (Vercel)
 # find one token is not worth a display name on the Vercel dashboard, and the GitHub Deployment
 # record already carries the actor.
 #
-# Derived from deploy-launch-campaign.yml — see the duplication recipe in that file's header
-# before copying this one again. One addition over the recipe: a provisioning preflight, because
-# this project's one-time Vercel setup may postdate the workflow (see the gate job).
+# This is now the only consumer of CI — Vercel Pages; launch-campaign previews use their own
+# AWS build/deploy pair. Keep the matrix artifact name and this workflow's project knobs aligned.
 
 on:
   workflow_run:
@@ -247,15 +246,13 @@ jobs:
           ref: ${{ needs.gate.outputs.trusted_ref }}
           persist-credentials: false
 
-      # Installs the pnpm version pinned by root package.json `packageManager`.
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "pnpm"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
 
       - name: Download the PR bundle
         if: env.PREBUILT == 'true'

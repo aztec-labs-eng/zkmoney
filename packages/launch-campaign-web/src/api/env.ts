@@ -4,9 +4,18 @@
 import { XAI_IMAGE_MODEL_DEFAULT } from "../../lib/invite/constants"
 
 export interface DbEnv {
-  /** PostgreSQL connection string; unset selects SQLite. */
+  /** Direct PostgreSQL connection; SQLite is selected when this and rdsProxy are unset. */
   databaseUrl: string | undefined
   sqlitePath: string
+  /** AWS-managed connection used when DATABASE_CONNECTION_MODE selects IAM authentication. */
+  rdsProxy?: {
+    host: string
+    port: number
+    database: string
+    username: string
+    region: string
+    applicationName: string
+  }
 }
 
 export interface OgImageEnv {
@@ -49,6 +58,14 @@ export interface ServerEnv {
    * src/api/registration.ts). account-service listens on 8060 — off the SIP ports 5060/5061 that
    * browsers and undici fetch refuse as unsafe. */
   accountServiceUrl: string
+  /** Edge-stamped secret proving a request came through our edge (the Vercel middleware or the
+   * CloudFront function); "" disables the check. */
+  originSecret: string
+  /** Shared with account-service, letting this app name the viewer a proxied call is made for so
+   * its limiter budgets per visitor rather than per Lambda; "" leaves that keying to the peer. */
+  trustedProxyToken: string
+  /** Shared bearer token for account-service's entitlements route; "" skips the write. */
+  entitlementsToken: string
   /** Wire domain the availability proxy hashes handles against (`/domain/available`). Read from the
    * SAME `VITE_ENS_DOMAIN` the client hashes with, so the checked name can never drift from the
    * reserved one. */
@@ -65,9 +82,45 @@ export interface ServerEnv {
 }
 
 export function loadDbEnv(env: NodeJS.ProcessEnv = process.env): DbEnv {
+  const databaseUrl = env.DATABASE_URL?.trim() || undefined
+  const sqlitePath = env.SQLITE_PATH?.trim() || ".data/launch-campaign.sqlite"
+  const connectionMode = env.DATABASE_CONNECTION_MODE?.trim() || "direct"
+  if (connectionMode === "direct") return { databaseUrl, sqlitePath }
+  if (connectionMode !== "rds-proxy-iam") {
+    throw new Error(`DATABASE_CONNECTION_MODE must be "direct" or "rds-proxy-iam"`)
+  }
+
+  const values = {
+    host: env.DATABASE_PROXY_HOST?.trim(),
+    database: env.DATABASE_PROXY_DATABASE?.trim(),
+    username: env.DATABASE_PROXY_USER?.trim(),
+    region: env.DATABASE_PROXY_AWS_REGION?.trim(),
+  }
+  const required = [
+    ["DATABASE_PROXY_HOST", values.host],
+    ["DATABASE_PROXY_DATABASE", values.database],
+    ["DATABASE_PROXY_USER", values.username],
+    ["DATABASE_PROXY_AWS_REGION", values.region],
+  ] as const
+  const missing: string[] = required.filter(([, value]) => !value).map(([name]) => name)
+  const portText = env.DATABASE_PROXY_PORT?.trim() || "5432"
+  const port = Number(portText)
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) missing.push("DATABASE_PROXY_PORT")
+  if (missing.length > 0) {
+    throw new Error(`RDS Proxy configuration missing or invalid: ${missing.join(", ")}`)
+  }
+
   return {
-    databaseUrl: env.DATABASE_URL?.trim() || undefined,
-    sqlitePath: env.SQLITE_PATH?.trim() || ".data/launch-campaign.sqlite",
+    databaseUrl,
+    sqlitePath,
+    rdsProxy: {
+      host: values.host!,
+      port,
+      database: values.database!,
+      username: values.username!,
+      region: values.region!,
+      applicationName: env.DATABASE_APPLICATION_NAME?.trim() || "launch-campaign",
+    },
   }
 }
 
@@ -102,6 +155,24 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     env.ACCOUNT_SERVICE_URL?.trim() || (deployed ? "" : "http://localhost:8060")
   if (!accountServiceUrl) problems.push("ACCOUNT_SERVICE_URL is required in deployed environments")
 
+  // Shared with the edge middleware (lib/originTrust.ts). Unset, any caller can claim any client
+  // address, and the per-IP limits are then keyed on a header the attacker chooses. Deployed
+  // environments must set it: the AWS API origin is publicly resolvable, so nothing else keeps a
+  // request that skipped the edge from being believed.
+  const originSecret = env.CAMPAIGN_ORIGIN_SECRET?.trim() ?? ""
+  if (deployed && !originSecret) {
+    problems.push("CAMPAIGN_ORIGIN_SECRET is required in deployed environments")
+  }
+
+  // Optional: unset means account-service budgets every campaign visitor against this app's egress
+  // address. Must match ACCOUNT_TRUSTED_PROXY_TOKEN there.
+  const trustedProxyToken = env.ACCOUNT_TRUSTED_PROXY_TOKEN?.trim() ?? ""
+
+  // The SAME variable account-service reads: one secret, one name, so it cannot be set on one
+  // side and forgotten on the other. Unset skips the write, and account-service leaves the route
+  // unmounted there too.
+  const entitlementsToken = env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? ""
+
   // The client's own `VITE_ENS_DOMAIN` (visible to the server via process.env), so one value feeds
   // both the reserve hash and the availability hash; same default as Register.tsx.
   const ensDomain = env.VITE_ENS_DOMAIN?.trim() || "oxidestaging.eth"
@@ -115,8 +186,8 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   }
 
   const db = loadDbEnv(env)
-  if (deployed && !db.databaseUrl) {
-    problems.push("DATABASE_URL (PostgreSQL) is required in deployed environments")
+  if (deployed && !db.databaseUrl && !db.rdsProxy) {
+    problems.push("DATABASE_URL or RDS Proxy configuration is required in deployed environments")
   }
 
   const inviteBaseUrl =
@@ -160,6 +231,9 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
         .filter(Boolean) ?? [],
     authSecret,
     accountServiceUrl,
+    originSecret,
+    trustedProxyToken,
+    entitlementsToken,
     ensDomain,
     db,
     inviteBaseUrl,

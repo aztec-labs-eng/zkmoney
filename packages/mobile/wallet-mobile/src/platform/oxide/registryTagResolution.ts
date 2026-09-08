@@ -1,5 +1,5 @@
 /**
- * Binds the app's L1 config (chain, RPC, pinned manifest) to front-core's shared Registry tag
+ * Binds the app's L1 config (chain, RPC, resolved manifest) to front-core's shared Registry tag
  * resolution, so every recipient-side call site (send / add-contact / QR / incoming-transfer)
  * shares one construction path.
  */
@@ -11,23 +11,21 @@ import {
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 
-import { L1_RPC_URL, NETWORK, OXIDE_ENV_OVERRIDE } from "../../config"
+import { getOxideEnvProfile, L1_RPC_URL, NETWORK } from "../../config"
 import { TARGET_CHAIN } from "../../wallet/config"
 
 function resolutionOpts() {
-  if (!OXIDE_ENV_OVERRIDE) {
-    throw new Error("forward tag resolution requires the dev oxide env (EXPO_PUBLIC_OXIDE_ENV=dev)")
-  }
+  const oxide = getOxideEnvProfile()
   return {
     publicClient: createPublicClient({
       chain: TARGET_CHAIN,
       transport: http(L1_RPC_URL),
     }) as PublicClient,
-    manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-    version: OXIDE_ENV_OVERRIDE.version,
+    manifestUrl: oxide.manifestUrl,
+    portal: oxide.portal,
     network: NETWORK,
     chainId: TARGET_CHAIN.id,
-    expectedGitSha: OXIDE_ENV_OVERRIDE.expectedGitSha,
+    expectedGitSha: oxide.expectedGitSha,
   }
 }
 

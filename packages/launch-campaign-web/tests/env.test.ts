@@ -1,11 +1,34 @@
 import { describe, expect, it } from "vitest"
-import { loadServerEnv } from "../src/api/env"
+import { loadDbEnv, loadServerEnv } from "../src/api/env"
 
 const valid = {
   BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-1234",
 }
 
 describe("loadServerEnv", () => {
+  it("loads and validates IAM-authenticated RDS Proxy settings", () => {
+    const db = loadDbEnv({
+      DATABASE_CONNECTION_MODE: "rds-proxy-iam",
+      DATABASE_PROXY_HOST: "proxy.example.rds.amazonaws.com",
+      DATABASE_PROXY_DATABASE: "launch_campaign",
+      DATABASE_PROXY_USER: "campaign_app",
+      DATABASE_PROXY_AWS_REGION: "eu-west-2",
+    })
+    expect(db.rdsProxy).toMatchObject({
+      host: "proxy.example.rds.amazonaws.com",
+      port: 5432,
+      database: "launch_campaign",
+      username: "campaign_app",
+      region: "eu-west-2",
+    })
+    expect(() => loadDbEnv({ DATABASE_CONNECTION_MODE: "rds-proxy-iam" })).toThrowError(
+      /DATABASE_PROXY_HOST/,
+    )
+    expect(() => loadDbEnv({ DATABASE_CONNECTION_MODE: "unknown" })).toThrowError(
+      /DATABASE_CONNECTION_MODE/,
+    )
+  })
+
   it("accepts a complete local env and defaults baseURL + sqlite", () => {
     const env = loadServerEnv({ ...valid })
     expect(env.deployed).toBe(false)
@@ -74,6 +97,7 @@ describe("loadServerEnv", () => {
     const deployed = loadServerEnv({
       ...valid,
       AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+      CAMPAIGN_ORIGIN_SECRET: "edge-secret",
       BETTER_AUTH_URL: "https://campaign.zk.money",
       DATABASE_URL: "postgresql://user:pass@host/db",
       ACCOUNT_SERVICE_URL: "https://account.zk.money",
@@ -90,6 +114,7 @@ describe("loadServerEnv", () => {
       loadServerEnv({
         ...valid,
         AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+        CAMPAIGN_ORIGIN_SECRET: "edge-secret",
         BETTER_AUTH_URL: "https://campaign.zk.money",
         DATABASE_URL: "postgresql://user:pass@host/db",
       }),
@@ -97,11 +122,31 @@ describe("loadServerEnv", () => {
     const env = loadServerEnv({
       ...valid,
       AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+      CAMPAIGN_ORIGIN_SECRET: "edge-secret",
       BETTER_AUTH_URL: "https://campaign.zk.money",
       DATABASE_URL: "postgresql://user:pass@host/db",
       ACCOUNT_SERVICE_URL: "https://account.staging.zk.money",
     })
     expect(env.accountServiceUrl).toBe("https://account.staging.zk.money")
+  })
+
+  // Without the stamp the API believes any forwarded address, and the per-IP limits are then keyed
+  // on a header the caller picks. The AWS origin is publicly resolvable, so nothing else stops a
+  // request that skipped the edge.
+  it("requires CAMPAIGN_ORIGIN_SECRET in deployed environments", () => {
+    const deployed = {
+      ...valid,
+      AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+      BETTER_AUTH_URL: "https://campaign.zk.money",
+      DATABASE_URL: "postgresql://user:pass@host/db",
+      ACCOUNT_SERVICE_URL: "https://account.zk.money",
+    }
+    expect(() => loadServerEnv(deployed)).toThrowError(/CAMPAIGN_ORIGIN_SECRET is required/)
+    expect(loadServerEnv({ ...deployed, CAMPAIGN_ORIGIN_SECRET: "edge-secret" }).originSecret).toBe(
+      "edge-secret",
+    )
+    // Local dev has no edge to stamp anything, so it stays optional there.
+    expect(loadServerEnv(valid).originSecret).toBe("")
   })
 
   it("rejects a short secret", () => {
@@ -110,11 +155,12 @@ describe("loadServerEnv", () => {
     )
   })
 
-  it("requires DATABASE_URL and an https BETTER_AUTH_URL in deployed environments", () => {
+  it("requires database configuration and an https URL in deployed environments", () => {
     expect(() =>
       loadServerEnv({
         ...valid,
         AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+        CAMPAIGN_ORIGIN_SECRET: "edge-secret",
         BETTER_AUTH_URL: "http://campaign.zk.money",
         ACCOUNT_SERVICE_URL: "https://account.zk.money",
       }),
@@ -122,11 +168,26 @@ describe("loadServerEnv", () => {
     const env = loadServerEnv({
       ...valid,
       AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+      CAMPAIGN_ORIGIN_SECRET: "edge-secret",
       BETTER_AUTH_URL: "https://campaign.zk.money",
       DATABASE_URL: "postgresql://user:pass@host/db",
       ACCOUNT_SERVICE_URL: "https://account.zk.money",
     })
     expect(env.deployed).toBe(true)
     expect(env.db.databaseUrl).toBe("postgresql://user:pass@host/db")
+
+    const proxyEnv = loadServerEnv({
+      ...valid,
+      AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
+      CAMPAIGN_ORIGIN_SECRET: "edge-secret",
+      BETTER_AUTH_URL: "https://campaign.zk.money",
+      ACCOUNT_SERVICE_URL: "https://account.zk.money",
+      DATABASE_CONNECTION_MODE: "rds-proxy-iam",
+      DATABASE_PROXY_HOST: "proxy.example.rds.amazonaws.com",
+      DATABASE_PROXY_DATABASE: "launch_campaign",
+      DATABASE_PROXY_USER: "campaign_app",
+      DATABASE_PROXY_AWS_REGION: "eu-west-2",
+    })
+    expect(proxyEnv.db.rdsProxy?.host).toBe("proxy.example.rds.amazonaws.com")
   })
 })

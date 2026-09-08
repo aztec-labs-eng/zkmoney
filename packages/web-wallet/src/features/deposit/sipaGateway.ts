@@ -24,8 +24,6 @@
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Fr } from "@aztec/aztec.js/fields"
-import type { FunctionCall } from "@aztec/stdlib/abi"
-import type { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   encodeFunctionData,
@@ -40,29 +38,29 @@ import {
 import { quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  buildAccountBatchCall,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaBroadcast,
   chainEpochDay,
   claimFpcSponsoredFee,
-  computeIntentsOnlySignatureHash,
-  fetchSipaResolverRecords,
-  getSipaBroadcasterArtifact,
-  readDepositFee,
-  resolverSelectionPolicy,
-  selectManifestSipaResolver,
-  SELF_BROADCAST_RESWEEPABLE,
-  SipaSelfResolver,
-  SIPABroadcasterContract,
   ContractService,
-  type ClassWitnessInput,
+  fetchSipaResolverOperators,
+  getSipaBroadcasterArtifact,
   type ObsidionAccount,
   type ObsidionWallet,
-  type SipaResolverRecord,
+  readDepositFee,
+  resolverSelectionPolicy,
+  selectManifestResolverOperator,
+  SELF_BROADCAST_RESWEEPABLE,
+  type SelfResolvedSipa,
+  SIPABroadcasterContract,
+  type SipaResolverOperatorRecord,
+  SipaSelfResolver,
+  authorizeSponsoredBatch,
   type TokenService,
 } from "@obsidion/sdk"
 import {
+  depositSipaImplementation,
   deriveStealthKey,
   setupSipaDiscovery,
   syncSipaDeposits,
@@ -79,6 +77,8 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { accountNeedsInit, claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { RegistrationPendingError } from "../onboarding/registrationRail"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
@@ -280,6 +280,15 @@ export interface SipaDepositGateway {
   /** The current local deposit records (feed). */
   records(): SIPADepositRecord[]
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void
+  /**
+   * Publish a SIPA the caller already self-resolved (intra-rollup migrate). Same ClaimFPC-sponsored
+   * `broadcast_sipa` as Receive; re-derives from `(day, nonce)` and refuses if the address moved.
+   */
+  broadcastResolvedSipa(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    sipa: SelfResolvedSipa,
+  ): Promise<void>
 }
 
 let singleton: RealSipaDepositGateway | undefined
@@ -311,7 +320,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private broadcaster?: SIPABroadcasterContract
   // Wallet-independent caches (pure L1 reads).
   private meta?: { address: Address; symbol: string; decimals: number }
-  private resolverRecord?: SipaResolverRecord
+  private resolverRecord?: SipaResolverOperatorRecord
   private readonly publishing = new Map<string, Promise<void>>()
   /** Funding hashes whose record note discovery has not created yet. Drained by `sync`. */
   private readonly pendingFundingTx = new Map<string, FundingStamp>()
@@ -353,13 +362,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return this.meta
   }
 
+  /** This pool's deposit implementation — the one every address this gateway hands out clones, and
+   *  whose `depositFee()` their sweep pays. */
+  private async depositImplementation(tuple: OxideEnvTuple): Promise<Address> {
+    return depositSipaImplementation(
+      this.publicClient,
+      requireTupleField(tuple, "sipaFactory") as Address,
+      requireTupleField(tuple, "pool") as Address,
+    )
+  }
+
   async depositFee(): Promise<string> {
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
-    const fee = await readDepositFee(
-      this.publicClient,
-      requireTupleField(tuple, "depositFeeStore") as Address,
-      requireTupleField(tuple, "token") as Address,
-    )
+    const fee = await readDepositFee(this.publicClient, await this.depositImplementation(tuple))
     return formatUnits(quotedDepositFee(fee, this.config.network), meta.decimals)
   }
 
@@ -368,15 +383,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    * anti-squatter policy, so this agrees with the deploy — derive against a different resolver and
    * every proof fails the config check.
    */
-  private async getResolverRecord(tuple: OxideEnvTuple): Promise<SipaResolverRecord> {
+  private async getResolverRecord(tuple: OxideEnvTuple): Promise<SipaResolverOperatorRecord> {
     if (this.resolverRecord) return this.resolverRecord
-    const records = await fetchSipaResolverRecords(
+    const records = await fetchSipaResolverOperators(
       this.publicClient,
-      requireTupleField(tuple, "registry") as Address,
+      requireTupleField(tuple, "accountMetadataRegistry") as Address,
     )
-    this.resolverRecord = selectManifestSipaResolver(records, {
+    this.resolverRecord = selectManifestResolverOperator(records, {
       pool: requireTupleField(tuple, "pool"),
-      depositFeeStore: requireTupleField(tuple, "depositFeeStore"),
       resolverGatewayUrl: tuple.resolverGatewayUrl,
       ...resolverSelectionPolicy(this.config.network),
     })
@@ -551,6 +565,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         appendToSipaPool(cacheKey, { ...entry, published: true })
       }
     } catch (err) {
+      // A registration message the rollup has not imported yet is the one error that resolves on
+      // its own, and the route gate already holds sponsored flows on it. Cooling down would make a
+      // freshly registered wallet sit out the whole window before its first address, so the next
+      // sync tick retries instead.
+      if (err instanceof RegistrationPendingError) return
       // ponytail: flat 5-min cooldown; the sync loop retries after it. No backoff ladder.
       console.warn("[sipaGateway] SIPA pool refill failed", err)
       this.refillBlockedUntil = Date.now() + 5 * 60_000
@@ -576,14 +595,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const stealth = deriveStealthKey(keys.msk)
     const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
     const user = keys.account.getAddress()
-    const { sipaAddress: address, sipaArgs, intent, resolution } = await selfResolver.resolveAddress({
+    const {
+      sipaAddress: address,
+      sipaArgs,
+      intent,
+      resolution,
+    } = await selfResolver.resolveAddress({
       user,
       day,
       nonce,
       publicClient: this.publicClient,
-      accountRegistry: requireTupleField(tuple, "registry") as Address,
-      depositPool: resolver.depositPool,
-      depositFeeStore: resolver.depositFeeStore,
+      sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+      depositPool: requireTupleField(tuple, "pool") as Address,
       rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     })
     return {
@@ -664,7 +687,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     onStage?: (stage: DepositStage) => void,
   ): Promise<void> {
     const { day } = entry
-    const { address, resolution, resolver, user, intent, implementation } = await this.deriveSipa(
+    const { address, resolution, user, intent, implementation } = await this.deriveSipa(
       wallet,
       tuple,
       keys,
@@ -677,17 +700,30 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
 
-    // The setup call's WebAuthn assertion has to happen while the click that started this is still
-    // recent — browsers only honour `credentials.get()` inside a live user-activation window — so
-    // the subscribe leg is collected before anything slow.
-    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
-      wallet,
-      account: keys.account,
-      contractService,
-    })
-    const batch = subscribe?.setupPubkey
-      ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
-      : undefined
+    // The account call's WebAuthn assertion has to happen while the click that started this is
+    // still recent — browsers only honour `credentials.get()` inside a live user-activation window —
+    // so the subscribe leg is collected before anything slow.
+    const sponsor = await claimSponsorContext(
+      { wallet, account: keys.account, contractService },
+      RAIL_REGISTERED,
+    )
+    const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+    // A broadcast that also initializes the account carries the account call. Only the account's
+    // own passkey can enable itself — the lone signature the SIPA rail ever needs, on the first
+    // broadcast from a still-uninitialized account.
+    let authorized: Awaited<ReturnType<typeof authorizeSponsoredBatch>> | undefined
+    if (subscribe?.setupPubkey) {
+      const authProvider = await getAuthService().getAuthProvider()
+      if (!authProvider) throw new Error("wallet is locked — cannot initialize the account")
+      authorized = await authorizeSponsoredBatch(
+        wallet,
+        contractService,
+        sponsor,
+        user,
+        authProvider,
+        [],
+      )
+    }
 
     onStage?.("broadcasting")
     const broadcaster = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster"))
@@ -702,8 +738,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         sharedSecretSalt: resolution.messageSecret,
         implementation: EthAddress.fromString(implementation),
         recoveryAddress: resolution.recoveryAddress,
-        depositPool: EthAddress.fromString(resolver.depositPool),
-        depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
+        depositPool: EthAddress.fromString(requireTupleField(tuple, "pool")),
         resweepable: SELF_BROADCAST_RESWEEPABLE,
         intent,
       }).request()
@@ -715,20 +750,22 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const common = {
       fpcAddress,
       fpcArtifact,
+      railId,
       policy,
       user,
-      innerCalls: [...(batch ? [batch.call] : []), broadcastCall],
+      innerCalls: [...(authorized ? [authorized.accountCall.call] : []), broadcastCall],
       // The broadcast matches by address or the `ByAny` entry — no class witness; only the account
       // call needs one, and it leads the batch when present.
-      classWitnesses: batch ? [batch.classWitness] : [],
-      combinedAuthWitness: batch?.authWitness,
+      classWitnesses: authorized ? [authorized.accountCall.classWitness] : [],
+      intentHashes: authorized?.intentHashes,
+      combinedAuthWitness: authorized?.combinedAuthWitness,
     }
     const payload = subscribe
-      ? await buildClaimSubscribePayload({ ...common, claim: subscribe.claim })
+      ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
       : await buildClaimSponsorPayload(common)
 
     // NO_FROM: the entrypoint's subscription is the eligibility — no user account signature beyond
-    // the setup assertion above. The SIPANote is self-tagged so this PXE discovers what it just
+    // the account call's assertion above. The SIPANote is self-tagged so this PXE discovers what it just
     // minted.
     await wallet.sendTx(payload, {
       from: NO_FROM,
@@ -736,36 +773,25 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       additionalScopes: [user],
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
     })
-    if (subscribe) noteSubscribed(keys.account, fpcAddress)
-    maybeRefuelFpc({ wallet, contractService })
+    if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
+    maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
   }
 
-  /**
-   * The account's `entrypoint_setup_intents_only` call, initializing it inside the broadcast tx.
-   * The lone signature the SIPA rail ever needs, and only on a still-uninitialized account: the
-   * account has to enable its own passkey, and only that key can authorize it. No execution
-   * intents ride the batch, so the assertion is over the empty intents-only hash.
-   */
-  private async accountSetupCall(
+  async broadcastResolvedSipa(
     wallet: ObsidionWallet,
     contractService: ContractService,
-    account: ObsidionAccount,
-    setupPubkey: { x: number[]; y: number[] },
-  ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput; authWitness: AuthWitness }> {
-    const authProvider = await getAuthService().getAuthProvider()
-    if (!authProvider) throw new Error("wallet is locked — cannot set the account up")
-    const { call, classWitness } = await buildAccountBatchCall(
-      wallet,
-      contractService,
-      account.getAddress(),
-      [],
-      setupPubkey,
-    )
-    return {
-      call,
-      classWitness,
-      authWitness: await authProvider.createAuthWit(await computeIntentsOnlySignatureHash([])),
-    }
+    sipa: SelfResolvedSipa,
+  ): Promise<void> {
+    this.bind(wallet)
+    const tuple = await getOxideTuple(this.config)
+    const keys = await this.unlockedKeys(wallet)
+    if (!keys) throw new Error("no account for this session — enter with your passkey first")
+    await this.broadcastSipa(wallet, contractService, tuple, keys, {
+      address: sipa.sipaAddress,
+      day: sipa.resolution.day,
+      nonce: sipa.resolution.nonce,
+      published: false,
+    })
   }
 
   async deposit(
@@ -777,14 +803,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const { address, name, published } = params.target
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
     const token = requireTupleField(tuple, "token") as Address
-    const depositFeeStore = requireTupleField(tuple, "depositFeeStore") as Address
     const amount = parseUnits(params.amountDisplay, meta.decimals)
 
     // Below the quoted fee there is nothing left to credit, and below the relayer half the sweep
     // itself hard-reverts (`Pool.relayedDeposit`) and the funds strand. The quote is the stricter
     // of the two and the only number the user saw, so gate on it.
     const fee = quotedDepositFee(
-      await readDepositFee(this.publicClient, depositFeeStore, token),
+      await readDepositFee(this.publicClient, await this.depositImplementation(tuple)),
       this.config.network,
     )
     if (amount <= fee) {

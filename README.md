@@ -1,24 +1,5 @@
 # zk.money Wallet
 
-Aztec-based privacy wallet — mobile (primary), backend services, and smart contracts.
-
-Aztec SDK: **v4.3.0** | Testnet: `v4.testnet.rpc.aztec-labs.com`
-
-## Packages
-
-```
-packages/
-  core/              — Leaf shared types + constants (@obsidion/core; ./types and ./constants subpaths)
-  contracts/         — Noir contracts + TS service layer (@obsidion/contracts)
-  sdk/               — Wallet SDK on top of contracts (@obsidion/sdk)
-  front-core/        — Shared React hooks & services (@obsidion/front-core)
-  backend/           — Express API services + workers
-                       (address-registry, account-service,
-                        oidc-jwk-cron)
-  proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
-  mobile/            — React Native + Expo mobile app (nested pnpm workspace)
-```
-
 ## Quick Start
 
 ### Prerequisites
@@ -61,7 +42,7 @@ pnpm build-contracts -c alpha_account  # Compile specific contract
 cd packages/sdk
 pnpm test                                          # All tests
 pnpm test test/alpha_account/alpha_account.test.ts  # Specific test
-pnpm test test/alpha_account/recovery.test.ts       # Recovery entrypoint
+pnpm test test/alpha_account/entrypoint-cancel.test.ts  # Cancel entrypoint (master-key check)
 ```
 
 Requires a running sandbox on `localhost:8080`.
@@ -98,7 +79,6 @@ Config is in `packages/mobile/wallet-mobile/.env`:
 | `EXPO_PUBLIC_IS_TEST_ACCOUNT` | `true` | Use ECDSA K256 signing (no biometrics) |
 | `EXPO_PUBLIC_ENS_GATEWAY_URL` | `http://localhost:5030` | Tag resolution server |
 | `EXPO_PUBLIC_NETWORK` | `testnet` | Network: testnet, sandbox, mainnet |
-| `EXPO_PUBLIC_USE_HARDCODED_ARTIFACT` | `true` | Bundle contract artifacts |
 
 Simulator vs device is auto-detected via `expo-device` (`Device.isDevice`).
 
@@ -108,7 +88,9 @@ Simulator vs device is auto-detected via `expo-device` (`Device.isDevice`).
 - **SwiftUI screens** hosted via Expo Modules (NativeUI)
 - **SQLite** for PXE key-value store (replaces LMDB)
 - **iOS Keychain** for master secret key storage (SecureKeys)
-- **Fee payment**: App Attest ZK sponsor (device) or simple SponsorFPC (simulator)
+- **Fee payment**: App Attest ZK sponsor (device) or simple SponsorFPC (simulator). Both route
+  through ObsidionFPC's address, which deployments cut from this tree omit — so neither is
+  currently available; see [Fee sponsorship](./docs/fees/fpc.md#1-obsidionfpc-mobile-app-attest-sponsorship)
 
 ### Alpha Account Contract
 
@@ -120,15 +102,12 @@ Non-modular account contract with inline signature verification:
 | `entrypoint_with_intent` | Tx with authwit |
 | `entrypoint_setup` | First tx (initializes account) |
 | `entrypoint_setup_with_intent` | First tx with authwit |
-| `recover_account` | Self-service key recovery (initialized accounts) |
-| `recover_account_setup` | Self-service key recovery + initialization |
-
-Recovery proves master secret key knowledge via `ovsk`/`tsk` derivation — no signing key needed.
+| `entrypoint_cancel` | Cancel an in-flight tx by master-key knowledge — no signing key needed |
 
 ## Backend Services
 
 ```shell
-cd packages/backend/address-registry && pnpm start   # Address registry (localhost:8082)
+cd packages/backend/config-service && pnpm start     # Config profiles + sandbox oxide manifest (localhost:8083)
 cd packages/backend/oidc-jwk-cron && pnpm start      # OidcKeyRegistry JWK sync cron (no port)
 ```
 
@@ -142,7 +121,7 @@ cd packages/backend
 pnpm run:deploy:testnet
 ```
 
-The run always covers the whole contract graph: sponsorFPC, obsidionFPC, passwordFPC,
-oidcKeyRegistry, claimFpc, and the canonical PublicChecks publication. Addresses are committed to
-`packages/backend/address-registry/deployed-contracts.json` and served by the local
-address-registry on port 8082 (point services at `ADDRESS_REGISTRY_URL=http://localhost:8082`).
+The run always covers the whole contract graph: sponsorFPC, passwordFPC,
+oidcKeyRegistry, claimFpc, and the canonical PublicChecks publication. The deploy emits its
+manifest-slice envelope, from which the config profiles are built (point services at
+`CONFIG_PROFILE_URL=http://localhost:8083/profiles/<id>.json`).

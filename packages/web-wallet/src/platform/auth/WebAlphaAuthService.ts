@@ -1,5 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { p256 } from "@noble/curves/p256"
+import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import { DOMAIN_SEPARATORS, deriveKeyFromSecret, type IStorageAdapter } from "@obsidion/front-core"
 import {
   getActiveCredentialId,
@@ -85,7 +86,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
     this.identityMap = new WebPasskeyIdentityMap(options.storage, options.rpId)
     this.rpId = options.rpId
-    this.rpName = options.rpName ?? "zk.money"
+    this.rpName = options.rpName ?? PASSKEY_RP_NAME
   }
 
   /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
@@ -178,12 +179,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
       prfFirstSalt: MSK_PRF_SALT,
     })
 
-    // Rotation: an already-unlocked MSK is kept; the new credential only replaces the signer.
-    const rotating = this.msk !== undefined
-
     let prfOutput = created.prfFirst
     let presigned: Presigned | undefined
-    if (!rotating && !prfOutput) {
+    if (!prfOutput) {
       // Some authenticators (security keys) only return PRF on assertion. That assertion signs
       // the setup message, so the account's first batch costs no further prompt.
       updateStatus?.("Reading key material…")
@@ -197,16 +195,15 @@ export class WebAlphaAuthService implements AlphaAuthService {
       prfOutput = chained.prfFirst
       presigned = { challenge, result: toSignResult(chained) }
     }
-    if (!rotating && !prfOutput) {
+    if (!prfOutput) {
       throw new Error(
         "This passkey provider returned no PRF output; a wallet key cannot be derived. " +
           "Use a PRF-capable provider (iCloud Keychain, Google Password Manager, YubiKey 5).",
       )
     }
 
-    const secretKey = rotating ? this.msk! : deriveMskFromPrfOutput(prfOutput!)
+    const secretKey = deriveMskFromPrfOutput(prfOutput)
     const authProvider = this.buildProvider(created.pubkey, created.credentialId, presigned)
-    this.authProvider = authProvider
 
     return {
       authProvider,

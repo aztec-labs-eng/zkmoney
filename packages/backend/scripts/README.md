@@ -8,6 +8,9 @@ This directory contains scripts for deploying Obsidion contracts to Aztec networ
 # Deploy/configure local oxide sandbox contracts and manifest
 pnpm oxide:sandbox:deploy
 
+# Same-rollup roll: deploy portal B on the running sandbox, push A into history
+pnpm oxide:sandbox:roll-portal
+
 # Mint local L1 sandbox tokens and transfer them to a SIPA deposit address
 pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 
@@ -22,7 +25,7 @@ pnpm run:deploy -n testnet
 pnpm recompile:paylinks
 
 # One-off: publish Aztec PublicChecks (needed for paylink claim) without a full deploy
-pnpm publish:public-checks -n testnet --version 0.0.3
+pnpm publish:public-checks -n testnet
 ```
 
 ## Network Defaults
@@ -40,9 +43,9 @@ You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`,
 ## Deployment Pipeline
 
 For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configured by
-`pnpm oxide:sandbox:deploy`, which writes `address-registry/sandbox.json`, generated `.env.sandbox`
-files, registry fallback slots for older readers, and the local Oxide `Registry` resolver record
-that mobile uses before account-service registration. If all `OXIDE_SANDBOX_*` output env vars are
+`pnpm oxide:sandbox:deploy`, which writes `config-service/generated/oxide/sandbox.json`, generated `.env.sandbox`
+files, and the local Oxide `Registry` resolver record that mobile uses before account-service
+registration. If all `OXIDE_SANDBOX_*` output env vars are
 already supplied, the command skips deployment and only writes config from those addresses. The
 normal `run:deploy` command is only for Obsidion-owned contracts and never deploys local L1/token
 infrastructure; on sandbox it pays deploys through Aztec's canonical SponsoredFPC, while the
@@ -50,9 +53,18 @@ infrastructure; on sandbox it pays deploys through Aztec's canonical SponsoredFP
 
 For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the
 local `TestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and
-verifies the amount is above the manifest's `depositFeeStore.depositFee(token)` floor. It uses the
-generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMask custom network
-setup is required.
+verifies the amount is above the manifest `depositSIPAImplementation`'s `depositFee()` floor. It
+uses the generated sandbox manifest to find the token and implementation addresses, so no MetaMask
+custom network setup is required.
+
+### Same-rollup portal roll (`pnpm oxide:sandbox:roll-portal`)
+
+Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / registry), appends it
+to `deployments[]` under its own label (`sandbox-<n>`), writes `sandbox.historic.json` holding
+portal A alone for a second relayer that still finalizes withdrawals there, and moves the sandbox
+pin (`OXIDE_PORTAL` in `oxide-relayer/.env.sandbox`) to B. Fund private notes on A **before**
+rolling — `fund-sipa` / `fund-asserted` read the pinned tuple and would hit B afterwards. Do not
+re-run `oxide:sandbox:deploy` or restart `mock-oxide-tee`.
 
 The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec/aztec/deploy`) declares
 the whole step graph and always walks all of it — there is no per-contract scoping and no force
@@ -63,8 +75,6 @@ contract's address and redeploys just it.
 | Step                                           | What it does                                                                          |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `sponsorFPC`                                   | Deploy our Sponsored FPC                                                              |
-| `obsidionFPC`                                  | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                       |
-| `passwordFPC`                                  | Deploy PasswordFPC (testnet/mainnet only; password baked from `FPC_PASSWORD`)         |
 | `oidcKeyRegistry`                              | Deploy the OIDC key registry                                                          |
 | `oidc:aud:*` / `oidc:jwks:*`                   | Seed the allowed `aud`s + current Google/Apple JWK sets (add-only; rotation is cron's)|
 | `claimFpc`                                     | Deploy ClaimFPC (universal deploy at a fixed salt; checked against the address pin)   |
@@ -76,27 +86,24 @@ contract's address and redeploys just it.
 
 Separate offline command — run it when the paylink Noir source or the zkJWT circuit changes:
 
-1. Refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` from the current zkJWT circuit
-2. Compiles the paylink contracts (email, direct)
-3. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
-   (`EXPECTED_PAYLINK_CLASS_IDS`); consumers in the SDK
-   import from there
+1. Refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` (and the committed vk) from the
+   current zkJWT circuit
+2. Compiles the paylink contracts (email, direct) and prints their class ids
 
-No wallet, PXE, or node connection needed. Checks C/D in `check-paylink-freshness.ts` enforce the
-output in CI.
+No registry, wallet, PXE, or node connection needed. Assumes classes are already registered
+on-chain. Check D in `check-paylink-freshness.ts` enforces the vkey hash in CI.
 
 ## Options
 
 | Option             | Description                                                        | Default                                    |
 | ------------------ | ------------------------------------------------------------------ | ------------------------------------------ |
 | `-n, --network`    | Target network: sandbox, testnet, mainnet                          | sandbox                                    |
-| `--version`        | Registry slot                                                      | `CONTRACT_SERVICE_VERSION` (the slot clients read) |
+| `--version`        | Version slot                                                       | `CONTRACT_SERVICE_VERSION` (the slot clients read) |
 | `--nodeUrl`        | Aztec node URL                                                     | per network                                |
 | `--l1RpcUrl`       | L1 RPC URL for fee bridging                                        | per network                                |
 | `--l1ChainId`      | L1 chain ID                                                        | per network                                |
 | `--adminSecretKey` | Admin account secret key (hex)                                     | from env                                   |
-| `--registryPath`   | Path to deployed-contracts.json                                    | ./address-registry/deployed-contracts.json |
-| `--dryRun`         | Print the resolved deploy params and exit before any network calls | false                                      |
+| `--dryRun`         | Print the resolved deploy params and exit (deploys/persists nothing) | false                                    |
 | `-h, --help`       | Show help message                                                  | -                                          |
 
 ## Available Contracts
@@ -104,8 +111,7 @@ output in CI.
 | Contract          | Description                                              |
 | ----------------- | -------------------------------------------------------- |
 | `sponsorFPC`      | Sponsored Fee Payment Contract (unconditional sponsor)   |
-| `obsidionFPC`     | Obsidion FPC with sponsor-zk App Attest verification     |
-| `passwordFPC`     | Password-gated FPC (testnet/mainnet; pays the JWK cron)  |
+| `passwordFPC`     | Password-gated FPC (testnet/mainnet; pays the deploy and the JWK cron) |
 | `oidcKeyRegistry` | OIDC key registry for email paylink JWT verification     |
 | `claimFpc`        | Skim-funded FPC sponsoring paylink claims                |
 
@@ -132,7 +138,7 @@ output in CI.
 ### Full Sandbox Deployment (from scratch)
 
 ```bash
-# Start full-parity sandbox first
+# Start the sandbox first
 anvil --odyssey --host 0.0.0.0 --port 8545 --chain-id 31337
 aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545
 
@@ -170,40 +176,31 @@ while everything unchanged no-ops. To redeploy everything, use a fresh `--versio
 ### Fee Payment
 
 Sandbox deploys pay through Aztec's canonical SponsoredFPC (free in sandbox). Testnet/mainnet
-deploys pay real fee juice from the admin account, which self-funds by bridging from L1
-(`L1_PRIVATE_KEY`) whenever its balance drops below the threshold. The `fund:*` steps bridge a float
-into each FPC the same way; mainnet deliberately leaves `sponsorFPC` unfunded. An interrupted L1→L2
-bridge claim resumes from `address-registry/.deploy-state/<network>/state.json` (gitignored); CI
-round-trips that file through the registry S3 bucket.
+deploys pay through `passwordFPC`, which the run bootstraps before the step graph: fee juice is
+bridged from L1 (`L1_PRIVATE_KEY`) to the FPC's counterfactual address, and one batch claims it and
+deploys the contract, paid for by the contract being deployed. The admin signs every deploy
+transaction and holds no fee juice. `passwordFPC` is therefore not a step in the table above, and
+is not topped up by the deploy at all: a dry reserve fails the run rather than bridging, since
+nobody runs a deploy in order to refill an FPC. The contract carries a `refuel` entrypoint for an
+operator top-up tool. The remaining `fund:*` steps bridge a float into each other FPC;
+mainnet deliberately leaves `sponsorFPC` unfunded. An interrupted L1→L2 bridge claim resumes from
+`.deploy-state/<network>/state.json` for the graph's own bridges and from
+`passwordFpcBootstrap.json` beside it for the bootstrap's (both gitignored); CI round-trips them
+through S3. The bootstrap's record is a marker before the L1 send and the claim once it mines, so a
+crash in between strands that deposit and the next run refuses until an operator clears the marker;
+every record is checked against the fee-juice message nullifier, and one that is still live — for
+this FPC once it is whole, for another address, or for another chain — refuses the run by name
+rather than being dropped.
 
-### Registry File
+### Deployment Record
 
-Deployed addresses are saved to `address-registry/deployed-contracts.json`:
+When the pipeline supplies `MANIFEST_SLICE_PATH` + `DEPLOY_SOURCE_COMMIT`, the run emits its
+manifest-slice envelope — per-contract address + class id, the ClaimFPC config meta, and the
+zkJWT vkey hash — which the profile publish composes into the config document
+clients boot from. Without the pair the run is chain-only: deterministic addresses plus the
+on-chain inventory are the record.
 
-```json
-{
-  "0.0.2": {
-    "adminAccount": {
-      "address": { Network.SANDBOX: "0x...", Network.TESTNET: "0x...", Network.MAINNET: "" },
-      "artifactHash": "0x..."
-    },
-    "oidcKeyRegistry": {
-      "address": { Network.SANDBOX: "0x...", Network.TESTNET: "0x...", "mainnet": "" },
-      "artifactHash": "0x..."
-    }
-  },
-  "l1Addresses": {
-    Network.SANDBOX: {
-      "token": "0x...",
-      "portal": "0x...",
-      "factory": "0x..."
-    }
-  }
-}
-```
-
-Re-running is safe at any time: the on-chain inventory — not this file — decides whether a step
-deploys, and the ledger is rewritten after every run.
+Re-running is safe at any time: the on-chain inventory decides whether a step deploys.
 
 ### Stale Contract Detection
 

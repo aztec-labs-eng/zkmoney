@@ -18,10 +18,8 @@ export interface RequestStoreWrites {
     txHash?: string,
     patch?: { signingPubkey?: string; joinerL2Address?: string },
   ): Promise<{ applied: boolean }>
-  /** Row lookup for binding / verification. Required when those ports are wired. */
+  /** Row lookup for the binding gate. Required when a binding resolver is wired. */
   findById?(requestId: string): Promise<StoredRequestView | null>
-  /** Remember an unverified fulfilment tx for the reconciler; does not change status. */
-  recordFulfillmentClaim?(requestId: string, txHash: string): Promise<void>
   /** Invite-link join: insert an already-accepted invite row for a member the creator never
    * announced to. `inserted: false` = the join key already exists. */
   addLinkJoin?(input: LinkJoinInput): Promise<{ inserted: boolean }>
@@ -131,10 +129,6 @@ export type RequestIgnoreReason =
   | "no-matching-request"
   /** Peer ≠ Registry XMTP binding for the claimed tag. */
   | "sender-binding-mismatch"
-  /** Fulfilled flip on a non-outgoing row. */
-  | "not-outgoing"
-  /** Verified tx token/amount does not satisfy the request. */
-  | "fulfillment-mismatch"
   /** No pot-signature ingestion is wired on this mount. */
   | "pot-signatures-unavailable"
   /** The pot address is not one this device holds a link for. */

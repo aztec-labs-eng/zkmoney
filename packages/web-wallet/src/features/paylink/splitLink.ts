@@ -36,6 +36,7 @@ import { chainBinding, paylinkEscrowAddress, rosterTags } from "./potRoster"
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import {
   failPaylinkRow,
   finishPaylinkRow,
@@ -116,7 +117,7 @@ export async function createSplitLink(
   if (!block) throw new Error("no L2 block — is the node running?")
   const expiresAt = block.header.globalVariables.timestamp + BigInt(expiryDays) * 86400n
 
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   onStage?.("proving")
   const params = await svc.createSponsoredSplitLink(
     {
@@ -133,7 +134,7 @@ export async function createSplitLink(
   )
   params.memberTags = roster.memberTags
   params.name = roster.name
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc(deps)
 
   let seededHuman = 0
@@ -172,11 +173,11 @@ export async function fundSplitLinkWeb(
     flavor: "split",
   })
   try {
-    const sponsor = await claimSponsorContext(deps)
+    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
     const txHash = await svc.fundSponsoredSplitLink(params, atomic, sponsor, {
       operationId: nextOperationId("paylink-create"),
     })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc(deps)
     await finishPaylinkRow(queueId, txHash, { payToEmailSecret: params.secret.toString() })
     return { txHash, human }
@@ -269,11 +270,11 @@ export async function executeSplitPayout(
 ): Promise<string> {
   const params = decodeSplitFragment(fragment)
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   const txHash = await svc.distributeSponsoredSplit(params, amounts, signatures, sponsor, {
     operationId: nextOperationId("send"),
   })
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc(deps)
   return txHash
 }
@@ -305,11 +306,11 @@ export async function claimSplitPayoutWeb(
     { flavor: "split" },
   )
   try {
-    const sponsor = await claimSponsorContext(deps)
+    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
     const txHash = await svc.claimSponsoredSplitPayout(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
     })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     await finishPaylinkRow(queueId, txHash)
     return txHash
   } catch (e) {
@@ -335,11 +336,11 @@ export async function reclaimSplitWeb(
     { flavor: "split" },
   )
   try {
-    const sponsor = await claimSponsorContext(deps)
+    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
     const txHash = await svc.refundSponsoredSplitLink(params, sponsor, {
       operationId: nextOperationId("paylink-refund"),
     })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     await finishPaylinkRow(queueId, txHash)
     return txHash
   } catch (e) {

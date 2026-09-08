@@ -14,6 +14,8 @@ import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
+import { SupportIdModal } from "../SupportIdModal"
+import { ContractAddressesModal } from "../ContractAddressesModal"
 import { useHideBalances } from "../prefs"
 
 // ponytail: mirrors wallet-mobile PROFILE_EXTERNAL_URLS; hoist to config once a FAQ page exists.
@@ -50,7 +52,7 @@ export function SettingsScreen() {
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
-  const [modal, setModal] = useState<"feedback" | "bug">()
+  const [modal, setModal] = useState<"feedback" | "bug" | "supportId" | "contracts">()
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -116,6 +118,12 @@ export function SettingsScreen() {
             onClick={() => setModal("bug")}
             trailing={<RowChevron />}
           />
+          <SettingsRow
+            icon="fingerprint"
+            label="Support ID"
+            onClick={() => setModal("supportId")}
+            trailing={<RowChevron />}
+          />
           <ExternalLink icon="info-circle" label="FAQs" href={FAQ_URL} />
         </Section>
 
@@ -123,11 +131,22 @@ export function SettingsScreen() {
           <ExternalLink icon="share" label="Follow us on X" href={X_URL} />
         </Section>
 
+        <Section label="Advanced">
+          <SettingsRow
+            icon="file-copy"
+            label="Contract addresses"
+            onClick={() => setModal("contracts")}
+            trailing={<RowChevron />}
+          />
+        </Section>
+
         <span className="ww-settings__version">V {appVersion}</span>
       </div>
 
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
+      {modal === "supportId" && <SupportIdModal onClose={() => setModal(undefined)} />}
+      {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
     </div>
   )
 }

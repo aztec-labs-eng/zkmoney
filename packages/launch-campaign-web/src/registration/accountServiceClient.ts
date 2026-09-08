@@ -13,13 +13,31 @@
  * call this app makes.
  */
 
-import { type Address, type Hex, toHex } from "viem"
+import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
+import { type Address, type Hex, isAddress, toHex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
+
+export { BOOTSTRAP_SIGNATURE_HEADER }
 
 export interface FeeWaiverResponse {
   signature: Hex
   nonce: string
   deadline: string
+}
+
+/**
+ * The operator-signed `SignedTerms` struct `RegistrationController.register()` verifies. It DEFINES
+ * this name's registration fee and minimum deposit, so it is the only authority on whether the tag
+ * is free (`fee === "0"`). Passed through untouched; uint256s are decimal strings, since JSON has
+ * no bigint. Absent when the deployment configures no controller, leaving the contract's own
+ * immutable schedule to apply.
+ */
+export interface SignedTermsResponse {
+  fee: string
+  minDeposit: string
+  nonce: string
+  deadline: string
+  signature: Hex
 }
 
 export interface NameClaimResponse {
@@ -28,14 +46,12 @@ export interface NameClaimResponse {
   deadline: string
   /** Present when this name is fee-free under the campaign waiver policy (registration-fee.md). */
   waiver?: FeeWaiverResponse
+  terms?: SignedTermsResponse
 }
 
 /** Byte-identical to the backend's `DOMAIN_SIGN_PREIMAGE` / front-core's copy. */
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
-
-/** Byte-identical to the backend's `BOOTSTRAP_SIGNATURE_HEADER`. */
-export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 
 export class AccountServiceError extends Error {
   constructor(
@@ -111,14 +127,33 @@ export async function reserveName(
     body: JSON.stringify({ keyId, nameHash, userAddress }),
   })
   const body = await res.json().catch(() => ({} as Record<string, unknown>))
-  if (!res.ok) {
-    const message = typeof body?.error === "string" ? body.error : res.statusText
-    const retryAfterRaw = res.headers.get("Retry-After")
-    const retryAfterSec =
-      retryAfterRaw !== null && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined
-    throw new AccountServiceError(res.status, message, body, retryAfterSec)
-  }
+  if (!res.ok) throw refusalFrom(res, body)
   return body as NameClaimResponse
+}
+
+function refusalFrom(res: Response, body: Record<string, unknown>): AccountServiceError {
+  const message = typeof body?.error === "string" ? body.error : res.statusText
+  const retryAfterRaw = res.headers.get("Retry-After")
+  const retryAfterSec =
+    retryAfterRaw !== null && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined
+  return new AccountServiceError(res.status, message, body, retryAfterSec)
+}
+
+export async function fetchReservationOwner(bootstrap: Address): Promise<Address> {
+  const res = await fetch(`/api/registration/account?bootstrap=${bootstrap}`, {
+    headers: { accept: "application/json" },
+  })
+  const body = await res.json().catch(() => ({} as Record<string, unknown>))
+  if (!res.ok) throw refusalFrom(res, body)
+  const account: unknown = body?.account
+  if (typeof account !== "string" || !isAddress(account)) {
+    throw new AccountServiceError(
+      502,
+      "claim server returned no account for this reservation",
+      body,
+    )
+  }
+  return account
 }
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "unknown"
@@ -143,12 +178,4 @@ export async function checkNameAvailability(handle: string): Promise<NameAvailab
   } catch {
     return "unknown"
   }
-}
-
-/** `predictAccountAddress`-free stand-in address: this app never deploys or owns the L1 account the
- * NameClaim names (the wallet does, with its own real bootstrap key at hand-off) — reserving only
- * needs SOME valid address bound to the claim, and the campaign's own bootstrap EOA is the honest
- * one to use, since nothing here claims it is the eventual OxideAccount. */
-export function reservationOwnerAddress(bootstrap: Pick<PrivateKeyAccount, "address">): Address {
-  return bootstrap.address
 }

@@ -1,7 +1,7 @@
 /**
- * U9 live send-smoke — L1 funding leg. Runs OFF-DEVICE on the dev machine.
+ * Live send-smoke — L1 funding leg. Runs OFF-DEVICE on the dev machine.
  *
- * Locks `shared.token` into the live `OxidePortal` via a direct `OxidePortal.deposit`,
+ * Locks the manifest's `token` into the live `OxidePortal` via a direct `OxidePortal.deposit`,
  * waits for the L1->L2 message to land, then prints the params the phone's
  * `store_deposit` hook needs. This is the smoke-only substitute for the
  * SIPA resolver/broadcaster: the depositor already holds every param (it chose the
@@ -13,12 +13,12 @@
  * PXE — running it in any other PXE lands the Deposit capsule out of scope.
  *
  * Mirrors the sandbox reference `l1DepositAndClaimPrivateBalance`
- * (`packages/sdk/test/utils/assertedTokenOxideSandbox.ts`), split so only the store
+ * (`packages/sdk/test/utils/oxideTokenSandbox.ts`), split so only the store
  * leg runs on the phone.
  *
  * Prerequisites:
  *   - `L1_FUNDER_PRIVATE_KEY` is a THROWAWAY Sepolia key funded with a little ETH
- *     (mint + approve + deposit = 3 L1 txs). `shared.token` mint is an open call.
+ *     (mint + approve + deposit = 3 L1 txs). The token's mint is an open call.
  *   - `PHONE_L2_ADDRESS` is the phone account's L2 AztecAddress (Profile → address).
  *
  * Run:
@@ -30,8 +30,8 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { extractOxideEnvTuple } from "@obsidion/contracts"
-import { OXIDE_DEV_ENV_PROFILE, Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { extractPinnedOxideEnvTuple } from "@obsidion/contracts"
+import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { createPublicClient, createWalletClient, getContract, http, parseUnits } from "viem"
 import type { Address, Hex } from "viem"
@@ -85,17 +85,19 @@ async function main(): Promise<void> {
   const decimals = process.env.TOKEN_DECIMALS
     ? Number(process.env.TOKEN_DECIMALS)
     : tokenDecimalsForNetwork(Network.TESTNET)
-  const manifestUrl = process.env.OXIDE_MANIFEST_URL ?? OXIDE_DEV_ENV_PROFILE.manifestUrl
-  const version = process.env.OXIDE_VERSION ?? OXIDE_DEV_ENV_PROFILE.version
+  const manifestUrl = requireEnv("OXIDE_MANIFEST_URL")
+  const portal = requireEnv("OXIDE_PORTAL")
 
   // 1. Resolve the live tuple (same extractor the wallet boots against).
   const res = await fetch(manifestUrl)
   if (!res.ok) throw new Error(`[u9] manifest fetch failed: HTTP ${res.status} (${manifestUrl})`)
-  const { tuple } = extractOxideEnvTuple(await res.json(), version)
-  const portal = tuple.portal as Address
+  const { tuple } = extractPinnedOxideEnvTuple(await res.json(), { portal })
   const token = tuple.token as Address
-  console.log(`[u9] tuple: portal=${portal} token=${token} gitSha=${tuple.gitSha || "(absent)"}`)
-  const expected = OXIDE_DEV_ENV_PROFILE.expectedGitSha
+  console.log(
+    `[u9] tuple: portal=${tuple.portal} token=${token} gitSha=${tuple.gitSha || "(absent)"}`,
+  )
+  // Optional drift pin: when supplied, an applied gitSha that disagrees is called out.
+  const expected = process.env.OXIDE_EXPECTED_GIT_SHA
   if (expected && tuple.gitSha && tuple.gitSha !== expected) {
     console.warn(
       `[u9] WARN gitSha drift: applied ${tuple.gitSha} != pinned ${expected} — the deployment ` +

@@ -51,15 +51,19 @@ npm install --workspaces=false
 
 # Bundle the wallet (full monorepo chain: contracts → front-core → vite build).
 # The committed config targets the LOCAL SANDBOX (web-wallet's own env.ts defaults),
-# so this works as-is against `aztec start --local-network` + the local services:
+# so this works as-is against `aztec start --local-network` + the local services.
+# The build fetches and bakes the profile VITE_CONFIG_PROFILE_URL names, so the
+# committed sandbox target needs the local config-service (8083, `pnpm sandbox:up`
+# in web-wallet) running at build time:
 npm run build:web
 # SKIP_MONOREPO_BUILD=1 npm run build:web     # fast path when front-core is already built
 
 # For a real tier, override the target via shell env (shell wins over desktop.env),
-# e.g. testnet — the same six values deploy-web-wallet.yml bakes; the two RPC URLs
+# e.g. testnet — the same values deploy-web-wallet.yml bakes (account-service is optional); the two RPC URLs
 # are keyed-provider secrets:
 VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
-  VITE_REGISTRY_URL=https://addresses.staging.zk.money \
+  VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/staging-v5.json \
+  VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v5 \
   VITE_ACCOUNT_SERVICE_URL=https://account.staging.zk.money \
   VITE_PASSKEY_RP_ID=zkmoney-web-wallet.vercel.app \
   npm run build:web
@@ -115,7 +119,7 @@ it ever does, the web-root file wins. `assets/Sen-VariableFont.ttf` (copied from
 renders in the design system's Sen face; its styles mirror the `@obsidion/web-ds` tokens (kept in
 sync by hand — the page is standalone HTML).
 
-## Outage resilience (endpoint overrides + registry snapshot)
+## Outage resilience (endpoint overrides)
 
 The app is meant to keep working when zk.money's hosting is down, so the endpoints it depends on
 degrade in two ways:
@@ -128,8 +132,9 @@ degrade in two ways:
   transport the build uses: it rewrites the `/svc/enclave` proxy target live where one is configured
   (sandbox), and otherwise rides `__ZKMONEY_ENDPOINTS__` as a direct dial. Either way it is
   transport only — the TEE must still pass attestation. Only non-trust-anchor endpoints are exposed:
-  the registry and oxide-manifest URLs stay non-editable until those documents are signed. A "Reset
-  all to defaults" button clears every override. Users edit them on the **settings page** at
+  the config-profile and oxide-manifest URLs stay non-editable — the profile is the wallet's address
+  authority, and an editable pointer would swap that authority rather than retarget a transport. A
+  "Reset all to defaults" button clears every override. Users edit them on the **settings page** at
   `/desktop-settings`: served by the local server (part of this package, not the wallet bundle, so
   it works even when the wallet can't boot). Reachable four ways — the app opens it automatically
   when the startup probe finds the effective L1 RPC unresponsive, via the platform entry point
@@ -140,13 +145,18 @@ degrade in two ways:
   endpoints. Endpoints are read at wallet launch, so "Save & relaunch wallet" restarts the Chrome
   window to apply them; "Reset all to defaults" only clears the form fields — nothing changes until
   Save & relaunch.
-- **Address registry — bundled snapshot fallback, no user action.** `build-web.sh` snapshots the
-  registry document into `registry-snapshot/` at bundle time, wallet registry reads are routed
-  through the local `/svc/registry` proxy, and when the live registry is unreachable (network error
-  or 5xx) the proxy serves the snapshot instead (marked with an
-  `X-Zkmoney-Registry-Fallback: snapshot` response header). Contract addresses roll rarely, so a
-  build-time snapshot stays valid; `meta.json` records when and where it was fetched, and the
-  settings page displays it.
+- **Config profile — fetched every launch, with the build's own copy as the fallback.** The wallet
+  resolves its contract addresses from the config profile named by the baked
+  `VITE_CONFIG_PROFILE_URL` on every launch. The bundle also carries the document as it was served
+  when the release was built (`build-web.sh` runs `vite build`, which fetches and bakes it), and
+  boots from that copy only when the config service cannot be reached at all — network failure,
+  timeout, or a 5xx — showing a persistent notice that the configuration may be outdated. A document
+  the server *answers* with but the wallet cannot accept — a 404, an expired document, the wrong
+  profile or network — is still a fatal, retryable boot error: serving a stale copy there would boot
+  the wallet against addresses the deployment has deliberately moved off. So the app survives a
+  zk.money hosting outage and a config-CDN outage, on the configuration of its release.
+  `web/build-target.json` records what was baked; `build-meta.json` records when the bundle was
+  built and which endpoints it baked, and the settings page displays it.
 
 Account-service has deliberately no override: it only gates onboarding (X sign-in, sponsored
 claims), which is single-origin by design — when zk.money is down, existing accounts keep working
@@ -283,4 +293,4 @@ One maintenance note: the download-verification commands live in two places — 
 - auto-update via electron-updater’s GitHub provider (the releases already attach `latest*.yml`, so
   releases shipped before the updater still count as update targets; viable for macOS once signing
   secrets are configured).
-- `wallet.zk.money` migration once the web wallet itself moves (U9)
+- `wallet.zk.money` migration once the web wallet itself moves

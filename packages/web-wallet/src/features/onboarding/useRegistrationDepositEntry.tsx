@@ -1,22 +1,25 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal"
+import { useFundingTransfer } from "./registrationFunding"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import {
-  RegistrationDepositDetailModal,
-  useFundingTransfer,
-} from "./RegistrationDepositDetailModal"
 import {
   registrationDepositGross,
   useDepositSkim,
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
+import { registrationRecordForSipa } from "./registrationSweep"
+import {
+  reportRegistrationDepositFunded,
+  reportRegistrationDepositSwept,
+} from "./registrationFunnel"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "./useDepositWatch"
 import { getPendingStore } from "./webRegistration"
@@ -27,10 +30,7 @@ import { getPendingStore } from "./webRegistration"
  * anonymous deposit once they take over.
  */
 export function registrationTagForSipa(sipaAddress: string): string | undefined {
-  const needle = sipaAddress.toLowerCase()
-  return getPendingStore()
-    .list()
-    .find((r) => r.sipaAddress.toLowerCase() === needle)?.tag
+  return registrationRecordForSipa(sipaAddress)?.tag
 }
 
 /**
@@ -38,7 +38,7 @@ export function registrationTagForSipa(sipaAddress: string): string | undefined 
  * confirmed one — unless the SIPA rail has taken the deposit over (its record has advanced past
  * `broadcast`; from `sweeping` on, the rail's own deposit row shows instead of a duplicate).
  */
-function registrationForFeed(): PendingRegistrationRecord | null {
+export function registrationForFeed(): PendingRegistrationRecord | null {
   const identity = loadWalletIdentity()
   if (!identity) return null
   const mine = (r: PendingRegistrationRecord) =>
@@ -83,7 +83,21 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     },
   )
   const record = key === null ? null : registrationForFeed()
-  const terms = useRegistrationTerms(record?.account)
+  // Cross-session funnel laps observed from the durable record (the onboarding tab may be gone);
+  // the reporters latch per address/account, so re-renders and reloads never double-count.
+  useEffect(() => {
+    if (!record) return
+    if (record.fundedAt !== undefined) {
+      reportRegistrationDepositFunded(record.sipaAddress, record.fundedAt - record.startTime)
+    }
+    if (record.sweptAt !== undefined) {
+      reportRegistrationDepositSwept(
+        record.account,
+        record.sweptAt - (record.fundedAt ?? record.startTime),
+      )
+    }
+  }, [record])
+  const terms = useRegistrationTerms(record?.account, record?.tag)
   const amounts = useRegistrationAmounts(config, record !== null)
   // Before the sweep the address still holds the deposit; after it, the stamped terms or the
   // funding transfer do.

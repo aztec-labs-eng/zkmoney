@@ -5,9 +5,8 @@ pub contract PaylinkDirect {
     use aztec::{
         macros::{functions::{authorize_once, external}, storage::storage},
         messages::delivery::MessageDelivery,
-        protocol::{address::AztecAddress, traits::ToField},
+        protocol::{address::{AztecAddress, EthAddress}, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
-        utils::comparison::Comparator,
     };
 
     use aztec::macros::functions::initialization_utils::{
@@ -15,9 +14,10 @@ pub contract PaylinkDirect {
         mark_as_initialized_from_private_initializer,
     };
 
-    use aztec::public_checks::privately_check_timestamp;
     use paylink_note::{
-        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
+        assert_windows, execute_claim, execute_claim_to_l1, execute_refund,
+        get_note_and_unpack_data, memo_to_meta, pack_data, PaylinkNote, transfer,
+        TRANSFER_META_LEN,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -43,10 +43,13 @@ pub contract PaylinkDirect {
         amount: u128,
         from_claimable: u64,
         until_claimable: u64,
+        refundable_until: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
+        memo: Field,
     ) {
         assert(!sender.is_zero(), "sender required");
+        assert_windows(from_claimable, until_claimable, refundable_until);
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
 
@@ -54,9 +57,11 @@ pub contract PaylinkDirect {
             hash: DIRECT_HASH,
             sender_hash,
             data,
+            refundable_until: refundable_until as Field,
             oidc_key_registry: AztecAddress::zero(),
             vkey_hash: 0,
             token_address,
+            memo,
         };
 
         // Constrained on-chain delivery tagged by the paylink contract itself, so anyone
@@ -65,7 +70,8 @@ pub contract PaylinkDirect {
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
-        transfer(sender, self.address, amount, token_address, self.context);
+        // The memo lives in the note; the funding transfer carries no meta.
+        transfer(sender, self.address, amount, token_address, [0; TRANSFER_META_LEN], self.context);
 
         mark_as_initialized_from_private_initializer(self.context, false);
     }
@@ -99,6 +105,34 @@ pub contract PaylinkDirect {
             until_claimable_val,
             note.token_address,
             amount,
+            memo_to_meta(note.memo),
+            self.context,
+        );
+    }
+
+    /// Bearer claim straight to an Ethereum address: the link is the credential and the payout
+    /// target is not an L2 identity, so there is nothing to authorize. Consumes the same nullifier
+    /// as `claim` and the refund. Publishes the recipient and amount in the withdrawal log, so an
+    /// L1 claim is visible to anyone holding the link.
+    #[external("private")]
+    fn claim_to_l1(l1_recipient: EthAddress, processor_tip: u128, prover_tip: u128) {
+        assert_is_initialized_private(self.context);
+        assert(!l1_recipient.is_zero(), "l1 recipient required");
+        let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
+            self.context,
+            DIRECT_HASH,
+            self.storage.paylink_direct_note.get_storage_slot(),
+        );
+
+        execute_claim_to_l1(
+            l1_recipient,
+            processor_tip,
+            prover_tip,
+            self.address,
+            from_claimable_val,
+            until_claimable_val,
+            note.token_address,
+            amount,
             self.context,
         );
     }
@@ -107,24 +141,22 @@ pub contract PaylinkDirect {
     // REFUND
     // =============================================
 
+    /// `sender` must be the original funder (`execute_refund` checks it against the note's
+    /// sender_hash) and authorizes the refund via `#[authorize_once]`: a self-refund
+    /// (msg_sender == sender) passes authwit_nonce = 0; a sponsoring FPC's callstack consumes
+    /// the sender's authwit. Valid until `refundable_until`, and again once the claim window has
+    /// expired; the branch is decided from the anchor block, not by the caller.
+    #[authorize_once("sender", "authwit_nonce")]
     #[external("private")]
-    fn refund_post_claim() {
+    fn refund(sender: AztecAddress, authwit_nonce: Field) {
         assert_is_initialized_private(self.context);
-        let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
-        let (_, until_claimable_val) =
-            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
-
-        privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
-    }
-
-    #[external("private")]
-    fn refund_pre_claim() {
-        assert_is_initialized_private(self.context);
-        let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
-        let (from_claimable_val, _) =
-            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
-
-        privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
+        assert(!sender.is_zero(), "sender required");
+        execute_refund(
+            sender,
+            self.address,
+            self.storage.paylink_direct_note.get_storage_slot(),
+            self.context,
+        );
     }
 
     // utility function to get the note

@@ -28,6 +28,7 @@ import { ccipRequest, createPublicClient, formatUnits, http, type Address, type 
 import { useWalletConnect } from "../contexts/WalletConnectContext"
 import {
   useAccountContext,
+  depositSipaImplementation,
   SIPADepositStore,
   depositAmounts,
   type SIPADepositRecord,
@@ -192,12 +193,13 @@ export function useReceiveFromEth({
         const resolved = await loadOxideManifestTuple()
         if (cancelled) return
         setTuple(resolved)
-        if (resolved.depositFeeStore && resolved.token) {
-          const fee = await readDepositFee(
+        if (resolved.sipaFactory && resolved.pool && resolved.token) {
+          const implementation = await depositSipaImplementation(
             publicClient as never,
-            resolved.depositFeeStore as Address,
-            resolved.token as Address,
+            resolved.sipaFactory as Address,
+            resolved.pool as Address,
           )
+          const fee = await readDepositFee(publicClient as never, implementation)
           if (!cancelled) {
             setDepositFeeFloor(fee)
             depositFeeFloorRef.current = fee
@@ -243,10 +245,14 @@ export function useReceiveFromEth({
     const epoch = openEpochRef.current
     const tag = userTagRef.current
     if (!tag) throw new Error("Tag not ready yet")
-    if (!tuple?.registry || !tuple.ensDomain) throw new Error("oxide manifest not resolved yet")
+    if (!tuple?.sipaResolver || !tuple.ensDomain) throw new Error("oxide manifest not resolved yet")
 
     const name = `${tag}.${tuple.ensDomain}`
-    const address = await resolveSipaAddress(publicClient as never, tuple.registry as Address, name)
+    const address = await resolveSipaAddress(
+      publicClient as never,
+      tuple.sipaResolver as Address,
+      name,
+    )
     // A reopen/reset or a committed send bumped the epoch while this resolve was
     // in flight — it lost the race, so skip its side effects rather than clobber
     // the address now shown/funded. Still return the address for the caller.

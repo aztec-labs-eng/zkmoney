@@ -10,6 +10,7 @@ import { createRoot, type Root } from "react-dom/client"
 import type { Hex } from "viem"
 import {
   PAYLINK_STATUS_LABEL,
+  globalEventEmitter,
   type PaylinkStatusKind,
   type PaylinkTransaction,
   type TransactionStatus,
@@ -17,7 +18,7 @@ import {
 } from "@obsidion/front-core"
 import { activityStatusLabel, type ActivityRowView } from "../src/ui/screens/activityView"
 
-const h = vi.hoisted(() => ({ viewLink: vi.fn(), usePaylinkDeps: vi.fn() }))
+const h = vi.hoisted(() => ({ recheckPaylinkClaim: vi.fn(), usePaylinkDeps: vi.fn() }))
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -29,10 +30,9 @@ vi.mock("../src/lib/explorer", () => ({
   l2TxUrl: () => undefined,
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "unknown" }))
-vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
-  viewLink: h.viewLink,
-  refundSponsoredLink: vi.fn(),
-  cancelSponsoredLink: vi.fn(),
+vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ recoverSponsoredLink: vi.fn() }))
+vi.mock("../src/features/notifications/PaylinkClaimMount", () => ({
+  recheckPaylinkClaim: h.recheckPaylinkClaim,
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: h.usePaylinkDeps }))
 vi.mock("react-router-dom", () => ({
@@ -131,8 +131,9 @@ describe("detail sheet hero badge", () => {
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    // Undefined deps means no refresh runs, so the hero stands on the row's stored status.
     h.usePaylinkDeps.mockReturnValue(undefined)
+    // A recheck that finds nothing leaves the hero on the row's stored status.
+    h.recheckPaylinkClaim.mockResolvedValue(undefined)
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -175,16 +176,26 @@ describe("detail sheet hero badge", () => {
     }
   })
 
-  it("takes the refreshed status once the chain check lands", async () => {
-    h.usePaylinkDeps.mockReturnValue({
-      wallet: {},
-      account: { getAddress: () => ({ toString: () => `0x${"3f".repeat(32)}` }) },
+  it("takes the claimed status once the shared reconciler's recheck flips the row", async () => {
+    const row = creatorRow("awaitingClaim")
+    h.recheckPaylinkClaim.mockImplementation(async (txHash: string) => {
+      globalEventEmitter.emitPaylinkClaimed({ txHash })
     })
-    h.viewLink.mockResolvedValue({ status: "claimed" })
+
+    await showTx(row)
+
+    expect(h.recheckPaylinkClaim).toHaveBeenCalledWith(row.txHash)
+    expect(hero()).toBe(PAYLINK_STATUS_LABEL.claimed)
+  })
+
+  it("ignores another row's claim", async () => {
+    h.recheckPaylinkClaim.mockImplementation(async () => {
+      globalEventEmitter.emitPaylinkClaimed({ txHash: `0x${"99".repeat(32)}` })
+    })
 
     await showTx(creatorRow("awaitingClaim"))
 
-    expect(hero()).toBe(PAYLINK_STATUS_LABEL.claimed)
+    expect(hero()).toBe(PAYLINK_STATUS_LABEL.awaitingClaim)
   })
 
   it("carries the link's state in the hero alone, with no row restating it", async () => {

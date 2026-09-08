@@ -16,8 +16,9 @@ the secret-key half of the account model; the contract / signing / recovery mach
 identity and private state, the passkey only signs).
 
 **Source of truth this summarizes:** the [`prf-compat`](https://github.com/obsidionlabs/prf-compat)
-research harness (`prf-compat/docs/*`), distilled here for wallet engineers who don't need the full
-harness context.
+research harness (`prf-compat/docs/*`) and its second study,
+[`prf-compat-v2`](https://github.com/obsidionlabs/prf-compat-v2), distilled here for wallet
+engineers who don't need the full harness context.
 
 ---
 
@@ -30,6 +31,7 @@ harness context.
 - [The dual-salt problem (provider contextualization)](#the-dual-salt-problem-provider-contextualization)
 - [Slot selection, fail-closed, and persistence](#slot-selection-fail-closed-and-persistence)
 - [Determinism: what "same key everywhere" really means](#determinism-what-same-key-everywhere-really-means)
+- [Known PRF issues](#known-prf-issues)
 - [Supported passkey providers](#supported-passkey-providers)
 - [Security keys (YubiKey)](#security-keys-yubikey)
 - [Missing PRF and the orphan-passkey gotcha](#missing-prf-and-the-orphan-passkey-gotcha)
@@ -47,12 +49,16 @@ harness context.
   the account's passkey, evaluated under a **fixed salt**. It is **not** a random scalar.
 - Because the address is a pure function of the MSK
   ([`README.md`](./README.md#key-and-address-derivation)), the **same passkey reproduces the same
-  wallet** anywhere the credential is available and PRF round-trips. The synced passkey provides
-  the PRF output; there is no separate synced secret.
-- PRF contextualization is **provider-dependent** on iOS native, so every ceremony sends **two
-  salts** and the wallet binds the MSK to the slot a browser would reproduce, chosen by the
-  credential's **provider AAGUID**. Unrecognized providers **fail closed** (wallet creation is
-  refused) rather than risk an unrecoverable wallet.
+  wallet** anywhere the credential is available, PRF round-trips, and the reader evaluates the salt
+  slot that the creating route bound. The synced passkey provides the PRF output; there is no
+  separate synced secret.
+- PRF contextualization depends on the **provider and on the route** (iOS native, a browser reading
+  its own local copy, or a browser asking another device over QR / hybrid). For iCloud Keychain
+  every route agrees; for Google Password Manager and 1Password the local route and the cross-device
+  route return **different values for the same passkey**. So every ceremony sends **two salts**, the
+  mobile app binds the MSK to the slot chosen by the credential's **provider AAGUID**, and a reader
+  on another route recovers by evaluating both slots and verifying the derived address. Unrecognized
+  providers **fail closed** (wallet creation is refused) rather than risk an unrecoverable wallet.
 - **Supported today:** iCloud Keychain, Google Password Manager, 1Password, recognized FIDO2
   security keys (YubiKey, iOS 26.4+). **Refused (fail-closed):** everything else — Proton Pass,
   LastPass, Bitwarden, Dashlane, NordPass, Samsung Pass, Windows Hello, … .
@@ -74,8 +80,9 @@ Deriving the MSK from the passkey's PRF avoids that device limit:
   available across the user's devices; deriving the MSK from it avoids a second synced secret.
 
 The cost is that the wallet's identity now depends on a WebAuthn extension whose cross-device
-behavior has limitations (provider contextualization, an Apple sync bug) — which is what the
-`prf-compat` harness was built to measure, and what the rest of this doc covers.
+behavior has limitations (route- and provider-dependent contextualization, an Apple sync bug, and
+providers that return no PRF at all) — which is what the `prf-compat` harnesses were built to
+measure, and what the rest of this doc covers.
 
 ---
 
@@ -122,12 +129,18 @@ MSK = Fr.fromBufferReduce( PRF(credential, C) )            // reduce 32 PRF byte
   cryptographically negligible. The MSK path requires **exactly 32 bytes** — a shorter or malformed
   value is rejected rather than silently reduced.
 
-The canonical implementation lives in
-[`packages/sdk/src/obsidion/alpha/auth/mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts).
-The mobile app keeps a byte-identical copy in a separate module at
+The wallet defines the label, the salt bytes, and the accepted-provider AAGUIDs once, in
+[`packages/core/src/constants/index.ts`](../../packages/core/src/constants/index.ts), with the salt
+pinned by core's own test. The functions around them (`contextualize`, `pickPrfSlot`, the MSK
+derivation) live in
+[`packages/sdk/src/obsidion/alpha/auth/mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts),
+and the mobile app keeps a byte-identical copy of that module at
 [`packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts)
-because the mobile wrapper cannot share the SDK runtime module. Both copies are
-checked against the same parity fixture.
+because the mobile wrapper cannot share the SDK runtime module; both re-export the constants from
+core and both are checked against the same parity fixture. The launch campaign web app, which
+avoids the Aztec stack, takes the same constant from core through
+[`campaignKeys.ts`](../../packages/launch-campaign-web/src/registration/campaignKeys.ts) and pins
+the bytes in its own test.
 
 ---
 
@@ -139,26 +152,45 @@ The subtlety that drives the whole design: **who applies the WebAuthn-L3 "contex
 K(x) = SHA-256( "WebAuthn PRF" ‖ 0x00 ‖ x )
 ```
 
-before the authenticator HMACs the salt.
+before the authenticator HMACs the salt, and **how many times** it gets applied on the way from the
+wallet to the credential's secret. That depends on two things: the **provider** holding the passkey,
+and the **route** the request takes to it.
 
-- A **browser** _always_ applies `K` itself. So a future web/recovery surface that passes `C` as
-  `eval.first` produces `X = HMAC(CredRandom, K(C))`. Call `X` the canonical, browser-reproducible
-  value.
-- **iOS native** (`react-native-passkey` → `ASAuthorizationController`) does **not** apply `K`.
-  Whether `K` gets applied then depends on the **credential provider**:
+There are three routes:
 
-| Provider (on iOS native)          | Does it contextualize internally? | iOS input that yields `X`                            |
-| --------------------------------- | --------------------------------- | ---------------------------------------------------- |
-| iCloud Keychain                   | **Yes**                           | `eval.first = C` (raw) → `HMAC(K(C)) = X`            |
-| Google Password Manager           | **No**                            | `eval.second = K(C)` (pre-hashed) → `HMAC(K(C)) = X` |
-| Apple security-key path (YubiKey) | **Yes**                           | `eval.first = C` (raw) → `HMAC(K(C)) = X`            |
-| 1Password                         | **Yes**                           | `eval.first = C` (raw) → `HMAC(K(C)) = X`            |
+- **iOS native** (`react-native-passkey` → `ASAuthorizationController`): the OS does not apply `K`;
+  the provider may.
+- **Local browser** (a browser reading the passkey its own device holds — Safari on the iPhone that
+  made it, or a Mac reading its synced copy): the OS hands the salt to a third-party provider
+  unchanged; Apple's own authenticator applies `K` once.
+- **Cross-device** (a browser on one machine asking another device over QR / hybrid transport): the
+  requesting browser applies `K` once before the salt leaves it; the answering device then behaves
+  as in the local case.
 
-So **no single iOS salt matches a browser for all providers.** The fix (proven empirically in
-`prf-compat`, verified 2026-06-04/06-10) is **dual-salt**: send **both** `eval.first = C` and
-`eval.second = K(C)` in one ceremony, get both outputs, and bind the MSK to the slot that equals `X`
-— `first` for iCloud / security keys / 1Password, `second` for GPM. Exactly one of the two slots is
-`X`; the other is a genuinely different value (a different salt is a different HMAC input).
+Let `C` be the canonical salt and `A`, `H`, `G` the PRF as evaluated by iCloud Keychain, 1Password
+and Google Password Manager. With `eval.first = C` and `eval.second = K(C)`, the wallet receives:
+
+| Provider                | iOS native                         | Local browser                      | Cross-device (QR / hybrid)          |
+| ----------------------- | ---------------------------------- | ---------------------------------- | ----------------------------------- |
+| iCloud Keychain         | first `A(K(C))`, second `A(K²(C))` | first `A(K(C))`, second `A(K²(C))` | first `A(K(C))`, second `A(K²(C))`  |
+| 1Password               | first `H(C)`, second `H(K(C))`     | first `H(C)`, second `H(K(C))`     | first `H(K(C))`, second `H(K²(C))`  |
+| Google Password Manager | first `G(K(C))`, second `G(K²(C))` | first `G(K(C))`, second `G(K²(C))` | first `G(K²(C))`, second `G(K³(C))` |
+
+Measured in `prf-compat` (2026-06) and `prf-compat-v2` (2026-08/09): the iOS-native column against
+the local-browser column, the cross-device column from Chrome-initiated QR reads on the same
+credentials, and the GPM cross-device cell confirmed live on iOS 26.5.2. Android-made GPM
+credentials are unmeasured.
+
+What the table says:
+
+- **iCloud Keychain agrees on every route.** One value, `A(K(C))`, always in `first`.
+- **For 1Password and GPM, the cross-device `first` equals the local `second`.** The local `first`
+  appears nowhere in the cross-device column: a cross-device reader hashes whatever it sends, so
+  reproducing it would need a SHA-256 preimage. A wallet bound to a third-party manager's local
+  `first` can only ever be opened over the local route.
+- **No single salt matches every provider on every route.** Sending both salts in one ceremony is
+  what lets a reader on any route hold the value it needs; picking the right one is the slot
+  decision below.
 
 This is **one passkey, one `CredRandom`, evaluated at two inputs** — not two passkeys.
 
@@ -184,75 +216,112 @@ slot = pickPrfSlot(aaguid):
   (`first`), and 1Password (`first`) are verified.
 - **Why the AAGUID is trustworthy enough here:** on **iOS native** under `attestation: "none"`, only
   iCloud Keychain zeros its AAGUID — third-party providers (GPM, 1Password, …) surface their real
-  one. (This is **iOS-native-only**: on the _web_, Safari zeros _all_ platform authenticators, so
-  the same inference does not hold browser-side.) The AAGUID is self-reported, not cryptographically
-  bound under `none`, so it is a provider _hint_, not a security control — fail-closed bounds a
-  wrong/spoofed AAGUID to _refusal_, never a silent mis-bind.
+  one. (This is **iOS-native-only**: browser-side, Chrome and the native bridge pass iCloud's real
+  AAGUID through, older Safari zeroed it, and current Safari is unmeasured — so the same inference
+  does not hold on the web.) The AAGUID is self-reported, not cryptographically bound under `none`,
+  so it is a provider _hint_, not a security control — fail-closed bounds a wrong/spoofed AAGUID to
+  _refusal_, never a silent mis-bind.
 - **Persistence.** The chosen slot, the AAGUID, and the account's L2 address are written to the
   iCloud-synced passkey-identity map (`PasskeyIdentityMapStore`), keyed by credentialId, so recovery
   on a fresh device can read them back.
 
-The decision lives in `mskPrf.ts` (`pickPrfSlot`, `SECURITY_KEY_AAGUIDS`); the dual-salt request and
+The decision lives in `mskPrf.ts` (`pickPrfSlot`, over core's `SECURITY_KEY_AAGUIDS`); the dual-salt request and
 AAGUID parsing live in
 [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts).
+
+In route terms, the mobile pick binds an iCloud account to the value every route reproduces, a GPM
+account to its **cross-device** value, and a 1Password account to its **local** value. A reader on a
+different route therefore cannot assume the persisted slot: it evaluates both salts and lets the
+derived address decide ([Recovery](#recovery-verify-before-commit)).
+
+**The web wallet** (`packages/web-wallet`) does not yet follow this model: it evaluates `eval.first`
+only, reads a laptop's local copy, and records `prfSlot: "first"` unconditionally
+(`WebAlphaAuthService.ts`). The change to dual-salt reads, a slot chosen from the ceremony's
+reported `authenticatorAttachment` (local → `second`, cross-device → `first`), and address-verified
+selection is tracked in [ULT-812](https://linear.app/aztec-labs/issue/ULT-812).
 
 ---
 
 ## Determinism: what "same key everywhere" really means
 
 PRF is deterministic — but "the same passkey gives the same MSK on every device" has **two
-independent failure layers**, and only one of them is solved by this codebase.
+independent failure layers**.
 
-**Layer 1 — provider contextualization (solved here).** Different providers put `X` in different
-slots. Dual-salt + the persisted slot absorb this completely: a given credential always derives the
-MSK from the same slot.
+**Layer 1 — contextualization (a design problem, handled by dual-salt).** The same passkey yields
+different values on different routes for third-party providers (table above). Dual-salt plus a
+persisted slot handle it on the creating device; a reader on another route handles it by evaluating
+both slots and verifying the derived address before committing. A route that can never reproduce the
+bound value (a third-party manager's local `first`, read cross-device) fails closed at that check.
 
-**Layer 2 — Apple's cross-device `CredRandom` sync bug (NOT solved here; an Apple bug).** For a
-_synced iCloud Keychain_ credential, the spec says PRF must be byte-equal across devices
-(`CredRandom` is per-credential, constant). In practice Apple sometimes fails to sync `CredRandom`
-consistently, so a second device's Secure Enclave produces its **own** PRF for the "same"
-credential. `prf-compat` telemetry pins this to a **two-sided OS skew, not a bounded macOS
-"bad-version" window**: divergence needs an iCloud credential **minted on iOS 26.x (Tahoe)** AND
-recovered on **macOS below 26.4**. Both are necessary, and even with both met the outcome is a
-**per-credential coin flip** — the sync bug is intermittent, not deterministic.
+**Layer 2 — divergent reads (an Apple bug, mitigated but not fixed).** For a _synced iCloud
+Keychain_ credential, the spec says PRF must be byte-equal across devices (`CredRandom` is
+per-credential, constant). In practice some OS versions produce a value for the "same" credential
+that matches **neither** slot. Two classes are documented:
 
-- **The create side matters** (absent from the earlier model). iCloud credentials minted on **iOS
-  18.x never diverged** (0 of the iOS-18 cross-device recoveries sampled); every observed divergence
-  came from an iOS-26.x credential.
-- **macOS 26.4 is the fix line.** An iOS-26.x credential recovered on **macOS ≥ 26.4 reproduced
-  every time** (0 divergences); below 26.4 it is unreliable. Lowest clean version observed: 26.4.1.
-- **Not a version window.** The _same_ recovering macOS version lands on both sides — macOS 26.2.0
-  and 15.6.1 each both matched and diverged across different credentials — so no version range
-  deterministically fails; only the create+recover pairing, then chance. One tester recovering three
-  credentials on a single 26.2.0 Mac had one diverge and the rest match.
+- **Reader-side, a synced copy on a Mac.** A Mac on **macOS 26.0–26.3** or **macOS 15.6.1–15.7.4**
+  reading its synced copy of a credential minted on an iOS 26.x phone diverges intermittently
+  (per-credential, not per-version: one tester recovering three credentials on a single 26.2.0 Mac
+  had one diverge and the rest match). **macOS 26.4 and 15.7.5 are the fix lines**: no divergence
+  observed on or above them. Every divergent read in the `prf-compat` samples matched neither slot,
+  so verify-before-commit catches it.
+- **Responder-side, a phone answering a QR.** An iPhone on **iOS 18.0–18.3** answering a hybrid
+  request returned a different value than it returns locally
+  ([Apple forum thread 764730](https://developer.apple.com/forums/thread/764730)); fixed in iOS 18.4
+  / macOS 15.4 ([thread 774112](https://developer.apple.com/forums/thread/774112) covers the
+  Safari-initiated side). This is why the iOS floor for the wallet is 18.4.
 
-Concrete incidence in the sample: for an iCloud passkey created on iOS 26.x and recovered on a
-below-26.4 Mac, **every affected user (7 of 7) hit divergence on at least one credential** (~88% of
-individual recoveries diverged). Divergence is **exclusively iCloud + cross-device (iPhone→Mac)** —
-never same-device, never iPhone→iPhone; 1Password / GPM never diverge (they fail as no-PRF or
-no-sign-in, a different problem). The sample is small (~8 affected users, ~18 in-window recoveries,
-one clean-boundary version observed), so treat the boundaries as well-supported, not exhaustively
-pinned.
+**Direction: iPhone-minted, Mac-read only.** `prf-compat-v2` ran the opposite direction —
+credentials minted on a Mac and read on an iPhone — and saw no divergence; every divergent read in
+both studies was an iOS-minted credential read on a Mac. Create side: in the `prf-compat` sample
+every divergent read came from an iOS 26.x-minted credential (no iOS-18-minted credential diverged;
+the lowest real iOS version in that sample was 18.6). A forum report of an iOS 18.6.2 phone
+diverging on an iOS 26.5.2-minted passkey — and matching after upgrading — shows the reader-side
+pattern is not Mac-only. 1Password and GPM have not been observed to diverge; their cross-route
+differences are Layer 1, and their failures are no-PRF or no-sign-in (below). The samples are small
+(~8 affected users, ~18 in-window recoveries), so treat the version boundaries as well-supported,
+not exhaustively pinned.
 
-The bug is real but **undocumented** by Apple (no 26.4 release-note / CVE entry); two Apple
-engineers confirmed on the forums that PRF "should be identical." It is silent, OS-skew-dependent,
-and per-credential — the lethal class for a key derived solely from PRF.
+The bug is real but **undocumented** by Apple (no release-note / CVE entry); two Apple engineers
+confirmed on the forums that PRF "should be identical." It is silent, OS-version-dependent, and
+per-credential — the lethal class for a key derived solely from PRF.
 
-**Mitigations** (the `prf-compat` playbook):
+**Mitigations:**
 
-1. **QR-to-phone (WebAuthn hybrid transport) is the robust recovery default.** Hybrid tunnels CTAP2
-   to the _original_ authenticator (the phone), so the phone's `CredRandom` always answers — no
-   second device's local copy, no divergence. (Directional: hybrid can pull a credential _out of_ a
-   phone, never out of a laptop — so it rescues a phone-created credential, which is exactly what
-   the wallet mints.)
-2. **Pin an OS floor** (macOS 26.4+ / current iOS) for the local-recovery path.
-3. **Verify, don't assume** — see [Recovery](#recovery-verify-before-commit): the wallet re-derives
-   a candidate MSK and checks the resulting address against the stored one _before_ committing, so a
-   diverged/wrong PRF fails loud instead of binding a wrong key.
+1. **Route the read to the device that made the credential.** Hybrid transport (QR-to-phone) tunnels
+   CTAP2 to the original authenticator, so no second device's local copy is involved. On its own
+   this only removes the reader-side class: the responder-side class (iOS 18.0–18.3) still applies,
+   and for third-party managers the cross-device route returns the Layer-1 value, not the local one.
+   (Directional: hybrid can pull a credential _out of_ a phone, never out of a laptop.)
+2. **Verify, don't assume** — see [Recovery](#recovery-verify-before-commit): the wallet re-derives
+   candidate MSKs from both slots and checks the resulting address against a stored or on-chain
+   anchor _before_ committing, so a diverged or wrong-route PRF fails loud instead of binding a
+   wrong key. This is the mitigation that holds regardless of which class or version is involved.
+3. **OS floors where the version is observable.** The mobile app enforces iOS 18.4. A macOS floor
+   for a browser's local read is not enforceable: Safari 26 freezes the reported macOS version, so
+   the web wallet cannot tell a bad-band Mac from a fixed one. The web policy (ULT-812) removes the
+   laptop's local read instead of flooring it.
 
-> **Practically, today:** the wallet derives and uses the MSK **on the creating device**, where it
-> is deterministic. Cross-device recovery (a future surface) is where Layer 2 bites, and where
-> QR-to-phone + verify-before-commit are the answers.
+> **Practically, today:** the mobile app derives and uses the MSK **on the creating device**, where
+> it is deterministic, and recovers on a fresh phone through the verify-before-commit path. The
+> **web wallet is the cross-device surface** where both layers bite; its single-salt, local-read
+> code is the gap ULT-812 closes.
+
+---
+
+## Known PRF issues
+
+Three distinct failures have been measured or confirmed. They are different problems with different
+symptoms; a reader that conflates them will apply the wrong fix.
+
+| #   | Issue                                                | Where it shows                                                                                                                                                                                                                                                       | Symptom                                                                                                                                                                                                                                           | Fix / status                                                                                               | How the wallet handles it                                                                                                               |
+| --- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Reader-side divergence** (Apple `CredRandom` sync) | A Mac reading its synced iCloud copy of a credential minted on iOS 26.x, on macOS 26.0–26.3 or 15.6.1–15.7.4. iPhone-minted, Mac-read only: Mac-minted credentials read on iPhones never diverged (`prf-compat-v2`). One forum report of an iOS 18.6.2 phone reader. | PRF matches **neither** slot; intermittent per credential. Measured in `prf-compat` (7 of 7 affected users, ~88% of in-window recoveries).                                                                                                        | Apple, undocumented. Clean from macOS 26.4 and 15.7.5. Not observable in Safari 26 (frozen version token). | Verify-before-commit refuses the diverged value. Web policy (ULT-812) stops laptops reading locally at all.                             |
+| 2   | **Responder-side divergence over hybrid**            | An iPhone on iOS 18.0–18.3 answering a QR / hybrid request.                                                                                                                                                                                                          | The phone returns a different value over hybrid than it returns locally. [Apple thread 764730](https://developer.apple.com/forums/thread/764730); the Safari-initiated side in [thread 774112](https://developer.apple.com/forums/thread/774112). | Fixed in iOS 18.4 / macOS 15.4.                                                                            | The mobile floor is iOS 18.4. Over hybrid the wallet cannot see the phone's version, so verify-before-commit is the backstop.           |
+| 3   | **No PRF at all** (1Password desktop extension)      | 1Password's browser extension on macOS as the authenticator.                                                                                                                                                                                                         | The ceremony succeeds and `prf.results` is absent. Measured in `prf-compat`: 9 of 9 ceremonies, three testers. Not a wrong value — nothing to derive from.                                                                                        | Provider-side; unresolved as of the last measurement. The phone-side 1Password app returns PRF normally.   | Absence is a hard stop: refuse, leave the orphan credential, steer the user to another provider or route. Never treat absence as zeros. |
+
+Not on this list because it is not a bug: the route-dependent contextualization of 1Password and GPM
+(Layer 1). A report filed as FB22434584 (GPM on iOS 26.3.1 answering Windows Chrome over QR) is that
+difference, not divergence.
 
 ---
 
@@ -263,15 +332,15 @@ user has defaulted, and `pickPrfSlot` decides whether that provider is usable. T
 force a specific provider** (it is a deliberate WebAuthn anti-discrimination stance) — the wallet
 can only **steer + detect-and-fail-closed**.
 
-| Provider                                                            | Status                           | Slot     | Notes                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------------------------------------------------- | -------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **iCloud Keychain**                                                 | ✅ Supported                     | `first`  | The default Apple path. Cross-device recovery of an iOS-26.x credential onto a macOS < 26.4 Mac is subject to the Apple sync bug (Layer 2).                                                                                                                                                                                                    |
-| **Google Password Manager**                                         | ✅ Supported                     | `second` | iOS-native PRF works. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag) — so a GPM passkey is _not_ reliably usable on an arbitrary desktop; QR-to-phone is the robust path.                                                                                                                 |
-| **FIDO2 security keys (YubiKey 5)**                                 | ⚠️ Wired, pending hardware smoke | `first`  | Proven in `prf-compat` (YubiKey 5, iOS 26.4+). Create (via the single combined "Let's go" sheet) + sign + recover are wired end-to-end; not yet verified on a physical key — see [below](#security-keys-yubikey).                                                                                                                              |
-| **1Password**                                                       | ✅ Supported                     | `first`  | Contextualizes `K` internally on iOS native (like iCloud) → verified slot `first` (prf-compat live telemetry, 2026-06-16). Recover via the **native app** or 1Password's own cross-device sync — **not** a QR/hybrid surface (yields `second`) or the desktop browser extension (may return no PRF); R10 verify-before-commit is the backstop. |
-| **Proton Pass / LastPass**                                          | ❌ Refused (fail-closed)         | —        | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                                             |
-| **Bitwarden, Dashlane, NordPass, Samsung Pass**                     | ❌ Refused (fail-closed)         | —        | Software managers; unverified slot → fail closed.                                                                                                                                                                                                                                                                                              |
-| **Windows Hello, Chrome-profile, Apple-managed (MDM), any unknown** | ❌ Refused (fail-closed)         | —        | Unverified → fail closed.                                                                                                                                                                                                                                                                                                                      |
+| Provider                                                            | Status                           | Slot     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------- | -------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **iCloud Keychain**                                                 | ✅ Supported                     | `first`  | The default Apple path. Cross-device recovery of an iOS-26.x credential onto a macOS < 26.4 Mac is subject to the Apple sync bug (Layer 2).                                                                                                                                                                                                                                                                                                                                            |
+| **Google Password Manager**                                         | ✅ Supported                     | `second` | iOS-native PRF works. Native `second` is the **cross-device** value (a laptop over QR reproduces it in its `first`); the phone's own browser returns it in `second`. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag), so a GPM passkey is _not_ reliably usable on an arbitrary desktop; QR-to-phone is the robust path.                                                                                                           |
+| **FIDO2 security keys (YubiKey 5)**                                 | ⚠️ Wired, pending hardware smoke | `first`  | Proven in `prf-compat` (YubiKey 5, iOS 26.4+). Create (via the single combined "Let's go" sheet) + sign + recover are wired end-to-end; not yet verified on a physical key — see [below](#security-keys-yubikey).                                                                                                                                                                                                                                                                      |
+| **1Password**                                                       | ✅ Supported                     | `first`  | Native `first` is the **local** value (verified slot `first`, prf-compat live telemetry 2026-06-16); the phone's own browser reproduces it in `first`, a laptop over QR only in its `second`. Recover via the **native app**, the phone's browser, or 1Password's own cross-device sync. The desktop browser extension returned **no PRF** in every measured ceremony (9 of 9, three testers) — a hard stop, not a wrong value; R10 verify-before-commit is the backstop for the rest. |
+| **Proton Pass / LastPass**                                          | ❌ Refused (fail-closed)         | —        | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **Bitwarden, Dashlane, NordPass, Samsung Pass**                     | ❌ Refused (fail-closed)         | —        | Software managers; unverified slot → fail closed.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **Windows Hello, Chrome-profile, Apple-managed (MDM), any unknown** | ❌ Refused (fail-closed)         | —        | Unverified → fail closed.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 > **Product consequence (open).** Fail-closed means a user whose **default** credential manager is
 > one of the refused ones (e.g. a Bitwarden / Dashlane default) **cannot create a wallet** and today
@@ -318,8 +387,7 @@ What's true about the security-key path:
   to the platform path, where iCloud sync **is** the backup). A pre-ceremony expectation line on
   "Let's go" sets this up front, and a hard acknowledgement gate fires **after** the credential is
   detected as a security key and **before** the on-chain deploy (decline → only an orphan passkey,
-  no committed wallet). (Whether `recover_account` / signing-key rotation should be removed now the
-  MSK Keychain item is device-local is an open question, deferred.)
+  no committed wallet).
 
 **Wallet status:** **wired end-to-end** — create + sign + recover, via a **single "Let's go"
 button**. On iOS 26.4+ it presents a **combined** sheet (platform passkey **and** security key in
@@ -362,13 +430,13 @@ client-side delete**.
   (`assertPlatformPrfSupported` in `src/platform/passkey/prfOsFloor.ts`, floor
   `MIN_IOS_MAJOR_FOR_PRF = 18`, `MIN_IOS_MINOR_FOR_PRF = 4`). An unknown or unparseable OS version
   is treated as supported; the later PRF-absent check is the fallback. Security keys use their own
-  higher native floor, iOS 26.4. Signing-key **rotation** also skips this check because it reuses the
-  existing MSK and ignores the new credential's PRF (`requirePlatformPrf:false`).
+  higher native floor, iOS 26.4.
 - The wallet **also fails fast** if PRF is somehow absent on a supported OS: it reads the PRF result
   right after create, chains one assertion as a fallback (some authenticators only return PRF on
-  assertion), and throws `Passkey did not return a PRF output — cannot regenerate the wallet master
-  key (iOS 18+ required)` if the output is still missing (`MobileAlphaAuthService.ts:422-425`). This
-  fallback message still says iOS 18+, but the enforced supported floor is iOS 18.4.
+  assertion), and throws
+  `Passkey did not return a PRF output — cannot regenerate the wallet master key (iOS 18+ required)`
+  if the output is still missing (`MobileAlphaAuthService.ts:422-425`). This fallback message still
+  says iOS 18+, but the enforced supported floor is iOS 18.4.
 - A fail-closed `pickPrfSlot` throw, or a missing-PRF throw, leaves an **orphan passkey** for
   `auth.zk.money` in the user's manager. It is harmless, removable by the user (in their password
   manager, or with YubiKey Manager / a FIDO2 tool for a hardware key), and recoverable-from by
@@ -384,10 +452,10 @@ carrying a discriminant `kind`, the provider `aaguid` when one was parsed, and t
 `credentialId` — the last is **diagnostic only and never rendered or logged**.
 `app/onboarding.tsx`'s create catch maps it to kind-specific copy via `providerSteering.messageFor`
 (a pure, tested mapper); the wrapper `resolveCreateError` leaves every non-passkey error untouched
-(a cancelled sheet stays silent; iOS floor errors requiring iOS 18.4 or 26.4, account-deploy
-errors, and the tag-claim error pass through verbatim), so only passkey-provider failures are
-re-pointed at the steering copy. This is deliberately **not** a blanket "any error → generic" mapper
-— comprehensive typing at the throw sites (every passkey-internal failure is a `PasskeyCreateError`)
+(a cancelled sheet stays silent; iOS floor errors requiring iOS 18.4 or 26.4, account-deploy errors,
+and the tag-claim error pass through verbatim), so only passkey-provider failures are re-pointed at
+the steering copy. This is deliberately **not** a blanket "any error → generic" mapper —
+comprehensive typing at the throw sites (every passkey-internal failure is a `PasskeyCreateError`)
 is what keeps raw provider strings from leaking, so the actionable non-passkey messages can be left
 intact.
 
@@ -415,7 +483,7 @@ assertion has no AAGUID, and because Layer-2 divergence can yield a _wrong_ PRF,
 
 1. `recoverPasskey` returns **both** slot candidates + the stored `expectedAddress` (read from the
    synced map by the **resolved** credentialId) — **without** reseeding the Keychain. It refuses a
-   rotated, non-root credential (`isMskRoot:false`).
+   non-root credential (`isMskRoot:false`, a record whose PRF never derived the account MSK).
 2. The orchestrator derives the **account address** for the preferred-slot candidate (via a pure,
    side-effect-free `deriveAccountAddress`), compares it to `expectedAddress`, and falls back to the
    other slot on mismatch.
@@ -424,13 +492,15 @@ assertion has no AAGUID, and because Layer-2 divergence can yield a _wrong_ PRF,
    wrong key. This is the "store a verifier, self-test before trusting" pattern that
    PRF-as-solo-root demands.
 
-When the local device can't reproduce the PRF (no support there, or Layer-2 divergence), the robust
-fallback is **QR → the user's phone** (hybrid), which re-derives the original, consistent PRF from
-the authenticator that holds `CredRandom`.
+When the local device can't reproduce the PRF (no support there, or Layer-2 divergence), the
+fallback is **QR → the user's phone** (hybrid), which asks the authenticator that holds
+`CredRandom`. For a third-party manager that read returns the cross-device value (Layer 1), which is
+why the caller evaluates both slots and lets the address decide rather than trusting the persisted
+slot.
 
-> Note: this is distinct from the account contract's `recover_account` (enroll a _new signing key_
-> by proving MSK knowledge — see [`README.md` › Recovery](./README.md#recovery)). That recovers the
-> _signing_ key on-chain; this section is about regenerating the _secret_ key from the passkey.
+> Note: this section is about regenerating the _secret_ key from the passkey. Signing-key state on
+> the account contract is append-only through `enable_key`, which an already-enabled key must sign
+> (see [`README.md` › Entrypoints](./README.md#entrypoints)).
 
 ---
 
@@ -453,10 +523,17 @@ protects it with **biometry or the device passcode**:
 
 - **PRF is the solo root of recovery.** Lose every device/credential that can produce the canonical
   PRF → lose the wallet. There is no escrow today; verify-before-commit catches a _wrong_ PRF but
-  not a _lost_ one. A recovery second factor (email/zkJWT) is planned
-  ([`README.md`](./README.md#recovery-second-factor-todo)).
+  not a _lost_ one. There is no on-chain recovery entrypoint
+  ([`README.md` › Credential loss](./README.md#credential-loss)).
 - **Layer-2 cross-device divergence is outside our control** — an Apple sync bug, mitigated (not
-  fixed) by QR-to-phone + an OS floor + verify-before-commit.
+  fixed) by verify-before-commit, the iOS 18.4 floor, and routing reads to the creating device.
+- **Layer-1 route dependence is unhandled on the web today.** The web wallet reads one salt and
+  reads locally on laptops; a GPM or 1Password account can derive to a different address than the
+  one it was created under, and a bad-band Mac can read a diverged value with no address check.
+  Tracked in [ULT-812](https://linear.app/aztec-labs/issue/ULT-812).
+- **Some providers return no PRF at all** (1Password's desktop browser extension, every measured
+  ceremony). The wallet must treat absence as a hard stop and steer to another provider, never as a
+  value to derive from.
 - **Provider fail-closed is a UX cliff** for non-supported defaults (see the table callout) —
   softened (not removed) by the create-side provider-failure steering, which names the provider and
   steers to a supported option instead of surfacing a raw error.
@@ -474,7 +551,7 @@ protects it with **biometry or the device passcode**:
 
 | Concern                                                                                        | File                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Canonical salt, `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation        | Canonical SDK [`mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts); byte-identical mobile copy [`mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts), both checked against [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json)                                                                                          |
+| Canonical salt, `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation        | Salt label and bytes, accepted-provider AAGUIDs, RP name: [`core/constants`](../../packages/core/src/constants/index.ts), the salt pinned by core's test. `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation: SDK [`mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts); byte-identical mobile copy [`mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts), both checked against [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json). The campaign re-exports the core constant from [`campaignKeys.ts`](../../packages/launch-campaign-web/src/registration/campaignKeys.ts) |
 | `PrfSlot` shared type                                                                          | [`@obsidion/core` types](../../packages/core/src/types/index.ts)                                                                                                                                                                                                                                                      |
 | Dual-salt request, AAGUID parse, slot pick at create, both-slot returns, security-key dispatch | [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)                                                                                                                                                                                                                 |
 | Create/recover orchestration, commit-after-verify, MSK cache                                   | [`MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)                                                                                                                                                                                                     |
@@ -500,6 +577,13 @@ protects it with **biometry or the device passcode**:
   - `docs/fido2-security-key-devices.md` — YubiKey proof, the iOS 26.4 floor, the device catalog.
   - `docs/obsidion-wallet-prf-remediation.md` — the dual-salt + slot-pick remediation brief this
     implements.
-- **Account model:** [`README.md`](./README.md) (contract, signing key, recovery, security model).
+- **`prf-compat-v2` study**
+  ([github.com/obsidionlabs/prf-compat-v2](https://github.com/obsidionlabs/prf-compat-v2)) — the
+  route × provider contextualization table, the macOS 15.x bad band, and the no-PRF class.
+- **Apple Developer Forums:** [thread 764730](https://developer.apple.com/forums/thread/764730) (iOS
+  18.0–18.3 hybrid responder divergence) and
+  [thread 774112](https://developer.apple.com/forums/thread/774112) (Safari-initiated side, fixed
+  macOS 15.4).
+- **Account model:** [`README.md`](./README.md) (contract, signing key, cancel, security model).
 - **Spec:** [WebAuthn L3 §10.1.4 (PRF)](https://www.w3.org/TR/webauthn-3/), CTAP2 v2.1 §12.5
   (`hmac-secret`).

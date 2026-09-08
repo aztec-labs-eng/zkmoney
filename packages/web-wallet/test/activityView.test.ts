@@ -12,7 +12,6 @@ import {
   depositHeadline,
   depositRowAmount,
   linkFragmentOf,
-  mergePaylinkLiveStatus,
   txNoteFor,
 } from "../src/ui/screens/activityView"
 
@@ -293,30 +292,39 @@ const escrowRow = (flavor: "email" | "direct", untilClaimable: number): Transact
   payRow({ flavor, taggingSecret: `0x${"55".repeat(32)}`, fromClaimable: 0, untilClaimable })
 
 describe("buildActivityRows — the recovery a creator link row offers", () => {
-  it("offers the reclaim on an email link past its window", () => {
+  it("offers the reclaim on a link past its window", () => {
     expect(
       buildActivityRows([escrowRow("email", NOW_SEC - 1)], directory([]), NOW_SEC)[0].creatorAction,
     ).toBe("reclaim")
-  })
-
-  it("offers the cancel on a direct link still inside its window", () => {
-    expect(
-      buildActivityRows([escrowRow("direct", NOW_SEC + 60)], directory([]), NOW_SEC)[0]
-        .creatorAction,
-    ).toBe("cancel")
-  })
-
-  it("offers nothing where the escrow is gone or unreachable", () => {
-    // A direct link past its window: the refund is msg_sender-bound, so no sponsored path exists.
     expect(
       buildActivityRows([escrowRow("direct", NOW_SEC - 1)], directory([]), NOW_SEC)[0]
         .creatorAction,
+    ).toBe("reclaim")
+  })
+
+  it("offers cancel while the refund window is still open", () => {
+    const row = payRow({
+      flavor: "direct",
+      taggingSecret: `0x${"55".repeat(32)}`,
+      fromClaimable: 0,
+      untilClaimable: NOW_SEC + 86_400,
+      refundableUntil: NOW_SEC + 60,
+    })
+    expect(buildActivityRows([row], directory([]), NOW_SEC)[0].creatorAction).toBe("cancel")
+  })
+
+  it("offers nothing while only the claim window is open", () => {
+    expect(
+      buildActivityRows([escrowRow("direct", NOW_SEC + 60)], directory([]), NOW_SEC)[0]
+        .creatorAction,
     ).toBeUndefined()
-    // An email link inside its window is not refundable yet, and a spent one never again.
     expect(
       buildActivityRows([escrowRow("email", NOW_SEC + 60)], directory([]), NOW_SEC)[0]
         .creatorAction,
     ).toBeUndefined()
+  })
+
+  it("offers nothing where the escrow is gone or unreachable", () => {
     expect(builtPayRow({ isRefunded: true }).creatorAction).toBeUndefined()
     expect(builtPayRow({ isClaimed: true }).creatorAction).toBeUndefined()
   })
@@ -418,16 +426,6 @@ describe("paylink detail helpers", () => {
     expect(linkFragmentOf("https://x/link#abc")).toBe("abc")
     expect(linkFragmentOf("https://x/link")).toBeNull()
     expect(linkFragmentOf("https://x/link#")).toBeNull()
-  })
-
-  it("mergePaylinkLiveStatus folds the chain check into the row status", () => {
-    expect(mergePaylinkLiveStatus("awaitingClaim", "claimed")).toBe("claimed")
-    expect(mergePaylinkLiveStatus("awaitingClaim", "unclaimed")).toBe("awaitingClaim")
-    // A refund consumes the same note as a claim — note-gone must not read as Claimed.
-    expect(mergePaylinkLiveStatus("refunded", "claimed")).toBe("refunded")
-    expect(mergePaylinkLiveStatus("migrated", "claimed")).toBe("migrated")
-    expect(mergePaylinkLiveStatus("expired", "unclaimed")).toBe("expired")
-    expect(mergePaylinkLiveStatus("expired", "claimed")).toBe("claimed")
   })
 })
 

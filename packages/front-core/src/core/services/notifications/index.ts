@@ -14,6 +14,7 @@ export type {
   NativeNotificationProjection,
   TransferNotificationTarget,
   PaylinkClaimedNotificationTarget,
+  PaylinkReclaimableNotificationTarget,
   ReorgNotificationTarget,
   ContactAddedNotificationTarget,
   PotInviteNotificationTarget,
@@ -36,6 +37,7 @@ export type { TransferReceiveNotificationProducerOptions } from "./TransferRecei
 export {
   PaylinkClaimedNotificationProducer,
   isPaylinkTransaction,
+  paylinkAmountLabel,
 } from "./PaylinkClaimedNotificationProducer"
 export type { PaylinkClaimedNotificationProducerOptions } from "./PaylinkClaimedNotificationProducer"
 export { ReorgNotificationProducer, reorgNotificationInput } from "./ReorgNotificationProducer"

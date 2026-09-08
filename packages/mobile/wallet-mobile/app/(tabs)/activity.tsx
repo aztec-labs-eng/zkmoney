@@ -499,9 +499,8 @@ export function transformTransactions(
       flowKind,
       paylink: paylinkDetail ?? undefined,
       // Row actions (frame 7645-4792). Share is always available on a sent
-      // paylink; Cancel (refund) only once the escrow is reclaimable — the
-      // contract only lets the creator reclaim an EXPIRED link (see the
-      // buildTxDetailDTO note re: cancelReclaim).
+      // paylink; Cancel (refund) whenever the escrow is reclaimable — inside
+      // the creator's refund window or after expiry.
       //
       // Plain outgoing sends surface a card-level Cancel once they've been
       // pending past the visibility threshold (`canShowCancel`). A stuck
@@ -512,7 +511,7 @@ export function transformTransactions(
       // flow — see `openCancelForRow`.
       actions: paylinkDetail
         ? [
-            ...(paylinkDetail.expirationStatus === "Expired"
+            ...(paylinkDetail.refundEligible
               ? [{ id: "refund", title: "Cancel", style: "neutral" as const }]
               : []),
             ...(paylinkDetail.expirationStatus === "Awaiting claim" ||
@@ -804,13 +803,8 @@ function buildTxDetailDTO(
     // because that information lives in the remediation hook.
     highLevelStatus: tx.highLevelStatus,
     paylink: tx.paylink,
-    // NOTE: the "Cancel link" CTA (`bottomAction: "cancelReclaim"` →
-    // `PaylinkRefundController`) is intentionally NOT emitted yet. The escrow
-    // only lets the sender reclaim a link once it has EXPIRED (the contract
-    // sets `from_claimable = creation`, so the pre-claim grace path never
-    // applies), and expiry isn't detectable client-side. The refund wiring is
-    // built but held until the contract supports cancelling an active link —
-    // see PaylinkRefundController.tsx. Until then the modal is view-only.
+    // Creator refunds ride the sheet's "Reclaim funds" CTA (`onRefund`), gated by
+    // `paylink.refundEligible`; `bottomAction: "cancelReclaim"` is unused.
   }
 }
 

@@ -4,17 +4,20 @@
  * They are orthogonal, and each is answered by the chain rather than by local state:
  *
  *   - ACCOUNT SETUP — is the L2 account initialized? Per account, `getIsInitialized()`.
- *   - SUBSCRIPTION  — does the user hold a subscription note in THIS ClaimFPC? Per (instance,
- *     account), `has_subscription`. Notes live in the deployed contract's storage, so a redeployed
- *     FPC leaves every existing user unsubscribed at once.
+ *   - SUBSCRIPTION  — does the user hold a subscription note for THIS RAIL of THIS ClaimFPC? Per
+ *     (instance, rail, account), `has_subscription`. Notes live in the deployed contract's storage
+ *     and name their rail, so a redeployed FPC leaves every existing user unsubscribed at once, and
+ *     riding one rail says nothing about another.
  *
  * Either, both or neither can be outstanding: a fresh claim needs both; an account that
  * self-initialized through the sponsorFPC rail (contact send) needs only the subscription; an FPC
  * redeploy leaves long-initialized accounts needing only the subscription.
  *
- * The eligibility witness that mints a subscription is not a third fact — it derives from the L1
- * name claim plus the device master key, and `recoverNameClaim` rebuilds it from the Registry's
- * `NameClaimed` log whenever the local cache is missing.
+ * The eligibility witness that mints a subscription is not a third fact either — the rail's gate
+ * says which one it takes, and both are recoverable from public L1 data plus the device master key.
+ * A NameClaim gate takes the L1 claim, rebuilt from the Registry's `NameClaimed` log whenever the
+ * local cache is missing; a registration gate takes the NamePortal's L1->L2 message, found by
+ * scanning the Inbox (`registrationRail.ts`).
  */
 import type { Hex } from "viem"
 import {
@@ -28,7 +31,10 @@ import {
   ContractService,
   hasClaimFpcSubscription,
   loadClaimFpcPolicy,
+  loadClaimFpcPolicyForTargets,
   registerSponsorFpc,
+  type ClaimFpcGateWitness,
+  type ClaimFpcRailPolicy,
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
   type ObsidionAccount,
@@ -44,7 +50,10 @@ import {
   buildClaimSubscribeWitness,
   collectOnboardingKeys,
   setupPubkeyHalves,
+  type OnboardingKeys,
 } from "./oxideOnboarding"
+import { railCarriesAccountSetup } from "./rails"
+import { registrationGateWitness, RegistrationPendingError } from "./registrationRail"
 import { cacheNameClaimFromLog } from "./webRegistration"
 
 export interface SponsorLegDeps {
@@ -53,44 +62,92 @@ export interface SponsorLegDeps {
   config: WebWalletConfig
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+  /** The rail whose subscription this leg is about — its gate decides the witness minted here. */
+  rail: ClaimFpcRailPolicy
 }
 
-export interface ClaimSponsorDeps {
+export interface ClaimSponsorRailDeps {
   wallet: ObsidionWallet
-  account: ObsidionAccount
   contractService: ContractService
 }
 
+export interface ClaimSponsorDeps extends ClaimSponsorRailDeps {
+  account: ObsidionAccount
+}
+
+export interface ClaimSponsorRailOptions {
+  /**
+   * BY_ADDRESS call targets the declared rail must cover — selects a retired-generation FPC when
+   * the current one's rail pins a different oxide deployment (intra-rollup migration's
+   * historic-token exit). Omit for the current FPC.
+   */
+  targets?: AztecAddress[]
+}
+
 /**
- * ClaimFPC coordinates + the subscribe leg (below) — the shared preamble of every sponsored
- * rail (send, paylink, withdraw, SIPA broadcast). Every shipped network carries a ClaimFPC
- * (deploys fail closed without it), so the address is asserted.
+ * ClaimFPC coordinates for one declared rail, with the FPC registered in this PXE and no subscribe
+ * leg: what a batch whose user is not an account needs (a paylink's escrow spending its voucher).
+ * `railName` is one of the names in `rails.ts`; the deployment's manifest decides which `rail_id`
+ * and gate that is. Every shipped network carries a ClaimFPC (deploys fail closed without it), so
+ * the address is asserted.
  */
-export async function claimSponsorContext(deps: ClaimSponsorDeps): Promise<ClaimSponsorContext> {
-  const [{ policy, fpcAddress }, artifact] = await Promise.all([
-    loadClaimFpcPolicy(deps.contractService),
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-  ])
+export async function claimSponsorRail(
+  deps: ClaimSponsorRailDeps,
+  railName: string,
+  opts: ClaimSponsorRailOptions = {},
+): Promise<{ sponsor: ClaimSponsorContext; rail: ClaimFpcRailPolicy }> {
+  // Sequential, not parallel: the artifact fetch is anchored to the resolved address, so it cannot
+  // start until the rail read has produced one.
+  const { rail, fpcAddress } = opts.targets?.length
+    ? await loadClaimFpcPolicyForTargets(deps.contractService, railName, opts.targets)
+    : await loadClaimFpcPolicy(deps.contractService, railName)
   const address = fpcAddress!
-  // Registration leads the subscription read below. `has_subscription` is a utility call on the FPC,
-  // and a PXE that holds neither the instance nor the class throws instead of answering — which the
-  // read takes for "unsubscribed", replaying the one-per-account claim nullifier. Registration is
+  const artifact = await deps.contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.claimFpc,
+    address,
+  )
+  // Registration leads every read of the FPC. `has_subscription` is a utility call on it, and a
+  // PXE that holds neither the instance nor the class throws instead of answering — which the read
+  // takes for "unsubscribed", replaying the rail's one-per-identity nullifier. Registration is
   // guarded: a PXE that already holds both pays two store reads, not the class hashing.
   const fpcArtifact = await registerSponsorFpc(deps.wallet, {
     fpcAddress: address,
     fpcArtifact: artifact,
-    policy,
+    railId: rail.railId,
+    gate: rail.gate,
+    policy: rail.policy,
   })
   return {
-    fpcAddress: address,
-    fpcArtifact,
-    policy,
+    sponsor: {
+      fpcAddress: address,
+      fpcArtifact,
+      railId: rail.railId,
+      gate: rail.gate,
+      policy: rail.policy,
+    },
+    rail,
+  }
+}
+
+/**
+ * `claimSponsorRail` plus the subscribe leg (below) — the shared preamble of every sponsored flow
+ * an account drives (send, paylink, withdraw, SIPA broadcast).
+ */
+export async function claimSponsorContext(
+  deps: ClaimSponsorDeps,
+  railName: string,
+  opts: ClaimSponsorRailOptions = {},
+): Promise<ClaimSponsorContext> {
+  const { sponsor, rail } = await claimSponsorRail(deps, railName, opts)
+  return {
+    ...sponsor,
     subscribe: await subscribeContext({
       wallet: deps.wallet,
       account: deps.account,
       config: getConfig(),
-      fpcAddress: address,
-      fpcArtifact,
+      fpcAddress: sponsor.fpcAddress,
+      fpcArtifact: sponsor.fpcArtifact,
+      rail,
     }),
   }
 }
@@ -114,16 +171,17 @@ export async function accountNeedsInit(account: ObsidionAccount): Promise<boolea
   }
 }
 
-// One utility call per (account, FPC), not per transaction. Keying on the FPC address is what makes
-// a redeploy re-ask instead of trusting an answer about a contract that no longer serves us.
+// One utility call per (account, FPC, rail), not per transaction. Keying on the FPC address is what
+// makes a redeploy re-ask instead of trusting an answer about a contract that no longer serves us;
+// keying on the rail is what keeps one rail's answer from standing in for another's.
 const subscriptionChecks = new Map<string, Promise<boolean>>()
 
-const subscriptionKey = (account: ObsidionAccount, fpcAddress: AztecAddress) =>
-  `${account.getAddress().toString()}|${fpcAddress.toString()}`
+const subscriptionKey = (account: ObsidionAccount, fpcAddress: AztecAddress, railId: number) =>
+  `${account.getAddress().toString()}|${fpcAddress.toString()}|${railId}`
 
-/** True when this account has no subscription note in the ClaimFPC instance currently deployed. */
+/** True when this account has no subscription note for this rail of the live ClaimFPC. */
 async function needsSubscription(deps: SponsorLegDeps): Promise<boolean> {
-  const key = subscriptionKey(deps.account, deps.fpcAddress)
+  const key = subscriptionKey(deps.account, deps.fpcAddress, deps.rail.railId)
   const cached = subscriptionChecks.get(key)
   if (cached) return cached
   const check = hasClaimFpcSubscription(
@@ -131,6 +189,7 @@ async function needsSubscription(deps: SponsorLegDeps): Promise<boolean> {
     deps.fpcAddress,
     deps.fpcArtifact,
     deps.account.getAddress(),
+    deps.rail.railId,
   )
     .then((has) => !has)
     // A failed read must not downgrade to `sponsor` against an FPC that would reject it: assume a
@@ -145,9 +204,13 @@ async function needsSubscription(deps: SponsorLegDeps): Promise<boolean> {
   return check
 }
 
-/** Record a landed subscribe so the next batch on this FPC rides `sponsor` without re-reading. */
-export function noteSubscribed(account: ObsidionAccount, fpcAddress: AztecAddress): void {
-  subscriptionChecks.set(subscriptionKey(account, fpcAddress), Promise.resolve(false))
+/** Record a landed subscribe so the next batch on this rail rides `sponsor` without re-reading. */
+export function noteSubscribed(
+  account: ObsidionAccount,
+  fpcAddress: AztecAddress,
+  railId: number,
+): void {
+  subscriptionChecks.set(subscriptionKey(account, fpcAddress, railId), Promise.resolve(false))
 }
 
 /**
@@ -161,13 +224,7 @@ async function recoverNameClaim(
   config: WebWalletConfig,
 ): Promise<NameClaimRecord | null> {
   const tuple = await getOxideTuple(config)
-  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
-  // published registry (prod.json's is zero); on testnet it stays the manifest's.
-  const accountFactory = await resolveOxideAccountFactory({
-    network: config.network,
-    tuple,
-    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
-  })
+  const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
   const publicClient = l1PublicClient(config)
 
@@ -183,18 +240,46 @@ async function recoverNameClaim(
 }
 
 /**
- * The subscribe leg for this batch, or undefined when the account is already subscribed to the live
- * ClaimFPC (or never claimed a name). Requires the unlocked wallet: the witness carries a binding
- * signature derived from the MSK, minted fresh here — no extra user assertion, the flow's own
- * covers the batch.
+ * The subscribe leg for this batch, or undefined when the account already holds this rail's
+ * subscription (or holds no witness the rail's gate accepts). Requires the unlocked wallet: both
+ * gates' witnesses carry a binding signature derived from the MSK, minted fresh here — no extra
+ * user assertion, the flow's own covers the batch.
  */
 export async function subscribeContext(
   deps: SponsorLegDeps,
 ): Promise<ClaimSubscribeContext | undefined> {
   if (!(await needsSubscription(deps))) return undefined
 
-  const address = deps.account.getAddress().toString()
   const keys = await collectOnboardingKeys(deps.account)
+  const gate = await gateWitness(deps, keys)
+  if (!gate) return undefined
+
+  const setup = railCarriesAccountSetup(deps.rail.name) && (await accountNeedsInit(deps.account))
+  return {
+    gate,
+    ...(setup ? { setupPubkey: setupPubkeyHalves(keys.pubkeyHex) } : {}),
+  }
+}
+
+/**
+ * The witness this rail's gate consumes, or undefined when this device holds none. A registration
+ * gate whose message has not reached the rollup throws: the batch cannot be built yet, and riding
+ * `sponsor` without a note would only be refused on chain.
+ */
+async function gateWitness(
+  deps: SponsorLegDeps,
+  keys: OnboardingKeys,
+): Promise<ClaimFpcGateWitness | undefined> {
+  if (deps.rail.gate === "registration") {
+    const found = await registrationGateWitness(deps, keys)
+    if ("pending" in found) throw new RegistrationPendingError(found)
+    return found.gate
+  }
+  // A rail with no gate is never subscribed: its note arrives by `gift_voucher`, and every batch
+  // on it rides `sponsor`.
+  if (deps.rail.gate === "none") return undefined
+
+  const address = deps.account.getAddress().toString()
   const record =
     (await NameClaimStore.get().get(address)) ??
     (await recoverNameClaim(keys.secretKey, address, deps.config))
@@ -207,7 +292,5 @@ export async function subscribeContext(
     deps.config,
     record.nameHash as Hex | undefined,
   )
-  return (await accountNeedsInit(deps.account))
-    ? { claim, setupPubkey: setupPubkeyHalves(keys.pubkeyHex) }
-    : { claim }
+  return { kind: "nameClaim", ...claim }
 }

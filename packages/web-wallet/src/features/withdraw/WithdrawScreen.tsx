@@ -17,16 +17,19 @@ import { useL1Wallet } from "../deposit/l1Wallet"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useWithdrawals } from "./useWithdrawals"
 import { WithdrawToWalletModal, WITHDRAW_TIP_DISPLAY } from "./WithdrawToWalletModal"
+import { useEthRecipientHasCode } from "./ethRecipientCheck"
+import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
+import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 
-interface SavedL1Wallet {
+export interface SavedL1Wallet {
   address: Address
   name: string
 }
 
 /** Most-recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
-function useSavedL1Wallets(): SavedL1Wallet[] {
+export function useSavedL1Wallets(): SavedL1Wallet[] {
   const [wallets, setWallets] = useState<SavedL1Wallet[]>([])
   useEffect(() => {
     ContactStorage.get()
@@ -61,6 +64,7 @@ export function WithdrawScreen() {
   const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
   const [walletName, setWalletName] = useState(prefill.alias ?? "")
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
+  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
   const [amountOpen, setAmountOpen] = useState(false)
   // The record just submitted; the detail sheet tracks its live store row from here.
   const [done, setDone] = useState<WithdrawalRecord>()
@@ -77,6 +81,7 @@ export function WithdrawScreen() {
   const bridgeMode = isDesktopL1SubmitActive()
 
   const validRecipient = isAddress(recipient)
+  const ethRecipientIsContract = useEthRecipientHasCode(recipient, receiveAsset === "ETH")
   // Screen the recipient once it parses as an address; typing and the picks all land here.
   const {
     verdict: screening,
@@ -89,6 +94,14 @@ export function WithdrawScreen() {
   useEffect(() => {
     fireEvent("withdraw_opened")
   }, [])
+
+  // Connecting is itself a pick: fill the row, leaving anything typed or prefilled alone.
+  const connected = l1.account
+  useEffect(() => {
+    if (!connected) return
+    setRecipient((r) => r || connected)
+    setWalletName((n) => n || l1.walletName || "")
+  }, [connected])
 
   const pick = (wallet: SavedL1Wallet) => {
     setRecipient(wallet.address)
@@ -172,11 +185,15 @@ export function WithdrawScreen() {
               onRetry={rescreen}
             />
           )}
+          {ethRecipientIsContract && (
+            <p className="ww-withdraw__warning" role="status">
+              This address is a contract. The ETH route pays it with a plain transfer, and a
+              contract that rejects ETH would leave the funds stuck at the swap escrow. Pick a
+              different address, or receive USDC or USDT instead.
+            </p>
+          )}
           <div className="ww-deposit__facts">
-            <div className="ww-deposit__fact">
-              <span>Token</span>
-              <b>{walletAsset?.symbol ?? "zkUSD"}</b>
-            </div>
+            <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
             <div className="ww-deposit__fact">
               <span>Network</span>
               <b>
@@ -213,8 +230,8 @@ export function WithdrawScreen() {
             type="button"
             className="zkm-btn-reset zkm-pressable ww-deposit__connect"
             onClick={() => {
-              if (!l1.account) return void l1.connect()
-              setRecipient(l1.account)
+              if (!connected) return void l1.connect()
+              setRecipient(connected)
               setWalletName(l1.walletName ?? "")
             }}
           >
@@ -247,6 +264,7 @@ export function WithdrawScreen() {
         <WithdrawToWalletModal
           recipient={getAddress(recipient)}
           walletName={walletName.trim() || undefined}
+          receiveAsset={receiveAsset}
           onClose={() => setAmountOpen(false)}
           onDone={(record) => {
             setAmountOpen(false)

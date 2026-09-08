@@ -30,18 +30,22 @@ export function useNextRoute(): string | undefined {
 export function useAsyncAction() {
   const [busy, setBusy] = useState(false)
 
-  const run = useCallback(async (fn: () => Promise<void>, actionName?: string) => {
-    setBusy(true)
-    try {
-      await fn()
-    } catch (e) {
-      // Same context convention as the screens that own their own catch (e.g. "withdraw:submit").
-      showReportableError(e, actionName ?? "action")
-      if (actionName) fireEvent("action_failed", { action: actionName, code: failureCode(e) })
-    } finally {
-      setBusy(false)
-    }
-  }, [])
+  const run = useCallback(
+    async (fn: () => Promise<void>, actionName?: string, reportContext?: string) => {
+      setBusy(true)
+      try {
+        await fn()
+      } catch (e) {
+        // Same context convention as the screens that own their own catch (e.g. "withdraw:submit");
+        // reportContext groups several actions under one triage label without renaming them.
+        showReportableError(e, reportContext ?? actionName ?? "action")
+        if (actionName) fireEvent("action_failed", { action: actionName, code: failureCode(e) })
+      } finally {
+        setBusy(false)
+      }
+    },
+    [],
+  )
 
   return { busy, run }
 }

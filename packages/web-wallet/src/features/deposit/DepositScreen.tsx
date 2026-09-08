@@ -12,7 +12,7 @@ import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -147,6 +147,7 @@ export function DepositScreen() {
       .then((pooled) => {
         if (!pooled || stale) return
         setDeposit(pooled)
+        fireEvent("deposit_address_shown", { pooled: true })
       })
       // An empty pool is not an error — the Generate button below is the fallback.
       .catch(() => {})
@@ -192,6 +193,7 @@ export function DepositScreen() {
           }
         }
         setDeposit(next)
+        fireEvent("deposit_address_shown", { pooled: false })
         return true
       })
       .catch((e) => {
@@ -215,20 +217,30 @@ export function DepositScreen() {
     // The connected-wallet path is tracked by its own detail sheet, not by leaving.
     if (!deposit || !qrToken || fundOpen || sent) return
     let cancelled = false
+    // Terminal: overlapping slow reads can both settle funded before the navigation unmounts us.
+    let funded = false
     // ponytail: only the picked token is watched; funding in another one still lands via the
     // sync loop's own read, just without closing the screen.
     const timer = setInterval(() => {
       void readL1TokenBalance(qrToken, deposit.address)
         .then((balance) => {
-          if (!cancelled && balance > 0n) navigate("/")
+          if (cancelled || funded || balance === 0n) return
+          funded = true
+          fireEvent("deposit_funded", {
+            funding: "external",
+            amount_bucket: amountBucket(balance, token.decimals),
+          })
+          navigate("/")
         })
-        .catch((e) => console.warn("[deposit] funding poll failed:", e))
+        .catch((e) => {
+          if (!cancelled) console.warn("[deposit] funding poll failed:", e)
+        })
     }, FUNDING_POLL_MS)
     return () => {
       cancelled = true
       clearInterval(timer)
     }
-  }, [deposit, qrToken, fundOpen, sent, navigate])
+  }, [deposit, qrToken, fundOpen, sent, navigate, token.decimals])
 
   // The warning gates first use: the clipboard is written on "Got it", not before.
   const copyAddress = () => {
@@ -319,6 +331,7 @@ export function DepositScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__addr"
+                    data-testid="deposit-address"
                     onClick={copyAddress}
                     title={deposit.address}
                   >

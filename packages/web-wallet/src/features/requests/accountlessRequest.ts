@@ -13,7 +13,11 @@
  */
 import type { Address, PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
+import {
+  depositSipaImplementation,
+  type RegistryTagResolution,
+  type RequestInlinePacket,
+} from "@obsidion/front-core"
 import { Network, quotedDepositFee } from "@obsidion/core/constants"
 import { readDepositFee, resolveSipaAddress } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
@@ -41,14 +45,15 @@ export async function resolveAccountlessRequest(
   },
 ): Promise<AccountlessResolveResult> {
   const token = requireTupleField(deps.tuple, "token") as Address
-  requireTupleField(deps.tuple, "depositFeeStore")
-
+  // The payee is a deposit SIPA either way — embedded or CCIP-resolved — so the amount this URI
+  // asks for is priced off the deposit implementation its sweep will charge against.
+  const implementation = await depositSipaImplementation(
+    deps.publicClient,
+    requireTupleField(deps.tuple, "sipaFactory") as Address,
+    requireTupleField(deps.tuple, "pool") as Address,
+  )
   const feeAtomic = quotedDepositFee(
-    await readDepositFee(
-      deps.publicClient,
-      requireTupleField(deps.tuple, "depositFeeStore") as Address,
-      token,
-    ),
+    await readDepositFee(deps.publicClient, implementation),
     deps.network,
   )
 
@@ -88,7 +93,7 @@ async function resolveSipaViaCcip(
     timeoutMs?: number
   },
 ): Promise<Address> {
-  const registry = requireTupleField(deps.tuple, "registry") as Address
+  const sipaResolver = requireTupleField(deps.tuple, "sipaResolver") as Address
   const ensDomain = requireTupleField(deps.tuple, "ensDomain")
   const timeoutMs = deps.timeoutMs ?? 60_000
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -100,7 +105,7 @@ async function resolveSipaViaCcip(
   })
   try {
     return await Promise.race([
-      resolveSipaAddress(deps.publicClient, registry, `${packet.requesterTag}.${ensDomain}`),
+      resolveSipaAddress(deps.publicClient, sipaResolver, `${packet.requesterTag}.${ensDomain}`),
       deadline,
     ])
   } finally {

@@ -7,17 +7,28 @@
  * on-chain decimals() says 18 but nothing uses it; 500 tokens = 500000000):
  *   TRANSFER_AMOUNT=500000000 pnpm transfer:anvil -- 0xRecipient
  */
-import { readFileSync } from "fs"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
-import { createPublicClient, createWalletClient, formatUnits, http, isAddress, parseAbi, parseEther, type Address, type Hex } from "viem"
+import {
+  createPublicClient,
+  createWalletClient,
+  formatUnits,
+  http,
+  isAddress,
+  parseAbi,
+  parseEther,
+  type Address,
+  type Hex,
+} from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
+import { newestPortal, readSandboxManifest, sandboxTuple } from "./sandboxManifest.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
-const MANIFEST_PATH = process.env.MANIFEST_PATH || resolve(__dirname, "../address-registry/sandbox.json")
+const MANIFEST_PATH =
+  process.env.MANIFEST_PATH || resolve(__dirname, "../config-service/generated/oxide/sandbox.json")
 // Anvil account #0 — the sandbox token owner (same default as fundSipaSandbox.ts).
 const MINTER_KEY = (process.env.L1_PRIVATE_KEY ||
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") as Hex
@@ -38,14 +49,18 @@ async function main() {
     process.exit(1)
   }
 
-  const token = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")).shared?.token as Address
-  if (!token) throw new Error(`no shared.token in ${MANIFEST_PATH}`)
+  const manifest = readSandboxManifest(MANIFEST_PATH)
+  const token = sandboxTuple(manifest, newestPortal(manifest)).token as Address
 
   const account = privateKeyToAccount(MINTER_KEY)
   const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
   const walletClient = createWalletClient({ account, chain: foundry, transport: http(L1_RPC_URL) })
 
-  const symbol = await publicClient.readContract({ address: token, abi: tokenAbi, functionName: "symbol" })
+  const symbol = await publicClient.readContract({
+    address: token,
+    abi: tokenAbi,
+    functionName: "symbol",
+  })
   // Wallet-scale display (6-dec USDC), not the mock's on-chain 18.
   const decimals = 6
 
@@ -60,7 +75,10 @@ async function main() {
   // A freshly funded external wallet also needs gas ETH to send its deposit tx.
   let ethTopUp = ""
   if ((await publicClient.getBalance({ address: recipient as Address })) < parseEther("0.1")) {
-    const ethHash = await walletClient.sendTransaction({ to: recipient as Address, value: parseEther("1") })
+    const ethHash = await walletClient.sendTransaction({
+      to: recipient as Address,
+      value: parseEther("1"),
+    })
     await publicClient.waitForTransactionReceipt({ hash: ethHash })
     ethTopUp = " (+1 ETH gas top-up)"
   }

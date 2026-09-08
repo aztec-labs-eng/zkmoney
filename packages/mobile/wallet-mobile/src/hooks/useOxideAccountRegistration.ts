@@ -16,10 +16,12 @@
 import { useCallback } from "react"
 import { type Address, type PublicClient, createPublicClient, http } from "viem"
 import {
+  NO_NAME_PORTAL_RECIPIENT,
   createOxideL1Reader,
   createRegistrationDepositReader,
-  fetchSignupResolver,
+  fetchSignupResolverOperator,
   oxideEnvFromTuple,
+  registrationSipaImplementation,
   resolveOxideAccountFactory,
   resumeOxideRegistration,
   type OxideL1Reader,
@@ -29,7 +31,6 @@ import {
   type OxideSignDeps,
   type RegistrationDepositReader,
 } from "@obsidion/front-core"
-import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 
 import { ACCOUNT_SERVICE_URL, L1_RPC_URL, NETWORK } from "../config"
@@ -66,32 +67,34 @@ async function loadRegistrationEnv(): Promise<{
     transport: http(L1_RPC_URL),
   }) as PublicClient
 
-  // The resolver recorded into `User.resolver` is read from the live Registry
-  // (manifest-matched record), never pinned — resolver owners change on oxide
-  // deployment rolls, and a stale owner in the user record makes every resolve
+  // The operator recorded into `User.resolverOperator` is read from the live Registry
+  // (manifest-matched record), never pinned — operators change on oxide
+  // deployment rolls, and a stale operator in the user record makes every resolve
   // of the tag revert with `Registry__ResolverNotFound`.
-  const resolver = await fetchSignupResolver(publicClient, tuple, NETWORK)
-  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
-  // published registry (prod.json's is zero); on testnet it stays the manifest's.
-  const accountFactory = await resolveOxideAccountFactory({
-    network: NETWORK,
-    tuple,
-    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
-  })
+  const resolverOperator = await fetchSignupResolverOperator(publicClient, tuple, NETWORK)
+  const accountFactory = resolveOxideAccountFactory({ tuple })
   const env = oxideEnvFromTuple(tuple, {
-    resolver,
+    resolverOperator,
     l1ChainId: TARGET_CHAIN.id,
     accountFactory,
+    // Mobile has no rail gated on the name message.
+    namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
   })
-  if (!tuple.depositFeeStore) {
-    throw new Error("oxide manifest lacks depositFeeStore — the resume tick's deposit reads need it")
+  if (!tuple.sipaFactory || !tuple.pool) {
+    throw new Error(
+      "oxide manifest lacks sipaFactory / pool — the resume tick's deposit reads need them",
+    )
   }
   return {
     env,
     l1: createOxideL1Reader(publicClient),
     deposits: createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: tuple.depositFeeStore as Address,
+      registrationImplementation: await registrationSipaImplementation(
+        publicClient,
+        tuple.sipaFactory as Address,
+        tuple.pool as Address,
+      ),
       registry: env.registry,
     }),
   }

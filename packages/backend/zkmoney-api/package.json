@@ -9,6 +9,7 @@
     "test": "vitest run",
     "test:pg": "vitest run --config vitest.pg.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
+    "posthog:seed": "tsx src/posthog/seedCli.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down"
   },

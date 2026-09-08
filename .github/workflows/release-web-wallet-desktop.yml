@@ -59,7 +59,8 @@ jobs:
         env:
           PRESENT: |
             var WEB_WALLET_NETWORK ${{ vars.WEB_WALLET_NETWORK != '' }}
-            var WEB_WALLET_REGISTRY_URL ${{ vars.WEB_WALLET_REGISTRY_URL != '' }}
+            var WEB_WALLET_CONFIG_PROFILE_URL ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL != '' }}
+            var WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID != '' }}
             var WEB_WALLET_ACCOUNT_SERVICE_URL ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL != '' }}
             var WEB_WALLET_PASSKEY_RP_ID ${{ vars.WEB_WALLET_PASSKEY_RP_ID != '' }}
             secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
@@ -108,32 +109,24 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      # Same cache key as ci-sandbox.yml / deploy-web-wallet.yml, so a release
-      # from a commit CI already built restores instead of recompiling.
-      - name: Cache contract artifacts
-        id: cache-contracts
+      # Same store as ci-sandbox.yml / deploy-web-wallet.yml, so a release from a commit
+      # CI already built restores instead of recompiling. all-hit replaces the old
+      # artifacts-on-disk probe: a partial restore leaves JSON in target/ but still needs
+      # nargo for the misses, which that probe read as "nothing to build".
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
         uses: actions/cache@v4
         with:
-          path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml',
-            'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
-            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
-            'vendor/oxide/noir-projects/**/src/**/*.nr', 'vendor/oxide/noir-projects/**/Nargo.toml')
-            }}
+          path: .noir-store
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v2-
 
-      - name: Check contract artifacts presence
-        id: artifacts
-        run: |
-          if compgen -G "packages/contracts/src/artifacts/target/*/*.json" > /dev/null; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -154,24 +147,32 @@ jobs:
 
       - name: Install Foundry (needed by Aztec installer)
         if:
-          steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+          steps.noir.outputs.all-hit != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Aztec
         if:
-          steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+          steps.noir.outputs.all-hit != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
         run:
           VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
           env.AZTEC_VERSION }})
 
+      # exclude-args names every package restored above, so only the misses compile.
       - name: Build contracts
-        if: steps.artifacts.outputs.present != 'true'
-        run: pnpm build-contracts
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      # Unconditional: a store restored through the prefix key can carry objects
+      # this commit no longer wants, and save prunes them.
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
 
       - name: Build @obsidion deps
-        run: cd packages/front-core && pnpm build:sdk && pnpm build
+        run: |
+          pnpm --filter @obsidion/config-client build
+          cd packages/front-core && pnpm build:sdk && pnpm build
 
       # SKIP_MONOREPO_BUILD: install + front-core just ran above (with CI's
       # cache tiers), so build-web.sh only bakes the env, runs the vite build,
@@ -184,20 +185,21 @@ jobs:
           # `x-api-key` for a gateway-fronted node; unset targets an open node.
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: ./packages/web-wallet-desktop/scripts/build-web.sh
 
-      - name: Upload wallet bundle + registry snapshot
+      - name: Upload wallet bundle
         uses: actions/upload-artifact@v4
         with:
           name: desktop-web-bundle
           path: |
             packages/web-wallet-desktop/web
-            packages/web-wallet-desktop/registry-snapshot
+            packages/web-wallet-desktop/build-meta.json
           retention-days: 7
           if-no-files-found: error
 
@@ -243,7 +245,7 @@ jobs:
       - name: Check + smoke test
         run: npm run check && npm test
 
-      - name: Download wallet bundle + registry snapshot
+      - name: Download wallet bundle
         uses: actions/download-artifact@v4
         with:
           name: desktop-web-bundle
@@ -252,7 +254,6 @@ jobs:
       - name: Compose launcher config for the tier
         env:
           WW_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-          WW_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
         run: |
           cat > "$RUNNER_TEMP/compose-config.cjs" <<'EOF'
           const fs = require("fs")
@@ -261,10 +262,8 @@ jobs:
           config.hostname = process.env.WW_RP_ID
           config.localPort = 0
           config.proxies = {
-            // No /svc/enclave: the wallet dials the manifest's enclaveUrl directly.
-            // Registry reads route through the local proxy so the bundled
-            // snapshot can take over when the live registry is unreachable.
-            "/svc/registry": new URL(process.env.WW_REGISTRY_URL).origin,
+            // No /svc/enclave: the wallet dials the manifest's enclaveUrl directly. Config
+            // comes from the profile document, so no registry proxy exists either.
           }
           fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n")
           console.log("composed launcher config:", JSON.stringify(config))

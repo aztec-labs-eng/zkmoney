@@ -19,8 +19,9 @@ export function isNetworkScoped(value: object): boolean {
 
 // ── Contracts catalog ─────────────────────────────────────────────────
 
-// Keys the address registry (`registry[version][contract].address[network]`). Each generation must
-// resolve its own slot, so this MUST differ from the frozen v4 snapshot's baked "0.0.2".
+// The deployment slot: the deploy salt's preimage and every ContractService's local version
+// stamp. Each generation must resolve its own slot, so this MUST differ from the frozen v4
+// snapshot's baked "0.0.2".
 export const CONTRACT_SERVICE_VERSION = "0.0.3"
 
 export const DEFAULT_CONTRACTS = {
@@ -28,12 +29,9 @@ export const DEFAULT_CONTRACTS = {
   // token contract identity — the ticker is strictly a display symbol
   // (WALLET_TOKEN_SYMBOL below), never a ContractName, and does not move
   // when the ticker does.
-  assertedToken: "assertedToken",
+  oxideToken: "oxideToken",
   oidcKeyRegistry: "oidcKeyRegistry",
   sponsorFPC: "sponsorFPC",
-  fpcContract: "fpcContract",
-  fpcUSDContract: "fpcUSDContract",
-  fpcEURContract: "fpcEURContract",
   obsidionFPC: "obsidionFPC",
   // Campaign sponsorship for clients without App Attest: eligibility is the
   // user's NameClaim + bootstrap-key binding, not a device attestation.
@@ -47,12 +45,9 @@ export const DEFAULT_CONTRACTS = {
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
-  DEFAULT_CONTRACTS.assertedToken,
+  DEFAULT_CONTRACTS.oxideToken,
   DEFAULT_CONTRACTS.oidcKeyRegistry,
   DEFAULT_CONTRACTS.sponsorFPC,
-  DEFAULT_CONTRACTS.fpcContract,
-  DEFAULT_CONTRACTS.fpcUSDContract,
-  DEFAULT_CONTRACTS.fpcEURContract,
   DEFAULT_CONTRACTS.obsidionFPC,
   DEFAULT_CONTRACTS.claimFpc,
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
@@ -69,25 +64,19 @@ export const DEFAULT_CONTRACTS_NAME = [
  * FPC Payment Types - specifies which FPC contract to use for fee payments
  */
 export enum FPCPaymentType {
-  USDC = "USDC",
-  EURC = "EURC",
   SPONSOR_FPC = "sponsorFPC",
   OBSIDION_FPC = "obsidionFPC",
   PASSWORD_FPC = "passwordFPC",
 }
 
 // Type-only import: erased at runtime; does not pull anything heavy.
-import type { ContractName, OxideEnvProfile } from "../types/index.js"
+import type { ContractName } from "../types/index.js"
 
 /**
  * Maps FPC payment type to the corresponding contract name
  */
 export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
   switch (paymentType) {
-    case FPCPaymentType.USDC:
-      return DEFAULT_CONTRACTS.fpcUSDContract
-    case FPCPaymentType.EURC:
-      return DEFAULT_CONTRACTS.fpcEURContract
     case FPCPaymentType.SPONSOR_FPC:
       return DEFAULT_CONTRACTS.sponsorFPC
     case FPCPaymentType.OBSIDION_FPC:
@@ -107,6 +96,75 @@ export enum AUTH_TYPE {
   SCHNORR = 3,
   MULTISIG = 4,
 }
+
+// ── WebAuthn PRF salt ────────────────────────────────────────────────
+
+/** Label the PRF salt is hashed from. Never sent to an authenticator itself. */
+export const MSK_PRF_SALT_LABEL = "obsidion.wallet.msk.prf.salt.v1"
+
+/**
+ * The 32-byte input every wallet master key is derived from: `SHA-256(utf8(MSK_PRF_SALT_LABEL))`,
+ * precomputed. Every account's address derives from the key this salt yields, so the bytes are
+ * protocol-fixed: a different salt silently derives a different wallet for the same passkey. A new
+ * scheme adds a v2 salt beside this one. `test/mskPrf.test.mjs` pins the bytes and the hash.
+ */
+export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
+  0xa8, 0xe5, 0x12, 0x61, 0xf6, 0xa1, 0x47, 0xfd, 0x70, 0xb4, 0x50, 0x6a, 0xc3, 0x12, 0x75, 0xc6,
+  0x12, 0x55, 0xaa, 0x40, 0x54, 0xb8, 0xfb, 0x72, 0xc1, 0x69, 0xa1, 0x80, 0x24, 0x2f, 0xbb, 0xc6,
+])
+
+// ── Passkey providers ────────────────────────────────────────────────
+
+/** Default relying-party display name in the passkey sheet; the web wallet allows an environment override. */
+export const PASSKEY_RP_NAME = "zk.money"
+
+/** All-zeros AAGUID; iCloud Keychain reports it on iOS native. */
+export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
+/** Apple iCloud Keychain, when a non-zero AAGUID is surfaced. */
+export const APPLE_ICLOUD_AAGUID = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+export const GPM_AAGUID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
+export const ONEPASSWORD_AAGUID = "bada5566-a7aa-401f-bd96-45619a55120d"
+
+/** YubiKey 5 Series with NFC; the one security key measured on iOS (prf-compat 2026-06-10). */
+export const YUBIKEY_5_SERIES_NFC_AAGUID = "d7781e5d-e353-46aa-afe2-3ca49f13332a"
+export const YUBIKEY_5_USB_A_AAGUID = "cb69481e-8ff7-4039-93ec-0a2729a154a8"
+export const YUBIKEY_5_USB_C_AAGUID = "ee882879-721c-4913-9775-3dfcce97072a"
+export const YUBIKEY_5_NFC_AAGUID = "2fc0579f-8113-47ea-b116-bb5a8db9202a"
+export const YUBIKEY_5_SERIES_AAGUID = "fa2b99dc-9e39-4257-8f92-4a30d23c4118"
+
+/** The security keys the wallet accepts: the YubiKey 5 family (FIDO MDS). */
+export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
+  YUBIKEY_5_SERIES_NFC_AAGUID,
+  YUBIKEY_5_USB_A_AAGUID,
+  YUBIKEY_5_USB_C_AAGUID,
+  YUBIKEY_5_NFC_AAGUID,
+  YUBIKEY_5_SERIES_AAGUID,
+])
+
+// ── Account wire contracts ───────────────────────────────────────────
+
+/**
+ * Label the secp256k1 bootstrap EOA is derived from the master secret under. The L1 account is
+ * CREATE2-predicted from that EOA and the claim server keys reservations by it, so a different
+ * label silently derives a different account for the same passkey.
+ */
+export const OXIDE_L1_BOOTSTRAP_KEY_LABEL = "oxide:l1-bootstrap"
+
+/** Header carrying the bootstrap key's request-auth signature for the claim server's `/domain/sign`. */
+export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
+
+/**
+ * Headers a trusted server-side caller uses to name the viewer it acts for, so the claim server's
+ * rate limiter budgets per viewer rather than per proxy.
+ */
+export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
+export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
+
+/**
+ * Prefix of the timestamped preimage the wallet personal-signs to prove bootstrap-key possession to
+ * the campaign's admission check.
+ */
+export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
 
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
@@ -182,9 +240,23 @@ export const DEFAULT_DECIMALS = 18
 export const SECONDS_IN_A_DAY = 86400n
 
 /**
+ * Seconds after deposit before a paylink becomes claimable. Create sites pass
+ * `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable immediately. The
+ * creator's refund window is independent of this and opens at creation.
+ */
+export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
+
+/**
+ * Seconds before `refundable_until` at which the wallet stops offering Cancel. The refund tx expires
+ * at `refundable_until`, so a cancel proven late is refused at send or never included. Roughly one
+ * web proof plus one slot; tune against measured prove time.
+ */
+export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
+
+/**
  * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
- * half of a deposit's cost — the relayer's L1 fee — is oxide's on-chain `DepositFeeStore` and is
- * read from there; this half has no on-chain counterpart, so it is set here.
+ * half of a deposit's cost — the relayer's L1 fee — is the `depositFee()` immutable on the SIPA
+ * implementation and is read from there; this half has no on-chain counterpart, so it is set here.
  */
 export const FEE_JUICE_FUNDING_FEE = 250000000000000000n
 
@@ -204,13 +276,23 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
   network === Network.SANDBOX ? relayerFee : relayerFee + FEE_JUICE_FUNDING_FEE
 
 /**
- * Length of the `meta` passthrough on the asserted token's `transfer` (aztec-nr's
+ * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
- * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's
- * `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
+ * wallet fills it with a versioned TLV byte stream (sdk `transferMeta.ts`); other sends are all-zero. The
+ * sdk's `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
  * the event capacity and the tokens must be recompiled.
  */
 export const TRANSFER_META_LEN = 7
+
+/**
+ * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
+ * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
+ * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would
+ * be silently dropped from the wire.
+ *
+ * X caps handles at 15 chars; the headroom is for tags claimed off the X rail.
+ */
+export const MAX_TAG_LENGTH = 32
 
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
@@ -219,9 +301,13 @@ export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META
  * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
 export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 
-/** Fixed sandbox configure-password (sandbox chains are disposable; its hash is baked into the
- * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
+/** Fixed sandbox configure-password (sandbox chains are disposable). Other tiers hold theirs in
+ * SSM (`deploy/CLAIM_FPC_PASSWORD`). */
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"
+
+/** Fixed sandbox PasswordFPC password, so the self-funded bootstrap can be exercised on a sandbox
+ * chain without an operator secret. Same disposable-chain reasoning as the ClaimFPC one above. */
+export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
 
 /**
  * ClaimFPC flat per-batch gas caps, per dimension — the budget an OPEN sponsorship policy runs on.
@@ -240,47 +326,6 @@ export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_000_000
-
-/** Deploy salts, ASCII `claim_fpc_v<n>` packed as one field. Held per network by the fallback entries
- *  below, so one network needing a fresh instance cannot move another's counterfactual. */
-export const CLAIM_FPC_SALT_V3 =
-  "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
-export const CLAIM_FPC_SALT_V4 =
-  "0x0000000000000000000000000000000000000000636c61696d5f6670635f7634"
-
-/**
- * Fallback counterfactual ClaimFPC addresses per network: the deploy salt, the poseidon2 hash of
- * the tier's configure password, and the address those two fix together with the current claim_fpc
- * class. Oxide seeds the salt and publishes `(fpcBeneficiary, fpcBeneficiarySalt)` in their env
- * manifest, and `resolveClaimFpcPin` (backend) prefers that pair; these entries cover manifests
- * predating it. Guarded twice: the sdk's `claimFpcAddressPin` test recomputes each entry from the
- * freshly built artifact (a contract, salt or password change moves the address and fails it), and
- * both deploy paths refuse a counterfactual that diverges from whichever source they resolved.
- */
-export const CLAIM_FPC_ADDRESS_PINS: Partial<
-  Record<Network, { salt: string; passwordHash: string; address: string }>
-> = {
-  [Network.SANDBOX]: {
-    salt: CLAIM_FPC_SALT_V3,
-    passwordHash: "0x25f049a9a0822bed12e1ebee30d3d36497e7c6fe5befbd4075f5fc5a04ef22fa",
-    address: "0x1a86dafa91013f24d460463ffd5ec73a5452b51d7b82362d8e1affcd9fe3e14b",
-  },
-  // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this). On v4 because oxide moved
-  // the staging AccountRegistry + OxideAccountFactory, and the eligibility constants ClaimFPC
-  // binds to them are immutable once configured.
-  [Network.TESTNET]: {
-    salt: CLAIM_FPC_SALT_V4,
-    passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x1c8226711be1a947f4d1cc3261a5d42087d082852df74652ab18aba6daaf1644",
-  },
-  // Mainnet reuses the staging password but keeps its own salt: the address preimage carries no
-  // chain id, so a shared salt makes every staging redeploy move mainnet's counterfactual too.
-  [Network.MAINNET]: {
-    salt: CLAIM_FPC_SALT_V3,
-    passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x1dfffeaa2377670665e5b02440533658fbf9b45b1579a4aef97317404e0027fd",
-  },
-}
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -301,7 +346,7 @@ export function tokenDecimalsForNetwork(network: Network): number {
   return decimals
 }
 
-/** Display symbol for the wallet's single asset. Never a `ContractName` — that is `assertedToken`. */
+/** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
 /**
@@ -321,11 +366,11 @@ export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
  * Client-quote defaults for the registration floor + fee, in the fee token's base units. The
  * AUTHORITATIVE values are the claim server's signed terms, then the RegistrationController's
  * immutable schedule read on-chain; these constants only answer before those resolve or when they
- * fail. Held to the campaign spec: activation deposit $10 minimum plus a $5 tag fee — the $15
- * unearned activation total — with an earned tag signing the fee away (the $10 minimum stays).
+ * fail. Held to the campaign spec: activation deposit $5 minimum plus a $10 tag fee — the $15
+ * unearned activation total — with an earned tag signing the fee away (the $5 minimum stays).
  */
-export const REGISTRATION_MIN = 10n * 10n ** 18n
-export const REGISTRATION_FEE = 5n * 10n ** 18n
+export const REGISTRATION_MIN = 5n * 10n ** 18n
+export const REGISTRATION_FEE = 10n * 10n ** 18n
 
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
@@ -334,6 +379,27 @@ export const REGISTRATION_FEE = 5n * 10n ** 18n
  * consent signature, so it cannot be swapped by a relayer. Overridable per deployment.
  */
 export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
+
+/**
+ * What a swap-on-withdraw escrow offers whoever deploys it and runs the swap, in the 18-dec token
+ * above.
+ *
+ * This IS that relayer's whole payout: `SwapEscrowFactory.deploy` pays the tip to `msg.sender` and
+ * `OperationExecutor` sweeps its own post-call balance, so a zero tip is unprofitable under every
+ * policy and the swap never runs. It is an immutable clone arg in the escrow's CREATE2 address, so
+ * it is fixed per withdrawal at plan time and each record persists the value its escrow committed
+ * to — changing this constant cannot orphan escrows already in flight.
+ *
+ * A wallet constant, like WITHDRAW_PROCESSOR_TIP: both are flat amounts agreed with oxide out of
+ * band, and neither belongs in the deployment manifest. Under-pricing degrades rather than strands
+ * — `deploy` is permissionless and pays its caller, so the user can always self-execute and keep
+ * the tip.
+ *
+ * Sized for the sandbox, whose anvil break-even is a few DAI. Mainnet needs a value priced off L1
+ * gas for a deploy-and-swap; that calibration is due when oxide first publishes `swapEscrowFactory`
+ * in a mainnet manifest, which is the only thing that can offer the route there.
+ */
+export const SWAP_ON_WITHDRAW_RELAYER_TIP = 5_000_000_000_000_000_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 
@@ -364,7 +430,7 @@ export const L1_CHAIN_ID = {
   MAINNET: 1,
 }
 
-/** Network → L1 chain id. The only per-network PXE/L1 axis (DESIGN.md §5.7). */
+/** Network → L1 chain id. The only per-network PXE/L1 axis. */
 export const L1_CHAIN_ID_BY_NETWORK: Record<Network, number> = {
   [Network.SANDBOX]: L1_CHAIN_ID.LOCAL,
   [Network.TESTNET]: L1_CHAIN_ID.SEPOLIA,
@@ -423,68 +489,15 @@ export const AZTEC_API_KEY_HEADER = "x-api-key"
 // node is open, which is what sandbox is.
 export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 
-// ── Registry URLs ────────────────────────────────────────────────────
-
-export const ADDRESS_REGISTRY_URL =
-  _env("ADDRESS_REGISTRY_URL") || "https://addresses.zk.money/addresses/latest.json"
-
 // ── Oxide env-registry ───────────────────────────────────────────────
-// Builds bake ONLY this pointer (manifest URL + pinned version key); the
-// oxide-owned values behind it (enclaveUrl, portal, token, l2Token) roll at
-// runtime and are fetched as one atomic tuple by OxideEnvRegistryClient in
-// @obsidion/contracts.
-//
-// "v5" is the canonical post-cutover stream (its tuple's rollupVersion matches
-// the canonical GENERATIONS entry); "v4" is the frozen band's stream, still
-// read by the migration exit. The manifest's other keys (vtest, mitch, alvaro)
-// are personal dev streams: never pin those, and never follow "latest".
-//
-// dev.json must NEVER ship in a released binary — wallet-mobile's release
-// guard throws on it in non-dev builds. staging.json is the shipped manifest;
-// dev.json is reachable only via the local-smoke escape hatch in
-// wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
-export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
-  // `version` and `expectedGitSha` here are FALLBACKS: wallet-mobile derives both from the
-  // canonical GENERATIONS entry (same rule boot uses), so the manifest band always matches the
-  // booted rollup and cutover needs no edit here. Per-band shas live on the GENERATIONS entries.
-  [Network.TESTNET]: {
-    manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
-    version: "v5",
-  },
-  // Only testnet has a baked default. Sandbox uses the local-smoke override;
-  // mainnet's profile is env-supplied (EXPO_PUBLIC_OXIDE_*_MAINNET, Design B),
-  // so neither is baked here.
-}
 
-// Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by
+// Mainnet a1 values the app supplies itself — the prod.v4.json entry leaves them zero/empty by
 // design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on
 // every chain); ensDomain is the naming domain the wallet composes tags under.
 // Deployment-invariant, so safe to pin here; the tradeoff is one-way — a change
 // only ships via an app release, not a manifest rotation.
 export const MAINNET_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
 export const MAINNET_ENS_DOMAIN = "zk.money"
-
-// The `dev` env profile — oxide's live v4 deployment on Sepolia. It is NOT in
-// OXIDE_ENV_PROFILES (that map holds the shipped per-network default, staging);
-// it is selected only when EXPO_PUBLIC_OXIDE_ENV=dev (wallet-mobile config.ts),
-// and the release guard blocks it from a shipped binary unless the local-smoke
-// escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
-// `expectedGitSha` is the FULL 40-char deploy sha of the deployed STAGING cut; the
-// boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
-// against it full-to-full. This dev override carries the v4 staging cut (the
-// shipped testnet profile pins the v5 stream's own cut); each moves only when
-// its deployment rolls.
-// The `vendor/oxide` pin is separate: it may sit on a NEWER deploy cut than
-// this sha when that cut is interface-identical (same contract sources → same
-// class-ids/VKs), which serves multiple live deployments from one pin (§5.5).
-// So do NOT sync these shas to the vendor pin — bump each only when its own
-// deployment rolls. dev.json may deploy a different cut, in which case a dev
-// boot fires the drift WARN by design.
-export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
-  manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
-  version: "v5",
-  expectedGitSha: "49f7819abbe323170efcfcc205aa7a3ac8d35669",
-}
 
 // ── Service ports ────────────────────────────────────────────────────
 // Default ports for backend services. Each service composes
@@ -496,26 +509,10 @@ export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
 // blocklist, so browsers AND undici `fetch` refuse them outright.
 
 export const SERVICE_PORTS = {
-  senderDiscovery: 5050,
   accountService: 8060,
   zkmoneyApi: 5070,
-  addressRegistry: 8082,
   configService: 8083,
 } as const
-
-// ── BEGIN AUTO-GEN: contract class ids ──
-// AUTO-GENERATED by packages/backend/src/paylinkCodegen.ts. Do NOT add imports or
-// runtime computation inside this section — the regenerator rewrites it
-// verbatim and only inert literals survive. Refresh via
-// `pnpm recompile:paylinks` from packages/backend (class ids change only
-// when the paylink Noir source changes).
-
-export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
-  paylinkEmail: "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
-  paylinkSplit: "0x1f1f76a769a74d7c6d53e75bef5ba6450547964255a7f329d004fa0dcdac14eb",
-}
-// ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
 // AUTO-GENERATED by packages/backend/src/paylinkCodegen.ts (refreshZkJwtVkeyHash). The zkJWT

@@ -15,8 +15,6 @@ export {
   type BuildXmtpBindingArgs,
 } from "./xmtpBinding.js"
 
-export { AztecSendTransferCodec, AztecSendTransferContentTypeId } from "./AztecSendTransferCodec.js"
-
 export { ConnectBackCodec, ConnectBackContentTypeId } from "./ConnectBackCodec.js"
 
 export {
@@ -25,12 +23,9 @@ export {
 } from "./AztecPaymentRequestCodec.js"
 
 export {
-  AztecSendTransferContentSchema,
   CodecDecodeError,
   ConnectBackContentSchema,
   CONNECT_BACK_UUID_MAX_LEN,
-  CONNECT_BACK_TAG_MAX_LEN,
-  CONNECT_BACK_TAG_REGEX,
   AztecPaymentRequestContentSchema,
   PAYMENT_REQUEST_ID_MAX_LEN,
   PAYMENT_REQUEST_LINK_MAX_LEN,
@@ -45,7 +40,6 @@ export {
   GROUP_SETTLEMENT_EDGE_MAX,
   GROUP_SPLIT_KINDS,
   GROUP_TAG_MAX_LEN,
-  type AztecSendTransferContent,
   type ConnectBackContent,
   type AztecPaymentRequestContent,
   type AztecPotSignatureContent,
@@ -59,11 +53,6 @@ export {
 } from "./types.js"
 
 export {
-  buildAztecSendTransfer,
-  type BuildAztecSendTransferArgs,
-} from "./buildAztecSendTransfer.js"
-
-export {
   buildConnectBack,
   CONNECT_BACK_VERSION,
   type BuildConnectBackArgs,
@@ -71,7 +60,6 @@ export {
 
 export {
   buildPaymentRequest,
-  buildPaymentRequestFulfilled,
   buildPaymentRequestDeclined,
   buildPaymentRequestAccepted,
   buildPotSignature,
@@ -85,7 +73,6 @@ export {
   groupSettledRequestId,
   groupSettlementRequestId,
   type BuildPaymentRequestArgs,
-  type BuildPaymentRequestFulfilledArgs,
   type BuildPaymentRequestDeclinedArgs,
   type BuildPaymentRequestAcceptedArgs,
   type BuildPotSignatureArgs,

@@ -5,23 +5,24 @@
  * the browser has no share sheet).
  *
  * On a creator paylink row the status is the link's own lifecycle, in the words the feed row uses.
- * It starts from the stored row (front-core's paylinkStatusFor) and refreshes against the chain on
- * open — web runs no claim reconciler, so the stored isClaimed flag only knows self-claims.
+ * It starts from the stored row (front-core's paylinkStatusFor); opening rechecks the chain through
+ * the shared claim reconciler, whose flip updates the feed row and this sheet together.
  *
- * A creator row whose escrow is still spendable also carries its recovery: "Reclaim funds" for an
- * expired email link, "Cancel link" for a direct one inside its window (`creatorLinkActions.ts`).
+ * A creator paylink row whose escrow is still spendable also carries its recovery: "Cancel paylink"
+ * during the grace window, "Reclaim funds" once the claim window has closed (`creatorLinkActions.ts`).
  * The gate reads the refreshed status, so a link the refresh shows claimed offers neither, and stays
  * inert while that refresh is in flight.
  */
 import { useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { truncateMiddle, type PaylinkStatusKind } from "@obsidion/front-core"
+import { globalEventEmitter, truncateMiddle, type PaylinkStatusKind } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
   Icon,
   IconCircle,
   PrimaryGradientButton,
+  Spinner,
   StatusBadge,
   avatarColors,
   type StatusBadgeStyle,
@@ -35,16 +36,12 @@ import {
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
-import { viewLink } from "../../features/paylink/sponsoredPaylink"
+import { usePolledChainSeconds } from "../../features/paylink/chainTime"
+import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { HashRow } from "../detailRows"
 import { useCopy } from "../hooks"
-import {
-  activityStatusLabel,
-  linkFragmentOf,
-  mergePaylinkLiveStatus,
-  type ActivityRowView,
-} from "./activityView"
+import { activityStatusLabel, linkFragmentOf, type ActivityRowView } from "./activityView"
 
 // Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
 const PAYLINK_BADGE_STYLE: Record<PaylinkStatusKind, StatusBadgeStyle> = {
@@ -84,29 +81,35 @@ export function TxDetailModal({
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
   const [linkStatus, setLinkStatus] = useState(row.paylinkStatus)
   const [checking, setChecking] = useState(false)
-  const [chainNow, setChainNow] = useState<number>()
-  // Captured at the tap, so the sheet survives the status refreshing under it.
-  const [recovering, setRecovering] = useState<CreatorLinkAction | null>(null)
+  // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
+  // them while the sheet is open, and stays withheld until the tip has been read.
+  const chainNow = usePolledChainSeconds(deps?.wallet.node)
+  // Captured at the tap: the sheet follows its row, and a refund scrubs that row's link as it
+  // lands, so the recovery modal must not depend on what the row carries afterwards.
+  const [recovering, setRecovering] = useState<{
+    action: CreatorLinkAction
+    fragment: string
+    paylinkRow: NonNullable<ActivityRowView["paylinkRow"]>
+    amount: string
+    createdMs: number
+  } | null>(null)
+
+  // A status the row itself now carries (refunded, claimed) wins over the one it opened with.
+  useEffect(() => setLinkStatus(row.paylinkStatus), [row.paylinkStatus])
 
   useEffect(() => {
-    const rowStatus = row.paylinkStatus
-    if (!deps || !fragment || !rowStatus) return
+    const { txHash } = row
+    if (!txHash || !row.paylinkStatus) return
     let cancelled = false
+    const onClaimed = (d: { txHash: string }) => d.txHash === txHash && setLinkStatus("claimed")
+    globalEventEmitter.onPaylinkClaimed(onClaimed)
     setChecking(true)
-    // The claim window is defined in chain time (the contract checks block time at inclusion), so
-    // the recovery gate prefers the tip and falls back to the wall clock only while it is unread.
-    void Promise.resolve(deps.wallet.node?.getBlock("latest" as never))
-      .then((b) => !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)))
-      .catch(() => {})
-    viewLink(deps, fragment)
-      .then((l) => !cancelled && setLinkStatus(mergePaylinkLiveStatus(rowStatus, l.status)))
-      // Transport failure — the row-derived status stands.
-      .catch(() => {})
-      .finally(() => !cancelled && setChecking(false))
+    void recheckPaylinkClaim(txHash).finally(() => !cancelled && setChecking(false))
     return () => {
       cancelled = true
+      globalEventEmitter.offPaylinkClaimed(onClaimed)
     }
-  }, [deps, fragment, row.paylinkStatus])
+  }, [row.txHash, row.paylinkStatus])
 
   const config = getConfig()
   const explorerUrl = row.txHash ? l2TxUrl(config.network, config.nodeUrl, row.txHash) : null
@@ -128,24 +131,24 @@ export function TxDetailModal({
       : "awaitingClaim"
 
   const recovery =
-    row.paylinkRow && linkStatus
+    row.paylinkRow && linkStatus && chainNow != null
       ? creatorLinkAction(row.paylinkRow, {
-          nowSec: chainNow ?? Math.floor(Date.now() / 1000),
+          nowSec: chainNow,
           liveStatus: linkStatus,
           account: deps?.account.getAddress().toString(),
         })
       : null
 
-  if (recovering && fragment && row.paylinkRow) {
-    const token = row.paylinkRow.token
+  if (recovering) {
     return (
       <LinkRecoverModal
-        action={recovering}
+        action={recovering.action}
         deps={deps}
-        fragment={fragment}
-        amount={token ? `${token.amount} ${token.symbol}` : row.amount}
-        createdMs={row.timestampMs}
-        untilClaimableSec={row.paylinkRow.untilClaimable}
+        fragment={recovering.fragment}
+        amount={recovering.amount}
+        createdMs={recovering.createdMs}
+        untilClaimableSec={recovering.paylinkRow.untilClaimable}
+        refundableUntilSec={recovering.paylinkRow.refundableUntil}
         onClose={onClose}
       />
     )
@@ -228,6 +231,16 @@ export function TxDetailModal({
       />
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
+      {/* A link exists before its deposit lands; the proof runs in this tab, so leaving kills it. */}
+      {isLink && pending && (
+        <div className="ww-txd__notice ww-txd__notice--live" role="status">
+          <Spinner size={14} />
+          <span>
+            Your link is ready to share. The deposit behind it is still being proved in this tab —
+            keep the tab open until the status reads sent, or the link will have nothing to pay out.
+          </span>
+        </div>
+      )}
 
       {isLink ? (
         <div className="ww-txd__card">
@@ -297,12 +310,21 @@ export function TxDetailModal({
               </span>
             </div>
           </div>
-          {recovery && (
+          {recovery && fragment && row.paylinkRow && (
             <PrimaryGradientButton
               title={recovery === "reclaim" ? "Reclaim funds" : "Cancel paylink"}
               buttonStyle="danger"
               isDisabled={checking}
-              onClick={() => setRecovering(recovery)}
+              onClick={() => {
+                const token = row.paylinkRow?.token
+                setRecovering({
+                  action: recovery,
+                  fragment,
+                  paylinkRow: row.paylinkRow!,
+                  amount: token ? `${token.amount} ${token.symbol}` : row.amount,
+                  createdMs: row.timestampMs,
+                })
+              }}
             />
           )}
         </>

@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 import { useState } from "react"
 import { formatUnits, parseUnits, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
@@ -133,6 +134,7 @@ export function DepositFromWalletModal({
       })
       fireEvent("deposit_funded", {
         duration_ms: elapsed(),
+        funding: "wallet",
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
     } catch (e) {
@@ -210,104 +212,103 @@ export function DepositFromWalletModal({
     )
 
   return (
-    <div className="ww-modal-overlay" onClick={dismiss}>
-      <div className="ww-modal ww-deposit-warning ww-fund" onClick={(e) => e.stopPropagation()}>
-        <div className="ww-deposit-warning__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
-        </div>
-        <span className="ww-deposit__connect-icon">
-          <Icon name="coins" size={24} color="#fff" />
-        </span>
+    <Modal variant="bare" label="Deposit from wallet" className="ww-deposit-warning ww-fund" onClose={phase === "depositing" ? undefined : onClose}>
+      <div className="ww-deposit-warning__close">
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+      </div>
+      <span className="ww-deposit__connect-icon">
+        <Icon name="coins" size={24} color="#fff" />
+      </span>
 
-        {phase === "form" ? (
-          <>
-            <div>
-              <GradientText size={24} weight={700}>
-                Deposit from {bridgeMode ? "your browser" : l1.walletName ?? "wallet"}
-              </GradientText>
-              <div className="ww-fund__addr">{l1.account ? shortAddr(l1.account) : ""}</div>
-            </div>
-            <div className="ww-fund__fields">
-              <span className="ww-fund__label">Amount</span>
-              <label className="ww-deposit__input ww-fund__amount">
-                <span>
-                  <input
-                    inputMode="decimal"
-                    placeholder={`Minimum ${usdFigure(String(minimum))}`}
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                  <small>
-                    {overspent
-                      ? `Not enough funds — your wallet holds ${ceiling!.display}`
-                      : `$${valid ? parsed : 0}`}
-                  </small>
-                </span>
-                <span className="ww-deposit__pill">
+      {phase === "form" ? (
+        <>
+          <div>
+            <GradientText size={24} weight={700}>
+              Deposit from {bridgeMode ? "your browser" : l1.walletName ?? "wallet"}
+            </GradientText>
+            <div className="ww-fund__addr">{l1.account ? shortAddr(l1.account) : ""}</div>
+          </div>
+          <div className="ww-fund__fields">
+            <span className="ww-fund__label">Amount</span>
+            <label className="ww-deposit__input ww-fund__amount">
+              <span>
+                <input
+                  aria-label="Amount"
+                  inputMode="decimal"
+                  placeholder={`Minimum ${usdFigure(String(minimum))}`}
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+                <small>
+                  {overspent
+                    ? `Not enough funds — your wallet holds ${ceiling!.display}`
+                    : `$${valid ? parsed : 0}`}
+                </small>
+              </span>
+              <span className="ww-deposit__pill">
+                <img src={token.icon} alt="" width={16} height={16} />
+                {token.symbol}
+              </span>
+            </label>
+            <div className="ww-deposit__facts">{breakdown}</div>
+            {l1.account && !cleared && (
+              <ScreeningNotice
+                verdict={verdict}
+                checkingCopy="Checking your wallet…"
+                blockedFallback="This wallet can't be used to deposit. Connect a different one."
+                errorCopy="Couldn't verify your wallet."
+                onRetry={rescreen}
+              />
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div>
+            <GradientText size={32} weight={700}>
+              {usdFigure(amount)}
+            </GradientText>
+            <div className="ww-fund__addr">Deposit</div>
+          </div>
+          <div className="ww-fund__fields">
+            <div className="ww-deposit__facts">
+              <div className="ww-deposit__fact">
+                <span>From</span>
+                <b>{from}</b>
+              </div>
+              <div className="ww-deposit__fact">
+                <span>Token</span>
+                <b>
                   <img src={token.icon} alt="" width={16} height={16} />
                   {token.symbol}
-                </span>
-              </label>
-              <div className="ww-deposit__facts">{breakdown}</div>
-              {l1.account && !cleared && (
-                <ScreeningNotice
-                  verdict={verdict}
-                  checkingCopy="Checking your wallet…"
-                  blockedFallback="This wallet can't be used to deposit. Connect a different one."
-                  errorCopy="Couldn't verify your wallet."
-                  onRetry={rescreen}
-                />
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <div>
-              <GradientText size={32} weight={700}>
-                {usdFigure(amount)}
-              </GradientText>
-              <div className="ww-fund__addr">Deposit</div>
-            </div>
-            <div className="ww-fund__fields">
-              <div className="ww-deposit__facts">
-                <div className="ww-deposit__fact">
-                  <span>From</span>
-                  <b>{from}</b>
-                </div>
-                <div className="ww-deposit__fact">
-                  <span>Token</span>
-                  <b>
-                    <img src={token.icon} alt="" width={16} height={16} />
-                    {token.symbol}
-                  </b>
-                </div>
-                <div className="ww-deposit__fact">
-                  <span>Network</span>
-                  <b>
-                    <img src={ethIcon} alt="" width={16} height={16} />
-                    Ethereum (ERC20)
-                  </b>
-                </div>
-                {breakdown}
+                </b>
               </div>
-              {stage === "awaiting-browser" && submitUrl && (
-                <p className="ww-deposit__note">
-                  A page opened in your regular browser at <code>{submitUrl}</code> —{" "}
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-deposit__link"
-                    onClick={() => copy(submitUrl)}
-                  >
-                    {copied ? "copied" : "copy link"}
-                  </button>{" "}
-                  and open it there yourself if nothing appeared.
-                </p>
-              )}
+              <div className="ww-deposit__fact">
+                <span>Network</span>
+                <b>
+                  <img src={ethIcon} alt="" width={16} height={16} />
+                  Ethereum (ERC20)
+                </b>
+              </div>
+              {breakdown}
             </div>
-          </>
-        )}
-        {button}
-      </div>
-    </div>
+            {stage === "awaiting-browser" && submitUrl && (
+              <p className="ww-deposit__note">
+                A page opened in your regular browser at <code>{submitUrl}</code> —{" "}
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit__link"
+                  onClick={() => copy(submitUrl)}
+                >
+                  {copied ? "copied" : "copy link"}
+                </button>{" "}
+                and open it there yourself if nothing appeared.
+              </p>
+            )}
+          </div>
+        </>
+      )}
+      {button}
+    </Modal>
   )
 }

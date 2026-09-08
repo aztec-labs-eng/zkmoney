@@ -37,10 +37,16 @@ export function filterContacts(contacts: ContactRow[], query: string): ContactRo
 }
 
 /** Inline registry resolution fires only when the query has no exact local match (san
- *  already-saved tag surfaces as its directory row, never as a duplicate add offer). */
-export function shouldResolveInline(contacts: ContactRow[], query: string): boolean {
+ *  already-saved tag surfaces as its directory row, never as a duplicate add offer). The user's
+ *  own tag never resolves — it must not surface as an add offer. */
+export function shouldResolveInline(
+  contacts: ContactRow[],
+  query: string,
+  ownTag?: string,
+): boolean {
   const tag = normalizeTag(query)
   if (!tag) return false
+  if (ownTag && normalizeTag(ownTag) === tag) return false
   return !contacts.some((c) => c.tag === tag || c.id === tag)
 }
 
@@ -55,9 +61,10 @@ export function inlinePanelState(
   contacts: ContactRow[],
   query: string,
   lastResolved: InlineResolveResult | null,
+  ownTag?: string,
 ): InlinePanelState {
   const tag = normalizeTag(query)
-  if (!tag || !shouldResolveInline(contacts, query)) return { kind: "none" }
+  if (!tag || !shouldResolveInline(contacts, query, ownTag)) return { kind: "none" }
   if (!lastResolved || lastResolved.tag !== tag || lastResolved.status === "resolving") {
     return { kind: "looking-up", tag }
   }
@@ -68,9 +75,10 @@ export function inlinePanelState(
 /** Resolve a detail-route param (directory row id, tag, or address) to its stored entry. */
 export function findContactEntry(entries: Contact[], idOrTag: string): Contact | undefined {
   const needle = decodeURIComponent(idOrTag)
+  const tag = normalizeTag(needle)
   return entries.find(
     (e) =>
-      e.tag === needle ||
+      e.tag === tag ||
       e.address.toLowerCase() === needle.toLowerCase() ||
       (isPaymentContactEntry(e) && contactRowFromEntry(e).id === needle),
   )

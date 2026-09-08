@@ -19,13 +19,18 @@ let service: FpcRefuelService | undefined
 async function resolveFpc(contractService: ContractService): Promise<FpcRefuelTarget | undefined> {
   const address = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
   if (!address) return undefined
-  const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
+  const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc, address)
   return { address, artifact }
 }
 
 export function maybeRefuelFpc(deps: {
   wallet: ObsidionWallet
   contractService: ContractService
+  /**
+   * The FPC that sponsored the flow — each portal generation's L1 funder deposits to its own
+   * FPC, so a retired-generation sponsor refuels its own instance. Omitted: the current one.
+   */
+  fpc?: FpcRefuelTarget
 }): void {
   try {
     const config = getConfig()
@@ -38,7 +43,9 @@ export function maybeRefuelFpc(deps: {
     )
     // `void` on a rejecting promise escapes the catch below as an unhandled rejection, which is
     // how a refuel failure reached the user despite this being best-effort.
-    service.maybeRefuel().catch((error) => console.warn("[fpcRefuel] refuel failed:", error))
+    service
+      .maybeRefuel(deps.fpc)
+      .catch((error) => console.warn("[fpcRefuel] refuel failed:", error))
   } catch (error) {
     console.warn("[fpcRefuel] skipped:", error)
   }

@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react"
 import { useAccount, useSignMessage } from "wagmi"
 import type { Hex } from "viem"
-import verifyCoinsZk from "../assets/verify-coins-zk.png"
-import verifyCoinsAztec from "../assets/verify-coins-aztec.png"
+import verifyCoinsZk from "../assets/verify-coins-zk.webp"
+import verifyCoinsAztec from "../assets/verify-coins-aztec.webp"
 import iconAztec from "../assets/icon-aztec.svg"
-import badgeSuccess from "../assets/badge-success.png"
+import badgeSuccess from "../assets/badge-success.webp"
 import confettiPng from "../assets/confetti.png"
 import { AddressInput, type LookupState } from "../components/AddressInput"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { Modal, PrivacyBanner, Spinner } from "../components/Modal"
+import { ReportErrorLink } from "../components/ReportError"
 import { SIGN_MESSAGE } from "../../lib/eligibility/constants"
 import { generateProof } from "../../lib/eligibility/prover"
 import { recoverSignerAddress } from "../../lib/eligibility/prover/inputs"
@@ -69,7 +70,7 @@ type Step =
   | { id: "proving" }
   | { id: "submitting" }
   | { id: "success" }
-  | { id: "error"; message?: string }
+  | { id: "error"; message?: string; cause?: unknown }
   | { id: "claimed" }
 
 const BUSY_LABEL: Record<"signing" | "proving" | "submitting", string> = {
@@ -261,8 +262,8 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
       } else {
         setStep({ id: "claimed" })
       }
-    } catch {
-      setStep({ id: "error" })
+    } catch (err) {
+      setStep({ id: "error", cause: err })
     }
   }
 
@@ -354,6 +355,11 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
           <h2>Something went wrong</h2>
           <p>{step.message ?? "We failed to verify the signature. Try again shortly."}</p>
           <GlassPill onClick={() => setStep({ id: "entry" })}>Close</GlassPill>
+          <ReportErrorLink
+            context="campaign:eligibility"
+            title="Eligibility claim failed"
+            error={step.cause ?? step.message ?? "eligibility claim failed"}
+          />
         </div>
       </Modal>
     )

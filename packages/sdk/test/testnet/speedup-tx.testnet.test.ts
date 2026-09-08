@@ -6,14 +6,14 @@
  * fresh keys per run, no L1 fee juice required.
  *
  * Run:
- *   pnpm --prefix packages/backend/address-registry start
- *   pnpm --prefix packages/sdk vitest run test/testnet/speedup-tx.testnet.test.ts
+ *   OXIDE_MANIFEST_URL=<oxide staging.v4.json> OXIDE_PORTAL=<portal> \
+ *     pnpm --prefix packages/sdk vitest run test/testnet/speedup-tx.testnet.test.ts
  *   #    (TESTNET_SKIP=1 disables in CI; TESTNET_FULL_SPEEDUP=1 opts into the
  *   #     long setup-then-speedup test that submits a real testnet tx.)
  */
 import { describe, it, beforeAll, afterAll, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -99,6 +99,7 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
           walletFeePaymentMethod: setup.sponsoredFeePaymentMethod,
           gasSettings: GasSettings.fallback({
             maxFeesPerGas: (await setup.wallet.node.getCurrentMinFees()).mul(2n),
+            gasLimits: Gas.from((await setup.wallet.node.getNodeInfo()).txsLimits.gas),
           }),
           accountFeePaymentMethodOptions: 0 /* EXTERNAL */,
         } as any,
@@ -164,6 +165,7 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
           walletFeePaymentMethod: setup.sponsoredFeePaymentMethod,
           gasSettings: GasSettings.fallback({
             maxFeesPerGas: (await setup.wallet.node.getCurrentMinFees()).mul(2n),
+            gasLimits: Gas.from((await setup.wallet.node.getNodeInfo()).txsLimits.gas),
           }),
           accountFeePaymentMethodOptions: 0,
         } as any,

@@ -6,6 +6,10 @@
 # /obsidion/<env>/<service>/ so the secrets loader and validate-secrets.sh manifest never see it.
 locals {
   oidc_jwk_cron_state_param = "/obsidion/${var.env}/state/oidc-jwk-cron/jwks"
+
+  # The cron boots from a profile document, so a tier that runs it needs the store that serves one.
+  # Empty when the store is off, which the precondition below rejects before anything applies.
+  config_profile_url = var.enable_config_service ? "${module.config_service[0].profiles_base_url}${var.config_profile_id}.json" : ""
 }
 
 module "oidc_jwk_cron" {
@@ -29,13 +33,14 @@ module "oidc_jwk_cron" {
   schedule_expression = "cron(0 * * * ? *)"
 
   env = {
-    NETWORK                 = var.l2_network
-    OBSIDION_SECRETS_SOURCE = "aws"
-    OBSIDION_TIER           = var.env
-    AWS_REGION              = var.aws_region
-    ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
-    ONE_SHOT                = "true"
-    JWKS_STATE_PARAM        = local.oidc_jwk_cron_state_param
+    NETWORK                    = var.l2_network
+    OBSIDION_SECRETS_SOURCE    = "aws"
+    OBSIDION_TIER              = var.env
+    AWS_REGION                 = var.aws_region
+    CONFIG_PROFILE_URL         = local.config_profile_url
+    CONFIG_EXPECTED_PROFILE_ID = var.config_expected_profile_id
+    ONE_SHOT                   = "true"
+    JWKS_STATE_PARAM           = local.oidc_jwk_cron_state_param
   }
 
   # ADMIN_SECRET_KEY + FPC_PASSWORD come from the common bundle.
@@ -63,4 +68,13 @@ resource "aws_iam_role_policy" "oidc_jwk_cron_state" {
   name   = "jwks-state-param"
   role   = module.oidc_jwk_cron[0].task_role_name
   policy = data.aws_iam_policy_document.oidc_jwk_cron_state[0].json
+
+  # This resource exists exactly when the cron does, so it carries the cron's own input contract.
+  # A `check` block would only warn, and a warning still applies a task that cannot boot.
+  lifecycle {
+    precondition {
+      condition     = var.enable_config_service
+      error_message = "enable_oidc_jwk_cron requires enable_config_service: the cron reads its node URL and contract addresses from a config profile served by that store."
+    }
+  }
 }

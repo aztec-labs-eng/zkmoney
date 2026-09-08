@@ -83,20 +83,6 @@ export function linkFragmentOf(paylink: string): string | null {
   return i >= 0 && i < paylink.length - 1 ? paylink.slice(i + 1) : null
 }
 
-/**
- * Fold a live chain check (`viewLink`: nullifier spent) into the row-derived status.
- * Refunded/migrated row flags win — a refund spends the same nullifier as a claim, so a spent
- * nullifier must not read as "Claimed" on those rows. A live "unclaimed" keeps the row's expired label.
- */
-export function mergePaylinkLiveStatus(
-  rowStatus: PaylinkStatusKind,
-  live: "claimed" | "unclaimed",
-): PaylinkStatusKind {
-  if (rowStatus === "refunded" || rowStatus === "migrated") return rowStatus
-  if (live === "claimed") return "claimed"
-  return rowStatus === "expired" ? "expired" : "awaitingClaim"
-}
-
 /** On-chain funder + funding tx for the deposit detail sheet. Prefers the Transfer sender. */
 export function depositAttribution(record: SIPADepositRecord): {
   funder?: string
@@ -245,11 +231,15 @@ export function txNoteFor(row: ActivityRowView, requests: PaymentRequest[]): str
   return requests.find((r) => r.fulfillmentTxHash?.toLowerCase() === hash)?.note || undefined
 }
 
-/** Projects TransactionStorage rows to enriched activity rows, newest first. */
+/**
+ * Projects TransactionStorage rows to enriched activity rows, newest first. `nowSec` is chain
+ * time; while it is unknown no creator recovery is offered (the contract gates on block time, not
+ * the wall clock).
+ */
 export function buildActivityRows(
   transactions: Transaction[],
   directory: TxContactDirectory,
-  nowSec: number = Math.floor(Date.now() / 1000),
+  nowSec?: number,
 ): ActivityRowView[] {
   return transactions
     .filter(isVisibleActivityRow)
@@ -290,11 +280,12 @@ export function buildActivityRows(
       }
 
       const paylinkStatus = isPaylinkCreate
-        ? paylinkStatusFor(tx as PaylinkTransaction, nowSec)
+        ? paylinkStatusFor(tx as PaylinkTransaction, nowSec ?? Math.floor(Date.now() / 1000))
         : undefined
-      const creatorAction = paylinkStatus
-        ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
-        : null
+      const creatorAction =
+        paylinkStatus && nowSec != null
+          ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
+          : null
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
       return {
         id: tx.txHash || tx.queueId || String(tx.timestamp),

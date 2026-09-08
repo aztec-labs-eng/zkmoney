@@ -1,23 +1,17 @@
-// Pure validation + extraction for oxide's hosted env-registry manifest
-// (schema v2 or v3). Lives in the leaf package so every consumer shares ONE
-// canonical validator with zero `@aztec/*` runtime weight:
+// Pure validation + extraction for oxide's hosted deployment-env manifest (schema v4: one
+// self-contained `Deployment` entry per portal). Lives in the leaf package so every consumer
+// shares ONE canonical validator with zero `@aztec/*` runtime weight:
 //   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
-//   - the address-registry `sync-from-oxide` patcher
-//   - the standalone web-faucet Vercel function
+//   - front-core's loadOxideManifestTuple (wallet-side fetch seam)
+//   - account-service's own loader (backend-side; cannot take front-core's weight)
 //
-// The manifest's `versions.<pinned>.current` block carries the ATOMIC tuple:
-// attestation couples `enclaveUrl` ↔ `portal` ↔ `pcr0` (the enclave is verified
-// against the on-chain portal binding), so consumers must never mix that triple
-// across tuples or sources, and it is read ONLY from `current` — `history[]`
-// entries point at dead enclaves within hours. Schema v2's `dev.json`
-// additionally relocated the deployment-wide `token` / `certManager` /
-// `nitroValidator` into a top-level `shared` block (sibling of `versions`);
-// those three are sourced `shared ?? current` (the `current` fallback covers
-// `staging.json`'s flat layout) and are safe to take from `shared` within the
-// same manifest fetch because they are not part of the enclave↔portal↔pcr0
-// attestation triple.
+// The pinned entry carries the ATOMIC attestation triple `enclaveUrl` ↔ `portal` ↔ `pcr0`
+// (the enclave is verified against the on-chain portal binding), so consumers never mix that
+// triple across entries. Every other entry on the same rollup (migrationSources) identifies a
+// deployment a user may still hold funds on AND supplies the enclave the migration burn is
+// co-signed against.
 
-import { OXIDE_ENV_PROFILES, type Network } from "../constants/index.js"
+import { Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
 
 /**
@@ -38,34 +32,6 @@ const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
 /** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
 export class OxideManifestValidationError extends Error {}
-
-/**
- * Resolve which oxide env profile (if any) applies. Single source of truth
- * for the precedence, shared by ContractService and wallet-mobile's release
- * guard so the guard inspects the exact URL the runtime will fetch:
- *
- *   1. `addressRegistryURL === ""` → none, UNCONDITIONALLY. That is the
- *      deploy script's "local registry file is the source of truth" mode —
- *      an overlay there would make getContractAddress report addresses that
- *      aren't in the local registry and the deploy would skip contracts that
- *      aren't actually on-chain.
- *   2. explicit override: a profile forces it; `null` disables.
- *   3. default: `OXIDE_ENV_PROFILES[network]` — only testnet has a baked
- *      default. Sandbox and mainnet get their profile from the override arm
- *      (step 2): sandbox via the local-smoke selector, mainnet env-supplied
- *      (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B).
- */
-export function resolveOxideEnvProfile(
-  network: Network | undefined,
-  override: OxideEnvProfile | null | undefined,
-  addressRegistryURL: string,
-): OxideEnvProfile | null {
-  if (addressRegistryURL === "") return null
-  if (override === null) return null
-  if (override) return override
-  if (!network) return null
-  return OXIDE_ENV_PROFILES[network] ?? null
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -124,12 +90,12 @@ function optionalString(value: unknown): string | undefined {
 
 export interface ExtractOxideEnvTupleOptions {
   /**
-   * Enforce the strict mainnet (`prod.json`) schema: the a1/SIPA/fee address
+   * Enforce the strict mainnet (`prod.v4.json`) schema: the a1/SIPA/fee address
    * surface present as well-formed NON-ZERO addresses and a numeric
    * `rollupVersion`. `accountFactory`/`entryPoint`/`ensDomain` are NOT required
-   * here — the app hardcodes entryPoint/ensDomain and reads the self-deployed
-   * factory from the address registry. Off for testnet/staging/dev/sandbox,
-   * which tolerate the leaner tuple.
+   * here — the app hardcodes entryPoint/ensDomain, and the factory (oxide's on
+   * every network) is demanded non-zero by its consumers, not by the parser.
+   * Off for testnet/staging/dev/sandbox, which tolerate the leaner tuple.
    */
   requireProdSchema?: boolean
   /**
@@ -141,10 +107,23 @@ export interface ExtractOxideEnvTupleOptions {
 }
 
 /**
+ * The policy every read of the pinned (canonical) entry applies: on MAINNET the full prod schema
+ * and the same-sha gate against `expectedGitSha`; elsewhere a bare extract. Historic entries are
+ * never held to the pinned entry's sha.
+ */
+export function pinnedEntryPolicy(pin: {
+  network: Network
+  expectedGitSha?: string
+}): ExtractOxideEnvTupleOptions | undefined {
+  return pin.network === Network.MAINNET
+    ? { requireProdSchema: true, expectedGitSha: pin.expectedGitSha }
+    : undefined
+}
+
+/**
  * Apply the strict mainnet gate to an already-extracted tuple. Split out from
- * extractOxideEnvTuple so the cached-tuple path — which restores a persisted
- * OxideEnvTuple without re-parsing the raw manifest — can reuse the exact same
- * checks, so a stale/mismatched cached tuple cannot go live on mainnet.
+ * extractPinnedOxideEnvTuple so a caller holding a tuple it did not parse itself runs
+ * the exact same checks, and no unvetted tuple can go live on mainnet.
  */
 export function assertProdOxideTuple(
   tuple: OxideEnvTuple,
@@ -157,17 +136,27 @@ export function assertProdOxideTuple(
           `(got ${JSON.stringify(tuple.rollupVersion)})`,
       )
     }
-    // a1 / tag resolution reads registry; SIPA + fee wiring reads pool /
-    // depositFeeStore / resolverGatewayUrl / l2SipaBroadcaster; token/portal/l2Token
-    // are the base tuple. All must be well-formed and non-zero on mainnet.
+    // a1 / tag resolution reads registry; SIPA wiring reads pool / resolverGatewayUrl /
+    // l2SipaBroadcaster; token/portal/l2Token are the base tuple. All must be well-formed and
+    // non-zero on mainnet.
+    //
+    // The deposit fee is NOT gated here. It is an immutable on the intent implementation the
+    // `sipaFactory` serves, and the live mainnet document publishes no `sipaFactory` — gating it
+    // would reject prod.json rather than describe it. A mainnet manifest without one has no
+    // priceable SIPA rail at all, which the deposit reads report where they run.
     requireNonZeroL1Address(tuple.registry, "registry")
     requireNonZeroL1Address(tuple.pool, "pool")
-    requireNonZeroL1Address(tuple.depositFeeStore, "depositFeeStore")
     requireNonZeroL2Address(tuple.l2SipaBroadcaster, "l2SipaBroadcaster")
     requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
     requireNonZeroL2Address(tuple.l2Token, "l2Token")
+    // Optional — a manifest without the swap stack simply offers no swap routes. A PUBLISHED
+    // placeholder is the dangerous case: the burn pays a CREATE2 escrow derived from this factory,
+    // and nothing can ever deploy at an address derived from zero.
+    if (tuple.swapEscrowFactory !== undefined) {
+      requireNonZeroL1Address(tuple.swapEscrowFactory, "swapEscrowFactory")
+    }
   }
   if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
     throw new OxideManifestValidationError(
@@ -177,106 +166,142 @@ export function assertProdOxideTuple(
   }
 }
 
-/**
- * Validate an env-registry manifest (schema v2 or v3) and extract the pinned
- * version's `current` tuple plus its parsed timestamp. Throws
- * `OxideManifestValidationError` on any structural/format problem so callers
- * can classify it as `manifest-incompatible` and fail closed.
- *
- * Strictness is deliberate-but-scoped: the load-bearing fields (the four
- * addresses/URL + timestamp, which drives monotonic apply) are format-checked;
- * informational fields (gitSha, pcr0, rollupVersion) are copied as strings
- * when present so a cosmetic manifest change cannot brick address resolution.
- */
-export function extractOxideEnvTuple(
-  manifest: unknown,
-  version: string,
-  opts?: ExtractOxideEnvTupleOptions,
-): { tuple: OxideEnvTuple; timestampMs: number } {
+/** Manifest v4: `{ schemaVersion: "4", deployments: [Deployment…] }`, one self-contained entry per portal. */
+function requireDeployments(manifest: unknown): Record<string, unknown>[] {
   if (!isRecord(manifest)) {
     throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
   }
-  // v3 renamed `registry` → `accountRegistry` and `subsidyManager` →
-  // `depositSubsidyManager`; both spellings are read below so a v2 manifest
-  // (oxide envs that haven't rolled to a v3-publishing cut) keeps resolving.
-  if (manifest.schemaVersion !== "2" && manifest.schemaVersion !== "3") {
+  if (manifest.schemaVersion !== "4") {
     throw new OxideManifestValidationError(
       `oxide env registry: unsupported schemaVersion ${JSON.stringify(
         manifest.schemaVersion,
-      )} (expected "2" or "3")`,
+      )} (expected "4")`,
     )
   }
-  if (!isRecord(manifest.versions)) {
-    throw new OxideManifestValidationError("oxide env registry: missing versions map")
+  if (!Array.isArray(manifest.deployments)) {
+    throw new OxideManifestValidationError("oxide env registry: missing deployments array")
   }
-  const versionBlock = manifest.versions[version]
-  if (!isRecord(versionBlock)) {
-    throw new OxideManifestValidationError(
-      `oxide env registry: no entry for pinned version ${JSON.stringify(
-        version,
-      )} — app update may be required`,
-    )
-  }
-  if (!isRecord(versionBlock.current)) {
-    throw new OxideManifestValidationError(
-      `oxide env registry: versions.${version}.current is missing`,
-    )
-  }
-  const current = versionBlock.current
-  // Schema-v2 `dev.json` relocated the deployment-wide `token` / `certManager` /
-  // `nitroValidator` into a top-level `shared` block (sibling of `versions`);
-  // `staging.json` still carries them flat in `current`. Read `shared` once and
-  // source those three fields `shared ?? current` (see the header note).
-  const shared: Record<string, unknown> = isRecord(manifest.shared) ? manifest.shared : {}
+  const deployments = manifest.deployments.map((entry, i) => {
+    if (!isRecord(entry)) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: deployments[${i}] is not an object`,
+      )
+    }
+    return entry
+  })
+  requireUniqueDeployments(deployments)
+  return deployments
+}
 
-  const timestamp = requirePattern(current.timestamp, /^\d{4}-\d{2}-\d{2}T/, "timestamp")
-  const timestampMs = Date.parse(timestamp)
+function requireUniqueDeployments(deployments: Record<string, unknown>[]): void {
+  const seen = { portal: new Map<string, number>(), label: new Map<string, number>() }
+  deployments.forEach((entry, i) => {
+    for (const key of ["portal", "label"] as const) {
+      const value = entry[key]
+      if (typeof value !== "string") continue
+      const id = key === "portal" ? value.toLowerCase() : value
+      const first = seen[key].get(id)
+      if (first !== undefined) {
+        throw new OxideManifestValidationError(
+          `oxide env registry: deployments[${first}] and deployments[${i}] share ${key} ${value}`,
+        )
+      }
+      seen[key].set(id, i)
+    }
+  })
+}
+
+function samePortal(entry: Record<string, unknown>, portal: string): boolean {
+  return typeof entry.portal === "string" && entry.portal.toLowerCase() === portal.toLowerCase()
+}
+
+/** The v4 entry pinned by portal. Absent ⇒ throws naming the pin and every available portal. */
+export function selectDeployment(
+  manifest: unknown,
+  pin: { portal: string },
+): Record<string, unknown> {
+  const deployments = requireDeployments(manifest)
+  const hit = deployments.find((entry) => samePortal(entry, pin.portal))
+  if (!hit) {
+    const available = deployments.map((entry) => String(entry.portal)).join(", ") || "none"
+    throw new OxideManifestValidationError(
+      `oxide env registry: no deployment for pinned portal ${pin.portal} (available: ${available}) ` +
+        "— profile fix or app update may be required",
+    )
+  }
+  return hit
+}
+
+/** One v4 entry → OxideEnvTuple, field for field; `timestamp` is the entry's `updatedAt`. */
+export function parseDeployment(entry: Record<string, unknown>): {
+  tuple: OxideEnvTuple
+  timestampMs: number
+} {
+  const updatedAt = requirePattern(entry.updatedAt, /^\d{4}-\d{2}-\d{2}T/, "updatedAt")
+  const timestampMs = Date.parse(updatedAt)
   if (Number.isNaN(timestampMs)) {
     throw new OxideManifestValidationError(
-      `oxide env registry: timestamp is not parseable (got ${JSON.stringify(timestamp)})`,
+      `oxide env registry: updatedAt is not parseable (got ${JSON.stringify(updatedAt)})`,
     )
   }
-
   const tuple: OxideEnvTuple = {
-    version: optionalString(current.version) ?? version,
-    gitSha: optionalString(current.gitSha) ?? "",
-    timestamp,
-    portal: requirePattern(current.portal, L1_ADDRESS, "portal"),
-    token: requirePattern(shared.token ?? current.token, L1_ADDRESS, "token"),
-    l2Token: requirePattern(current.l2Token, L2_ADDRESS, "l2Token"),
-    enclaveUrl: requireHttpUrl(current.enclaveUrl, "enclaveUrl"),
-    pcr0: optionalString(current.pcr0) ?? "",
-    rollupVersion: optionalString(current.rollupVersion) ?? "",
-    certManager: optionalString(shared.certManager ?? current.certManager),
-    nitroValidator: optionalString(shared.nitroValidator ?? current.nitroValidator),
-    registry: optionalString(
-      shared.accountRegistry ?? current.accountRegistry ?? shared.registry ?? current.registry,
-    ),
-    accountFactory: optionalString(shared.accountFactory ?? current.accountFactory),
-    registrationController: optionalString(
-      shared.registrationController ?? current.registrationController,
-    ),
-    paymaster: optionalString(shared.paymaster ?? current.paymaster),
-    entryPoint: optionalString(shared.entryPoint ?? current.entryPoint),
-    ensDomain: optionalString(shared.ensDomain ?? current.ensDomain),
-    sipaFactory: optionalString(shared.sipaFactory ?? current.sipaFactory),
-    depositFeeStore: optionalString(shared.depositFeeStore ?? current.depositFeeStore),
-    resolverProofVerifier: optionalString(
-      shared.resolverProofVerifier ?? current.resolverProofVerifier,
-    ),
-    resolverGatewayUrl: optionalString(shared.resolverGatewayUrl ?? current.resolverGatewayUrl),
-    pool: optionalString(current.pool),
-    subsidyManager: optionalString(current.depositSubsidyManager ?? current.subsidyManager),
-    withdrawalSubsidyManager: optionalString(current.withdrawalSubsidyManager),
-    l2SipaBroadcaster: optionalString(current.l2SipaBroadcaster),
-    frozenNotesRefundVerifier: optionalString(current.frozenNotesRefundVerifier),
-    frozenDepositRefundVerifier: optionalString(current.frozenDepositRefundVerifier),
-    unprocessedDepositRefundVerifier: optionalString(current.unprocessedDepositRefundVerifier),
-    frozenNotesRefundVkSha256: optionalString(current.frozenNotesRefundVkSha256),
-    frozenDepositRefundVkSha256: optionalString(current.frozenDepositRefundVkSha256),
-    fpcBeneficiary: optionalString(current.fpcBeneficiary),
-    fpcBeneficiarySalt: optionalString(current.fpcBeneficiarySalt),
+    version: requirePattern(entry.label, /\S/, "label"),
+    gitSha: optionalString(entry.gitSha) ?? "",
+    timestamp: updatedAt,
+    portal: requirePattern(entry.portal, L1_ADDRESS, "portal"),
+    token: requirePattern(entry.token, L1_ADDRESS, "token"),
+    l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),
+    enclaveUrl: requireHttpUrl(entry.enclaveUrl, "enclaveUrl"),
+    pcr0: optionalString(entry.pcr0) ?? "",
+    rollupVersion: requirePattern(entry.rollupVersion, /^\d+$/, "rollupVersion"),
+    chainId: requirePattern(entry.chainId, /^[1-9]\d*$/, "chainId"),
+    certManager: optionalString(entry.certManager),
+    nitroValidator: optionalString(entry.nitroValidator),
+    registry: optionalString(entry.nameRegistry),
+    accountMetadataRegistry: optionalString(entry.accountMetadataRegistry),
+    accountFactory: optionalString(entry.accountFactory),
+    registrationController: optionalString(entry.registrationController),
+    namePortal: optionalString(entry.namePortal),
+    paymaster: optionalString(entry.paymaster),
+    entryPoint: optionalString(entry.entryPoint),
+    ensDomain: optionalString(entry.ensDomain),
+    sipaFactory: optionalString(entry.sipaFactory),
+    sipaResolver: optionalString(entry.sipaResolver),
+    resolverProofVerifier: optionalString(entry.resolverProofVerifier),
+    resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
+    pool: optionalString(entry.pool),
+    depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
+    registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
+    subsidyManager: optionalString(entry.depositSubsidyManager),
+    withdrawalSubsidyManager: optionalString(entry.withdrawalSubsidyManager),
+    l2SipaBroadcaster: optionalString(entry.l2SipaBroadcaster),
+    frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
+    frozenDepositRefundVerifier: optionalString(entry.frozenDepositRefundVerifier),
+    unprocessedDepositRefundVerifier: optionalString(entry.unprocessedDepositRefundVerifier),
+    frozenNotesRefundVkSha256: optionalString(entry.frozenNotesRefundVkSha256),
+    frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
+    swapEscrowFactory: optionalString(entry.swapEscrowFactory),
+    fpcBeneficiary: optionalString(entry.fpcBeneficiary),
+    fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
-  if (opts) assertProdOxideTuple(tuple, opts)
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+/** Every other entry on the pinned deployment's rollup: the deployments a user of the pin may still hold funds on. A malformed entry throws. */
+export function migrationSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
+  return requireDeployments(manifest)
+    .filter((entry) => !samePortal(entry, pinned.portal))
+    .map((entry) => parseDeployment(entry).tuple)
+    .filter((tuple) => tuple.rollupVersion === pinned.rollupVersion)
+}
+
+/** The pinned entry as a tuple, with the mainnet gate applied when `opts` says so. */
+export function extractPinnedOxideEnvTuple(
+  manifest: unknown,
+  profile: Pick<OxideEnvProfile, "portal">,
+  opts?: ExtractOxideEnvTupleOptions,
+): { tuple: OxideEnvTuple; timestampMs: number } {
+  const parsed = parseDeployment(selectDeployment(manifest, { portal: profile.portal }))
+  if (opts) assertProdOxideTuple(parsed.tuple, opts)
+  return parsed
 }

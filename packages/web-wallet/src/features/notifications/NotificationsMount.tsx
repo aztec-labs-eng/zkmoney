@@ -65,7 +65,7 @@ export function NotificationsMount(): null {
     )
     producers.register(ReorgNotificationProducer.getOrCreate({ notificationStore }))
     if (getConfig().splitLinksEnabled) {
-      const myTag = () => normalizeTag(loadWalletIdentity()?.handle ?? "")
+      const myTag = () => normalizeTag(loadWalletIdentity()?.handle ?? "") ?? ""
       producers.register(
         PotInviteNotificationProducer.getOrCreate({
           notificationStore,

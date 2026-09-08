@@ -30,9 +30,18 @@ import {
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { DepositExitModal } from "../../features/deposit/DepositExitModal"
-import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
+import {
+  isStuckSweep,
+  recoveryReasonFor,
+  type RecoveryReason,
+} from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { usePolledChainSeconds } from "../../features/paylink/chainTime"
+import {
+  canManualRegistrationSweep,
+  registrationRecordForSipa,
+} from "../../features/onboarding/registrationSweep"
 import {
   registrationTagForSipa,
   useRegistrationDepositEntry,
@@ -59,7 +68,7 @@ import {
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
-import { WithdrawalDetailModal } from "./WithdrawalDetailModal"
+import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
 
 /** Feed-row wording per phase; a `done` withdrawal carries no status at all. */
 export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
@@ -91,7 +100,12 @@ function depositExitOffer(record: SIPADepositRecord): {
   title: string
 } | null {
   const reason = recoveryReasonFor(record)
-  const canSweep = canSelfSweep(record)
+  // A registration-backed deposit follows the registration's own gate on the rail's stuck clock;
+  // see registrationRecordForSipa for why the plain sweep can never move one.
+  const registration = registrationRecordForSipa(record.sipaAddress)
+  const canSweep = registration
+    ? isStuckSweep(record) && canManualRegistrationSweep(registration)
+    : canSelfSweep(record)
   if (!reason && !canSweep) return null
   const waiting = reason === "stuck" || canSweep
   return { reason, canSweep, waiting, title: waiting ? "Sweep manually" : "Recover" }
@@ -107,6 +121,8 @@ function depositDetailOffer(record: SIPADepositRecord): ReturnType<typeof deposi
   if (clocked) return clocked
   if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") return null
   if (!record.recipientHash || !record.recoveryAddress) return null
+  const registration = registrationRecordForSipa(record.sipaAddress)
+  if (registration && !canManualRegistrationSweep(registration)) return null
   return { reason: null, canSweep: true, waiting: true, title: "Sweep manually" }
 }
 
@@ -130,7 +146,7 @@ function WithdrawalRow({
   return (
     <ActivityListRow
       counterparty={record.recipientAlias ?? shortAddr(record.recipient)}
-      counterpartyBadge="Withdrawal"
+      counterpartyBadge={record.source === "paylink" ? "Paylink → Ethereum" : "Withdrawal"}
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={`-${record.amount} ${record.tokenSymbol}`}
       statusLabel={statusLabel}
@@ -210,6 +226,7 @@ interface LinkRecovery {
   amount: string
   createdMs: number
   untilClaimableSec?: number
+  refundableUntilSec?: number
 }
 
 /** The one open exit sheet. Opening one from a detail replaces that detail rather than stacking. */
@@ -371,6 +388,9 @@ export function useActivityEntries(): ActivityEntriesState {
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
   const [linkRecovery, setLinkRecovery] = useState<LinkRecovery | null>(null)
+  // Rows offer Cancel during grace and Reclaim after expiry; a mounted list must flip as chain
+  // time crosses those boundaries, and offers neither until the tip has been read.
+  const chainNow = usePolledChainSeconds(paylinkDeps?.wallet.node)
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
@@ -378,6 +398,8 @@ export function useActivityEntries(): ActivityEntriesState {
   // open its detail once the row exists, then clear the state so a back/refresh doesn't reopen it.
   const routerState = useLocation().state as {
     openTxHash?: string
+    /** A creator paylink row by its claim URL — the key a row has before its tx hash. */
+    openPaylink?: string
     openWithdrawalId?: string
     openDepositAddress?: string
     /** Full text of the notification that opened the detail. */
@@ -387,6 +409,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // Set only when a notification opens a detail; every row tap clears it.
   const [notice, setNotice] = useState<string>()
   const openTxHash = routerState?.openTxHash
+  const openPaylink = routerState?.openPaylink
   const openWithdrawalId = routerState?.openWithdrawalId
   const openDepositAddress = routerState?.openDepositAddress
 
@@ -450,17 +473,29 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const rows = useMemo(() => {
     const visible = withoutPaidLinkReceives(transactions, requests)
-    return buildActivityRows(visible, directory)
+    return buildActivityRows(visible, directory, chainNow)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
-  }, [transactions, requests, directory.contacts])
+  }, [transactions, requests, directory.contacts, chainNow])
   useEffect(() => {
-    if (!openTxHash) return
-    const row = rows.find((r) => r.txHash === openTxHash)
+    if (!openTxHash && !openPaylink) return
+    const row = rows.find((r) =>
+      openTxHash ? r.txHash === openTxHash : !!r.paylink && r.paylink === openPaylink,
+    )
     if (!row) return
     setDetail(row)
     setNotice(routerNotice)
     navigate(".", { replace: true, state: null })
-  }, [openTxHash, routerNotice, rows, navigate])
+  }, [openTxHash, openPaylink, routerNotice, rows, navigate])
+  // The open sheet follows its row, so a pending create settles or fails under it. A row's id
+  // moves from queue id to tx hash when it lands, and a creator paylink row's URL gains the tx;
+  // the link's secret is what stays put.
+  const secretOf = (r: ActivityRowView) => r.paylinkRow?.payToEmailSecret
+  const liveDetail =
+    detail &&
+    (rows.find(
+      (r) => r.id === detail.id || (!!secretOf(detail) && secretOf(r) === secretOf(detail)),
+    ) ??
+      detail)
   useEffect(() => {
     const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress, openTxHash })
     if (!hit) return
@@ -514,6 +549,7 @@ export function useActivityEntries(): ActivityEntriesState {
       amount: token ? `${token.amount} ${token.symbol}` : row.amount,
       createdMs: row.timestampMs,
       untilClaimableSec: row.paylinkRow.untilClaimable,
+      refundableUntilSec: row.paylinkRow.refundableUntil,
     })
   }
 
@@ -707,10 +743,10 @@ export function useActivityEntries(): ActivityEntriesState {
     detailModals: (
       <>
         {registrationDeposit?.modal}
-        {detail && (
+        {liveDetail && (
           <TxDetailModal
-            row={detail}
-            note={txNoteFor(detail, requests)}
+            row={liveDetail}
+            note={txNoteFor(liveDetail, requests)}
             notice={notice}
             onClose={() => setDetail(null)}
           />
@@ -718,7 +754,7 @@ export function useActivityEntries(): ActivityEntriesState {
         {withdrawalDetail && (
           <WithdrawalDetailModal
             record={withdrawalDetail}
-            amount={`-${withdrawalDetail.amount} ${withdrawalDetail.tokenSymbol}`}
+            amount={withdrawalHeroAmount(withdrawalDetail)}
             notice={notice}
             onClose={() => setWithdrawalDetailId(null)}
             onCheckAgain={
@@ -768,6 +804,7 @@ export function useActivityEntries(): ActivityEntriesState {
             amount={linkRecovery.amount}
             createdMs={linkRecovery.createdMs}
             untilClaimableSec={linkRecovery.untilClaimableSec}
+            refundableUntilSec={linkRecovery.refundableUntilSec}
             onClose={() => setLinkRecovery(null)}
           />
         )}

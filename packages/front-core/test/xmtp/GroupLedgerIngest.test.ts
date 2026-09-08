@@ -506,7 +506,7 @@ describe("RequestReceiver routing", () => {
 
   it("routes the ledger kinds to the ingest", async () => {
     const seen: unknown[] = []
-    const receiver = new RequestReceiver(store, undefined, undefined, undefined, undefined, {
+    const receiver = new RequestReceiver(store, undefined, undefined, undefined, {
       ingest: async (content) => {
         seen.push((content as { kind: string }).kind)
         return { status: "accepted", kind: "group-expense" }

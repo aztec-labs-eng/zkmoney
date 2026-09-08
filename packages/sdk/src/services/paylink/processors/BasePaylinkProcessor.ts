@@ -3,7 +3,7 @@ import { FieldLike } from "@aztec/aztec.js/abi"
 import type { Point } from "@aztec/foundation/curves/grumpkin"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import { ContractName } from "@obsidion/contracts"
-import { CommitmentInput, ClaimInput } from "../types.js"
+import { CommitmentInput, ClaimInput, PaylinkWindow } from "../types.js"
 
 /**
  * Constructor arguments that might be needed by paylink contracts
@@ -12,8 +12,7 @@ export interface PaylinkConstructorArgs {
   amount: bigint
   hash: FieldLike
   token: AztecAddress
-  from_claimable: bigint
-  until_claimable: bigint
+  window: PaylinkWindow
   // OidcKeyRegistry address + zkJWT vkey hash this paylink binds to (email flavor).
   registry_address?: AztecAddress
   vkey_hash?: FieldLike
@@ -26,6 +25,8 @@ export interface PaylinkConstructorArgs {
   threshold?: number
   signerPubkeys?: Point[]
   mode?: SplitPayoutMode
+  // The memo the note escrows, already encoded (`buildPaylinkMemo`); forwarded on claim/refund.
+  memo: FieldLike
 }
 
 /**

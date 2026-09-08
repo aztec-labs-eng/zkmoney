@@ -1,44 +1,5 @@
-import type { TxReceiptLike } from "../../src/core/services/transactions/nodeLike"
-import type { UpsertHintInput } from "../../src/core/services/transactions/types"
 import type { TokenTransaction } from "../../src/types/transactions"
-import type { NewIncomingTokenTx, TransferEventClaimsEnvelope } from "../../src/xmtp/receiverTypes"
-
-export function makeXmtpReceiveClaims(
-  overrides: Partial<TransferEventClaimsEnvelope> = {},
-): TransferEventClaimsEnvelope {
-  return {
-    sender: "0xsender",
-    recipient: "0xrecipient",
-    amount: "1000",
-    blockNumber: 100,
-    txHash: "0xtx",
-    useRawAmount: true,
-    ...overrides,
-  }
-}
-
-export function makePendingHintInput(overrides: Partial<UpsertHintInput> = {}): UpsertHintInput {
-  return {
-    txHash: "0xABC",
-    accountAddress: "0xAlice",
-    networkId: "testnet-alpha",
-    claims: makeXmtpReceiveClaims(),
-    senderTag: "alice",
-    xmtpMessageId: "msg-1",
-    memo: "thx",
-    receivedAt: 1_000,
-    tokenAddress: "0xcontract",
-    tokenSymbol: "DAI",
-    tokenDecimals: 6,
-    ...overrides,
-  }
-}
-
-export function makeReceipt(
-  overrides: Partial<TxReceiptLike> & { status: TxReceiptLike["status"] },
-): TxReceiptLike {
-  return { status: overrides.status, blockNumber: overrides.blockNumber }
-}
+import type { NewIncomingTokenTx } from "../../src/xmtp/receiverTypes"
 
 export interface FakeScheduler {
   setTimeout: (cb: () => void, ms: number) => unknown
@@ -95,6 +56,5 @@ export function fakeIncomingTokenTx(input: NewIncomingTokenTx): TokenTransaction
     senderL2Address: input.senderL2Address,
     to: input.to,
     memo: input.memo,
-    xmtpMessageId: input.xmtpMessageId,
   } as unknown as TokenTransaction
 }

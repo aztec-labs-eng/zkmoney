@@ -1,7 +1,8 @@
 /**
- * The note typed on the pay form must reach the wire and the persisted row — for a request via
- * the XMTP announce + RequestStorage, for a send via the TransactionStorage row the rail writes
- * before proving and advances in place (a second post-settlement write could fail after funds
+ * The note typed on the pay form must reach its carriers — for a request the XMTP announce +
+ * RequestStorage, for a send the on-chain `Transfer.meta` (via sendTokenSponsored's memo option)
+ * and the TransactionStorage row the rail writes before proving and advances in place (a second
+ * post-settlement write could fail after funds
  * moved).
  */
 import { describe, expect, it, vi } from "vitest"
@@ -10,16 +11,14 @@ const h = vi.hoisted(() => ({
   announce: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m1" })),
   requestAdd: vi.fn(async (_row: object) => {}),
   addTokenTransaction: vi.fn(async (..._args: unknown[]) => {}),
+  sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
+  markRequestPaidById: vi.fn(async (_id: string, _txHash: string) => true),
   updateTransaction: vi.fn(async (..._args: unknown[]) => true),
-  broadcast: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m2" })),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
   RequestBroadcaster: class {
     announce = h.announce
-  },
-  TransferBroadcaster: class {
-    broadcast = h.broadcast
   },
   RequestStorage: { get: () => ({ add: h.requestAdd }) },
   TransactionStorage: {
@@ -63,8 +62,7 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
   }),
 }))
 vi.mock("../src/features/contacts/requestActions", () => ({
-  fulfillLinkRequestById: vi.fn(),
-  fulfillRequestById: vi.fn(),
+  markRequestPaidById: h.markRequestPaidById,
 }))
 
 const { runContactPay } = await import("../src/features/contacts/contactPay")
@@ -76,7 +74,7 @@ const token = {
     symbol: "zkUSD",
     decimals: 18,
   }),
-  sendTokenSponsored: async () => ({ txHash: "0xhash", amount: 5n }),
+  sendTokenSponsored: h.sendTokenSponsored,
 }
 
 describe("contact pay note", () => {
@@ -117,6 +115,84 @@ describe("contact pay note", () => {
     expect(args[args.length - 1]).toBe("dinner")
     // Written pending, before the proof — the chat needs a bubble to advance while it runs.
     expect(args[2]).toBe("pending")
-    expect(h.broadcast.mock.calls[0][0]).toMatchObject({ memo: "dinner" })
+    // The note also rides the on-chain meta, with the sender tag.
+    expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({
+      memo: "dinner",
+      senderTag: "bob",
+    })
+  })
+
+  it("a send fulfilling a request threads its id into the send and flips the local row", async () => {
+    const REQ = "0x" + "0c".repeat(32)
+    const sendTokenSponsored = vi.fn(async (..._args: unknown[]) => ({
+      txHash: "0xhash",
+      amount: 5n,
+    }))
+    await runContactPay(
+      {
+        mode: "send",
+        deps: {
+          tokenService: { ...token, sendTokenSponsored } as never,
+          account: { makeSpendMetadataResolver: async () => () => {} } as never,
+          wallet: {} as never,
+          contractService: {} as never,
+        },
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        request: { id: REQ } as never,
+      },
+      () => {},
+    )
+    expect(sendTokenSponsored.mock.calls[0][3]).toMatchObject({ requestId: REQ })
+    await vi.waitFor(() => expect(h.markRequestPaidById).toHaveBeenCalledWith(REQ, "0xhash"))
+  })
+})
+
+describe("contact send cancellation and failure identity", () => {
+  const send = {
+    mode: "send" as const,
+    deps: {
+      tokenService: token as never,
+      account: { makeSpendMetadataResolver: async () => () => {} } as never,
+      wallet: {} as never,
+      contractService: {} as never,
+    },
+    tag: "alice",
+    senderTag: "bob",
+    amountDisplay: "5",
+  }
+
+  it("an early Cancel exits before allocating or failing a transaction row", async () => {
+    vi.clearAllMocks()
+    const cancelled = new Error("cancelled at the stage boundary")
+    await expect(runContactPay(send, (stage) => {
+      if (stage === "proving") throw cancelled
+    })).rejects.toBe(cancelled)
+    expect(h.addTokenTransaction).not.toHaveBeenCalled()
+    expect(h.sendTokenSponsored).not.toHaveBeenCalled()
+    expect(h.updateTransaction).not.toHaveBeenCalled()
+  })
+
+  it("a later service rejection fails only the row keyed by its operation id", async () => {
+    vi.clearAllMocks()
+    const rejection = new Error("passkey rejected")
+    h.sendTokenSponsored.mockRejectedValueOnce(rejection)
+    await expect(runContactPay(send, () => {})).rejects.toBe(rejection)
+    expect(h.addTokenTransaction).toHaveBeenCalledOnce()
+    const pendingArgs = h.addTokenTransaction.mock.calls[0]
+    expect(pendingArgs[2]).toBe("pending")
+    const operationId = pendingArgs[5]
+    expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({ operationId })
+    expect(h.updateTransaction).toHaveBeenCalledOnce()
+    const [matches, update] = h.updateTransaction.mock.calls[0] as [
+      (row: { queueId: unknown }) => boolean,
+      (row: { status: string; txHash?: string; detailedStatus?: string; error?: string }) => void,
+    ]
+    expect(matches({ queueId: operationId })).toBe(true)
+    expect(matches({ queueId: "unrelated-operation" })).toBe(false)
+    const row = { status: "pending" }
+    update(row)
+    expect(row).toEqual({ status: "failed", detailedStatus: "failed", error: rejection.message })
   })
 })

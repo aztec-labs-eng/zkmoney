@@ -1,17 +1,33 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
-import { ActivityListRow, Toast } from "@obsidion/web-ds"
+import {
+  isPaylinkWindowRevert,
+  useAztecContext,
+  useContractServiceContext,
+} from "@obsidion/front-core"
+import { provingProgress } from "@obsidion/proving-progress"
 import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { ClaimLinkModal, ClaimProvingModal, type ClaimStage } from "./ClaimLinkModal"
+import { openNotificationsPanel } from "../../ui/NotificationsPanel"
+import { trackClaimProgress } from "../notifications/txProgress"
+import type { WithdrawStage } from "../withdraw/withdrawGateway"
+import { usePolledChainSeconds } from "./chainTime"
+import {
+  ClaimLinkModal,
+  ClaimProvingModal,
+  type ClaimBeat,
+  type ClaimStage,
+} from "./ClaimLinkModal"
+import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
+import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
+import { watchLink } from "./linkStatus"
 import {
+  claimLinkToL1,
   claimSponsoredLink,
   decodeLink,
   emitLinkOpened,
-  viewLink,
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
@@ -19,44 +35,36 @@ import type { PaymentLink } from "./types"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
 export interface ClaimLinkFlow {
-  /** The claim prompt or the proving sheet, when one is on screen. */
+  /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
   modal: ReactNode
-  /** Rail status: proving in the background, landed, or failed. */
-  toast: ReactNode
-  /** Synthetic feed row for the in-flight claim; the real transaction row replaces it on landing. */
-  pendingRow: { ts: number; node: ReactNode } | null
 }
 
 /**
- * Claim lifecycle for an inbound paylink (ULT-671 pages 6–7). The prompt modal hands off to the
- * proving sheet; when the long proving stage starts the sheet collapses to a rail toast ("Open"
- * re-expands it) and a pending feed row. Success and failure also surface as rail toasts. The
- * stash clears on decline or success, so only an unresolved claim re-prompts. A claim keeps
- * running after the prompt's fragment changes or Home unmounts; a mount that shows the same
- * fragment attaches to it (collapsed, with its stage) instead of offering a second Accept.
+ * Claim lifecycle for an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim
+ * sheet for the beats that need the user present (Google sign-in, the zkJWT prove, the passkey).
+ * The passkey ceremony is the last of those, so the sheet closes as it ends: the proof finishes
+ * with no UI attached, and the notifications panel opens on the live row that carries it — the
+ * same hand-off a send makes. Success and failure land on that row. The stash clears on decline or
+ * success, so only an unresolved claim re-prompts; a mount that finds its claim already running
+ * shows nothing, because the row owns it. A direct link can instead burn to Ethereum: that runs as
+ * a withdrawal, whose stored record carries its own live row.
  */
 
-interface RunningClaim {
-  promise: Promise<void>
-  startedTs: number
-  stage?: ClaimStage
-  listeners: Set<(stage: ClaimStage) => void>
-}
-
-/** Claims in flight, by fragment. Module-level so they outlive the mount that started them. */
-const running = new Map<string, RunningClaim>()
+/** Fragments with a claim in flight. Module-level so a claim outlives the mount that started it. */
+const running = new Set<string>()
 
 /** Test seam. */
 export function resetRunningClaimsForTests(): void {
   running.clear()
 }
 
+/** Resolves to the claim tx hash. */
 async function runClaim(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   link: PaymentLink,
   onStage: (stage: ClaimStage) => void,
-): Promise<void> {
+): Promise<string> {
   try {
     let zkProof
     if (link.flavor === "email") {
@@ -67,8 +75,9 @@ async function runClaim(
         onStage,
       )
     }
-    await claimSponsoredLink(deps, fragment, onStage, zkProof)
+    const txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof)
     clearClaimStash(fragment)
+    return txHash
   } catch (e) {
     if (!(e instanceof EmailMismatchError)) {
       console.error("paylink claim failed", e)
@@ -80,10 +89,16 @@ async function runClaim(
   }
 }
 
+function claimFailureMessage(e: unknown): string {
+  if (isPaylinkWindowRevert(e)) return PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
+  return e instanceof Error ? e.message : "Something went wrong"
+}
+
 export function useClaimLinkFlow(fragment: string | null, onDone: () => void): ClaimLinkFlow {
   const { obsidionWallet, rollupAddress } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const claimDeps = usePaylinkDeps()
+  const chainNow = usePolledChainSeconds(obsidionWallet?.node)
 
   // Claim-funnel top for the Home handoff surface — /link redirects signed-in visitors here
   // without emitting. Once per fragment, as soon as the network identity (part of the join key)
@@ -96,69 +111,17 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [fragment, rollupAddress])
 
   const [link, setLink] = useState<PaymentLink | null>(null)
-  const [phase, setPhase] = useState<"view" | "claiming" | "done">("view")
-  const [stage, setStage] = useState<ClaimStage>()
-  const [expanded, setExpanded] = useState(true)
-  const [failed, setFailed] = useState(false)
-  const [startedTs, setStartedTs] = useState(0)
-  const autoCollapsed = useRef(false)
+  const [claiming, setClaiming] = useState(false)
+  const [beat, setBeat] = useState<ClaimBeat>()
+  const [l1Open, setL1Open] = useState(false)
   // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
   const shown = useRef<string | null>(null)
 
-  // Collapse once when the long stage starts; a later manual Open stays open.
-  const advance = (s: ClaimStage) => {
-    setStage(s)
-    if (!autoCollapsed.current && (s === "proving" || s === "proving-jwt")) {
-      autoCollapsed.current = true
-      setExpanded(false)
-    }
-  }
-
-  // Mirror a claim onto this mount until it settles. A fresh claim opens the proving sheet; an
-  // attach after a remount lands collapsed on the rail toast.
-  const follow = (owned: string, claim: RunningClaim, fresh: boolean) => {
-    const live = () => shown.current === owned
-    setPhase("claiming")
-    setStage(claim.stage)
-    setExpanded(fresh)
-    setFailed(false)
-    autoCollapsed.current = !fresh
-    setStartedTs(claim.startedTs)
-    const onStage = (s: ClaimStage) => live() && advance(s)
-    claim.listeners.add(onStage)
-    claim.promise
-      .then(
-        () => {
-          if (!live()) return
-          setPhase("done")
-          setExpanded(false)
-        },
-        (e: unknown) => {
-          if (!live()) return
-          setPhase("view")
-          setExpanded(true)
-          if (e instanceof EmailMismatchError) {
-            showErrorModal({
-              title: "Email mismatch",
-              message: e.message,
-              context: "paylink:claim",
-            })
-          } else {
-            // The rail toast is the failure surface; the reopened prompt is the retry.
-            setFailed(true)
-          }
-        },
-      )
-      .finally(() => claim.listeners.delete(onStage))
-  }
-
   useEffect(() => {
     shown.current = fragment
-    setPhase("view")
-    setStage(undefined)
-    setExpanded(true)
-    setFailed(false)
-    autoCollapsed.current = false
+    setClaiming(false)
+    setBeat(undefined)
+    setL1Open(false)
     if (!fragment) {
       setLink(null)
       return
@@ -172,40 +135,67 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       onDone()
       return
     }
-    const claim = running.get(fragment)
-    if (claim) follow(fragment, claim, false)
+    // Already claiming: nothing to prompt for — the notification row owns it.
+    if (running.has(fragment)) {
+      setLink(null)
+      onDone()
+      return
+    }
     return () => {
       shown.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fragment])
 
+  // The passkey ceremony is the last beat the claim needs the user for, so the sheet leaves as soon
+  // as it ends and the panel opens on the live row.
+  useEffect(() => {
+    if (!claiming) return
+    const onSigning = () => setBeat("signing")
+    const handOff = () => {
+      openNotificationsPanel()
+      onDone()
+    }
+    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
+    provingProgress.on("signing-start", onSigning)
+    provingProgress.on("signing-end", onSigned)
+    return () => {
+      provingProgress.off("signing-start", onSigning)
+      provingProgress.off("signing-end", onSigned)
+    }
+  }, [claiming, onDone])
+
+  // The account, when unlocked, lets `sync_note` run under a real scope so `claimableFrom` is
+  // read reliably; before that the placeholder sender serves. The token service names the
+  // contract whose Transfer event carries the creator's memo — without it the memo read fails.
+  const account = claimDeps?.account
+  const tokenService = claimDeps?.tokenService
   const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
-      obsidionWallet && contractService ? { wallet: obsidionWallet, contractService } : undefined,
-    [obsidionWallet, contractService],
+      obsidionWallet && contractService
+        ? { wallet: obsidionWallet, contractService, account, tokenService }
+        : undefined,
+    [obsidionWallet, contractService, account, tokenService],
   )
+
+  // Grace window: the claim's timestamp check runs at inclusion, so offer nothing the chain would
+  // reject. Unknown timing fails open — the contract still gates, and the revert has its own copy.
+  const claimableInSec =
+    link && isPaylinkNotYetClaimable(link.claimableFrom, chainNow)
+      ? link.claimableFrom! - chainNow!
+      : undefined
 
   useEffect(() => {
     if (!statusDeps || !fragment) return
-    let cancelled = false
-    viewLink(statusDeps, fragment)
-      .then((l) => !cancelled && setLink(l))
-      .catch((e: unknown) => {
-        if (cancelled) return
-        showReportableError(e, "paylink:status", {
-          message: `Could not check the link's status: ${
-            e instanceof Error ? e.message : String(e)
-          }`,
-        })
-      })
-    return () => {
-      cancelled = true
-    }
+    return watchLink(statusDeps, fragment, setLink, (e) =>
+      showReportableError(e, "paylink:status", {
+        message: `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
+      }),
+    )
   }, [statusDeps, fragment])
 
   const claim = () => {
-    if (!fragment || !link || running.has(fragment)) return
+    if (!fragment || !link || running.has(fragment) || claimableInSec != null) return
     if (!claimDeps) {
       showReportableError(
         new Error("The wallet is still loading — try again in a moment"),
@@ -214,21 +204,59 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       return
     }
     const owned = fragment
-    // Subscribe before the run starts so no stage fires into an empty listener set.
-    let start!: () => void
-    const entry: RunningClaim = {
-      promise: new Promise<void>((r) => (start = r)).then(() =>
-        runClaim(claimDeps, owned, link, (s) => {
-          entry.stage = s
-          entry.listeners.forEach((l) => l(s))
-        }),
-      ),
-      startedTs: Date.now(),
-      listeners: new Set(),
+    const live = () => shown.current === owned
+    // The hand-off means the rest of the claim outlives this mount; every branch below has to
+    // reach the user through the notification row, not component state.
+    const progress = trackClaimProgress(`$${link.amount} via paylink`)
+    running.add(owned)
+    setClaiming(true)
+    setBeat(undefined)
+    runClaim(claimDeps, owned, link, (s) => {
+      progress.stage(s)
+      // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
+      if (live() && s !== "proving" && s !== "submitting") setBeat(s)
+    }).then(
+      (txHash) => {
+        progress.done(txHash)
+        // Fallback exit for a claim that never signs (an already-authorized session).
+        if (!live()) return
+        openNotificationsPanel()
+        onDone()
+      },
+      (e: unknown) => {
+        progress.fail(claimFailureMessage(e))
+        // Failed before the hand-off: the reopened prompt is the retry.
+        if (!live()) return
+        setClaiming(false)
+        if (e instanceof EmailMismatchError) {
+          showErrorModal({ title: "Email mismatch", message: e.message, context: "paylink:claim" })
+        } else if (isPaylinkWindowRevert(e)) {
+          showErrorModal({
+            title: "Not claimable yet",
+            message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
+            context: "paylink:claim",
+          })
+        }
+      },
+    )
+  }
+
+  // Registered in `running` like an ordinary claim, so a remount mid-burn shows nothing instead of
+  // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
+  // only once it mined.
+  const claimToL1 = (
+    { recipient, screener, walletName }: ClaimToL1Choice,
+    onStage: (stage: WithdrawStage) => void,
+  ): Promise<void> => {
+    if (!fragment || !link || running.has(fragment)) return Promise.resolve()
+    if (!claimDeps) {
+      return Promise.reject(new Error("The wallet is still loading — try again in a moment"))
     }
-    running.set(owned, entry)
-    follow(owned, entry, true)
-    start()
+    const owned = fragment
+    running.add(owned)
+    return claimLinkToL1(claimDeps, owned, recipient, screener, onStage, walletName)
+      .then(() => clearClaimStash(owned))
+      .finally(() => running.delete(owned))
   }
 
   const claimWithApple = () => {
@@ -245,52 +273,27 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }
 
   const modal =
-    !fragment || !link ? null : phase === "claiming" && expanded ? (
-      <ClaimProvingModal stage={stage} onCancel={() => setExpanded(false)} />
-    ) : phase === "view" && expanded ? (
-      <ClaimLinkModal link={link} onClose={dismiss} onClaim={claim} onClaimApple={claimWithApple} />
-    ) : null
-
-  const toast =
-    phase === "claiming" && !expanded ? (
-      <Toast
-        className="ww-claim-toast"
-        kind="progress"
-        message="Preparing..."
-        actionLabel="Open"
-        onAction={() => setExpanded(true)}
+    !fragment || !link ? null : l1Open ? (
+      <ClaimToL1Modal
+        link={link}
+        ready={!!claimDeps}
+        onClose={() => setL1Open(false)}
+        // At the passkey the prompt closes; the burn runs on under its notification row.
+        onHandOff={onDone}
+        onConfirm={claimToL1}
       />
-    ) : phase === "done" ? (
-      <Toast
-        className="ww-claim-toast"
-        kind="success"
-        message="All set, receiving now."
-        onDismiss={onDone}
+    ) : claiming ? (
+      <ClaimProvingModal beat={beat} />
+    ) : (
+      <ClaimLinkModal
+        link={link}
+        claimableInSec={claimableInSec}
+        onClose={dismiss}
+        onClaim={claim}
+        onClaimApple={claimWithApple}
+        onClaimToL1={link.flavor === "direct" ? () => setL1Open(true) : undefined}
       />
-    ) : failed && fragment ? (
-      <Toast
-        className="ww-claim-toast"
-        kind="error"
-        message="Something went wrong!"
-        onDismiss={() => setFailed(false)}
-      />
-    ) : null
+    )
 
-  const pendingRow =
-    phase === "claiming" && link
-      ? {
-          ts: startedTs,
-          node: (
-            <ActivityListRow
-              key="claim-pending"
-              counterparty="Receiving via paylink"
-              timestamp="Preparing..."
-              amount={`+$${link.amount}`}
-              avatarIcon="clock"
-            />
-          ),
-        }
-      : null
-
-  return { modal, toast, pendingRow }
+  return { modal }
 }

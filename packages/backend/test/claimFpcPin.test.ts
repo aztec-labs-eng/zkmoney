@@ -1,34 +1,40 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
-import { CLAIM_FPC_ADDRESS_PINS, Network } from "@obsidion/core/constants"
-import { resolveClaimFpcPin } from "../src/claimFpcPin.js"
+import { describe, expect, it } from "vitest"
+import { Network } from "@obsidion/core/constants"
+import { assertClaimFpcPin, requireClaimFpcPin } from "../src/claimFpcPin.js"
 
-describe("resolveClaimFpcPin", () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
+const ADDRESS = "0x" + "ab".repeat(32)
+const SALT = "0x" + "07".repeat(32)
+
+describe("requireClaimFpcPin", () => {
+  it("returns the manifest pair", () => {
+    expect(
+      requireClaimFpcPin(Network.TESTNET, { fpcBeneficiary: ADDRESS, fpcBeneficiarySalt: SALT }),
+    ).toEqual({ salt: SALT, address: ADDRESS })
   })
 
-  it("prefers the oxide manifest pair", () => {
-    const pin = resolveClaimFpcPin(Network.TESTNET, {
-      fpcBeneficiary: "0xbeef",
-      fpcBeneficiarySalt: "0x07",
-    })
-    expect(pin).toEqual({ salt: "0x07", address: "0xbeef", source: "oxide-manifest" })
-  })
-
-  it("falls back to CLAIM_FPC_ADDRESS_PINS when the manifest predates the pair", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const expected = CLAIM_FPC_ADDRESS_PINS[Network.TESTNET]!
-    expect(resolveClaimFpcPin(Network.TESTNET, { fpcBeneficiary: "0xbeef" })).toEqual({
-      salt: expected.salt,
-      address: expected.address,
-      source: "CLAIM_FPC_ADDRESS_PINS",
-    })
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("falling back to CLAIM_FPC_ADDRESS_PINS"),
+  it("refuses an entry missing either half of the pair, naming the network", () => {
+    expect(() => requireClaimFpcPin(Network.TESTNET, { fpcBeneficiary: ADDRESS })).toThrow(
+      /testnet .*fpcBeneficiarySalt/,
     )
+    expect(() => requireClaimFpcPin(Network.SANDBOX, { fpcBeneficiarySalt: SALT })).toThrow(
+      /sandbox .*fpcBeneficiary/,
+    )
+    expect(() => requireClaimFpcPin(Network.MAINNET, {})).toThrow(/mainnet/)
+  })
+})
+
+describe("assertClaimFpcPin", () => {
+  const pin = { salt: SALT, address: ADDRESS }
+
+  it("accepts the rederived address, compared case-insensitively", () => {
+    expect(() => assertClaimFpcPin(Network.TESTNET, pin, ADDRESS)).not.toThrow()
+    expect(() => assertClaimFpcPin(Network.TESTNET, pin, ADDRESS.toUpperCase())).not.toThrow()
   })
 
-  it("throws when neither source has a salt", () => {
-    expect(() => resolveClaimFpcPin("nowhere" as Network, {})).toThrow(/no ClaimFPC salt/)
+  it("refuses a counterfactual that diverges from the funded address, naming both", () => {
+    const other = "0x" + "cd".repeat(32)
+    expect(() => assertClaimFpcPin(Network.TESTNET, pin, other)).toThrow(
+      new RegExp(`${other}.*${ADDRESS}.*${SALT}`),
+    )
   })
 })
