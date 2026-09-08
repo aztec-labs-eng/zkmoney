@@ -116,10 +116,15 @@ export interface SipaBroadcastParams {
 }
 
 /**
- * Build the single generic `SIPABroadcaster.broadcast_sipa` interaction: it inserts the
- * recipient's discovery `SIPANote` and publishes the opaque intent payload
+ * Build the `SIPABroadcaster.broadcast_sipa_*` interaction: it inserts the recipient's discovery
+ * `SIPANote` and publishes the opaque intent payload
  * (`packIntentPayload(encodeIntentPayload(intentData, proofs))`) in the enqueued public
  * call's args, which a relayer reads to sweep. The caller supplies the fee method and sends.
+ *
+ * The payload picks the tier: `packIntentPayload` zero-pads to the smallest `intent_payload`
+ * capacity that fits and names the entrypoint to call (a deposit takes the small tier,
+ * registration the large one). Every tier enqueues the same `sipa_broadcast_event()`, so a
+ * relayer matches one selector whichever the client picked.
  */
 export function buildSipaBroadcast(
   broadcaster: SIPABroadcasterContract,
@@ -127,8 +132,8 @@ export function buildSipaBroadcast(
 ): ContractFunctionInteraction {
   const { hi, lo } = splitIntentHash(params.intent.intentHash)
   const payload = Buffer.from(encodeIntentPayload(params.intent.intentData, params.intent.proofs).slice(2), "hex")
-  const { bytesLen, fields } = packIntentPayload(payload)
-  return broadcaster.methods.broadcast_sipa(
+  const { tier, bytesLen, fields } = packIntentPayload(payload)
+  return broadcaster.methods[tier.method](
     params.recipient,
     params.sharedSecretSalt,
     hi,

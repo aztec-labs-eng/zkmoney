@@ -2,12 +2,12 @@
  * ClaimFPC subscription-gated SIPA self-broadcast e2e, against a live sandbox + Anvil:
  *
  *  1. The user self-resolves a SIPA (SipaSelfResolver: own stealth key × resolver pubkey ECDH).
- *  2. `SIPABroadcaster.broadcast_sipa` is a whitelisted batched call, so a FIRST-EVER broadcast
+ *  2. `SIPABroadcaster.broadcast_sipa_*` is a whitelisted batched call, so a FIRST-EVER broadcast
  *     rides `subscribe` on the open rail: ONE tx consumes the NamePortal's L1->L2 message (the
  *     shipped open rail's gate), mints the rail's subscription, initializes the account and
  *     publishes the deposit address. Later ones ride `sponsor`, spending one use.
  *  2b. The STRICT rail beside it sponsors the registration broadcast and nothing else: its policy
- *     commits `broadcast_sipa` alone, and its one use never refills.
+ *     commits the broadcast payload tiers and nothing else, and its one use never refills.
  *  3. Either way there is no user signature over the broadcast itself — eligibility is the
  *     dispatching entrypoint's SubscriptionNote — and the minted SIPANote is self-tagged
  *     (sendMessagesAs = user), so it is discoverable.
@@ -15,7 +15,7 @@
  *     fund it with the portal's underlying token, then act as the relayer (deploy clone + sweep →
  *     Pool.tippedDeposit → portal → inbox) and record the deposit with store_deposit — balance
  *     reflects the swept amount.
- *  6. Every send is METERED (CLAIMFPC_GAS_REPORT=1): `broadcast_sipa` enqueues a public call, so
+ *  6. Every send is METERED (CLAIMFPC_GAS_REPORT=1): a broadcast enqueues a public call, so
  *     its rows are what the gas inventory prices the strict rail and the wallet's declared limits
  *     from.
  *  5. Re-broadcasting a resolution is allowed (the broadcaster keeps no nullifier); discovery
@@ -42,6 +42,7 @@ import {
   encodeDeploySIPA,
   encodeSweep,
 } from "@oxide/l1-contracts"
+import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import { SIPABroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   SELF_BROADCAST_RESWEEPABLE,
@@ -139,7 +140,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   let secondResolved: SelfResolvedSipa
 
   /** Self-resolve `(day, nonce)` into the deposit intent and its SIPAFactory prediction — the shape
-   * `broadcast_sipa` publishes and the relayer sweeps. */
+   * a broadcast publishes and the relayer sweeps. */
   function resolveSipa(nonce: number): Promise<SelfResolvedSipa> {
     return resolver.resolveAddress({
       user: user.getAddress(),
@@ -276,8 +277,19 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     // Two rails, as the shipped deployment has them: the strict one sponsors the registration
     // broadcast alone, single-shot; the open one sponsors the product's flows, including the
     // account setup call this suite batches beside a broadcast.
-    const broadcastSelector = (await broadcaster.methods.broadcast_sipa!.selector()).toField()
+    //
+    // The strict rail commits one entry per payload tier, off oxide's own tier list, because the
+    // client picks the tier from the payload and a selector the policy does not carry is not
+    // sponsorable. They share the budget: the tiers meter the same shape.
     const sipaGas = claimFpcCallGas({ name: "broadcast_sipa" })
+    const broadcastEntries = await Promise.all(
+      SIPA_INTENT_BROADCAST_TIERS.map(async (tier) => ({
+        kind: KIND_BY_ADDRESS,
+        target: broadcaster.address.toField(),
+        selector: (await broadcaster.methods[tier.method]!.selector()).toField(),
+        max_fee: (BigInt(sipaGas.daGas) + BigInt(sipaGas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
+      })),
+    )
     fpc = await setupClaimFPC(
       wallet,
       admin,
@@ -286,14 +298,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         {
           name: TEST_RAIL_REGISTRATION_BROADCAST,
           gate: "nameClaim",
-          entries: [
-            {
-              kind: KIND_BY_ADDRESS,
-              target: broadcaster.address.toField(),
-              selector: broadcastSelector,
-              max_fee: (BigInt(sipaGas.daGas) + BigInt(sipaGas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
-            },
-          ],
+          entries: broadcastEntries,
           maxTx: 1,
           refillPeriodSeconds: 0n,
         },
