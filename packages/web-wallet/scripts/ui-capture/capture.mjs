@@ -10,6 +10,7 @@ import { performance } from "node:perf_hooks"
 import { startCaptureServer, walletDir } from "./server.mjs"
 import { loadChromium, localBaseUrl, urlAtOrigin, installCaptureGuard, verificationErrors } from "./capture-support.mjs"
 import { selectedViewports, FIXTURE_TIME, locatorFor, runStep, settle } from "./plan.mjs"
+import { installCameraFixture } from "./camera.mjs"
 import { startVideo, requireVideoTools } from "./video.mjs"
 import { externalOutputDir, outputDirectory, writeOutputFile } from "./output.mjs"
 
@@ -99,7 +100,7 @@ async function main() {
       const report = {
         ok: false, evidence: "demo rendering and navigation", commit, cssHash,
         browser: browser.version(), scenario, plan: planFile, viewport, colorScheme, fixtureTime,
-        safeArea: insets, recordHoldMs: record ? recordHoldMs : null, screenshots: [], steps: [], videos: [],
+        camera: plan.camera ?? null, safeArea: insets, recordHoldMs: record ? recordHoldMs : null, screenshots: [], steps: [], videos: [],
       }
       reports.push(report)
       let context
@@ -113,6 +114,7 @@ async function main() {
         })
         await context.grantPermissions(["local-network-access"], { origin: base.origin })
         await installCaptureGuard(context, base, report, plan.blockedProxyPrefixes ?? [])
+        if (plan.camera) await installCameraFixture(context, plan.camera)
         if (insets) await context.addInitScript((edges) => {
           const apply = () => {
             if (!document.documentElement) return false

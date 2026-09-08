@@ -4395,6 +4395,7 @@
 }
 
 @media (max-width: 640px) {
+  .ww-connect__identity { overflow-wrap: anywhere; }
   .ww-panel.ww-contacts {
     width: 100%;
     max-height: none;

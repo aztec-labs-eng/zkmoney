@@ -120,24 +120,27 @@ describe("generated white-on-gradient connect QR compatibility", () => {
             viewport.insets ? "-insets" : ""
           }.png`
           writeFileSync(path.join(output, filename), image)
+          const desktopOverlay = viewport.width > 640
+            ? await page.locator(".ww-qr-card__code").evaluate((element) => getComputedStyle(element).backgroundColor)
+            : undefined
+          const decodePassed = decoded?.data === payload
           evidence.push({
             packet: packet.name,
             viewport,
             qrSize: decodedPixels.width,
             payload,
             decoded: decoded?.data,
-            passed: decoded?.data === payload,
+            check: baseline ? "baseline-measurement" : viewport.width <= 640 ? "phone-payload-decode" : "desktop-overlay-preservation",
+            decodePassed,
+            desktopOverlay,
+            passed: baseline ? null : viewport.width <= 640 ? decodePassed : desktopOverlay === "rgba(253, 253, 253, 0.2)",
             screenshot: filename,
             decoder: "jsqr@1.4.0",
             source: "GradientQrCard + mintMyConnectLink",
           })
           if (!baseline && viewport.width <= 640) expect(decoded?.data).toBe(payload)
           if (viewport.width > 640) {
-            expect(
-              await page
-                .locator(".ww-qr-card__code")
-                .evaluate((element) => getComputedStyle(element).backgroundColor),
-            ).toBe("rgba(253, 253, 253, 0.2)")
+            expect(desktopOverlay).toBe("rgba(253, 253, 253, 0.2)")
           }
           if (decoded)
             expect(decodeInline(parseConnectLink(decoded.data)!)).toMatchObject({

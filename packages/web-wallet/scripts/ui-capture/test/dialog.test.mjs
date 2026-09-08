@@ -140,7 +140,12 @@ test("shared dialog traps focus, keeps nested Escape local, and restores focus a
         await page.locator(".ww-chat__body .ww-bubble").last().waitFor()
         await page.waitForTimeout(100)
         const footer = await page.locator(".ww-chat__foot").boundingBox()
-        assert.ok(footer.y >= 0 && footer.y + footer.height <= viewport.height, "conversation opens with footer actions visible")
+        // scrollIntoView rounds document scroll to a CSS pixel; the outer box may retain a fraction.
+        assert.ok(footer.y >= -1 && footer.y + footer.height <= viewport.height + 1, "conversation footer fits within scroll rounding")
+        for (const control of await page.locator(".ww-chat__foot button").all()) {
+          const bounds = await control.boundingBox()
+          assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= viewport.height, "conversation footer actions are fully visible")
+        }
         await page.evaluate(async () => (await import("/scripts/ui-capture/fixtures/dialog-probe.tsx")).seedAddressOnlyConversation())
         await page.locator(".ww-chat__foot").waitFor({ state: "hidden" })
         await page.waitForTimeout(100)

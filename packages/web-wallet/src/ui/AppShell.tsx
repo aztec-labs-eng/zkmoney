@@ -3,8 +3,15 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
-import { loadWalletIdentity } from "../features/identity/walletIdentity"
+import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
+import { hasWalletEntry } from "../features/identity/admission"
+import { getAuthService } from "../platform/auth/useAuthenticator"
+import { getDesktopL1Bridge } from "../platform/desktopBridge"
+import { ScannerModal } from "../features/scan/ScannerModal"
+import { scanPayload } from "../features/scan/scanPayload"
+import { useScanNavigation } from "../features/scan/ScanNavigation"
+import { useScanShare } from "../features/scan/useScanShare"
 import glow from "../assets/home/glow.svg"
 import { BrandLockup } from "./BrandLockup"
 import { LogoutModal } from "./LogoutModal"
@@ -19,6 +26,7 @@ import {
   useNotificationsPanelOpen,
 } from "./NotificationsPanel"
 import {
+  ContactStorage,
   useAccountContext,
   useAppNotifications,
   type AppNotificationEntry,
@@ -80,7 +88,13 @@ function activePath(pathname: string): string {
   return "/"
 }
 
-type ShellActions = { openMenu: () => void; openShareTag: () => void }
+type ShellAction = (event?: { currentTarget: HTMLElement }) => void
+type ShellActions = {
+  openMenu: ShellAction
+  openShareTag: ShellAction
+  openScanner: ShellAction
+  scannerAvailable: boolean
+}
 const ShellActionsContext = createContext<ShellActions | null>(null)
 
 /** Page headers use the same menu and Share entry points as the shell. */
@@ -93,8 +107,10 @@ export function useShellActions(): ShellActions {
 /** Wallet navigation and the responsive header around guarded routes. */
 export function SidebarLayout({
   mobilePageHeaderPaths = [],
+  enablePhoneScan = false,
 }: {
   mobilePageHeaderPaths?: readonly string[]
+  enablePhoneScan?: boolean
 }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -106,28 +122,69 @@ export function SidebarLayout({
   const searchButton = useRef<HTMLButtonElement>(null)
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState(false)
-  const [shareTag, setShareTag] = useState(false)
+  const main = useRef<HTMLElement>(null)
+  const menuOpener = useRef<HTMLElement | null>(null)
+  const handoff = useScanNavigation()
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
+  const scannerAvailable = enablePhoneScan && phone && unlocked && !!identity?.handle && !identity.pending &&
+    !!loadOnboardedIdentity() && hasWalletEntry() && getDesktopL1Bridge() === null
+  const scanShare = useScanShare({
+    routeKey: location.key,
+    identityKey: identity?.address,
+    scanAvailable: scannerAvailable,
+    fallback: () => {
+      const target = main.current
+      if (target) target.tabIndex = -1
+      return target
+    },
+    resolve: async (payload) => {
+      const currentIdentity = loadOnboardedIdentity()
+      if (!currentIdentity?.handle || currentIdentity.pending || currentIdentity.address !== identity?.address ||
+        currentIdentity.handle !== identity.handle || !hasWalletEntry() || !(await getAuthService().getSecretKey())) {
+        return { kind: "error", message: "Unlock your registered wallet to scan a code." }
+      }
+      return scanPayload(payload, {
+        ownTag: currentIdentity.handle,
+        ownL2Address: currentIdentity.address,
+        contacts: await ContactStorage.get().getEntries(),
+      })
+    },
+    onDestination: handoff,
+  })
+  const captureOpener = (source?: HTMLElement) => {
+    const focused = source ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+    return focused?.closest("#wallet-menu") ? menuOpener.current : focused
+  }
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false)
     searchButton.current?.focus({ preventScroll: true })
   }, [])
-  const openMenu = useCallback(() => {
+  const openMenu = useCallback<ShellAction>((event) => {
+    menuOpener.current = event?.currentTarget ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     setSearchOpen(false)
     setNotificationsOpen(false)
     setOpen(true)
   }, [setNotificationsOpen])
-  const openShareTag = useCallback(() => {
+  const openShareTag = useCallback<ShellAction>((event) => {
+    const opener = captureOpener(event?.currentTarget)
     setOpen(false)
     setSearchOpen(false)
     setNotificationsOpen(false)
-    setShareTag(true)
-  }, [setNotificationsOpen])
-  const shellActions = useMemo(() => ({ openMenu, openShareTag }), [openMenu, openShareTag])
+    scanShare.open("share", opener)
+  }, [setNotificationsOpen, scanShare.open])
+  const openScanner = useCallback<ShellAction>((event) => {
+    if (!scannerAvailable) return
+    const opener = captureOpener(event?.currentTarget)
+    setOpen(false)
+    setSearchOpen(false)
+    setNotificationsOpen(false)
+    scanShare.open("scan", opener)
+  }, [scannerAvailable, setNotificationsOpen, scanShare.open])
+  const shellActions = useMemo(() => ({ openMenu, openShareTag, openScanner, scannerAvailable }), [openMenu, openShareTag, openScanner, scannerAvailable])
 
   useEffect(() => {
     if (!unlocked) setSearchOpen(false)
@@ -172,6 +229,11 @@ export function SidebarLayout({
       <div className="ww-sidebar__head">
         <BrandLockup />
         <div className="ww-sidebar__head-actions">
+          {scannerAvailable && (
+            <button type="button" className="zkm-btn-reset ww-iconbtn" aria-label="Scan QR code" onClick={openScanner}>
+              <PhoneIcon name="scan" size={24} />
+            </button>
+          )}
           <button
             type="button"
             className="zkm-btn-reset ww-iconbtn ww-iconbtn--brand"
@@ -256,7 +318,7 @@ export function SidebarLayout({
         {phone
           ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>
           : navigation}
-        <main className="ww-main">
+        <main ref={main} className="ww-main">
           <div className="ww-content">
             {!pageHeader && (
               <div className="ww-shell-header">
@@ -321,7 +383,16 @@ export function SidebarLayout({
           </div>
         </main>
         {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
-        {shareTag && <ShareTagModal onClose={() => setShareTag(false)} />}
+        {scanShare.session?.surface === "share" && (
+          <ShareTagModal key={scanShare.session.id} onClose={() => scanShare.close(scanShare.session!.id)}
+            onScan={scannerAvailable ? () => scanShare.switchTo(scanShare.session!.id, "scan") : undefined} />
+        )}
+        {scanShare.session?.surface === "scan" && (
+          <ScannerModal key={scanShare.session.id} onClose={() => scanShare.close(scanShare.session!.id)}
+            onShare={() => scanShare.switchTo(scanShare.session!.id, "share")}
+            resolvePayload={(payload) => scanShare.resolve(scanShare.session!.id, payload)}
+            onDestination={(destination) => scanShare.destination(scanShare.session!.id, destination)} />
+        )}
       </div>
     </ShellActionsContext.Provider>
   )

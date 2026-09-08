@@ -20,6 +20,7 @@ import {
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
+import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
@@ -319,7 +320,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
               )}
               <PxeBootProvider>
                 <BrowserRouter>
-                  <Routes>
+                  <ScanNavigationProvider><Routes>
                     {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
                 PXE gate on purpose: it renders in a popup that only relays the token to its
                 opener, so booting a PXE there would be a multi-second stall for a window about to
@@ -361,7 +362,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                         >
                           {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
                         unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
-                          <Route element={<SidebarLayout mobilePageHeaderPaths={["/contacts"]} />}>
+                          <Route element={<SidebarLayout mobilePageHeaderPaths={["/contacts"]} enablePhoneScan />}>
                             <Route element={<WalletGate />}>
                               <Route index element={<HomeScreen />} />
                               <Route path="activity" element={<ActivityScreen />} />
@@ -392,7 +393,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                         <Route path="*" element={<NotFoundScreen />} />
                       </Route>
                     </Route>
-                  </Routes>
+                  </Routes></ScanNavigationProvider>
                 </BrowserRouter>
                 {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
                 <ErrorModalHost />
