@@ -1,12 +1,14 @@
 /**
  * Caller-side ABI guard for `buildTokenOperationCall`. `Contract.methods` is index-signature
- * typed, so a wrong argument count or order compiles and only throws when a tx is built. This
- * asserts the arguments the builder passes against the parameter list the artifact declares.
+ * typed, so a wrong argument count or order compiles and only throws when a tx is built. Each
+ * operation field gets a distinct value, so the recorded argument list pins the order the artifact
+ * declares, not just its length.
  */
 import { describe, expect, it } from "vitest"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Contract } from "@aztec/aztec.js/contracts"
 
@@ -35,59 +37,84 @@ function recordingContract(artifact: ContractArtifact) {
   return { contract: { artifact, methods } as unknown as Contract, calls }
 }
 
-function parameterNames(artifact: ContractArtifact, name: string): string[] {
+function parameters(artifact: ContractArtifact, name: string) {
   const fn = artifact.functions.find((f) => f.name === name)
   expect(fn, `${name} missing from artifact`).toBeDefined()
-  return fn!.parameters.map((p) => p.name)
+  return fn!.parameters
+}
+
+function metaLength(artifact: ContractArtifact, name: string): number {
+  const meta = parameters(artifact, name).find((p) => p.name === "meta")
+  expect(meta?.type.kind, `${name}.meta is not an array`).toBe("array")
+  return (meta!.type as unknown as { length: number }).length
+}
+
+/** Asserts the recorded arguments equal `expected[<parameter name>]`, in the artifact's order. */
+function expectArgsInArtifactOrder(
+  artifact: ContractArtifact,
+  call: { name: string; args: unknown[] },
+  expected: Record<string, unknown>,
+) {
+  const names = parameters(artifact, call.name).map((p) => p.name)
+  expect(Object.keys(expected).sort()).toEqual([...names].sort())
+  expect(call.args).toEqual(names.map((n) => expected[n]))
 }
 
 describe("buildTokenOperationCall", () => {
   it("passes withdraw's arguments in the artifact's order", async () => {
     const artifact = await oxideTokenArtifact()
     const { contract, calls } = recordingContract(artifact)
+    const from = AztecAddress.fromNumberUnsafe(11)
+    const l1Recipient = EthAddress.fromNumber(22)
     const op: Operation = {
       kind: "withdraw",
-      from: AztecAddress.fromNumberUnsafe(1),
-      l1Recipient: EthAddress.fromNumber(2),
-      amount: 100n,
-      processorTip: 1n,
-      proverTip: 0n,
+      from,
+      l1Recipient,
+      amount: 300n,
+      processorTip: 40n,
+      proverTip: 5n,
     }
 
     buildTokenOperationCall(contract, op, [])
 
-    const names = parameterNames(artifact, "withdraw")
-    expect(calls[0]!.args).toHaveLength(names.length)
-    expect(names.indexOf("meta")).toBe(names.length - 2)
-    expect(calls[0]!.args[names.indexOf("meta")]).toHaveLength(7)
+    expectArgsInArtifactOrder(artifact, calls[0]!, {
+      from,
+      l1_recipient: l1Recipient,
+      amount: 300n,
+      processor_tip: 40n,
+      prover_tip: 5n,
+      meta: Array(metaLength(artifact, "withdraw")).fill(Fr.ZERO),
+      authwit_nonce: 0,
+    })
   })
 
   it("passes transfer's arguments in the artifact's order", async () => {
     const artifact = await oxideTokenArtifact()
     const { contract, calls } = recordingContract(artifact)
-    const op: Operation = {
-      kind: "transfer",
-      from: AztecAddress.fromNumberUnsafe(1),
-      to: AztecAddress.fromNumberUnsafe(2),
-      amount: 100n,
-    }
+    const from = AztecAddress.fromNumberUnsafe(11)
+    const to = AztecAddress.fromNumberUnsafe(22)
+    const op: Operation = { kind: "transfer", from, to, amount: 300n }
 
     buildTokenOperationCall(contract, op, [])
 
-    const names = parameterNames(artifact, "transfer")
-    expect(calls[0]!.args).toHaveLength(names.length)
-    expect(calls[0]!.args[names.indexOf("meta")]).toHaveLength(7)
+    expectArgsInArtifactOrder(artifact, calls[0]!, {
+      from,
+      to,
+      amount: 300n,
+      meta: Array(metaLength(artifact, "transfer")).fill(Fr.ZERO),
+      authwit_nonce: 0,
+    })
   })
 
   it("keeps a caller-supplied meta", async () => {
     const artifact = await oxideTokenArtifact()
     const { contract, calls } = recordingContract(artifact)
-    const meta = Array(7).fill(9)
+    const meta = Array(metaLength(artifact, "withdraw")).fill(9)
     const op: Operation = {
       kind: "withdraw",
-      from: AztecAddress.fromNumberUnsafe(1),
-      l1Recipient: EthAddress.fromNumber(2),
-      amount: 100n,
+      from: AztecAddress.fromNumberUnsafe(11),
+      l1Recipient: EthAddress.fromNumber(22),
+      amount: 300n,
       processorTip: 0n,
       proverTip: 0n,
       meta,
@@ -95,7 +122,7 @@ describe("buildTokenOperationCall", () => {
 
     buildTokenOperationCall(contract, op, [])
 
-    const names = parameterNames(artifact, "withdraw")
+    const names = parameters(artifact, "withdraw").map((p) => p.name)
     expect(calls[0]!.args[names.indexOf("meta")]).toBe(meta)
   })
 })

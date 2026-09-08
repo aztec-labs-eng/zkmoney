@@ -10,8 +10,9 @@ import type { Operation } from "../oxide/index.js"
  * as the `buildOperationCall` closure to `buildTeeOperation` for token-only batches. Paylink
  * batches inject their own builder via `paylinkOuterCallBuilder`.
  *
- * Each argument list is positional and the artifact is the only authority on the order. An omitted
- * `meta` is zero-filled to the length the bound artifact declares.
+ * Each argument list is positional and hardcoded here; `packages/sdk/test/tokenOperationCall.test.ts`
+ * holds it to the artifact's parameter list. An omitted `meta` is zero-filled to the length the
+ * bound artifact declares.
  *
  * **Sync constraint:** `buildOperationCall` is a synchronous callback. Do NOT introduce `await` —
  * callers resolve the token contract before the closure is constructed.

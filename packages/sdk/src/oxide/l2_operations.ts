@@ -18,7 +18,7 @@ import type { BenchmarkFlow } from "@obsidion/core/types"
 export interface L2SubmitContext {
   wallet: Wallet
   node: AztecNode
-  /** Absent → the sender pays from its own fee-juice balance. Local divergence — see header. */
+  /** Absent → the sender pays from its own fee-juice balance. */
   paymentMethod?: FeePaymentMethod
   /**
    * Time-perf benchmark correlation key (docs/plans/2026-06-03-001). Set ONLY
