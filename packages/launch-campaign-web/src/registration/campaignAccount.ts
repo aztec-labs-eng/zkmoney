@@ -335,7 +335,7 @@ export interface SessionUser {
  * between. Returns the user the server bound, so the caller never re-reads a session that may have
  * moved again.
  */
-export async function completeReservation(handle: string): Promise<SessionUser> {
+export async function completeReservation(handle: string): Promise<SessionUser | undefined> {
   const identity = requireIdentity()
   await signIn(identity)
   const res = await fetch("/api/auth/update-user", {
@@ -345,6 +345,8 @@ export async function completeReservation(handle: string): Promise<SessionUser> 
   })
   if (res.status === 409) throw new Error("The session changed while saving the name. Try again.")
   if (!res.ok) throw new Error(`could not save the name (${res.status})`)
-  const { user } = (await res.json()) as { user: SessionUser }
+  // The name is saved by the time this answers; whether the answer carries the updated user is the
+  // endpoint's business, and the caller names the reservation itself when it does not.
+  const { user } = (await res.json()) as { user?: SessionUser }
   return user
 }
