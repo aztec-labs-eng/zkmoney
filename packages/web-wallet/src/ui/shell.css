@@ -2212,7 +2212,7 @@
   flex: 1;
   border-top: 1px solid var(--border-hairline);
 }
-/* Claim proving sheet + the rail toast it collapses into. */
+/* Claim sheet: the beats before the notification row takes over. */
 .ww-claim-proving {
   align-items: center;
   gap: 40px;
@@ -2227,31 +2227,12 @@
   font-size: 16px;
   color: var(--text-secondary);
 }
-.ww-claim-proving__cta {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-}
 .ww-claim-proving__warning {
   font-size: 12px;
   font-weight: 500;
   color: #eed04e;
   text-align: center;
   line-height: 1.45;
-}
-.ww-shell .ww-claim-toast {
-  display: flex;
-  width: 100%;
-  padding: 14px 16px;
-}
-.ww-claim-toast .zkm-toast__message {
-  flex: 1;
-  text-align: left;
-}
-.ww-claim-toast .zkm-toast__action {
-  color: #3d9bff;
 }
 .ww-info-section {
   display: flex;
@@ -2908,9 +2889,7 @@
   padding: 1px;
   border-radius: inherit;
   background: var(--gradient-brand);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
@@ -3516,28 +3495,9 @@
   padding: 8px 0;
   text-align: center;
 }
-.ww-pay__percent {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
 .ww-pay__stage {
   font-size: 14px;
   color: var(--text-primary);
-}
-.ww-pay__bar {
-  width: 100%;
-  height: 12px;
-  border-radius: 999px;
-  background: var(--surface-strong);
-  overflow: hidden;
-}
-.ww-pay__bar > span {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #9c04ff, #0693ff);
-  transition: width 0.4s ease;
 }
 .ww-pay__cancel {
   width: 100%;
@@ -3576,6 +3536,13 @@
   font-size: 13px;
   line-height: 1.45;
   color: var(--text-secondary);
+}
+.ww-txd__notice--live {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #f5d547;
+  box-shadow: inset 0 0 0 1px rgba(245, 213, 71, 0.35);
 }
 .ww-txd__card {
   display: flex;
@@ -3968,4 +3935,55 @@
   text-align: center;
   overflow-wrap: anywhere;
   user-select: all;
+}
+.ww-addresses {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  max-height: 60dvh;
+  overflow-y: auto;
+}
+.ww-addresses__group {
+  gap: 4px;
+  padding: 4px;
+}
+.ww-shell .ww-addresses__row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  text-align: left;
+  color: var(--text-primary);
+}
+.ww-shell button.ww-addresses__row:hover,
+.ww-shell button.ww-addresses__row:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
+.ww-shell .ww-addresses__row--unresolved {
+  color: var(--text-secondary);
+}
+.ww-addresses__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ww-addresses__chain,
+.ww-addresses__copied {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.ww-addresses__copied {
+  color: var(--accent-green);
+}
+.ww-addresses__value {
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }

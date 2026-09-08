@@ -1,0 +1,280 @@
+// The AWS host's edge (iac/launch-campaign/function/viewer-request.js.tftpl), driven the
+// way CloudFront drives it, so its gate, stamp and rewrite stay in step with middleware.ts,
+// lib/basicAuth.ts and lib/originTrust.ts. The template's Terraform placeholders are filled here.
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import vm from "node:vm"
+import { describe, expect, it } from "vitest"
+import { BASIC_AUTH_CHALLENGE, isPublicInvitePath } from "../lib/basicAuth"
+import { INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH } from "../lib/invite/constants"
+import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../lib/originTrust"
+
+const template = readFileSync(
+  fileURLToPath(
+    new URL("../../../iac/launch-campaign/function/viewer-request.js.tftpl", import.meta.url),
+  ),
+  "utf8",
+)
+
+const SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+const BASIC = `Basic ${Buffer.from("user:pass").toString("base64")}`
+const VIEWER_IP = "203.0.113.5"
+const SITE_HOST = "launch-aws.example"
+const INVITE_HOST = "invite-aws.example"
+
+interface CfValue {
+  value: string
+}
+interface CfRequest {
+  method: string
+  uri: string
+  querystring: Record<string, CfValue>
+  headers: Record<string, CfValue>
+  cookies: Record<string, CfValue>
+}
+interface CfResponse {
+  statusCode: number
+  statusDescription?: string
+  headers?: Record<string, CfValue>
+}
+type CfEvent = { viewer: { ip: string }; request: CfRequest }
+type Handler = (event: CfEvent) => Promise<CfRequest | CfResponse>
+
+const isResponse = (result: CfRequest | CfResponse): result is CfResponse => "statusCode" in result
+
+/** Runs the template as CloudFront would, with the `cloudfront` module replaced by a KeyValueStore
+ * stub (a missing key throws, like the real one). */
+function loadHandler(
+  keys: Record<string, string>,
+  { basicAuthRequired = true, mode = "site", siteHost = "" } = {},
+): Handler {
+  const code = template
+    .replace('import cf from "cloudfront"', "")
+    .replace("${mode}", mode)
+    .replace("${basic_auth_required}", String(basicAuthRequired))
+    .replace("${site_host}", siteHost)
+  const cf = {
+    kvs: () => ({
+      get: async (key: string) => {
+        if (!(key in keys)) throw new Error(`KeyNotFound: ${key}`)
+        return keys[key]
+      },
+    }),
+  }
+  return vm.runInContext(`${code}\nhandler`, vm.createContext({ cf })) as Handler
+}
+
+function viewerRequest(uri: string, headers: Record<string, string> = {}, ip = VIEWER_IP): CfEvent {
+  const cfHeaders: Record<string, CfValue> = { host: { value: SITE_HOST } }
+  for (const [name, value] of Object.entries(headers)) cfHeaders[name] = { value }
+  return {
+    viewer: { ip },
+    request: { method: "GET", uri, querystring: {}, headers: cfHeaders, cookies: {} },
+  }
+}
+
+const ALL_KEYS = { "basic-auth": BASIC, "origin-secret": SECRET }
+
+describe("template drift", () => {
+  it("uses the shared invite code shape and header names", () => {
+    expect(template).toContain(`[${INVITE_CODE_ALPHABET}]{${INVITE_CODE_LENGTH}}`)
+    expect(template).toContain(`"${ORIGIN_VERIFY_HEADER}"`)
+    expect(template).toContain(`"${EDGE_VIEWER_IP_HEADER}"`)
+    expect(template).toContain(BASIC_AUTH_CHALLENGE)
+  })
+})
+
+describe("basic auth", () => {
+  it("fails closed until the credential exists", async () => {
+    const handler = loadHandler({ "origin-secret": SECRET })
+    for (const uri of ["/", "/api/auth/get-session", "/invite/k7mv2xq"]) {
+      const result = await handler(viewerRequest(uri))
+      expect(isResponse(result) && result.statusCode, uri).toBe(503)
+    }
+  })
+
+  it("serves without a credential once the gate is intentionally off", async () => {
+    const handler = loadHandler({ "origin-secret": SECRET }, { basicAuthRequired: false })
+    const result = await handler(viewerRequest("/"))
+    expect(isResponse(result)).toBe(false)
+    expect((result as CfRequest).uri).toBe("/index.html")
+  })
+
+  it("challenges without matching credentials", async () => {
+    const handler = loadHandler(ALL_KEYS)
+    const anonymous = await handler(viewerRequest("/"))
+    expect(isResponse(anonymous) && anonymous.statusCode).toBe(401)
+    expect(isResponse(anonymous) && anonymous.headers?.["www-authenticate"]?.value).toBe(
+      BASIC_AUTH_CHALLENGE,
+    )
+    const wrong = await handler(viewerRequest("/", { authorization: "Basic bm90OnRoaXM=" }))
+    expect(isResponse(wrong) && wrong.statusCode).toBe(401)
+    const right = await handler(viewerRequest("/", { authorization: BASIC }))
+    expect(isResponse(right)).toBe(false)
+  })
+
+  it("agrees with isPublicInvitePath on what stays public", async () => {
+    const handler = loadHandler(ALL_KEYS)
+    const paths = [
+      "/",
+      "/og.png",
+      "/push-sw.js",
+      "/assets/index-abc123.js",
+      "/api/auth/get-session",
+      "/api/og-images/og/alice.png",
+      "/invite/k7mv2xq",
+      "/api/invite-visit/k7mv2xq",
+      "/invite/k7mv2x",
+      "/invite/k7mv2xqz",
+      "/invite/aeiouae",
+      "/invite/k7mv2xq/",
+    ]
+    for (const path of paths) {
+      const result = await handler(viewerRequest(path))
+      const gated = isResponse(result) && result.statusCode === 401
+      expect(gated, path).toBe(!isPublicInvitePath(path))
+    }
+  })
+})
+
+describe("API paths", () => {
+  it("stamps the origin, pins the viewer address and site, keeping every other header", async () => {
+    const handler = loadHandler(ALL_KEYS)
+    const result = (await handler(
+      viewerRequest("/api/auth/get-session", {
+        "authorization": BASIC,
+        "accept-language": "en-GB",
+        "x-forwarded-for": "198.51.100.1",
+        "x-forwarded-host": "evil.example",
+        "x-vercel-ip-country": "XX",
+        "x-vercel-ip-city": "Nowhere",
+        [ORIGIN_VERIFY_HEADER]: "forged",
+        [EDGE_VIEWER_IP_HEADER]: "198.51.100.2",
+      }),
+    )) as CfRequest
+    expect(isResponse(result)).toBe(false)
+    expect(result.uri).toBe("/api/auth/get-session")
+    expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
+    expect(result.headers[EDGE_VIEWER_IP_HEADER]?.value).toBe(VIEWER_IP)
+    expect(result.headers["x-forwarded-host"]?.value).toBe(SITE_HOST)
+    expect(result.headers["x-forwarded-for"]).toBeUndefined()
+    expect(result.headers["x-vercel-ip-country"]).toBeUndefined()
+    expect(result.headers["x-vercel-ip-city"]).toBeUndefined()
+    expect(result.headers.authorization?.value).toBe(BASIC)
+    expect(result.headers["accept-language"]?.value).toBe("en-GB")
+  })
+
+  it("stamps the public invite landing the same way", async () => {
+    const handler = loadHandler(ALL_KEYS)
+    const result = (await handler(viewerRequest("/invite/k7mv2xq"))) as CfRequest
+    expect(isResponse(result)).toBe(false)
+    expect(result.uri).toBe("/invite/k7mv2xq")
+    expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
+    expect(result.headers[EDGE_VIEWER_IP_HEADER]?.value).toBe(VIEWER_IP)
+  })
+
+  it("fails closed without the origin secret, static paths unaffected", async () => {
+    for (const handler of [
+      loadHandler({ "basic-auth": BASIC }),
+      loadHandler({}, { basicAuthRequired: false }),
+    ]) {
+      const api = await handler(viewerRequest("/api/eligibility/root", { authorization: BASIC }))
+      expect(isResponse(api) && api.statusCode).toBe(503)
+      const invite = await handler(viewerRequest("/invite/k7mv2xq"))
+      expect(isResponse(invite) && invite.statusCode).toBe(503)
+      const page = await handler(viewerRequest("/", { authorization: BASIC }))
+      expect(isResponse(page)).toBe(false)
+    }
+  })
+})
+
+describe("static paths", () => {
+  it("rewrites extensionless navigations to the SPA entry", async () => {
+    const handler = loadHandler(ALL_KEYS)
+    for (const uri of ["/", "/waitlist", "/nested/path/", "/api"]) {
+      const result = (await handler(viewerRequest(uri, { authorization: BASIC }))) as CfRequest
+      expect(result.uri, uri).toBe("/index.html")
+    }
+  })
+
+  it("leaves files and hashed assets alone", async () => {
+    const handler = loadHandler(ALL_KEYS)
+    const files = [
+      "/og.png",
+      "/push-sw.js",
+      "/assets/index-abc.js",
+      "/assets/bb-xyz.wasm",
+      "/assets/noext",
+    ]
+    for (const uri of files) {
+      const result = (await handler(viewerRequest(uri, { authorization: BASIC }))) as CfRequest
+      expect(result.uri, uri).toBe(uri)
+    }
+  })
+
+  it("does not stamp requests bound for S3", async () => {
+    const handler = loadHandler(ALL_KEYS)
+    const result = (await handler(
+      viewerRequest("/", { authorization: BASIC, [ORIGIN_VERIFY_HEADER]: "forged" }),
+    )) as CfRequest
+    expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe("forged")
+    expect(result.headers[EDGE_VIEWER_IP_HEADER]).toBeUndefined()
+  })
+})
+
+describe("invite host", () => {
+  const inviteRequest = (uri: string, headers: Record<string, string> = {}) => {
+    const event = viewerRequest(uri, headers)
+    event.request.headers.host = { value: INVITE_HOST }
+    return event
+  }
+
+  it("rewrites <host>/<code> to the landing page, stamped for the site it belongs to", async () => {
+    const handler = loadHandler(
+      { "origin-secret": SECRET },
+      { mode: "invite", siteHost: SITE_HOST },
+    )
+    const result = (await handler(
+      inviteRequest("/k7mv2xq", { "x-forwarded-host": "evil.example", "cookie": "ref=1" }),
+    )) as CfRequest
+    expect(isResponse(result)).toBe(false)
+    expect(result.uri).toBe("/invite/k7mv2xq")
+    expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
+    expect(result.headers[EDGE_VIEWER_IP_HEADER]?.value).toBe(VIEWER_IP)
+    expect(result.headers["x-forwarded-host"]?.value).toBe(SITE_HOST)
+    expect(result.headers.cookie?.value).toBe("ref=1")
+  })
+
+  it("stays public: no basic-auth key and no credential still serves a link", async () => {
+    const handler = loadHandler(
+      { "origin-secret": SECRET },
+      { mode: "invite", siteHost: SITE_HOST },
+    )
+    const result = await handler(inviteRequest("/k7mv2xq"))
+    expect(isResponse(result)).toBe(false)
+  })
+
+  it("sends every other path to the site", async () => {
+    const handler = loadHandler(ALL_KEYS, { mode: "invite", siteHost: SITE_HOST })
+    for (const uri of [
+      "/",
+      "/k7mv2x",
+      "/aeiouae",
+      "/k7mv2xq/",
+      "/invite/k7mv2xq",
+      "/api/auth/get-session",
+    ]) {
+      const result = await handler(inviteRequest(uri))
+      expect(isResponse(result) && result.statusCode, uri).toBe(302)
+      expect(isResponse(result) && result.headers?.location?.value, uri).toBe(
+        `https://${SITE_HOST}${uri}`,
+      )
+    }
+  })
+
+  it("fails closed without the origin secret", async () => {
+    const handler = loadHandler({}, { mode: "invite", siteHost: SITE_HOST })
+    const result = await handler(inviteRequest("/k7mv2xq"))
+    expect(isResponse(result) && result.statusCode).toBe(503)
+  })
+})

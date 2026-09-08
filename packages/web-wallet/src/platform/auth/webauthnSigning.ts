@@ -16,7 +16,8 @@ import type { PasskeyCeremony } from "./passkeyCeremony"
  * The ceremony is bracketed by `signing-start` / `signing-end` (mobile does the same around its
  * native sheet): it is a user-paced system modal, and it is the last beat a send or withdrawal
  * needs the user for. The pay and withdraw modals hand off to the notification bar on `signing-end`
- * and let the proof finish in the background. `finally` fires it even when the user cancels.
+ * and let the proof finish in the background. A cancelled or failed assertion ends the bracket with
+ * `failed`, so those modals stay for the error.
  */
 export function makeWebauthnSignFn(
   ceremony: PasskeyCeremony,
@@ -37,9 +38,11 @@ export function makeWebauthnSignFn(
         credentialIds: [credentialId],
         prfFirstSalt: opts?.prfSalt,
       })
-    } finally {
-      provingProgress.emitSigningEnd()
+    } catch (e) {
+      provingProgress.emitSigningEnd(undefined, true)
+      throw e
     }
+    provingProgress.emitSigningEnd()
     opts?.onPrf?.(assertion.prfFirst)
     const signature = p256.Signature.fromDER(assertion.signatureDer)
       .normalizeS()

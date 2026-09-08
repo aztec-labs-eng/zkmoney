@@ -126,12 +126,16 @@ describe("canSelfSweep", () => {
     expect(canSelfSweep(record({ recoveryAddress: "" }), NOW)).toBe(false)
   })
 
+  it("offers it to a stale broadcast record no relayer ever acknowledged", () => {
+    expect(canSelfSweep(record({ phase: "broadcast", startTime: 0 }), NOW)).toBe(true)
+    expect(canSelfSweep(record({ phase: "broadcast", startTime: NOW - 1 }), NOW)).toBe(false)
+  })
+
   it("withholds it on every other phase", () => {
     for (const phase of [
       "resolved",
       "funding",
       "funded",
-      "broadcast",
       "pendingClaim",
       "claimed",
       "failed",

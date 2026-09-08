@@ -120,3 +120,27 @@ test("only provisioning can defer an absent optional proxy", () => {
     /keys must match/,
   )
 })
+
+test("campaign audit checks the active RDS Proxy and rejects incomplete configuration", () => {
+  const campaign = {
+    DATABASE_URL: "postgres://user:secret@unused.internal/old",
+    DATABASE_CONNECTION_MODE: "rds-proxy-iam",
+    DATABASE_PROXY_HOST: "campaign.proxy.internal",
+    DATABASE_PROXY_DATABASE: "campaign",
+    DATABASE_PROXY_PORT: "5432",
+  }
+  const wallet = read("staging")
+  assert.equal(
+    validateCampaignConfig("staging", campaign, wallet).database,
+    "campaign.proxy.internal:5432/campaign",
+  )
+  for (const change of [
+    { DATABASE_PROXY_HOST: "" },
+    { DATABASE_PROXY_DATABASE: "" },
+    { DATABASE_PROXY_PORT: "0" },
+    { DATABASE_PROXY_PORT: "65536" },
+    { DATABASE_CONNECTION_MODE: "unknown" },
+  ]) {
+    assert.throws(() => validateCampaignConfig("staging", { ...campaign, ...change }, wallet))
+  }
+})

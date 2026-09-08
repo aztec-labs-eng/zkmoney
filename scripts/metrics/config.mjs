@@ -103,7 +103,20 @@ export function validateCampaignConfig(tier, campaign, wallet) {
   ) {
     throw new Error(`${tier} campaign and wallet project IDs differ`)
   }
-  return { database: databaseIdentity(campaign.DATABASE_URL, `${tier} campaign`, false), posthog }
+  const mode = campaign.DATABASE_CONNECTION_MODE || "direct"
+  let databaseUrl = campaign.DATABASE_URL
+  if (mode === "rds-proxy-iam") {
+    const host = campaign.DATABASE_PROXY_HOST?.trim()
+    const database = campaign.DATABASE_PROXY_DATABASE?.trim()
+    const port = campaign.DATABASE_PROXY_PORT?.trim() || "5432"
+    if (!host || !database || !/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+      throw new Error(`${tier} campaign requires a valid RDS Proxy database destination`)
+    }
+    databaseUrl = `postgresql://${host}:${port}/${encodeURIComponent(database)}`
+  } else if (mode !== "direct") {
+    throw new Error(`${tier} campaign has an unknown database connection mode`)
+  }
+  return { database: databaseIdentity(databaseUrl, `${tier} campaign`, false), posthog }
 }
 
 export function validateSeparation(staging, production) {

@@ -31,11 +31,12 @@ sandbox scripts and each backend package's own compose file cover it.
 
 `accounts/` is not a third tier — it's account setup: the per-account foundational layer (DNS
 zones, DNSSEC, the CI OIDC roles, future pieces like log storage) that every tier depends on but
-none of them owns. One root per AWS account (`accounts/staging`, `accounts/prod`), each with its own
-state, **applied from a workstation and never from CI**. See "Account infra" below.
+none of them owns. One root per AWS account (`accounts/dev`, `accounts/staging`, `accounts/prod`),
+each with its own state, **applied from a workstation and never from CI**. See "Account infra"
+below.
 
-The account/app split also earns its keep on cadence: an account root (DNSSEC + OIDC roles, plus
-prod's zk.money zone) is small and rarely changes; an `app` root (every actual service resource) is
+The account/app split also earns its keep on cadence: an account root (the account's hosted zone,
+DNSSEC, OIDC roles) is small and rarely changes; an `app` root (every actual service resource) is
 large and changes constantly.
 
 ## Layout
@@ -55,9 +56,11 @@ iac/
                               #   ecs-service, eventbridge-cron-task, lambda-function,
                               #   cloudfront-origin, ecr-repo, service-secret,
                               #   waf-managed, kms-signing-key, bastion, github-oidc-role
-  accounts/                   # account setup — one root per AWS account (Production /
-                              # Non-Production), applied on its own cadence (see "Account infra")
-    staging/                  # DNSSEC signing (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf)
+  accounts/                   # account setup — one root per AWS account (dev / Non-Production /
+                              # Production), applied on its own cadence (see "Account infra")
+    dev/                      # dns.tf (dev.zk.money hosted zone); no DNSSEC, no CI roles
+    staging/                  # dns.tf (staging.zk.money hosted zone + records) + DNSSEC signing
+                              # (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf)
     prod/                     # dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # deploy-role.tf (github-actions-admin-prod, the prod admin role)
   deployment/                 # THE tier root, both tiers: thin backend-tier instantiation,
@@ -65,10 +68,13 @@ iac/
                               # ternaries (environment.tf: testnet/raw-key/all-services-on vs
                               # mainnet/KMS/origin-lockdown/account-service-only). One state per
                               # tier, backend injected at init.
-  launch-campaign/            # launch-campaign OG-image S3 bucket + writer IAM user; one root,
-                              # `-var environment=dev|staging|prod`, one AWS account + state per
-                              # environment (see launch-campaign/README.md). Not a tier: it backs
-                              # the Vercel-hosted campaign site, not the backend stack.
+  launch-campaign/            # the campaign backend (API, OG bucket + CDN, push queue + worker,
+                              # RDS), the parallel S3 + CloudFront front end (frontend.tf,
+                              # invite.tf), plus its certificates and records (dns.tf) in the
+                              # account root's zone; one root, `-var environment=dev|staging|prod`,
+                              # one AWS account + state per environment (see launch-campaign/
+                              # README.md). Not a tier: it hosts the campaign site (staging
+                              # canonical on AWS; Vercel keeps PR previews and the dev tier).
 ```
 
 ### Module layering
@@ -89,15 +95,15 @@ today, because they're vocabulary future roots should reach without importing ti
 
 ## Account infra
 
-`accounts/prod` (one flat root, `dns.tf` + `deploy-role.tf`) and `accounts/staging` (`dnssec.tf` +
-`oidc.tf`) hold account-level infrastructure that isn't shaped like a deployment tier and doesn't
-ship on the release-tag cadence — a DNS record change has nothing to do with cutting an `rc*`/`v*`
-tag.
+`accounts/prod` (one flat root, `dns.tf` + `deploy-role.tf`), `accounts/staging` (`dns.tf` +
+`dnssec.tf` + `oidc.tf`) and `accounts/dev` (`dns.tf`) hold account-level infrastructure that isn't
+shaped like a deployment tier and doesn't ship on the release-tag cadence — a DNS record change has
+nothing to do with cutting an `rc*`/`v*` tag.
 
 ### Applied from a workstation
 
-Neither account root is planned or applied by CI. They hold DNSSEC keys, the zk.money zone and
-every CI OIDC role. Each root's README carries its apply sequence.
+No account root is planned or applied by CI. They hold the hosted zones, DNSSEC keys and every CI
+OIDC role. Each root's README carries its apply sequence.
 
 They are still validated at review time: `ci-infra.yml`'s `check` job runs `fmt` and `validate`
 over every root, needs no credentials, and reaches the required `ci / gate` through `ci.yml`. The
@@ -193,4 +199,3 @@ code lives once in `modules/`, the per-tier identity in the module call's inline
 3. **Secret shells** — `terraform apply -target=module.secrets`. Creates the named entries; values
    are pasted in via the AWS console (one-time) or rotated by an operator.
 4. **Buckets / everything else** — `terraform apply`.
-

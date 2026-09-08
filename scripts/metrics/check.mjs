@@ -17,27 +17,15 @@ function bundles(parameters, tier) {
   return { api: { ...read("common"), ...read("zkmoney-api") }, proxy: read("web-wallet") }
 }
 
-function aws(tier, args) {
+function aws(tier, args, region = process.env.AWS_REGION || "eu-west-2") {
   const profile = process.env[`METRICS_AWS_PROFILE_${tier.toUpperCase()}`] || `zkmoney-${tier}`
   try {
     return JSON.parse(
-      execFileSync(
-        "aws",
-        [
-          "--profile",
-          profile,
-          "--region",
-          process.env.AWS_REGION || "eu-west-2",
-          ...args,
-          "--output",
-          "json",
-        ],
-        {
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "pipe"],
-          maxBuffer: 8 * 1024 * 1024,
-        },
-      ),
+      execFileSync("aws", ["--profile", profile, "--region", region, ...args, "--output", "json"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        maxBuffer: 8 * 1024 * 1024,
+      }),
     )
   } catch {
     throw new Error(
@@ -60,13 +48,26 @@ function readWallet(tier) {
 }
 
 function readCampaign(tier, wallet) {
-  const secret = aws(tier, [
-    "secretsmanager",
-    "get-secret-value",
-    "--secret-id",
-    `launch-campaign-api-${tier}`,
-  ])
-  return validateCampaignConfig(tier, JSON.parse(secret.SecretString), wallet)
+  const region =
+    process.env.METRICS_CAMPAIGN_AWS_REGION || (tier === "dev" ? "eu-west-2" : "us-east-1")
+  const secret = aws(
+    tier,
+    ["secretsmanager", "get-secret-value", "--secret-id", `launch-campaign-api-${tier}`],
+    region,
+  )
+  const lambda = aws(
+    tier,
+    ["lambda", "get-function-configuration", "--function-name", `launch-campaign-api-${tier}`],
+    region,
+  )
+  return validateCampaignConfig(
+    tier,
+    {
+      ...JSON.parse(secret.SecretString),
+      ...lambda.Environment?.Variables,
+    },
+    wallet,
+  )
 }
 
 try {

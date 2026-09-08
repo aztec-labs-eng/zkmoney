@@ -2,8 +2,8 @@
 # Cards are immutable per key (the app only generates missing objects), so the managed
 # CachingOptimized policy is safe. The bucket's direct public-read stays (main.tf). The API
 # serves CDN URLs automatically: api.tf sets OG_IMAGE_PUBLIC_BASE_URL on the function whenever
-# the CDN is enabled. Same variable scheme as the API domain: dev/staging default on, the
-# certificate (us-east-1, iac/dns) and zone are looked up, -var cdn_domain="" opts out.
+# the CDN is enabled. Same variable scheme as the API domain: dev/staging default on, -var
+# cdn_domain="" opts out; the us-east-1 certificate lives in dns.tf.
 
 locals {
   default_cdn_domains = { dev = "cdn.launch.dev.zk.money", staging = "cdn.launch.staging.zk.money" }
@@ -11,18 +11,6 @@ locals {
   cdn_domain = var.cdn_domain == "" ? null : (
     var.cdn_domain != null ? var.cdn_domain : lookup(local.default_cdn_domains, var.environment, null)
   )
-}
-
-data "aws_acm_certificate" "cdn" {
-  count       = local.cdn_domain != null && var.cdn_certificate_arn == null ? 1 : 0
-  provider    = aws.us_east_1
-  domain      = local.cdn_domain
-  statuses    = ["ISSUED"]
-  most_recent = true
-}
-
-locals {
-  cdn_certificate_arn = var.cdn_certificate_arn != null ? var.cdn_certificate_arn : one(data.aws_acm_certificate.cdn[*].arn)
 }
 
 resource "aws_cloudfront_origin_access_control" "og" {
@@ -33,9 +21,9 @@ resource "aws_cloudfront_origin_access_control" "og" {
   signing_protocol                  = "sigv4"
 }
 
+# Shared with the front end's hashed assets (frontend.tf).
 data "aws_cloudfront_cache_policy" "optimized" {
-  count = local.cdn_domain != null ? 1 : 0
-  name  = "Managed-CachingOptimized"
+  name = "Managed-CachingOptimized"
 }
 
 resource "aws_cloudfront_distribution" "og" {
@@ -61,7 +49,7 @@ resource "aws_cloudfront_distribution" "og" {
     cached_methods         = ["GET", "HEAD"]
     viewer_protocol_policy = "redirect-to-https"
     compress               = true
-    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized[0].id
+    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
   }
 
   restrictions {
@@ -71,22 +59,15 @@ resource "aws_cloudfront_distribution" "og" {
   }
 
   viewer_certificate {
-    acm_certificate_arn      = local.cdn_certificate_arn
+    acm_certificate_arn      = aws_acm_certificate_validation.cdn[0].certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
-  }
-
-  lifecycle {
-    precondition {
-      condition     = local.cdn_certificate_arn != null
-      error_message = "No us-east-1 certificate for cdn_domain: pass cdn_certificate_arn (or apply iac/dns first for dev)."
-    }
   }
 }
 
 resource "aws_route53_record" "cdn" {
-  for_each = local.cdn_domain != null && local.route53_zone_id != null ? toset(["A", "AAAA"]) : toset([])
-  zone_id  = local.route53_zone_id
+  for_each = local.cdn_domain != null ? toset(["A", "AAAA"]) : toset([])
+  zone_id  = local.zone_id
   name     = local.cdn_domain
   type     = each.value
 
