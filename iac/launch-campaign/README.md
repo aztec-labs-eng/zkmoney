@@ -31,7 +31,7 @@ Switching environments is just running the wrapper with the other environment na
 
 ## What it creates
 
-- A shared CloudFront WAF ACL for the site and invite hosts: count mode by default, scoped rate limiting and 30-day redacted logs. Sampling is disabled; previews and the OG CDN are excluded.
+- A shared CloudFront WAF ACL for the site, preview and invite hosts: count mode by default, scoped rate limiting and 30-day redacted logs. Sampling is disabled; the OG CDN is excluded.
 - `launch-campaign-authorizer-<env>` Lambda (`authorizer.tf`): a 128 MB / 5 s origin-stamp checker from the API ZIP, outside the VPC. API Gateway requires a valid stamp before invoking the API; the app checks again before DB-backed rate limiting.
 - `launch-campaign-api-<env>` Lambda (`api.tf`): the whole campaign backend (`src/api/lambda.ts`, Node 22) behind an API Gateway HTTP API with payload v2 and a `$default` route/stage, access-logged to CloudWatch. Its role is least-privilege: its own log group, `kms:Encrypt`/`kms:Decrypt` on the campaign key, `GetSecretValue` on the campaign secret, OG-bucket read/write, and async self-invocation (off-request OG card generation). Plus the `alias/launch-campaign-api-<env>` KMS CMK (rotation enabled; encrypts the X OAuth tokens at rest) and the `launch-campaign-api-<env>` Secrets Manager secret.
 - `zkmoney-launch-campaign-og-<env>-<region>` bucket, BucketOwnerEnforced, ACLs blocked. Objects under `og/*` are public-read via bucket policy: link previews (Slack, iMessage, X) fetch `og:image` unauthenticated.
