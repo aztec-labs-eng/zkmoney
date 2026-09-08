@@ -234,6 +234,9 @@ jobs:
           # above stay set. The build refuses it on mainnet — never set it on production.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          # The campaign site origin (never its API host: the edge stamp lives on the site).
+          # Unset bakes "" and the waitlist admission gate stays off.
+          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: pnpm --filter @obsidion/web-wallet build
 
       - name: Assert baked config reached the bundle
@@ -241,12 +244,14 @@ jobs:
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           V_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: |
           cd packages/web-wallet
           check() { grep -rqF "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
           check "$S_NODE" "node URL"
           check "$S_L1" "L1 RPC URL"
           [ -z "$V_HASH" ] || check "$V_HASH" "Predicate verification hash"
+          [ -z "$V_CAMPAIGN" ] || check "$V_CAMPAIGN" "campaign URL"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
