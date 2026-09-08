@@ -6,37 +6,30 @@ name: CI — Launch Campaign Preview
 # workflow_run from the default branch's trusted copy of that workflow.
 #
 # The Preview environment contains only public, client-bundled LAUNCH_CAMPAIGN_PREVIEW_* variables.
-# Keep them equal to the launch-campaign-staging environment's corresponding VITE_* values. Drafts
-# build only when the existing vercel-deploy label explicitly opts them in; ready PRs build
-# automatically, preserving the old launch-campaign preview trigger surface.
+# Keep them equal to the launch-campaign-staging environment's corresponding VITE_* values.
+# preview-campaign or preview-full opts in, regardless of draft status or changed paths.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
-    paths:
-      - "packages/launch-campaign-web/**"
-      - "packages/design-system/**"
-      - "packages/core/**"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "package.json"
-      - ".github/workflows/ci-launch-campaign-preview.yml"
-      - ".github/workflows/deploy-launch-campaign.yml"
-      - ".github/workflows/deploy-launch-campaign-preview.yml"
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    branches: [next, "feature/**"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-launch-campaign-preview-${{ github.ref }}
+  group: ci-launch-campaign-preview-${{ github.ref }}-${{ contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-campaign"]'), github.event.label.name) && github.run_id || 'selected' }}
   cancel-in-progress: true
 
 jobs:
   build:
     if: >-
-      (github.event.action != 'labeled' || github.event.label.name == 'vercel-deploy') &&
-      (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name,
-      'vercel-deploy'))
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
+      contains(fromJSON('["preview-full", "preview-campaign"]'), github.event.label.name)) &&
+      (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
+      contains(github.event.pull_request.labels.*.name, 'preview-campaign'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: Preview

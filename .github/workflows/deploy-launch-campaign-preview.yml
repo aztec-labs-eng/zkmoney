@@ -16,9 +16,6 @@ permissions:
   pull-requests: write
   deployments: write
 
-concurrency:
-  group: deploy-launch-campaign-preview-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: true
 
 env:
   PKG_DIR: packages/launch-campaign-web
@@ -71,36 +68,19 @@ jobs:
             if (full.head.repo.full_name !== context.repo.owner + '/' + context.repo.repo) {
               return skip('PR #' + pr.number + ' is from a fork');
             }
+            if (full.base.repo.full_name !== context.repo.owner + '/' + context.repo.repo ||
+                (full.base.ref !== 'next' && !full.base.ref.startsWith('feature/'))) {
+              return skip('PR #' + pr.number + ' targets disallowed base ' + full.base.label);
+            }
             const labels = (full.labels || []).map((label) => label.name);
-            if (full.draft && !labels.includes('vercel-deploy')) {
-              return skip('PR #' + pr.number + ' is a draft without the vercel-deploy label');
+            if (!labels.includes('preview-full') && !labels.includes('preview-campaign')) {
+              return skip('PR #' + pr.number + ' no longer requests a campaign preview');
             }
             if (full.head.sha !== run.head_sha) {
               return skip(
                 'build run is stale — it built ' + run.head_sha.slice(0, 7) +
                 ', PR #' + pr.number + ' is now at ' + full.head.sha.slice(0, 7),
               );
-            }
-
-            const relevant = [
-              'packages/launch-campaign-web/',
-              'packages/design-system/',
-              'packages/core/',
-              'pnpm-lock.yaml',
-              'pnpm-workspace.yaml',
-              'package.json',
-            ];
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: pr.number,
-              per_page: 100,
-            });
-            const touchesPage = files.some((file) =>
-              relevant.some((prefix) => file.filename.startsWith(prefix)),
-            );
-            if (!touchesPage) {
-              return skip('PR #' + pr.number + ' does not touch the launch campaign page');
             }
 
             out('pr_number', String(pr.number));
