@@ -39,7 +39,7 @@ variable "oidc_provider_arn" {
 # ─── DNS + address-registry ARN scoping ──────────────────────────────────────
 
 variable "service_domain_zone" {
-  description = "Hosted-zone apex this root signs (e.g. `staging.zk.money`). The zone is provisioned out-of-band via NS delegation from the parent account; Terraform discovers its zone ID via data source."
+  description = "Hosted-zone apex this root owns and signs (e.g. `staging.zk.money`). The parent zk.money zone (iac/accounts/prod) carries its NS delegation and DS record."
   type        = string
   default     = "staging.zk.money"
 }

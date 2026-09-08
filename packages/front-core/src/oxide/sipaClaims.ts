@@ -56,6 +56,7 @@ import {
 import { logger } from "src/utils/logger"
 
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import { depositSipaImplementation } from "./sipaImplementations"
 import {
   computeStealthRecipientHash,
   deriveRecoveryAddress,
@@ -192,40 +193,12 @@ function isAlreadyClaimedError(err: unknown): boolean {
   )
 }
 
-const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
-  {
-    type: "function",
-    name: "depositSIPAImplementation",
-    stateMutability: "view",
-    inputs: [],
-    outputs: [{ type: "address" }],
-  },
-] as const
-
-// The deposit intent-type implementation every discovered-deposit clone delegates to is an
-// immutable of the SIPAFactory, so it never changes for a given factory — memoize the read
-// across syncs, keyed by address.
-const depositImplementationCache = new Map<string, Promise<Address>>()
-
-function readDepositSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
-  const key = sipaFactory.toLowerCase()
-  let cached = depositImplementationCache.get(key)
-  if (!cached) {
-    cached = publicClient.readContract({
-      address: sipaFactory,
-      abi: DEPOSIT_SIPA_IMPLEMENTATION_ABI,
-      functionName: "depositSIPAImplementation",
-    })
-    depositImplementationCache.set(key, cached)
-  }
-  return cached
-}
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
   const { tuple } = deps
-  if (!tuple.sipaFactory || !tuple.pool || !tuple.depositFeeStore || !tuple.portal) {
+  if (!tuple.sipaFactory || !tuple.pool || !tuple.portal) {
     throw new Error(
-      "oxide manifest lacks the SIPA surface (sipaFactory / pool / depositFeeStore / portal) — " +
+      "oxide manifest lacks the SIPA surface (sipaFactory / pool / portal) — " +
         "SIPA deposit sync requires a dev.json-shaped deployment",
     )
   }
@@ -247,11 +220,17 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     failed: 0,
   }
 
-  // A received deposit is the deposit intent, so its clone delegates to the factory's
-  // deposit implementation; the offline address derivation needs it, read once per sync
-  // (memoized across syncs).
+  // A received deposit is the deposit intent, so its clone delegates to the factory's deposit
+  // implementation; the offline address derivation needs it. The pool pointer is read rather than
+  // the tuple's `depositSIPAImplementation` on purpose: this rail follows the live generation, and
+  // the pointer is what the deposit-address side sent the payer to. Retired generations are the
+  // historic probe's job, and it must not read this pointer at all.
   const depositImplementation = EthAddress.fromString(
-    await readDepositSIPAImplementation(deps.publicClient, tuple.sipaFactory as Address),
+    await depositSipaImplementation(
+      deps.publicClient,
+      tuple.sipaFactory as Address,
+      tuple.pool as Address,
+    ),
   )
 
   const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
@@ -272,14 +251,11 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const head = await deps.publicClient.getBlockNumber({ cacheTime: 0 })
   const now = Date.now()
 
-  // Per-token, so one read serves the whole run — and none at all if no SIPA reaches the probe.
+  // Priced off the same implementation the addresses derive from, so one read serves the whole
+  // run — and none at all if no SIPA reaches the probe.
   let feeRead: Promise<bigint> | undefined
   const depositFee = () =>
-    (feeRead ??= readDepositFee(
-      deps.publicClient,
-      tuple.depositFeeStore as Address,
-      deps.token.address,
-    ))
+    (feeRead ??= readDepositFee(deps.publicClient, depositImplementation.toString() as Address))
 
   for (const note of notes) {
     const secretHex = note.sharedSecretSalt.toString()
@@ -389,8 +365,6 @@ async function syncOneNote(
       intentHash,
       recoveryAddress,
       rollupVersion: BigInt(tuple.rollupVersion),
-      depositPool: EthAddress.fromString(tuple.pool!),
-      depositFeeStore: EthAddress.fromString(tuple.depositFeeStore!),
       resweepable: note.resweepable,
     }).toString() as Address)
   result.discovered += 1
@@ -476,7 +450,7 @@ async function syncOneNote(
     const funding = await readSipaFundingStatus(deps.publicClient as never, {
       sipa: sipaAddress as never,
       token: deps.token.address as never,
-      depositFeeStore: tuple.depositFeeStore as never,
+      implementation: depositImplementation.toString() as never,
       fee: await run.depositFee(),
     })
     // Capture the gross funding + fee here — the third-party flow has no hook

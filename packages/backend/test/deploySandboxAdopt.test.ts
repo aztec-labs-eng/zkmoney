@@ -3,60 +3,90 @@ import { extractSharedAddresses } from "../scripts/sharedAddresses.js"
 
 const addr = (n: number) => "0x" + n.toString(16).padStart(40, "0")
 
-const SHARED = {
+const ENTRY = {
+  portal: addr(0x50),
   token: addr(1),
-  registry: addr(2),
+  nameRegistry: addr(2),
+  accountMetadataRegistry: addr(10),
   accountFactory: addr(3),
   paymaster: addr(4),
   sipaFactory: addr(5),
-  depositFeeStore: addr(6),
+  sipaResolver: addr(11),
   resolverProofVerifier: addr(7),
   nitroValidator: addr(8),
   zkTranscriptLib: addr(9),
 }
 
-const manifest = (shared: Record<string, unknown>) => ({ schemaVersion: "2", shared })
+const ADOPTED = {
+  token: addr(1),
+  registry: addr(2),
+  accountMetadataRegistry: addr(10),
+  accountFactory: addr(3),
+  paymaster: addr(4),
+  sipaFactory: addr(5),
+  sipaResolver: addr(11),
+  resolverProofVerifier: addr(7),
+  nitroValidator: addr(8),
+  zkTranscriptLib: addr(9),
+}
+
+const manifest = (...entries: Record<string, unknown>[]) => ({
+  schemaVersion: "4",
+  deployments: entries,
+})
 
 describe("extractSharedAddresses", () => {
-  it("reads the full shared set from a v4 band manifest", () => {
-    const out = extractSharedAddresses(manifest(SHARED))
-    expect(out).toEqual(SHARED)
+  it("reads the shared set from the newest deployment by default", () => {
+    const older = { ...ENTRY, portal: addr(0x40), token: addr(0x41) }
+    expect(extractSharedAddresses(manifest(older, ENTRY))).toEqual(ADOPTED)
+  })
+
+  it("reads the shared set from the named portal, compared lowercase", () => {
+    const older = { ...ENTRY, portal: addr(0x40), token: addr(0x41) }
+    const out = extractSharedAddresses(manifest(older, ENTRY), older.portal.toUpperCase())
+    expect(out.token).toBe(older.token)
+  })
+
+  it("carries the registration handles when the entry publishes them", () => {
+    const out = extractSharedAddresses(
+      manifest({ ...ENTRY, registrationController: addr(12), namePortal: addr(13) }),
+    )
+    expect(out.registrationController).toBe(addr(12))
+    expect(out.namePortal).toBe(addr(13))
   })
 
   it("treats zkTranscriptLib as optional (undefined when zero/absent)", () => {
-    const zero = extractSharedAddresses(manifest({ ...SHARED, zkTranscriptLib: "0x" + "0".repeat(40) }))
+    const zero = extractSharedAddresses(
+      manifest({ ...ENTRY, zkTranscriptLib: "0x" + "0".repeat(40) }),
+    )
     expect(zero.zkTranscriptLib).toBeUndefined()
-    const absent = extractSharedAddresses(manifest({ ...SHARED, zkTranscriptLib: undefined }))
-    expect(absent.zkTranscriptLib).toBeUndefined()
-    // The required fields still come through.
-    expect(absent.token).toBe(SHARED.token)
-  })
-
-  it("reads the registry from a v3 manifest's accountRegistry key", () => {
-    const { registry, ...rest } = SHARED
-    const out = extractSharedAddresses({ schemaVersion: "3", shared: { ...rest, accountRegistry: registry } })
-    expect(out.registry).toBe(registry)
+    const { zkTranscriptLib: _drop, ...absent } = ENTRY
+    expect(extractSharedAddresses(manifest(absent)).zkTranscriptLib).toBeUndefined()
+    expect(extractSharedAddresses(manifest(absent)).token).toBe(ENTRY.token)
   })
 
   it("fails loudly on a missing shared field (never a silent fresh deploy)", () => {
-    const { registry: _drop, ...missing } = SHARED
-    expect(() => extractSharedAddresses(manifest(missing))).toThrow(/shared\.registry is missing/)
+    const { nameRegistry: _drop, ...missing } = ENTRY
+    expect(() => extractSharedAddresses(manifest(missing))).toThrow(/nameRegistry is missing/)
   })
 
   it("rejects the zero address for a required shared field", () => {
     expect(() =>
-      extractSharedAddresses(manifest({ ...SHARED, token: "0x" + "0".repeat(40) })),
-    ).toThrow(/shared\.token is missing or not a non-zero L1 address/)
+      extractSharedAddresses(manifest({ ...ENTRY, token: "0x" + "0".repeat(40) })),
+    ).toThrow(/token is missing or not a non-zero L1 address/)
   })
 
   it("rejects a malformed address in the source manifest", () => {
-    expect(() => extractSharedAddresses(manifest({ ...SHARED, sipaFactory: "0xnothex" }))).toThrow(
-      /shared\.sipaFactory/,
+    expect(() => extractSharedAddresses(manifest({ ...ENTRY, sipaFactory: "0xnothex" }))).toThrow(
+      /sipaFactory/,
     )
   })
 
-  it("fails when there is no shared block at all", () => {
-    expect(() => extractSharedAddresses({ schemaVersion: "2" })).toThrow(/no `shared` block/)
-    expect(() => extractSharedAddresses(null)).toThrow(/no `shared` block/)
+  it("fails when there is no deployment to adopt from", () => {
+    expect(() => extractSharedAddresses(manifest())).toThrow(/no deployments/)
+    expect(() => extractSharedAddresses({ schemaVersion: "3", shared: {} })).toThrow(
+      /no `deployments` array/,
+    )
+    expect(() => extractSharedAddresses(manifest(ENTRY), addr(0x99))).toThrow(/no deployment/)
   })
 })

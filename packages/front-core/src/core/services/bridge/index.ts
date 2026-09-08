@@ -12,8 +12,8 @@ export type {
   WithdrawalRecord,
 } from "./types"
 
-export { withdrawalAmounts } from "./withdrawalAmounts"
-export type { WithdrawalAmounts } from "./withdrawalAmounts"
+export { swapWithdrawalAmounts, withdrawalAmounts } from "./withdrawalAmounts"
+export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmounts"
 
 export { withdrawalRecipients } from "./withdrawalRecipients"
 export type { WithdrawalRecipients } from "./withdrawalRecipients"

@@ -184,3 +184,23 @@ export function fieldLikeToFr(v: FieldLike): Fr {
   if (typeof v === "object") return v.toField()
   return new Fr(v)
 }
+
+/** Memo bytes that fit in the one field a paylink note escrows (version + memo header). */
+export const PAYLINK_MEMO_MAX_BYTES = BYTES_PER_FIELD - 1 - 2
+
+/**
+ * The leading field of a memo-only meta stream, as escrowed in a paylink note. Truncates like the
+ * send path: a memo never fails the deposit. Empty → zero.
+ */
+export function buildPaylinkMemo(memo: string | undefined): Fr {
+  if (!memo) return Fr.ZERO
+  return buildTransferMeta({ memo: truncateUtf8(memo, PAYLINK_MEMO_MAX_BYTES) })[0]!
+}
+
+/** Inverse of `buildPaylinkMemo`: pad the note's field back to a full stream and decode. */
+export function decodePaylinkMemo(memo: FieldLike | undefined): string | undefined {
+  if (memo === undefined) return undefined
+  const padded: FieldLike[] = [memo]
+  while (padded.length < TRANSFER_META_LEN) padded.push(Fr.ZERO)
+  return decodeTransferMeta(padded).memo
+}

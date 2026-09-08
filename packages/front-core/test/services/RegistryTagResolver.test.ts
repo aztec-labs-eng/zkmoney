@@ -15,6 +15,7 @@ import {
 import { composeWireNameHash } from "../../src/core/services/wireDomain"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+const AMR = "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
 const ENS_DOMAIN = "oxidestaging.eth"
 const CHAIN_ID = 11155111 // Sepolia
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
@@ -28,12 +29,11 @@ const ALICE_NAME_HASH = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a133
 
 function userRecord(overrides: { rollupVersion?: bigint } = {}) {
   return {
-    nameHash: ALICE_NAME_HASH,
     l2Address: L2_ADDRESS,
     rollupVersion: overrides.rollupVersion ?? 4n,
     // Registry field name; the resolver re-exposes it as `sipaStealthPublicKey`.
     publicKey: STEALTH,
-    resolver: "0x00000000000000000000000000000000000000cc",
+    resolverOperator: "0x00000000000000000000000000000000000000cc",
   }
 }
 
@@ -48,8 +48,9 @@ function stubClient(opts: {
     readContract: async (params: { functionName: string; args: unknown[] }) => {
       calls.push({ functionName: params.functionName, args: params.args })
       if (opts.throws) throw new Error("RPC down")
-      if (params.functionName === "userByNameHash") return opts.account
-      if (params.functionName === "getUser") return opts.user
+      if (params.functionName === "ownerOf") return opts.account
+      if (params.functionName === "hasUserRecord") return opts.user !== undefined
+      if (params.functionName === "getUserRecord") return opts.user
       if (params.functionName === "getData") return opts.getData ? opts.getData() : "0x"
       throw new Error(`unexpected read: ${params.functionName}`)
     },
@@ -61,6 +62,7 @@ function resolver(client: PublicClient) {
   return new RegistryTagResolver({
     client,
     registry: REGISTRY,
+    accountMetadataRegistry: AMR,
     ensDomain: ENS_DOMAIN,
     chainId: CHAIN_ID,
   })
@@ -127,6 +129,11 @@ describe("RegistryTagResolver.resolveTag", () => {
   it("returns notFound for an unregistered name", async () => {
     const { client } = stubClient({ account: ZERO })
     expect(await resolver(client).resolveTag("ghost", 4n)).toEqual({ status: "notFound" })
+  })
+
+  it("returns notFound when the name's account carries no metadata record", async () => {
+    const { client } = stubClient({ account: ACCOUNT })
+    expect(await resolver(client).resolveTag("alice", 4n)).toEqual({ status: "notFound" })
   })
 
   it("returns staleRollup when the record is scoped to a different rollup", async () => {

@@ -61,12 +61,11 @@ For testnet against the oxide-managed enclave, set instead:
 - `TEE_BACKEND=remote`
 
 The enclave URL is no longer an env var: it is resolved at runtime from
-oxide's env-registry manifest (`https://d1162cdsa8f9md.cloudfront.net/dev.json`,
-pinned stream `v4`) via `OxideEnvRegistryClient` — the enclave IP rolls on
-every oxide redeploy, so a baked URL goes stale by design. The manifest
-pointer comes from the deployment's `OXIDE_ENV_REGISTRY_URL` + `OXIDE_VERSION`
-pair (both or neither); a wallet takes the same pointer from its config
-profile's version.
+oxide's deployment-env manifest (`https://<cdn>/<env>.v4.json`, one entry per
+portal) via `OxideEnvRegistryClient` — the enclave IP rolls on every oxide
+redeploy, so a baked URL goes stale by design. A relayer's pointer is the
+`OXIDE_ENV_REGISTRY_URL` + `OXIDE_PORTAL` pair; a wallet pins one deployment's
+`portal` in the document named by its config profile's version.
 
 Do NOT set `TEE_SECP_SK` alongside `remote` mode — the relayer rejects mixed
 signals (the enclave provides its own identity via attestation). Setting
@@ -162,7 +161,7 @@ If `signTokenOperation` rejects start appearing in relayer logs:
 
 - Confirm `TEE_SECP_SK` (local mode) hasn't drifted across replicas, or — in
   remote mode — that all replicas resolve the same manifest pointer
-  (`OXIDE_ENV_REGISTRY_URL`/`OXIDE_VERSION`) and therefore the same enclave
+  (`OXIDE_ENV_REGISTRY_URL`/`OXIDE_PORTAL`) and therefore the same enclave
   tuple. All
   relayer instances must use the same signing identity (same
   `approved_signers` entry).

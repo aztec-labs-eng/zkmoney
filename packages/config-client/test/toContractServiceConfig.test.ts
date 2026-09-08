@@ -19,14 +19,6 @@ describe("toContractServiceConfig", () => {
     expect(config.contracts.oidcKeyRegistry?.address).toBe(live.contracts.oidcKeyRegistry!.address)
   })
 
-  it("renames the oxide stack key to the version the overlay expects", () => {
-    const doc = parsed()
-    const config = toContractServiceConfig(doc)
-    const live = resolveVersion(doc).version
-    expect(config.oxide?.version).toBe(live.oxide.stack)
-    expect(config.oxide?.manifestUrl).toBe(live.oxide.manifestUrl)
-  })
-
   it("keeps the keys that name a contract and drops keys the wallet has none for", () => {
     const config = toContractServiceConfig(parsed())
     expect(config.contracts.obsidionAccountAlpha?.classId).toMatch(/^0x[0-9a-f]{64}$/)
@@ -73,7 +65,9 @@ describe("toContractServiceConfig", () => {
     // Two ways an L1 entry could reach the loop: an unmapped name (stealthPortal, from the
     // fixture) and a KNOWN name carrying an L1 shape — only the shape check catches the latter.
     const doc = stagingDoc()
-    doc.versions["0.0.2"].contracts.sponsorFPC = { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" }
+    doc.versions["0.0.2"].contracts.sponsorFPC = {
+      address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9",
+    }
     const config = toContractServiceConfig(parseConfigProfile(doc))
     expect("stealthPortal" in config.contracts).toBe(false)
     expect("sponsorFPC" in config.contracts).toBe(false)
@@ -104,7 +98,7 @@ describe("toContractServiceConfig", () => {
 
   it("omits expectedGitSha when the version's pointer carries none", () => {
     const config = toContractServiceConfig(parsed(), "0.0.1")
-    expect(config.oxide?.version).toBe("v5")
+    expect(config.oxide?.portal).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect("expectedGitSha" in config.oxide!).toBe(false)
   })
 
@@ -112,5 +106,13 @@ describe("toContractServiceConfig", () => {
     const config = toContractServiceConfig(parsed(), "0.0.1")
     expect(config.contracts.claimFpc).toBeUndefined()
     expect(() => toContractServiceConfig(parsed(), "no-such-version")).toThrow(ConfigProfileError)
+  })
+})
+
+describe("portal pin", () => {
+  it("carries oxide.portal and the manifest URL", () => {
+    const config = toContractServiceConfig(parseConfigProfile(stagingDoc()))
+    expect(config.oxide?.portal).toBe("0x92308cE04e2416f20b03e941a14F9238C3603334")
+    expect(config.oxide?.manifestUrl).toBe("https://manifest.example/staging.v4.json")
   })
 })

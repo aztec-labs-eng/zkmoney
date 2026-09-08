@@ -53,16 +53,17 @@ infrastructure; on sandbox it pays deploys through Aztec's canonical SponsoredFP
 
 For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the
 local `TestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and
-verifies the amount is above the manifest's `depositFeeStore.depositFee(token)` floor. It uses the
-generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMask custom network
-setup is required.
+verifies the amount is above the manifest `depositSIPAImplementation`'s `depositFee()` floor. It
+uses the generated sandbox manifest to find the token and implementation addresses, so no MetaMask
+custom network setup is required.
 
 ### Same-rollup portal roll (`pnpm oxide:sandbox:roll-portal`)
 
-Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / registry), pushes the
-live `current` into `versions.<v>.history[]`, and writes `sandbox.historic.json` for a second
-relayer that still finalizes withdrawals on portal A. Fund private notes on A **before** rolling —
-`fund-sipa` / `fund-asserted` read the live current tuple and would hit B afterwards. Do not
+Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / registry), appends it
+to `deployments[]` under its own label (`sandbox-<n>`), writes `sandbox.historic.json` holding
+portal A alone for a second relayer that still finalizes withdrawals there, and moves the sandbox
+pin (`OXIDE_PORTAL` in `oxide-relayer/.env.sandbox`) to B. Fund private notes on A **before**
+rolling — `fund-sipa` / `fund-asserted` read the pinned tuple and would hit B afterwards. Do not
 re-run `oxide:sandbox:deploy` or restart `mock-oxide-tee`.
 
 The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec/aztec/deploy`) declares

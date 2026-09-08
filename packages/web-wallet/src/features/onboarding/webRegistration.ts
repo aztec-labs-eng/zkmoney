@@ -14,6 +14,7 @@ import {
   createOxideL1Reader,
   createRegistrationDepositReader,
   isRegistrationEscalated,
+  registrationSipaImplementation,
   registrationUiState,
   resumeOxideRegistration,
   type NameClaimRecord,
@@ -48,6 +49,21 @@ import {
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
+}
+
+/**
+ * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
+ * deposit rail's exit surface routes on this: a registration SIPA's create2 binds the registration
+ * intent (registration implementation, non-resweepable), so only the registration sweep can ever
+ * move it — the plain deposit sweep fails its address parity check by construction.
+ */
+export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
+  const needle = sipaAddress.toLowerCase()
+  return (
+    getPendingStore()
+      .list()
+      .find((r) => r.sipaAddress.toLowerCase() === needle) ?? null
+  )
 }
 
 function getNameClaimStore(): NameClaimStore {
@@ -102,7 +118,11 @@ export async function buildWebDetectionDeps(
     publicClient,
     deposits: createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: requireTupleField(tuple, "depositFeeStore") as `0x${string}`,
+      registrationImplementation: await registrationSipaImplementation(
+        publicClient,
+        requireTupleField(tuple, "sipaFactory") as `0x${string}`,
+        requireTupleField(tuple, "pool") as `0x${string}`,
+      ),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.

@@ -19,10 +19,9 @@
       "zkmoneyApiUrl": "https://api.staging.zk.money/v1/usage",
       "paylinkDomain": "https://paylink.test.zk.money",
       "oxide": {
-        "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
-        "stack": "v5",
-        "expectedGitSha": "4b48dca8ec2f2f8c1aa13cdcfc5f18080bd3e214",
-        "expectedEntryTimestamp": "2026-08-23T14:26:26.459Z"
+        "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.v4.json",
+        "portal": "0x92308cE04e2416f20b03e941a14F9238C3603334",
+        "expectedGitSha": "3ff4479405521b6f96369910fa3f3c526eddca96"
       },
       "contracts": {
         "sponsorFPC": {
@@ -62,10 +61,10 @@
           "classId": "0x0908fa6c6da02767413e5998c02e0c9b397288fc40f1de25021567a632122e9c"
         },
         "paylinkDirect": {
-          "classId": "0x0bf8393647036554d409460b20b4cb43cadc322b132540066317f6da9f260cf1"
+          "classId": "0x0c21fc907c297ddd910113934885abaa8b765e50614376484444a15e5638c697"
         },
         "paylinkEmail": {
-          "classId": "0x20b066445178f0e441449d55e770702f6ed234d9594bf9741030926848eb90c4"
+          "classId": "0x0d8c52c0494801e38534cd5dd84fe3f5d69738abdfb987274356492e766c6267"
         },
         "obsidionAccountAlpha": {
           "classId": "0x02c26e246a2582ff2fa924a22b44eed7e88fe8a2ffc16003b3df6e1d72f00129"

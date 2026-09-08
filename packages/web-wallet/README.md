@@ -110,8 +110,13 @@ VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox
 
 The e2e suite bakes them in for you.
 
-A profile the app cannot resolve — unreachable, expired,
-naming another network, or a document identifying as something else — is a boot error with a
+`pnpm build` also fetches that document and bakes it into the bundle (`bakedConfigProfile.ts`),
+after running the checks the app runs at boot; a build with the URL set fails if the document
+cannot be fetched or would be refused. `pnpm dev` bakes nothing. At boot the app fetches the live
+document as always and uses the baked copy only when the config service cannot be reached —
+network failure, timeout, or a 5xx — showing a notice that the configuration may be outdated. A
+profile the server *answers* with but the app cannot accept — a 404, an expired document, one
+naming another network, or one identifying as something else — is still a boot error with a
 retry, never a boot on values nobody chose.
 
 ### X sign-in
@@ -136,6 +141,10 @@ persisted, so the wallet never carries a live link to a social account. Allow po
 Testnet additionally needs ClaimFPC deployed and recorded under `claimFpc` in the registry —
 sponsored onboarding and the paylink rail both fail closed without it.
 
+## Phone UI captures
+
+Run `pnpm ui:capture --plan scripts/ui-capture/plans/phone.json --preset all` for isolated demo captures at 390×844, 402×879, and 390×667. Add `--record` for matching-size WebM recordings. The command owns its local config and server; generated output stays outside the repository. See [the capture guide](scripts/ui-capture/README.md) for setup, route/interaction plans, safe-area conventions, and the separate real-device verification requirements.
+
 ## Demo mode
 
 `pnpm dev` then open `http://localhost:5173/?demo=recovery`. The wallet comes up populated — no
@@ -154,21 +163,17 @@ writing fixtures.
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `recovery` | The SIPA recovery exit: every branch of `recoveryReasonFor` (unsweepable, stuck, too-young, both terminal phases, and one record with no note secret) |
 | `activity` | The full feed: transactions in every status, withdrawals in every phase, incoming/outgoing/link payment requests, and contacts with chat history      |
+| `onboarding` | Identity-free onboarding; combine with the existing `/claim?mock=create`, `claiming`, `deposit`, or `funded` states |
 | `fresh`    | An onboarded but empty wallet                                                                                                                         |
 
-Every scenario seeds a claimed identity, an unlocked session and a balance. `recovery` is the
+Wallet scenarios seed a claimed identity, an unlocked session and a balance. The onboarding scenario primes local configuration and leaves the identity and injected provider untouched. `recovery` is the
 flagship: its deposits carry real message secrets and the recovery addresses actually derived from
 them, so clicking **Recover** runs the real `runSipaRecovery` — signature and all — against a fake
 injected wallet, and the record flips to `recovered` live.
 
 ### How it fits together
 
-`src/dev/demoFlag.ts` is a leaf the production gates import; everything heavier lives behind a
-dynamic `import()` in `main.tsx`. Six production seams know demo mode exists, each a guarded
-one-liner: the seed call in `main.tsx`, `PxeBoot`'s ready-without-booting, `AccountGate`'s
-contract-service bypass, the skipped `XmtpMount`, `UnlockGate`'s open, and `primeOxideTuple` in
-`config/oxideTuple.ts`. Everything else the seeder writes is ordinary state through the real store
-classes.
+`src/dev/demoFlag.ts` is a small module used by the startup gates; heavier fixtures load through a dynamic import in `main.tsx`. Demo mode seeds state before rendering, skips PXE and contract-service startup, leaves the unlock gate open, skips XMTP, and primes the local Oxide tuple. The demo wagmi configuration creates no connectors, so wallet-connector configuration and analytics requests do not run. Fixtures use the application's real store classes.
 
 To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtures to
 `demoFixtures.ts` (typed as the real record types), and a branch to `seedDemo`. Cover it in
@@ -192,6 +197,10 @@ The CDN implements the serving contract (spelled out in
 non-`/assets/` paths only (a missing asset 404s — `index.html` served where `sqlite3.wasm` was
 expected hangs the PXE boot), no CSP, and per-file-class cache headers set at upload by
 `.github/scripts/web-wallet-publish.sh`.
+
+Every build writes `dist/build-target.json`: the profile pair it was built against and, under
+`bakedProfile`, the document it baked (`profileId`, `network`, `current`, `publishedAt`, the
+version's git sha, a hash of the payload) — the way to see what configuration a deployed bundle carries offline.
 
 `/svc/*` routes to a generic proxy Lambda whose route table lives in SSM
 (`web-wallet/PROXY_ROUTES`, seeded via `iac/scripts/seed-secrets.sh` from
@@ -236,9 +245,6 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `wallet.staging.zk.money` — MUST be the CDN alias or a registrable-domain suffix of it (e.g. `staging.zk.money`, which shares passkeys with PR previews); passkeys bind to it permanently |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                          |
-| `WEB_WALLET_OXIDE_MANIFEST_URL`          | var    | `VITE_OXIDE_MANIFEST_URL`          | unset on staging (testnet has a baked profile); REQUIRED on production (mainnet bakes none)                                     |
-| `WEB_WALLET_OXIDE_VERSION`               | var    | `VITE_OXIDE_VERSION`               | unset on staging; required on production                                                                                        |
-| `WEB_WALLET_OXIDE_EXPECTED_GIT_SHA`      | var    | `VITE_OXIDE_EXPECTED_GIT_SHA`      | unset on staging; required on production (the mainnet manifest gate is fatal-on-sha)                                            |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
 
 There is no Predicate API key setting — the key lives in SSM and the proxy injects it
@@ -298,21 +304,23 @@ completes. Pointing it at the deployed wallet takes local `:5173` out of service
 
 ### PR previews
 
-Adding the `ui` label to a PR builds its bundle against the STAGING stack and serves
+Adding `preview-wallet` or `preview-full` to a same-repo PR targeting `next` or `feature/*` builds its bundle against the STAGING stack and serves
 it at `https://wallet-pr-<n>.staging.zk.money` — one shared preview distribution routes each host
 to the staging wallet bucket's `previews/wallet-pr-<n>/` prefix, sharing staging's backend,
 deployed contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml` builds,
-`deploy-web-wallet-preview.yml` publishes over `workflow_run`, `cleanup-web-wallet-preview.yml`
-deletes the prefix on close or `ui` removal). The RP ID is the preview zone (`staging.zk.money`), a
+`deploy-web-wallet-preview.yml` publishes over `workflow_run`). `cleanup-previews.yml` runs daily at 23:55 UTC and removes entire wallet and campaign preview prefixes whose newest S3 object is older than three days, regardless of PR state or labels. It waits behind an active publish for the same preview and rechecks the age before deleting. Rebuilding refreshes the three-day window; the existing 14-day S3 lifecycle remains a fallback. The RP ID is the preview zone (`staging.zk.money`), a
 registrable-domain suffix of every preview host, so one passkey and its account work across all
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
 keeps its own `wallet.staging.zk.money` RP, so its passkeys don't cross into previews unless ops
-also points `WEB_WALLET_PASSKEY_RP_ID` at the zone. X/Google sign-in stay bound to the canonical
-origin and won't complete on a preview; a
+also points `WEB_WALLET_PASSKEY_RP_ID` at the zone. X sign-in stays bound to the canonical origin. Google email-claim sign-in uses the bundled Web client ID and requires the exact preview callback URL (`https://wallet-pr-<n>.staging.zk.money/auth/google/callback`) to be registered on that OAuth client; [Google does not allow wildcard redirect URIs](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow#redirect-uri-validation). A
 PR that changes Noir contracts or the backend API previews against staging's deployed ones. The
 label is an explicit UI-only contract: previews restore cached compiled dependencies instead of
 compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may
 therefore produce a broken preview by design.
+
+Draft and ready PRs use the same explicit opt-in. `preview-full` builds both wallet and campaign; `preview-wallet` and `preview-campaign` select each app independently. With no preview labels, neither app previews. Selected apps rebuild on pushes regardless of changed paths. Changes to an app’s specific label or `preview-full` rebuild it while selected. Removing labels, closing a PR, or changing its base stops future publishing but leaves its existing preview available until expiry. The `ui` label does not request previews.
+
+Only `preview-full` pairs the two front ends: campaign hands off to `https://wallet-pr-<n>.staging.zk.money`, and the wallet accepts the campaign bridge from `https://pr-<n>.launch.staging.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign bridge origin. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
 
 Preview entrypoints and the unhashed SQLite runtime pair publish with `Cache-Control: no-store`;
 content-hashed assets remain immutable. Publishing does not invalidate the shared distribution —
@@ -325,10 +333,9 @@ One-time setup, two halves:
    distribution, wildcard alias + DNS record, and preview-aware viewer-request function). The
    apply publishes the function itself — no wallet redeploy is involved.
 2. Copy the staging environment's `WEB_WALLET_*` values to Actions **variables** in the `Preview` environment named
-   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,REGISTRY_URL,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
+   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,CONFIG_PROFILE_URL,CONFIG_EXPECTED_PROFILE_ID,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
    `WEB_WALLET_PREVIEW_PREDICATE_{VERIFICATION_HASH,CHAIN}`, plus
-   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money` (`WEB_WALLET_PREVIEW_OXIDE_*` only if staging
-   sets them). The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The RP ID is computed per PR, never configured. Values beginning with `REPLACE_ME_` fail the configuration guard.
+   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money`. Also copy `WEB_WALLET_GOOGLE_CLIENT_ID` under that exact name (no `PREVIEW_` infix); it is the public Google OAuth **Web** client ID. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The RP ID uses the preview host zone. Missing values or values beginning with `REPLACE_ME_` fail the configuration guard; the build also checks that the Google client ID reached the bundle.
 
 The L1 RPC is dialed straight from the browser — the accounts, the Registry and the bridged ERC-20
 all live on Sepolia, and nothing proxies them. The load is small enough for a free tier: the wallet

@@ -26,8 +26,6 @@ const l1Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected 20-byte 0x-h
 const field32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "expected 32-byte 0x-hex value")
 const fullGitSha = z.string().regex(/^[0-9a-f]{40}$/, "expected full 40-char lowercase git sha")
 const isoInstant = z.iso.datetime({ offset: true })
-/** Compared by Date.parse ms-equality: cap precision, or distinct values could compare equal. */
-const isoInstantMs = isoInstant.refine((v) => !/\.\d{4,}/.test(v), "at most millisecond precision")
 const httpUrl = z.url({ protocol: /^https?$/ })
 
 const profileId = z
@@ -66,6 +64,7 @@ export const PER_INSTANCE_CONTRACTS = [
   "paylinkDirect",
   "paylinkEmail",
   "obsidionAccountAlpha",
+  "obsidionAccountAlphaTest",
 ] as const
 
 export type ConfigContractEntry = z.infer<typeof contractEntry>
@@ -87,7 +86,7 @@ const sharedSchema = z.strictObject({
 
 /**
  * A self-contained snapshot of one deployment; `shared` holds what no deployment can change. The
- * name collides with the oxide manifest's own `versions` map — `oxide.stack` keys theirs.
+ * name is the wallet's own version stream, unrelated to oxide's deployment labels.
  */
 const versionSchema = z.strictObject({
   /** The shape of this entry — see VERSION_ENTRY_SCHEMA_VERSION. */
@@ -107,13 +106,9 @@ const versionSchema = z.strictObject({
   // the document check — a missing pin would degrade the same-sha gate to schema-only.
   oxide: z.strictObject({
     manifestUrl: httpUrl,
-    stack: nonEmpty,
+    /** The pinned deployment's portal in `<env>.v4.json`. */
+    portal: l1Address,
     expectedGitSha: fullGitSha.optional(),
-    /**
-     * Publish-stamp of the pinned manifest entry — the entry identity a git sha cannot be; any
-     * change to the live entry moves it. Required; the epoch instant means "not recorded yet".
-     */
-    expectedEntryTimestamp: isoInstantMs,
   }),
   /**
    * Both layers, one map. Key sets differ per version by design — a version predating a

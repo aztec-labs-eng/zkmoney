@@ -17,8 +17,19 @@ describe("document rules", () => {
   })
 
   it("admits only x.y.z version ids", () => {
-    expect(() => parseConfigProfile(withVersions("0.0.1", "0.0.2", "0.1.0", "10.2.30"))).not.toThrow()
-    for (const id of ["v1", "1", "0.0", "0.0.03", "00.1.0", "0.0.3-rc.1", "0.0.3+build", "current"]) {
+    expect(() =>
+      parseConfigProfile(withVersions("0.0.1", "0.0.2", "0.1.0", "10.2.30")),
+    ).not.toThrow()
+    for (const id of [
+      "v1",
+      "1",
+      "0.0",
+      "0.0.03",
+      "00.1.0",
+      "0.0.3-rc.1",
+      "0.0.3+build",
+      "current",
+    ]) {
       expect(() => parseConfigProfile(withVersions(id)), `${id} must be rejected`).toThrow()
     }
   })
@@ -52,7 +63,12 @@ describe("document rules", () => {
   })
 
   it("rejects an address on a per-instance contract, naming the row", () => {
-    for (const name of ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"]) {
+    for (const name of [
+      "paylinkDirect",
+      "paylinkEmail",
+      "obsidionAccountAlpha",
+      "obsidionAccountAlphaTest",
+    ]) {
       const doc = stagingDoc()
       doc.versions["0.0.2"].contracts[name] = {
         address: "0x" + "1".repeat(64),
@@ -178,26 +194,6 @@ describe("versions", () => {
       expect(version.gitSha).toMatch(/^[0-9a-f]{40}$/)
     }
     expect(doc.versions["0.0.2"].oxide.expectedGitSha).not.toBe(doc.versions["0.0.2"].gitSha)
-  })
-
-  it("requires an oxide entry publish-stamp pin, with the epoch as the not-yet-recorded sentinel", () => {
-    const missing = stagingDoc()
-    delete missing.versions["0.0.2"].oxide.expectedEntryTimestamp
-    expect(() => parseConfigProfile(missing)).toThrow(/expectedEntryTimestamp/)
-
-    const malformed = stagingDoc()
-    malformed.versions["0.0.2"].oxide.expectedEntryTimestamp = "yesterday-ish"
-    expect(() => parseConfigProfile(malformed)).toThrow(/expectedEntryTimestamp/)
-
-    // The comparison is millisecond-exact, so the schema admits only what it can distinguish —
-    // two sub-millisecond spellings must not be able to compare equal.
-    const tooPrecise = stagingDoc()
-    tooPrecise.versions["0.0.2"].oxide.expectedEntryTimestamp = "2026-08-14T10:53:38.53612Z"
-    expect(() => parseConfigProfile(tooPrecise)).toThrow(/millisecond/)
-
-    const sentinel = stagingDoc()
-    sentinel.versions["0.0.2"].oxide.expectedEntryTimestamp = "1970-01-01T00:00:00Z"
-    expect(() => parseConfigProfile(sentinel)).not.toThrow()
   })
 
   it("requires the oxide gitSha pin on every version of a mainnet document", () => {
@@ -351,7 +347,10 @@ describe("per-entry schemaVersion", () => {
       whatever: { nested: true },
     }
     const profile = parseConfigProfile(doc)
-    expect(profile.versions["0.0.3"]).toMatchObject({ schemaVersion: "2", whatever: { nested: true } })
+    expect(profile.versions["0.0.3"]).toMatchObject({
+      schemaVersion: "2",
+      whatever: { nested: true },
+    })
   })
 
   it("current may name an entry the build cannot read — resolution is where that fails, not parse", () => {
@@ -359,5 +358,16 @@ describe("per-entry schemaVersion", () => {
     doc.versions["0.0.3"] = { schemaVersion: "2" }
     doc.current = "0.0.3"
     expect(() => parseConfigProfile(doc)).not.toThrow()
+  })
+})
+
+describe("oxide pointer", () => {
+  it("requires the pinned portal as a 20-byte address", () => {
+    const missing = stagingDoc()
+    delete (missing.versions["0.0.2"].oxide as Record<string, unknown>).portal
+    expect(() => parseConfigProfile(missing)).toThrow(/portal/)
+    const bad = stagingDoc()
+    ;(bad.versions["0.0.2"].oxide as Record<string, unknown>).portal = "0x1234"
+    expect(() => parseConfigProfile(bad)).toThrow(/portal/)
   })
 })

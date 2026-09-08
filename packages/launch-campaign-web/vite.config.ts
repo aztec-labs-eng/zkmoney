@@ -21,8 +21,8 @@ export default defineConfig(({ mode }) => ({
     }) as PluginOption,
     {
       // Crawlers require absolute URLs in index.html's OG tags, so its __SITE_ORIGIN__
-      // placeholder is filled at build time from VITE_SITE_ORIGIN (set per deployed
-      // environment, e.g. https://launch.staging.zk.money).
+      // placeholder is filled at build time from VITE_SITE_ORIGIN (a variable of the GitHub
+      // environment the deploy builds in, e.g. https://launch.staging.zk.money).
       name: "og-site-origin",
       transformIndexHtml: (html: string) =>
         html.replaceAll(

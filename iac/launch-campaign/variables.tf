@@ -9,9 +9,14 @@ variable "environment" {
 }
 
 variable "aws_region" {
-  description = "Region for the OG image bucket. The app derives the public object URL from bucket + region, so changing it after launch invalidates already-shared preview URLs."
+  description = "Region for every regional resource in this root (API, queue, database, OG bucket). Null uses the per-environment default (main.tf): us-east-1 for staging and prod, whose database holds user emails and IPs that must reside in the US; eu-west-2 for dev, whose data lives in Neon. The app derives the public OG object URL from bucket + region, so changing it after launch invalidates already-shared card URLs wherever the CDN is off."
   type        = string
-  default     = "eu-west-2"
+  default     = null
+
+  validation {
+    condition     = var.aws_region == null || var.environment == "dev" || startswith(var.aws_region, "us-")
+    error_message = "aws_region must be a US region for staging and prod: their campaign database holds user emails and IPs, which must reside in the US."
+  }
 }
 
 variable "aws_profile" {
@@ -27,39 +32,102 @@ variable "bucket_name" {
 }
 
 variable "api_domain" {
-  description = "Custom domain for the campaign API; the Vercel rewrite targets it. Null uses the per-env default (dev/staging: api.launch.<env>.zk.money; none for prod, which skips the API Gateway domain resources). An empty string skips them even where a default exists."
-  type        = string
-  default     = null
-}
-
-variable "api_certificate_arn" {
-  description = "ACM certificate (same region) covering api_domain, requested and DNS-validated out-of-band. Null looks up the account's issued certificate for api_domain (iac/dns provisions it for dev/staging)."
+  description = "Custom domain for the campaign API; the Vercel rewrite targets it. Must sit inside the environment's zone (dns.tf), where its certificate and alias record are created. Null uses the per-env default (dev/staging: api.launch.<env>.zk.money; none for prod, which skips the API Gateway domain resources). An empty string skips them even where a default exists."
   type        = string
   default     = null
 }
 
 variable "cdn_domain" {
-  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Null uses the per-env default (dev/staging: cdn.launch.<env>.zk.money; none for prod, which skips the CDN). An empty string skips it even where a default exists."
+  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Must sit inside the environment's zone (dns.tf), where its us-east-1 certificate and alias records are created. Null uses the per-env default (dev/staging: cdn.launch.<env>.zk.money; none for prod, which skips the CDN). An empty string skips it even where a default exists."
   type        = string
   default     = null
 }
 
-variable "cdn_certificate_arn" {
-  description = "ACM certificate in us-east-1 covering cdn_domain (CloudFront accepts no other region). Null looks up the account's issued certificate (iac/dns provisions it for dev/staging)."
+variable "web_domain" {
+  description = "Hostname of the Vercel-hosted front end, CNAMEd to web_vercel_target inside the environment's zone. Null uses the per-env default (dev/staging: launch.<env>.zk.money; none for prod); an empty string skips the record."
   type        = string
   default     = null
 }
 
-variable "dns_zone_id" {
-  description = "Route 53 zone holding the api_domain/cdn_domain alias records. Null looks up the Terraform-managed zone where one exists (dev/staging: <env>.zk.money via iac/dns); environments without one keep DNS out-of-band (point a CNAME at the api_custom_domain_target output)."
+variable "web_vercel_target" {
+  description = "CNAME target Vercel assigns for the front-end domain (the dashboard shows it when adding the domain to the project)."
+  type        = string
+  default     = "cname.vercel-dns.com"
+}
+
+variable "site_domain" {
+  description = "Hostname of the parallel AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default (dev/staging: launch-aws.<env>.zk.money; none for prod, which serves on the CloudFront hostname). An empty string skips custom DNS even where a default exists."
   type        = string
   default     = null
+}
+
+variable "site_aliases" {
+  description = "Extra hostnames on the front-end distribution, covered by the certificate in use. The cutover knob: add the Vercel hostname here (with site_certificate_arn) before its CNAME moves, so CloudFront already accepts the Host when DNS flips. CloudFront aliases and certificate names only: no DNS records are created for them (the A/AAAA records follow site_domain), and with the root's own certificate they must pass the CAA climb on their own."
+  type        = list(string)
+  default     = []
+}
+
+variable "site_certificate_arn" {
+  description = "us-east-1 ACM certificate for the front-end and invite distributions. Null issues one in this root for site_domain (+ invite_domain). Set it to the wallet tier's *.<zone> certificate to serve a hostname whose CAA lookup still follows the Vercel CNAME, which blocks issuance here."
+  type        = string
+  default     = null
+}
+
+variable "preview_domain" {
+  description = "Wildcard hostname for staging-backed PR previews (frontend.tf), e.g. *.launch.staging.zk.money. Null enables that default on staging and disables previews elsewhere; an empty string disables it explicitly. A dedicated us-east-1 certificate is issued here."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.preview_domain == null || var.preview_domain == "" || startswith(var.preview_domain, "*.")
+    error_message = "preview_domain must be null, empty, or a wildcard beginning *."
+  }
+}
+
+variable "invite_domain" {
+  description = "Hostname of the parallel bare-domain invite host (invite.tf), the AWS flavor of INVITE_LINK_BASE_URL. Null uses the per-env default (dev/staging: invite-aws.<env>.zk.money; none for prod). An empty string skips it. Needs site_domain: the certificate is shared."
+  type        = string
+  default     = null
+}
+
+variable "basic_auth_required" {
+  description = "The parallel front end answers 503 until its KeyValueStore basic-auth key exists (README). Set false only when intentional public access begins."
+  type        = bool
+  default     = true
 }
 
 variable "rds_instance_class" {
   description = "Instance class for the staging/prod campaign database (rds.tf; dev has no RDS). One value for both so staging mirrors prod."
   type        = string
   default     = "db.t4g.micro"
+}
+
+variable "rds_deletion_protection" {
+  description = "Deletion protection on the campaign database. Pass false only for an apply that is meant to destroy it."
+  type        = bool
+  default     = true
+}
+
+variable "rds_proxy_enabled" {
+  description = "Creates the staging/prod RDS Proxy after its credential secret is populated. Null enables it only in staging; override during prod rollout or rollback."
+  type        = bool
+  default     = null
+}
+
+variable "database_connection_mode" {
+  description = "Selects the Lambda database path. Null uses RDS Proxy IAM in staging and direct connections elsewhere."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.database_connection_mode == null || contains(["direct", "rds-proxy-iam"], var.database_connection_mode)
+    error_message = "database_connection_mode must be \"direct\" or \"rds-proxy-iam\"."
+  }
+
+  validation {
+    condition     = coalesce(var.database_connection_mode, var.environment == "staging" ? "rds-proxy-iam" : "direct") != "rds-proxy-iam" || (coalesce(var.rds_proxy_enabled, var.environment == "staging") && var.environment != "dev")
+    error_message = "rds-proxy-iam requires rds_proxy_enabled=true in staging or prod."
+  }
 }
 
 variable "github_repo" {

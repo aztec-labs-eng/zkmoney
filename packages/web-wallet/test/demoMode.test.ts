@@ -49,8 +49,7 @@ function demoProfile() {
         paylinkDomain: "http://profile-paylink.test",
         oxide: {
           manifestUrl: "http://profile-oxide.test/sandbox.json",
-          stack: "v5",
-          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
+          portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
@@ -176,7 +175,29 @@ describe("explorer links", () => {
 })
 
 describe("seeded session", () => {
-  it.each(["recovery", "activity", "fresh"])(
+  it("keeps onboarding identity-free without replacing the provider or fetch", async () => {
+    const provider = { request: vi.fn() }
+    const originalProvider = Object.getOwnPropertyDescriptor(window, "ethereum")
+    Object.defineProperty(window, "ethereum", { value: provider, configurable: true })
+    try {
+      const fetchBefore = globalThis.fetch
+      await seed("onboarding")
+      const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
+      const { getOxideTuple } = await import("../src/config/oxideTuple")
+      const { getConfig } = await import("../src/config/env")
+      const { DEMO_OXIDE_TUPLE } = await import("../src/dev/demoFixtures")
+      expect(loadWalletIdentity()).toBeNull()
+      expect(window.ethereum).toBe(provider)
+      expect(globalThis.fetch).toBe(fetchBefore)
+      expect(await getOxideTuple(getConfig())).toEqual(DEMO_OXIDE_TUPLE)
+      expect(provider.request).not.toHaveBeenCalled()
+    } finally {
+      if (originalProvider) Object.defineProperty(window, "ethereum", originalProvider)
+      else delete window.ethereum
+    }
+  })
+
+  it.each(["recovery", "activity", "fresh", "empty"])(
     "opens the wallet route gate for the %s scenario",
     async (scenario) => {
       await seed(scenario)
@@ -216,6 +237,17 @@ describe("seeded session", () => {
     ])
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
     expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(DEMO_BALANCE_RAW)
+  })
+
+  it("seeds the empty scenario with a known zero balance and no transactions", async () => {
+    await seed("empty")
+    const { BalanceStorage, TransactionStorage } = await import("@obsidion/front-core")
+    const { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import("../src/dev/demoFixtures")
+    const { getConfig } = await import("../src/config/env")
+    const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
+    expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
+    const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
+    expect(await TransactionStorage.get(new WebStorageAdapter()).getTransactions()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
@@ -750,14 +782,14 @@ describe("fake L1", () => {
     }
     const uint = (hex: `0x${string}`) => decodeAbiParameters([{ type: "uint256" }], hex)[0]
 
-    const feeAbi = parseAbi(["function depositFee(address token) view returns (uint256)"])
+    const feeAbi = parseAbi(["function depositFee() view returns (uint256)"])
     const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
     const predictAbi = parseAbi([
-      "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, address depositPool, address depositFeeStore, bool resweepable) view returns (address)",
+      "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable) view returns (address)",
     ])
 
     // Balance strictly above the fee — the funding guard reads the deposit as sweepable.
-    const fee = uint(await call(encodeFunctionData({ abi: feeAbi, args: [stuck.tokenAddress!] })))
+    const fee = uint(await call(encodeFunctionData({ abi: feeAbi })))
     const balance = uint(
       await call(encodeFunctionData({ abi: balanceAbi, args: [stuck.sipaAddress] })),
     )
@@ -774,8 +806,6 @@ describe("fake L1", () => {
           stuck.recipientHash as `0x${string}`,
           stuck.recoveryAddress as `0x${string}`,
           1n,
-          "0x9001000000000000000000000000000000000001",
-          "0xfee500000000000000000000000000000000f0ee",
           true,
         ],
       }),

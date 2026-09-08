@@ -15,6 +15,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
+import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
   AccountServiceClient,
   AccountStorage,
@@ -35,7 +36,7 @@ import {
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
-import { resolveBeneficiaryId } from "./registrationTerms"
+import { readRegistrationAmounts, resolveBeneficiary } from "./registrationTerms"
 import { getPendingStore } from "./webRegistration"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
@@ -44,6 +45,7 @@ import {
   type ObsidionAccount,
   type AlphaAuthProvider,
   type NameClaimWitness,
+  type OxideAccountBinding,
   type RecoverPasskeyResult,
 } from "@obsidion/sdk"
 import {
@@ -303,7 +305,10 @@ async function registrationSessionDeps(
     masterSecret: keys.secretKey,
     l2Address: keys.account.getAddress().toString() as Hex,
     accountService: accountServiceFor(config, keys),
-    beneficiaryId: await resolveBeneficiaryId(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
+    beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
+    // Read live at derivation: the committed fee must be exactly what the controller checks at
+    // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
+    scheduleFee: () => readRegistrationAmounts(config).then((amounts) => amounts.fee),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
@@ -313,7 +318,10 @@ async function registrationSessionDeps(
       network: config.network,
     }),
     broadcast: broadcasterFor(handle, keys, config, wallet),
-    seedSipaDeposit: makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId }),
+    seedSipaDeposit: makeRegistrationDepositSeeder({
+      feeToken: env.feeToken,
+      l1ChainId: env.l1ChainId,
+    }),
     // The address is revealed at the checkpoint; the broadcast (client proving + a block) continues
     // behind the pending step and reports through the outcome's broadcastDone.
     deferBroadcast: true,
@@ -372,7 +380,6 @@ export async function buildRetrySignDeps(
   return {
     masterSecret: keys.secretKey,
     accountService: accountServiceFor(config, keys),
-    beneficiaryId: await resolveBeneficiaryId(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
       env,
@@ -380,13 +387,43 @@ export async function buildRetrySignDeps(
       network: config.network,
     }),
     broadcast: broadcasterFor(handle, keys, config, wallet),
-    seedSipaDeposit: makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId }),
+    seedSipaDeposit: makeRegistrationDepositSeeder({
+      feeToken: env.feeToken,
+      l1ChainId: env.l1ChainId,
+    }),
   }
 }
 
 /**
- * The `subscribe_with_name_claim` eligibility witness: the REAL NameClaim the domain owner signed +
- * the bootstrap key's L2 binding signature (never leaves this device).
+ * What both ClaimFPC gates rest on: the name the L1 side commits to, the bootstrap key that
+ * CREATE2-derives the OxideAccount holding it, and that key's signature over this L2 address. The
+ * signature never leaves the device, and every part re-derives from the master secret.
+ */
+export async function buildOxideAccountBinding(
+  keys: Pick<OnboardingKeys, "account" | "secretKey">,
+  nameHash: Hex,
+): Promise<OxideAccountBinding> {
+  const bootstrap = deriveBootstrapKey(keys.secretKey)
+  const bootstrapPub = toBytes(bootstrap.publicKey) // 0x04 || x || y
+  const bindingSig = await bootstrap.sign({
+    hash: keccak256(
+      concatHex([
+        toHex(new TextEncoder().encode(L2_BINDING_MESSAGE_PREFIX)),
+        keys.account.getAddress().toString() as Hex,
+      ]),
+    ),
+  })
+  return {
+    nameHash: toBytes(nameHash),
+    bootstrapPubKeyX: bootstrapPub.slice(1, 33),
+    bootstrapPubKeyY: bootstrapPub.slice(33, 65),
+    bindingSig: toBytes(bindingSig).slice(0, 64),
+  }
+}
+
+/**
+ * The NameClaim gate's eligibility witness: the binding above plus the REAL NameClaim the domain
+ * owner signed.
  *
  * `nameHash` is what the signature actually covers, so a recovered claim passes the value from the
  * Registry's `NameClaimed` log rather than recomposing it — recovery then needs no plaintext tag,
@@ -399,28 +436,14 @@ export async function buildClaimSubscribeWitness(
   config: WebWalletConfig,
   nameHash?: Hex,
 ): Promise<NameClaimWitness> {
-  const address = keys.account.getAddress()
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
-  const bootstrap = deriveBootstrapKey(keys.secretKey)
-  const bootstrapPub = toBytes(bootstrap.publicKey) // 0x04 || x || y
-  const bindingSig = await bootstrap.sign({
-    hash: keccak256(
-      concatHex([
-        toHex(new TextEncoder().encode(L2_BINDING_MESSAGE_PREFIX)),
-        address.toString() as Hex,
-      ]),
-    ),
-  })
   const node = nameHash ?? composeWireNameHash(handle, ensDomain)
   return {
-    nameHash: toBytes(node),
+    ...(await buildOxideAccountBinding(keys, node)),
     nonce: bigintTo32(BigInt(claim.nonce)),
     deadline: bigintTo32(BigInt(claim.deadline)),
     claimSig: toBytes(claim.signature).slice(0, 64),
-    bootstrapPubKeyX: bootstrapPub.slice(1, 33),
-    bootstrapPubKeyY: bootstrapPub.slice(33, 65),
-    bindingSig: toBytes(bindingSig).slice(0, 64),
   }
 }
 
@@ -432,7 +455,7 @@ export function setupPubkeyHalves(pubkeyHex: string): { x: number[]; y: number[]
 
 /**
  * Returning user, passkey-first: assert the passkey, re-derive the MSK, and
- * reverse-look the claim up on the L1 Registry (`users[predicted account]`).
+ * reverse-look the claim up on the L1 NameRegistry (`nameOf[predicted account]`).
  * A found claim re-registers the account and rebuilds the local records a
  * browser-data wipe destroyed. Only the tag's HASH lives on-chain, so the
  * plaintext still needs a source: a `handle` from the claim link
@@ -478,11 +501,11 @@ export async function enterWithPasskey(
   const remembered = usertagFor(config.rpId, recovered.credentialId)
 
   // Reverse lookup: the MSK's bootstrap key CREATE2-predicts the OxideAccount,
-  // and the Registry's `users[account]` record proves whether it claimed a tag —
+  // and the NameRegistry's `nameOf[account]` proves whether it claimed a tag —
   // ownership is by construction (only this passkey derives that account).
   const predicted = await l1.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
-  const user = await l1.getUser(registry, predicted)
-  if (/^0x0+$/.test(user.nameHash)) {
+  const nameHash = await l1.readNameOf(registry, predicted)
+  if (isAllZeroHex(nameHash)) {
     const unclaimed = await adoptRecoveredAccount(wallet, recovered, msk)
     return {
       entered: false,
@@ -494,7 +517,7 @@ export async function enterWithPasskey(
 
   const account = await adoptRecoveredAccount(wallet, recovered, msk)
   const claim: EnteredClaim = {
-    nameHash: user.nameHash.toLowerCase(),
+    nameHash: nameHash.toLowerCase(),
     address: account.getAddress().toString(),
     ensDomain,
   }

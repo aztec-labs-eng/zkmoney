@@ -3,29 +3,29 @@
  * l2Token to a self-resolved deployment-B SIPA, wait for the relayers, claim on the live token.
  * Never signs L1.
  */
-import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveStealthKey } from "@obsidion/front-core"
 import {
   fetchSipaResolverOperators,
   IntraRollupMigrationService,
-  loadTeeSigner,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   SipaSelfResolver,
-  TokenService,
   type ContractService,
   type IntraRollupMigrationResult,
   type ObsidionAccount,
   type ObsidionWallet,
+  type TokenService,
 } from "@obsidion/sdk"
-import { createPublicClient, fallback, http, type Hex } from "viem"
+import type { Hex } from "viem"
 import { getConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { claimSponsorContext } from "../onboarding/accountSetup"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { runUserFlow } from "../provingGate"
+import { historicSponsorTargets, historicTokenContext } from "./historicTokenContext"
 
 interface MigrationParams {
   wallet: ObsidionWallet
@@ -51,11 +51,10 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
 
   const records = await fetchSipaResolverOperators(
     publicClient,
-    requireTupleField(params.current, "registry") as Hex,
+    requireTupleField(params.current, "accountMetadataRegistry") as Hex,
   )
   const resolver = selectManifestResolverOperator(records, {
     pool: requireTupleField(params.current, "pool"),
-    depositFeeStore: requireTupleField(params.current, "depositFeeStore"),
     resolverGatewayUrl: params.current.resolverGatewayUrl,
     ...resolverSelectionPolicy(config.network),
   })
@@ -64,24 +63,10 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     resolver.resolverPublicKey,
   )
 
-  // The burn on token A is validated against deployment A's TEE binding, so the live signer
-  // (bound to the current portal) cannot co-sign it. Connect to the HISTORIC tuple's own
-  // enclave + portal — the same shape createOxideTeeSignerSource uses for the live one,
-  // config.enclaveUrl override included. A dead historic enclave fails loudly here.
-  const historicTeeSigner = await loadTeeSigner(
-    config.enclaveUrl ? `${config.enclaveUrl}/rpc` : params.historic.enclaveUrl,
-    params.historic.portal as Hex,
-    createPublicClient({
-      chain: config.l1Chain,
-      transport: fallback([http(config.l1RpcUrl, { timeout: 10_000 })]),
-    }) as unknown as Parameters<typeof loadTeeSigner>[2],
-  )
-
-  const fromTokenService = await TokenService.create(
+  const { tokenService: fromTokenService } = await historicTokenContext(
     params.wallet,
     params.account,
-    AztecAddress.fromStringUnsafe(params.historic.l2Token),
-    historicTeeSigner,
+    params.historic,
   )
 
   const migration = new IntraRollupMigrationService({
@@ -94,7 +79,6 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
       portal: requireTupleField(params.current, "portal") as Hex,
       sipaFactory: requireTupleField(params.current, "sipaFactory") as Hex,
       pool: requireTupleField(params.current, "pool") as Hex,
-      depositFeeStore: requireTupleField(params.current, "depositFeeStore") as Hex,
     },
     publicClient,
   })
@@ -113,7 +97,8 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     sponsor: () =>
       claimSponsorContext(
         { wallet: params.wallet, account: params.account, contractService: params.contractService },
-        { targets: [AztecAddress.fromStringUnsafe(params.historic.l2Token)] },
+        RAIL_REGISTERED,
+        { targets: historicSponsorTargets(params.historic) },
       ),
     resolveSpendMetadata,
     resolveDepositSpendMetadata,

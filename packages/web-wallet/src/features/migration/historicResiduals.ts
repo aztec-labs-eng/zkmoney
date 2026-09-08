@@ -1,7 +1,10 @@
 /**
- * Residual-funds probe over the retired oxide deployments (`versions.<v>.history[]`). A historic
+ * Residual-funds probe over the retired oxide deployments (the other same-rollup entries of
+ * `deployments[]`). A historic
  * portal may still hold user value as a private balance on its l2Token, a SIPA deposit still in
- * transit or swept-but-unclaimed, or a paylink escrow that was never claimed/refunded. The
+ * transit or swept-but-unclaimed, or a paylink escrow that was never claimed/refunded. A paylink
+ * still inside its claim window is reported separately: nothing can refund it until the window
+ * closes, so the modal only announces it and the pending-migration store waits it out. The
  * migration-detected modal shows iff any historic deployment reports residuals — re-checked every
  * boot until drained, so there is no persisted "seen" state to go stale.
  *
@@ -37,8 +40,12 @@ export interface HistoricResidualSummary {
   sweptDeposits: number
   /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
   inTransitDeposits: number
-  /** Creator paylink escrows on the historic token still claimable/refundable. */
+  /** Creator paylink escrows on the historic token the creator can refund now. */
   paylinkEscrows: number
+  /** Creator paylinks on the historic token still inside their claim window — not refundable yet. */
+  lockedPaylinks: PaylinkTransaction[]
+  /** Every still-escrowed creator paylink on the historic token, window state aside — the pending lane's input. */
+  paylinkCandidates: PaylinkTransaction[]
   hasResiduals: boolean
 }
 
@@ -62,8 +69,11 @@ export interface HistoricResidualDeps {
       deposit: RefundableDeposit<{ toString(): string }>,
     ): Promise<boolean>
   }
-  /** Claim-window clock for paylink eligibility. Default: now. */
-  nowSec?: number
+  /**
+   * Chain-tip seconds for the claim window, or null when the tip was unreadable: paylinks are then
+   * left unclassified (still recorded as candidates) rather than judged by the wall clock.
+   */
+  nowSec: number | null
 }
 
 /** Rows attributable to a historic deployment: tokenAddress match, or (legacy rows without one)
@@ -80,7 +90,7 @@ function isHistoricPaylinkRow(
 export async function probeHistoricResiduals(
   deps: HistoricResidualDeps,
 ): Promise<HistoricResidualSummary[]> {
-  const nowSec = deps.nowSec ?? Math.floor(Date.now() / 1000)
+  const nowSec = deps.nowSec
   const currentTimestampMs = Date.parse(deps.current.timestamp)
 
   return Promise.all(
@@ -125,20 +135,32 @@ export async function probeHistoricResiduals(
       }
 
       let paylinkEscrows = 0
+      const lockedPaylinks: PaylinkTransaction[] = []
+      const paylinkCandidates: PaylinkTransaction[] = []
       try {
-        paylinkEscrows = deps.rows.filter((row) => {
+        for (const row of deps.rows) {
           const p = row as PaylinkTransaction
-          return (
-            isHistoricPaylinkRow(p, tuple, currentTimestampMs) &&
-            paylinkRefundEligibility(p, nowSec).eligible
-          )
-        }).length
+          if (!isHistoricPaylinkRow(p, tuple, currentTimestampMs)) continue
+          // Still escrowed: every rejection except the window itself means the escrow is gone.
+          const atZero = paylinkRefundEligibility(p, 0)
+          if (!atZero.eligible && atZero.reason !== "within-window") continue
+          paylinkCandidates.push(p)
+          if (nowSec === null) continue
+          const { eligible, reason } = paylinkRefundEligibility(p, nowSec)
+          if (eligible) paylinkEscrows++
+          else if (reason === "within-window") lockedPaylinks.push(p)
+        }
       } catch {
         // Under-report; next boot retries.
       }
 
       console.info(
-        `[migration] probe ${tuple.l2Token.slice(0, 10)}: balance=${balance} swept=${sweptDeposits} inTransit=${inTransitDeposits} escrows=${paylinkEscrows}`,
+        `[migration] probe ${tuple.l2Token.slice(
+          0,
+          10,
+        )}: balance=${balance} swept=${sweptDeposits} inTransit=${inTransitDeposits} escrows=${paylinkEscrows} locked=${
+          lockedPaylinks.length
+        }`,
       )
       return {
         tuple,
@@ -146,8 +168,14 @@ export async function probeHistoricResiduals(
         sweptDeposits,
         inTransitDeposits,
         paylinkEscrows,
+        lockedPaylinks,
+        paylinkCandidates,
         hasResiduals:
-          balance > 0n || sweptDeposits > 0 || inTransitDeposits > 0 || paylinkEscrows > 0,
+          balance > 0n ||
+          sweptDeposits > 0 ||
+          inTransitDeposits > 0 ||
+          paylinkEscrows > 0 ||
+          paylinkCandidates.length > 0,
       }
     }),
   )

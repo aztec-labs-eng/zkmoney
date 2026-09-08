@@ -8,10 +8,6 @@
 # on validating resolvers — treat a pending-deletion alert as a sev-1. Teardown order: remove DS at
 # parent → wait parent DS TTL → NOT_SIGNING → deactivate KSK → only then schedule key deletion.
 
-data "aws_route53_zone" "service" {
-  name = var.service_domain_zone
-}
-
 # Route 53 DNSSEC requires a us-east-1 ECC_NIST_P256 SIGN_VERIFY key (algorithm 13, which the ENS
 # oracle supports).
 resource "aws_kms_key" "dnssec" {
@@ -66,7 +62,7 @@ resource "aws_kms_alias" "dnssec" {
 }
 
 resource "aws_route53_key_signing_key" "service" {
-  hosted_zone_id             = data.aws_route53_zone.service.zone_id
+  hosted_zone_id             = aws_route53_zone.service.zone_id
   key_management_service_arn = aws_kms_key.dnssec.arn
   name                       = "${replace(var.service_domain_zone, ".", "-")}-ksk"
   status                     = "ACTIVE"
@@ -85,7 +81,7 @@ resource "aws_route53_hosted_zone_dnssec" "service" {
 resource "aws_route53_record" "ens_import_txt" {
   count = var.ens_anchor_owner_address != "" ? 1 : 0
 
-  zone_id = data.aws_route53_zone.service.zone_id
+  zone_id = aws_route53_zone.service.zone_id
   name    = "_ens.${var.service_domain_zone}"
   type    = "TXT"
   ttl     = 300

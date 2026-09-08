@@ -46,8 +46,8 @@ const PREFERRED_RESOLVER_OWNER = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
 
 const TUPLE = {
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
+  accountMetadataRegistry: "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   pool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
-  depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
   l2SipaBroadcaster: "0x29c4d02a2e26828eb5efb19467719a8430b7993ce18f4a6506f79f6ce072f796",
 } as unknown as OxideEnvTuple
 
@@ -56,7 +56,6 @@ const RESOLVER_RECORD = {
   l2Address: "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456",
   url: "https://gw.example/{sender}/{data}.json",
   depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
-  depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
 }
 
 const INSTANCE = { address: "instance-marker" }
@@ -93,10 +92,9 @@ describe("setupSipaDiscovery", () => {
       network: SANDBOX,
     })
 
-    expect(fetchRecordsMock).toHaveBeenCalledWith(CLIENT, TUPLE.registry)
+    expect(fetchRecordsMock).toHaveBeenCalledWith(CLIENT, TUPLE.accountMetadataRegistry)
     expect(selectResolverMock).toHaveBeenCalledWith([RESOLVER_RECORD], {
       pool: TUPLE.pool,
-      depositFeeStore: TUPLE.depositFeeStore,
       resolverGatewayUrl: TUPLE.resolverGatewayUrl,
       preferredOwner: PREFERRED_RESOLVER_OWNER,
       failOnAmbiguousMatch: false,
@@ -162,7 +160,7 @@ describe("setupSipaDiscovery", () => {
   })
 
   it("throws on a staging-shaped tuple (no SIPA surface) before any PXE call", async () => {
-    for (const missing of ["registry", "pool", "depositFeeStore", "l2SipaBroadcaster"]) {
+    for (const missing of ["accountMetadataRegistry", "pool", "l2SipaBroadcaster"]) {
       const pxe = makePxe()
       const tuple = { ...TUPLE, [missing]: undefined } as unknown as OxideEnvTuple
       await expect(

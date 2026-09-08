@@ -21,13 +21,17 @@ then every slot stays blank and testnet/sandbox behavior is byte-for-byte unchan
 
 ## 1. Coordination with oxide
 
-Most questions resolved 2026-07-13; oxide's `prod.json` is published, so only value-fetches from it
-and the operator-side deploys remain.
+Most questions resolved 2026-07-13. Oxide's mainnet document is `prod.v4.json` (one entry per
+portal). **Precondition:** its prod entry is not populated yet (factory + values); until oxide
+publishes it, there is no mainnet entry to pin and every value-fetch below waits.
 
 **Resolved — no further oxide ask:**
 
-- **Manifest supply** → Design B: the mainnet oxide profile is **env-supplied**
-  (`EXPO_PUBLIC_OXIDE_*_MAINNET`), not a bundled default. There is no baked mainnet manifest URL.
+- **Manifest supply** → the mainnet oxide pointer is `{manifestUrl: …/prod.v4.json, portal,
+  expectedGitSha}`: the published mainnet config profile carries it for the web wallet and the
+  services, and mobile bakes it from `EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET`,
+  `EXPO_PUBLIC_OXIDE_PORTAL_MAINNET` and `EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET`. A portal
+  repoint on mainnet is a profile publish plus a mobile release.
 - **Version + gitSha** → **v5** (decided 2026-08-19; the earlier v4-same-sha answer is retired —
   the launch ships the v5 stack only). The mainnet profile pins oxide's v5 mainnet cut; its gitSha
   and manifest values are value-fills at cutover, and the vendor pin must sit on an
@@ -49,17 +53,22 @@ and the operator-side deploys remain.
 
 **Still open — operator deploys + value fills:**
 
-- **Mainnet manifest URL** — published at `https://d9eqr2iob6msp.cloudfront.net/prod.json` and
-  filled into the `.env.mainnet.example` templates (Design B, env-supplied).
-- **`prod.json` field coverage** — the live manifest carries a **numeric `rollupVersion`**,
-  `registry`, `pool`, `depositFeeStore`, `resolverGatewayUrl`, `l2SipaBroadcaster`, and
+- **Mainnet manifest pointer** — `https://d9eqr2iob6msp.cloudfront.net/prod.v4.json` plus the
+  prod deployment's `portal` (`OXIDE_PORTAL` for the deploy, `oxide.portal` in the profile,
+  `EXPO_PUBLIC_OXIDE_PORTAL_MAINNET` in the mobile templates), filled only once oxide has
+  published the populated prod entry. The wallet refuses any other document shape at boot.
+- **`prod.v4.json` entry coverage** — once published, the pinned entry must carry a **numeric `rollupVersion`**,
+  `registry`, `pool`, `resolverGatewayUrl`, `l2SipaBroadcaster`, and
   `token`/`portal`/`l2Token`. `entryPoint`/`ensDomain` are zero/empty **by design**: the app
   hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain` (`zk.money`), and
   `accountFactory` is a zero placeholder until oxide's ERC-4337 stack lands on mainnet — the
-  prod-schema gate does NOT require those three (a pre-ship prod.json still parses), while every
-  factory consumer demands the field non-zero and fails loudly meanwhile. The gate DOES require
+  prod-schema gate does NOT require those three, while every factory consumer demands the field
+  non-zero and fails loudly meanwhile. The gate DOES require
   every other field present and **non-zero**, so a broken/partial manifest fails closed at boot
-  rather than mid-flow. `resolverProofVerifier` is parsed but has no live consumer.
+  rather than mid-flow. `resolverProofVerifier` is parsed but has no live consumer. The deposit fee
+  is NOT a manifest field: it is an immutable on the intent implementation the `sipaFactory` serves,
+  and the live `prod.json` publishes no `sipaFactory` — a mainnet manifest without one has no
+  priceable SIPA rail, which the deposit reads report where they run rather than at the gate.
 - **OxideAccountFactory** — ONE gate: **oxide ships the manifest `accountFactory`** (their ERC-4337
   stack on mainnet, PRs #526/#550/#551). Oxide owns the factory on every network; the deploy and
   the wallets read it off the manifest tuple, and every consumer refuses the placeholder until it
@@ -94,7 +103,7 @@ are compiled into the binary; changing one means a new build.
 - `EXPO_PUBLIC_NETWORK=mainnet`, `EXPO_PUBLIC_ENABLE_MAINNET=true`
 - `EXPO_PUBLIC_NODE_URL_MAINNET`, `EXPO_PUBLIC_L1_RPC_URL_MAINNET`
 - oxide profile (Design B): `EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET`,
-  `EXPO_PUBLIC_OXIDE_VERSION_MAINNET` (`v4`), `EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET`
+  `EXPO_PUBLIC_OXIDE_PORTAL_MAINNET` (the pinned deployment's portal), `EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET`
 - mainnet backend URLs (`EXPO_PUBLIC_*_URL`, incl. `EXPO_PUBLIC_ACCOUNT_SERVICE_URL`)
 - `EXPO_PUBLIC_ROLLUP_ID` — checklist/warning-level (consumers catch/fallback), not a boot blocker
 

@@ -23,7 +23,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | Step | What it did | How |
 | ---- | ----------- | --- |
 | 0 | tfstate bucket + `staging.zk.money` hosted zone exist; `staging` GitHub Environment created (required reviewers; OIDC trust keys on `environment:staging`). | manual / `bootstrap-tfstate.sh` |
-| 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
+| 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH). | `iac/scripts/seed-secrets.sh staging` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
 | 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
@@ -159,10 +159,22 @@ aws ecs update-service --region eu-west-2 \
 Re-run the same slot. Idempotency is on-chain — addresses are deterministic in
 (artifact, config, slot), so contracts that already deployed no-op and the run
 picks up where it crashed. Bridge-claim resume state
-(`packages/backend/.deploy-state/<network>/state.json`,
-gitignored) is round-tripped through the registry S3 bucket, so an interrupted
-fee-juice bridge resumes instead of double-spending. No manual registry
-reconstruction is needed.
+(`packages/backend/.deploy-state/<network>/state.json` and
+`passwordFpcBootstrap.json`, gitignored) is round-tripped through the tier's
+private `obsidion-deploy-state-<env>` bucket (facts key `deploy/state-bucket`),
+so an interrupted fee-juice bridge resumes instead of double-spending. A tier
+whose state predates that bucket starts fresh — addresses re-derive
+deterministically from the chain and an absent bootstrap file is an empty
+claim store. Before the first deploy against the new bucket, confirm the old
+registry copy (`s3://obsidion-address-registry-<tier>/deploy-state/`) holds no
+in-flight claim: `pendingClaims` empty and no `passwordFpcBootstrap.json`. If
+one exists, copy it to its exact new key — the deploy reads
+`<network>/state.json`, and an `s3 cp` into the bare `<network>/` prefix keeps
+the legacy `<network>.json` basename, landing at a key nothing reads — then
+delete the registry original and invalidate `/deploy-state/*` on the
+registry's CloudFront, since the registry serves every key publicly and a live
+record carries the claim secret. The prod runbook's Phase 5 spells out the
+exact commands.
 
 ---
 
@@ -511,22 +523,24 @@ Worker/cron log groups are surfaced as Terraform outputs
 
 ### Contracts deployed badly
 
-Republish a prior version as latest (registry bucket is in the GH var
-`OBSIDION_REGISTRY_BUCKET`; distribution id in `service_cloudfront_distribution_ids`
-or the address-registry output):
+A deployment's contracts are one version entry in the tier's profile document
+(`profiles/staging-v5.json` in the config-service bucket); `current` names the
+live one. Roll back by pointing `current` at the previous entry — the bad entry
+stays in the document (versions are append-only):
 
 ```sh
-aws s3 cp \
-  "s3://${OBSIDION_REGISTRY_BUCKET}/addresses/0.8.0.json" \
-  "s3://${OBSIDION_REGISTRY_BUCKET}/addresses/latest.json" \
-  --content-type application/json --cache-control "public,max-age=60"
-aws cloudfront create-invalidation \
-  --distribution-id "<address-registry-distribution-id>" \
-  --paths "/addresses/latest.json"
+read -r BUCKET < <(.github/scripts/read-ssm-facts.sh staging config-service/bucket)
+read -r DIST < <(.github/scripts/read-ssm-facts.sh staging config-service/distribution-id)
+aws s3 cp "s3://${BUCKET}/profiles/staging-v5.json" /tmp/staging-v5.json
+jq '.current = "<previous-version-id>"' /tmp/staging-v5.json > /tmp/staging-v5.rollback.json
+cd packages/backend/config-service && pnpm publish:profile -- \
+  --profile /tmp/staging-v5.rollback.json --bucket "${BUCKET}" --distribution "${DIST}"
 ```
 
-Then re-roll any service that caches the registry with
-`--force-new-deployment`.
+The publish re-validates the document, uploads it with a 60-second TTL, and
+invalidates the profile path. Then force a new deployment of `account-service`
+(it resolves the profile once at boot); the cron picks the pointer up on its
+next hourly fire and wallets on their next load.
 
 ### A service deploy went bad
 
@@ -572,7 +586,7 @@ new material, new Ethereum address — so it's a short ceremony, in this order:
 3. **Registry-authorize the new address** (AS-4's derive + authorize) — until
    then every NameClaim the new key signs is rejected on-chain.
 4. **Re-bind ClaimFPC.** The deployed ClaimFPC pins the OLD pubkey immutably.
-   Bump `CLAIM_FPC_PASSWORD` (or `CLAIM_FPC_SALT`) and re-run the contracts
+   Bump `CLAIM_FPC_PASSWORD` (the salt is oxide's published `fpcBeneficiarySalt`) and re-run the contracts
    deploy: the config-drift gate throws on the in-place instance by design,
    and the bump is what moves the address so a fresh instance deploys bound
    to the KMS pubkey.

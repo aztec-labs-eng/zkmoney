@@ -1,8 +1,35 @@
-import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
+import { formatUnits } from "viem"
+import {
+  AMOUNT_MAX_DECIMALS,
+  decimalPlaces,
+  formatDateLabel,
+  formatTimeLabel,
+  isDecimalAmount,
+} from "@obsidion/front-core"
 
 /** `0x1234…abcd` — the app-wide middle ellipsis for addresses and hashes. */
 export function shortAddr(value: string): string {
   return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
+}
+
+/** Field message for typed amount text the wallet will not accept; nothing while the field is empty. */
+export function amountError(text: string): string | undefined {
+  if (!text) return undefined
+  if (!isDecimalAmount(text)) return "Enter a number"
+  if (decimalPlaces(text) > AMOUNT_MAX_DECIMALS)
+    return `Use up to ${AMOUNT_MAX_DECIMALS} decimal places`
+  return undefined
+}
+
+/** Typed amount as a number, or NaN when `amountError` would show (`2-`, `1e3`, `1.111`, spaces). */
+export function parseAmount(text: string): number {
+  return text && !amountError(text) ? Number(text) : NaN
+}
+
+/** MAX-button text: the balance floored to cents, so it passes `amountError` and can never overspend. */
+export function floorToCents(atomic: bigint, decimals: number): string {
+  const step = 10n ** BigInt(decimals - AMOUNT_MAX_DECIMALS)
+  return formatUnits(atomic - (atomic % step), decimals)
 }
 
 /** `$12.34` — two-decimal dollars for a whole-token (USD-pegged) display amount. */

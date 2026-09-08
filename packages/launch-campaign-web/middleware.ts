@@ -46,7 +46,7 @@ export function inviteDomainRewrite(
   const code = url.pathname.slice(1)
   if (!INVITE_CODE_RE.test(code)) return undefined
   const dest = `${apiOrigin.replace(/\/$/, "")}/invite/${code}`
-  return new Response(null, { headers: { "x-middleware-rewrite": dest, ...originStamp() } })
+  return new Response(null, { headers: { "x-middleware-rewrite": dest, ...originStamp(request) } })
 }
 
 /**
@@ -54,22 +54,29 @@ export function inviteDomainRewrite(
  * can dial directly and set its own `x-forwarded-for` on, so the API reads forwarded addresses only
  * when this stamp is present (lib/originTrust.ts). No secret configured, no stamp, and the API
  * keeps trusting them on their own.
+ *
+ * Vercel treats `x-middleware-override-headers` as the complete set of request headers to forward
+ * and deletes every header it does not name, so the list carries the whole incoming set plus the
+ * stamp. A stamp the client sent itself is overwritten here.
  */
-function originStamp(): Record<string, string> {
+function originStamp(request: Request): Record<string, string> {
   const secret = process.env.CAMPAIGN_ORIGIN_SECRET?.trim()
   if (!secret) return {}
-  // Vercel applies an `x-middleware-request-*` value only when `x-middleware-override-headers`
-  // names it. Without the list the header is silently dropped, the API sees every rewritten
-  // request as unstamped, and every viewer collapses onto the edge's own address.
-  return {
-    "x-middleware-override-headers": ORIGIN_VERIFY_HEADER,
-    [`x-middleware-request-${ORIGIN_VERIFY_HEADER}`]: secret,
+  const forwarded = new Headers(request.headers)
+  forwarded.set(ORIGIN_VERIFY_HEADER, secret)
+  const stamp: Record<string, string> = {}
+  const names: string[] = []
+  for (const [name, value] of forwarded) {
+    stamp[`x-middleware-request-${name}`] = value
+    names.push(name)
   }
+  stamp["x-middleware-override-headers"] = names.join(",")
+  return stamp
 }
 
 /** Hands the request on unchanged, carrying the stamp when one is configured. */
-function passThrough(): Response | undefined {
-  const stamp = originStamp()
+function passThrough(request: Request): Response | undefined {
+  const stamp = originStamp(request)
   if (Object.keys(stamp).length === 0) return undefined
   return new Response(null, { headers: { "x-middleware-next": "1", ...stamp } })
 }
@@ -80,13 +87,13 @@ export default function middleware(request: Request): Response | undefined {
   const rewrite = inviteDomainRewrite(request)
   if (rewrite) return rewrite
   const url = new URL(request.url)
-  if (isPublicInvitePath(url.pathname)) return passThrough()
+  if (isPublicInvitePath(url.pathname)) return passThrough(request)
   if (checkBasicAuth(request.headers.get("authorization")) === "challenge") {
-    if (checkRootQueryAuth(url)) return passThrough()
+    if (checkRootQueryAuth(url)) return passThrough(request)
     return new Response("Authentication required", {
       status: 401,
       headers: { "WWW-Authenticate": BASIC_AUTH_CHALLENGE },
     })
   }
-  return passThrough()
+  return passThrough(request)
 }

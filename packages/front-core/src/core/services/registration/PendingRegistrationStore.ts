@@ -44,7 +44,7 @@ export interface PendingRegistrationRecord {
   tag: string
   /** Wire nameHash the Registry keys on. */
   nameHash: Hex
-  /** The L2 address recorded as User.l2Address — pinned so a resumed rebuild is identical. */
+  /** The L2 address recorded as UserRecord.l2Address — pinned so a resumed rebuild is identical. */
   l2Address: Hex
   /** Present when the batch installs an r1 key; its qx/qy is also the confirmation match target. */
   r1Key?: PendingRegistrationR1Key
@@ -54,9 +54,13 @@ export interface PendingRegistrationRecord {
   // ── registration SIPA custody ──────────────────────────────────────────
   /** The registration SIPA a sender funds — the deposit address whose sweep registers the name. */
   sipaAddress: string
-  /** The allowlisted fee beneficiary committed into the SIPA address and the consent signature. */
-  beneficiaryId: number
-  /** The fee token the deposit must be paid in (`AccountRegistry.FEE_TOKEN`). */
+  /** The exact fee (base units, decimal string) and the allowlisted funder the SIPA address commits
+   *  to; the sweep pays exactly these. Absent only on records written before the intent committed
+   *  its payment: those cannot re-derive their address, and the resume treats them as a moved
+   *  derivation. */
+  fee?: string
+  beneficiary?: Hex
+  /** The fee token the deposit must be paid in (`RegistrationController.FEE_TOKEN`). */
   depositToken: Hex
   /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */
   broadcast: boolean
@@ -134,6 +138,7 @@ type ListChangedListener = (records: PendingRegistrationRecord[]) => void
 function stripLegacyKeys(record: PendingRegistrationRecord): PendingRegistrationRecord {
   const {
     claim,
+    beneficiaryId,
     l2SetupComplete,
     attempt,
     userOpHash,

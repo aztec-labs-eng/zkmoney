@@ -20,6 +20,7 @@ import {
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
+import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
@@ -29,6 +30,7 @@ import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
+import { useSponsoredRailPending } from "./features/onboarding/registrationRail"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
@@ -57,6 +59,7 @@ import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContr
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
+import { BakedProfileNotice } from "./ui/BakedProfileNotice"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
@@ -181,6 +184,10 @@ function AccountGate() {
   )
 }
 
+const DemoEmptyBalance = import.meta.env.DEV
+  ? lazy(() => import("./dev/DemoEmptyBalance"))
+  : () => null
+
 /**
  * The asset layer (token service, balances, TEE-signer connect) — mounted only
  * around the wallet + paylink surfaces that consume it. Onboarding stays out of
@@ -197,6 +204,11 @@ function AssetGate({
 }) {
   return (
     <AssetProvider assetOptions={assetOptions}>
+      {import.meta.env.DEV && isDemoMode() && (
+        <Suspense fallback={null}>
+          <DemoEmptyBalance />
+        </Suspense>
+      )}
       {/* L1 address screening for the surfaces below it (withdraw recipient, deposit EOA). */}
       <ScreeningProvider screener={screener}>
         <Outlet />
@@ -251,13 +263,16 @@ function WalletGate() {
 }
 
 /**
- * Routes whose only rail is ClaimFPC-sponsored. Eligibility comes from the NameClaim, so a nameless
- * account cannot pay for any of them. The block lands here, on the attempt, and says why — rather
- * than hiding the action up front or letting the flow fail at the fee once it is filled in.
+ * Routes whose only rail is ClaimFPC-sponsored. That rail admits an account the L1 registry
+ * registered, so a nameless account cannot pay for any of them, and a just-registered one cannot
+ * until the NamePortal's L1->L2 message reaches the rollup. Both blocks land here, on the attempt,
+ * and say why — rather than hiding the action up front or letting the flow fail at the fee.
  */
 export function NameGate() {
   const identity = loadWalletIdentity()
+  const registrationPending = useSponsoredRailPending()
   if (identity && !identity.handle) return <NameRequiredScreen />
+  if (registrationPending) return <NameRequiredScreen pending />
   return <Outlet />
 }
 
@@ -305,13 +320,23 @@ export function App({ boot }: { boot: WebBootConfig }) {
               )}
               <PxeBootProvider>
                 <BrowserRouter>
-                  <Routes>
+                  <ScanNavigationProvider><Routes>
                     {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
                 PXE gate on purpose: it renders in a popup that only relays the token to its
                 opener, so booting a PXE there would be a multi-second stall for a window about to
                 close. */}
                     <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
-                    <Route element={<AppShell />}>
+                    <Route
+                      element={
+                        <AppShell
+                          notice={
+                            boot.bootedFromBakedProfile && boot.bakedProfile ? (
+                              <BakedProfileNotice publishedAt={boot.bakedProfile.publishedAt} />
+                            ) : undefined
+                          }
+                        />
+                      }
+                    >
                       {/* Payment-request link entry. The page itself sits outside AccountGate so
                     the SIPA pay-QR paints before PXE is up; the accountless right pane
                     nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
@@ -337,7 +362,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                         >
                           {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
                         unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
-                          <Route element={<SidebarLayout />}>
+                          <Route element={<SidebarLayout mobilePageHeaderPaths={["/contacts"]} enablePhoneScan />}>
                             <Route element={<WalletGate />}>
                               <Route index element={<HomeScreen />} />
                               <Route path="activity" element={<ActivityScreen />} />
@@ -368,7 +393,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                         <Route path="*" element={<NotFoundScreen />} />
                       </Route>
                     </Route>
-                  </Routes>
+                  </Routes></ScanNavigationProvider>
                 </BrowserRouter>
                 {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
                 <ErrorModalHost />

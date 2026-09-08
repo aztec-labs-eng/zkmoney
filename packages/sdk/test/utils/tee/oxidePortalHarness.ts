@@ -4,14 +4,18 @@ import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 import {
-  AccountRegistryAbi,
-  deployAccountRegistryStack,
+  deployNamePortal,
+  deployNameRegistryStack,
+  updateDomainOwner,
   updateRegistrationController,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
   deployPool,
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
+  deploySIPAImplementations,
   deployRegistrationController,
   deployUnprocessedDepositRefundVerifier,
   OxideAccountFactoryAbi,
@@ -38,6 +42,10 @@ import { deployTestCertManager } from "./deploy_test_cert_manager.js"
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
+/** The sweep fees the two intent implementations pin — oxide's own defaults, so a harness sweep
+ *  costs what a deployed one does. */
+export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE
+export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
 
 export interface AztecL1Wiring {
   registry: EthAddress
@@ -104,20 +112,28 @@ export interface DeploymentResultWithNitro {
   testToken: Address
   registryAddress: Address
   /**
-   * The oxide AccountRegistry the Pool binds as the sole issuer of SIPAs it admits deposits from —
+   * The oxide NameRegistry the Pool binds as the sole issuer of SIPAs it admits deposits from —
    * NOT `registryAddress`, which is the Aztec rollup registry.
    */
-  accountRegistry: Address
+  nameRegistry: Address
+  /** Where user records live; the NameRegistry holds only the name → owner mapping. */
+  accountMetadataRegistry: Address
   /**
-   * The permanent CREATE2 deployer of every SIPA. Any test that deploys a SIPA must deploy through
-   * this one, or the Pool rejects its deposit with `Pool__CallerNotSIPA`.
+   * The permanent CREATE2 deployer of every SIPA, and the registry of blessed implementations it
+   * will clone. A SIPA deployed anywhere else derives a different address, so tests must use it.
    */
   sipaFactory: Address
   /** The CCIP resolution module blessed as the registry's `latestResolver`. */
   sipaResolver: Address
   /** The `OxideAccountFactory` register() predicts owners from + deploys — present only with `registration`. */
   accountFactory?: Address
+  /** The NamePortal the controller notifies a claimed name through — present only with `registration`. */
+  namePortal?: Address
   pool: Address
+  /** Blessed on `sipaFactory` and served under this stack's rollup version. Each pins its own
+   *  `depositFee()`; the harness gives the registration one the heavier fee. */
+  depositSIPAImplementation: Address
+  registrationSIPAImplementation: Address
   portal: OxidePortalContract
   nitroValidatorAddress: Address
   certManagerAddress: Address
@@ -179,16 +195,16 @@ export async function deploySandboxOxidePortalStack(
 
   const certManagerEth = await deployTestCertManager(extendedClient, fixture.rootArgs)
   const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
-  // The Pool binds an AccountRegistry immutably — sole issuer of the SIPAs it admits deposits from —
+  // The Pool binds a NameRegistry immutably — sole issuer of the SIPAs it admits deposits from —
   // and reads `sipaImplementation()` off it in its constructor, so a real registry has to exist
   // first. Without `registration` opts nothing here resolves or REGISTERS a name, so the verifier /
   // factory slots take the owner address (the constructor only rejects a zero factory) and no
   // payment policy exists. With them, deploy a real register()-capable stack over a fresh
   // OxideAccountFactory: registration sweeps resolve the payment policy live via
-  // `registry.registrationController()`, so a RegistrationController (test token as fee token,
-  // `feeBeneficiary` seeded as beneficiary id 0) is deployed and blessed. The registry is deployed
-  // with the DEPLOYER as domain owner so the bless needs no extra key, then ownership is handed to
-  // `reg.domainOwner` before any claim is signed.
+  // `nameRegistry.registrationController()`, so a RegistrationController (test token as fee token,
+  // `feeBeneficiary` seeded as beneficiary id 0) is deployed and blessed. The NameRegistry is
+  // deployed with the DEPLOYER as domain owner so the bless needs no extra key, then ownership is
+  // handed to `reg.domainOwner` before any claim is signed.
   // Deploy through `extendedClient`, the same relayer-key client the surrounding stack deploys use;
   // a `walletClient` tx here would advance the relayer nonce out from under it (later txs revert
   // "nonce too low").
@@ -206,19 +222,25 @@ export async function deploySandboxOxidePortalStack(
     ) as Address
   }
   const reg = options.registration
-  const { accountRegistry, sipaFactory, sipaResolver } = await deployAccountRegistryStack(
-    walletClient,
-    publicClient,
-    account.address,
-    account.address,
-  )
+  const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } =
+    await deployNameRegistryStack(walletClient, publicClient, account.address, account.address)
+  let namePortal: Address | undefined
   if (reg) {
+    // Bound to the NameRegistry and the Aztec Registry it resolves a rollup version's Inbox
+    // through; the controller binds it immutably, so it is deployed first.
+    namePortal = await deployNamePortal(
+      walletClient,
+      publicClient,
+      nameRegistry,
+      aztec.registry.toString() as Address,
+    )
     const registrationController = await deployRegistrationController(
       walletClient,
       publicClient,
-      accountRegistry,
+      nameRegistry,
       sipaFactory,
       accountFactory ?? account.address,
+      namePortal,
       testToken,
       reg.registrationMin,
       reg.registrationFee,
@@ -227,25 +249,24 @@ export async function deploySandboxOxidePortalStack(
     await updateRegistrationController(
       walletClient,
       publicClient,
-      accountRegistry,
+      nameRegistry,
       registrationController,
     )
-    const hash = await walletClient.writeContract({
-      account,
-      chain: walletClient.chain!,
-      address: accountRegistry,
-      abi: AccountRegistryAbi,
-      functionName: "transferDomainOwnership",
-      args: [reg.domainOwner],
-    } as never)
-    await publicClient.waitForTransactionReceipt({ hash })
+    await updateDomainOwner(walletClient, publicClient, nameRegistry, reg.domainOwner)
   }
   const poolEth = await deployPool(
     extendedClient,
     aztec.rollup,
     owner,
-    EthAddress.fromString(accountRegistry),
+    EthAddress.fromString(nameRegistry),
   )
+  const { depositSIPAImplementation, registrationSIPAImplementation } =
+    await deploySIPAImplementations(walletClient, publicClient, {
+      sipaFactory,
+      depositPool: poolEth.toString() as Address,
+      depositFee: HARNESS_DEPOSIT_FEE,
+      registrationFee: HARNESS_REGISTRATION_FEE,
+    })
   const frozenNotesVerifierEth = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositVerifierEth = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
@@ -280,11 +301,15 @@ export async function deploySandboxOxidePortalStack(
     tokenPortal: portal.address.toString() as Address,
     testToken,
     registryAddress: aztec.registry.toString() as Address,
-    accountRegistry,
+    nameRegistry,
+    accountMetadataRegistry,
     sipaFactory,
     sipaResolver,
     accountFactory,
+    namePortal,
     pool: poolEth.toString() as Address,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
     portal,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,
     certManagerAddress: certManagerEth.toString() as Address,

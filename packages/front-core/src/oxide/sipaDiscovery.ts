@@ -4,8 +4,8 @@
  * `SIPANote` from its L2 account, and the PXE only decodes notes from
  * registered senders, for contracts whose artifact it holds. So:
  *
- *   1. read the resolver records off the L1 `Registry` (sdk reads) and pick
- *      the one matching the live manifest pool + fee store,
+ *   1. read the resolver records off the L1 `AccountMetadataRegistry` (sdk
+ *      reads) and pick the one matching the live manifest pool + fee store,
  *   2. register the broadcast account as a discovery sender (v5:
  *      `registerTaggingSecretSource`; 4.3.0: `registerSender` — duck-typed),
  *   3. `pxe.registerContract(Publisher)` — instance from the node at the
@@ -82,10 +82,11 @@ export async function setupSipaDiscovery(deps: {
   resolverFallbackTuple?: OxideEnvTuple
 }): Promise<SipaDiscoverySetup> {
   const { pxe, node, publicClient, tuple, network } = deps
-  const { registry, pool, depositFeeStore, l2SipaBroadcaster } = tuple
-  if (!registry || !pool || !depositFeeStore || !l2SipaBroadcaster) {
+  const { accountMetadataRegistry, pool, l2SipaBroadcaster } = tuple
+  if (!accountMetadataRegistry || !pool || !l2SipaBroadcaster) {
     throw new Error(
-      "oxide manifest lacks the SIPA surface (registry / pool / depositFeeStore / l2SipaBroadcaster) — " +
+      "oxide manifest lacks the SIPA surface " +
+        "(accountMetadataRegistry / pool / l2SipaBroadcaster) — " +
         "SIPA discovery requires a dev.json-shaped deployment",
     )
   }
@@ -94,7 +95,7 @@ export async function setupSipaDiscovery(deps: {
   // runtime-identical but nominally distinct to tsc — bridge at the call boundary.
   const records = await fetchSipaResolverOperators(
     publicClient as unknown as Parameters<typeof fetchSipaResolverOperators>[0],
-    registry as Parameters<typeof fetchSipaResolverOperators>[1],
+    accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
   )
   // updateResolverOperator is permissionless, so match the gateway URL too and apply the
   // shared per-network anti-squatter policy — a squatter can copy every record
@@ -103,7 +104,6 @@ export async function setupSipaDiscovery(deps: {
   const select = (t: OxideEnvTuple) =>
     selectManifestResolverOperator(records, {
       pool: t.pool!,
-      depositFeeStore: t.depositFeeStore!,
       resolverGatewayUrl: t.resolverGatewayUrl,
       ...resolverSelectionPolicy(network),
     })

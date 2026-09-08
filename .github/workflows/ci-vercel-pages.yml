@@ -1,6 +1,7 @@
 name: CI — Vercel Pages
 
-# Builds the static Vercel-hosted pages from PR code and uploads each bundle as an artifact.
+# Builds the static Vercel-hosted desktop download page from PR code and uploads its bundle as an
+# artifact. Launch-campaign previews have their own AWS-backed build and deploy path.
 #
 # This workflow deliberately holds NO secrets and requests no write permissions. It checks out
 # unreviewed PR code and runs `pnpm install`, whose lifecycle scripts are attacker-controlled on
@@ -9,16 +10,12 @@ name: CI — Vercel Pages
 # copy of the deploy file, so a PR can neither edit the deploy logic nor run code beside the
 # Vercel token.
 #
-# Adding a project: extend the matrix and the `paths:` union below, then key that project's
-# deploy workflow's `workflow_run` on this workflow's name.
-
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "packages/desktop-download-web/**"
-      - "packages/launch-campaign-web/**"
-      # Both pages bundle the design-system CSS (and Sen) through relative imports.
+      # The page bundles the design-system CSS (and Sen) through relative imports.
       - "packages/design-system/**"
       # desktop-download-web/src/docs.ts bundles the desktop user docs verbatim.
       - "packages/web-wallet-desktop/USER-GUIDE.md"
@@ -28,7 +25,6 @@ on:
       - "package.json"
       - ".github/workflows/ci-vercel-pages.yml"
       - ".github/workflows/deploy-desktop-download-web.yml"
-      - ".github/workflows/deploy-launch-campaign.yml"
 
 permissions:
   contents: read
@@ -39,16 +35,12 @@ concurrency:
 
 jobs:
   build:
-    # Drafts build nothing (previews start at ready_for_review) unless the vercel-deploy or
-    # launch-campaign-deploy-dev label opts them in; re-adding either re-triggers a build,
-    # additions of any other label do not. Fork PRs DO build — there is nothing here to leak —
-    # they just never reach a deploy.
+    # Drafts build nothing unless vercel-deploy opts them in; additions of any other label do not.
+    # Fork PRs build but never reach the credentialed deploy workflow.
     if: >-
-      (github.event.action != 'labeled' || github.event.label.name == 'vercel-deploy' ||
-      github.event.label.name == 'launch-campaign-deploy-dev') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'vercel-deploy') &&
       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name,
-      'vercel-deploy') || contains(github.event.pull_request.labels.*.name,
-      'launch-campaign-deploy-dev'))
+      'vercel-deploy'))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -57,9 +49,6 @@ jobs:
           - project: desktop-download-web
             dir: packages/desktop-download-web
             pkg: "@obsidion/desktop-download-web"
-          - project: launch-campaign-web
-            dir: packages/launch-campaign-web
-            pkg: "@obsidion/launch-campaign-web"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,7 +64,8 @@ jobs:
         with:
           install: false
 
-      # Root install without the oxide submodule, like ci-core/ci-backend.
+      # Root install without the oxide submodule, like ci-core/ci-backend. The launch campaign's
+      # own scripts build @obsidion/core (the PRF salt) before they run.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -83,13 +73,7 @@ jobs:
       - name: Typecheck
         run: pnpm --filter "${{ matrix.pkg }}" typecheck
 
-      # PR bundles only ever reach the preview slot, so the launch campaign's mock dev tooling
-      # (gear panel, avatar dev window, ?screen= params) is always on here. Vite picks up
-      # VITE_-prefixed process env directly; production builds run in the deploy workflow and
-      # never see this.
       - name: Build
-        env:
-          VITE_ENABLE_DEV_TOOLS: "true"
         run: pnpm --filter "${{ matrix.pkg }}" build
 
       - name: Upload bundle

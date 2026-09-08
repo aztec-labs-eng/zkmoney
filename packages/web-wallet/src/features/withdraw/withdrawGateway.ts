@@ -36,6 +36,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapOnWithdrawPlan,
+  type SwapOnWithdrawQuote,
   type TokenService,
 } from "@obsidion/sdk"
 import {
@@ -53,6 +54,7 @@ import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/o
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
@@ -157,6 +159,7 @@ export function submitSponsoredWithdrawal(
   onStage: (stage: WithdrawStage) => void,
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
+  quote?: SwapOnWithdrawQuote,
 ): Promise<WithdrawalRecord> {
   return runUserFlow(() =>
     submitSponsoredWithdrawalFlow(
@@ -166,6 +169,7 @@ export function submitSponsoredWithdrawal(
       onStage,
       recipientAlias,
       receiveAsset,
+      quote,
     ),
   )
 }
@@ -184,6 +188,8 @@ async function submitSponsoredWithdrawalFlow(
   /** User label for the recipient; shown by the sheet and the activity row. */
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
+  /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
+  quote?: SwapOnWithdrawQuote,
 ): Promise<WithdrawalRecord> {
   const store = getWithdrawalStore()
   await store.load()
@@ -200,7 +206,7 @@ async function submitSponsoredWithdrawalFlow(
   }
 
   const token = await deps.tokenService.fetchTokenInformation()
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   const operationId = nextOperationId("withdraw")
   const localId = newWithdrawalLocalId()
 
@@ -211,20 +217,26 @@ async function submitSponsoredWithdrawalFlow(
   // with nothing persisted and the escrow args land on the record pre-sign.
   const swapOutput = receiveAsset === "DAI" ? undefined : receiveAsset
   let swap: SwapLeg | undefined
+  let fpcFundingCut: bigint | undefined
   if (swapOutput) {
     const tuple = await getOxideTuple(getConfig())
     const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
+    fpcFundingCut = await readFpcFundingCut(
+      l1PublicClient(getConfig()),
+      requireTupleField(tuple, "portal") as Address,
+    )
     const plan = planSwapOnWithdraw({
       swapEscrowFactory,
       output: swapOutput,
       l1Recipient: recipient,
+      // The address the swap output was going to anyway, so a route that cannot deliver leaves the
+      // funds recoverable by the same person. Already committed as `recipient` in these same args,
+      // so naming it twice reveals nothing further.
+      recoveryAddress: recipient,
       amount: parseUnits(amountDisplay, DEFAULT_DECIMALS),
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,
-      fpcFundingCut: await readFpcFundingCut(
-        l1PublicClient(getConfig()),
-        requireTupleField(tuple, "portal") as Address,
-      ),
+      fpcFundingCut,
       relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
     })
     swap = {
@@ -254,6 +266,9 @@ async function submitSponsoredWithdrawalFlow(
           swapEscrow: swap.plan.escrow,
           swapNonce: swap.plan.escrowArgs.nonce,
           swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
+          swapFpcFundingCut: fpcFundingCut?.toString(),
+          swapEstimatedOut: quote?.amountOut.toString(),
+          swapOutputDecimals: quote?.decimals,
         }
       : {}),
   })
@@ -271,7 +286,7 @@ async function submitSponsoredWithdrawalFlow(
         ...(swap ? { teeUnsignedInteractions: [swap.broadcast] } : {}),
       },
     )
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage("submitting")
     const mined = await store.markMined(

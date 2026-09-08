@@ -22,7 +22,7 @@ import {
 import { homedir } from 'node:os';
 import path from 'node:path';
 
-const KEY_SCHEMA = 'v1';
+const KEY_SCHEMA = 'v2';
 
 // Mirrors scripts/build_contracts.sh SEARCH_ROOTS.
 const SEARCH_ROOTS = [
@@ -275,9 +275,15 @@ function storeKey() {
 
 const [cmd, ...rest] = process.argv.slice(2);
 const sf = rest.indexOf('--store');
+// Inside the checkout on CI, so the cache archive holds workspace-relative paths. Anchored on a
+// home directory it records the SAVING runner's $HOME, and a restore onto a runner whose home
+// differs — this repo has both /home/runner and /home/ubuntu hosts — fails every mkdir and tar
+// exits 2, which actions/cache reports as a plain miss. Every package then recompiles.
 const store = sf >= 0
   ? path.resolve(rest[sf + 1])
-  : path.join(homedir(), '.cache', 'obsidion-noir');
+  : process.env.GITHUB_WORKSPACE
+    ? path.join(process.env.GITHUB_WORKSPACE, '.noir-store')
+    : path.join(homedir(), '.cache', 'obsidion-noir');
 
 try {
   if (cmd === 'keys') {

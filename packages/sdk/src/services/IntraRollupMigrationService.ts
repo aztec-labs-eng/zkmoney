@@ -5,15 +5,15 @@ import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { ViemClient } from "@aztec/ethereum/types"
 import { retryUntil } from "@aztec/foundation/retry"
-import {
-  DepositFeeStoreAbi,
-  OxidePortalContract,
-  type SipaDeployArgs,
-  getSipaSweeps,
-} from "@oxide/l1-contracts"
+import { OxidePortalContract, type SipaDeployArgs, getSipaSweeps } from "@oxide/l1-contracts"
 import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { extractOxideEnvHistory, extractOxideEnvTuple } from "@obsidion/core/oxide"
+import type { Network } from "@obsidion/core/constants"
+import {
+  extractPinnedOxideEnvTuple,
+  migrationSources,
+  pinnedEntryPolicy,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 
@@ -21,6 +21,8 @@ import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import { epochDay } from "../utils/helper.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import type { ClaimSponsorContext } from "./claimSponsor.js"
+import { readDepositFee } from "./sipaClaim.js"
+import { readDepositSIPAImplementation } from "./sipaIntents.js"
 import { SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
 import type { TokenService } from "./TokenService.js"
 
@@ -45,8 +47,8 @@ export interface IntraRollupMigrationDeps {
   to: {
     portal: Hex
     sipaFactory: Hex
+    /** The pool the factory serves this deployment's implementations under. */
     pool: Hex
-    depositFeeStore: Hex
   }
   /** Read-only L1 client — the service never signs an L1 transaction. */
   publicClient: PublicClient
@@ -131,21 +133,28 @@ export interface MigrationDetection {
  * inbox-index dedup), so a run that dies mid-enter can be retried and converges on the same
  * claim. The burn itself is never retried.
  */
+/** The pinned entry's pointer plus the network, so the canonical entry passes the boot-time mainnet gate. */
+export interface PinnedManifestArgs {
+  manifestUrl: string
+  portal: string
+  network: Network
+  expectedGitSha?: string
+  fetchImpl?: typeof fetch
+}
+
 export class IntraRollupMigrationService {
   constructor(private readonly deps: IntraRollupMigrationDeps) {}
 
   /**
-   * Fetch the oxide env manifest and return the pinned version's live deployment alongside its
-   * retired ones (`versions.<v>.history[]`). Every historic portal may still hold user funds —
-   * the historic tuples are the residual probe's inputs, and `historic.length === 0` is the
-   * steady state that costs nothing. No cache: unlike {@link detectMigration}, presence of
-   * history is a manifest fact, not a diff.
+   * Fetch the oxide env manifest and return the pinned deployment alongside the other deployments
+   * on its rollup. Every historic portal may still hold user funds — the historic tuples are the
+   * residual probe's inputs, and `historic.length === 0` is the steady state that costs nothing.
+   * No cache: unlike {@link detectMigration}, presence of other deployments is a manifest fact,
+   * not a diff.
    */
-  static async detectHistoricDeployments(args: {
-    manifestUrl: string
-    version: string
-    fetchImpl?: typeof fetch
-  }): Promise<{ current: OxideEnvTuple; historic: OxideEnvTuple[] }> {
+  static async detectHistoricDeployments(
+    args: PinnedManifestArgs,
+  ): Promise<{ current: OxideEnvTuple; historic: OxideEnvTuple[] }> {
     const fetchImpl = args.fetchImpl ?? fetch
     const res = await fetchImpl(args.manifestUrl)
     if (!res.ok) {
@@ -154,24 +163,19 @@ export class IntraRollupMigrationService {
       )
     }
     const manifest = await res.json()
-    return {
-      current: extractOxideEnvTuple(manifest, args.version).tuple,
-      historic: extractOxideEnvHistory(manifest, args.version),
-    }
+    const current = extractPinnedOxideEnvTuple(manifest, args, pinnedEntryPolicy(args)).tuple
+    return { current, historic: migrationSources(manifest, current) }
   }
 
   /**
-   * Fetch the oxide env manifest and report whether the pinned version's deployment rolled since
-   * the last acknowledged look. A roll is a changed `portal` or `l2Token`. First run baselines
+   * Fetch the oxide env manifest and report whether the pinned deployment rolled since the last
+   * acknowledged look. A roll is a changed `portal` or `l2Token`. First run baselines
    * silently; a manifest older than the baseline (stale CDN read) is ignored rather than treated
    * as a rollback-roll.
    */
-  static async detectMigration(args: {
-    manifestUrl: string
-    version: string
-    cache: MigrationDetectionCache
-    fetchImpl?: typeof fetch
-  }): Promise<MigrationDetection> {
+  static async detectMigration(
+    args: PinnedManifestArgs & { cache: MigrationDetectionCache },
+  ): Promise<MigrationDetection> {
     const fetchImpl = args.fetchImpl ?? fetch
     const res = await fetchImpl(args.manifestUrl)
     if (!res.ok) {
@@ -179,9 +183,13 @@ export class IntraRollupMigrationService {
         `detectMigration: manifest fetch failed (${res.status}) at ${args.manifestUrl}`,
       )
     }
-    const { tuple: current, timestampMs } = extractOxideEnvTuple(await res.json(), args.version)
+    const { tuple: current, timestampMs } = extractPinnedOxideEnvTuple(
+      await res.json(),
+      args,
+      pinnedEntryPolicy(args),
+    )
 
-    const key = `intra-rollup-migration/last-tuple/${args.version}@${args.manifestUrl}`
+    const key = `intra-rollup-migration/last-tuple/${args.portal}@${args.manifestUrl}`
     const acknowledge = async () => {
       await args.cache.set(key, JSON.stringify(current))
     }
@@ -253,12 +261,20 @@ export class IntraRollupMigrationService {
     const deadline = new Date(Date.now() + (args.timeoutMs ?? DEFAULT_TIMEOUT_MS))
 
     const amount = args.amount ?? (await fromTokenService.getBalance(args.account))
-    const underlying = await this.assertMigratable(amount)
+    // The fee floor and the address must price off the same implementation, so resolve it once
+    // here and hand it to both — the factory read is keyed by the destination pool.
+    const rollupVersion = BigInt((await node.getNodeInfo()).rollupVersion)
+    const implementation = await readDepositSIPAImplementation(
+      publicClient as unknown as PublicClient,
+      to.sipaFactory as Address,
+      to.pool as Address,
+    )
+    const underlying = await this.assertMigratable(amount, implementation)
 
     // Self-resolve the deployment-B SIPA — the same helper as the receive flow's deposit
     // addresses, so the address is standard-shaped: derived message secret, derived recovery
-    // key, and the resweepable flag self-broadcast commits to. Its baked-in args
-    // commit to B's pool, so funds arriving there can only enter portal B.
+    // key, and the resweepable flag self-broadcast commits to. It delegates to B's own deposit
+    // implementation, which bakes in B's pool, so funds arriving there can only enter portal B.
     const block = await node.getBlock("latest" as never)
     if (!block) throw new Error("IntraRollupMigrationService: no L2 block — is the node running?")
     const day = epochDay(block.header.globalVariables.timestamp)
@@ -269,8 +285,7 @@ export class IntraRollupMigrationService {
       publicClient,
       sipaFactory: to.sipaFactory as Address,
       depositPool: to.pool as Address,
-      depositFeeStore: to.depositFeeStore as Address,
-      rollupVersion: BigInt((await node.getNodeInfo()).rollupVersion),
+      rollupVersion,
     })
     const { sipaAddress, sipaArgs, resolution } = resolved
     const { nonce, messageSecret } = resolution
@@ -399,7 +414,7 @@ export class IntraRollupMigrationService {
   }
 
   /** Value continuity + fee floor, checked before anything moves. */
-  private async assertMigratable(amount: bigint): Promise<Address> {
+  private async assertMigratable(amount: bigint, implementation: Address): Promise<Address> {
     const { from, to, publicClient } = this.deps
     if (amount <= 0n) throw new Error("IntraRollupMigrationService: nothing to migrate")
 
@@ -417,12 +432,7 @@ export class IntraRollupMigrationService {
     }
     const underlying = underlyingA.toString() as Address
 
-    const fee = (await publicClient.readContract({
-      address: to.depositFeeStore as Address,
-      abi: DepositFeeStoreAbi,
-      functionName: "depositFee",
-      args: [underlying],
-    })) as bigint
+    const fee = await readDepositFee(publicClient as unknown as PublicClient, implementation)
     // A sweep at or below the fee hard-reverts and strands the funds at the SIPA.
     if (amount <= fee) {
       throw new Error(

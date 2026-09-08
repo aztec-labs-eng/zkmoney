@@ -13,8 +13,11 @@
  * call this app makes.
  */
 
+import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
 import { type Address, type Hex, isAddress, toHex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
+
+export { BOOTSTRAP_SIGNATURE_HEADER }
 
 export interface FeeWaiverResponse {
   signature: Hex
@@ -49,9 +52,6 @@ export interface NameClaimResponse {
 /** Byte-identical to the backend's `DOMAIN_SIGN_PREIMAGE` / front-core's copy. */
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
-
-/** Byte-identical to the backend's `BOOTSTRAP_SIGNATURE_HEADER`. */
-export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 
 export class AccountServiceError extends Error {
   constructor(

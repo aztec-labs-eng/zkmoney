@@ -50,7 +50,10 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
-    runs-on: ubuntu-latest
+    # Noir compilation is CPU-bound and nine jobs wait on it, so this is the one place in the
+    # workflow where cores buy wall clock. The e2e shards stay hosted: these AMIs carry Node 22
+    # and the bring-up needs 24.12.0.
+    runs-on: gantry-aztec-8cpu
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft # dependents skip via needs
 
     steps:
@@ -82,9 +85,9 @@ jobs:
       - name: Cache Noir package store
         uses: actions/cache@v4
         with:
-          path: ~/.cache/obsidion-noir
+          path: .noir-store
           key: ${{ steps.store-key.outputs.key }}
-          restore-keys: noir-store-v1-
+          restore-keys: noir-store-v2-
 
       - name: Restore compiled packages
         id: noir
@@ -174,11 +177,11 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          # Seven suites over four runners, balanced by measured duration, so wall time is
+          # Eight suites over four runners, balanced by measured duration, so wall time is
           # the slowest group rather than the sum. Each `groups` token gates its step below
           # via contains(), so tokens have to stay collision-free substrings.
           - { name: "alpha-account + handshake", groups: "alpha-account handshake" }
-          - { name: "oidc + token", groups: "oidc token" }
+          - { name: "oidc + token + sipa-recovery", groups: "oidc token sipa-recovery" }
           - { name: "paylink-email", groups: "paylink-email" }
           - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
 
@@ -239,6 +242,10 @@ jobs:
         # transferMetaLen needs the downloaded contract artifacts, which ci-unit's codec lane lacks.
         run: cd packages/sdk && pnpm test -- token/ transferMetaLen.test.ts
 
+      - name: Run SIPA Recovery Tests
+        if: contains(matrix.shard.groups, 'sipa-recovery')
+        run: cd packages/sdk && pnpm test -- services/sipaRecovery.test.ts
+
       # The only gate that exercises the chain-native receive end to end: a real sandbox, a real
       # PXE, and a first-contact transfer discovered with no offchain hint and no registerSender.
       # ci-unit's codec lane covers the wire format but never touches a chain.
@@ -270,10 +277,31 @@ jobs:
           jobs -p | xargs -r kill || true
 
   fpc-helpers:
-    name: FPC Deploy Helpers + Claim FPC
+    name: FPC (${{ matrix.group.name }})
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    # Proving is the most core-sensitive work in the repo — the two zkJWT paylink tests were 104s
+    # and 86s on four cores — and this job stands up a bare `aztec start`, not a full oxide
+    # bring-up, so its fixed cost is ~2 min and a narrower group is cheap.
+    runs-on: gantry-aztec-8cpu
+    # Under the pool's 15-minute job ceiling: over it the runner reclaims the job mid-step, with
+    # no failing step to point at.
+    timeout-minutes: 14
     if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
+    strategy:
+      fail-fast: false
+      matrix:
+        # Balanced by measured file time: claimFpc alone was 295s of the suite's 575s attributed,
+        # and claimFpcOxideTee 166s. The rest are seconds apiece and ride with the helpers.
+        group:
+          - name: claim
+            sdk: "fpc/claimFpc.test.ts"
+            backend: ""
+          - name: tee + refuel
+            sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend"
+            backend: ""
+          - name: helpers + bench
+            sdk: "fpc/claimFpcBench fpc/transferBench fpc/claimFpcSipaBroadcast"
+            backend: "test:fpc"
 
     steps:
       - uses: actions/checkout@v4
@@ -321,7 +349,12 @@ jobs:
 
       # Sandbox-free, but they need the contract artifacts and the built sdk this runner
       # already has: the ClaimFPC config-fingerprint cases.
+      - name: Build @obsidion/config-client
+        if: matrix.group.name == 'helpers + bench'
+        run: pnpm --filter @obsidion/config-client build
+
       - name: Run backend unit tests
+        if: matrix.group.name == 'helpers + bench'
         env:
           CI: true
         run: cd packages/backend && pnpm test:unit
@@ -330,27 +363,29 @@ jobs:
       # TS metering derivation == the measured table) plus the declared-limits arithmetic, which the
       # sandbox suites below CANNOT catch — sandbox fees are ~200,000x under testnet's, so a limit
       # that overshoots a whitelist ceiling still sails through there.
+      # One group, not all three: it is unrelated to the fpc/ split and cheap enough to ride along.
       - name: Run ClaimFPC gas inventory tests
+        if: matrix.group.name == 'helpers + bench'
         env:
           CI: true
         run: cd packages/sdk && pnpm test -- feePaymentMethod/
 
       - name: Run FPC helper tests
+        if: matrix.group.backend != ''
         env:
           CI: true
-        run: cd packages/backend && pnpm test:fpc
+        run: cd packages/backend && pnpm ${{ matrix.group.backend }}
 
-      # Here rather than in the sdk-tests matrix: same sandbox and sdk build, and this
-      # runner otherwise holds a single suite.
+      # Here rather than in the sdk-tests matrix: same sandbox and sdk build.
       - name: Run Claim FPC Tests
-        run: cd packages/sdk && pnpm test -- fpc/
+        run: cd packages/sdk && pnpm test -- ${{ matrix.group.sdk }}
 
       # claimFpcBench.test.ts (part of the fpc/ run above) writes gates + metered gas +
       # mined fee per batch shape; render its table in the job summary and keep the raw
       # results for diffing against the committed baseline.
       - name: Report ClaimFPC benchmark
         id: claim-fpc-bench
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.group.name == 'helpers + bench' }}
         run: |
           dir=packages/sdk/benchmark/claim-fpc-merkle
           # The report is committed, so its mere presence proves nothing — publish only what this
@@ -570,8 +605,8 @@ jobs:
     name: E2E Shard Map
     runs-on: ubuntu-latest
     if: >-
-      (github.event_name == 'workflow_dispatch' || inputs.run_e2e)
-      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+      (github.event_name == 'workflow_dispatch' || inputs.run_e2e) && (github.event_name !=
+      'pull_request' || !github.event.pull_request.draft)
     outputs:
       matrix: ${{ steps.map.outputs.matrix }}
     steps:
@@ -583,7 +618,11 @@ jobs:
   web-wallet-e2e:
     name: Web Wallet E2E (${{ matrix.shard.name }})
     needs: [build-contracts, e2e-shards]
-    runs-on: ubuntu-latest
+    # The aztec-flavoured 8-core image, not the generic one: setup-aztec skips its ~/.aztec
+    # cache on self-hosted runners because these AMIs bake the toolchain. The generic image
+    # does not, so it falls through to a full aztec-up whose installer wants a newer Node
+    # than it ships. Bring-up is CPU-bound, so the cores are where the wall clock is.
+    runs-on: gantry-aztec-8cpu
     if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
@@ -599,7 +638,15 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.e2e-shards.outputs.matrix) }}
-    timeout-minutes: 75
+    # Under the 8-core pool's own 15-minute ceiling, so an overrun is reported as a timeout on the
+    # step that ran long. Reclaimed by the pool instead, the job ends mid-step with every remaining
+    # step pending and no failing step to point at, which reads as a mystery rather than a limit.
+    timeout-minutes: 14
+    env:
+      # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
+      # the archive's relative paths, and a restore onto a host whose home differs fails every
+      # mkdir and is reported as a plain miss — browsers then download on every run.
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
 
     steps:
       - uses: actions/checkout@v4
@@ -654,11 +701,22 @@ jobs:
         id: oxide-runtime-cache
         uses: actions/cache@v4
         with:
-          path: |
-            packages/backend/oxide-relayer/runtime
-          # v2: the previous key's archive also carried noir-contracts.js/dest, and restoring that
-          # is the bug described above — a new key is what stops the old entry being served.
+          path: packages/backend/oxide-relayer/runtime
+          # v3: the archive gained the resolver's runtime. Both are self-contained copies of the
+          # vendored yarn-project, built from the same pin, and each run.sh rebuilds when its own
+          # .vendor-sha disagrees — so a restore is validated the way a warm local run is. Neither
+          # carries deployment state: the relayer's sqlite is dropped below and the resolver keeps
+          # its data under data/, outside this path.
           key: oxide-runtime-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
+
+      # Its own entry, not folded in with the relayer's: they are built by different services and
+      # bumping one key must not cost the other its cache. Both cold on one runner is what blew
+      # past the relayer's twelve-minute start budget.
+      - name: Cache the resolver runtime
+        uses: actions/cache@v4
+        with:
+          path: packages/backend/resolver-service/runtime
+          key: resolver-runtime-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
@@ -689,43 +747,45 @@ jobs:
       # restore in seconds. The list is playwright-core's registry/nativeDeps.js set for
       # ubuntu24.04-x64, full chromium+firefox+webkit so adding a browser later is a
       # one-line config change; bump `version` to bust the cache when the list changes.
+      #
+      # The key names the runner family. A .deb set captured on the hosted image and restored on
+      # a self-hosted one reports success and leaves chromium without libatk-1.0.so.0, which
+      # surfaces as "Target page, context or browser has been closed" rather than as a bad cache.
       - name: Install Playwright system deps
         uses: awalsh128/cache-apt-pkgs-action@0e3c11464a8cfae52ee6ceb2b33777bcc9187892 # v1
         timeout-minutes: 15
         with:
-          version: playwright-deps-v1
+          version: playwright-deps-v1-${{ runner.environment }}
           packages: >-
-            fonts-freefont-ttf fonts-ipafont-gothic fonts-liberation
-            fonts-noto-color-emoji fonts-tlwg-loma-otf fonts-unifont
-            fonts-wqy-zenhei gstreamer1.0-libav gstreamer1.0-plugins-bad
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good libasound2t64
-            libatk-bridge2.0-0t64 libatk1.0-0t64 libatomic1 libatspi2.0-0t64
-            libavcodec60 libavif16 libcairo-gobject2 libcairo2 libcups2t64
-            libdbus-1-3 libdrm2 libenchant-2-2 libepoxy0 libevent-2.1-7t64
-            libflite1 libfontconfig1 libfreetype6 libgbm1 libgdk-pixbuf-2.0-0
-            libgles2 libglib2.0-0t64 libgstreamer-gl1.0-0
-            libgstreamer-plugins-bad1.0-0 libgstreamer-plugins-base1.0-0
-            libgstreamer1.0-0 libgtk-3-0t64 libgtk-4-1 libharfbuzz-icu0
-            libharfbuzz0b libhyphen0 libicu74 libjpeg-turbo8 liblcms2-2
-            libmanette-0.2-0 libnspr4 libnss3 libopus0 libpango-1.0-0
-            libpangocairo-1.0-0 libpng16-16t64 libsecret-1-0 libvpx9
-            libwayland-client0 libwayland-egl1 libwayland-server0 libwebp7
-            libwebpdemux2 libwoff1 libx11-6 libx11-xcb1 libx264-164
-            libxcb-shm0 libxcb1 libxcomposite1 libxcursor1 libxdamage1
-            libxext6 libxfixes3 libxi6 libxkbcommon0 libxml2 libxrandr2
-            libxrender1 libxslt1.1 xfonts-cyrillic xfonts-scalable xvfb
+            fonts-freefont-ttf fonts-ipafont-gothic fonts-liberation fonts-noto-color-emoji
+            fonts-tlwg-loma-otf fonts-unifont fonts-wqy-zenhei gstreamer1.0-libav
+            gstreamer1.0-plugins-bad gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+            libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatomic1 libatspi2.0-0t64
+            libavcodec60 libavif16 libcairo-gobject2 libcairo2 libcups2t64 libdbus-1-3 libdrm2
+            libenchant-2-2 libepoxy0 libevent-2.1-7t64 libflite1 libfontconfig1 libfreetype6 libgbm1
+            libgdk-pixbuf-2.0-0 libgles2 libglib2.0-0t64 libgstreamer-gl1.0-0
+            libgstreamer-plugins-bad1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer1.0-0
+            libgtk-3-0t64 libgtk-4-1 libharfbuzz-icu0 libharfbuzz0b libhyphen0 libicu74
+            libjpeg-turbo8 liblcms2-2 libmanette-0.2-0 libnspr4 libnss3 libopus0 libpango-1.0-0
+            libpangocairo-1.0-0 libpng16-16t64 libsecret-1-0 libvpx9 libwayland-client0
+            libwayland-egl1 libwayland-server0 libwebp7 libwebpdemux2 libwoff1 libx11-6 libx11-xcb1
+            libx264-164 libxcb-shm0 libxcb1 libxcomposite1 libxcursor1 libxdamage1 libxext6
+            libxfixes3 libxi6 libxkbcommon0 libxml2 libxrandr2 libxrender1 libxslt1.1
+            xfonts-cyrillic xfonts-scalable xvfb
 
       - name: Resolve Playwright version
         id: pw
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> $GITHUB_OUTPUT
+        run:
+          echo "version=$(node -p "require('@playwright/test/package.json').version")" >>
+          $GITHUB_OUTPUT
         working-directory: packages/web-wallet
 
       - name: Cache Playwright browsers
         id: pw-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+          path: .pw-browsers
+          key: playwright-v2-${{ runner.os }}-${{ steps.pw.outputs.version }}
 
       - name: Install Playwright Chromium
         if: steps.pw-cache.outputs.cache-hit != 'true'
@@ -754,8 +814,10 @@ jobs:
         run: pnpm test:e2e ${{ matrix.shard.specs }}
         working-directory: packages/web-wallet
 
+      # always(), not !cancelled(): the 14-minute cap above cancels the job, so a shard that
+      # runs long is exactly the one that needs its report and would otherwise upload nothing.
       - name: Upload Playwright report + sandbox logs
-        if: ${{ !cancelled() }}
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: web-wallet-e2e-report-${{ matrix.shard.name }}

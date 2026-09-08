@@ -120,6 +120,17 @@ export interface WithdrawalRecord {
   /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
   swapRelayerTip?: string
 
+  /** `OxidePortal.FPC_FUNDING_CUT` at plan time (DAI base units as string) — the last of the
+   *  pre-swap deductions beside `processorTip` and `swapRelayerTip`. */
+  swapFpcFundingCut?: string
+
+  /** Submit-time quote for the swap output, atomic units of `swapOutput` (bigint as string). An
+   *  estimate, not a fill — the escrow swaps with no min-out. Absent when no quote was available. */
+  swapEstimatedOut?: string
+
+  /** Decimal exponent for `swapEstimatedOut`. */
+  swapOutputDecimals?: number
+
   /** Optional user-provided label; becomes the linked-wallet display name when set. */
   recipientAlias?: string
 
@@ -128,6 +139,9 @@ export interface WithdrawalRecord {
 
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance
+
+  /** The escrow a `source: "paylink"` burn spent (`PaylinkParams.initHash`): how the link page finds this record again. */
+  paylinkInitHash?: string
 
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string

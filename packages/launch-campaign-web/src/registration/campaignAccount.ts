@@ -11,6 +11,7 @@
  * discoverable one under the shared rpId (so a wallet-created passkey enters too).
  */
 
+import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import { bytesToHex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { BrowserPasskeyCeremony, type PasskeyCeremony } from "./passkeyCeremony"
@@ -21,7 +22,7 @@ import {
   deriveCampaignBootstrapKey,
   deriveCampaignMsk,
 } from "./campaignKeys"
-import { buildSiweMessage, CAMPAIGN_SIWE_CHAIN_ID } from "./siweMessage"
+import { buildSiweMessage, CAMPAIGN_SIWE_CHAIN_ID, siweDomain } from "./siweMessage"
 import {
   fetchReservationOwner,
   isNameBlocked,
@@ -32,7 +33,6 @@ import {
   type NameClaimResponse,
 } from "./accountServiceClient"
 
-const RP_NAME = "zk.money"
 /** Public material of the passkey this origin last used; a hand-off hint, never a create/assert
  * decision (see `IdentityEntry`). */
 const PASSKEY_HINT_KEY = "lcw.passkey-hint"
@@ -120,7 +120,7 @@ export async function ensureCampaignIdentity(
   } else {
     const created = await ceremony.create({
       rpId: rpId(),
-      rpName: RP_NAME,
+      rpName: PASSKEY_RP_NAME,
       // The passkey's display name, as the wallet names its own: the tag it will register.
       userName: handle,
       prfFirstSalt: MSK_PRF_SALT,
@@ -175,7 +175,7 @@ export async function ensureSignedIn(
   const { nonce } = (await nonceRes.json()) as { nonce: string }
 
   const message = buildSiweMessage({
-    domain: window.location.host,
+    domain: siweDomain(import.meta.env.VITE_SITE_ORIGIN, window.location.host),
     address: identity.address,
     uri: window.location.origin,
     chainId: CAMPAIGN_SIWE_CHAIN_ID,
