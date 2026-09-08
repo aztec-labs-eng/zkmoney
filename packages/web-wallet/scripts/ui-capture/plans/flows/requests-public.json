@@ -97,8 +97,14 @@
       "selector": ".ww-invite"
     },
     {
-      "action": "wait",
-      "ms": 1500
+      "action": "waitFor",
+      "selector": ".ww-invite-modal-error[role=\"alert\"]"
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Show passkeys",
+      "exact": true
     },
     {
       "action": "screenshot",
@@ -114,8 +120,15 @@
       "selector": ".ww-invite"
     },
     {
-      "action": "wait",
-      "ms": 1500
+      "action": "waitFor",
+      "text": "@ada is no longer registered",
+      "exact": true
+    },
+    {
+      "action": "reachable",
+      "role": "button",
+      "name": "Show passkeys",
+      "exact": true
     },
     {
       "action": "screenshot",

@@ -317,8 +317,8 @@ test("actual app scanner transitions, payload routes, guards and dev module work
         report.cases.push({ name: `manual-${state}`, passed: true, stats: await cameraStep(page, { operation: "assertStopped" }) })
       } finally { await context.close() }
     }
-    for (const [kind, viewport] of [...phones.map((viewport) => ["connect", viewport]), ["paylink", phones[0]], ["preparedPaylink", phones[0]], ["request", phones[0]]]) {
-      const { context, page } = await contextFor(viewport)
+    for (const [kind, viewport, colorScheme] of [...phones.flatMap((viewport) => ["dark", "light"].map((preference) => ["connect", viewport, preference])), ["paylink", phones[0], "dark"], ["preparedPaylink", phones[0], "dark"], ["request", phones[0], "dark"]]) {
+      const { context, page } = await contextFor(viewport, colorScheme)
       try {
         const inputs = await page.evaluate(async () => {
           sessionStorage.setItem("ui-capture.flow-state", "success")
@@ -364,7 +364,7 @@ test("actual app scanner transitions, payload routes, guards and dev module work
           assert(geometry.lines.length > 1, "the long phone identity wraps across visible lines")
           assert.equal(geometry.style.overflowWrap, "anywhere")
         }
-        const name = kind === "connect" ? `payload-connect-${viewport.width}x${viewport.height}` : kind === "preparedPaylink" ? "payload-prepared-paylink" : `payload-${kind}`
+        const name = kind === "connect" ? `payload-connect-${viewport.width}x${viewport.height}-${colorScheme}` : kind === "preparedPaylink" ? "payload-prepared-paylink" : `payload-${kind}`
         await shot(page, name)
         report.cases.push({ name, payload, viewport, geometry, passed: true })
       } finally { await context.close() }

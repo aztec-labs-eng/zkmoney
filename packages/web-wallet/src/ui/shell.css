@@ -1648,6 +1648,15 @@
     --modal-pad-y: 32px;
     --modal-pad-x: 24px;
   }
+  /* Reserve a separate close row so registration text cannot scroll beneath the button. */
+  .ww-modal.ww-reg-sheet > .ww-modal__close {
+    position: static;
+    flex: none;
+    padding: 20px 20px 0;
+  }
+  .ww-reg-sheet > .ww-modal__close + .ww-reg-sheet__card {
+    padding-top: 12px;
+  }
 }
 .ww-invite-modal-badge {
   display: flex;
@@ -4081,6 +4090,13 @@
   align-items: center;
   gap: 40px;
 }
+@media (max-width: 640px) {
+  /* Reserve the Close button width on both sides of the centered title. */
+  .ww-feedback__title {
+    flex: none;
+    max-width: calc(100% - 80px);
+  }
+}
 .ww-feedback__body {
   display: flex;
   flex-direction: column;
@@ -4415,7 +4431,7 @@
     object-fit: none;
     object-position: calc(50% + 41.12px) 71.36px;
   }
-  .ww-contacts__head {
+  .ww-panel.ww-contacts .ww-contacts__head {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) 44px;
     align-items: center;
