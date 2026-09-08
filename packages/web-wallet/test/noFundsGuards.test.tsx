@@ -301,13 +301,13 @@ describe("NewLinkScreen — MAX precision", () => {
     container.remove()
   })
 
-  it("MAX fills the exact balance and it is spendable; the rounded value is not", async () => {
+  it("MAX fills the balance floored to cents and it is spendable; the rounded value is not", async () => {
     const input = container.querySelector("input") as HTMLInputElement
     const buttons = () => Array.from(container.querySelectorAll("button"))
     const cta = () => buttons().find((b) => b.textContent === "Next")!
     const max = buttons().find((b) => b.textContent === "MAX")!
     await act(async () => max.click())
-    expect(input.value).toBe("1.999999999999999999")
+    expect(input.value).toBe("1.99")
     expect(cta().disabled).toBe(false)
     await act(async () => typeInto(input, "2"))
     expect(cta().disabled).toBe(true)

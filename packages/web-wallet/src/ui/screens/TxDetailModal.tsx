@@ -22,6 +22,7 @@ import {
   Icon,
   IconCircle,
   PrimaryGradientButton,
+  Spinner,
   StatusBadge,
   avatarColors,
   type StatusBadgeStyle,
@@ -83,8 +84,18 @@ export function TxDetailModal({
   // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
   // them while the sheet is open, and stays withheld until the tip has been read.
   const chainNow = usePolledChainSeconds(deps?.wallet.node)
-  // Captured at the tap, so the sheet survives the status refreshing under it.
-  const [recovering, setRecovering] = useState<CreatorLinkAction | null>(null)
+  // Captured at the tap: the sheet follows its row, and a refund scrubs that row's link as it
+  // lands, so the recovery modal must not depend on what the row carries afterwards.
+  const [recovering, setRecovering] = useState<{
+    action: CreatorLinkAction
+    fragment: string
+    paylinkRow: NonNullable<ActivityRowView["paylinkRow"]>
+    amount: string
+    createdMs: number
+  } | null>(null)
+
+  // A status the row itself now carries (refunded, claimed) wins over the one it opened with.
+  useEffect(() => setLinkStatus(row.paylinkStatus), [row.paylinkStatus])
 
   useEffect(() => {
     const { txHash } = row
@@ -128,17 +139,16 @@ export function TxDetailModal({
         })
       : null
 
-  if (recovering && fragment && row.paylinkRow) {
-    const token = row.paylinkRow.token
+  if (recovering) {
     return (
       <LinkRecoverModal
-        action={recovering}
+        action={recovering.action}
         deps={deps}
-        fragment={fragment}
-        amount={token ? `${token.amount} ${token.symbol}` : row.amount}
-        createdMs={row.timestampMs}
-        untilClaimableSec={row.paylinkRow.untilClaimable}
-        refundableUntilSec={row.paylinkRow.refundableUntil}
+        fragment={recovering.fragment}
+        amount={recovering.amount}
+        createdMs={recovering.createdMs}
+        untilClaimableSec={recovering.paylinkRow.untilClaimable}
+        refundableUntilSec={recovering.paylinkRow.refundableUntil}
         onClose={onClose}
       />
     )
@@ -221,6 +231,16 @@ export function TxDetailModal({
       />
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
+      {/* A link exists before its deposit lands; the proof runs in this tab, so leaving kills it. */}
+      {isLink && pending && (
+        <div className="ww-txd__notice ww-txd__notice--live" role="status">
+          <Spinner size={14} />
+          <span>
+            Your link is ready to share. The deposit behind it is still being proved in this tab —
+            keep the tab open until the status reads sent, or the link will have nothing to pay out.
+          </span>
+        </div>
+      )}
 
       {isLink ? (
         <div className="ww-txd__card">
@@ -290,12 +310,21 @@ export function TxDetailModal({
               </span>
             </div>
           </div>
-          {recovery && (
+          {recovery && fragment && row.paylinkRow && (
             <PrimaryGradientButton
               title={recovery === "reclaim" ? "Reclaim funds" : "Cancel paylink"}
               buttonStyle="danger"
               isDisabled={checking}
-              onClick={() => setRecovering(recovery)}
+              onClick={() => {
+                const token = row.paylinkRow?.token
+                setRecovering({
+                  action: recovery,
+                  fragment,
+                  paylinkRow: row.paylinkRow!,
+                  amount: token ? `${token.amount} ${token.symbol}` : row.amount,
+                  createdMs: row.timestampMs,
+                })
+              }}
             />
           )}
         </>

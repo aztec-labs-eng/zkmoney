@@ -1,0 +1,112 @@
+name: CI — Launch Campaign Preview
+
+# Builds a PR's launch-campaign front end against the deployed staging stack and uploads the static
+# bundle as an artifact. This workflow deliberately holds no deploy credentials: it checks out and
+# executes unreviewed PR code, while Deploy Launch Campaign Preview consumes the artifact over
+# workflow_run from the default branch's trusted copy of that workflow.
+#
+# The Preview environment contains only public, client-bundled LAUNCH_CAMPAIGN_PREVIEW_* variables.
+# Keep them equal to the launch-campaign-staging environment's corresponding VITE_* values.
+# preview-campaign or preview-full opts in, regardless of draft status or changed paths.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    branches: [next, "feature/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-launch-campaign-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-campaign"]'), github.event.label.name)) || (github.event.action == 'edited' && github.event.changes.base == null)) && github.run_id || 'selected' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'edited' || github.event.changes.base != null) &&
+      (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
+      contains(fromJSON('["preview-full", "preview-campaign"]'), github.event.label.name)) &&
+      (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
+      contains(github.event.pull_request.labels.*.name, 'preview-campaign'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: Preview
+    env:
+      VITE_SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
+      PREVIEW_MODE: ${{ contains(github.event.pull_request.labels.*.name, 'preview-full') && 'full' || 'standalone' }}
+      VITE_WALLET_URL: >-
+        ${{ contains(github.event.pull_request.labels.*.name, 'preview-full') &&
+        format('https://wallet-pr-{0}.{1}', github.event.pull_request.number,
+        vars.WEB_WALLET_PREVIEW_HOST_ZONE) || vars.LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL }}
+      VITE_PASSKEY_RP_ID: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID }}
+      VITE_ENS_DOMAIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN }}
+      VITE_REGISTRATION_MIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_MIN }}
+      VITE_REGISTRATION_FEE: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_FEE }}
+      VITE_REGISTRATION_TOKEN_SYMBOL: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_TOKEN_SYMBOL }}
+      VITE_REGISTRATION_TOKEN_DECIMALS:
+        ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_TOKEN_DECIMALS }}
+      VITE_WALLETCONNECT_PROJECT_ID: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_WALLETCONNECT_PROJECT_ID }}
+      VITE_ZKMONEY_API_URL: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL }}
+      VITE_CAMPAIGN_ENV: staging
+      VITE_ENABLE_DEV_TOOLS: "true"
+    steps:
+      - name: Check preview configuration
+        env:
+          WALLET_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
+        run: |
+          missing=""
+          if [ "$PREVIEW_MODE" = "full" ]; then
+            case "$WALLET_HOST_ZONE" in ""|REPLACE_ME_*) missing=" WEB_WALLET_PREVIEW_HOST_ZONE" ;; esac
+          fi
+          for pair in VITE_SITE_ORIGIN:LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN \
+                      VITE_WALLET_URL:LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL \
+                      VITE_PASSKEY_RP_ID:LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID \
+                      VITE_ENS_DOMAIN:LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN; do
+            var="${pair%%:*}"; name="${pair##*:}"; value="${!var}"
+            case "$value" in ""|REPLACE_ME_*) missing="$missing $name" ;; esac
+          done
+          [ -z "$missing" ] || { echo "::error::Preview environment variables unset or placeholders:$missing"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          # Nothing here needs a token; do not leave one where install lifecycle scripts can read it.
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --filter @obsidion/launch-campaign-web typecheck
+
+      - name: Build
+        run: pnpm --filter @obsidion/launch-campaign-web build
+
+      - name: Assert staging config reached the bundle
+        run: |
+          baked() { grep -rqF -- "$1" packages/launch-campaign-web/dist || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
+          baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
+          baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          baked "\"$VITE_PASSKEY_RP_ID\"" VITE_PASSKEY_RP_ID
+          baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
+
+      - name: Record preview mode
+        run: printf '%s\n' "$PREVIEW_MODE" > packages/launch-campaign-web/dist/preview-mode.txt
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: launch-campaign-preview-dist
+          path: packages/launch-campaign-web/dist
+          if-no-files-found: error
+          retention-days: 3

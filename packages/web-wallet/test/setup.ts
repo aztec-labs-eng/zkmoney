@@ -8,3 +8,10 @@
 if (typeof window !== "undefined") {
   ;(window as { PublicKeyCredential?: unknown }).PublicKeyCredential ??= class {}
 }
+
+// jsdom has the dialog element but no top-layer API. Browser capture tests verify native focus
+// and inert behavior; component tests need only the open/close state to exercise their controls.
+if (typeof HTMLDialogElement !== "undefined") {
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
+  HTMLDialogElement.prototype.close ??= function () { this.open = false }
+}

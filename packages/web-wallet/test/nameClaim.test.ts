@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { NameClaimStore, type NameClaimRecord } from "@obsidion/front-core"
+import { AccountServiceError, NameClaimStore, type NameClaimRecord } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
-import { requireNameClaim } from "../src/features/onboarding/nameClaim"
+import { CLAIM_WAIT_NOTICE, requireNameClaim } from "../src/features/onboarding/nameClaim"
 
 const mocks = vi.hoisted(() => ({ signDomain: vi.fn() }))
 
@@ -81,5 +81,63 @@ describe("requireNameClaim", () => {
     await expect(requireNameClaim(RECORD, KEYS)).rejects.toThrow(
       "Couldn't refresh the reservation for this name: a still-live NameClaim binds this device/name",
     )
+  })
+})
+
+/** The three 409s the service classes wait-and-retry, against everything else it can refuse with. */
+describe("requireNameClaim refusal handling", () => {
+  const refusal = (status: number, reason: string) =>
+    new AccountServiceError(status, "refused", { error: "refused", reason })
+
+  const CLAIM = {
+    signature: "0xbeef",
+    nonce: "2",
+    deadline: String(Math.floor(Date.now() / 1000) + 3600),
+  }
+
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it("waits out a claim_conflict, telling the caller it is waiting, and caches what lands", async () => {
+    mocks.signDomain
+      .mockRejectedValueOnce(refusal(409, "claim_conflict"))
+      .mockResolvedValueOnce(CLAIM)
+    const onNotice = vi.fn()
+
+    const pending = requireNameClaim(RECORD, KEYS, { onNotice })
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect((await pending).signature).toBe("0xbeef")
+    expect(mocks.signDomain).toHaveBeenCalledTimes(2)
+    expect(onNotice.mock.calls).toEqual([[CLAIM_WAIT_NOTICE]])
+    expect((await NameClaimStore.get().get(RECORD.l2Address))?.signature).toBe("0xbeef")
+  })
+
+  it("fails fast on a terminal refusal, with no wait and no second request", async () => {
+    mocks.signDomain.mockRejectedValue(refusal(409, "name_reserved"))
+    const onNotice = vi.fn()
+
+    await expect(requireNameClaim(RECORD, KEYS, { onNotice })).rejects.toThrow(
+      "Couldn't refresh the reservation for this name: refused",
+    )
+    expect(mocks.signDomain).toHaveBeenCalledTimes(1)
+    expect(onNotice).not.toHaveBeenCalled()
+  })
+
+  it("blames the hold, not the name, once the wait runs out", async () => {
+    mocks.signDomain.mockRejectedValue(refusal(409, "claim_conflict"))
+
+    const pending = requireNameClaim(RECORD, KEYS).then(
+      () => {
+        throw new Error("expected the refusal to outlast the wait")
+      },
+      (e: Error) => e,
+    )
+    await vi.advanceTimersByTimeAsync(60_000)
+    const err = await pending
+
+    expect(err.message).toMatch(/reserved to another address on this device/)
+    expect(err.message).toMatch(/clears by itself/)
+    expect(err.message).not.toMatch(/taken|reserved by another user/)
   })
 })

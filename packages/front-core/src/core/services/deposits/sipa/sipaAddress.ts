@@ -7,12 +7,16 @@
  * inputs.
  *
  * At the pinned vendor/oxide commit each SIPA is an ERC-1167 clone of an intent-type
- * `implementation` (`DepositSIPA` / `RegistrationSIPA`), with the six per-SIPA values
+ * `implementation` (`DepositSIPA` / `RegistrationSIPA`), with the four per-SIPA values
  * embedded as immutable args in the proxy bytecode. The first committed word is the
  * generic `intentHash = keccak256(intentData)`; the intent type lives in the
  * `implementation` the clone delegates to. The address therefore commits to
  * `keccak256(cloneInitCode)` where `cloneInitCode` is the OZ 5.6.1 proxy template
  * wrapping `implementation` and the `args` blob — not the full SIPA creation code.
+ *
+ * The deposit pool and fee store are constructor immutables on the implementation, not
+ * caller-chosen args, so the clone commits to them only through `implementation` — which
+ * is version-scoped for exactly that reason.
  *
  * The CREATE2 deployer is the **SIPAFactory**: a permanent, standalone contract deployed
  * once per environment, so every SIPA address commits to it. The on-chain
@@ -39,8 +43,6 @@ export interface SipaAddressInputs {
   intentHash: Buffer
   recoveryAddress: EthAddress
   rollupVersion: bigint
-  depositPool: EthAddress
-  depositFeeStore: EthAddress
   /** Whether the SIPA may be swept more than once; part of the CREATE2 commitment. */
   resweepable: boolean
 }
@@ -61,8 +63,6 @@ export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
     inputs.intentHash,
     addressWord(inputs.recoveryAddress),
     toBufferBE(inputs.rollupVersion, 32),
-    addressWord(inputs.depositPool),
-    addressWord(inputs.depositFeeStore),
     toBufferBE(inputs.resweepable ? 1n : 0n, 32),
   ])
 

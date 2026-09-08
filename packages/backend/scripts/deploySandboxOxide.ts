@@ -44,7 +44,11 @@ import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/tes
 import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
+  MockCurve3PoolAbi,
+  MockCurve3PoolBytecode,
   MockV3AggregatorAbi,
+  MockCurve3PoolAbi,
+  MockCurve3PoolBytecode,
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
   MockV3AggregatorBytecode,
@@ -53,7 +57,8 @@ import {
   PoolContract,
   RegistrationControllerAbi,
   EntryPointAbi,
-  deployDepositFeeStore,
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
   deployEntryPoint,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -62,6 +67,7 @@ import {
   deployOxidePaymaster,
   deployOxidePortal,
   deployPool,
+  deploySIPAImplementations,
   deployNamePortal,
   deployNameRegistryStack,
   deployRegistrationController,
@@ -140,7 +146,6 @@ const REQUIRED: RequiredSpec[] = [
   { env: "OXIDE_SANDBOX_ACCOUNT_FACTORY", field: "accountFactory", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_PAYMASTER", field: "paymaster", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_SIPA_FACTORY", field: "sipaFactory", pattern: L1_ADDRESS },
-  { env: "OXIDE_SANDBOX_DEPOSIT_FEE_STORE", field: "depositFeeStore", pattern: L1_ADDRESS },
   {
     env: "OXIDE_SANDBOX_RESOLVER_PROOF_VERIFIER",
     field: "resolverProofVerifier",
@@ -331,6 +336,14 @@ export async function ensureResolverL2AccountDeployed(aztecNodeUrl: string): Pro
   }
 }
 
+/** The spec for one env var. By name, not index: this file is in no typecheck program, so an
+ *  index literal left over from a dropped entry would read the wrong variable in silence. */
+function spec(envName: string): RequiredSpec {
+  const found = REQUIRED.find((entry) => entry.env === envName)
+  if (!found) throw new Error(`no REQUIRED spec for ${envName}`)
+  return found
+}
+
 function envOutputs(): OxideSandboxOutputs {
   return {
     token: required(REQUIRED[0]),
@@ -338,7 +351,6 @@ function envOutputs(): OxideSandboxOutputs {
     accountFactory: required(REQUIRED[2]),
     paymaster: required(REQUIRED[3]),
     sipaFactory: required(REQUIRED[4]),
-    depositFeeStore: required(REQUIRED[5]),
     resolverProofVerifier: required(REQUIRED[6]),
     portal: required(REQUIRED[7]),
     pool: required(REQUIRED[8]),
@@ -354,7 +366,7 @@ function envOutputs(): OxideSandboxOutputs {
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     namePortal: optionalAddress("OXIDE_SANDBOX_NAME_PORTAL"),
-    nitroValidator: requiredNonZero(REQUIRED[13]),
+    nitroValidator: requiredNonZero(spec("OXIDE_SANDBOX_NITRO_VALIDATOR")),
     frozenNotesRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VERIFIER"),
     frozenDepositRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VERIFIER"),
     unprocessedDepositRefundVerifier: optionalAddress(
@@ -417,11 +429,15 @@ async function etchRelayerPriceFeed(
 // Mock output per 1e18 DAI in: 0.99 tokens (off parity so a rate mixup shows in amounts) and
 // 1/3000 ETH (the price-feed stub's $3,000).
 const SWAP_STABLE_RATE = 99n * 10n ** 16n
+/** The escrow's ETH/USD feed answer, 8-decimal Chainlink scale — the $3,000 SWAP_ETH_RATE assumes. */
+const SWAP_ETH_USD_PRICE = 3000_00000000n
 const SWAP_ETH_RATE = 10n ** 18n / 3000n
 const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
 // Sized off the deployment's own ceiling: 100 ETH covered only 300k DAI of cumulative ETH-route
 // volume, below CAPS_GLOBAL_LIMIT, so the router ran dry before the portal ever refused a deposit.
 const SWAP_ROUTER_ETH_LIQUIDITY = (CAPS_GLOBAL_LIMIT * SWAP_ETH_RATE) / ONE_TOKEN
+/** ETH/USD the mock feed answers, 8-decimal Chainlink scale. */
+const SWAP_ETH_USD_PRICE = 3000_00000000n
 
 /**
  * Swap-on-withdraw stack: mock output tokens + a pre-funded MockUniversalRouter stand in for
@@ -454,18 +470,54 @@ async function deploySwapOnWithdrawStack(
     [],
   )
   const router = routerAddress.toString() as Address
+  // The stable routes settle through Curve rather than the router, and the escrow prices its ETH
+  // route off a feed, so both are part of the address the escrow commits to.
+  const { address: threePoolAddress } = await deployL1Contract(
+    client,
+    MockCurve3PoolAbi,
+    MockCurve3PoolBytecode,
+    [],
+  )
+  const threePool = threePoolAddress.toString() as Address
+  const { address: ethUsdFeedAddress } = await deployL1Contract(
+    client,
+    MockV3AggregatorAbi,
+    MockV3AggregatorBytecode,
+    [8, SWAP_ETH_USD_PRICE],
+  )
+  const ethUsdFeed = ethUsdFeedAddress.toString() as Address
 
   const waitFor = async (hash: Hex) => {
     const receipt = await publicClient.waitForTransactionReceipt({ hash })
     if (receipt.status !== "success") throw new Error(`swap stack setup tx ${hash} reverted`)
   }
   for (const token of [usdc, usdt]) {
+    for (const holder of [router, threePool]) {
+      await waitFor(
+        await client.writeContract({
+          address: token,
+          abi: TestERC20Abi,
+          functionName: "mint",
+          args: [holder, SWAP_ROUTER_TOKEN_LIQUIDITY],
+        }),
+      )
+    }
+  }
+  await waitFor(
+    await client.writeContract({
+      address: threePool,
+      abi: MockCurve3PoolAbi,
+      functionName: "setCoins",
+      args: [dai, usdc, usdt],
+    }),
+  )
+  for (const tokenOut of [usdc, usdt]) {
     await waitFor(
       await client.writeContract({
-        address: token,
-        abi: TestERC20Abi,
-        functionName: "mint",
-        args: [router, SWAP_ROUTER_TOKEN_LIQUIDITY],
+        address: threePool,
+        abi: MockCurve3PoolAbi,
+        functionName: "setRate",
+        args: [tokenOut, SWAP_STABLE_RATE],
       }),
     )
   }
@@ -489,7 +541,7 @@ async function deploySwapOnWithdrawStack(
   return await deploySwapEscrowFactory(
     client,
     publicClient as Parameters<typeof deploySwapEscrowFactory>[1],
-    { dai, usdc, usdt, weth, router },
+    { dai, usdc, usdt, weth, router, threePool, ethUsdFeed },
   )
 }
 
@@ -540,7 +592,6 @@ export async function ensureSandboxResolver(params: {
   l1RpcUrl: string
   accountMetadataRegistry: Address
   pool: Address
-  depositFeeStore: Address
   resolverGatewayUrl: string
   /**
    * The registry is shared across bands (adopted). The existing resolver record is the v4 band's,
@@ -568,7 +619,6 @@ export async function ensureSandboxResolver(params: {
     l2Address,
     url: params.resolverGatewayUrl,
     oxidePortal: params.pool,
-    depositFeeStore: params.depositFeeStore,
   }
   // The record is keyed by msg.sender and written as a whole struct, so there is no enumeration to
   // check membership against: an unwritten record reads back with an empty url.
@@ -581,26 +631,23 @@ export async function ensureSandboxResolver(params: {
     const matches =
       existing.url === desired.url &&
       sameAddress(existing.oxidePortal, desired.oxidePortal) &&
-      sameAddress(existing.depositFeeStore, desired.depositFeeStore) &&
       existing.l2Address.toLowerCase() === l2Address.toLowerCase()
     if (matches) {
       console.log(`Sandbox resolver-operator record already registered for ${account.address}.`)
       return
     }
     const staticFieldsMatch =
-      existing.url === desired.url &&
-      sameAddress(existing.oxidePortal, desired.oxidePortal) &&
-      sameAddress(existing.depositFeeStore, desired.depositFeeStore)
+      existing.url === desired.url && sameAddress(existing.oxidePortal, desired.oxidePortal)
     if (!staticFieldsMatch && !params.adoptingShared) {
       throw new Error(
         `Sandbox resolver-operator record for ${account.address} already exists but does not match the manifest ` +
-          `(url=${existing.url}, portal=${existing.oxidePortal}, feeStore=${existing.depositFeeStore}). ` +
+          `(url=${existing.url}, portal=${existing.oxidePortal}). ` +
           "Restart the sandbox or use a fresh L1_PRIVATE_KEY before regenerating sandbox.json.",
       )
     }
     // Shared registry (adopt path): re-point the operator at this band's portal + gateway URL. The
     // portal is the SIPA-derivation input; the URL must match the manifest or
-    // selectManifestResolverOperator fails closed (portal/feeStore can match and still throw).
+    // selectManifestResolverOperator fails closed (the portal can match and still throw).
     console.log(`Re-pointing shared resolver-operator record for ${account.address}...`)
   } else {
     console.log(`Registering sandbox resolver-operator record for ${account.address}...`)
@@ -785,7 +832,6 @@ async function deploySharedContracts(c: {
     transport: http(c.l1RpcUrl),
   })
   await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registrationController)
-  const depositFeeStore = await deployDepositFeeStore(extendedClient)
   const nitroValidator = await deployMockNitroValidator(extendedClient)
   return {
     token,
@@ -795,7 +841,6 @@ async function deploySharedContracts(c: {
     paymaster,
     sipaFactory,
     sipaResolver,
-    depositFeeStore: depositFeeStore.toString(),
     resolverProofVerifier: verifier,
     zkTranscriptLib,
     nitroValidator: nitroValidator.toString(),
@@ -929,14 +974,29 @@ export async function deployLocalOxideSandbox(params: {
   const token = shared.token
 
   console.log("Deploying L1 token/portal/pool stack (per-generation)...")
-  // The Pool binds the NameRegistry immutably as the sole issuer of SIPAs it will admit
-  // deposits from, so the shared set must already exist here (it does — adopted or deployed above).
+  // The Pool binds the NameRegistry immutably, so the shared set must already exist here (it does —
+  // adopted or deployed above). It does not gate its callers: an ungated pool extracts nothing, and
+  // the portal's deposit entrypoint is permissionless anyway.
   const pool = await deployPool(
     extendedClient,
     EthAddress.fromString(l1.rollupAddress.toString()),
     owner,
     EthAddress.fromString(shared.registry),
   )
+  // The pool is a constructor immutable on each SIPA implementation rather than a caller-chosen
+  // deploy arg, so the implementations are per-generation: they can only be built once this
+  // generation's pool exists. `bless` admits them to the shared factory, which then serves each
+  // under its rollup version. Each implementation also pins its own sweep fee — the registration
+  // one registers a name on the way through, so it charges more than a plain deposit.
+  const { depositSIPAImplementation, registrationSIPAImplementation } =
+    await deploySIPAImplementations(walletClient, publicClient, {
+      sipaFactory: shared.sipaFactory as Address,
+      depositPool: pool.toString() as Address,
+      depositFee: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
+      registrationFee: BigInt(
+        env("OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE", String(REGISTRATION_SWEEP_FEE)),
+      ),
+    })
   const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(
@@ -980,6 +1040,7 @@ export async function deployLocalOxideSandbox(params: {
     owner,
     portalContract.address,
     priceFeed,
+    EthAddress.fromString(shared.sipaFactory),
   )
   const withdrawalSubsidyManager = await deployWithdrawalSubsidyManager(
     extendedClient,
@@ -1037,7 +1098,6 @@ export async function deployLocalOxideSandbox(params: {
     paymaster: shared.paymaster,
     sipaFactory: shared.sipaFactory,
     sipaResolver: shared.sipaResolver,
-    depositFeeStore: shared.depositFeeStore,
     resolverProofVerifier: shared.resolverProofVerifier,
     zkTranscriptLib: shared.zkTranscriptLib,
     registrationController: shared.registrationController,
@@ -1049,6 +1109,8 @@ export async function deployLocalOxideSandbox(params: {
     unprocessedDepositRefundVerifier: unprocessedDepositRefundVerifier.toString(),
     portal: portalContract.address.toString(),
     pool: pool.toString(),
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
     subsidyManager: subsidyManager.toString(),
     withdrawalSubsidyManager: withdrawalSubsidyManager.toString(),
     operationExecutor: operationExecutor.toString(),
@@ -1154,7 +1216,6 @@ is already set, it skips deployment and only writes config from those supplied a
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
     pool: outputs.pool as Address,
-    depositFeeStore: outputs.depositFeeStore as Address,
     resolverGatewayUrl,
     adoptingShared: Boolean(adoptShared),
   })

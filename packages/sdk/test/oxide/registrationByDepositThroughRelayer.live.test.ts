@@ -127,7 +127,7 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
       const metadataRegistry = tuple.accountMetadataRegistry as Address
       const factory = tuple.accountFactory as Address
       const pool = tuple.pool as Address
-      const feeStore = tuple.depositFeeStore as Address
+      const registrationImpl = tuple.registrationSIPAImplementation as Address
       const token = tuple.token as Address
       const broadcasterL2 = tuple.l2SipaBroadcaster as string
       const rollupVersion = BigInt(tuple.rollupVersion)
@@ -201,7 +201,6 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
           publicClient,
           accountRegistry: registry,
           depositPool: pool,
-          depositFeeStore: feeStore,
           rollupVersion,
           registration,
           resweepable: false,
@@ -256,7 +255,6 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
             call.registrationLo,
             call.recoveryAddress,
             call.depositPool,
-            call.depositFeeStore,
             call.resweepable,
             call.payloadBytesLen,
             call.payloadFields,
@@ -312,7 +310,7 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
 
         const sweeps = await readSweepEvents(publicClient, sipaAddress)
         expect(sweeps.length).toBeGreaterThan(0)
-        const depositFee = await readDepositFee(publicClient, feeStore, token)
+        const depositFee = await readDepositFee(publicClient, registrationImpl)
         expect(sweeps[0]!.amount).toBe(DEPOSIT_AMOUNT - REG_FEE - depositFee)
       } finally {
         await wallet.stop()
