@@ -20,10 +20,11 @@ import { onboard } from "../support/onboarding"
 // how that went unnoticed.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
-// The balance is the registration deposit's change (REGISTRATION_MIN + REGISTRATION_FEE minus the
-// sweep's deposit fee, ≈$14.75 on the sandbox's zero fee schedule); `webwallet.pendingDeposits` is
+// The balance is the registration deposit's change: REGISTRATION_MIN minus the registration sweep
+// fee, ≈$4.5, because the schedule fee goes to the beneficiary. `webwallet.pendingDeposits` is
 // redeemed by the paylink rail only, so a parked portal deposit would never reach a withdrawal.
-// 10 plus the processor tip fits that balance and clears the ≈$5.1 swap floor with DAI to spare.
+// 10 plus the processor tip does not fit that balance, so enabling this spec needs a funding step
+// like the one in `withdraw.spec.ts` first.
 const WITHDRAW_AMOUNT = "10"
 // The second deterministic Anvil account is a valid, distinct L1 withdrawal recipient.
 const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
