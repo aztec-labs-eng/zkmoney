@@ -280,15 +280,17 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     //
     // The strict rail commits one entry per payload tier, off oxide's own tier list, because the
     // client picks the tier from the payload and a selector the policy does not carry is not
-    // sponsorable. They share the budget: the tiers meter the same shape.
-    const sipaGas = claimFpcCallGas({ name: "broadcast_sipa" })
+    // sponsorable. Each is priced from the inventory, which budgets the tiers alike.
     const broadcastEntries = await Promise.all(
-      SIPA_INTENT_BROADCAST_TIERS.map(async (tier) => ({
-        kind: KIND_BY_ADDRESS,
-        target: broadcaster.address.toField(),
-        selector: (await broadcaster.methods[tier.method]!.selector()).toField(),
-        max_fee: (BigInt(sipaGas.daGas) + BigInt(sipaGas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
-      })),
+      SIPA_INTENT_BROADCAST_TIERS.map(async (tier) => {
+        const sipaGas = claimFpcCallGas({ name: tier.method })
+        return {
+          kind: KIND_BY_ADDRESS,
+          target: broadcaster.address.toField(),
+          selector: (await broadcaster.methods[tier.method]!.selector()).toField(),
+          max_fee: (BigInt(sipaGas.daGas) + BigInt(sipaGas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
+        }
+      }),
     )
     fpc = await setupClaimFPC(
       wallet,
