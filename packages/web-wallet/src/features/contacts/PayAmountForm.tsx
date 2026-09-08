@@ -1,3 +1,4 @@
+import { amountError } from "../../ui/format"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 
@@ -45,7 +46,7 @@ export function PayAmountForm({
           value={amount}
           onChange={onAmount}
           onSubmit={go}
-          error={overspent ? "Balance not enough" : undefined}
+          error={overspent ? "Balance not enough" : amountError(amount)}
           trailing={
             isSend && (
               <button

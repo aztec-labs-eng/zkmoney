@@ -27,7 +27,7 @@ import {
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
-import { parseAmount, usd } from "../../ui/format"
+import { amountError, parseAmount, usd } from "../../ui/format"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -231,7 +231,7 @@ export function NewLinkScreen() {
                     value={amount}
                     onChange={setAmount}
                     onSubmit={() => canNext && setPhase("options")}
-                    error={overspent ? "Balance not enough" : undefined}
+                    error={overspent ? "Balance not enough" : amountError(amount)}
                     trailing={
                       <button
                         type="button"
