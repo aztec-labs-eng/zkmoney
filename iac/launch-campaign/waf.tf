@@ -1,5 +1,5 @@
-# WAF sees viewer paths before the edge rewrites /<code> to /invite/<code>. Include both
-# shapes; assets and SPA navigation do not consume the API/invite rate budget.
+# WAF sees viewer paths before edge rewrites. Bare codes are API traffic only on the invite
+# host; the same path on the canonical site is SPA navigation and must not spend this budget.
 module "waf" {
   source    = "../modules/lib/waf-managed"
   providers = { aws = aws.us_east_1 }
@@ -8,7 +8,11 @@ module "waf" {
 
   count_mode           = var.waf_count_mode
   rate_limit_per_5min  = var.waf_rate_limit_per_5min
-  rate_limit_uri_regex = "^/(api/|invite/|[bcdfghjkmnpqrstvwxz23456789]{7}$)"
+  rate_limit_uri_regex = "^/(api/|invite/)"
+  rate_limit_additional_host_path = local.invite_enabled ? {
+    host      = local.invite_domain
+    uri_regex = "^/[bcdfghjkmnpqrstvwxz23456789]{7}$"
+  } : null
   # A privacy product must remain usable through Tor, VPNs and corporate proxies.
   block_anonymous_ips = false
   # Eligibility proofs exceed the managed rule's 8 KiB body ceiling. Other body rules still run.

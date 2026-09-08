@@ -147,6 +147,7 @@ resource "aws_cloudfront_function" "frontend_viewer_request" {
     mode                = "site"
     basic_auth_required = var.basic_auth_required
     site_host           = ""
+    invite_host         = ""
     preview_host_suffix = ""
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
@@ -161,6 +162,7 @@ resource "aws_cloudfront_function" "frontend_preview_viewer_request" {
     mode                = "preview"
     basic_auth_required = var.basic_auth_required
     site_host           = ""
+    invite_host         = ""
     preview_host_suffix = local.preview_host_zone
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
