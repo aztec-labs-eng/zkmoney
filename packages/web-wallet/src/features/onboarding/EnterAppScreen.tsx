@@ -115,6 +115,15 @@ export function EnterAppScreen() {
     navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
   }
 
+  /**
+   * Whether this attempt asks the browser to list every passkey. `?choose=1` sets it for the whole
+   * visit; asking for the chooser sets it from then on, so a retry after a refusal still asks
+   * rather than resolving the cache and returning the user to the account they are leaving. A ref,
+   * not state: the action reads it in the same tick the chooser sets it, and every caller — the
+   * arrival effect, the chooser, and the refusal card's retry — shares the one value.
+   */
+  const chooserRef = useRef(discover)
+
   const enter = () => {
     let settled = false
     setRefusal(undefined)
@@ -123,7 +132,7 @@ export function EnterAppScreen() {
       try {
         result = await enterWithPasskey(obsidionWallet!, config, handle || undefined, {
           gate,
-          discover,
+          discover: chooserRef.current,
         })
       } catch (e) {
         // Backed out before the prompt: the Cancel button navigates itself, and an unmount must not
@@ -295,6 +304,7 @@ export function EnterAppScreen() {
           onConfirm={confirm}
           onShowPasskeys={() => {
             setConfirming(false)
+            chooserRef.current = true
             enter()
           }}
           onClose={toClaim}

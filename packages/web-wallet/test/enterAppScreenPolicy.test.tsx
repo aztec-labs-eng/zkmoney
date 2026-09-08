@@ -64,7 +64,12 @@ vi.mock("../src/features/onboarding/InvitationChrome", () => ({
 vi.mock("../src/features/onboarding/OnboardingCard", () => ({
   OnboardingSpinnerBody: ({ label }: { label: string }) => <div>{label}</div>,
 }))
-vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({ ConfirmTagModal: () => null }))
+// The chooser action lives on this modal, so the stand-in exposes it rather than rendering nothing.
+vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
+  ConfirmTagModal: ({ onShowPasskeys }: { onShowPasskeys: () => void }) => (
+    <button data-testid="show-passkeys" onClick={onShowPasskeys} />
+  ),
+}))
 vi.mock("../src/features/onboarding/steps/InvitationStep", () => ({ InvitationStep: () => null }))
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
@@ -350,6 +355,54 @@ describe("EnterAppScreen refusals", () => {
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(refused()).toBeNull()
     expect(navigatedToClaim()).toBe(true)
+  })
+})
+
+/** The confirmation the entry screen offers, and the way out of it to the browser's own list. */
+describe("EnterAppScreen chooser", () => {
+  const dismissed = () => new DOMException("closed", "NotAllowedError")
+  const lastDiscover = () => {
+    const calls = h.enterWithPasskey.mock.calls
+    return (calls[calls.length - 1][3] as { discover?: boolean }).discover
+  }
+  /** An entry that recovers an account and asks the user to confirm its tag. */
+  const confirms = () =>
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "confirm",
+      claim: {},
+      account: { getAddress: () => ({ toString: () => L2 }) },
+    })
+
+  it("asks the browser for the list even though the URL did not, and a dismissal exits", async () => {
+    confirms()
+    await render()
+    expect(lastDiscover()).toBe(false)
+
+    h.enterWithPasskey.mockRejectedValueOnce(dismissed())
+    await act(async () => byTestId("show-passkeys")!.click())
+    await flush()
+    expect(lastDiscover()).toBe(true)
+    // Newly reachable: before this there was no chooser to dismiss.
+    expect(refused()).toBeNull()
+    expect(navigatedToClaim()).toBe(true)
+  })
+
+  it("keeps asking the browser when a refusal on that attempt is retried", async () => {
+    const { PhoneRequiredError } = await policyErrors()
+    confirms()
+    await render()
+
+    h.enterWithPasskey.mockRejectedValueOnce(new PhoneRequiredError())
+    await act(async () => byTestId("show-passkeys")!.click())
+    await flush()
+    expect(refused()?.dataset.reason).toBe("PhoneRequiredError")
+
+    h.enterWithPasskey.mockRejectedValueOnce(dismissed())
+    await act(async () => retry().click())
+    await flush()
+    // The retry inherits the intent: resolving the cache would land back on the confirmation.
+    expect(lastDiscover()).toBe(true)
   })
 })
 
