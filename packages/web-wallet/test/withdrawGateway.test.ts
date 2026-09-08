@@ -124,18 +124,21 @@ describe("submitSponsoredWithdrawal", () => {
     })
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
 
-    const record = await fresh.submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn())
+    try {
+      const record = await fresh.submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn())
 
-    expect(record.phase).toBe("l2_mined")
-    const stored = fresh.getWithdrawalStore().get(record.localId)
-    expect(stored?.phase).toBe("l2_mined")
-    expect(stored?.l2TxHash).toBe(L2_TX)
-    expect(stored?.error).toBeUndefined()
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("watcher arm failed"),
-      expect.any(Error),
-    )
-    warn.mockRestore()
+      expect(record.phase).toBe("l2_mined")
+      const stored = fresh.getWithdrawalStore().get(record.localId)
+      expect(stored?.phase).toBe("l2_mined")
+      expect(stored?.l2TxHash).toBe(L2_TX)
+      expect(stored?.error).toBeUndefined()
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("watcher arm failed"),
+        expect.any(Error),
+      )
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it("drops the seeded record when the stage callback cancels before the burn", async () => {
