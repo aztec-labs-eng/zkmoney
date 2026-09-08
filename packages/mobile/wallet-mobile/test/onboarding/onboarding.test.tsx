@@ -161,6 +161,8 @@ vi.mock("@obsidion/sdk", () => ({
   QueueStatus: { FAILED: "FAILED", PENDING: "PENDING", SUCCESS: "SUCCESS" },
   TokenActionEnum: { RECEIVE: "RECEIVE", SEND: "SEND" },
   TransactionStatusEnum: { FAILED: "FAILED", PENDING: "PENDING", SUCCESS: "SUCCESS" },
+  readDepositSIPAImplementation: vi.fn(),
+  readRegistrationSIPAImplementation: vi.fn(),
 }))
 
 vi.mock("../../modules/native-ui", () => ({
