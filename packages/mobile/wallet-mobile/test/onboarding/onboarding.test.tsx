@@ -156,6 +156,10 @@ vi.mock("@obsidion/front-core", async () => {
 
 vi.mock("@obsidion/sdk", () => ({
   AUTH_TYPE: { WEB_AUTHN: "WEB_AUTHN" },
+  // front-core's `oxide/sipaImplementations` memoizes both at module scope, and the barrel this
+  // screen imports evaluates it.
+  readDepositSIPAImplementation: vi.fn(),
+  readRegistrationSIPAImplementation: vi.fn(),
   Network: { TESTNET: "testnet" },
   OtherActionEnum: { CONTRACT_CALL: "CONTRACT_CALL", FAUCET: "FAUCET" },
   QueueStatus: { FAILED: "FAILED", PENDING: "PENDING", SUCCESS: "SUCCESS" },

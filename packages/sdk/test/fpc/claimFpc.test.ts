@@ -1809,7 +1809,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         const payload = await buildClaimSponsorPayload({
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
-          policy: fpc.policy,
+          railId: sponsoredRail.railId,
+          policy: sponsoredRail.policy,
           user: user.getAddress(),
           innerCalls,
           classWitnesses: [accountWitness, target.witness],
@@ -1820,7 +1821,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
           additionalScopes: [user.getAddress(), target.instance.address],
-          fee: claimFpcSponsoredFee(fpc.policy, innerCalls),
+          fee: claimFpcSponsoredFee(sponsoredRail.policy, innerCalls),
         })
       }
 

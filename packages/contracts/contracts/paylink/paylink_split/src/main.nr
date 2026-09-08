@@ -294,7 +294,15 @@ pub contract PaylinkSplit {
         assert(payouts.len() == 1, "no payout for member");
         let amount = payouts.get_unchecked(0).amount;
 
-        transfer(self.address, member, amount, config.token_address, self.context);
+        // A pot escrows no memo, so its payouts carry none.
+        transfer(
+            self.address,
+            member,
+            amount,
+            config.token_address,
+            [0; OxideToken::TRANSFER_META_LEN],
+            self.context,
+        );
     }
 
     // =============================================
@@ -338,7 +346,14 @@ pub contract PaylinkSplit {
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
-        transfer(self.address, member, refunded, config.token_address, self.context);
+        transfer(
+            self.address,
+            member,
+            refunded,
+            config.token_address,
+            [0; OxideToken::TRANSFER_META_LEN],
+            self.context,
+        );
     }
 
     // =============================================
