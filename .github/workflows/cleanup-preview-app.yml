@@ -1,0 +1,66 @@
+name: Cleanup Expired App Previews
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.app == 'wallet' && 'staging' || 'launch-campaign-staging' }}
+    env:
+      AWS_REGION: ${{ inputs.app == 'wallet' && 'eu-west-2' || 'us-east-1' }}
+      PREVIEW_APP: ${{ inputs.app }}
+    outputs:
+      previews: ${{ steps.scan.outputs.previews }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@ff717079ee2060e4bcee96c4779b553acc87447c # v4
+        with:
+          role-to-assume: ${{ inputs.app == 'wallet' && secrets.AWS_DEPLOY_ROLE_STAGING || vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Find previews older than three days
+        id: scan
+        run: python3 .github/scripts/cleanup-previews.py "$PREVIEW_APP"
+
+  delete:
+    needs: discover
+    if: needs.discover.outputs.previews != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.discover.outputs.previews) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.app == 'wallet' && 'staging' || 'launch-campaign-staging' }}
+    # Use the publisher's per-PR lock, without cancelling a publish already in progress.
+    concurrency:
+      group: ${{ inputs.app == 'wallet' && 'web-wallet' || 'launch-campaign' }}-preview-${{ matrix.pr }}
+      cancel-in-progress: false
+    env:
+      AWS_REGION: ${{ inputs.app == 'wallet' && 'eu-west-2' || 'us-east-1' }}
+      PREVIEW_APP: ${{ inputs.app }}
+      PREVIEW_HANDLE: ${{ matrix.handle }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@ff717079ee2060e4bcee96c4779b553acc87447c # v4
+        with:
+          role-to-assume: ${{ inputs.app == 'wallet' && secrets.AWS_DEPLOY_ROLE_STAGING || vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Recheck age and delete the expired preview
+        run: python3 .github/scripts/cleanup-previews.py "$PREVIEW_APP" "$PREVIEW_HANDLE"
