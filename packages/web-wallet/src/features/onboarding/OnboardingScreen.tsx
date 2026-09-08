@@ -466,8 +466,11 @@ export function OnboardingScreen({
       // and a second account, leaving the reservation behind.
       if (resuming) {
         go(handle ? `/enter?handle=${encodeURIComponent(handle)}` : "/enter")
-        // Abandon this attempt the way a cancel does, so leaving raises nothing on the way out.
+        // Abandon this attempt the way a cancel does, so leaving raises nothing and leaves no
+        // spinner behind. Throwing is the only way out of an acquire that produces no keys.
         opGen.current++
+        setModalBusy(false)
+        setCreateBusyPhase("passkey")
         throw new Error("resuming through the recovery screen")
       }
       // Creation is always a ceremony, so it holds at the gate like every other flow.

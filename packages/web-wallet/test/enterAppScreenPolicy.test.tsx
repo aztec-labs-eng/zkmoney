@@ -463,11 +463,14 @@ describe("EnterAppScreen account switch", () => {
     expect(assign).toHaveBeenCalledWith("/enter?handle=alice&next=%2Frequest%23gift")
   })
 
-  it("refuses an onward destination that leaves this wallet", async () => {
-    commits("storage-b")
-    await render({ pathname: "/enter", state: { next: "https://evil.test/steal" } })
-    expect(assign).toHaveBeenCalledWith("/enter")
-  })
+  it.each(["https://evil.test/steal", "//evil.test/steal", "/\\evil.test/steal"])(
+    "refuses an onward destination that leaves this wallet (%s)",
+    async (next) => {
+      commits("storage-b")
+      await render({ pathname: "/enter", state: { next } })
+      expect(assign).toHaveBeenCalledWith("/enter")
+    },
+  )
 
   it("the reloaded document still finishes at the carried destination", async () => {
     localStorage.setItem("webwallet.storageId", "storage-b")

@@ -45,7 +45,8 @@ export function EnterAppScreen() {
   // Router state normally, and the URL when this screen replaced its own document. Only a path
   // inside the wallet counts: as a URL the destination is anyone's to write.
   const routedNext = useNextRoute() ?? params.get("next") ?? undefined
-  const next = routedNext?.startsWith("/") && !routedNext.startsWith("//") ? routedNext : undefined
+  // A leading `//` or `/\` is another origin, not a path — browsers read both as protocol-relative.
+  const next = /^\/(?![/\\])/.test(routedNext ?? "") ? routedNext : undefined
   const handle = normalizeTag(params.get("handle") ?? "") ?? ""
   // Dev-only `/enter?mock=confirm`: opens the confirm-tag modal with no passkey prompt.
   const mock = import.meta.env.DEV && params.get("mock") === "confirm"
