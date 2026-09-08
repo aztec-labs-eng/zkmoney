@@ -67,6 +67,11 @@ if (Object.keys(values).length === 0) {
   process.exit(1)
 }
 if (dropped.length > 0) console.log(`dropped local-only keys: ${dropped.join(", ")}`)
+if (values.CAMPAIGN_ORIGIN_SECRET_PREVIOUS) {
+  console.warn(
+    "CAMPAIGN_ORIGIN_SECRET_PREVIOUS is set: both stamps stay valid until it is removed and pushed again",
+  )
+}
 
 const secrets = new SecretsManagerClient({ region })
 const lambda = new LambdaClient({ region })
