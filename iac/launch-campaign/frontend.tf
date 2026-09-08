@@ -331,6 +331,7 @@ resource "aws_cloudfront_distribution" "frontend" {
 resource "aws_cloudfront_distribution" "frontend_preview" {
   count = local.preview_enabled ? 1 : 0
 
+  web_acl_id          = module.waf.web_acl_arn
   enabled             = true
   is_ipv6_enabled     = true
   http_version        = "http2and3"

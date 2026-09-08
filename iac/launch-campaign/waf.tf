@@ -18,5 +18,6 @@ module "waf" {
   # Eligibility proofs exceed the managed rule's 8 KiB body ceiling. Other body rules still run.
   managed_rule_overrides   = { AWSManagedRulesCommonRuleSet = ["SizeRestrictions_BODY"] }
   log_retention_days       = 30
+  redacted_headers         = ["authorization", "cookie", "x-campaign-origin-verify"]
   sampled_requests_enabled = false # Log redaction does not protect request samples.
 }

@@ -103,7 +103,7 @@ variable "waf_count_mode" {
 }
 
 variable "waf_rate_limit_per_5min" {
-  description = "Approximate per-IP API/invite request ceiling over 300 seconds, shared by both campaign distributions."
+  description = "Approximate per-IP API/invite request ceiling over 300 seconds, shared by every campaign distribution."
   type        = number
   default     = 2000
 }
