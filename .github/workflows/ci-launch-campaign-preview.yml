@@ -35,7 +35,11 @@ jobs:
     environment: Preview
     env:
       VITE_SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
-      VITE_WALLET_URL: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL }}
+      PREVIEW_MODE: ${{ contains(github.event.pull_request.labels.*.name, 'preview-full') && 'full' || 'standalone' }}
+      VITE_WALLET_URL: >-
+        ${{ contains(github.event.pull_request.labels.*.name, 'preview-full') &&
+        format('https://wallet-pr-{0}.{1}', github.event.pull_request.number,
+        vars.WEB_WALLET_PREVIEW_HOST_ZONE) || vars.LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL }}
       VITE_PASSKEY_RP_ID: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID }}
       VITE_ENS_DOMAIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN }}
       VITE_REGISTRATION_MIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_MIN }}
@@ -49,8 +53,13 @@ jobs:
       VITE_ENABLE_DEV_TOOLS: "true"
     steps:
       - name: Check preview configuration
+        env:
+          WALLET_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
         run: |
           missing=""
+          if [ "$PREVIEW_MODE" = "full" ]; then
+            case "$WALLET_HOST_ZONE" in ""|REPLACE_ME_*) missing=" WEB_WALLET_PREVIEW_HOST_ZONE" ;; esac
+          fi
           for pair in VITE_SITE_ORIGIN:LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN \
                       VITE_WALLET_URL:LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL \
                       VITE_PASSKEY_RP_ID:LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID \
@@ -89,6 +98,9 @@ jobs:
           baked "$VITE_WALLET_URL" VITE_WALLET_URL
           baked "\"$VITE_PASSKEY_RP_ID\"" VITE_PASSKEY_RP_ID
           baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
+
+      - name: Record preview mode
+        run: printf '%s\n' "$PREVIEW_MODE" > packages/launch-campaign-web/dist/preview-mode.txt
 
       - name: Upload bundle
         uses: actions/upload-artifact@v4

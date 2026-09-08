@@ -139,6 +139,25 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Resolve the paired campaign preview
+        env:
+          PREVIEW_MODE: ${{ contains(github.event.pull_request.labels.*.name, 'preview-full') && 'full' || 'standalone' }}
+          SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "PREVIEW_MODE=$PREVIEW_MODE" >> "$GITHUB_ENV"
+          if [ "$PREVIEW_MODE" != "full" ]; then
+            echo "VITE_CAMPAIGN_URL=" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          case "$SITE_ORIGIN" in
+            https://?*) ;;
+            *) echo "::error::LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN must be an HTTPS origin"; exit 1 ;;
+          esac
+          zone="${SITE_ORIGIN#https://}"
+          zone="${zone%%/*}"
+          echo "VITE_CAMPAIGN_URL=https://pr-${PR_NUMBER}.${zone}" >> "$GITHUB_ENV"
+
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config. The RP ID is the preview zone — a registrable-domain suffix
       # of every wallet-pr-<n>.<zone> host, so one passkey (and its account) works on every preview
@@ -152,10 +171,10 @@ jobs:
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
-          # Pairs with staging's account_service_test_mode tfvar. The GitHub Environment scopes
-          # this value independently from the canonical staging wallet build.
+          # Staging requires real credentials; test mode is only valid against a local service.
           VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
-          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          VITE_L1_RPC_URL:
+            ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
@@ -178,6 +197,12 @@ jobs:
           check "$V_L1" "L1 RPC URL"
           check "$V_PREDICATE_HASH" "Predicate verification hash"
           check "$V_GOOGLE_CLIENT_ID" "Google client ID"
+          if [ "$PREVIEW_MODE" = "full" ]; then
+            check "$VITE_CAMPAIGN_URL" "paired campaign origin"
+          fi
+
+      - name: Record preview mode
+        run: printf '%s\n' "$PREVIEW_MODE" > packages/web-wallet/dist/preview-mode.txt
 
       - uses: actions/upload-artifact@v4
         with:
