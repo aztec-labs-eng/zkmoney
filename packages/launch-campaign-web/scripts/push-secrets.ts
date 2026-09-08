@@ -110,7 +110,7 @@ if (authorizerExists) {
     { FunctionName: authorizerName },
   )
   console.log(
-    `${authorizerName}: update complete; reset the HTTP API authorizer cache before switching edge stamps (iac/launch-campaign/waf-rollout.md#origin-secret-rotation)`,
+    `${authorizerName}: update complete; reset the HTTP API authorizer cache after reader updates and before switching edge stamps`,
   )
 }
 
