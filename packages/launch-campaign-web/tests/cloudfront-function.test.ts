@@ -54,6 +54,7 @@ function loadHandler(
     .replace("${mode}", mode)
     .replace("${basic_auth_required}", String(basicAuthRequired))
     .replace("${site_host}", siteHost)
+    .replace("${invite_host}", mode === "invite" ? INVITE_HOST : "")
     .replace("${preview_host_suffix}", previewHostSuffix)
   const cf = {
     kvs: () => ({
