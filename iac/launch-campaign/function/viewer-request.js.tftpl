@@ -20,8 +20,14 @@ const PUBLIC_INVITE = /^\/(?:invite|api\/invite-visit)\/[bcdfghjkmnpqrstvwxz2345
 // The invite host's one real path: inviteDomainRewrite in middleware.ts.
 const INVITE_HOST_CODE = /^\/([bcdfghjkmnpqrstvwxz23456789]{7})$/
 
+// The wallet's admission check posts here cross-origin and cannot answer a challenge.
 function isPublicPath(uri) {
-  return uri === "/og.png" || uri.startsWith("/api/og-images/") || PUBLIC_INVITE.test(uri)
+  return (
+    uri === "/og.png" ||
+    uri === "/api/admission/verify" ||
+    uri.startsWith("/api/og-images/") ||
+    PUBLIC_INVITE.test(uri)
+  )
 }
 
 // Behavior selection precedes this function: these paths reach the API origin, the rest S3.
