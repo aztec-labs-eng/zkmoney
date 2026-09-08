@@ -62,13 +62,12 @@ afterEach(() => {
   container.remove()
 })
 
-async function confirmSheet(allowSwap?: boolean) {
+async function confirmSheet() {
   await act(async () =>
     root.render(
       <ClaimToL1Modal
         link={{ amount: "25" } as never}
         ready
-        allowSwap={allowSwap}
         onClose={() => {}}
         onHandOff={() => {}}
         onConfirm={onConfirm}
@@ -89,21 +88,6 @@ async function confirmSheet(allowSwap?: boolean) {
 }
 
 describe("ClaimToL1Modal receive asset", () => {
-  it("shows and submits only DAI when the caller cannot swap, even with a swap factory", async () => {
-    await confirmSheet(false)
-    expect(container.querySelector('[aria-haspopup="listbox"]')).toBeNull()
-    expect(container.textContent).toContain("Receive asDAI")
-    await click("Confirm Withdrawal")
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        recipient,
-        receiveAsset: "DAI",
-        quote: undefined,
-      }),
-      expect.any(Function),
-    )
-  })
-
   it("preserves swap selection and the confirm-time quote for account-backed claims", async () => {
     await confirmSheet()
     await click("DAI")

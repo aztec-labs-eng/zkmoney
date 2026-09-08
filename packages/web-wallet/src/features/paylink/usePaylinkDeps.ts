@@ -70,7 +70,12 @@ const VOUCHER_ANSWER_MS = 12_000
  * the link carries none, so the caller can hold the choice back rather than offer one that fails.
  * The email flavor is excluded — its exit is not a sponsored shape yet.
  */
-export function useLinkVoucher(link: PaymentLink | null | undefined): {
+export function useLinkVoucher(
+  link: PaymentLink | null | undefined,
+  /** `enabled: false` holds the read (answer stays unknown) — for a caller that has another PXE
+   *  registration of the same escrow in flight. */
+  { enabled = true }: { enabled?: boolean } = {},
+): {
   uses: number | undefined
   deps: PaylinkExitDeps | undefined
 } {
@@ -83,23 +88,26 @@ export function useLinkVoucher(link: PaymentLink | null | undefined): {
     // mounted route: holding it would offer a cash-out the new link cannot pay for, or hide one it
     // can. Back to "no answer yet" until this link's own read settles.
     setUses(undefined)
-    if (!eligible || !deps || !fragment) return
+    if (!eligible || !enabled || !deps || !fragment) return
     let stale = false
     // A failed read is not the same as a missing voucher, but offering a cash-out that cannot be
     // paid for is worse than withholding one: both settle on 0.
     void linkVoucherUses(deps, fragment)
-      .catch(() => 0)
+      .catch((e: unknown) => {
+        console.warn("paylink voucher read failed; offering no cash-out", e)
+        return 0
+      })
       .then((n) => !stale && setUses(n))
     return () => {
       stale = true
     }
-  }, [eligible, deps, fragment])
+  }, [eligible, enabled, deps, fragment])
   // The enclave may never connect (a degraded manifest), and the read cannot start without it.
   useEffect(() => {
-    if (!eligible) return
+    if (!eligible || !enabled) return
     const timer = setTimeout(() => setUses((n) => n ?? 0), VOUCHER_ANSWER_MS)
     return () => clearTimeout(timer)
-  }, [eligible, fragment])
+  }, [eligible, enabled, fragment])
   return { uses: eligible ? uses : 0, deps }
 }
 

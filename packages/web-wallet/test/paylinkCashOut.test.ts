@@ -30,6 +30,24 @@ const { claimSponsorRail } = vi.hoisted(() => ({
 }))
 vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorRail }))
 
+const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
+const { planSwapLeg } = vi.hoisted(() => ({
+  planSwapLeg: vi.fn(async (_wallet: unknown, receiveAsset: string) =>
+    receiveAsset === "DAI"
+      ? undefined
+      : {
+          output: receiveAsset,
+          plan: { escrow: `0x${"ee".repeat(20)}`, escrowArgs: { nonce: 7n, relayerTip: 5n } },
+          broadcast: { _id: "swap-broadcast" },
+          fpcFundingCut: 3n,
+        },
+  ),
+}))
+vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/withdrawGateway")>()),
+  planSwapLeg,
+}))
+
 const { exitPaylinkWithVoucher, paylinkVoucherUses } = vi.hoisted(() => ({
   exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
     txHash: L2_TX,
@@ -68,6 +86,34 @@ describe("cashOutLink", () => {
     localStorage.clear()
     await getWithdrawalStore().clearAll()
     vi.clearAllMocks()
+  })
+
+  it("burns a swap cash-out to the planned escrow, with the deploy broadcast riding the burn", async () => {
+    const quote = { amountOut: 24_500_000n, decimals: 6 as const }
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
+    expect(planSwapLeg).toHaveBeenCalledWith(expect.anything(), "USDC", RECIPIENT, ESCROW)
+    const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
+      l1Recipient: { toString(): string }
+      teeUnsignedInteractions?: unknown[]
+    }
+    expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
+    expect(args.teeUnsignedInteractions).toEqual([{ _id: "swap-broadcast" }])
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      swapOutput: "USDC",
+      swapEscrow: SWAP_ESCROW,
+      swapEstimatedOut: "24500000",
+    })
+  })
+
+  it("burns a DAI cash-out straight to the recipient, with nothing riding it", async () => {
+    await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "DAI")
+    const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
+      l1Recipient: { toString(): string }
+      teeUnsignedInteractions?: unknown[]
+    }
+    expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT)
+    expect(args.teeUnsignedInteractions).toBeUndefined()
   })
 
   it("records the burn as a paylink cash-out, with what the recipient is left with", async () => {

@@ -21,8 +21,16 @@ import type { PaymentLink } from "./types"
  * signup form in the meantime would either take the choice away or pull a half-typed tag out from
  * under whoever was answering it.
  */
-export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
-  const { uses, deps } = useLinkVoucher(link)
+export function PaylinkVisitorScreen({
+  link,
+  statusSettled = true,
+}: {
+  link: PaymentLink
+  /** The page's status read is over. The voucher read registers the same escrow, and a PXE
+   *  cannot take two registrations of one contract at once; held until the first is done. */
+  statusSettled?: boolean
+}) {
+  const { uses, deps } = useLinkVoucher(link, { enabled: statusSettled })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
   const [cashOut, setCashOut] = useState(false)
@@ -116,7 +124,6 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
           <ClaimToL1Modal
             link={link}
             ready={true}
-            allowSwap={false}
             onClose={() => setCashOut(false)}
             // No passkey in this flow, so the signing hand-off never fires; the modal closes when
             // the burn resolves and the page behind it carries the withdrawal from there.
@@ -127,6 +134,8 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
                 link.fragment,
                 choice.recipient,
                 onStage,
+                choice.receiveAsset,
+                choice.quote,
               )
             }
           />

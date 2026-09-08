@@ -19,6 +19,7 @@ import {
   paylinkVoucherUses,
   type ContractService,
   type ObsidionWallet,
+  type SwapOnWithdrawQuote,
   type TeeSigner,
 } from "@obsidion/sdk"
 import {
@@ -29,6 +30,7 @@ import {
 } from "@obsidion/core/constants"
 import {
   newWithdrawalLocalId,
+  withdrawalRecipients,
   type AddressScreener,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -37,11 +39,14 @@ import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../onboarding/accountSetup"
 import { RAIL_VOUCHER } from "../onboarding/rails"
 import { runUserFlow } from "../provingGate"
+import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
   ensureWithdrawalTracker,
   getWithdrawalStore,
+  planSwapLeg,
   publishedBurn,
+  swapRecordFields,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 
@@ -96,20 +101,24 @@ export function cashOutNet(amountAtomic: bigint): bigint {
 const inFlight = new Map<string, Promise<WithdrawalRecord>>()
 
 /**
- * Burn the link's escrow to `recipient`. Returns the persisted record, already mined on L2 and
- * armed with the chain watcher; the L1 release is oxide's relayer, as for every withdrawal.
+ * Burn the link's escrow to `recipient`, swap route included (a non-DAI output burns to the planned
+ * escrow with the deploy broadcast riding the burn). Returns the persisted record, already mined on
+ * L2 and armed with the chain watcher; the L1 release is oxide's relayer, as for every withdrawal.
  */
 export function cashOutLink(
   deps: PaylinkExitDeps & { screener: AddressScreener },
   fragment: string,
   recipient: Address,
   onStage?: (stage: WithdrawStage) => void,
+  receiveAsset: WithdrawalReceiveAsset = "DAI",
+  /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
+  quote?: SwapOnWithdrawQuote,
 ): Promise<WithdrawalRecord> {
   const live = inFlight.get(fragment)
   if (live) return live
-  const run = runUserFlow(() => cashOutLinkFlow(deps, fragment, recipient, onStage)).finally(() =>
-    inFlight.delete(fragment),
-  )
+  const run = runUserFlow(() =>
+    cashOutLinkFlow(deps, fragment, recipient, onStage, receiveAsset, quote),
+  ).finally(() => inFlight.delete(fragment))
   inFlight.set(fragment, run)
   return run
 }
@@ -119,6 +128,8 @@ async function cashOutLinkFlow(
   fragment: string,
   recipient: Address,
   onStage?: (stage: WithdrawStage) => void,
+  receiveAsset: WithdrawalReceiveAsset = "DAI",
+  quote?: SwapOnWithdrawQuote,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
   const store = getWithdrawalStore()
@@ -135,11 +146,14 @@ async function cashOutLinkFlow(
   const { params, ...voucher } = await voucherDeps(deps, fragment)
   const tokenAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
   if (!tokenAddress) throw new Error("The token isn't available on this network")
+  // The escrow is sized off the link's advertised amount; the burn refuses to sign if the note
+  // holds anything else, so a tampered link can never strand DAI in an escrow that never executes.
+  const swap = await planSwapLeg(deps.wallet, receiveAsset, recipient, params.amount)
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const operationId = nextOperationId("paylink-claim")
   const localId = newWithdrawalLocalId()
-  await store.create({
+  const record = await store.create({
     localId,
     operationId,
     recipient,
@@ -152,6 +166,7 @@ async function cashOutLinkFlow(
     phase: "submitting",
     startTime: Date.now(),
     deployment: await currentDeployment(),
+    ...swapRecordFields(swap, quote),
   })
 
   try {
@@ -161,7 +176,9 @@ async function cashOutLinkFlow(
       params,
       tokenAddress,
       signer: deps.teeSigner,
-      l1Recipient: EthAddress.fromString(recipient),
+      // Off the persisted record, so what the burn pays can never drift from what was written.
+      l1Recipient: EthAddress.fromString(withdrawalRecipients(record).release),
+      ...(swap ? { teeUnsignedInteractions: [swap.broadcast] } : {}),
       operationId,
     })
     onStage?.("submitting")

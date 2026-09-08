@@ -55,6 +55,9 @@ export function LinkViewScreen() {
     [obsidionWallet, contractService],
   )
   const [status, setStatus] = useState<PaymentLink | null>(null)
+  // Settled either way: the visitor page's voucher read waits on it, and a failed check must not
+  // hold that read forever.
+  const [statusSettled, setStatusSettled] = useState(false)
   useEffect(() => {
     if (handoff || !decoded || !statusDeps) return
     let cancelled = false
@@ -69,6 +72,7 @@ export function LinkViewScreen() {
           }`,
         })
       })
+      .finally(() => !cancelled && setStatusSettled(true))
     return () => {
       cancelled = true
     }
@@ -83,7 +87,7 @@ export function LinkViewScreen() {
   }
 
   const link = status?.fragment === fragment ? status : decoded
-  if (link) return <PaylinkVisitorScreen link={link} />
+  if (link) return <PaylinkVisitorScreen link={link} statusSettled={statusSettled} />
 
   return (
     <OnboardingLayout>
