@@ -54,27 +54,30 @@ test("gate on: every path on every host challenges without the credential", asyn
   }
 })
 
-test("gate on: /bridge.html passes without the credential on the canonical host only", async () => {
+test("gate on: /bridge.html passes without the credential on any host serving a wallet", async () => {
   const handler = load({ "basic-auth": CREDENTIAL })
   const canonical = await handler(request(CANONICAL, "/bridge.html"))
   assert.equal(canonical.uri, "/bridge.html")
-  for (const host of [
-    "wallet-pr-12.staging.zk.money",
-    "d123.cloudfront.net",
-    "typo.staging.zk.money",
-  ]) {
+  // A preview is framed by its own campaign preview and needs the same exemption, still routed
+  // into its own prefix.
+  const preview = await handler(request("wallet-pr-12.staging.zk.money", "/bridge.html"))
+  assert.equal(preview.uri, "/previews/wallet-pr-12/bridge.html")
+  // Nothing else: a host that serves no wallet has no bridge to exempt.
+  for (const host of ["d123.cloudfront.net", "typo.staging.zk.money"]) {
     assert.equal((await handler(request(host, "/bridge.html"))).statusCode, 401, host)
   }
-  // The credential still opens the page everywhere the host is otherwise served.
-  const preview = await handler(
-    request("wallet-pr-12.staging.zk.money", "/bridge.html", CREDENTIAL),
-  )
-  assert.equal(preview.uri, "/previews/wallet-pr-12/bridge.html")
+  // The exemption is the path, not the host: everything else on a preview still needs the credential.
+  assert.equal((await handler(request("wallet-pr-12.staging.zk.money", "/"))).statusCode, 401)
 })
 
 test("no campaign origin: the template renders an empty hostname and nothing is exempt", async () => {
   const handler = load({ "basic-auth": CREDENTIAL }, "")
   assert.equal((await handler(request(CANONICAL, "/bridge.html"))).statusCode, 401)
+  // Previews are exempt because a campaign frames them, so no campaign means no exemption there.
+  assert.equal(
+    (await handler(request("wallet-pr-12.staging.zk.money", "/bridge.html"))).statusCode,
+    401,
+  )
 })
 
 test("gate off: the exemption changes nothing", async () => {

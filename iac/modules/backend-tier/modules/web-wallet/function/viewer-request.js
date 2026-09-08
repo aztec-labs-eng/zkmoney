@@ -5,9 +5,13 @@
 // Basic auth: the credential lives in the associated KeyValueStore (key "basic-auth", value
 // "Basic <base64(user:pass)>"); the whole Authorization header is string-compared, so no decode
 // runs here. An absent key disarms the gate (public launch) — same semantic as the app-side
-// basicAuth.ts ("empty user disarms"). One exemption: /bridge.html on the canonical host, the
-// page the launch campaign frames to hand a key over — a frame cannot answer a 401. Preview hosts,
-// the bare CloudFront hostname and unknown aliases stay gated on that path too.
+// basicAuth.ts ("empty user disarms"). One exemption: /bridge.html on a host that serves a wallet
+// — the canonical one, or a wallet-pr-<n> preview. It is the page the launch campaign frames to
+// hand a key over, and a frame cannot answer a 401: the browser renders the challenge as an opaque
+// document, so the campaign's postMessage is refused and the hand-off silently falls back to a
+// second passkey prompt. A preview needs the exemption for the same reason the canonical host does,
+// and admits no more: the page only accepts messages from the campaign origin its own build names.
+// The bare CloudFront hostname and unknown aliases stay gated on that path.
 //
 // Preview hosts: a wallet-pr-<n>.<zone> host (reachable via the distribution's wildcard alias)
 // serves the bucket's previews/wallet-pr-<n>/ prefix — every URI except /svc/* is prefixed, so
@@ -30,10 +34,13 @@ const CANONICAL_HOSTNAME = '${canonical_hostname}';
 async function handler(event) {
   const request = event.request;
   const host = request.headers.host && request.headers.host.value;
+  const label = host ? host.split('.')[0] : '';
   const uri = request.uri;
 
-  const bridgeOnCanonical = uri === BRIDGE_PATH && !!CANONICAL_HOSTNAME && host === CANONICAL_HOSTNAME;
-  if (!bridgeOnCanonical) {
+  // Empty canonical means no campaign is configured for the tier, so there is no hand-off to
+  // exempt anywhere — previews included.
+  const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || PREVIEW_LABEL.test(label));
+  if (!(uri === BRIDGE_PATH && walletHost)) {
     let expected = '';
     try {
       expected = await kvs.get('basic-auth');
@@ -56,7 +63,6 @@ async function handler(event) {
 
   let prefix = '';
   if (host) {
-    const label = host.split('.')[0];
     if (PREVIEW_LABEL.test(label)) {
       prefix = '/previews/' + label;
     } else if (label !== 'wallet' && !host.endsWith('.cloudfront.net')) {
