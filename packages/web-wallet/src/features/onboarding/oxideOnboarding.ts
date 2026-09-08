@@ -250,12 +250,13 @@ export function accountServiceFor(
   config: WebWalletConfig,
   keys: Pick<OnboardingKeys, "secretKey">,
 ): AccountServiceClient {
-  return new AccountServiceClient(
-    config.accountServiceUrl,
-    config.accountServiceTestMode
+  return new AccountServiceClient(config.accountServiceUrl, {
+    ...(config.accountServiceTestMode
       ? { testMode: true }
-      : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) },
-  )
+      : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) }),
+    // `?grant=` on the claim link: a single-use token that lets one blocklisted name through.
+    grantToken: new URLSearchParams(window.location.search).get("grant") ?? undefined,
+  })
 }
 
 /**

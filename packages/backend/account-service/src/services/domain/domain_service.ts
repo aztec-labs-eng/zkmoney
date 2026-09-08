@@ -10,7 +10,7 @@
  * oxide's `buildNameClaimTypedData`.
  */
 
-import { randomBytes } from "crypto"
+import { createHash, randomBytes } from "crypto"
 import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 
@@ -37,6 +37,8 @@ export interface SignNameInput {
   /** The address the credential gate recovered. Entitlements are read against this, never the
    * caller's self-declared keyId. */
   credentialSubject?: Address
+  /** Single-use token. Waives the blocklist for this name only. */
+  grantToken?: string
 }
 
 export interface SignNameOutput {
@@ -144,6 +146,19 @@ export class DomainService {
     // held while its owner queues, 15 days at most) — the store anchors it at the first reserve
     // and a re-sign inside a live hold never extends it. The NameClaim's own deadline stays the
     // short validity window; re-signing refreshes the claim, not the hold.
+
+    // Spent before the reservation, which needs the answer, so a later failure burns it. A token
+    // presented against any other name is refused without being spent.
+    let allowBlocked = false
+    if (input.grantToken) {
+      const tokenHash = createHash("sha256").update(input.grantToken, "utf8").digest()
+      try {
+        allowBlocked = await this.policy.spendNameGrant(tokenHash, input.nameHash, input.keyId)
+      } catch {
+        throw new HttpError(503, "name policy store unavailable")
+      }
+    }
+
     let availability: ReservationOutcome
     try {
       availability = await this.policy.checkAndReserve(
@@ -151,6 +166,7 @@ export class DomainService {
         input.keyId,
         BigInt(nowSeconds + this.config.reservationHoldSeconds),
         nowSeconds,
+        allowBlocked,
       )
     } catch {
       throw new HttpError(503, "name policy store unavailable")

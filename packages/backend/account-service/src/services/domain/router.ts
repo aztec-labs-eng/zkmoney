@@ -41,6 +41,7 @@ const SignSchema = z.object({
     .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject"),
   nameHash: z.string().regex(NAME_HASH_HEX, "nameHash must be a 0x 32-byte hex string"),
   userAddress: z.string().regex(ADDRESS, "userAddress must be a 0x 20-byte address"),
+  grantToken: z.string().min(1).max(128).optional(),
 })
 
 const AvailableSchema = z.object({
@@ -150,6 +151,7 @@ export function createDomainRouter(
           // Test mode runs the gate as a pass-through and stamps no subject; the caller's keyId
           // stands in there, where nothing is a security property anyway.
           credentialSubject: (ctx.credentialSubject ?? req.body.keyId) as `0x${string}`,
+          grantToken: req.body.grantToken,
         })
         res.json(out)
       } catch (err) {
