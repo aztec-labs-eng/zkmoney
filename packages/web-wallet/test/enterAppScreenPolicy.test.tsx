@@ -127,10 +127,9 @@ const navigatedToClaim = () =>
 
 const L2 = `0x${"ac".repeat(32)}`
 /** A recovered account with no registered name — the state the waitlist answer decides. */
-const nameless = (anchor: string, address = L2) => ({
+const nameless = (address = L2) => ({
   entered: false,
   reason: "unclaimed",
-  anchor,
   account: { getAddress: () => ({ toString: () => address }) },
   bootstrap: {
     address: "0xE0A0000000000000000000000000000000000001",
@@ -207,21 +206,18 @@ describe("EnterAppScreen refusals", () => {
     expect(navigatedToClaim()).toBe(false)
   })
 
-  it.each(["campaign", "registry"])(
-    "a granted account with no name opens the wallet, whichever tier named the key (%s)",
-    async (anchor) => {
-      h.enterWithPasskey.mockResolvedValueOnce(nameless(anchor))
-      answers({ status: "granted" })
-      await render()
-      expect(refused()).toBeNull()
-      expect(h.saveWalletIdentity).toHaveBeenCalledWith(expect.objectContaining({ address: L2 }))
-      expect(navigatedToClaim()).toBe(false)
-    },
-  )
+  it("a granted account with no name opens the wallet on the first attempt", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    answers({ status: "granted" })
+    await render()
+    expect(refused()).toBeNull()
+    expect(h.saveWalletIdentity).toHaveBeenCalledWith(expect.objectContaining({ address: L2 }))
+    expect(navigatedToClaim()).toBe(false)
+  })
 
   it("the wallet opens with no campaign asked when the gate is off", async () => {
     h.getConfig.mockReturnValue({ rpId: "localhost", campaignUrl: "", admissionGate: false })
-    h.enterWithPasskey.mockResolvedValueOnce(nameless("campaign"))
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
     await render()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(h.saveWalletIdentity).toHaveBeenCalledWith(expect.objectContaining({ address: L2 }))
@@ -229,7 +225,7 @@ describe("EnterAppScreen refusals", () => {
   })
 
   it("a queued account is told its place in line and offered the way to skip it", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless("campaign"))
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
     answers({ status: "queued", queuePosition: 812 })
     await render()
     expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
@@ -246,7 +242,7 @@ describe("EnterAppScreen refusals", () => {
   })
 
   it("a queue with no position given says so without inventing one", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless("campaign"))
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
     answers({ status: "queued" })
     await render()
     expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
@@ -254,22 +250,19 @@ describe("EnterAppScreen refusals", () => {
     expect(container.textContent).not.toMatch(/in line\./)
   })
 
-  it.each(["campaign", "registry"])(
-    "a waitlist that could not answer offers another attempt, not a place in line (%s)",
-    async (anchor) => {
-      h.enterWithPasskey.mockResolvedValueOnce(nameless(anchor))
-      answers({}, 503)
-      await render()
-      expect(refused()?.dataset.reason).toBe("AdmissionUnavailableError")
-      expect(container.textContent).toContain("Couldn't check your place in line")
-      expect(container.textContent).not.toContain("You're still in line")
-      expect(retry()).not.toBeNull()
-      expect(navigatedToClaim()).toBe(false)
-    },
-  )
+  it("a waitlist that could not answer offers another attempt, not a place in line", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    answers({}, 503)
+    await render()
+    expect(refused()?.dataset.reason).toBe("AdmissionUnavailableError")
+    expect(container.textContent).toContain("Couldn't check your place in line")
+    expect(container.textContent).not.toContain("You're still in line")
+    expect(retry()).not.toBeNull()
+    expect(navigatedToClaim()).toBe(false)
+  })
 
   it("a key the waitlist has never seen signs up rather than being given a place in line", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless("campaign"))
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
     answers({}, 404)
     await render()
     expect(refused()).toBeNull()
@@ -277,16 +270,15 @@ describe("EnterAppScreen refusals", () => {
   })
 
   it("a second attempt enters on the cached grant without asking the campaign again", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless("campaign"))
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
     answers({ status: "granted" })
     await render()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
 
-    // The account is recovered now, so the stored address names the key instead of the campaign.
     act(() => root.unmount())
     root = createRoot(container)
-    h.enterWithPasskey.mockResolvedValueOnce(nameless("registry"))
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
     await render()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(h.saveWalletIdentity).toHaveBeenCalledTimes(2)
@@ -415,7 +407,7 @@ describe("EnterAppScreen account switch", () => {
   const commits = (id: string) =>
     h.enterWithPasskey.mockImplementationOnce(async () => {
       localStorage.setItem("webwallet.storageId", id)
-      return nameless("campaign")
+      return nameless()
     })
 
   beforeEach(() => {

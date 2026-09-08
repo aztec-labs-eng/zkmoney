@@ -74,14 +74,12 @@ export type EnterResult =
   | { entered: true; handle: string; address: string; account: ObsidionAccount }
   /** The passkey's predicted account has no Registry record: a nameless account, or onboarding
    *  died before the claim. The caller decides — nameless re-entry needs the recovered account
-   *  and the bootstrap key for the admission check, and `anchor` says which record vouched for the
-   *  key, since only the campaign's names a signup whose deposit never landed. */
+   *  and the bootstrap key for the admission check. */
   | {
       entered: false
       reason: "unclaimed"
       account: ObsidionAccount
       bootstrap: PrivateKeyAccount
-      anchor: string
     }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
   | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
@@ -704,7 +702,7 @@ export async function enterWithPasskey(
     options.tiers ?? (await anchorTiers(config)),
   )
   if (resolved.kind === "unknown") return { entered: false, reason: "unknown" }
-  const { msk, slot, tier } = requireResolved(resolved)
+  const { msk, slot } = requireResolved(resolved)
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = usertagFor(config.rpId, recovered.credentialId)
 
@@ -720,7 +718,6 @@ export async function enterWithPasskey(
       reason: "unclaimed",
       account: unclaimed,
       bootstrap: deriveBootstrapKey(msk),
-      anchor: tier,
     }
   }
 
