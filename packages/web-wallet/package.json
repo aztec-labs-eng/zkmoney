@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:scan-qr": "vitest run --config vitest.scan-qr.config.ts",
     "sandbox:up": "../../scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "../../scripts/dev-env/sandbox-down.sh",
     "test:e2e": "playwright test",
@@ -21,7 +22,11 @@
     "test:e2e:onboarding": "playwright test onboarding/",
     "test:e2e:payments": "playwright test payments/",
     "test:e2e:bridge": "playwright test bridge/",
-    "test:e2e:migration": "playwright test migration/"
+    "test:e2e:migration": "playwright test migration/",
+    "ui:capture": "node scripts/ui-capture/capture.mjs",
+    "test:ui-capture": "node --test --test-concurrency=1 scripts/ui-capture/test/*.test.mjs",
+    "test:contacts-layout": "node --test --test-concurrency=1 test/browser/contactsGeometry.browser.mjs",
+    "test:qr": "vitest run --config vitest.qr.config.ts"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",
@@ -42,6 +47,7 @@
     "@rainbow-me/rainbowkit": "^2.2.11",
     "@tanstack/react-query": "^5",
     "@xmtp/browser-sdk": "7.0.0",
+    "jsqr": "1.4.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-router-dom": "^6.30.0",

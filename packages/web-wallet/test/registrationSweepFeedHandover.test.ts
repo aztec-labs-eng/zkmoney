@@ -28,7 +28,6 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
     l2Address: identity.address,
     l1ChainId: 11155111,
     sipaAddress: SIPA,
-    beneficiaryId: 1,
     depositToken: "0x00000000000000000000000000000000000000d4",
     broadcast: true,
     phase: "funded",

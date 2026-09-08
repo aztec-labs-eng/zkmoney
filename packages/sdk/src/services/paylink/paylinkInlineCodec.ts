@@ -81,7 +81,7 @@ function bytesToAmount(b: Uint8Array): bigint {
 /**
  * Encode paylink params into the URL-fragment payload (base64url CBOR). `commitment` is
  * omitted when undefined or zero (direct paylinks). `txHash` is carried as the 32-byte
- * field it parses to.
+ * field it parses to, and omitted on a link minted before its deposit was submitted.
  */
 export function encodePaylinkInline(params: PaylinkParams): string {
   const typeInt = TYPE_TO_INT[params.paylinkType]
@@ -92,7 +92,7 @@ export function encodePaylinkInline(params: PaylinkParams): string {
   m.set(KEY_TYPE, typeInt)
   m.set(KEY_SECRET, params.secret.toBuffer())
   m.set(KEY_INIT_HASH, params.initHash.toBuffer())
-  m.set(KEY_TX_HASH, Fr.fromString(params.txHash).toBuffer())
+  if (params.txHash) m.set(KEY_TX_HASH, Fr.fromString(params.txHash).toBuffer())
   m.set(KEY_AMOUNT, amountToBytes(params.amount))
 
   if (params.commitment !== undefined) {
@@ -133,7 +133,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
 
     const secret = readField(m, KEY_SECRET)
     const initHash = readField(m, KEY_INIT_HASH)
-    const txHashField = readField(m, KEY_TX_HASH)
+    const txHash = m.has(KEY_TX_HASH) ? readField(m, KEY_TX_HASH).toString() : undefined
 
     const amountBytes = m.get(KEY_AMOUNT)
     if (!(amountBytes instanceof Uint8Array) || amountBytes.length !== AMOUNT_BYTES) {
@@ -182,7 +182,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
     return {
       secret,
       initHash,
-      txHash: txHashField.toString(),
+      txHash,
       paylinkType,
       amount: bytesToAmount(amountBytes),
       commitment,

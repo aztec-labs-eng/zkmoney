@@ -28,9 +28,34 @@ export function isNeonUrl(databaseUrl: string): boolean {
   }
 }
 
-// Drivers are imported lazily: the deployed function loads only the one the
-// DATABASE_URL selects, and node:sqlite (dev/tests only) stays out entirely.
+// Drivers are imported lazily: the deployed function loads only its configured Postgres driver,
+// and node:sqlite (dev/tests only) stays out entirely.
 export async function createDb(env: DbEnv): Promise<Db> {
+  if (env.rdsProxy) {
+    const { Signer } = await import("@aws-sdk/rds-signer")
+    const signer = new Signer({
+      hostname: env.rdsProxy.host,
+      port: env.rdsProxy.port,
+      region: env.rdsProxy.region,
+      username: env.rdsProxy.username,
+    })
+    const pool = new pg.Pool({
+      host: env.rdsProxy.host,
+      port: env.rdsProxy.port,
+      database: env.rdsProxy.database,
+      user: env.rdsProxy.username,
+      password: () => signer.getAuthToken(),
+      ssl: { rejectUnauthorized: true },
+      application_name: env.rdsProxy.applicationName,
+      max: 2,
+      connectionTimeoutMillis: 10_000,
+      idleTimeoutMillis: 60_000,
+      maxLifetimeSeconds: 23 * 60 * 60,
+    })
+    // An idle client's network failure is otherwise an unhandled EventEmitter error.
+    pool.on("error", (error) => console.error("[db] idle proxy client error", error))
+    return { kind: "postgres", pool }
+  }
   if (env.databaseUrl) {
     if (isNeonUrl(env.databaseUrl)) {
       // pg-API-compatible fork; uses Node's global WebSocket (>= 22). The

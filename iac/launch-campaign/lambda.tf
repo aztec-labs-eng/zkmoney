@@ -11,10 +11,9 @@ locals {
   push_worker_name = "launch-campaign-push-worker-${var.environment}"
 }
 
-# The worker's static config as one JSON document, same cold-start merge as the API's secret
-# (api.tf): filled out-of-band so no secret enters TF state. Keys: DATABASE_URL,
-# VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (optionally DEBUG). `pnpm secrets:push`
-# fills it alongside the API's.
+# The worker's static config uses the same cold-start merge as the API secret (api.tf). It is filled
+# out-of-band so no secret enters TF state. Keys: DATABASE_URL, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY,
+# VAPID_SUBJECT, and optionally DEBUG. `pnpm secrets:push` fills it alongside the API's.
 resource "aws_secretsmanager_secret" "push_worker" {
   name = "launch-campaign-push-${var.environment}"
 }
@@ -75,9 +74,21 @@ resource "aws_lambda_function" "push_worker" {
   memory_size = 256
 
   environment {
-    variables = {
-      CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.push_worker.arn
-    }
+    variables = merge(
+      {
+        CAMPAIGN_SECRETS_ARN     = aws_secretsmanager_secret.push_worker.arn
+        DATABASE_CONNECTION_MODE = local.database_connection_mode
+      },
+      local.rds_proxy_enabled ? {
+        DATABASE_APPLICATION_NAME = "launch-campaign-push-worker-${var.environment}"
+        DATABASE_PROXY_AWS_REGION = local.region
+        DATABASE_PROXY_DATABASE   = aws_db_instance.campaign[0].db_name
+        DATABASE_PROXY_HOST       = aws_db_proxy.campaign[0].endpoint
+        DATABASE_PROXY_PORT       = tostring(aws_db_instance.campaign[0].port)
+        DATABASE_PROXY_USER       = local.db_application_user
+        NODE_EXTRA_CA_CERTS       = "/var/runtime/ca-cert.pem"
+      } : {},
+    )
   }
 
   # Staging/prod: joined to the campaign VPC for the private RDS (rds.tf); dev has no VPC.

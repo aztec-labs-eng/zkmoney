@@ -124,12 +124,16 @@ export function assertProdOxideTuple(
           `(got ${JSON.stringify(tuple.rollupVersion)})`,
       )
     }
-    // a1 / tag resolution reads registry; SIPA + fee wiring reads pool /
-    // depositFeeStore / resolverGatewayUrl / l2SipaBroadcaster; token/portal/l2Token
-    // are the base tuple. All must be well-formed and non-zero on mainnet.
+    // a1 / tag resolution reads registry; SIPA wiring reads pool / resolverGatewayUrl /
+    // l2SipaBroadcaster; token/portal/l2Token are the base tuple. All must be well-formed and
+    // non-zero on mainnet.
+    //
+    // The deposit fee is NOT gated here. It is an immutable on the intent implementation the
+    // `sipaFactory` serves, and the live mainnet document publishes no `sipaFactory` — gating it
+    // would reject prod.json rather than describe it. A mainnet manifest without one has no
+    // priceable SIPA rail at all, which the deposit reads report where they run.
     requireNonZeroL1Address(tuple.registry, "registry")
     requireNonZeroL1Address(tuple.pool, "pool")
-    requireNonZeroL1Address(tuple.depositFeeStore, "depositFeeStore")
     requireNonZeroL2Address(tuple.l2SipaBroadcaster, "l2SipaBroadcaster")
     requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
     requireNonZeroL1Address(tuple.token, "token")
@@ -251,10 +255,11 @@ export function parseDeployment(entry: Record<string, unknown>): {
     ensDomain: optionalString(entry.ensDomain),
     sipaFactory: optionalString(entry.sipaFactory),
     sipaResolver: optionalString(entry.sipaResolver),
-    depositFeeStore: optionalString(entry.depositFeeStore),
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
     resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
     pool: optionalString(entry.pool),
+    depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
+    registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
     subsidyManager: optionalString(entry.depositSubsidyManager),
     withdrawalSubsidyManager: optionalString(entry.withdrawalSubsidyManager),
     l2SipaBroadcaster: optionalString(entry.l2SipaBroadcaster),
