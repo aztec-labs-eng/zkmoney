@@ -41,7 +41,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     noncurrent_version_expiration { noncurrent_days = 30 }
   }
 
-  # PR previews are disposable: the close-time cleanup workflow deletes them, this catches strays.
+  # PR previews are disposable: the daily cleanup workflow deletes them after three idle days, this catches strays.
   rule {
     id     = "expire-previews"
     status = "Enabled"

@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-launch-campaign-preview-${{ github.ref }}-${{ contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-campaign"]'), github.event.label.name) && github.run_id || 'selected' }}
+  group: ci-launch-campaign-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-campaign"]'), github.event.label.name)) || (github.event.action == 'edited' && github.event.changes.base == null)) && github.run_id || 'selected' }}
   cancel-in-progress: true
 
 jobs:
@@ -26,6 +26,7 @@ jobs:
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'edited' || github.event.changes.base != null) &&
       (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
       contains(fromJSON('["preview-full", "preview-campaign"]'), github.event.label.name)) &&
       (contains(github.event.pull_request.labels.*.name, 'preview-full') ||

@@ -304,10 +304,6 @@ completes. Pointing it at the deployed wallet takes local `:5173` out of service
 
 ### PR previews
 
-Only `preview-full` pairs the two front ends: campaign hands off to `https://wallet-pr-<n>.staging.zk.money`, and the wallet accepts the campaign bridge from `https://pr-<n>.launch.staging.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign bridge origin. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
-
-Draft and ready PRs use the same explicit opt-in. `preview-full` builds both wallet and campaign; `preview-wallet` and `preview-campaign` select each app independently. With no preview labels, neither app previews. Selected apps rebuild on pushes regardless of changed paths. Changes to an app’s specific label or `preview-full` rebuild it while selected. Removing labels, closing a PR, or changing its base stops future publishing but leaves its existing preview available until expiry. The `ui` label does not request previews.
-
 Adding `preview-wallet` or `preview-full` to a same-repo PR targeting `next` or `feature/*` builds its bundle against the STAGING stack and serves
 it at `https://wallet-pr-<n>.staging.zk.money` — one shared preview distribution routes each host
 to the staging wallet bucket's `previews/wallet-pr-<n>/` prefix, sharing staging's backend,
@@ -321,6 +317,10 @@ PR that changes Noir contracts or the backend API previews against staging's dep
 label is an explicit UI-only contract: previews restore cached compiled dependencies instead of
 compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may
 therefore produce a broken preview by design.
+
+Draft and ready PRs use the same explicit opt-in. `preview-full` builds both wallet and campaign; `preview-wallet` and `preview-campaign` select each app independently. With no preview labels, neither app previews. Selected apps rebuild on pushes regardless of changed paths. Changes to an app’s specific label or `preview-full` rebuild it while selected. Removing labels, closing a PR, or changing its base stops future publishing but leaves its existing preview available until expiry. The `ui` label does not request previews.
+
+Only `preview-full` pairs the two front ends: campaign hands off to `https://wallet-pr-<n>.staging.zk.money`, and the wallet accepts the campaign bridge from `https://pr-<n>.launch.staging.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign bridge origin. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
 
 Preview entrypoints and the unhashed SQLite runtime pair publish with `Cache-Control: no-store`;
 content-hashed assets remain immutable. Publishing does not invalidate the shared distribution —
