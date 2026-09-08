@@ -30,18 +30,10 @@ import type { FunctionCall } from "@aztec/stdlib/abi"
 import type { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import { foundry } from "viem/chains"
-import {
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
-  deployDepositFeeStore,
-  deployDepositSubsidyManager,
-  encodeDeploySIPA,
-  encodeSweep,
-} from "@oxide/l1-contracts"
+import { encodeDeploySIPA, encodeSweep } from "@oxide/l1-contracts"
 import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import { SIPABroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
@@ -125,8 +117,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   let resolved: SelfResolvedSipa
   let sipaFactory: Address
   let pool: Address
-  let feeStore: Address
-  let subsidyManager: Address
   let fpcContract: Contract
   // What the FIRST tx bundles alongside the broadcast: the NamePortal message's witness and the
   // account's own setup call, plus its ByClass witness and the one passkey assertion it needs.
@@ -149,7 +139,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       publicClient: sandbox.oxideStack.publicClient,
       sipaFactory,
       depositPool: pool,
-      depositFeeStore: feeStore,
       rollupVersion: sandbox.rollupVersion,
     })
   }
@@ -163,7 +152,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       implementation: EthAddress.fromString(sipa.sipaArgs.implementation),
       recoveryAddress: sipa.resolution.recoveryAddress,
       depositPool: EthAddress.fromString(pool),
-      depositFeeStore: EthAddress.fromString(feeStore),
       resweepable: SELF_BROADCAST_RESWEEPABLE,
       intent: sipa.intent,
     })
@@ -249,18 +237,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
       foundry,
     )
-    const ownerEth = EthAddress.fromString(relayerAddress)
-    const portalEth = EthAddress.fromString(l1Deployment.tokenPortal)
-    feeStore = (await deployDepositFeeStore(extendedClient)).toString() as Address
-    const priceFeed = (
-      await deployL1Contract(extendedClient, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
-        8,
-        3000_00000000n,
-      ])
-    ).address
-    subsidyManager = (
-      await deployDepositSubsidyManager(extendedClient, ownerEth, portalEth, priceFeed)
-    ).toString() as Address
     // The portal harness already deployed the reward Pool and registered the portal on it.
     pool = l1Deployment.pool
 
@@ -550,7 +526,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         data: encodeSweep({
           token: l1Deployment.testToken,
           relayer: relayerAddress,
-          subsidyManager,
           intentData: resolved.intent.intentData,
           proofs: resolved.intent.proofs,
         }),
@@ -564,8 +539,8 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       const sweeps = await readSweepEvents(publicClient, sipa)
       expect(sweeps).toHaveLength(1)
       expect(sweeps[0]!.blockNumber).toBe(sweepReceipt.blockNumber)
-      // The pool forwards amount minus the DepositFeeStore's fee (paid to the relayer).
-      const fee = await readDepositFee(publicClient, feeStore, l1Deployment.testToken)
+      // The pool forwards amount minus the deposit implementation's fee (paid to the relayer).
+      const fee = await readDepositFee(publicClient, l1Deployment.depositSIPAImplementation)
       expect(sweeps[0]!.amount).toBe(DEPOSIT_AMOUNT - fee)
 
       const messageKey = await readDepositMessageKey(

@@ -18,36 +18,64 @@ import {
   encodeIntentPayload,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
+  readSIPAImplementation,
+  SipaIntent as OxideSipaIntent,
   type DomainAuthArg,
   type RegistrationIntent,
   type SignedTermsArg,
 } from "@oxide/l1-contracts"
 import { packIntentPayload } from "@oxide/oxide-lib/intent_payload.js"
-import { keccak256, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem"
+import { keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
 
-/** The SIPAFactory's intent-type implementation getters — deployment-constant per factory. */
-const SIPA_IMPLEMENTATION_ABI = [
-  { type: "function", name: "depositSIPAImplementation", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
-  { type: "function", name: "registrationSIPAImplementation", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
-] as const satisfies Abi
-
-/** Read the deposit intent-type implementation (`SIPAFactory.depositSIPAImplementation()`). */
-export async function readDepositSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
-  return (await publicClient.readContract({
-    address: sipaFactory,
-    abi: SIPA_IMPLEMENTATION_ABI,
-    functionName: "depositSIPAImplementation",
-  })) as Address
+/**
+ * An unset pointer reads as the zero address rather than reverting. Deriving over it yields an
+ * address whose clone can never run code, so a deposit sent there is unreachable — and a fee read
+ * against it would quote zero, which reads as "everything is sweepable". Fail closed instead.
+ *
+ * The reads themselves come from `@oxide/l1-contracts` rather than a local ABI: the pointers are
+ * keyed on the pool and the intent, and a hand-kept copy of that key is exactly what goes silently wrong when
+ * oxide re-keys them.
+ */
+function requireBlessedImplementation(
+  implementation: Address,
+  family: string,
+  depositPool: Address,
+): Address {
+  if (/^0x0+$/i.test(implementation)) {
+    throw new Error(`SIPAFactory has no ${family} implementation blessed for pool ${depositPool}`)
+  }
+  return implementation
 }
 
-/** Read the registration intent-type implementation (`SIPAFactory.registrationSIPAImplementation()`). */
-export async function readRegistrationSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
-  return (await publicClient.readContract({
-    address: sipaFactory,
-    abi: SIPA_IMPLEMENTATION_ABI,
-    functionName: "registrationSIPAImplementation",
-  })) as Address
+/** The deposit implementation `depositPool` is served by (`SIPAFactory.implementationFor`). */
+export async function readDepositSIPAImplementation(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  depositPool: Address,
+): Promise<Address> {
+  const implementation = await readSIPAImplementation(
+    publicClient,
+    sipaFactory,
+    depositPool,
+    OxideSipaIntent.Deposit,
+  )
+  return requireBlessedImplementation(implementation, "deposit", depositPool)
+}
+
+/** The registration implementation `depositPool` is served by. */
+export async function readRegistrationSIPAImplementation(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  depositPool: Address,
+): Promise<Address> {
+  const implementation = await readSIPAImplementation(
+    publicClient,
+    sipaFactory,
+    depositPool,
+    OxideSipaIntent.Registration,
+  )
+  return requireBlessedImplementation(implementation, "registration", depositPool)
 }
 
 /** A built intent: what a SIPA commits to plus what the sweep reveals. */
@@ -64,7 +92,7 @@ export interface SipaIntent {
 
 /**
  * The deposit intent: forward the whole balance to an L2 recipient, no fee, no side effect.
- * `implementation` is `Registry.depositSIPAImplementation()`.
+ * `implementation` is the pool's `SIPAFactory.implementationFor`.
  */
 export function buildDepositIntent(params: { implementation: Address; recipientCommitment: Hex }): SipaIntent {
   const intentData = encodeDepositIntentData(params.recipientCommitment)
@@ -73,7 +101,7 @@ export function buildDepositIntent(params: { implementation: Address; recipientC
 
 /**
  * The registration intent: register the identity record, fee to the beneficiary, remainder to the
- * owner. `implementation` is `SIPAFactory.registrationSIPAImplementation()`.
+ * owner. `implementation` is the pool's `SIPAFactory.implementationFor`.
  */
 export function buildRegistrationIntent(params: {
   implementation: Address
@@ -109,8 +137,9 @@ export interface SipaBroadcastParams {
   sharedSecretSalt: Fr
   implementation: EthAddress
   recoveryAddress: EthAddress
+  /** Published for the relayer alongside the intent. Deployment config, not address preimage: the
+   *  SIPA's four committed words do not hold it, and the implementation bakes it in. */
   depositPool: EthAddress
-  depositFeeStore: EthAddress
   resweepable: boolean
   intent: Pick<SipaIntent, "intentHash" | "intentData" | "proofs">
 }
@@ -141,7 +170,6 @@ export function buildSipaBroadcast(
     params.implementation,
     params.recoveryAddress,
     params.depositPool,
-    params.depositFeeStore,
     params.resweepable,
     bytesLen,
     fields,

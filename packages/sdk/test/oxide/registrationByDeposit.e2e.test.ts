@@ -40,7 +40,6 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   buildNameClaimTypedData,
-  deployDepositFeeStore,
   deployDepositSubsidyManager,
   encodeDeploySIPA,
   getUserRecord,
@@ -131,7 +130,7 @@ describe("registration by deposit (e2e)", () => {
   let metadataRegistry: Address
   let factory: Address
   let pool: Address
-  let feeStore: Address
+  let registrationImpl: Address
   let subsidyManager: Address
   let testToken: Address
   let owner: Address
@@ -178,7 +177,8 @@ describe("registration by deposit (e2e)", () => {
       OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
       foundry,
     )
-    feeStore = (await deployDepositFeeStore(extendedClient)).toString() as Address
+    // Blessed on the harness's factory; its `depositFee()` is what a registration sweep pays.
+    registrationImpl = l1Deployment.registrationSIPAImplementation
     const priceFeed = (
       await deployL1Contract(extendedClient, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
         8,
@@ -191,6 +191,7 @@ describe("registration by deposit (e2e)", () => {
         EthAddress.fromString(relayerAddress),
         EthAddress.fromString(l1Deployment.tokenPortal),
         priceFeed,
+        EthAddress.fromString(l1Deployment.sipaFactory),
       )
     ).toString() as Address
 
@@ -265,7 +266,6 @@ describe("registration by deposit (e2e)", () => {
         resolution.recoveryAddress.toString() as Address,
         sandbox.rollupVersion,
         pool,
-        feeStore,
         false,
         registration,
       )
@@ -281,7 +281,6 @@ describe("registration by deposit (e2e)", () => {
           recoveryAddress: resolution.recoveryAddress.toString() as Address,
           rollupVersion: sandbox.rollupVersion,
           depositPool: pool,
-          depositFeeStore: feeStore,
           resweepable: false,
           registration,
         }),
@@ -328,7 +327,7 @@ describe("registration by deposit (e2e)", () => {
       // 5. The remainder bridged: the sweep's `relayedDeposit` forwarded balance − fee − depositFee.
       const sweeps = await readSweepEvents(publicClient, sipa)
       expect(sweeps).toHaveLength(1)
-      const depositFee = await readDepositFee(publicClient, feeStore, testToken)
+      const depositFee = await readDepositFee(publicClient, registrationImpl)
       expect(sweeps[0]!.amount).toBe(DEPOSIT_AMOUNT - REG_FEE - depositFee)
 
       // 6. That bridged remainder is a claimable L2 deposit for the owner's account.

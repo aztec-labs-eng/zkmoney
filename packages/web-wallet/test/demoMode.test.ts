@@ -782,14 +782,14 @@ describe("fake L1", () => {
     }
     const uint = (hex: `0x${string}`) => decodeAbiParameters([{ type: "uint256" }], hex)[0]
 
-    const feeAbi = parseAbi(["function depositFee(address token) view returns (uint256)"])
+    const feeAbi = parseAbi(["function depositFee() view returns (uint256)"])
     const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
     const predictAbi = parseAbi([
-      "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, address depositPool, address depositFeeStore, bool resweepable) view returns (address)",
+      "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable) view returns (address)",
     ])
 
     // Balance strictly above the fee — the funding guard reads the deposit as sweepable.
-    const fee = uint(await call(encodeFunctionData({ abi: feeAbi, args: [stuck.tokenAddress!] })))
+    const fee = uint(await call(encodeFunctionData({ abi: feeAbi })))
     const balance = uint(
       await call(encodeFunctionData({ abi: balanceAbi, args: [stuck.sipaAddress] })),
     )
@@ -806,8 +806,6 @@ describe("fake L1", () => {
           stuck.recipientHash as `0x${string}`,
           stuck.recoveryAddress as `0x${string}`,
           1n,
-          "0x9001000000000000000000000000000000000001",
-          "0xfee500000000000000000000000000000000f0ee",
           true,
         ],
       }),

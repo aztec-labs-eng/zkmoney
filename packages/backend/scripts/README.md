@@ -53,9 +53,9 @@ infrastructure; on sandbox it pays deploys through Aztec's canonical SponsoredFP
 
 For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the
 local `TestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and
-verifies the amount is above the manifest's `depositFeeStore.depositFee(token)` floor. It uses the
-generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMask custom network
-setup is required.
+verifies the amount is above the manifest `depositSIPAImplementation`'s `depositFee()` floor. It
+uses the generated sandbox manifest to find the token and implementation addresses, so no MetaMask
+custom network setup is required.
 
 ### Same-rollup portal roll (`pnpm oxide:sandbox:roll-portal`)
 
