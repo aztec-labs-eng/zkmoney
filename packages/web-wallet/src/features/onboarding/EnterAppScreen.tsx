@@ -174,55 +174,63 @@ export function EnterAppScreen() {
   if (refusal && !confirming) {
     return (
       <InvitationChrome>
-        <IosFloorNotice />
-        <PasskeyRefusal
-          error={refusal}
-          onRetry={enter}
-          busy={busy}
-          testId="enter-refused"
-          retryTestId="enter-retry"
-          exits={
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-invite-pill"
-              data-testid="enter-cancel"
-              onClick={toClaim}
-            >
-              Cancel sign-in
-            </button>
-          }
-        />
+        <div className="ww-passkey-sheet">
+          <IosFloorNotice />
+          <PasskeyRefusal
+            error={refusal}
+            onRetry={enter}
+            busy={busy}
+            testId="enter-refused"
+            retryTestId="enter-retry"
+            exits={
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                data-testid="enter-cancel"
+                onClick={toClaim}
+              >
+                Cancel sign-in
+              </button>
+            }
+          />
+        </div>
       </InvitationChrome>
     )
   }
   if (gateState.kind === "awaiting-action" && !confirming) {
     return (
       <InvitationChrome>
-        <PhoneSteps
-          onChoose={gateState.proceed}
-          onCancel={() => {
-            cancelGate()
-            toClaim()
-          }}
-          cancelLabel="Cancel sign-in"
-          reach={gateState.reach}
-        />
+        <div className="ww-passkey-sheet">
+          <PhoneSteps
+            onChoose={gateState.proceed}
+            onCancel={() => {
+              cancelGate()
+              toClaim()
+            }}
+            cancelLabel="Cancel sign-in"
+            reach={gateState.reach}
+          />
+        </div>
       </InvitationChrome>
     )
   }
   if (!confirming) {
     return (
       <InvitationChrome>
-        <div className="ww-invite-spinner" data-testid="enter-passkey">
-          <IosFloorNotice />
-          {claimAmount && (
-            <p className="ww-paylink-summary__caption">${claimAmount} is waiting to be claimed.</p>
-          )}
-          <OnboardingSpinnerBody
-            label="Signing in with passkey..."
-            cancelLabel="Cancel sign-in"
-            onCancel={toClaim}
-          />
+        <div className="ww-passkey-sheet">
+          <div className="ww-invite-spinner" data-testid="enter-passkey">
+            <IosFloorNotice />
+            {claimAmount && (
+              <p className="ww-paylink-summary__caption">
+                ${claimAmount} is waiting to be claimed.
+              </p>
+            )}
+            <OnboardingSpinnerBody
+              label="Signing in with passkey..."
+              cancelLabel="Cancel sign-in"
+              onCancel={toClaim}
+            />
+          </div>
         </div>
       </InvitationChrome>
     )

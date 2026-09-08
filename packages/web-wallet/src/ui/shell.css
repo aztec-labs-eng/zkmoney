@@ -3320,6 +3320,29 @@
   text-wrap: balance;
   color: var(--text-primary);
 }
+.ww-phone-steps__caption {
+  margin: 0;
+  max-width: 340px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* Sign-in has no modal behind it, so its passkey states take their own sheet instead of sitting
+   as loose text on the gradient. */
+.ww-passkey-sheet {
+  box-sizing: border-box;
+  width: min(400px, calc(100vw - 32px));
+  padding: var(--space-24);
+  border-radius: var(--radius-32);
+  background: var(--surface-sheet);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.ww-passkey-sheet .ww-invite-spinner {
+  padding: 0;
+}
+
 .ww-passkey-refusal__title {
   font-size: 20px;
   font-weight: 700;

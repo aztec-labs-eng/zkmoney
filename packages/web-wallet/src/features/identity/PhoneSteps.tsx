@@ -89,7 +89,7 @@ export function PhoneSteps({
       </div>
       <NumberedStepRow index={1}>{copy.steps[0]}</NumberedStepRow>
       <NumberedStepRow index={2}>{copy.steps[1]}</NumberedStepRow>
-      <p className="ww-paylink-summary__caption">{copy.caption}</p>
+      <p className="ww-phone-steps__caption">{copy.caption}</p>
       {onChoose &&
         copy.routes.map((route, i) =>
           i === 0 ? (
