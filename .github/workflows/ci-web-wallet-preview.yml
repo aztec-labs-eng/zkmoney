@@ -182,8 +182,11 @@ jobs:
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
-          # Pairs with staging's account_service_test_mode tfvar. The GitHub Environment scopes
-          # this value independently from the canonical staging wallet build.
+          # Must match the account service the preview actually calls, which is staging's: a wallet
+          # built in test mode sends a synthetic keyId and no signature, and a service whose gate is
+          # armed answers every claim 401 "missing credentials". The service refuses to run in test
+          # mode off a local chain at all, so on this tier the answer is always false; the variable
+          # stays so a preview aimed at a local service can still say otherwise.
           VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
           VITE_L1_RPC_URL:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
