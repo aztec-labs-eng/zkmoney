@@ -127,8 +127,7 @@ Two consequences for `accounts/staging/oidc.tf`:
 and `-var environment` from that one argument, so the tier is the only variable anywhere in the
 path. Neither `ci-infra.yml` job takes an input: reaching the workflow is the gate.
 `detect-domains.mjs` carries one `iac` flag. `.github/scripts/tf-check.sh` format-checks all of
-`iac/` recursively and validates five roots, including the campaign and all account roots. It also
-exercises WAF module input combinations with a mocked AWS provider.
+`iac/` recursively and validates five roots, including the campaign and all account roots.
 
 - **`check`** — `fmt -check -recursive iac/`, then `init -backend=false` + `validate` on
   `deployment`, `accounts/dev`, `accounts/staging`, `accounts/prod`, and `launch-campaign`.
