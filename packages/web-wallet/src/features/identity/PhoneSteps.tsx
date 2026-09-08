@@ -65,14 +65,22 @@ function WarningMark() {
 /**
  * The two things a laptop user does next, shown before every ceremony. `reach` is required so a new
  * call site cannot silently show a browser the phone steps for a route it just said it lacks.
+ *
+ * A creation takes `onChoose` and offers the routes: it asks for a cross-device authenticator, so
+ * the browser opens on the one the user names. Everything else takes `onContinue` and offers one
+ * button, because an assertion cannot be steered — the browser weighs the hint against the passkeys
+ * it can already reach and may open its own list instead. The steps are worth showing either way:
+ * the phone that answers may be in another room.
  */
 export function PhoneSteps({
   onChoose,
+  onContinue,
   onCancel,
   cancelLabel = PHONE_STEPS_COPY.cancelLabel,
   reach,
 }: {
   onChoose?: (hint: PasskeyHint) => void
+  onContinue?: () => void
   onCancel?: () => void
   cancelLabel?: string
   reach: PhoneReach
@@ -88,7 +96,7 @@ export function PhoneSteps({
         </p>
       </div>
       <NumberedStepRow index={1}>{copy.steps[0]}</NumberedStepRow>
-      <NumberedStepRow index={2}>{copy.steps[1]}</NumberedStepRow>
+      <NumberedStepRow index={2}>{onChoose ? copy.routeStep : copy.steps[1]}</NumberedStepRow>
       <p className="ww-phone-steps__caption">{copy.caption}</p>
       {onChoose &&
         copy.routes.map((route, i) =>
@@ -111,6 +119,13 @@ export function PhoneSteps({
             </button>
           ),
         )}
+      {onContinue && (
+        <PrimaryGradientButton
+          title={PHONE_STEPS_COPY.continueLabel}
+          testId="phone-steps-continue"
+          onClick={onContinue}
+        />
+      )}
       {onCancel && (
         <button
           type="button"
