@@ -5,7 +5,7 @@
 #
 # This job DOES hold OXIDE_SUBMODULE_PAT — the bundle cannot build without the vendored oxide
 # submodule — matching what ci.yml already grants same-repo PR builds. It holds nothing else:
-# every baked config value comes from the Preview environment's WEB_WALLET_PREVIEW_* VARIABLES, which
+# every baked config value comes from the Preview environment's WEB_WALLET_* VARIABLES, which
 # mirror staging's WEB_WALLET_* environment config. That is deliberate, not a leak: each of those
 # values is already baked verbatim into the publicly served staging bundle.
 #
@@ -98,6 +98,7 @@ jobs:
           V_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
           V_PREDICATE_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           V_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
+          V_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           missing=""
           for pair in V_NETWORK:WEB_WALLET_PREVIEW_NETWORK V_NODE:WEB_WALLET_PREVIEW_NODE_URL \
@@ -107,12 +108,13 @@ jobs:
                       V_ACCOUNT:WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL \
                       V_L1:WEB_WALLET_PREVIEW_L1_RPC_URL V_ZONE:WEB_WALLET_PREVIEW_HOST_ZONE \
                       V_PREDICATE_HASH:WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH \
-                      V_PREDICATE_CHAIN:WEB_WALLET_PREVIEW_PREDICATE_CHAIN; do
+                      V_PREDICATE_CHAIN:WEB_WALLET_PREVIEW_PREDICATE_CHAIN \
+                      V_GOOGLE_CLIENT_ID:WEB_WALLET_GOOGLE_CLIENT_ID; do
             var="${pair%%:*}"; name="${pair##*:}"; value="${!var}"
             case "$value" in ""|REPLACE_ME_*) missing="$missing $name" ;; esac
           done
           if [ -n "$missing" ]; then
-            echo "::notice::Preview environment variables unset or placeholders:$missing — copy staging's WEB_WALLET_* values to WEB_WALLET_PREVIEW_* in the Preview environment. Skipping the preview build."
+            echo "::notice::Preview environment variables unset or placeholders:$missing — copy staging's values to the listed variables in the Preview environment. Skipping the preview build."
             echo "provisioned=false" >> "$GITHUB_OUTPUT"
           else
             echo "provisioned=true" >> "$GITHUB_OUTPUT"
@@ -174,12 +176,14 @@ jobs:
           V_NODE: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
           V_L1: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           V_PREDICATE_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          V_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           cd packages/web-wallet
           check() { grep -rqF "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
           check "$V_NODE" "node URL"
           check "$V_L1" "L1 RPC URL"
           check "$V_PREDICATE_HASH" "Predicate verification hash"
+          check "$V_GOOGLE_CLIENT_ID" "Google client ID"
 
       - uses: actions/upload-artifact@v4
         with:

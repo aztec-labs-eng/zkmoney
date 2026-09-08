@@ -313,8 +313,7 @@ deletes the prefix on close or `ui` removal). The RP ID is the preview zone (`st
 registrable-domain suffix of every preview host, so one passkey and its account work across all
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
 keeps its own `wallet.staging.zk.money` RP, so its passkeys don't cross into previews unless ops
-also points `WEB_WALLET_PASSKEY_RP_ID` at the zone. X/Google sign-in stay bound to the canonical
-origin and won't complete on a preview; a
+also points `WEB_WALLET_PASSKEY_RP_ID` at the zone. X sign-in stays bound to the canonical origin. Google email-claim sign-in uses the bundled Web client ID and requires the exact preview callback URL (`https://wallet-pr-<n>.staging.zk.money/auth/google/callback`) to be registered on that OAuth client; [Google does not allow wildcard redirect URIs](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow#redirect-uri-validation). A
 PR that changes Noir contracts or the backend API previews against staging's deployed ones. The
 label is an explicit UI-only contract: previews restore cached compiled dependencies instead of
 compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may
@@ -331,9 +330,9 @@ One-time setup, two halves:
    distribution, wildcard alias + DNS record, and preview-aware viewer-request function). The
    apply publishes the function itself — no wallet redeploy is involved.
 2. Copy the staging environment's `WEB_WALLET_*` values to Actions **variables** in the `Preview` environment named
-   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,REGISTRY_URL,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
+   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,CONFIG_PROFILE_URL,CONFIG_EXPECTED_PROFILE_ID,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
    `WEB_WALLET_PREVIEW_PREDICATE_{VERIFICATION_HASH,CHAIN}`, plus
-   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money`. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The RP ID is computed per PR, never configured. Values beginning with `REPLACE_ME_` fail the configuration guard.
+   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money`. Also copy `WEB_WALLET_GOOGLE_CLIENT_ID` under that exact name (no `PREVIEW_` infix); it is the public Google OAuth **Web** client ID. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The RP ID uses the preview host zone. Missing values or values beginning with `REPLACE_ME_` fail the configuration guard; the build also checks that the Google client ID reached the bundle.
 
 The L1 RPC is dialed straight from the browser — the accounts, the Registry and the bridged ERC-20
 all live on Sepolia, and nothing proxies them. The load is small enough for a free tier: the wallet
