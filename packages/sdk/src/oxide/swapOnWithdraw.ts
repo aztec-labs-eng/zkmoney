@@ -85,6 +85,9 @@ export function planSwapOnWithdraw(args: {
   output: SwapOnWithdrawOutput
   /** Final L1 recipient of the swap output (must accept ETH on the ETH route). */
   l1Recipient: Address
+  /** Signs the escrow's recovery call for funds the route cannot deliver. Defaults to the
+   *  recipient, who is already the party entitled to the output. Must be nonzero. */
+  recoveryAddress?: Address
   /** The gross burn amount, raw token units. */
   amount: bigint
   processorTip: bigint
@@ -108,6 +111,7 @@ export function planSwapOnWithdraw(args: {
   const escrowArgs: SwapEscrowArgs = {
     route: swapRouteForOutput(args.output),
     recipient: args.l1Recipient,
+    recoveryAddress: args.recoveryAddress ?? args.l1Recipient,
     relayerTip: args.relayerTip,
     nonce: args.nonce ?? (Fr.random().toString() as Hex),
   }
