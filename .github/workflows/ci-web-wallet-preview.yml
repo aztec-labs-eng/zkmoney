@@ -139,29 +139,23 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # The other half of the pair: the wallet's bridge page accepts key material from exactly one
-      # origin, and a preview that names the canonical staging campaign can never hear from it —
-      # that campaign hands off to the canonical wallet. A PR previewing both apps names its own
-      # campaign preview instead. Both opt-ins are required: naming a campaign that never publishes
-      # would leave the bridge waiting on an origin that cannot answer, and a wallet asking an
-      # absent campaign to vouch for a passkey fails louder than one that never asks. Without both
-      # labels no campaign origin is baked, exactly as before. The zone is the campaign's own site
-      # origin, which is the parent of every pr-<n> preview host.
       - name: Resolve the paired campaign preview
         env:
-          PAIRED: >-
-            ${{ contains(github.event.pull_request.labels.*.name, 'vercel-deploy') &&
-            contains(github.event.pull_request.labels.*.name, 'ui') }}
+          PREVIEW_MODE: ${{ contains(github.event.pull_request.labels.*.name, 'preview-full') && 'full' || 'standalone' }}
           SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          [ "$PAIRED" = "true" ] || exit 0
-          zone="${SITE_ORIGIN#https://}"
-          zone="${zone%%/*}"
-          if [ -z "$zone" ]; then
-            echo "::notice::LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN is unset — no campaign origin baked"
+          echo "PREVIEW_MODE=$PREVIEW_MODE" >> "$GITHUB_ENV"
+          if [ "$PREVIEW_MODE" != "full" ]; then
+            echo "VITE_CAMPAIGN_URL=" >> "$GITHUB_ENV"
             exit 0
           fi
+          case "$SITE_ORIGIN" in
+            https://?*) ;;
+            *) echo "::error::LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN must be an HTTPS origin"; exit 1 ;;
+          esac
+          zone="${SITE_ORIGIN#https://}"
+          zone="${zone%%/*}"
           echo "VITE_CAMPAIGN_URL=https://pr-${PR_NUMBER}.${zone}" >> "$GITHUB_ENV"
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
@@ -177,11 +171,7 @@ jobs:
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
-          # Must match the account service the preview actually calls, which is staging's: a wallet
-          # built in test mode sends a synthetic keyId and no signature, and a service whose gate is
-          # armed answers every claim 401 "missing credentials". The service refuses to run in test
-          # mode off a local chain at all, so on this tier the answer is always false; the variable
-          # stays so a preview aimed at a local service can still say otherwise.
+          # Staging requires real credentials; test mode is only valid against a local service.
           VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
           VITE_L1_RPC_URL:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
@@ -207,6 +197,12 @@ jobs:
           check "$V_L1" "L1 RPC URL"
           check "$V_PREDICATE_HASH" "Predicate verification hash"
           check "$V_GOOGLE_CLIENT_ID" "Google client ID"
+          if [ "$PREVIEW_MODE" = "full" ]; then
+            check "$VITE_CAMPAIGN_URL" "paired campaign origin"
+          fi
+
+      - name: Record preview mode
+        run: printf '%s\n' "$PREVIEW_MODE" > packages/web-wallet/dist/preview-mode.txt
 
       - uses: actions/upload-artifact@v4
         with:

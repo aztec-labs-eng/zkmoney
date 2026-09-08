@@ -1,17 +1,22 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { spawnSync } from "node:child_process"
 import { test } from "node:test"
 
 const repo = "aztec-labs-eng/obsidion-wallet"
 const workflow = (name) => readFileSync(new URL(`../workflows/${name}.yml`, import.meta.url), "utf8")
 const asyncFunction = Object.getPrototypeOf(async function () {}).constructor
 
-function expression(source, github) {
+function expression(source, github, vars = {}) {
   const js = source.replaceAll("labels.*.name", "labels.map(label => label.name)")
-  return new Function("github", "contains", "fromJSON", `return (${js})`)(
+  return new Function("github", "contains", "fromJSON", "format", "vars", `return (${js})`)(
     github,
     (values, value) => values.includes(value),
     JSON.parse,
+    (pattern, ...values) => pattern.replace(/\{(\d+)\}/g, (_, index) => values[index]),
+    vars,
   )
 }
 
@@ -41,7 +46,7 @@ async function gate(source, full, overrides = {}) {
     { rest: { pulls: { get: async () => ({ data: full }) } } },
     context,
     { setOutput: (key, value) => outputs[key] = String(value), info: () => {} },
-    { env: { HOST_ZONE: "staging.zk.money" } },
+    { env: { HOST_ZONE: "staging.zk.money", WALLET_HOST_ZONE: "staging.zk.money", CAMPAIGN_SITE_ORIGIN: "https://launch.staging.zk.money" } },
   )
   return outputs
 }
@@ -113,5 +118,98 @@ for (const [app, stem, job] of [["wallet", "web-wallet", "guard"], ["campaign", 
     assert.equal((await gate(cleanup, pr([`preview-${app}`]))).remove, "false")
     assert.equal((await gate(cleanup, pr([]))).remove, "true")
     assert.equal((await gate(cleanup, pr(["preview-full"], "next", { state: "closed" }))).remove, "true")
+  })
+}
+
+const previewVars = {
+  WEB_WALLET_PREVIEW_HOST_ZONE: "staging.zk.money",
+  LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL: "https://wallet.staging.zk.money",
+}
+
+function runStep(source, name) {
+  return source.split(`      - name: ${name}\n`)[1]
+    .match(/        run: \|\n((?: {10}[^\n]*\n|\n)+)/)[1]
+    .split("\n").map((line) => line.slice(10)).join("\n")
+}
+
+const campaignBuild = workflow("ci-launch-campaign-preview")
+const walletBuild = workflow("ci-web-wallet-preview")
+const walletExpression = campaignBuild.match(/      VITE_WALLET_URL: >-\n([\s\S]*?)      VITE_PASSKEY_RP_ID:/)[1]
+  .trim().slice(3, -2).trim()
+
+test("only preview-full pairs the build URLs and trusted publish destinations", async () => {
+  for (const labels of [["preview-full"], ["preview-full", "preview-wallet"], ["preview-wallet", "preview-campaign"]]) {
+    const full = pr(labels)
+    const paired = labels.includes("preview-full")
+    const expectedMode = paired ? "full" : "standalone"
+    for (const source of [campaignBuild, walletBuild]) {
+      const modeExpression = source.match(/PREVIEW_MODE: \$\{\{ (.*?) \}\}/)[1]
+      assert.equal(expression(modeExpression, { event: { pull_request: full } }), expectedMode)
+    }
+    const walletUrl = expression(walletExpression, { event: { pull_request: full } }, previewVars)
+    assert.equal(walletUrl, paired ? "https://wallet-pr-42.staging.zk.money" : previewVars.LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL)
+    const campaign = await gate(workflow("deploy-launch-campaign-preview"), full)
+    const wallet = await gate(workflow("deploy-web-wallet-preview"), full)
+    assert.equal(campaign.preview_mode, expectedMode)
+    assert.equal(wallet.preview_mode, expectedMode)
+    assert.equal(campaign.paired_wallet_url, paired ? walletUrl : undefined)
+    assert.equal(wallet.campaign_url, paired ? "https://pr-42.launch.staging.zk.money" : undefined)
+  }
+})
+
+test("wallet build clears the standalone campaign origin and requires configuration for a full preview", () => {
+  const dir = mkdtempSync(join(tmpdir(), "preview-origin-"))
+  try {
+    for (const [mode, origin, expected] of [
+      ["standalone", "", "VITE_CAMPAIGN_URL=\n"],
+      ["full", "https://launch.staging.zk.money", "VITE_CAMPAIGN_URL=https://pr-42.launch.staging.zk.money\n"],
+      ["full", "", null],
+    ]) {
+      const output = join(dir, "github-env")
+      writeFileSync(output, "")
+      const result = spawnSync("bash", ["-eo", "pipefail", "-c", runStep(walletBuild, "Resolve the paired campaign preview")], {
+        env: { ...process.env, GITHUB_ENV: output, PREVIEW_MODE: mode, SITE_ORIGIN: origin, PR_NUMBER: "42" }, encoding: "utf8",
+      })
+      assert.equal(result.status === 0, expected !== null, result.stdout + result.stderr)
+      if (expected) assert.ok(readFileSync(output, "utf8").includes(expected))
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+for (const [app, stem, step] of [
+  ["wallet", "web-wallet", "Assert preview pairing"],
+  ["campaign", "launch-campaign", "Assert the artifact was built for staging"],
+]) {
+  test(`${app}: publish rejects a changed pairing mode or missing paired URL before upload`, () => {
+    const script = runStep(workflow(`deploy-${stem}-preview`), step)
+    for (const [built, selected, hasPairedUrl, expected] of [
+      ["full", "full", true, true], ["standalone", "standalone", false, true],
+      ["full", "standalone", true, false], ["standalone", "full", true, false],
+      ["full", "full", false, false], [null, "full", true, false],
+    ]) {
+      const dir = mkdtempSync(join(tmpdir(), "preview-artifact-"))
+      try {
+        const pkg = `packages/${stem === "web-wallet" ? "web-wallet" : "launch-campaign-web"}`
+        const dist = join(dir, pkg, "dist")
+        mkdirSync(join(dist, "assets"), { recursive: true })
+        if (built !== null) writeFileSync(join(dist, "preview-mode.txt"), built + "\n")
+        const pairedUrl = app === "wallet" ? "https://pr-42.launch.staging.zk.money" : "https://wallet-pr-42.staging.zk.money"
+        writeFileSync(join(dist, "assets", "app.js"), [
+          "https://launch.staging.zk.money", '"staging.zk.money"', "oxidestaging.eth",
+          ...(hasPairedUrl ? [pairedUrl] : ["https://wallet.staging.zk.money"]),
+        ].join("\n"))
+        const result = spawnSync("bash", ["-eo", "pipefail", "-c", script], {
+          cwd: dir, encoding: "utf8",
+          env: {
+            ...process.env, PKG_DIR: pkg, PREVIEW_MODE: selected,
+            CAMPAIGN_URL: pairedUrl, PAIRED_WALLET_URL: pairedUrl,
+            VITE_SITE_ORIGIN: "https://launch.staging.zk.money", VITE_WALLET_URL: "https://wallet.staging.zk.money",
+            VITE_PASSKEY_RP_ID: "staging.zk.money", VITE_ENS_DOMAIN: "oxidestaging.eth",
+          },
+        })
+        assert.equal(result.status === 0, expected, JSON.stringify({ built, selected, hasPairedUrl }) + result.stdout + result.stderr)
+        if (expected) assert.equal(existsSync(join(dist, "preview-mode.txt")), false)
+      } finally { rmSync(dir, { recursive: true, force: true }) }
+    }
   })
 }
