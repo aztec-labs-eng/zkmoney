@@ -44,6 +44,8 @@ import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/tes
 import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
+  MockCurve3PoolAbi,
+  MockCurve3PoolBytecode,
   MockV3AggregatorAbi,
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
@@ -454,18 +456,54 @@ async function deploySwapOnWithdrawStack(
     [],
   )
   const router = routerAddress.toString() as Address
+  // The stable routes settle through Curve rather than the router, and the escrow prices its ETH
+  // route off a feed, so both are part of the address the escrow commits to.
+  const { address: threePoolAddress } = await deployL1Contract(
+    client,
+    MockCurve3PoolAbi,
+    MockCurve3PoolBytecode,
+    [],
+  )
+  const threePool = threePoolAddress.toString() as Address
+  const { address: ethUsdFeedAddress } = await deployL1Contract(
+    client,
+    MockV3AggregatorAbi,
+    MockV3AggregatorBytecode,
+    [8, SWAP_ETH_USD_PRICE],
+  )
+  const ethUsdFeed = ethUsdFeedAddress.toString() as Address
 
   const waitFor = async (hash: Hex) => {
     const receipt = await publicClient.waitForTransactionReceipt({ hash })
     if (receipt.status !== "success") throw new Error(`swap stack setup tx ${hash} reverted`)
   }
   for (const token of [usdc, usdt]) {
+    for (const holder of [router, threePool]) {
+      await waitFor(
+        await client.writeContract({
+          address: token,
+          abi: TestERC20Abi,
+          functionName: "mint",
+          args: [holder, SWAP_ROUTER_TOKEN_LIQUIDITY],
+        }),
+      )
+    }
+  }
+  await waitFor(
+    await client.writeContract({
+      address: threePool,
+      abi: MockCurve3PoolAbi,
+      functionName: "setCoins",
+      args: [dai, usdc, usdt],
+    }),
+  )
+  for (const tokenOut of [usdc, usdt]) {
     await waitFor(
       await client.writeContract({
-        address: token,
-        abi: TestERC20Abi,
-        functionName: "mint",
-        args: [router, SWAP_ROUTER_TOKEN_LIQUIDITY],
+        address: threePool,
+        abi: MockCurve3PoolAbi,
+        functionName: "setRate",
+        args: [tokenOut, SWAP_STABLE_RATE],
       }),
     )
   }
@@ -489,7 +527,7 @@ async function deploySwapOnWithdrawStack(
   return await deploySwapEscrowFactory(
     client,
     publicClient as Parameters<typeof deploySwapEscrowFactory>[1],
-    { dai, usdc, usdt, weth, router },
+    { dai, usdc, usdt, weth, router, threePool, ethUsdFeed },
   )
 }
 
