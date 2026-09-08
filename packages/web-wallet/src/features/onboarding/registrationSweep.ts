@@ -88,6 +88,8 @@ export interface ManualRegistrationSweepOptions {
   screen?: AddressScreener["screen"]
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  /** Progress the sweep makes before it reaches a channel stage, such as waiting out a name-claim refusal. */
+  onNotice?: (message: string) => void
 }
 
 /**
@@ -121,7 +123,7 @@ export async function manualRegistrationSweep(
     )
   }
 
-  const claim = await requireNameClaim(record, opts.keys)
+  const claim = await requireNameClaim(record, opts.keys, { onNotice: opts.onNotice })
 
   const balance = await publicClient.readContract({
     address: record.depositToken as Address,

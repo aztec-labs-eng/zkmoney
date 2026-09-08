@@ -1,6 +1,6 @@
 # The launch campaign's AWS resources (packages/launch-campaign-web): API, OG bucket + CDN, push
-# queue + worker, database, and their DNS. One root, three environments: `-var environment=dev|
-# staging|prod`. Each lives in its own AWS account, so every run pairs that account's credentials
+# queue + worker, database, the parallel S3 + CloudFront front end, and their DNS. One root, three
+# environments: `-var environment=dev|staging|prod`. Each lives in its own AWS account, so every run pairs that account's credentials
 # with its own injected backend state:
 #   terraform init \
 #     -backend-config=bucket=<state-bucket-in-that-account> \
@@ -23,8 +23,15 @@ terraform {
   }
 }
 
+# Staging and prod keep user emails and IPs in RDS, which must reside in the US. Dev's data lives in
+# Neon, so its AWS pieces stay in London.
+locals {
+  default_regions = { dev = "eu-west-2", staging = "us-east-1", prod = "us-east-1" }
+  region          = coalesce(var.aws_region, local.default_regions[var.environment])
+}
+
 provider "aws" {
-  region  = var.aws_region
+  region  = local.region
   profile = var.aws_profile
 
   default_tags {
@@ -37,7 +44,8 @@ provider "aws" {
   }
 }
 
-# CloudFront viewer certificates live in us-east-1; only the CDN pieces (cdn.tf) use this alias.
+# CloudFront viewer certificates live in us-east-1; the CDN (cdn.tf) and the parallel front end
+# (frontend.tf, invite.tf) certificates use this alias.
 provider "aws" {
   alias   = "us_east_1"
   region  = "us-east-1"
@@ -65,8 +73,10 @@ data "aws_caller_identity" "current" {
   }
 }
 
+# S3 names are global and a deleted name stays pinned to its old region for a while, so the region
+# is part of the derived name: recreating the bucket elsewhere never waits on the old name.
 locals {
-  bucket_name = coalesce(var.bucket_name, "zkmoney-launch-campaign-og-${var.environment}")
+  bucket_name = coalesce(var.bucket_name, "zkmoney-launch-campaign-og-${var.environment}-${local.region}")
 }
 
 resource "aws_s3_bucket" "og_images" {

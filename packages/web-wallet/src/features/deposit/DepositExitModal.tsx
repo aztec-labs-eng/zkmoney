@@ -98,6 +98,7 @@ export function DepositExitModal({
   const [action, setAction] = useState<ExitAction>(canSweep ? "sweep" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()
   const [submitUrl, setSubmitUrl] = useState<string>()
+  const [notice, setNotice] = useState<string>()
   const [txHash, setTxHash] = useState<Hex>()
 
   const typedValid = isAddress(destination)
@@ -117,6 +118,7 @@ export function DepositExitModal({
     setAction(next)
     setPhase("working")
     setStage(undefined)
+    setNotice(undefined)
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
     const opts = {
@@ -137,7 +139,7 @@ export function DepositExitModal({
         )
       }
       const keys = await reusePasskeyAccount(obsidionWallet, reg.l2Address)
-      return manualRegistrationSweep(reg, { keys, ...opts })
+      return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
       const hash =
@@ -319,7 +321,7 @@ export function DepositExitModal({
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <Spinner size={20} />
               <span style={{ fontSize: 15 }}>
-                {stage ? STAGE_LABEL[action][stage] : "Preparing…"}
+                {stage ? STAGE_LABEL[action][stage] : notice ?? "Preparing…"}
               </span>
             </div>
             {stage === "awaiting-browser" && submitUrl && (

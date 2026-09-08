@@ -5,12 +5,12 @@ output "bucket_name" {
 
 output "bucket_region" {
   description = "Set OG_IMAGE_S3_REGION to this on the Vercel project."
-  value       = var.aws_region
+  value       = local.region
 }
 
 output "public_base_url" {
   description = "What the app derives when OG_IMAGE_PUBLIC_BASE_URL is unset (direct S3); prefer cdn_url where the CDN is enabled."
-  value       = "https://${aws_s3_bucket.og_images.bucket}.s3.${var.aws_region}.amazonaws.com"
+  value       = "https://${aws_s3_bucket.og_images.bucket}.s3.${local.region}.amazonaws.com"
 }
 
 output "cdn_url" {
@@ -48,6 +48,16 @@ output "rds_master_secret_arn" {
   value       = local.rds_enabled ? aws_db_instance.campaign[0].master_user_secret[0].secret_arn : null
 }
 
+output "rds_proxy_auth_secret_name" {
+  description = "Secret to populate manually with the database username and password; null on dev."
+  value       = local.rds_enabled ? aws_secretsmanager_secret.db_proxy_auth[0].name : null
+}
+
+output "rds_proxy_endpoint" {
+  description = "IAM-authenticated endpoint when the proxy exists; its presence does not indicate active traffic."
+  value       = local.rds_proxy_enabled ? aws_db_proxy.campaign[0].endpoint : null
+}
+
 output "ci_deploy_role_arn" {
   description = "Set the AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_<ENV> repo secret to this; GitHub Actions assumes it via OIDC for code-only Lambda deploys (null on prod)."
   value       = local.ci_deploy_enabled ? aws_iam_role.ci_deploy[0].arn : null
@@ -56,6 +66,41 @@ output "ci_deploy_role_arn" {
 output "bastion_instance_id" {
   description = "SSM target for the operator DB tunnel (aws ssm start-session, README's database section); null on dev."
   value       = local.rds_enabled ? aws_instance.bastion[0].id : null
+}
+
+output "site_url" {
+  description = "The parallel AWS front end (frontend.tf); the custom hostname when set, else the CloudFront one."
+  value       = "https://${local.site_host}"
+}
+
+output "invite_url" {
+  description = "The parallel bare-domain invite host (invite.tf), or null when disabled."
+  value       = local.invite_enabled ? "https://${local.invite_domain}" : null
+}
+
+output "frontend_bucket_name" {
+  description = "Private bucket the front-end bundle is published to (README's publish steps)."
+  value       = aws_s3_bucket.frontend.id
+}
+
+output "frontend_distribution_id" {
+  description = "CloudFront distribution of the parallel front end, for invalidations after a publish."
+  value       = aws_cloudfront_distribution.frontend.id
+}
+
+output "frontend_preview_url_pattern" {
+  description = "Stable staging-backed PR preview pattern, or null where previews are disabled."
+  value       = local.preview_enabled ? "https://pr-<number>.${local.preview_host_zone}" : null
+}
+
+output "frontend_preview_distribution_id" {
+  description = "Shared staging-backed PR preview distribution, or null where previews are disabled."
+  value       = local.preview_enabled ? aws_cloudfront_distribution.frontend_preview[0].id : null
+}
+
+output "frontend_auth_kvs_arn" {
+  description = "KeyValueStore holding the edge secrets (basic-auth, origin-secret); written out-of-band, see README."
+  value       = aws_cloudfront_key_value_store.frontend_auth.arn
 }
 
 output "api_endpoint" {

@@ -10,6 +10,7 @@ import {
   DOMAIN_SIGN_PREIMAGE,
   isClaimConflict,
   PAYMASTER_SPONSOR_PREIMAGE,
+  withClaimRetry,
   sponsorRequestFingerprint,
   type SponsorResponse,
   type UserOpJson,
@@ -78,6 +79,85 @@ describe("claim refusal classifiers", () => {
     expect(isClaimConflict(refusal(409, "name_reserved"))).toBe(false)
     expect(isClaimConflict(refusal(503, "claim_conflict"))).toBe(false)
     expect(isClaimConflict(new Error("claim_conflict"))).toBe(false)
+  })
+})
+
+describe("withClaimRetry", () => {
+  const refusal = (status: number, reason: string, retryAfterSec?: number) =>
+    new AccountServiceError(status, "refused", { error: "refused", reason }, retryAfterSec)
+
+  // A virtual clock: the budget is spent by the naps the retry itself asks for, so a test never
+  // waits and the attempt count is exactly what the budget pays for.
+  const virtualClock = () => {
+    let ms = 0
+    return {
+      now: () => ms,
+      sleep: async (by: number) => {
+        ms += by
+      },
+    }
+  }
+
+  it("waits out a claim_conflict and returns the claim the retry wins", async () => {
+    const clock = virtualClock()
+    const onWait = vi.fn()
+    const attempt = vi
+      .fn()
+      .mockRejectedValueOnce(refusal(409, "claim_conflict"))
+      .mockRejectedValueOnce(refusal(409, "claim_conflict"))
+      .mockResolvedValueOnce("claim")
+
+    expect(await withClaimRetry(attempt, { ...clock, onWait })).toBe("claim")
+    expect(attempt).toHaveBeenCalledTimes(3)
+    expect(onWait.mock.calls).toEqual([["claim_conflict"]])
+  })
+
+  it("waits out the other two self-clearing refusals", async () => {
+    for (const reason of ["claim_inflight", "claim_superseded"]) {
+      const attempt = vi
+        .fn()
+        .mockRejectedValueOnce(refusal(409, reason))
+        .mockResolvedValueOnce("ok")
+      expect(await withClaimRetry(attempt, virtualClock())).toBe("ok")
+      expect(attempt).toHaveBeenCalledTimes(2)
+    }
+  })
+
+  it("fails fast on every terminal refusal, spending no wait on it", async () => {
+    const terminal = [
+      refusal(409, "name_reserved"),
+      refusal(403, "name_blocked"),
+      refusal(429, "claim_attempts_exhausted", 600),
+      new Error("network down"),
+    ]
+    for (const err of terminal) {
+      const onWait = vi.fn()
+      const attempt = vi.fn().mockRejectedValue(err)
+      await expect(withClaimRetry(attempt, { ...virtualClock(), onWait })).rejects.toBe(err)
+      expect(attempt).toHaveBeenCalledTimes(1)
+      expect(onWait).not.toHaveBeenCalled()
+    }
+  })
+
+  it("surfaces the refusal that outlasted the budget, so the caller can name the hold", async () => {
+    const err = refusal(409, "claim_conflict")
+    const attempt = vi.fn().mockRejectedValue(err)
+
+    await expect(withClaimRetry(attempt, virtualClock())).rejects.toBe(err)
+    // Backoff doubles from 400ms to a 6s cap, so the default budget buys a bounded handful.
+    expect(attempt.mock.calls.length).toBeGreaterThan(4)
+    expect(attempt.mock.calls.length).toBeLessThan(15)
+  })
+
+  it("never starts a wait it cannot finish inside the budget", async () => {
+    const attempt = vi.fn().mockRejectedValue(refusal(409, "claim_inflight", 600))
+    const onWait = vi.fn()
+
+    await expect(withClaimRetry(attempt, { ...virtualClock(), onWait })).rejects.toMatchObject({
+      status: 409,
+    })
+    expect(attempt).toHaveBeenCalledTimes(1)
+    expect(onWait).not.toHaveBeenCalled()
   })
 })
 
