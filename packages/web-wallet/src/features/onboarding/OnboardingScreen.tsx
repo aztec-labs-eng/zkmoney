@@ -1229,14 +1229,20 @@ export function OnboardingScreen({
           title={termsFree ? "Activate account" : "Get instant access"}
           deadline={untilHint}
           onClose={!termsBusy && gateDismissible ? () => steerToInvite() : undefined}
-          payment={{
-            chainLabel,
-            minimum: amounts.minimum,
-            fee: amounts.fee,
-            free: termsFree,
-            tokenSymbol: WALLET_TOKEN_SYMBOL,
-            tokenDecimals: tokenDecimalsForNetwork(config.network),
-          }}
+          // One thing at a time, as on the pending step: the terms stand aside while the passkey
+          // runs, and come back under the deposit address the claim returns.
+          payment={
+            step === "create"
+              ? undefined
+              : {
+                  chainLabel,
+                  minimum: amounts.minimum,
+                  fee: amounts.fee,
+                  free: termsFree,
+                  tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  tokenDecimals: tokenDecimalsForNetwork(config.network),
+                }
+          }
           notices={
             <>
               {step === "create" && <IosFloorNotice />}
