@@ -32,8 +32,8 @@ import { computeRecipientHash } from "@oxide/oxide-lib/content_hash.js"
 import {
   OxidePortalEventsAbi,
   SIPAAbi,
-  DepositFeeStoreAbi,
-  DepositFeeStoreBytecode,
+  DepositSIPAAbi,
+  DepositSIPABytecode,
   SubsidyManagerAbi,
   SubsidyManagerBytecode,
   MockV3AggregatorAbi,
@@ -81,8 +81,10 @@ const UNCLAIMED_DEPOSIT = 200_000_000_000_000_000n
 // prove-ceiling, so at freeze the claim exists solely in erased history. Separate identity — his
 // claim must not touch the alpha account's note set. His deposit arrives through a REAL SIPA
 // sweep (deployed via the Registry, swept into the Pool), so this is the NET amount the Sweep
-// log carries; the gross funding adds the DepositFeeStore fee on top.
+// log carries; the gross funding adds the implementation's sweep fee on top.
 const DAVE_DEPOSIT = 150_000_000_000_000_000n
+/** The sweep fee this seed's deposit implementation is deployed with. */
+const SEED_DEPOSIT_FEE = 500_000_000_000_000_000n
 const DAVE_TRANSFER_HUMAN = "0.05"
 // Unprocessed absorption ("erin"): deposited under the ceiling; inbox subtree closed via cheat,
 // absorption never proven. Recipient is the alpha account (she never claims — no extra identity).
@@ -375,11 +377,14 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
         account: oxideStack.relayerWallet.account!,
         chain: oxideStack.relayerWallet.chain,
       }
-      const feeStore = await deployContract(
+      // The sweep fee is a constructor immutable on the implementation, so the seed reads it off
+      // the same implementation its SIPAs derive against.
+      const depositImplementation = await deployContract(
         oxideStack.relayerWallet,
         oxideStack.publicClient,
-        DepositFeeStoreAbi,
-        DepositFeeStoreBytecode,
+        DepositSIPAAbi,
+        DepositSIPABytecode,
+        [oxideStack.l1Deployment.pool as Address, SEED_DEPOSIT_FEE],
       )
       const priceFeed = await deployContract(
         oxideStack.relayerWallet,
@@ -402,10 +407,9 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
         relayerAddr,
       )
       const depositFee = (await oxideStack.publicClient.readContract({
-        address: feeStore.toString() as Address,
-        abi: DepositFeeStoreAbi,
+        address: depositImplementation.toString() as Address,
+        abi: DepositSIPAAbi,
         functionName: "depositFee",
-        args: [oxideStack.l1Deployment.testToken as Address],
       })) as bigint
       const daveGross = DAVE_DEPOSIT + depositFee
 

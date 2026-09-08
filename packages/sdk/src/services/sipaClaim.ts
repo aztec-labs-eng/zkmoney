@@ -21,7 +21,6 @@ import {
   computeSiloedDepositMessageNullifier,
 } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import {
-  DepositFeeStoreAbi,
   SIPAAbi,
   OxidePortalEventsAbi,
   encodeDeploySIPA,
@@ -292,7 +291,7 @@ export async function readDepositMessageKey(
 export interface SipaFundingStatus {
   /** The SIPA's current `token` balance. */
   balance: bigint
-  /** `DepositFeeStore.depositFee(token)` — a sweep hard-reverts unless balance > fee. */
+  /** The implementation's `depositFee()` — a sweep hard-reverts unless balance > fee. */
   fee: bigint
   sweepable: boolean
 }
@@ -304,12 +303,13 @@ export interface SipaFundingStatus {
  * portal — and it is that FORWARDED amount the per-transaction cap measures. `recoverERC20` is the
  * only exit outside the window. `balance = 0` after a sweep is normal.
  *
- * `params.fee` supplies the floor when the caller already holds it — a per-token
- * parameter, so one read serves any number of SIPAs.
+ * `implementation` is the SIPA's intent implementation — the one the address commits to, whose
+ * `depositFee()` the sweep charges. `params.fee` supplies the floor when the caller already holds
+ * it, so one read serves every SIPA of that implementation.
  */
 export async function readSipaFundingStatus(
   publicClient: PublicClient,
-  params: { sipa: Address; token: Address; depositFeeStore: Address; fee?: bigint },
+  params: { sipa: Address; token: Address; implementation: Address; fee?: bigint },
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
     publicClient.readContract({
@@ -318,27 +318,29 @@ export async function readSipaFundingStatus(
       functionName: "balanceOf",
       args: [params.sipa],
     } as never) as Promise<bigint>,
-    params.fee ?? readDepositFee(publicClient, params.depositFeeStore, params.token),
+    params.fee ?? readDepositFee(publicClient, params.implementation),
   ])
   return { balance, fee, sweepable: balance > fee && balance - fee <= TX_AMOUNT_CAP }
 }
 
 /**
- * The protocol deposit-fee floor for `token`. The receive UX pre-checks
- * `amount > fee` before any send — `Pool.relayedDeposit` hard-reverts at or
- * below it, and a third-party sender has no client guard, which is why the
- * recovery affordance exists.
+ * The deposit fee an intent implementation charges — a `SIPABase` immutable, so each intent family
+ * prices its own sweep and a registration (which registers a name on the way through) costs more
+ * than a plain deposit. The receive UX pre-checks `amount > fee` before any send: a sweep at or
+ * below it hard-reverts, and a third-party sender has no client guard, which is why the recovery
+ * affordance exists.
+ *
+ * Read off the IMPLEMENTATION, never a clone: the quote a payer is shown exists before any SIPA is
+ * deployed, and a clone only delegatecalls back to this same immutable.
  */
 export async function readDepositFee(
   publicClient: PublicClient,
-  depositFeeStore: Address,
-  token: Address,
+  implementation: Address,
 ): Promise<bigint> {
   return (await publicClient.readContract({
-    address: depositFeeStore,
-    abi: DepositFeeStoreAbi,
+    address: implementation,
+    abi: SIPAAbi,
     functionName: "depositFee",
-    args: [token],
   } as never)) as bigint
 }
 
@@ -469,7 +471,6 @@ export function buildRegistrationSweepCall(params: {
   token: Address
   /** Credited the pool tip — the user's own L1 address for a self-sweep. */
   relayer: Address
-  subsidyManager: Address
   multicall3?: Address
 }): SipaSweepCall {
   return buildSipaSweepCall({
@@ -480,7 +481,6 @@ export function buildRegistrationSweepCall(params: {
     sweepArgs: {
       token: params.token,
       relayer: params.relayer,
-      subsidyManager: params.subsidyManager,
       intentData: params.registrationData,
       proofs: encodeRegistrationProofs({
         consentSig: params.consentSig,

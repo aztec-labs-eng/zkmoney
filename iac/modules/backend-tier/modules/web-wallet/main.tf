@@ -152,7 +152,7 @@ resource "aws_cloudfront_response_headers_policy" "security" {
     }
     items {
       header   = "Permissions-Policy"
-      value    = "camera=(), microphone=(), geolocation=(), payment=()"
+      value    = "camera=(self), microphone=(), geolocation=(), payment=()"
       override = true
     }
   }
