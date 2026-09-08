@@ -877,6 +877,7 @@ export const usePaylinkEmail = () => {
           action: PaylinkActionEnum.CLAIM_BACK,
           flavor: "email",
           token: usedToken,
+          payToEmailSecret: secretStr,
           obsidionAccountAddress: accountStr,
           tokenAddress: walletAsset?.address,
         })

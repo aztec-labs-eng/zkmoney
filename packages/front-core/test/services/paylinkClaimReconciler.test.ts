@@ -5,7 +5,10 @@ import {
   markPaylinkMigrated,
   type ReconcilerStorage,
 } from "../../src/core/services/paylink/PaylinkClaimReconciler"
-import { markRefundInFlight, clearRefundInFlight } from "../../src/core/services/paylink/refundInFlight"
+import {
+  markRefundInFlight,
+  clearRefundInFlight,
+} from "../../src/core/services/paylink/refundInFlight"
 import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import type { PaylinkTransaction, Transaction } from "../../src/types"
 
@@ -23,7 +26,7 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     fromClaimable: 1000,
     untilClaimable: 2000,
     ...overrides,
-  }) as PaylinkTransaction
+  } as PaylinkTransaction)
 
 // In-memory storage mirroring TransactionStorage.updateTransaction semantics:
 // find-by-predicate, mutate in place, return whether a row matched.
@@ -44,7 +47,10 @@ function makeStorage(rows: Transaction[]): ReconcilerStorage & { rows: Transacti
 
 // Resolves spent=true for any row whose txHash is in `spent`.
 const spentCheck = (spent: string[]) =>
-  vi.fn(async (rows: PaylinkTransaction[]) => new Map(rows.map((r) => [r.txHash, spent.includes(r.txHash)])))
+  vi.fn(
+    async (rows: PaylinkTransaction[]) =>
+      new Map(rows.map((r) => [r.txHash, spent.includes(r.txHash)])),
+  )
 
 let claimed: string[]
 let demoted: string[]
@@ -84,6 +90,35 @@ describe("PaylinkClaimReconciler", () => {
     await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile()
     expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBeUndefined()
     expect(claimed).toEqual([])
+  })
+
+  // Persist-error / app-kill window: refund mined, `isRefunded` never landed, in-flight guard gone.
+  // The pre-submit CLAIM_BACK row is the only surviving refund signal.
+  it("a spent PAY row with a live CLAIM_BACK sibling is not a claim", async () => {
+    const refundRow = row({
+      action: "Claim Back",
+      emailPaymentAction: "Claim Back",
+      status: "pending",
+      txHash: "0xrefund",
+    })
+    const storage = makeStorage([row(), refundRow])
+    const checkSpent = spentCheck(["0xrow"])
+    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile()
+    expect(checkSpent).not.toHaveBeenCalled()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBeUndefined()
+    expect(claimed).toEqual([])
+  })
+
+  it("a failed CLAIM_BACK sibling (never submitted) does not suppress claim detection", async () => {
+    const refundRow = row({
+      action: "Claim Back",
+      emailPaymentAction: "Claim Back",
+      status: "failed",
+    })
+    const storage = makeStorage([row(), refundRow])
+    await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBe(true)
+    expect(claimed).toEqual(["0xrow"])
   })
 
   it("a completed refund (paylink scrubbed) is filtered out before classification", async () => {
@@ -161,9 +196,10 @@ describe("PaylinkClaimReconciler", () => {
 
   it("reconcileTxHash rechecks only the targeted row", async () => {
     const storage = makeStorage([row({ txHash: "0xa" }), row({ txHash: "0xb" })])
-    await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xa", "0xb"]), storage }).reconcileTxHash(
-      "0xa",
-    )
+    await new PaylinkClaimReconciler({
+      checkSpent: spentCheck(["0xa", "0xb"]),
+      storage,
+    }).reconcileTxHash("0xa")
     expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBe(true)
     expect((storage.rows[1] as PaylinkTransaction).isClaimed).toBeUndefined()
     expect(claimed).toEqual(["0xa"])
@@ -202,7 +238,10 @@ describe("markPaylinkMigrated", () => {
   })
 
   it("refuses to flip a row already claimed or refunded", async () => {
-    const storage = makeStorage([row({ txHash: "0xa", isClaimed: true }), row({ txHash: "0xb", isRefunded: true })])
+    const storage = makeStorage([
+      row({ txHash: "0xa", isClaimed: true }),
+      row({ txHash: "0xb", isRefunded: true }),
+    ])
     expect(await markPaylinkMigrated("0xa", storage)).toBe(false)
     expect(await markPaylinkMigrated("0xb", storage)).toBe(false)
     expect((storage.rows[0] as PaylinkTransaction).isMigrated).toBeUndefined()

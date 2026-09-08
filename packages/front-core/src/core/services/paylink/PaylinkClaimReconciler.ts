@@ -1,4 +1,6 @@
 import type { PaylinkTransaction, Transaction } from "src/types"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { TRANSACTION_STATUS } from "../transactions/constants"
 import { TransactionStorage } from "../../storages/TransactionStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 import { globalEventEmitter } from "../GlobalEventEmitter"
@@ -16,7 +18,11 @@ import { logger } from "src/utils/logger"
  * no local refund signal is present. The candidate filter (and the serialized
  * write predicate) exclude rows that are already refunded or have a refund in
  * flight; completed refunds are excluded for free because the refund flow scrubs
- * the row's `paylink` (and a candidate must carry a decodable `paylink`).
+ * the row's `paylink` (and a candidate must carry a decodable `paylink`). A PAY
+ * row with a live CLAIM_BACK sibling (same secret) is also excluded: that row is
+ * persisted before the refund is submitted, so it covers the window where the
+ * refund mined but `isRefunded` (written post-mine) never landed and the
+ * in-memory in-flight guard was lost to a persist error or an app kill.
  *
  * `isClaimed` is written monotonically and the `paylinkClaimed` event fires only
  * on the genuine unclaimed -> claimed transition (the serialized update returns
@@ -52,12 +58,27 @@ function isPaylinkRow(tx: Transaction): tx is PaylinkTransaction {
   return (tx as PaylinkTransaction).emailPaymentAction !== undefined
 }
 
+/** Secrets with a durable refund started: a CLAIM_BACK row that did not fail before submit. */
+function refundStartedSecrets(rows: PaylinkTransaction[]): Set<string> {
+  const out = new Set<string>()
+  for (const r of rows) {
+    if (
+      r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK &&
+      r.payToEmailSecret &&
+      r.status !== TRANSACTION_STATUS.FAILED
+    ) {
+      out.add(r.payToEmailSecret)
+    }
+  }
+  return out
+}
+
 /**
  * A creator PAY row eligible for a claim recheck: not already claimed/refunded/migrated,
- * not mid-refund, still carrying the refund material, and with a confirmed
- * create `txHash`.
+ * not mid-refund (in memory or via a durable CLAIM_BACK sibling), still carrying the
+ * refund material, and with a confirmed create `txHash`.
  */
-function isCandidate(row: PaylinkTransaction): boolean {
+function isCandidate(row: PaylinkTransaction, refundStarted: Set<string>): boolean {
   return (
     row.emailPaymentAction === "Pay To Email" &&
     !row.isClaimed &&
@@ -67,7 +88,8 @@ function isCandidate(row: PaylinkTransaction): boolean {
     !!row.taggingSecret &&
     !!row.payToEmailSecret &&
     !!row.txHash &&
-    !isRefundInFlight(row.payToEmailSecret)
+    !isRefundInFlight(row.payToEmailSecret) &&
+    !refundStarted.has(row.payToEmailSecret)
   )
 }
 
@@ -156,8 +178,9 @@ export class PaylinkClaimReconciler {
   public async reconcile(): Promise<void> {
     try {
       const rows = (await this.storage.getTransactions()).filter(isPaylinkRow)
+      const refundStarted = refundStartedSecrets(rows)
       await this.reconcileCandidates(
-        rows.filter(isCandidate),
+        rows.filter((r) => isCandidate(r, refundStarted)),
         rows.filter(isClaimedRecheckCandidate),
       )
     } catch (error) {
@@ -168,9 +191,9 @@ export class PaylinkClaimReconciler {
   /** Recheck a single row by `txHash` (the detail-open / tap path). Never throws. */
   public async reconcileTxHash(txHash: string): Promise<void> {
     try {
-      const row = (await this.storage.getTransactions())
-        .filter(isPaylinkRow)
-        .find((r) => r.txHash === txHash && isCandidate(r))
+      const rows = (await this.storage.getTransactions()).filter(isPaylinkRow)
+      const refundStarted = refundStartedSecrets(rows)
+      const row = rows.find((r) => r.txHash === txHash && isCandidate(r, refundStarted))
       if (row) await this.reconcileCandidates([row])
     } catch (error) {
       logger.warn("[PaylinkClaimReconciler] reconcileTxHash failed:", txHash, error)
