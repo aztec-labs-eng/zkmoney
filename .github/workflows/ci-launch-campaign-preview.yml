@@ -43,11 +43,15 @@ jobs:
     env:
       VITE_SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
       # A PR that previews both apps hands off to its own wallet, not to the canonical staging one
-      # — otherwise the hand-off leaves this PR's code the moment the user continues. `ui` is the
-      # wallet preview's own opt-in label, so it is what says a paired host exists; without it the
-      # staging wallet stays the destination, as before.
+      # — otherwise the hand-off leaves this PR's code the moment the user continues. A destination
+      # that never publishes is worse than the canonical one, so this asks for every condition the
+      # wallet's own publish gate asks for and that is knowable here: both previews opted in, and a
+      # base that gate accepts. Anything short of that keeps the staging wallet, as before.
       VITE_WALLET_URL: >-
         ${{ (contains(github.event.pull_request.labels.*.name, 'ui') &&
+        contains(github.event.pull_request.labels.*.name, 'vercel-deploy') &&
+        (github.event.pull_request.base.ref == github.event.repository.default_branch ||
+        startsWith(github.event.pull_request.base.ref, 'feature/')) &&
         vars.WEB_WALLET_PREVIEW_HOST_ZONE != '') && format('https://wallet-pr-{0}.{1}',
         github.event.pull_request.number, vars.WEB_WALLET_PREVIEW_HOST_ZONE) ||
         vars.LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL }}

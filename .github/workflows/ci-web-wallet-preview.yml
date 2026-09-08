@@ -151,12 +151,16 @@ jobs:
       # The other half of the pair: the wallet's bridge page accepts key material from exactly one
       # origin, and a preview that names the canonical staging campaign can never hear from it —
       # that campaign hands off to the canonical wallet. A PR previewing both apps names its own
-      # campaign preview instead. `vercel-deploy` is that preview's opt-in label, so it is what says
-      # a paired host exists; without it no campaign origin is baked, exactly as before. The zone is
-      # the campaign's own site origin, which is the parent of every pr-<n> preview host.
+      # campaign preview instead. Both opt-ins are required: naming a campaign that never publishes
+      # would leave the bridge waiting on an origin that cannot answer, and a wallet asking an
+      # absent campaign to vouch for a passkey fails louder than one that never asks. Without both
+      # labels no campaign origin is baked, exactly as before. The zone is the campaign's own site
+      # origin, which is the parent of every pr-<n> preview host.
       - name: Resolve the paired campaign preview
         env:
-          PAIRED: ${{ contains(github.event.pull_request.labels.*.name, 'vercel-deploy') }}
+          PAIRED: >-
+            ${{ contains(github.event.pull_request.labels.*.name, 'vercel-deploy') &&
+            contains(github.event.pull_request.labels.*.name, 'ui') }}
           SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
