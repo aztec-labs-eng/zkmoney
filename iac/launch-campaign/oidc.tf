@@ -1,15 +1,11 @@
-# CI deploy identity: GitHub Actions assumes a per-env role via OIDC to push new Lambda code
-# (deploy-launch-campaign.yml's deploy-backend-dev / deploy-backend-staging jobs) and to publish the
-# front-end bundle (publish-launch-campaign-frontend.yml). Code-only on purpose: the role can update
-# and invoke the two functions, write the front-end bucket, invalidate its distribution and read the
-# SSM facts, nothing else, so CI never touches Terraform state; infra changes stay operator-applied
-# through tf.sh. Two subjects per role: the
-# default-branch ref for the backend jobs (staging's runs on pushes to next, dev's off a
-# workflow_run whose token also carries the default branch as its ref), and the GitHub environment
-# `launch-campaign-<env>` for the front-end publish job, which runs inside that environment (an
-# environment replaces the ref in the OIDC subject; the environment's own branch policy is `next`).
-# Only workflow definitions merged to next can assume either role; the launch-campaign-deploy-dev
-# label gates the dev jobs. Prod has no role.
+# CI deploy identity: GitHub Actions assumes a per-env role via OIDC to push Lambda code and publish
+# the canonical or preview front end. Code-only on purpose: the role can update and invoke the two
+# functions, write the front-end bucket, invalidate the canonical distribution, delete only preview
+# objects, and read SSM facts. CI never touches Terraform state; infrastructure changes stay
+# operator-applied through tf.sh. Two subjects per role cover the default next branch and the
+# `launch-campaign-<env>` GitHub environment used by the front-end jobs. The dev role is currently
+# unused by CI; staging's backend job runs on pushes to next and its front-end jobs use the staging
+# environment. Prod has no role.
 
 locals {
   ci_deploy_enabled = contains(["dev", "staging"], var.environment)
@@ -93,6 +89,12 @@ resource "aws_iam_role_policy" "ci_deploy" {
         Effect   = "Allow"
         Action   = ["s3:PutObject", "s3:GetObject"]
         Resource = "${aws_s3_bucket.frontend.arn}/*"
+      },
+      {
+        # cleanup-launch-campaign-preview.yml; canonical root objects remain undeletable by CI.
+        Effect   = "Allow"
+        Action   = "s3:DeleteObject"
+        Resource = "${aws_s3_bucket.frontend.arn}/previews/*"
       },
       {
         # The invalidation that makes a new index.html visible, and the wait on it.

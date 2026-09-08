@@ -42,6 +42,16 @@ export function cacheControl(key: string): string {
   return "no-cache, must-revalidate"
 }
 
+/** A preview is a staging-only bundle under a deterministic per-PR prefix. The handle is also the
+ * left-most label of its CloudFront hostname, so accepting anything else would let CI write or
+ * report an arbitrary location. */
+export function previewKeyPrefix(handle: string | undefined, env: string): string {
+  if (!handle) return ""
+  if (env !== "staging") throw new Error("front-end previews are staging-only")
+  if (!/^pr-\d+$/.test(handle)) throw new Error(`preview handle '${handle}' must match pr-<number>`)
+  return `previews/${handle}/`
+}
+
 /**
  * A bundle built without the environment's VITE_ variables carries the local dev origin in
  * index.html and signs the wrong SIWE domain; refuse it before it can reach a viewer. The expected

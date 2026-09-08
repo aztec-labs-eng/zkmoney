@@ -157,7 +157,8 @@ jobs:
               '',
               'Runs against staging\'s live backend and **deployed** contracts — Noir or backend',
               'API changes in this PR are not reflected. PXE and browser proving are enabled;',
-              'each preview origin needs a fresh wallet. X/Google sign-in will not complete here.',
+              'wallet data is stored per origin. X sign-in will not complete here; Google sign-in',
+              'requires this preview\'s /auth/google/callback URL to be registered on the OAuth client.',
             ].join('\n');
             const number = Number(process.env.PR_NUMBER);
             const comments = await github.paginate(github.rest.issues.listComments, {
