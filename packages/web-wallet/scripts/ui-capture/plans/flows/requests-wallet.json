@@ -37,49 +37,5 @@
   ],
   "finalScreenshot": false,
   "bootstrap": "/?demo=activity&flowFixture=success&flowEntry=request",
-  "recordHoldMs": 0,
-  "audit": {
-    "id": "requests-wallet",
-    "evidenceClass": "simulated-service-ui",
-    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
-    "profiles": {
-      "full": [
-        "phones",
-        "390x667-dark-insets"
-      ],
-      "design-corrections": [
-        "390x667-dark",
-        "390x844-dark",
-        "390x844-light",
-        "402x879-dark",
-        "402x879-light",
-        "390x667-light",
-        "390x667-dark-insets"
-      ]
-    },
-    "checks": [
-      {
-        "id": "send-12",
-        "description": "Incoming request enters applicable amount/confirmation state",
-        "limits": "Fixed-amount request handoff; signed-in any-amount form still needs a plan.",
-        "inheritedLimits": "Fixed-amount request handoff; signed-in any-amount form still needs a plan.",
-        "files": [
-          "request-review.png",
-          "result.png",
-          "signing.png"
-        ]
-      },
-      {
-        "id": "requestlanding-13",
-        "description": "Existing wallet validated contact-send handoff",
-        "limits": "Real packet validation/navigation then simulated send.",
-        "inheritedLimits": "Real packet validation/navigation then simulated send.",
-        "files": [
-          "request-review.png",
-          "result.png",
-          "signing.png"
-        ]
-      }
-    ]
-  }
+  "recordHoldMs": 0
 }

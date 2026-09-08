@@ -104,23 +104,5 @@
       "state": "Verified contact saved and opened"
     }
   ],
-  "finalScreenshot": false,
-  "audit": {
-    "id": "shell-contact-search",
-    "evidenceClass": "fixture-ui",
-    "limitations": "Existing local demo stores and Contacts registry fixtures; Share uses production mint and codec. No registry/chain completion or physical QR proof.",
-    "profiles": {
-      "full": [
-        "phones"
-      ],
-      "design-corrections": [
-        "390x667-dark",
-        "390x844-dark",
-        "390x844-light",
-        "402x879-dark",
-        "402x879-light",
-        "390x667-light"
-      ]
-    }
-  }
+  "finalScreenshot": false
 }

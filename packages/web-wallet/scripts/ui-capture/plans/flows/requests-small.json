@@ -33,27 +33,5 @@
       "state": "Fee exceeds the requested0.5DAI"
     }
   ],
-  "finalScreenshot": false,
-  "audit": {
-    "id": "requests-small",
-    "evidenceClass": "simulated-service-ui",
-    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
-    "profiles": {
-      "full": [
-        "phones"
-      ]
-    },
-    "checks": [
-      {
-        "id": "requestlanding-16",
-        "description": "Fee exceeds request warning",
-        "limits": "Valid 0.5 DAI packet with 1 DAI fee; plan reaches the fee-exceeds-request text before screenshot. Distinct from request-warning.png tag mismatch.",
-        "inheritedLimits": "Valid 0.5 DAI packet with 1 DAI fee; plan reaches the fee-exceeds-request text before screenshot. Distinct from request-warning.png tag mismatch.",
-        "files": [
-          "external-wallet.png",
-          "fee-warning.png"
-        ]
-      }
-    ]
-  }
+  "finalScreenshot": false
 }

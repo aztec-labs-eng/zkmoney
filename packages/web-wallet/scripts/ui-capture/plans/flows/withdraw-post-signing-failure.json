@@ -97,23 +97,5 @@
   ],
   "finalScreenshot": false,
   "path": "/withdraw?flowFixture=post-signing-failure",
-  "recordHoldMs": 0,
-  "audit": {
-    "id": "withdraw-post-signing-failure",
-    "evidenceClass": "simulated-service-ui",
-    "limitations": "Capture-only services with real pages, guards, stores and packet codecs. No real transaction, passkey, XMTP or backend completion. Preserve visitor confirmation-wait and withdrawal Confirming on Aztec meanings.",
-    "profiles": {
-      "full": [
-        "phones"
-      ],
-      "design-corrections": [
-        "390x667-dark",
-        "390x844-dark",
-        "390x844-light",
-        "402x879-dark",
-        "402x879-light",
-        "390x667-light"
-      ]
-    }
-  }
+  "recordHoldMs": 0
 }
