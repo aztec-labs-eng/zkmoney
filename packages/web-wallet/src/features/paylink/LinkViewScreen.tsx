@@ -7,7 +7,8 @@ import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { stashClaimLink } from "./claimStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
-import { decodeLink, emitLinkOpened, viewLink, type ViewLinkDeps } from "./sponsoredPaylink"
+import { decodeLink, emitLinkOpened, type ViewLinkDeps } from "./sponsoredPaylink"
+import { watchLink } from "./linkStatus"
 import type { PaymentLink } from "./types"
 
 /**
@@ -60,22 +61,21 @@ export function LinkViewScreen() {
   const [statusSettled, setStatusSettled] = useState(false)
   useEffect(() => {
     if (handoff || !decoded || !statusDeps) return
-    let cancelled = false
-    viewLink(statusDeps, fragment)
-      .then((l) => !cancelled && setStatus(l))
+    setStatusSettled(false)
+    return watchLink(
+      statusDeps,
+      fragment,
+      setStatus,
       // Transport failures keep the decoded view but tell the user the status is unverified.
-      .catch((e: unknown) => {
-        if (cancelled) return
+      (e: unknown) => {
         showReportableError(e, "paylink:status", {
           message: `Could not check the link's status: ${
             e instanceof Error ? e.message : String(e)
           }`,
         })
-      })
-      .finally(() => !cancelled && setStatusSettled(true))
-    return () => {
-      cancelled = true
-    }
+      },
+      () => setStatusSettled(true),
+    )
   }, [handoff, decoded, statusDeps, fragment])
 
   if (handoff) {

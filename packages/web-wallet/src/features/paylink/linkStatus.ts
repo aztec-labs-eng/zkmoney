@@ -14,6 +14,8 @@ export function watchLink(
   fragment: string,
   onLink: (link: PaymentLink) => void,
   onError: (e: unknown) => void,
+  /** Runs once reads stop, so another escrow registration can safely start. */
+  onSettled?: () => void,
 ): () => void {
   let cancelled = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -24,9 +26,15 @@ export function watchLink(
         onLink(link)
         if (link.status === "unclaimed" && link.claimableFrom == null && attempt < NOTE_RETRIES) {
           timer = setTimeout(() => read(attempt + 1), NOTE_RETRY_MS)
+        } else {
+          onSettled?.()
         }
       })
-      .catch((e: unknown) => !cancelled && onError(e))
+      .catch((e: unknown) => {
+        if (cancelled) return
+        onError(e)
+        onSettled?.()
+      })
   read(0)
   return () => {
     cancelled = true
