@@ -208,7 +208,7 @@ if [ "$NEEDS_DEPLOY" = "1" ]; then
   FORCE_DEPLOY=1
 fi
 
-# 0c. Bootstrap the Obsidion L2 contract set (FPCs, oidcKeyRegistry, ClaimFPC, PublicChecks) on top
+# 0c. Bootstrap the Obsidion L2 contract set (FPCs, oidcKeyRegistry, ClaimFPC) on top
 # of the oxide stack — deploy.ts requires that order (oxide first: ClaimFPC's config binds the oxide
 # manifest). One run:deploy covers the whole graph, funding included; it is idempotent against the
 # CHAIN (deterministic addresses + on-chain inventory), so a rerun self-heals partial deploys and a
