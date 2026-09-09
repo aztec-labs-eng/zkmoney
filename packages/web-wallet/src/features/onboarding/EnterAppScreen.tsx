@@ -12,6 +12,7 @@ import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   ADMISSION_UNAVAILABLE,
+  GRANTED_REGISTRATION,
   PasskeyRefusal,
   QUEUED_REGISTRATION,
   type RefusalState,
@@ -105,10 +106,9 @@ export function EnterAppScreen() {
     return query ? `/enter?${query}` : "/enter"
   }
 
-  const finish = async (
-    account: ObsidionAccount,
-    entered: { handle?: string; address: string },
-  ) => {
+  // A name is required, not optional: an account without one has no route it can pay for, so it
+  // never reaches the wallet at all.
+  const finish = async (account: ObsidionAccount, entered: { handle: string; address: string }) => {
     setObsidionAccount(account)
     await saveWalletIdentity({ ...entered, claimedAt: Date.now() })
     // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
@@ -174,26 +174,28 @@ export function EnterAppScreen() {
         accountRef.current = result.account
         setConfirming(true)
       } else {
-        // A recovered account with no name: the waitlist decides, and it decides for everyone.
-        // Which probe recognised the key says nothing about the person — it describes this attempt,
-        // and once an account has been recovered the resolver answers from the stored address
-        // instead, so a rule keyed on it would stop applying on the retry.
+        // A recovered account with no name has nothing to open — every route that moves money sits
+        // behind a registered name — so the way on is always the signup. The waitlist is asked to
+        // decide which of these is true, not whether to admit anyone, which is also why nothing
+        // here reads which probe recognised the key.
         const check = await checkAdmission(
           result.bootstrap,
           result.account.getAddress().toString(),
           "enter",
         )
-        if (check.status === "granted") {
-          await finish(result.account, { address: result.account.getAddress().toString() })
-        } else if (check.status === "queued") {
-          // A held tag whose turn has not come. The exit picks that reservation back up rather
-          // than starting a signup from nothing.
-          setRefusal({ name: QUEUED_REGISTRATION, message: queuedMessage(check.queuePosition) })
+        if (check.status === "unknown") {
+          // A key the waitlist has never seen: an ordinary signup, not a resumption.
+          toClaim()
         } else if (check.status === "unavailable") {
           setRefusal({ name: ADMISSION_UNAVAILABLE, message: "" })
         } else {
-          // A key the waitlist has never seen: an ordinary signup, not a resumption.
-          toClaim()
+          // Through the queue or still in it: either way a tag is held, and the exit picks that
+          // reservation back up rather than starting a signup from nothing.
+          setRefusal(
+            check.status === "granted"
+              ? { name: GRANTED_REGISTRATION, message: "" }
+              : { name: QUEUED_REGISTRATION, message: queuedMessage(check.queuePosition) },
+          )
         }
       }
     }, "enter").then(() => {
@@ -222,9 +224,9 @@ export function EnterAppScreen() {
     )
   }
 
-  // Leaving the queue card goes back to a signup already begun, not a new one: the tag is reserved
-  // under this account's own key, and the claim server is what settles that when it is submitted.
-  const resuming = refusal?.name === QUEUED_REGISTRATION
+  // These two cards leave for a signup already begun rather than a new one: the tag is reserved
+  // under this account's own key, and the claim server settles that when it is submitted.
+  const resuming = refusal?.name === QUEUED_REGISTRATION || refusal?.name === GRANTED_REGISTRATION
 
   if (refusal && !confirming) {
     return (
@@ -244,7 +246,7 @@ export function EnterAppScreen() {
                 data-testid="enter-cancel"
                 onClick={() => toClaim(resuming ? "?resume=1" : "")}
               >
-                {refusal.name === QUEUED_REGISTRATION ? "Continue signing up" : "Cancel sign-in"}
+                {resuming ? "Continue signing up" : "Cancel sign-in"}
               </button>
             }
           />

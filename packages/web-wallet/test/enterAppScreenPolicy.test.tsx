@@ -206,22 +206,29 @@ describe("EnterAppScreen refusals", () => {
     expect(navigatedToClaim()).toBe(false)
   })
 
-  it("a granted account with no name opens the wallet on the first attempt", async () => {
+  it("a granted account with no name is sent to finish signing up, not into the wallet", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     answers({ status: "granted" })
     await render()
-    expect(refused()).toBeNull()
-    expect(h.saveWalletIdentity).toHaveBeenCalledWith(expect.objectContaining({ address: L2 }))
+    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
+    expect(container.textContent).toContain("You're through the queue")
+    expect(container.textContent).not.toContain("still in line")
+    // Nothing without a name reaches the wallet: no identity is saved and nothing navigates itself.
+    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
     expect(navigatedToClaim()).toBe(false)
+
+    await act(async () => byTestId("enter-cancel")!.click())
+    await flush()
+    expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
   })
 
-  it("the wallet opens with no campaign asked when the gate is off", async () => {
+  it("a nameless account stays out of the wallet even with the gate switched off", async () => {
     h.getConfig.mockReturnValue({ rpId: "localhost", campaignUrl: "", admissionGate: false })
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     await render()
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(h.saveWalletIdentity).toHaveBeenCalledWith(expect.objectContaining({ address: L2 }))
-    expect(refused()).toBeNull()
+    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
   })
 
   it("a queued account is told its place in line and offered the way to skip it", async () => {
@@ -269,20 +276,19 @@ describe("EnterAppScreen refusals", () => {
     expect(navigatedToClaim()).toBe(true)
   })
 
-  it("a second attempt enters on the cached grant without asking the campaign again", async () => {
+  it("a second attempt reads the cached grant rather than asking the campaign again", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     answers({ status: "granted" })
     await render()
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
 
     act(() => root.unmount())
     root = createRoot(container)
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     await render()
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(h.saveWalletIdentity).toHaveBeenCalledTimes(2)
-    expect(refused()).toBeNull()
+    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
   })
 
   it("an anchor that could not answer is reported and still keeps the user off /claim", async () => {
@@ -404,11 +410,13 @@ describe("EnterAppScreen chooser", () => {
  */
 describe("EnterAppScreen account switch", () => {
   const assign = vi.fn()
-  const commits = (id: string) =>
+  const commits = (id: string, result: unknown = nameless()) =>
     h.enterWithPasskey.mockImplementationOnce(async () => {
       localStorage.setItem("webwallet.storageId", id)
-      return nameless()
+      return result
     })
+  /** A recovery that names its account, the one outcome that reaches the wallet. */
+  const named = { entered: true, handle: "alice", address: L2, account: {} }
 
   beforeEach(() => {
     assign.mockClear()
@@ -418,8 +426,7 @@ describe("EnterAppScreen account switch", () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it("continues in place when recovery finds the account the tab already held", async () => {
-    commits("storage-a")
-    answers({ status: "granted" })
+    commits("storage-a", named)
     await render()
     expect(assign).not.toHaveBeenCalled()
     expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
@@ -432,14 +439,13 @@ describe("EnterAppScreen account switch", () => {
     expect(assign).toHaveBeenCalledWith("/enter")
     // Nothing after the switch runs against the previous account's loaded records.
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(refused()).toBeNull()
     expect(navigatedToClaim()).toBe(false)
   })
 
   it("does not replace the document a second time once it has reloaded", async () => {
     localStorage.setItem("webwallet.storageId", "storage-b")
-    commits("storage-b")
-    answers({ status: "granted" })
+    commits("storage-b", named)
     await render()
     expect(assign).not.toHaveBeenCalled()
     expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
@@ -466,8 +472,7 @@ describe("EnterAppScreen account switch", () => {
 
   it("the reloaded document still finishes at the carried destination", async () => {
     localStorage.setItem("webwallet.storageId", "storage-b")
-    commits("storage-b")
-    answers({ status: "granted" })
+    commits("storage-b", named)
     await render({ pathname: "/enter", search: "?next=%2Frequest%23gift" })
     expect(assign).not.toHaveBeenCalled()
     expect(h.navigate).toHaveBeenCalledWith("/request#gift", { replace: true })
@@ -475,8 +480,7 @@ describe("EnterAppScreen account switch", () => {
 
   it("a carried destination that leaves this wallet is not followed", async () => {
     localStorage.setItem("webwallet.storageId", "storage-b")
-    commits("storage-b")
-    answers({ status: "granted" })
+    commits("storage-b", named)
     await render({ pathname: "/enter", search: "?next=https%3A%2F%2Fevil.test%2Fsteal" })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })

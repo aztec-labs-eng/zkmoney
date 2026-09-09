@@ -550,9 +550,8 @@ export function OnboardingScreen({
    * identity NOW (before the carousel), so cancelling or closing anything from
    * here on cannot strand a claimed tag without a wallet identity.
    *
-   * The handle is a parameter, never the `handle` state: enterNameless completes inside a render
-   * closure that may still hold a prefilled handle, and persisting it would give the nameless
-   * wallet a name it never claimed (waving it past NameGate).
+   * The handle is a parameter rather than the `handle` state so that what gets persisted is the
+   * tag this completion actually claimed, not whatever the field happened to hold.
    */
   const completeSignup = (effectiveHandle: string) => {
     const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
@@ -565,7 +564,7 @@ export function OnboardingScreen({
       fee_waived: completedTerms ? completedTerms.feeWaived === true : undefined,
     })
     saveWalletIdentity({
-      ...(effectiveHandle ? { handle: effectiveHandle } : {}),
+      handle: effectiveHandle,
       address: addressRef.current!,
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
