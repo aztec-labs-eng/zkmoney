@@ -184,9 +184,11 @@ async function main() {
     // 6. Fill missing credentials only; preserve existing URLs and unrelated secret fields.
     if (roleExists && !Object.keys(proxy).length)
       saveSecret(proxyName, { username: "campaign_app", password })
+    // Only the Lambdas read this URL: verify-full against the nodejs22 runtime's trust store, which
+    // carries the RDS roots. Off-Lambda use must swap in a local sslrootcert or sslmode=no-verify.
     const databaseUrl = `postgresql://campaign_app:${encodeURIComponent(password)}@${
       db.Endpoint.Address
-    }:5432/launch_campaign?sslmode=no-verify`
+    }:5432/launch_campaign?sslmode=verify-full&sslrootcert=/var/runtime/ca-cert.pem`
     for (const [name, secret] of [
       [apiName, api],
       [workerName, worker],

@@ -108,7 +108,8 @@ core fields, `fieldName` for our additions) and must accompany every `getMigrati
 Better Auth upgrades by adding a new numbered file; `tests/migrations.test.ts` fails if the
 checked-in schema no longer satisfies what Better Auth expects. Postgres is never migrated at
 runtime: run
-`DATABASE_URL=... pnpm db:migrate` against the deployed database before the first deploy and after
+`pnpm db:migrate:aws <env>` (a Lambda invoke that uses the secret's `DATABASE_URL`) against RDS
+environments, or `DATABASE_URL=... pnpm db:migrate` against Neon, before the first deploy and after
 adding a migration (the CLI prefers `DATABASE_URL_UNPOOLED` when explicitly set; RDS Proxy pins
 the migration session while its advisory lock is held).
 `pnpm db:reset` fully resets the same database: it drops every table (cascade on Postgres) and

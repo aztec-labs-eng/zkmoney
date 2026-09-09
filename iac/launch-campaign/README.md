@@ -94,15 +94,15 @@ GRANT ALL ON SCHEMA public TO campaign_app;
 SQL
 
 # 2. DATABASE_URL for the campaign secrets (.env.<env>, then pnpm secrets:push <env>):
-#    postgres://campaign_app:$APP_PW@<rds_address output>:5432/launch_campaign?sslmode=no-verify
-#    (no-verify: encrypted without CA pinning; pin the RDS CA bundle later if wanted.)
+#    postgres://campaign_app:$APP_PW@<rds_address output>:5432/launch_campaign?sslmode=verify-full&sslrootcert=/var/runtime/ca-cert.pem
+#    (the Lambda nodejs22 runtime's trust store carries the RDS roots, so the URL verifies only there.)
 
 # 3. Apply migrations (needs DATABASE_URL in the secret, so after secrets:push; re-run after
 #    any deploy that ships new migration files). From packages/launch-campaign-web:
 AWS_PROFILE=zkmoney-<env> pnpm db:migrate:aws <env>
 ```
 
-The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1:15432` as either role). `sslmode=require` and not `verify-full` because through the tunnel the hostname is `127.0.0.1`, which the RDS certificate can't match.
+The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1:15432` as either role). `sslmode=require` and not `verify-full` because through the tunnel the hostname is `127.0.0.1`, which the RDS certificate can't match. The same applies if the secret's `DATABASE_URL` is ever pointed at the tunnel: rewrite the host and replace its query with `sslmode=no-verify`, since `verify-full` fails on the hostname and the `sslrootcert` path exists only inside Lambda.
 
 ## The AWS front end
 
