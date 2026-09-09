@@ -35,7 +35,6 @@ import {
   type OxideRegistrationStage,
   type OxideSignDeps,
   type RegistrationBroadcaster,
-  type ResolvedMsk,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
