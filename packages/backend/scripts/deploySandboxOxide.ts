@@ -69,7 +69,6 @@ import {
   deployPool,
   deploySIPAImplementations,
   deployNamePortal,
-  deployNameRegistryStack,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
   deployDepositSubsidyManager,
@@ -81,6 +80,7 @@ import {
   setResolverOperator,
   updateRegistrationController,
 } from "@oxide/l1-contracts"
+import { deployNameRegistryStack } from "@obsidion/sdk/test"
 import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
 import {
   createPublicClient,
