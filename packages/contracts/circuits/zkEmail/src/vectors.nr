@@ -119,7 +119,7 @@ unconstrained fn trailing_iso_code() {
 
 /// negative labels only
 ///
-/// The reference picks GBP 100.00 by 120 over 2.
+/// The reference picks GBP 100.00 by 260 over 2.
 global NEGATIVE_LABELS_ONLY: [u8; 28] = [
     83, 117, 98, 116, 111, 116, 97, 108, 32, 163, 49, 48, 48, 46, 48, 48,
     10, 86, 65, 84, 32, 163, 50, 48, 46, 48, 48, 10,
@@ -130,5 +130,5 @@ unconstrained fn negative_labels_only() {
     let p = pick(body_of(NEGATIVE_LABELS_ONLY), [9, 21]);
     assert_eq(p.amount, 10000);
     assert_eq(p.currency, 0x474250);
-    assert_eq(p.margin, 120);
+    assert_eq(p.margin, 260);
 }

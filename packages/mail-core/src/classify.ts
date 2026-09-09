@@ -11,10 +11,59 @@
  * `classify.nr` scores the same features over the same bytes and has to reach the same figure, so
  * everything here is integer arithmetic in the units that circuit uses.
  *
+ * Arithmetic outranks vocabulary, and that ordering is what the weights encode. An invoice's own
+ * sums are language- and template-independent and cannot be faked without the document failing to
+ * add up, where the label vocabulary is open-ended and loses to every new template. So a figure
+ * that is the largest AND the sum of two others clears the best-labelled rival by `MIN_MARGIN` on
+ * its own, and labels only decide what the sums leave tied.
+ *
  * Weights are hand-set until there is a labelled corpus to fit them on.
  */
 
-const SYMBOL: Record<string, string> = { "£": "GBP", "$": "USD", "€": "EUR" }
+/**
+ * The currency a body is written in, or nothing when it names more or less than one.
+ *
+ * One currency per document is what makes the arithmetic below sound: `pairSum` adds two figures
+ * together, and adding pounds to euros is a sum that means nothing. It is also what lets a figure
+ * be a candidate without a symbol of its own, which is the ordinary case on an invoice: the
+ * currency is declared once, in a column heading or a totals row, and every figure under it is
+ * bare.
+ */
+export function documentCurrency(body: string): string | null {
+  const seen = new Set<string>()
+  for (const m of body.matchAll(/[\xa3$\u20ac]|\b(?:GBP|USD|EUR)\b/g)) seen.add(MARK[m[0]]!)
+  return seen.size === 1 ? [...seen][0]! : null
+}
+
+const MARK: Record<string, string> = {
+  "\xa3": "GBP",
+  $: "USD",
+  "\u20ac": "EUR",
+  GBP: "GBP",
+  USD: "USD",
+  EUR: "EUR",
+}
+
+/**
+ * A money figure: two decimals behind a separator, under either grouping convention.
+ *
+ * `1,234.56` and `1.234,56` are the same amount written by an English and a German producer, so
+ * both groupings are read and the LAST separator is always the decimal point. Ordering matters:
+ * the grouped shapes are tried first, or `2.500,00` would read as 2.50.
+ *
+ * Nothing numeric may touch either end. That guard is what keeps a date out: `02.08.2026` offers
+ * `02.08`, and the `.2` behind it refuses the match. It is the same guard that stops a digit
+ * inside a longer number starting one of its own.
+ */
+const FIGURE =
+  /(?<!\d)(?<!\d[.,])(?:\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,3}(?:\.\d{3})+,\d{2}|\d+[.,]\d{2})(?![.,]?\d)/g
+
+const minorUnits = (figure: string): bigint => {
+  const point = Math.max(figure.lastIndexOf("."), figure.lastIndexOf(","))
+  return (
+    BigInt(figure.slice(0, point).replace(/[.,]/g, "")) * 100n + BigInt(figure.slice(point + 1))
+  )
+}
 
 export interface Candidate {
   offset: number
@@ -22,20 +71,21 @@ export interface Candidate {
   currency: string
 }
 
-/** Every currency figure, in document order. Leading symbol or trailing ISO code. */
+/**
+ * Every money figure in the body, in document order.
+ *
+ * Completeness is the property that matters, so no figure has to carry a currency mark of its own
+ * to be here. A body that names no currency, or names two, yields nothing rather than a set whose
+ * sums are meaningless.
+ */
 export function candidates(body: string): Candidate[] {
-  const out: Candidate[] = []
-  const re =
-    /([£$€])\s?(\d{1,3}(?:,\d{3})*|\d+)[.,](\d{2})|(\d{1,3}(?:,\d{3})*|\d+)[.,](\d{2})\s?(GBP|USD|EUR)\b/g
-  for (const m of body.matchAll(re)) {
-    const [whole, frac] = m[1] ? [m[2], m[3]] : [m[4], m[5]]
-    out.push({
-      offset: m.index,
-      cents: BigInt(whole.replace(/,/g, "")) * 100n + BigInt(frac),
-      currency: m[1] ? SYMBOL[m[1]] : m[6],
-    })
-  }
-  return out
+  const currency = documentCurrency(body)
+  if (!currency) return []
+  return [...body.matchAll(FIGURE)].map((m) => ({
+    offset: m.index,
+    cents: minorUnits(m[0]),
+    currency,
+  }))
 }
 
 /** How far back a label may sit from the figure it labels. */
@@ -47,7 +97,7 @@ export const LABEL_GAP = 120
 /** How far back emphasis markup counts. */
 export const EMPH_WINDOW = 120
 
-/** Longest match wins, so "total before tax" never scores as "total". Order decides a length tie. */
+/** Vocabulary is the tie-breaker, not the ranking. Order decides a tie between labels of one length. */
 export const LABELS: readonly (readonly [string, number])[] = [
   ["total amount due", 3],
   ["total amount payable", 3],
@@ -61,20 +111,51 @@ export const LABELS: readonly (readonly [string, number])[] = [
   ["total tax", -3],
   ["subtotal", -2],
   ["sub total", -2],
+  ["sub-total", -2],
   ["vat", -3],
   ["tax", -3],
   ["total", 2],
   ["amount", 1],
+  // German, appended so a length tie still resolves to the English label above it. The arithmetic
+  // decides the pick on a German invoice either way; these only break the ties it leaves.
+  ["rechnungsbetrag", 3],
+  ["gesamtbetrag", 3],
+  ["zwischensumme", -2],
+  ["umsatzsteuer", -3],
+  ["gesamt", 2],
+  ["brutto", 2],
+  ["netto", -2],
+  ["summe", 2],
+  ["mwst", -3],
 ]
 
-function labelScore(body: string, offset: number): number {
-  const window = body.slice(Math.max(0, offset - LABEL_WINDOW), offset).toLowerCase()
+/**
+ * The weight of the label this figure carries, or zero.
+ *
+ * A label applies to the FIRST figure after it, so `floor`, the offset of the preceding candidate,
+ * cuts off any label that ended before it: that label belongs to the figure in between. Row labels
+ * on an item table otherwise reach down the column and score every figure under them.
+ *
+ * Among the labels that do reach, the nearest end wins. A totals block prints its rows one after
+ * another, and taking the longest match anywhere in the window let "total tax" claim the row below
+ * it. Ties on end position go to the longest, so "total before tax" still beats the "total" inside
+ * it.
+ */
+function labelScore(body: string, offset: number, floor: number): number {
+  const start = Math.max(0, offset - LABEL_WINDOW)
+  const window = body.slice(start, offset).toLowerCase()
   let score = 0
+  let nearest = -1
   let longest = -1
   for (const [label, weight] of LABELS) {
+    // The last occurrence has the largest end, so it is the one that best meets both bounds: when
+    // it fails either, no earlier occurrence of the same label passes.
     const at = window.lastIndexOf(label)
-    if (at < 0 || window.length - (at + label.length) > LABEL_GAP) continue
-    if (label.length > longest) {
+    if (at < 0) continue
+    const end = at + label.length
+    if (window.length - end > LABEL_GAP || start + end <= floor) continue
+    if (end > nearest || (end === nearest && label.length > longest)) {
+      nearest = end
       longest = label.length
       score = weight
     }
@@ -93,7 +174,7 @@ const emphasised = (body: string, offset: number): number =>
 export interface Features {
   /** Occurrences of this exact amount in the body, capped. */
   repeats: number
-  /** The weight of the longest label in front of the figure, or zero. */
+  /** The weight of the label attached to this figure, or zero. */
   label: number
   isMax: number
   /** Two other distinct amounts add up to this one. */
@@ -108,12 +189,14 @@ export const REPEATS_CAP = 4
 /**
  * Weights in hundredths, which is the unit the model scores in.
  *
+ * `isMax` plus `pairSum` is 520 against the 420 the best label carries, so a figure the invoice's
+ * own arithmetic points at wins by `MIN_MARGIN` over a rival that only reads well.
+ *
  * Hundredths and not decimals because the circuit scores these features in i32 and both
- * implementations pick from the same list. The weights admit exact relations — `pairSum` is a label
- * step plus `allSum` — so two candidates that tie in the circuit differ by an epsilon in IEEE
- * doubles, in 90 of the 152 distinct scores the reachable feature vectors take. A float score
- * therefore settles those by rounding error and never reaches the offset tie-break below, and two
- * different amounts can win on the two sides.
+ * implementations pick from the same list. The weights admit exact relations, so two candidates
+ * that tie in the circuit differ by an epsilon in IEEE doubles across most of the scores the
+ * reachable feature vectors take. A float score settles those by rounding error and never reaches
+ * the offset tie-break below, and two different amounts can win on the two sides.
  *
  * Declaration order is the order of the circuit's array, which its weights hash covers.
  */
@@ -121,7 +204,7 @@ export const WEIGHTS: Readonly<Features> = {
   repeats: 160,
   label: 140,
   isMax: 120,
-  pairSum: 200,
+  pairSum: 400,
   allSum: 60,
   emph: 50,
 }
@@ -160,7 +243,7 @@ function featuresWith(body: string, found: Candidate[], index: number, set: Shar
   const pairSum = others.some((a, i) => others.slice(i + 1).some((b) => a + b === me.cents))
   return {
     repeats: Math.min(set.counts.get(me.cents) ?? 1, REPEATS_CAP),
-    label: labelScore(body, me.offset),
+    label: labelScore(body, me.offset, found[index - 1]?.offset ?? -1),
     isMax: me.cents === set.max ? 1 : 0,
     pairSum: pairSum ? 1 : 0,
     allSum: others.reduce((a, b) => a + b, 0n) === me.cents ? 1 : 0,
