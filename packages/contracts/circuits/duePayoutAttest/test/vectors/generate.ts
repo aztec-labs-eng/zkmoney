@@ -29,6 +29,7 @@ import {
   depositAddressHash,
 } from "../../../../../backend/invoice-scanner/src/pay/payoutAttestation.js"
 import { toFieldHex } from "../../../../../backend/invoice-scanner/src/pay/fields.js"
+import { decompress, limbs, scalarOf } from "./point.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const OUT = resolve(HERE, "out")
@@ -102,58 +103,6 @@ function event(over: Record<string, unknown> = {}): string {
 
 const sign = (body: string, pem: string) =>
   signBytes(null, Buffer.from(body, "utf8"), pem).toString("hex")
-
-// --- Ed25519 point decompression, so the circuit can take affine coordinates -------------------
-//
-// A PEM carries the compressed public key and a signature carries a compressed R. The circuit works
-// in affine (x, y) over Fq, so the x recovered here is a witness the circuit re-checks with
-// `assert_is_on_curve`. Getting it wrong makes a proof fail, never pass.
-
-const P = (1n << 255n) - 19n
-const modp = (a: bigint) => ((a % P) + P) % P
-const powp = (b: bigint, e: bigint) => {
-  let r = 1n
-  let x = modp(b)
-  let n = e
-  while (n > 0n) {
-    if (n & 1n) r = (r * x) % P
-    x = (x * x) % P
-    n >>= 1n
-  }
-  return r
-}
-const D = modp(-121665n * powp(121666n, P - 2n))
-const SQRT_M1 = powp(2n, (P - 1n) / 4n)
-
-function decompress(bytes: Uint8Array): { x: bigint; y: bigint } {
-  const le = Buffer.from(bytes)
-  const sign = (le[31]! >> 7) & 1
-  le[31] = le[31]! & 0x7f
-  let y = 0n
-  for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(le[i]!)
-
-  const y2 = modp(y * y)
-  const u = modp(y2 - 1n)
-  const v = modp(modp(D * y2) + 1n)
-  let x = modp(modp(u * powp(v, 3n)) * powp(modp(u * powp(v, 7n)), (P - 5n) / 8n))
-
-  const vx2 = modp(v * modp(x * x))
-  if (vx2 !== modp(u)) {
-    if (vx2 === modp(-u)) x = modp(x * SQRT_M1)
-    else throw new Error("public key is not a curve point")
-  }
-  if (x === 0n && sign === 1) throw new Error("x is zero with a set sign bit")
-  if (Number(x & 1n) !== sign) x = modp(P - x)
-  return { x, y }
-}
-
-/** bignum takes 120-bit limbs, least significant first. */
-function limbs(value: bigint): string[] {
-  const mask = (1n << 120n) - 1n
-  return [value & mask, (value >> 120n) & mask, (value >> 240n) & mask].map(
-    (l) => `0x${l.toString(16)}`,
-  )
-}
 
 const publicPem = createPublicKey(KEY).export({ format: "pem", type: "spki" }).toString()
 const rotatedPem = createPublicKey(ROTATED).export({ format: "pem", type: "spki" }).toString()
@@ -248,8 +197,7 @@ writeFileSync(
 // Prover.toml for the happy path, so `nargo execute` runs the real statement.
 const sig = Buffer.from(vectors[0]!.signature, "hex")
 const R = decompress(sig.subarray(0, 32))
-let s = 0n
-for (let i = 63; i >= 32; i--) s = (s << 8n) | BigInt(sig[i]!)
+const s = scalarOf(sig)
 
 const bodyBytes = [...Buffer.from(happy, "utf8")]
 const toml = [
