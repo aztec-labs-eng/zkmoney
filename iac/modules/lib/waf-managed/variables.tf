@@ -109,7 +109,7 @@ variable "geo_blocked_regions" {
 }
 
 variable "geo_enforce" {
-  description = "Block geo matches. False counts them, independent of count_mode."
+  description = "Block geo matches; false counts them. count_mode does not apply to the geo rules."
   type        = bool
   default     = false
 }

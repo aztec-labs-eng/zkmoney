@@ -11,7 +11,7 @@ terraform {
 }
 
 locals {
-  geo_count         = var.count_mode || !var.geo_enforce
+  geo_count         = !var.geo_enforce
   geo_region_labels = [for r in var.geo_blocked_regions : "awswaf:clientip:geo:region:${r}"]
   managed_groups = merge({
     AWSManagedRulesCommonRuleSet          = { priority = 10, metric = "common-rules" }
