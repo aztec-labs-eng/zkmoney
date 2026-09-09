@@ -53,6 +53,9 @@ use poseidon::poseidon2::Poseidon2;
 /// `packages/backend/invoice-scanner/test/fixtures/due/deliveredEvents.json`. The headroom above
 /// that is for the free-text fields a supplier controls - the SEPA remittance line, the company
 /// name carried twice - which a real invoice fills far more than a sandbox one does.
+///
+/// The bound is what the circuit costs: 1.01M gates here, against the ~1.8M a wasm32 browser
+/// prover can hold. SHA-512 over the body dominates, so doubling this roughly doubles the circuit.
 pub global BODY_MAX_LEN: u32 = 2048;
 
 /// Bounds shared with the service. Widening one changes the verifying key.
@@ -203,22 +206,27 @@ fn assert_disposable(body: BoundedVec<u8, BODY_MAX_LEN>, address_at: u32) {
 }
 
 /// Where `key` occurs, when it occurs exactly once. Two occurrences would let the prover choose.
+///
+/// The scan reads the backing array rather than the vector, which is what keeps it affordable: `i`
+/// and `j` are both unrolled, so `storage[i + j]` is a constant index and costs nothing, where an
+/// index computed at runtime is a memory operation per byte of every key at every offset. Bytes
+/// past `len` are read and are unconstrained, but `fits` is what a match is ANDed with, so no match
+/// is ever counted outside the signed bytes.
 fn sole_offset<let K: u32, let M: u32>(
     body: BoundedVec<u8, BODY_MAX_LEN>,
     key: [u8; K],
     refusal: str<M>,
 ) -> u32 {
+    let storage = body.storage();
     let len = body.len();
     let mut count = 0;
     let mut at = 0;
 
-    for i in 0..BODY_MAX_LEN {
+    for i in 0..BODY_MAX_LEN - K + 1 {
         // A match cannot start where the key would run past the end of the body.
-        let fits = i + K <= len;
-        let mut matched = fits;
+        let mut matched = i + K <= len;
         for j in 0..K {
-            let byte = body.get_unchecked(if fits { i + j } else { 0 });
-            matched = matched & (byte == key[j]);
+            matched = matched & (storage[i + j] == key[j]);
         }
         if matched {
             if count == 0 {
