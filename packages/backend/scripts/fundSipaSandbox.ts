@@ -38,9 +38,7 @@ const tokenAbi = parseAbi([
   "function symbol() view returns (string)",
 ])
 
-const depositFeeStoreAbi = parseAbi([
-  "function depositFee(address token) view returns (uint256)",
-])
+const sipaImplementationAbi = parseAbi(["function depositFee() view returns (uint256)"])
 
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
@@ -154,8 +152,8 @@ async function main(): Promise<void> {
   const privateKey = requirePrivateKey(values.privateKey ?? env("L1_PRIVATE_KEY", DEFAULT_MINTER_KEY))
 
   const tuple = sandboxTuple(readSandboxManifest(manifestPath), portal)
-  if (!tuple.depositFeeStore) {
-    throw new Error("sandbox manifest is missing depositFeeStore")
+  if (!tuple.depositSIPAImplementation) {
+    throw new Error("sandbox manifest is missing depositSIPAImplementation")
   }
 
   const account = privateKeyToAccount(privateKey)
@@ -168,15 +166,14 @@ async function main(): Promise<void> {
 
   const token = tuple.token as Address
   const sipaAddress = tag ? await resolveTag(publicClient, tuple, tag) : (sipa as Address)
-  const depositFeeStore = tuple.depositFeeStore as Address
+  const depositImplementation = tuple.depositSIPAImplementation as Address
   const decimals = tokenDecimalsForNetwork(Network.SANDBOX)
   const [symbol, fee, beforeBalance] = await Promise.all([
     publicClient.readContract({ address: token, abi: tokenAbi, functionName: "symbol" }),
     publicClient.readContract({
-      address: depositFeeStore,
-      abi: depositFeeStoreAbi,
+      address: depositImplementation,
+      abi: sipaImplementationAbi,
       functionName: "depositFee",
-      args: [token],
     }),
     publicClient.readContract({
       address: token,

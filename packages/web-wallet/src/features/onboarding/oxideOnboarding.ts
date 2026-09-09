@@ -39,7 +39,7 @@ import {
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
-import { resolveBeneficiaryId } from "./registrationTerms"
+import { readRegistrationAmounts, resolveBeneficiary } from "./registrationTerms"
 import { getPendingStore } from "./webRegistration"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
@@ -508,7 +508,10 @@ async function registrationSessionDeps(
     masterSecret: keys.secretKey,
     l2Address: keys.account.getAddress().toString() as Hex,
     accountService: accountServiceFor(config, keys),
-    beneficiaryId: await resolveBeneficiaryId(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
+    beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
+    // Read live at derivation: the committed fee must be exactly what the controller checks at
+    // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
+    scheduleFee: () => readRegistrationAmounts(config).then((amounts) => amounts.fee),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
@@ -580,7 +583,6 @@ export async function buildRetrySignDeps(
   return {
     masterSecret: keys.secretKey,
     accountService: accountServiceFor(config, keys),
-    beneficiaryId: await resolveBeneficiaryId(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
       env,

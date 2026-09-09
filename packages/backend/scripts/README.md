@@ -23,9 +23,6 @@ pnpm run:deploy -n testnet
 
 # Recompile paylink contracts after a paylink/zkJWT source change (offline, no on-chain txs)
 pnpm recompile:paylinks
-
-# One-off: publish Aztec PublicChecks (needed for paylink claim) without a full deploy
-pnpm publish:public-checks -n testnet
 ```
 
 ## Network Defaults
@@ -53,9 +50,9 @@ infrastructure; on sandbox it pays deploys through Aztec's canonical SponsoredFP
 
 For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the
 local `TestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and
-verifies the amount is above the manifest's `depositFeeStore.depositFee(token)` floor. It uses the
-generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMask custom network
-setup is required.
+verifies the amount is above the manifest `depositSIPAImplementation`'s `depositFee()` floor. It
+uses the generated sandbox manifest to find the token and implementation addresses, so no MetaMask
+custom network setup is required.
 
 ### Same-rollup portal roll (`pnpm oxide:sandbox:roll-portal`)
 
@@ -79,7 +76,6 @@ contract's address and redeploys just it.
 | `oidc:aud:*` / `oidc:jwks:*`                   | Seed the allowed `aud`s + current Google/Apple JWK sets (add-only; rotation is cron's)|
 | `claimFpc`                                     | Deploy ClaimFPC (universal deploy at a fixed salt; checked against the address pin)   |
 | `claimFpc:configure`                           | One-shot configure; a live instance with drifted config fails loud                    |
-| `publicChecks:class` / `publicChecks:instance` | Publish Aztec's canonical PublicChecks (needed for paylink claim)                     |
 | `fund:*`                                       | Bridge a fee-juice float into each FPC below threshold (`sponsorFPC` never on mainnet)|
 
 ### Paylink recompilation (`pnpm recompile:paylinks`)
