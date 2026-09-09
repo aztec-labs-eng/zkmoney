@@ -220,6 +220,23 @@ fn seal_drops_a_figure_planted_past_the_length() {
     }
 }
 
+/// The same planting carried on into the classifier. `classify::at` reads the backing array with
+/// no length test of its own, so `seal` is the only thing between a prover-chosen byte and the
+/// candidate set. Weakening the seal fails here rather than somewhere a reviewer has to reason
+/// about.
+#[test]
+fn a_figure_planted_past_the_length_is_not_a_candidate() {
+    let mut storage = padded(RELAXED_BODY);
+    let planted = [POUND, 57, 57, 57, 46, 57, 57]; // "£999.99"
+    for i in 0..planted.len() {
+        storage[RELAXED_BODY.len() + i] = planted[i];
+    }
+
+    let (hit, _) =
+        crate::classify::scan_candidate(seal(storage, RELAXED_BODY.len()), RELAXED_BODY.len());
+    assert(!hit, "a figure past the signed length reached the candidate scan");
+}
+
 #[test]
 fn verify_body_returns_a_sealed_window() {
     let scanned = verify_body(

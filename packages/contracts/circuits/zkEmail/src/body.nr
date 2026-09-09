@@ -35,7 +35,7 @@ pub struct BodyWitness {
 /// The returned window is sealed: only `0..len` is hashed, so every byte after it is the prover's
 /// to choose, and a classifier that scanned the whole backing array would read candidates the
 /// signature never covered. Zeroing them here means the window cannot lie whatever loop bound the
-/// classifier picks. `BoundedVec::from_parts` does not do this on the current toolchain.
+/// classifier picks.
 pub fn verify_body(witness: BodyWitness, expected: [u8; 32]) -> BoundedVec<u8, BODY_MAX_LEN> {
     let tail_len = witness.tail.len();
     // The ABI hands `len` over as a plain witness field; nothing upstream range-checks it.
@@ -59,6 +59,13 @@ pub fn verify_body(witness: BodyWitness, expected: [u8; 32]) -> BoundedVec<u8, B
 }
 
 /// Zero everything past `len` so the scan window holds only signed bytes.
+///
+/// This is what licenses `classify::at` reading the window without comparing the index against
+/// `len`: a byte past the end reads as zero, which is not a digit, a separator, a currency symbol
+/// or a label byte. That comparison would cost a witness compare per READ, against the one write
+/// per byte it costs here. `BoundedVec::from_parts` zeroes the padding as well, so the invariant
+/// has two independent guarantors; `a_figure_planted_past_the_length_is_not_a_candidate` in
+/// `tests` is what fails if it ever has none.
 fn seal(mut storage: [u8; BODY_MAX_LEN], len: u32) -> BoundedVec<u8, BODY_MAX_LEN> {
     for i in 0..BODY_MAX_LEN {
         if i >= len {

@@ -7,7 +7,10 @@
 //!
 //! Completeness of the candidate set is the security property. A prover who could choose which
 //! figures to present would hide the real total and offer a convenient one, so every byte offset is
-//! tested rather than searched.
+//! tested rather than searched. What every offset is tested against is `could_start`, a condition
+//! every currency figure meets; the parse itself runs only where that passes. A figure therefore
+//! still has nowhere to hide, and the body-length pass costs a handful of byte comparisons instead
+//! of a backtracking number parse.
 //!
 //! The reference reads the body one byte per character, so every symbol and every label byte here
 //! is a single byte and every offset is a byte offset.
@@ -82,6 +85,34 @@ global LABEL_PACKED: [Field; NUM_LABELS] = [
 /// A longer run is not a candidate; nine digits reaches a billion.
 global MAX_WHOLE_DIGITS: u32 = 9;
 global MAX_GROUPS: u32 = 2;
+
+/// Bytes past a figure's first digit that `amount_in` can end at, at the widest and the narrowest:
+/// a plain head or a three digit head with its `,ddd` groups, then the separator and two decimals;
+/// or a single digit and the same three bytes. Derived, so widening either bound moves the
+/// currency-code window with it rather than leaving `could_start` reading the wrong bytes.
+global NUM_MAX_REACH: u32 = if MAX_WHOLE_DIGITS + 3 > 3 + 4 * MAX_GROUPS + 3 {
+    MAX_WHOLE_DIGITS + 3
+} else {
+    3 + 4 * MAX_GROUPS + 3
+};
+global NUM_MIN_REACH: u32 = 1 + 3;
+
+/// Where a trailing currency code may start, measured from the figure's first digit. `code_at`
+/// reads its code at the byte the number ends on or the one after it, so it is the reach plus one.
+global CODE_LO: u32 = NUM_MIN_REACH;
+global CODE_HI: u32 = NUM_MAX_REACH + 1;
+global CODE_N: u32 = CODE_HI - CODE_LO + 1;
+
+/// Bytes ahead of the byte under test that the sweep reads.
+global PROBE_WIN: u32 = CODE_HI + 3;
+
+/// Ceiling on offsets `could_start` admits in one body.
+///
+/// Clear of twice `MAX_CANDIDATES`, so the figure count binds first. The trailing-code form probes
+/// about two offsets per figure — the digit after the decimal point sits inside the NEXT figure's
+/// code window — where the leading-symbol form probes one, and it is the code form that decides
+/// how much room this needs. `a_full_set_of_code_form_figures_is_provable` pins the ratio.
+pub global MAX_PROBES: u32 = 96;
 
 /// ISO-4217 codes packed big-endian.
 global CUR_GBP: Field = 0x474250;
@@ -163,8 +194,9 @@ pub struct Picked {
     pub margin: i32,
 }
 
-/// The scan window, flattened. Reads past `len` give zero, which is not a digit, a symbol or a
-/// label byte, so nothing outside the signed region can start a candidate.
+/// The scan window, flattened. `store` is zero from `len` on — `body::seal` guarantees it — and
+/// zero is not a digit, a symbol or a label byte, so nothing outside the signed region can start a
+/// candidate.
 struct Body {
     store: [u8; BODY_MAX_LEN],
     len: u32,
@@ -260,9 +292,14 @@ fn body_of(v: BoundedVec<u8, BODY_MAX_LEN>) -> Body {
 
 /// `body[i]`, zero past the end. The array bound folds away wherever `i` is known at compile time,
 /// which is every read on the sweep.
+///
+/// The window's own zero padding is what puts the end of the body out of reach, so nothing here
+/// compares `i` against `len`. That comparison is against a witness, so it folds away nowhere, and
+/// it would be paid once per READ — several times a byte — where the padding costs one write a
+/// byte. It is the sweep's most expensive redundancy.
 fn at(b: Body, i: u32) -> u8 {
     let v = b.store[if i < BODY_MAX_LEN { i } else { 0 }];
-    if (i < BODY_MAX_LEN) & (i < b.len) {
+    if i < BODY_MAX_LEN {
         v
     } else {
         0
@@ -303,6 +340,60 @@ fn pack_low<let N: u32>(low: [u8; KEY_MAX_LEN]) -> Field {
 // ---------------------------------------------------------------------------------------------
 // candidate scan
 // ---------------------------------------------------------------------------------------------
+
+/// One of the three ISO-4217 codes, packed big-endian.
+fn is_code(packed: Field) -> bool {
+    (packed == CUR_GBP) | (packed == CUR_USD) | (packed == CUR_EUR)
+}
+
+/// Bytes a currency figure could start at, from the bytes around one offset.
+///
+/// Necessary for `scan_at`, and nothing more. The leading form needs a symbol and then a digit,
+/// allowing one space between; the trailing form needs the first digit of a run that is not already
+/// inside a figure, with a currency code near enough behind it to be the one `code_at` would read.
+/// Every offset this refuses is one the parse would refuse, which is what lets the parse be skipped
+/// there without losing a figure.
+fn could_start(here: u8, ahead1: u8, ahead2: u8, prev: u8, code_near: bool) -> bool {
+    let lead = is_symbol(here) & (is_digit(ahead1) | (is_space(ahead1) & is_digit(ahead2)));
+    let trail = is_digit(here) & !is_digit(prev) & (prev != 44) & !is_symbol(prev) & code_near;
+    lead | trail
+}
+
+/// The sweep window's three bytes at `p`, packed big-endian.
+fn win_pack3(w: [u8; PROBE_WIN], p: u32) -> Field {
+    (w[p] as Field * 256 + w[p + 1] as Field) * 256 + w[p + 2] as Field
+}
+
+/// A currency code starts within `CODE_LO ..= CODE_HI` of `i`.
+fn code_near_at(b: Body, i: u32) -> bool {
+    let mut near = false;
+    for d in 0..CODE_N {
+        near = near | is_code(raw_pack_at::<3>(b, i + CODE_LO + d));
+    }
+    near
+}
+
+/// The offsets `could_start` admits, read straight off the body.
+///
+/// A hint, and treated as one: `classify` re-derives the same predicate under constraints and fails
+/// unless this list is exactly it, in order. A wrong list makes the body unprovable; it never makes
+/// it misscored.
+unconstrained fn probe_hint(b: Body) -> BoundedVec<u32, MAX_PROBES> {
+    let mut out: BoundedVec<u32, MAX_PROBES> = BoundedVec::new();
+    for i in 0..BODY_MAX_LEN {
+        let could = could_start(
+            at(b, i),
+            at(b, i + 1),
+            at(b, i + 2),
+            back_at(b, i, 1),
+            code_near_at(b, i),
+        );
+        if could & (out.len() < MAX_PROBES) {
+            out.push(i);
+        }
+    }
+    out
+}
 
 /// `\s?` then a `GBP`/`USD`/`EUR` code on a word boundary, starting at `i`.
 fn code_at(b: Body, i: u32) -> (bool, Field) {
@@ -351,23 +442,6 @@ fn look_at(b: Body, anchor: u32) -> Look {
         w.sep[k] = (c == 44) | (c == 46);
     }
     w
-}
-
-/// Drop the leading byte and take `c` at the far end, moving the anchor on by one.
-fn look_shift(w: Look, c: u8) -> Look {
-    let mut o = w;
-    for k in 0..(LOOK - 1) {
-        o.digit[k] = w.digit[k + 1];
-        o.value[k] = w.value[k + 1];
-        o.comma[k] = w.comma[k + 1];
-        o.sep[k] = w.sep[k + 1];
-    }
-    let d = is_digit(c);
-    o.digit[LOOK - 1] = d;
-    o.value[LOOK - 1] = if d { c as Field - 48 } else { 0 };
-    o.comma[LOOK - 1] = c == 44;
-    o.sep[LOOK - 1] = (c == 44) | (c == 46);
-    o
 }
 
 /// Parse the reference regex's number at the window's anchor, which sits at body offset `anchor`.
@@ -553,11 +627,13 @@ fn emphasised_at(win: [u8; LABEL_SPAN], p: u32) -> bool {
     hit
 }
 
-/// Features for one candidate against the whole candidate set.
-pub fn features(
+/// Features for one candidate against the whole candidate set, less `pair_sum`, which is supplied
+/// because it is cheaper to enumerate the pairs once for every candidate than once per candidate.
+fn features_with(
     body: BoundedVec<u8, BODY_MAX_LEN>,
     candidates: BoundedVec<Candidate, MAX_CANDIDATES>,
     index: u32,
+    pair_sum: bool,
 ) -> Features {
     let all = candidates.storage();
     let n = candidates.len();
@@ -567,7 +643,6 @@ pub fn features(
     let mut repeats: u32 = 0;
     let mut is_max = true;
     let mut distinct_sum: Field = 0;
-    let mut pair_sum = false;
 
     for p in 0..MAX_CANDIDATES {
         let live = p < n;
@@ -588,22 +663,6 @@ pub fn features(
         }
         if first & !same {
             distinct_sum += all[p].minor;
-        }
-
-        // Pairs of distinct OTHER values. Walking every candidate pair rather than the deduped
-        // list only revisits the same value pairs, which cannot change an OR.
-        for q in 0..MAX_CANDIDATES {
-            if q > p {
-                pair_sum = pair_sum
-                    | (
-                        live
-                            & (q < n)
-                            & !same
-                            & (all[q].minor != me.minor)
-                            & (all[p].minor != all[q].minor)
-                            & (all[p].minor + all[q].minor == me.minor)
-                    );
-            }
         }
     }
 
@@ -656,6 +715,52 @@ pub fn features(
         all_sum: (distinct_sum == me.minor) as i32,
         emph: emph as i32,
     }
+}
+
+/// `pair_sum` for every candidate, from one walk of the candidate pairs.
+///
+/// Which pairs are eligible does not depend on the candidate being scored — only the comparison
+/// of a pair's sum against that candidate's own value does. The reference's two "not my own
+/// value" guards are themselves properties of the pair: with `a + b == mine`, `a != mine` holds
+/// exactly when `b != 0`, and `b != mine` exactly when `a != 0`. So the eligibility test leaves
+/// the innermost loop and one equality stays behind.
+///
+/// Hits accumulate as a field sum rather than an OR because only "any" is asked at the end, and a
+/// sum of booleans is linear where an OR is a multiplication per pair.
+fn pair_sums(candidates: BoundedVec<Candidate, MAX_CANDIDATES>) -> [bool; MAX_CANDIDATES] {
+    let all = candidates.storage();
+    let n = candidates.len();
+
+    let mut tally: [Field; MAX_CANDIDATES] = [0; MAX_CANDIDATES];
+    for p in 0..MAX_CANDIDATES {
+        for q in 0..MAX_CANDIDATES {
+            if q > p {
+                let a = all[p].minor;
+                let b = all[q].minor;
+                let eligible = (p < n) & (q < n) & (a != b) & (a != 0) & (b != 0);
+                let sum = a + b;
+                for j in 0..MAX_CANDIDATES {
+                    tally[j] += (eligible & (sum == all[j].minor)) as Field;
+                }
+            }
+        }
+    }
+
+    let mut hit: [bool; MAX_CANDIDATES] = [false; MAX_CANDIDATES];
+    for j in 0..MAX_CANDIDATES {
+        hit[j] = tally[j] != 0;
+    }
+    hit
+}
+
+/// `features_with` for one candidate, against its own `pair_sums` entry. The spelling the vectors
+/// score against; `classify` shares one `pair_sums` across the whole set.
+pub fn features(
+    body: BoundedVec<u8, BODY_MAX_LEN>,
+    candidates: BoundedVec<Candidate, MAX_CANDIDATES>,
+    index: u32,
+) -> Features {
+    features_with(body, candidates, index, pair_sums(candidates)[index])
 }
 
 /// Dot product of the features with `WEIGHTS`, in hundredths.
@@ -800,42 +905,84 @@ pub fn classify(body: BoundedVec<u8, BODY_MAX_LEN>, witness: ClassifyWitness) ->
     let n = witness.candidate_offsets.len();
     assert(n != 0, "body carries no currency figure");
 
-    // Walk every offset against the witness in lockstep. A figure the witness omits, an offset it
-    // invents and an out-of-order list all break the same equality, and the cursor reaching `n`
-    // is what makes the supplied set the whole set.
+    // Safety: nothing downstream trusts this list. The sweep below constrains it to be exactly the
+    // offsets `could_start` admits, in order, and the compaction after that constrains the witness
+    // candidates to be exactly the ones among them the parse accepts.
+    let probed = unsafe { probe_hint(b) };
+    let probes = probed.storage();
+    let m = probed.len();
+
+    // Walk every offset against that list in lockstep, over a window that shifts rather than being
+    // rebuilt, so each byte is classified once. A start the list omits, an offset it invents and an
+    // out-of-order list all break the same equality; a body whose starts outrun `MAX_PROBES` has no
+    // witness rather than a truncated one.
+    let mut w: [u8; PROBE_WIN] = [0; PROBE_WIN];
+    for k in 0..PROBE_WIN {
+        w[k] = at(b, k);
+    }
+    let mut codes: [bool; CODE_N] = [false; CODE_N];
+    for d in 0..CODE_N {
+        codes[d] = is_code(win_pack3(w, CODE_LO + d));
+    }
     let mut cursor: u32 = 0;
-    let mut window = look_at(b, 0);
-    let mut here = amount_in(window, 0);
-    window = look_shift(window, at(b, LOOK));
-    let mut next = amount_in(window, 1);
-    window = look_shift(window, at(b, LOOK + 1));
-    let mut after = amount_in(window, 2);
+    let mut prev: u8 = 0;
 
     for i in 0..BODY_MAX_LEN {
-        let (hit, _) = scan_at(b, i, here, next, after);
-        let cued = offsets[if cursor < MAX_CANDIDATES { cursor } else { 0 }];
+        let mut near = false;
+        for d in 0..CODE_N {
+            near = near | codes[d];
+        }
+        let could = could_start(w[0], w[1], w[2], prev, near);
+        let cued = probes[if cursor < MAX_PROBES { cursor } else { 0 }];
         assert(
-            hit == ((cursor < n) & (cued == i)),
-            "candidate offsets are not every currency figure",
+            could == ((cursor < m) & (cued == i)),
+            "body has more currency-figure starts than the scan admits",
         );
-        cursor += hit as u32;
+        cursor += could as u32;
 
-        here = next;
-        next = after;
-        window = look_shift(window, at(b, i + LOOK + 2));
-        after = amount_in(window, i + 3);
+        prev = w[0];
+        for k in 0..(PROBE_WIN - 1) {
+            w[k] = w[k + 1];
+        }
+        w[PROBE_WIN - 1] = at(b, i + PROBE_WIN);
+        for d in 0..(CODE_N - 1) {
+            codes[d] = codes[d + 1];
+        }
+        codes[CODE_N - 1] = is_code(win_pack3(w, CODE_HI));
     }
-    assert(cursor == n, "candidate offsets are not every currency figure");
+    assert(cursor == m, "body has more currency-figure starts than the scan admits");
 
+    // The parse, at those offsets only, against the witness in the same lockstep. Every offset the
+    // parse would accept is probed here, so a figure the witness omits is still found and still
+    // breaks the equality, and the cursor reaching `n` is what makes the supplied set the whole set.
     let mut list: [Candidate; MAX_CANDIDATES] =
         [Candidate { offset: 0, minor: 0, currency: 0 }; MAX_CANDIDATES];
-    for j in 0..MAX_CANDIDATES {
-        if j < n {
-            let (_, c) = scan_candidate(body, offsets[j]);
-            list[j] = c;
+    let mut taken: u32 = 0;
+    for j in 0..MAX_PROBES {
+        let live = j < m;
+        let start = if live { probes[j] } else { 0 };
+        let (hit, c) = scan_candidate(body, start);
+        let real = hit & live;
+        let slot = if taken < MAX_CANDIDATES { taken } else { 0 };
+        // Named before the lockstep, so a body that simply carries too many figures says so
+        // instead of reporting the witness that could not have covered them.
+        assert(
+            !(hit & live & (taken == MAX_CANDIDATES)),
+            "body carries more currency figures than MAX_CANDIDATES",
+        );
+        assert(
+            real == (live & (taken < n) & (offsets[slot] == start)),
+            "candidate offsets are not every currency figure",
+        );
+        if real {
+            list[slot] = c;
         }
+        taken += real as u32;
     }
+    assert(taken == n, "candidate offsets are not every currency figure");
     let candidates = BoundedVec::from_parts(list, n);
+
+    let paired = pair_sums(candidates);
 
     let mut scores: [i32; MAX_CANDIDATES] = [0; MAX_CANDIDATES];
     let mut best: u32 = 0;
@@ -843,7 +990,7 @@ pub fn classify(body: BoundedVec<u8, BODY_MAX_LEN>, witness: ClassifyWitness) ->
     let mut seen = false;
     for j in 0..MAX_CANDIDATES {
         if j < n {
-            scores[j] = score(features(body, candidates, j));
+            scores[j] = score(features_with(body, candidates, j, paired[j]));
             // Strictly greater, so a tie keeps the earlier — and therefore lower — offset.
             if !seen | (scores[j] > best_score) {
                 best = j;
@@ -877,7 +1024,8 @@ pub fn classify(body: BoundedVec<u8, BODY_MAX_LEN>, witness: ClassifyWitness) ->
 mod tests {
     use crate::{BODY_MAX_LEN, MAX_CANDIDATES};
     use super::{
-        Candidate, classify, ClassifyWitness, features, Picked, scan_candidate, score, WEIGHTS,
+        Candidate, classify, ClassifyWitness, features, MAX_PROBES, Picked, scan_candidate, score,
+        WEIGHTS,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -1002,6 +1150,28 @@ mod tests {
         assert(p.reference != 0, "reference TC-2026-04417 not found");
     }
 
+    /// A zero figure is not an addend, so it cannot make every other figure a pair sum.
+    ///
+    /// `pair_sums` asks that neither addend is zero where the per-candidate spelling asked that
+    /// neither equals the candidate's own value. Given `a + b == mine` the two are the same
+    /// condition, and a zero candidate is the one place they would part company if they were not.
+    #[test]
+    fn a_zero_figure_is_not_an_addend() {
+        let body = invoice();
+        let minors: [Field; 4] = [0, 300, 700, 1000];
+        let mut list: [Candidate; MAX_CANDIDATES] =
+            [Candidate { offset: 0, minor: 0, currency: 0 }; MAX_CANDIDATES];
+        for j in 0..4 {
+            list[j] = Candidate { offset: 100, minor: minors[j], currency: GBP };
+        }
+        let all = BoundedVec::from_parts(list, 4);
+
+        assert_eq(features(body, all, 3).pair_sum, 1); // 1000 is 300 + 700
+        assert_eq(features(body, all, 2).pair_sum, 0); // 700 is not 0 + 700
+        assert_eq(features(body, all, 1).pair_sum, 0);
+        assert_eq(features(body, all, 0).pair_sum, 0);
+    }
+
     /// Every figure in the body scores the way the reference scores it.
     #[test]
     fn invoice_features_match_the_reference() {
@@ -1033,9 +1203,9 @@ mod tests {
         let _ = picked(invoice(), [220, 277, 328, 383, 426, 472, 542, 697]);
     }
 
-    /// More figures than `MAX_CANDIDATES` is unprovable, not scored over a truncated set: the
-    /// witness runs out before the sweep does.
-    #[test(should_fail_with = "candidate offsets are not every currency figure")]
+    /// More figures than `MAX_CANDIDATES` is unprovable, not scored over a truncated set, and it
+    /// says which bound it hit.
+    #[test(should_fail_with = "body carries more currency figures than MAX_CANDIDATES")]
     unconstrained fn too_many_figures_has_no_witness() {
         let mut body: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
         for _ in 0..(MAX_CANDIDATES + 1) {
@@ -1046,6 +1216,38 @@ mod tests {
             list[j] = j * 6;
         }
         let _ = picked(body, list);
+    }
+
+    /// A full set of trailing-code figures still has a witness.
+    ///
+    /// The code form probes about twice per figure — the digit after the decimal point sits inside
+    /// the NEXT figure's code window — so `MAX_PROBES` has to clear `2 * MAX_CANDIDATES` for the
+    /// figure count to be the bound that binds. The symbol form probes once per figure, so the
+    /// bound test above would not catch it if it stopped clearing.
+    #[test]
+    unconstrained fn a_full_set_of_code_form_figures_is_provable() {
+        let mut body: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+        for _ in 0..MAX_CANDIDATES {
+            body.extend_from_array("12.34 GBP, ".as_bytes());
+        }
+        let mut list: [u32; MAX_CANDIDATES] = [0; MAX_CANDIDATES];
+        for j in 0..MAX_CANDIDATES {
+            list[j] = j * 11;
+        }
+        let _ = picked(body, list);
+    }
+
+    /// More possible starts than `MAX_PROBES` is unprovable the same way more figures than
+    /// `MAX_CANDIDATES` is. `$0 ` is a start the parse then refuses, so this body carries one
+    /// figure and `MAX_PROBES + 1` starts.
+    #[test(should_fail_with = "body has more currency-figure starts than the scan admits")]
+    unconstrained fn too_many_starts_has_no_witness() {
+        let mut body: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+        for _ in 0..(MAX_PROBES + 1) {
+            body.extend_from_array("$0 ".as_bytes());
+        }
+        body.extend_from_array("$5.00".as_bytes());
+        let _ = picked(body, [(MAX_PROBES + 1) * 3]);
     }
 
     #[test(should_fail_with = "classifier weights hash mismatch")]

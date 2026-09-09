@@ -32,6 +32,20 @@ export interface VerifyOptions {
   readonly lookupKey?: KeyLookup
   /** DMARC's default is relaxed alignment; set this to demand d= equal the From domain exactly. */
   readonly requireStrictAlignment?: boolean
+  /**
+   * Verify a signature whose `x=` has passed, instead of refusing it unread.
+   *
+   * RFC 6376 3.5 lets a verifier treat an expired signature as invalid, and that is the default,
+   * because `x=` is the signer instructing us not to rely on it for live authentication. But an
+   * invoice is a historical fact rather than a login: the question is whether this supplier sent
+   * these bytes, and the RSA answer to that does not rot. A mailbox holds invoices older than any
+   * signer's window, and refusing them unread reports "not verified" for mail that verifies fine.
+   *
+   * Nothing is weakened by setting this. Every other check still runs, and `expiresAt` is still
+   * reported, so a caller can see the signature was valid AND that its window has closed. What it
+   * must not do is treat that as live authentication.
+   */
+  readonly allowExpired?: boolean
   /** Hashing and RSA. Defaults to WebCrypto, which browsers and Node both publish. */
   readonly crypto?: MailCoreCrypto
   /**
@@ -92,6 +106,8 @@ export async function verifyMessage(
 export { isVerifiedSender }
 
 interface Draft {
+  /** Set when `allowExpired` waived a closed `x=` window, so the result still reports it. */
+  expiresAt?: number
   signingDomain: string | null
   selector: string | null
   algorithm: string | null
@@ -204,9 +220,11 @@ async function verifySignature(
   draft.alignment = checkAlignment(options.alignAgainst ?? fromDomain, tags.domain!)
 
   const timing = checkTiming(tags, options.now ?? Date.now())
-  if (timing !== null) {
+  // A malformed x= or t= is still fatal; only the window itself is waivable.
+  if (timing !== null && !(options.allowExpired && timing.outcome === "expired")) {
     return finish(draft, timing.outcome, timing.reason, timing.extras ?? {})
   }
+  if (timing !== null) draft.expiresAt = timing.extras?.expiresAt as number | undefined
 
   const bodyHash = decodeBase64(tags.bodyHash!)
   if (bodyHash === null) return finish(draft, "malformed", "bh= is not valid base64")

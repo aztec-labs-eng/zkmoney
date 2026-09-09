@@ -18,7 +18,9 @@ const VERIFIED = new Set(["verified-and-aligned", "verified-but-unaligned"])
 
 export async function verdictFor(id: string): Promise<MessageVerdict> {
   const raw = await getRawMessage(id)
-  const verification = await verifyMessage(raw)
+  // A mailbox holds invoices older than any signer's x= window, and refusing them unread reports
+  // "not verified" for mail that verifies fine. Expiry is reported instead, on the card.
+  const verification = await verifyMessage(raw, { allowExpired: true })
 
   const winner = verification.signatures.find((s) => VERIFIED.has(s.outcome))
   const signed = winner !== undefined
@@ -34,6 +36,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     amount: null,
     reference: null,
     iban: null,
+    expiredAt: winner?.expiresAt ? new Date(winner.expiresAt * 1000).toISOString() : null,
   }
 
   // Only an aligned pass is the supplier's own word, so only then is anything worth reading.

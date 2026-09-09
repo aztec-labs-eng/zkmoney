@@ -7,6 +7,10 @@ const at = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 const MANIFEST = at("public/manifest.json")
 
+/** Content-script assets Chrome loads by name. A stylesheet the script injects itself would be
+ *  subject to the host page's CSP; one the manifest declares is not. */
+const CONTENT_ASSETS = [["content/inThread.css", at("public/content/inThread.css")]] as const
+
 // The popup ships with the UI module. Making it a conditional input keeps the extension buildable
 // (background + manifest only) before that module lands.
 const popup = [at("src/ui/index.html"), at("public/index.html")].find(existsSync)
@@ -25,6 +29,10 @@ function extensionLayout(): Plugin {
     buildStart() {
       this.addWatchFile(MANIFEST)
       this.emitFile({ type: "asset", fileName: "manifest.json", source: readFileSync(MANIFEST) })
+      for (const [fileName, source] of CONTENT_ASSETS) {
+        this.addWatchFile(source)
+        this.emitFile({ type: "asset", fileName, source: readFileSync(source) })
+      }
     },
     generateBundle(_options, bundle) {
       for (const [name, output] of Object.entries(bundle)) {

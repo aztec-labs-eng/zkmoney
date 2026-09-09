@@ -114,7 +114,9 @@ pub fn verify_dkim(witness: DkimWitness, now: u64) -> VerifiedDkim {
     assert(tags.l_count == 0, "l= tag rejected");
 
     // 4. Freshness, over the `x=` actually present rather than one the prover names.
-    assert(tags.x_count <= 1, "x= tag repeats");
+    // Zero at a count of 0 or 1 and nowhere else the scan can reach, so this is `<= 1` without
+    // the decomposition a Field comparison would carry.
+    assert(tags.x_count * (tags.x_count - 1) == 0, "x= tag repeats");
     let expiry = parse_expiry(
         header,
         tags.x_value,
@@ -185,13 +187,17 @@ fn is_dot_suffix(
 }
 
 /// Where each tag the circuit cares about starts inside the DKIM-Signature field.
+///
+/// The counts are Fields because the scan only ever adds a boolean to them, and a Field add is
+/// linear where a u32 add carries an overflow check at every scanned offset. A count cannot reach
+/// the field modulus, so the two agree on every input.
 struct Tags {
-    l_count: u32,
-    x_count: u32,
-    /// Offset of the first `x=` value, or the end of the field when there is none.
+    l_count: Field,
+    x_count: Field,
+    /// Offset of the `x=` value, or the end of the field when there is none.
     x_value: u32,
-    d_count: u32,
-    /// Offset of the first `d=` value, or the end of the field when there is none.
+    d_count: Field,
+    /// Offset of the `d=` value, or the end of the field when there is none.
     d_value: u32,
 }
 
@@ -204,8 +210,17 @@ struct Tags {
 fn scan_tags(header: BoundedVec<u8, HEADER_MAX_LEN>, field: Sequence) -> Tags {
     let value_start = field.index + DKIM_NAME_LEN + 1;
     let field_end = field.end_index();
-    let mut tags =
-        Tags { l_count: 0, x_count: 0, x_value: field_end, d_count: 0, d_value: field_end };
+
+    let mut l_count: Field = 0;
+    let mut x_count: Field = 0;
+    let mut d_count: Field = 0;
+    // Offsets summed over every hit rather than captured at the first. The callers reject anything
+    // but a single `x=` and a single `d=`, so on every path that survives the sum over the hits is
+    // the one hit's offset. Those two rejections are load-bearing for the offsets, and relaxing
+    // either fails open: a repeated `x=` reports `field_end`, which reads as no expiry at all.
+    // Capture at the first hit would report the earlier expiry instead.
+    let mut x_offsets: Field = 0;
+    let mut d_offsets: Field = 0;
 
     // One read per byte: the two bytes behind the cursor stay in registers. `name` starts as a
     // separator so a tag at the very start of the value counts as one.
@@ -223,25 +238,30 @@ fn scan_tags(header: BoundedVec<u8, HEADER_MAX_LEN>, field: Sequence) -> Tags {
         let boundary = (before == SEMICOLON) | is_space(before);
         let starts = inside & (i != 0) & boundary & (byte == EQUALS);
 
-        tags.l_count += (starts & is_name(name, 0x6c)) as u32;
-        if starts & is_name(name, 0x78) {
-            if tags.x_count == 0 {
-                tags.x_value = at + 1;
-            }
-            tags.x_count += 1;
-        }
-        if starts & is_name(name, 0x64) {
-            if tags.d_count == 0 {
-                tags.d_value = at + 1;
-            }
-            tags.d_count += 1;
-        }
+        let offset = (at + 1) as Field;
+
+        l_count += (starts & is_name(name, 0x6c)) as Field;
+
+        let hit_x = (starts & is_name(name, 0x78)) as Field;
+        x_count += hit_x;
+        x_offsets += hit_x * offset;
+
+        let hit_d = (starts & is_name(name, 0x64)) as Field;
+        d_count += hit_d;
+        d_offsets += hit_d * offset;
 
         before = name;
         name = byte;
         inside = inside & (at + 1 != field_end);
     }
-    tags
+
+    Tags {
+        l_count,
+        x_count,
+        x_value: if x_count == 1 { x_offsets as u32 } else { field_end },
+        d_count,
+        d_value: if d_count == 1 { d_offsets as u32 } else { field_end },
+    }
 }
 
 /// Read the `x=` value as seconds. Zero when the field carries no `x=`, which is also what a
@@ -357,15 +377,15 @@ fn domain_at(
 /// here: the library's `bh=` parse demands a lowercase "dkim-signature", which `simple` never
 /// produces. Every offset is packed into one field element and compared once, so the whole header
 /// costs a single equality per byte.
-fn count_from_fields(header: BoundedVec<u8, HEADER_MAX_LEN>) -> u32 {
-    let mut count = 0;
+fn count_from_fields(header: BoundedVec<u8, HEADER_MAX_LEN>) -> Field {
+    let mut count: Field = 0;
 
     // The first field of the preimage has no CRLF in front of it.
     let mut head: Field = 0;
     for j in 0..FROM_WINDOW - 2 {
         head = head * 256 + header.get_unchecked(j) as Field;
     }
-    count += ((header.len() >= FROM_WINDOW - 2) & (head == FROM_COLON)) as u32;
+    count += ((header.len() >= FROM_WINDOW - 2) & (head == FROM_COLON)) as Field;
 
     let mut inside = header.len() >= FROM_WINDOW;
     for i in 0..(HEADER_MAX_LEN - FROM_WINDOW + 1) {
@@ -373,20 +393,18 @@ fn count_from_fields(header: BoundedVec<u8, HEADER_MAX_LEN>) -> u32 {
         for j in 0..FROM_WINDOW {
             packed = packed * 256 + header.get_unchecked(i + j) as Field;
         }
-        count += (inside & (packed == CRLF_FROM_COLON)) as u32;
+        count += (inside & (packed == CRLF_FROM_COLON)) as Field;
         inside = inside & (i + FROM_WINDOW != header.len());
     }
     count
 }
 
-fn count_at(header: BoundedVec<u8, HEADER_MAX_LEN>, field: Sequence) -> u32 {
-    let mut count = 0;
+fn count_at(header: BoundedVec<u8, HEADER_MAX_LEN>, field: Sequence) -> Field {
+    let mut count: Field = 0;
     for i in 0..FROM_FIELD_MAX_LEN {
         let at = field.index + i;
         let inside = at < field.end_index();
-        if inside & (header.get_unchecked(if inside { at } else { 0 }) == AT) {
-            count += 1;
-        }
+        count += (inside & (header.get_unchecked(if inside { at } else { 0 }) == AT)) as Field;
     }
     count
 }

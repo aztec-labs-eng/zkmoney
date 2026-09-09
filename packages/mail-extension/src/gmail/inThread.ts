@@ -11,10 +11,6 @@
  * DOM is the record that the work was done.
  */
 
-// Bundled into this IIFE and injected at load; the manifest names no stylesheet, because vite
-// inlines it here rather than emitting a file Chrome could point at.
-import "./inThread.css"
-
 import { anchorFor, messageSites, type MessageSite } from "./messageNodes"
 import { request, type MessageVerdict } from "../background/messages"
 
@@ -98,8 +94,17 @@ function render(card: HTMLElement, verdict: MessageVerdict, site: MessageSite): 
     return
   }
 
-  card.dataset.state = "verified"
-  card.appendChild(line(`Verified: ${verdict.payeeDomain} signed this invoice`, ""))
+  card.dataset.state = verdict.expiredAt ? "expired" : "verified"
+  card.appendChild(
+    verdict.expiredAt
+      ? line(
+          `Verified: ${verdict.payeeDomain} signed this invoice`,
+          `The signature's own validity window closed on ${new Date(
+            verdict.expiredAt,
+          ).toLocaleDateString()}. It still verifies, and an invoice is a historical fact rather than a login, so this is shown rather than refused.`,
+        )
+      : line(`Verified: ${verdict.payeeDomain} signed this invoice`, ""),
+  )
 
   if (!verdict.amount) {
     card.appendChild(line("No payable total found", "Nothing here can be paid automatically."))
