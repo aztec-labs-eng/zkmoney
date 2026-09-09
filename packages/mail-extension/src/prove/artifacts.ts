@@ -14,6 +14,11 @@
 import type { CircuitId } from "./tree/port"
 import type { CompiledCircuit, CircuitSource } from "./tree/bbPort"
 
+/** What to do about it. The build copies these out of the circuits' own `target/`, and skips any
+ *  that were never compiled. */
+const COMPILE =
+  "compile the invoice tree (nargo compile in each of contracts/circuits/invoiceTree/{leaf,leaf_final,node,root}) and rebuild"
+
 const FILES: Record<CircuitId, string> = {
   leaf: "circuits/invoice_leaf.json",
   leafFinal: "circuits/invoice_leaf_final.json",
@@ -33,14 +38,19 @@ export function bundledArtifacts(): CircuitSource {
   return (circuit) => {
     const existing = held.get(circuit)
     if (existing) return existing
-    const loading = fetch(locate(FILES[circuit])).then(async (response) => {
-      if (!response.ok) {
-        throw new Error(
-          `${FILES[circuit]} is not bundled (${response.status}) — see README, Proving`,
-        )
-      }
-      return (await response.json()) as CompiledCircuit
-    })
+    const loading = fetch(locate(FILES[circuit]))
+      // An extension URL that is not in the package does not 404: the fetch rejects outright, with
+      // a message naming neither the file nor why it is absent. That is the ordinary case for a
+      // build made before the circuits were compiled, so it is the one worth naming.
+      .catch(() => {
+        throw new Error(`${FILES[circuit]} is not in this build — ${COMPILE}`)
+      })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`${FILES[circuit]} is not bundled (${response.status}) — ${COMPILE}`)
+        }
+        return (await response.json()) as CompiledCircuit
+      })
     held.set(circuit, loading)
     return loading
   }
