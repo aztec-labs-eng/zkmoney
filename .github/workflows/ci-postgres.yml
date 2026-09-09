@@ -107,3 +107,24 @@ jobs:
 
       - name: Run zkmoney-api view tests
         run: pnpm --filter @obsidion/zkmoney-api test:pg
+
+  report-button:
+    name: Report button consent flow
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v4
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+      - run: pnpm install --frozen-lockfile
+      - name: Run Report-button integration tests
+        run: pnpm --filter @obsidion/web-wallet test:reports

@@ -18,6 +18,8 @@ async function main(): Promise<void> {
   )
   const summary = await runSeed(target, flags)
 
+  for (const dashboard of summary.dashboardUrls) console.log(`${dashboard.name}: ${dashboard.url}`)
+
   const counts = new Map<string, number>()
   for (const action of summary.actions) {
     const key = `${action.kind} ${action.type}`
