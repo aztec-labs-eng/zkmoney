@@ -58,7 +58,24 @@ export interface MessageVerdict {
    * and there is nothing to act on. The tail is where an appended footer lands. It is rendered in
    * the reader's own browser, on their own mail, behind a toggle, and goes nowhere.
    */
-  tail: { bytes: number; crlf: boolean; text: string } | null
+  /**
+   * The whole delivered message, on a verification failure, for reading in the card.
+   *
+   * Headers as well as body: header canonicalisation and the `h=` list are half of what can go
+   * wrong, and a body tail cannot show either. Held only for the life of the card, written to no
+   * storage and sent to no server — this is the reader's own mail, in their own browser.
+   */
+  raw: { bytes: number; crlf: boolean; text: string; truncated: boolean } | null
+  /** An inbound gateway re-serialised the message, so the signed octets no longer exist. */
+  rebuilt: boolean
+  /**
+   * Every step and what it found, for reading in the card.
+   *
+   * A verification failure has one outcome and a dozen possible causes, and the difference between
+   * them is not visible from the outcome. Printing the trace is what stops a diagnosis being a
+   * conversation.
+   */
+  log: string[]
 }
 
 /** Whether an open Gmail tab can currently hand over delivered bytes. */

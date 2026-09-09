@@ -16,6 +16,23 @@ export interface Repair {
   body: string
 }
 
+/**
+ * A boundary nodemailer generated, which is how an inbound gateway that RE-SERIALISED the message
+ * signs itself. Trustifi does this to some mail rather than appending to it, and the difference is
+ * total: an appended footer can be stripped back off, but a rebuilt message has a fresh random
+ * boundary, its own part ordering and its own line wrapping, so the octets the sender signed are
+ * gone. There is nothing to reconstruct and no repair can help.
+ *
+ * Worth detecting anyway, because "your gateway rebuilt this" and "someone altered this" are the
+ * same body-hash failure and only one of them is about the message.
+ */
+const NODEMAILER_BOUNDARY = /_NmP-[0-9a-f]{8,}-Part_\d/
+
+/** True when an inbound gateway re-serialised the message, destroying the signed bytes. */
+export function wasRebuilt(body: string): boolean {
+  return NODEMAILER_BOUNDARY.test(body)
+}
+
 /** The Trustifi footer, appended verbatim to the HTML part. Measured identical across 21 messages. */
 const TRUSTIFI = '<br style="clear: both;"> <br style="clear: both;"> <div id="trustifiTDFooter"'
 

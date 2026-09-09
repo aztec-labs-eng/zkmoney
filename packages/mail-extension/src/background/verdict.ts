@@ -7,7 +7,13 @@
  * card's whole job is to say what the supplier signed.
  */
 
-import { isVerifiedSender, payoutInBody, split, verifyMessage } from "@obsidion/mail-core"
+import {
+  isVerifiedSender,
+  payoutInBody,
+  split,
+  verifyMessage,
+  wasRebuilt,
+} from "@obsidion/mail-core"
 
 import { getRawMessage } from "../gmail/client"
 import { extractInvoice } from "../invoice/extract"
@@ -35,7 +41,9 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     reason: verification.reason,
     outcome: verification.outcome,
     repair: verification.repair ?? null,
-    tail: verification.outcome === "hash-mismatch" ? tailOf(raw) : null,
+    raw: aligned && verification.signedBody ? null : rawOf(raw),
+    rebuilt: rebuiltBy(raw),
+    log: trace(raw, verification),
     amount: null,
     reference: null,
     iban: null,
@@ -59,13 +67,46 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
   }
 }
 
-/** The end of the delivered body, where an appended footer lands. Nothing else is worth showing. */
-function tailOf(raw: Uint8Array): { bytes: number; crlf: boolean; text: string } | null {
-  const message = split(raw)
-  if (!message) return null
+/** Big enough for a real invoice's headers and HTML, small enough to cross extension messaging. */
+const RAW_MAX = 512 * 1024
+
+/** The delivered message as it arrived. Latin1, because that is what was hashed. */
+function rawOf(raw: Uint8Array): MessageVerdict["raw"] {
+  const text = new TextDecoder("latin1").decode(raw)
   return {
-    bytes: message.body.length,
-    crlf: message.body.includes("\r\n"),
-    text: message.body.slice(-400),
+    bytes: raw.length,
+    crlf: text.includes("\r\n"),
+    text: text.slice(0, RAW_MAX),
+    truncated: text.length > RAW_MAX,
   }
+}
+
+const rebuiltBy = (raw: Uint8Array): boolean => {
+  const message = split(raw)
+  return message ? wasRebuilt(message.body) : false
+}
+
+/** Every step, in the order it ran, short enough to read at a glance. */
+function trace(raw: Uint8Array, v: Awaited<ReturnType<typeof verifyMessage>>): string[] {
+  const message = split(raw)
+  const out = [
+    `fetched ${raw.length} bytes`,
+    `body ${message?.body.length ?? 0} bytes, ${message?.body.includes("\r\n") ? "CRLF" : "LF"}`,
+    `from ${v.fromAddress ?? "?"} (${v.fromDomain ?? "no domain"})`,
+    `${v.signatures.length} DKIM-Signature header${v.signatures.length === 1 ? "" : "s"}`,
+  ]
+  if (message && wasRebuilt(message.body)) {
+    out.push("! a gateway re-serialised this message: nodemailer boundary in the body")
+  }
+  for (const [i, s] of v.signatures.entries()) {
+    out.push(
+      `[${i}] d=${s.signingDomain ?? "?"} s=${s.selector ?? "?"} a=${s.algorithm ?? "?"}`,
+      `[${i}] body hash ${s.bodyHash}${s.repair ? ` after repair "${s.repair}"` : ""}`,
+      `[${i}] alignment ${s.alignment ?? "none"}${s.testingMode ? " (key is t=y, testing)" : ""}`,
+      `[${i}] dnssec ${s.dnssecValidated ? "validated" : "unvalidated"}`,
+      `[${i}] -> ${s.outcome}: ${s.reason}`,
+    )
+  }
+  out.push(`= ${v.outcome}: ${v.reason}`)
+  return out
 }

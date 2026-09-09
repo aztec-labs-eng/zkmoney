@@ -97,6 +97,7 @@ export interface DueTransferEvent {
   id?: string
   type?: string
   occurredAt?: string
+  attemptedAt?: string
   data?: {
     id?: string
     ownerId?: string
@@ -118,7 +119,12 @@ export interface DueTransferSide {
   id?: string
   label?: string
   memo?: string
-  details?: { schema?: string; IBAN?: string }
+  /**
+   * The account this side names. A crypto side carries `address` - the sender's own wallet, not a
+   * funding address - so a body can hold two `"address":` keys and `ADDRESS_KEY` alone cannot pick
+   * out the one under `transferInstructions`.
+   */
+  details?: { schema?: string; IBAN?: string; address?: string }
 }
 
 export type DueAttestationRefusal =
@@ -204,8 +210,9 @@ export function dueKeyHash(pem: string): FieldHex {
 /**
  * True only for a signature this endpoint's key made over these exact bytes.
  *
- * Ed25519 over the raw body, hex-encoded. There is no timestamp in the preimage, so unlike Bridge
- * there is no freshness window to check and a replayed delivery is byte-identical to the first.
+ * Ed25519 over the raw body, hex-encoded. The body does carry `occurredAt` and `attemptedAt`, and
+ * neither is checked: DUE stamps a re-sent event with a fresh `attemptedAt` and signs it again, so
+ * two deliveries of one status change differ in their bytes and in their signature and both verify.
  * Freshness is the escrow's problem, via the funding-address nullifier.
  */
 export function verifyDueWebhook(args: {
