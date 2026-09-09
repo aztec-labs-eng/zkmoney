@@ -145,21 +145,34 @@ needs the wallet's own keys, not this app's reservation credential. `src/screens
 the whole flow: a name field, then one click that creates the campaign account and reserves the
 name.
 
-**Campaign account** (`src/registration/campaignAccount.ts`). A WebAuthn passkey
-(`src/registration/passkeyCeremony.ts`, a verbatim copy of the wallet's own ceremony code — it has
-no Aztec/PXE dependency, so nothing else about the wallet's account stack needs to come along)
-whose PRF output derives a master secret and, from that, a secp256k1 "bootstrap" key
-(`src/registration/campaignKeys.ts`), mirroring `@obsidion/sdk`'s `deriveMskFromPrfOutput` and
-`@obsidion/front-core`'s `deriveBootstrapKey` byte-for-byte in plain `viem` rather than importing
-those packages (this app has none of the wallet's Aztec/PXE dependency tree, and pulling it in for
-one derivation isn't worth the weight). This IS the wallet's bootstrap key: the same passkey, the
-shared `MSK_PRF_SALT`, and the same `oxide:l1-bootstrap` label derive the same EOA, so the
+**Campaign account** (`src/registration/campaignAccount.ts`). A WebAuthn passkey, run through
+`@obsidion/passkey-web` — the same leaf the wallet runs its passkey rules from, so both fronts apply
+one policy: which device may answer a ceremony (a laptop asks another device, a phone answers
+itself), which PRF slot becomes the master key, and the backup and provider gates. Only the
+providers the wallet has measured may create an account, and the backup gate applies to phone
+passkeys only, so a hardware security key is accepted: it holds the only copy of what it stores, and
+a laptop whose browser cannot reach a phone is offered one instead of a QR code. The
+slot's PRF output is reduced to the master key by the package's `deriveMskHexFromPrf` (pinned to
+`@obsidion/sdk`'s `Fr` derivation by shared vectors), and from that a secp256k1 "bootstrap" key is
+derived in plain `viem` (`src/registration/campaignKeys.ts`) under the `oxide:l1-bootstrap` label —
+this app has none of the wallet's Aztec/PXE dependency tree. This IS the wallet's bootstrap key: the
+same passkey, the shared `MSK_PRF_SALT`, and the same label derive the same EOA, so the
 account-service keyId the campaign reserves under is the one the wallet presents at `/claim` — the
 shared credential is the whole hand-off link. The bootstrap key signs the reservation request and,
 separately, a Sign-In-with-Ethereum
 message that logs the browser into this app's own session (Better Auth's `siwe` plugin, replacing
 Sign in with X) — two different signature shapes over the same key, never confused because the siwe
 message and the account-service preimage look nothing alike.
+
+**Signing in with an existing passkey.** "Use your passkey" asserts a discoverable passkey and
+derives a master-key candidate for every PRF slot the provider answered. The campaign account is not
+on the L1 Registry yet (the deposit that registers the name happens in the wallet, after the
+hand-off), so the campaign anchors the choice on its own record of the signup: it asks its admission
+endpoint (`POST /api/admission/verify`, signed with each candidate's bootstrap key) which candidate
+it has seen, and signs in as that one. No candidate known is a refusal, never a fresh identity — a
+wallet-created passkey that never signed up here cannot enter until the campaign gains a Registry
+anchor. The name-binding write (`update-user`) carries the selected key's address and the server
+refuses it if the shared session cookie has since moved to another key.
 
 **Reserving a name** (`src/registration/accountServiceClient.ts`) calls the claim server's
 `/domain/sign` (`packages/backend/account-service`) through this app's own
@@ -182,6 +195,15 @@ same passkey there (`entry=passkey`), re-derives the same bootstrap key and Oxid
 own `/domain/sign` replays the campaign's claim while it is in window
 (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, account-service) — no token crosses the link; the
 shared credential is the link.
+
+**Bridge** (`src/registration/walletBridge.ts`): the completion screens also mount a hidden frame of
+the wallet's `/bridge.html` while this page still holds the identity it derived, and the hand-off
+click posts the passkey's public key and the derived master-key candidate into it (`postMessage`,
+targeted at the wallet origin only) before opening the wallet, so the wallet enters without a second
+passkey prompt. The material never touches this origin's storage or the URL; a reloaded screen has
+none and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
+(`VITE_CAMPAIGN_URL`, web-wallet) and answers with an ack the campaign never waits for, so a wallet
+without the page, or one built for another campaign, degrades to the deep link above. So does every WebKit browser (Safari, all of iOS): WebKit gives a cross-origin frame storage keyed on the top-level origin, so the wallet tab never sees the write. Accepted for now.
 
 ## Eligibility
 
@@ -304,11 +326,13 @@ The waitlist funnel reports through **identifier-free pings** (`src/lib/metrics.
 
 **The consent decision, explicitly:** identifier-free pings process no personal data, so they need no consent surface — the same footing as the paylink-web landing beacon. Post-signup pings (`campaign_queue_viewed`, `campaign_granted_seen`, `campaign_launch_app_clicked`) stay on that identifier-free footing rather than graduating to a per-user stream, so they too require nothing beyond the campaign ToS; the ToS is what covers the server-side Postgres facts, which are the per-user record. There is deliberately no analytics toggle in the campaign app because there is no per-user data to toggle off.
 
+**Environments.** See [Metrics environments](../../docs/analytics/environments.md). Wallet and campaign share a project within each environment. All pre-release history stays in the existing staging project; production uses its own capture token and project.
+
 **Transport.** zkmoney-api ingest 401s without `x-metrics-key`, which a public bundle cannot hold, so pings ride the wallet CDN's `/svc/usage` proxy (key stamped server-side): a CORS-simple `text/plain` POST whose response is unreadable cross-origin — fire-and-forget by construction. Only the prod tier reports through the prod wallet origin; staging, previews, and local dev all land in staging (`VITE_ZKMONEY_API_URL` overrides both, e.g. for a local zkmoney-api). Events land in the shared `events` table as platform `campaign-web` and forward to the shared PostHog project under zkmoney-api's `FORWARDED_EVENTS`/`FORWARDED_PROPS` allowlists — a new event or prop must be added there in the same change or the PostHog copy silently drops it.
 
 **Traffic sources (the ULT-438 taxonomy, re-targeted at the shipped app).** Every landing view and every signup is attributable to its acquisition channel, in aggregate. The vocabulary is closed (`lib/traffic-source/constants.ts`): `email` (Aztec Foundation email campaign), `x-post` (organic X posts, all variants; also the referrer fallback for x.com / twitter.com / t.co arrivals), `x-ads` (paid X ads), `invite` (invite-share landings, also inferred from the `?invite=` arrival), `direct` (everything else — an out-of-vocabulary `utm_source` counts as direct, never as itself). **Minting rule:** campaign links must carry `?utm_source=<one of these values>`, exactly; marketing mints per-channel links against this list, and a channel that needs splitting further gets a new vocabulary value in a PR, not an ad-hoc string. On landing, `src/lib/trafficSource.ts` resolves the channel (fresh utm_source → invite arrival → X referrer → stored cookie → direct), strips `utm_source` from the URL, and — for tagged arrivals — sets the first-party `lcw_src` cookie (30 days, SameSite=Lax, the `lcw_invite` pattern). The sign-up hook persists it to `user.signup_source` (migration 0015) beside `referred_by_invite_code`; invite attribution itself is untouched. The channel rides as the `source` prop on `campaign_landing_view` (and on the forwarded `campaign_signup` fact); raw referrer URLs and full query strings are never stored or forwarded.
 
-**Facts forwarder (server-side).** The durable Postgres milestones — signups (with `signup_source` + referral attribution), `access_granted_at` grants (with their lane), rewards, eligibility claims, invite visits/referrals, push receipts — forward to the shared PostHog project as `campaign_*` events via `src/api/factsForward.ts`: day-truncated timestamps, closed prop sets, one constant distinct_id, never a handle/address/email/invite code. Run locally with `pnpm facts:forward [-- --dry | --reset | --limit N]`; deployed, `pnpm facts:forward:aws <env>` invokes the API Lambda's `lcw.facts-forward` db-admin task (schedule it hourly via EventBridge with the same payload). Per-stream cursors in `posthog_facts_cursor` make re-runs idempotent; `--reset` rebuilds the PostHog copy, which is always disposable — Postgres is the authoritative store. `POSTHOG_API_KEY` unset (the dev default) keeps the pipe off. Panels and go/no-go thresholds: `docs/analytics/campaign-dashboards.md`.
+**Facts forwarder (server-side).** The durable Postgres milestones — signups (with `signup_source` + referral attribution), `access_granted_at` grants (with their lane), rewards, eligibility claims, invite visits/referrals, push receipts — forward to the shared PostHog project as `campaign_*` events via `src/api/factsForward.ts`: day-truncated timestamps, closed prop sets, one constant distinct_id, never a handle/address/email/invite code. Run locally with `pnpm facts:forward [-- --dry | --reset | --limit N]`; deployed, `pnpm facts:forward:aws <env>` invokes the API Lambda's `lcw.facts-forward` db-admin task (schedule it hourly via EventBridge with the same payload). Per-stream cursors in `posthog_facts_cursor` make re-runs idempotent; `--reset` rebuilds the PostHog copy, which is always disposable — Postgres is the authoritative store. An absent capture token for the selected environment (the dev default) keeps the pipe off. Panels and go/no-go thresholds: `docs/analytics/campaign-dashboards.md`.
 
 **Error reports.** The error sheets (reserve, eligibility, queue engagement, push) carry a one-shot "Report this issue" link (`src/lib/errorReport.ts`) into zkmoney-api `POST /error-reports` with campaign-prefixed contexts: `campaign:reserve`, `campaign:eligibility`, `campaign:queue`, `campaign:push`. Consent is the click itself. Reports carry a campaign-local random id (`lcw.rid`) that joins reports to each other and to nothing else — the pings carry no id it could meet, and zkmoney-api never forwards reports to PostHog.
 
@@ -450,7 +474,10 @@ endpoints carry Better Auth session auth of their own, so the gate is a pre-laun
 the site, not an access control, and hitting the API domain directly bypasses it by design.
 Local `pnpm dev` runs without the middleware, so nothing gates locally.
 
-Shared invite links stay reachable without credentials even while the gate is on
+Two things stay reachable without credentials while the gate is on. The wallet's admission check,
+`POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it
+cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and
+signature-authenticated. And shared invite links
 (`isPublicInvitePath` in `lib/basicAuth.ts`): the invite landing page (`/invite/:code`, the legacy
 `/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` flavor) plus the OG card
 images it references (`/og.png` and the dev-only `/api/og-images/*`). Link-preview crawlers

@@ -32,6 +32,7 @@ export interface MintMyCodeDeps {
  *  handles `/connect`, and a staging or PR-preview build has to hand out links back to itself, so
  *  the mint rides this deploy's own origin. The core encodes before recording, so a failed encode
  *  leaves no local record. */
+
 export async function mintMyConnectLink(deps: MintMyCodeDeps): Promise<string> {
   if (import.meta.env.DEV && isDemoMode()) {
     deps = await (await import("../../dev/contactDemo")).prepareDemoConnectMint(deps)

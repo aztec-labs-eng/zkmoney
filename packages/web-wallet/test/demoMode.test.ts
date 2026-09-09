@@ -88,7 +88,7 @@ function travel(ms: number) {
   vi.spyOn(Date, "now").mockReturnValue(Date.now() + ms)
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules()
   localStorage.clear()
   sessionStorage.clear()

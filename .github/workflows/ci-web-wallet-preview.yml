@@ -178,6 +178,7 @@ jobs:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
           VITE_ZKMONEY_API_URL: /svc/usage
+          VITE_METRICS_ENVIRONMENT: staging
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
           VITE_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}

@@ -56,7 +56,7 @@ variable "web_vercel_target" {
 }
 
 variable "site_domain" {
-  description = "Hostname of the parallel AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default (dev/staging: launch-aws.<env>.zk.money; none for prod, which serves on the CloudFront hostname). An empty string skips custom DNS even where a default exists."
+  description = "Hostname of the AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default: dev launch-aws.dev.zk.money, staging launch.staging.zk.money, prod launch.zk.money. An empty string skips custom DNS even where a default exists."
   type        = string
   default     = null
 }
@@ -94,6 +94,18 @@ variable "basic_auth_required" {
   description = "The parallel front end answers 503 until its KeyValueStore basic-auth key exists (README). Set false only when intentional public access begins."
   type        = bool
   default     = true
+}
+
+variable "waf_count_mode" {
+  description = "Observe all WAF rules without blocking. Keep true by default; set false explicitly per environment after its traffic review."
+  type        = bool
+  default     = true
+}
+
+variable "waf_rate_limit_per_5min" {
+  description = "Approximate per-IP API/invite request ceiling over 300 seconds, shared by every campaign distribution."
+  type        = number
+  default     = 2000
 }
 
 variable "rds_instance_class" {

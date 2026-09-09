@@ -194,6 +194,23 @@ variable "enable_web_wallet_previews" {
   default     = false
 }
 
+variable "web_wallet_campaign_origin" {
+  description = "Origin of the launch campaign allowed to frame the wallet's /bridge.html (the hand-off key bridge). Must equal the origin of the VITE_CAMPAIGN_URL the wallet build bakes. Null = no bridge behavior."
+  type        = string
+  default     = null
+}
+
+variable "web_wallet_waf_count_mode" {
+  description = "Count the wallet ACL's managed and rate rules instead of blocking."
+  type        = bool
+  default     = true
+}
+
+variable "web_wallet_geo_enforce" {
+  description = "Block geo-policy matches on the wallet ACL instead of counting them."
+  type        = bool
+}
+
 variable "web_wallet_proxy_lambda_zip_path" {
   description = "Pre-built svc-proxy Lambda zip (stub-zip-friendly — the publish script's update-function-code owns the real code post-bring-up)."
   type        = string

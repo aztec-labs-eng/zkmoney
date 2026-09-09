@@ -216,7 +216,8 @@ export class ConnectBackReceiver {
 /**
  * Build the contact row for the scanner. A verified claimed tag uses the L2
  * address + tag. Otherwise we store a pending handshake row keyed by the
- * sender's first inbox address so the contact can be enriched later.
+ * sender's bootstrap address (a wallet inbox's only identity) so the contact
+ * can be enriched later.
  */
 function buildContact(
   senderXmtpAddress: string,

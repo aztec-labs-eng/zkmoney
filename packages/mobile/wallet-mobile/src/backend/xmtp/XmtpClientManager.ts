@@ -52,12 +52,7 @@ import {
 } from "@obsidion/front-core"
 
 import { xmtpCodecs } from "./codecs"
-import {
-  createBootstrapSigner,
-  createXmtpSignerFromSecret,
-  type BootstrapAccount,
-  type XmtpSignerBundle,
-} from "./XmtpSigner"
+import { createBootstrapSigner, type BootstrapAccount } from "./XmtpSigner"
 import { logger } from "@/utils/logger"
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -70,8 +65,6 @@ import { logger } from "@/utils/logger"
 // v2 key makes such a device ignore the stale inboxId and cold-start cleanly
 // (Client.create rebuilds the DB) instead of failing warm-start (Client.build).
 const STORAGE_KEY_INBOX_ID = "xmtp.v2.inboxId"
-/** Per-inbox flag: the bootstrap EOA is already an identity on this inbox. */
-const STORAGE_KEY_BOOTSTRAP_LINKED = "xmtp.v2.bootstrapLinked"
 
 // Derived-key domain for the XMTP local-store encryption key. Typed against
 // KnownDerivedKeyDomain so renaming/removing the domain is a compile error.
@@ -130,7 +123,6 @@ export class XmtpClientManager {
   }
 
   private client: XmtpClient | null = null
-  private signerBundle: XmtpSignerBundle | null = null
   private state: ManagerState = { status: "idle" }
   private listeners = new Set<Listener>()
   private ensureClientInFlight: Promise<XmtpClient | null> | null = null
@@ -242,7 +234,6 @@ export class XmtpClientManager {
   /** Tear down the in-memory client. Does NOT wipe on-disk XMTP state. */
   async reset(): Promise<void> {
     this.client = null
-    this.signerBundle = null
     this.setState({ status: "idle" })
   }
 
@@ -441,22 +432,17 @@ export class XmtpClientManager {
   private async initializeClient(secret: Fr): Promise<XmtpClient | null> {
     this.setState({ status: "initializing" })
     try {
-      const signerBundle = createXmtpSignerFromSecret(secret)
-      this.signerBundle = signerBundle
-
+      const bootstrap = deriveBootstrapKey(secret)
       const dbEncryptionKey = await deriveKeyFromSecret(secret, XMTP_STORE_KEY_DOMAIN)
       const cachedInboxId = await AsyncStorage.getItem(STORAGE_KEY_INBOX_ID)
 
       const client = cachedInboxId
-        ? await this.warmStart(signerBundle, dbEncryptionKey, cachedInboxId as InboxId)
-        : await this.coldStart(signerBundle, dbEncryptionKey)
+        ? await this.warmStart(bootstrap, dbEncryptionKey, cachedInboxId as InboxId)
+        : await this.coldStart(bootstrap, dbEncryptionKey)
 
       // Persist for next launch regardless of path (cold writes a fresh id;
       // warm writes the same id — cheap and idempotent).
       await AsyncStorage.setItem(STORAGE_KEY_INBOX_ID, client.inboxId)
-
-      const bootstrap = deriveBootstrapKey(secret)
-      await this.linkBootstrapIdentity(client, bootstrap)
 
       this.client = client
       this.setState({
@@ -474,11 +460,11 @@ export class XmtpClientManager {
   }
 
   private async coldStart(
-    { signer, material }: XmtpSignerBundle,
+    bootstrap: BootstrapAccount,
     dbEncryptionKey: Uint8Array,
   ): Promise<XmtpClient> {
     logger.log("[XmtpClientManager] cold start — Client.create()")
-    return Client.create(signer, {
+    return Client.create(createBootstrapSigner(bootstrap), {
       env: this.env,
       dbEncryptionKey,
       codecs: xmtpCodecs,
@@ -486,12 +472,12 @@ export class XmtpClientManager {
   }
 
   private async warmStart(
-    { material }: XmtpSignerBundle,
+    bootstrap: BootstrapAccount,
     dbEncryptionKey: Uint8Array,
     inboxId: InboxId,
   ): Promise<XmtpClient> {
     logger.log("[XmtpClientManager] warm start — Client.build()")
-    const identity = new PublicIdentity(material.address, "ETHEREUM")
+    const identity = new PublicIdentity(bootstrap.address, "ETHEREUM")
     return Client.build(
       identity,
       {
@@ -501,28 +487,6 @@ export class XmtpClientManager {
       },
       inboxId,
     )
-  }
-
-  /**
-   * Put the bootstrap EOA on the inbox so a sender who resolved it from the oxide account can
-   * reach this wallet. Once per inbox: a storage flag skips the network read on later starts.
-   * Reassign is allowed because the MSK that owns the bootstrap key owns this inbox too. A
-   * failure is logged, not thrown: the inbox still works, the wallet is just unreachable by name
-   * until a later start.
-   */
-  private async linkBootstrapIdentity(client: XmtpClient, bootstrap: BootstrapAccount) {
-    const key = `${STORAGE_KEY_BOOTSTRAP_LINKED}.${client.inboxId}`
-    if (await AsyncStorage.getItem(key)) return
-    try {
-      const state = await client.inboxState(true)
-      const wanted = bootstrap.address.toLowerCase()
-      if (!state.identities.some((i) => i.identifier.toLowerCase() === wanted)) {
-        await client.addAccount(createBootstrapSigner(bootstrap), true)
-      }
-      await AsyncStorage.setItem(key, "1")
-    } catch (err) {
-      logger.warn("[XmtpClientManager] bootstrap identity link failed:", err)
-    }
   }
 
   private requireClient(): XmtpClient {
