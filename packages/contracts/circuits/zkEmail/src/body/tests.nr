@@ -3,7 +3,7 @@
 //! on the signing key, so regenerating the corpus leaves them byte-identical.
 
 use crate::body::{assert_prefix_holds_no_candidates, BodyWitness, seal, SHA256_IV, verify_body};
-use crate::BODY_MAX_LEN;
+use crate::SIGNED_MAX_LEN;
 use zkemail::partial_hash::{partial_sha256_var_end, partial_sha256_var_start};
 
 /// UTF-8 and latin1 agree on the ASCII the corpus uses; the oracle reads latin1, so '£' is one byte.
@@ -12,15 +12,15 @@ global POUND: u8 = 0xA3;
 /// Block-aligned split used to demonstrate the hidden-figure hazard on `INVOICE_BODY`.
 global SPLIT: u32 = 512;
 
-fn padded<let N: u32>(src: [u8; N]) -> [u8; BODY_MAX_LEN] {
-    let mut storage: [u8; BODY_MAX_LEN] = [0; BODY_MAX_LEN];
+fn padded<let N: u32>(src: [u8; N]) -> [u8; SIGNED_MAX_LEN] {
+    let mut storage: [u8; SIGNED_MAX_LEN] = [0; SIGNED_MAX_LEN];
     for i in 0..N {
         storage[i] = src[i];
     }
     storage
 }
 
-fn no_prefix(storage: [u8; BODY_MAX_LEN], len: u32) -> BodyWitness {
+fn no_prefix(storage: [u8; SIGNED_MAX_LEN], len: u32) -> BodyWitness {
     BodyWitness {
         prefix_state: SHA256_IV,
         prefix_blocks: 0,
@@ -64,8 +64,8 @@ fn accepts_a_multi_block_body() {
 fn agrees_with_sha256_var<let K: u32>(lengths: [u32; K]) {
     for k in 0..K {
         let len = lengths[k];
-        let mut storage: [u8; BODY_MAX_LEN] = [0; BODY_MAX_LEN];
-        for i in 0..BODY_MAX_LEN {
+        let mut storage: [u8; SIGNED_MAX_LEN] = [0; SIGNED_MAX_LEN];
+        for i in 0..SIGNED_MAX_LEN {
             if i < len {
                 storage[i] = ((i * 31 + 7) % 251) as u8;
             }
@@ -85,15 +85,15 @@ fn agrees_with_sha256_var_at_the_padding_edges() {
 
 /// A tail filling the window, against a digest from Python's hashlib rather than a second SHA in
 /// circuit: one hash instead of two, and an independent implementation. `WINDOW_PATTERN_BH` is
-/// sha256 of `((i * 31 + 7) % 251)` over `0..8192`, so it pins `BODY_MAX_LEN` too.
+/// sha256 of `((i * 31 + 7) % 251)` over `0..8192`, so it pins `SIGNED_MAX_LEN` too.
 #[test]
 fn hashes_a_tail_that_fills_the_window() {
-    let mut storage: [u8; BODY_MAX_LEN] = [0; BODY_MAX_LEN];
-    for i in 0..BODY_MAX_LEN {
+    let mut storage: [u8; SIGNED_MAX_LEN] = [0; SIGNED_MAX_LEN];
+    for i in 0..SIGNED_MAX_LEN {
         storage[i] = ((i * 31 + 7) % 251) as u8;
     }
-    let scanned = verify_body(no_prefix(storage, BODY_MAX_LEN), WINDOW_PATTERN_BH);
-    assert_eq(scanned.len(), BODY_MAX_LEN);
+    let scanned = verify_body(no_prefix(storage, SIGNED_MAX_LEN), WINDOW_PATTERN_BH);
+    assert_eq(scanned.len(), SIGNED_MAX_LEN);
 }
 
 global WINDOW_PATTERN_BH: [u8; 32] = [
@@ -138,7 +138,7 @@ fn moving_the_split_point_keeps_the_digest() {
         prefix[i] = INVOICE_BODY[i];
     }
     let tail_len = INVOICE_BODY.len() - SPLIT;
-    let mut tail: [u8; BODY_MAX_LEN] = [0; BODY_MAX_LEN];
+    let mut tail: [u8; SIGNED_MAX_LEN] = [0; SIGNED_MAX_LEN];
     for i in 0..tail_len {
         tail[i] = INVOICE_BODY[SPLIT + i];
     }
@@ -175,7 +175,7 @@ fn rejects_a_pre_hashed_prefix() {
         prefix[i] = INVOICE_BODY[i];
     }
     let tail_len = INVOICE_BODY.len() - SPLIT;
-    let mut tail: [u8; BODY_MAX_LEN] = [0; BODY_MAX_LEN];
+    let mut tail: [u8; SIGNED_MAX_LEN] = [0; SIGNED_MAX_LEN];
     for i in 0..tail_len {
         tail[i] = INVOICE_BODY[SPLIT + i];
     }
@@ -244,7 +244,7 @@ fn verify_body_returns_a_sealed_window() {
         RELAXED_BH,
     );
     let storage = scanned.storage();
-    for i in RELAXED_BODY.len()..BODY_MAX_LEN {
+    for i in RELAXED_BODY.len()..SIGNED_MAX_LEN {
         assert_eq(storage[i], 0);
     }
 }
