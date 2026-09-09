@@ -172,6 +172,28 @@ describe("email withdrawal modal", () => {
     expect(m.confirm).not.toHaveBeenCalled()
   })
 
+  it.each(["email", "direct"] as const)(
+    "waits for the escrow amount before a %s withdrawal",
+    async (flavor) => {
+      link.flavor = flavor
+      link.amount = undefined
+      await review()
+      expect(button("Connecting…").disabled).toBe(true)
+      expect(container.textContent).not.toContain("too little")
+      await click("Connecting…")
+      expect(m.verify).not.toHaveBeenCalled()
+      expect(m.confirm).not.toHaveBeenCalled()
+
+      link.amount = "25"
+      render()
+      const title = flavor === "email" ? "Verify email with Google" : "Confirm Withdrawal"
+      expect(button(title).disabled).toBe(false)
+      await click(title)
+      if (flavor === "email") await click("Confirm Withdrawal")
+      expect(m.confirm).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it("keeps direct links free of email verification", async () => {
     link.flavor = "direct"
     await review()

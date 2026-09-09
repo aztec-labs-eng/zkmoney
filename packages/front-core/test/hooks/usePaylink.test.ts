@@ -360,12 +360,12 @@ describe("usePaylink.claimDirectPaylink", () => {
     unmount()
   })
 
-  it("patches the escrowed memo onto the claim row after the row; a failed note read patches nothing", async () => {
+  it("records the escrowed memo and amount on the claim row; a failed note read writes unknown amount", async () => {
     paylinkServiceClaim.mockResolvedValue(buildClaimResult("0xtx1"))
     const { result, unmount } = renderUsePaylink()
     await waitForServiceReady(result)
 
-    paylinkServiceSyncNote.mockResolvedValueOnce({ memo: "for the tickets" })
+    paylinkServiceSyncNote.mockResolvedValueOnce({ memo: "for the tickets", amount: 5_000_000n })
     await act(async () => {
       await result.current.claimDirectPaylink(
         { queueId: "q-1", operationId: "op-1" },
@@ -376,11 +376,12 @@ describe("usePaylink.claimDirectPaylink", () => {
     expect(recordPreSubmitPaylinkRow).toHaveBeenLastCalledWith(
       "q-1",
       "op-1",
-      expect.not.objectContaining({ memo: expect.anything() }),
+      expect.objectContaining({
+        memo: "for the tickets",
+        token: expect.objectContaining({ amount: 5, hasUnknownAmount: false }),
+      }),
     )
-    await vi.waitFor(() =>
-      expect(patchPaylinkSynthRow).toHaveBeenCalledWith("q-1", { memo: "for the tickets" }),
-    )
+    expect(patchPaylinkSynthRow).not.toHaveBeenCalled()
 
     paylinkServiceSyncNote.mockRejectedValueOnce(new Error("note not synced"))
     await act(async () => {
@@ -390,10 +391,19 @@ describe("usePaylink.claimDirectPaylink", () => {
         { isCancelled: () => false },
       )
     })
-    await act(async () => {
-      await Promise.resolve()
-    })
-    expect(patchPaylinkSynthRow).not.toHaveBeenCalledWith("q-2", expect.anything())
+    expect(recordPreSubmitPaylinkRow).toHaveBeenLastCalledWith(
+      "q-2",
+      "op-2",
+      expect.objectContaining({
+        token: expect.objectContaining({ amount: 0, hasUnknownAmount: true }),
+      }),
+    )
+    expect(recordPreSubmitPaylinkRow).toHaveBeenLastCalledWith(
+      "q-2",
+      "op-2",
+      expect.not.objectContaining({ memo: expect.anything() }),
+    )
+    expect(patchPaylinkSynthRow).not.toHaveBeenCalled()
     unmount()
   })
 

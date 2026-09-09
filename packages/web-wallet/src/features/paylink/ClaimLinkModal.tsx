@@ -60,7 +60,7 @@ export function ClaimLinkModal({
             label={claimed ? "Claimed" : "Unclaimed"}
             badgeStyle={claimed ? "pending" : "awaitingClaim"}
           />
-          <span className="ww-claim-modal__amount">${link.amount}</span>
+          {link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>}
           <div className="ww-claim-modal__copy">
             <span className="ww-claim-modal__title">Claim your payment</span>
             <span className="ww-claim-modal__sub">

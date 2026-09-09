@@ -222,12 +222,15 @@ export function ClaimToL1Modal({
       ? `${name} · ${shortAddr(recipient)}`
       : shortAddr(recipient)
     : ""
-  const amountAtomic = parseUnits(link.amount, DEFAULT_DECIMALS)
+  // No amount until the escrow note is read; the burn cannot be priced before then.
+  const amountAtomic = link.amount ? parseUnits(link.amount, DEFAULT_DECIMALS) : undefined
   const received =
-    amountAtomic > WITHDRAW_PROCESSOR_TIP ? amountAtomic - WITHDRAW_PROCESSOR_TIP : 0n
+    amountAtomic && amountAtomic > WITHDRAW_PROCESSOR_TIP
+      ? amountAtomic - WITHDRAW_PROCESSOR_TIP
+      : 0n
   const needsEmailProof = isEmail && !zkProof
   let confirmTitle = "Confirm Withdrawal"
-  if (!ready) confirmTitle = "Connecting…"
+  if (!ready || !amountAtomic) confirmTitle = "Connecting…"
   else if (emailStage) confirmTitle = "Verifying email…"
   else if (needsEmailProof) confirmTitle = "Verify email with Google"
 
@@ -378,7 +381,7 @@ export function ClaimToL1Modal({
               </div>
               <div className="ww-deposit__fact">
                 <span>Paylink amount</span>
-                <b>{usdFigure(link.amount)}</b>
+                <b>{link.amount ? usdFigure(link.amount) : "…"}</b>
               </div>
               <div className="ww-deposit__fact">
                 <span>Fee</span>
@@ -387,7 +390,7 @@ export function ClaimToL1Modal({
               <hr className="ww-divider" />
               <div className="ww-deposit__fact">
                 <span>You receive</span>
-                <b>{usdFigure(formatUnits(received, DEFAULT_DECIMALS))}</b>
+                <b>{amountAtomic ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : "…"}</b>
               </div>
             </div>
           </div>
@@ -399,7 +402,7 @@ export function ClaimToL1Modal({
             </p>
           )}
           {emailError && <p role="alert">{emailError}</p>}
-          {received === 0n && (
+          {amountAtomic !== undefined && received === 0n && (
             <p role="alert">This link holds too little to cover the withdrawal fee.</p>
           )}
           {isEmail && zkProof && <p role="status">Email verified for this Ethereum address.</p>}
