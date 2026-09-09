@@ -97,13 +97,30 @@ function wireProving(id: string, verdict: MessageVerdict): void {
 
 function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): void {
   const currency = verdict.amount?.currency ?? "GBP"
-  const proven = formatMinorUnits(BigInt(proof.minorUnits), currency)
 
-  add(list, "Proven total", proven)
-  // The figure on screen and the figure in the proof are read by two different implementations, and
-  // a payer shown one and paying the other has been told nothing useful.
-  const agrees = proven === `${verdict.amount?.value} ${currency}`
-  add(list, "Agrees with the card", agrees ? "yes" : "no, do not pay this")
+  // A tree that read no figures did not disagree with the card — it never saw the number. The two
+  // are different facts and reporting the first as the second sends a payer after the wrong thing.
+  // It happens for the ordinary invoice: the tree sweeps the signed bytes as they were sent, and a
+  // total inside a PDF attachment, or inside a base64 text part, is not among them.
+  if (proof.candidates === 0) {
+    add(list, "Proven total", "none — the tree found no figure in the signed bytes")
+    add(
+      list,
+      "Why",
+      "The total is in an attachment or an encoded part. The tree reads the bytes as sent, and does not open either yet.",
+    )
+  } else {
+    const proven = formatMinorUnits(BigInt(proof.minorUnits), currency)
+    add(list, "Proven total", proven)
+    // Two implementations read the figure. A payer shown one and paying the other has been told
+    // nothing useful.
+    add(
+      list,
+      "Agrees with the card",
+      proven === `${verdict.amount?.value} ${currency}` ? "yes" : "no, do not pay this",
+    )
+  }
+
   add(list, "Figures considered", String(proof.candidates))
   add(list, "Signed bytes", `${proof.bytes}`)
   add(list, "Body digest", proof.bodyDigest)

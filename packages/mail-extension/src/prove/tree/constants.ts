@@ -19,13 +19,15 @@ export const CHUNK_BYTES = 4096
 export const HALO_BACK = 192
 
 /** `invoice_claim::boundary::HALO_FWD` — bytes past its own end a leaf reads. */
-export const HALO_FWD = 64
+export const HALO_FWD = 128
 
 /** `invoice_claim::boundary::LEAF_WINDOW`. */
 export const LEAF_WINDOW = HALO_BACK + CHUNK_BYTES + HALO_FWD
 
 /** `invoice_claim::CLAIM_FIELDS` — a `RangeClaim` flattened. */
-export const CLAIM_FIELDS = 50
+export const DEST_STATE_FIELDS = 6
+
+export const CLAIM_FIELDS = 50 + DEST_STATE_FIELDS
 
 /** `invoice_claim::refscan::REF_STATE_FIELDS`. */
 export const REF_STATE_FIELDS = 8

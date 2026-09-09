@@ -101,8 +101,10 @@
         <h2>What the proof covers, and what it does not</h2>
         <ul>
           <li>
-            <strong>The total is proven.</strong> The signed body is chunked and run through the
-            recursion tree in this browser. Nothing is uploaded.
+            <strong>The total is proven, when the tree can read it.</strong> The signed body is
+            chunked and run through the recursion tree in this browser, and nothing is uploaded. It
+            reads those bytes as they were sent: a total printed inside a PDF attachment, or inside
+            a base64 text part, is not among them, and the proof then carries no figure at all.
           </li>
           <li>
             <strong>The signature is checked, not proven.</strong> Binding the total to the
