@@ -106,7 +106,7 @@ const withTokenService = () => {
 const retryButton = () =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === "Retry")
 
-describe("MigrationDetectionMount — incomplete probe", () => {
+describe("MigrationDetectionMount — an incomplete probe", () => {
   it("shows Retry and runs one probe for two immediate clicks", async () => {
     withTokenService()
     h.probe.mockResolvedValue({
@@ -115,7 +115,7 @@ describe("MigrationDetectionMount — incomplete probe", () => {
       pendingWithdrawals: 0,
     })
     await render()
-    expect(container.textContent).toContain("deposit check failed")
+    expect(container.textContent).toContain("funds check incomplete")
     expect(h.probe).toHaveBeenCalledTimes(1)
 
     let finish!: () => void

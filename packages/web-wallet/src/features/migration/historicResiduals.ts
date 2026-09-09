@@ -9,9 +9,9 @@
  * boot until drained, so there is no persisted "seen" state to go stale.
  *
  * Each probe runs in its own try/catch: one failing deployment or probe must not hide residuals
- * the other probes found. A failed SIPA scan is reported as `incomplete`; it never opens the modal
- * on its own (a retired broadcaster class this build cannot simulate would nag every boot), but
- * when the modal is open for another reason it shows the failure and offers a retry.
+ * the other probes found. A probe that cannot answer marks the summary `incomplete`. That is the
+ * absence of an answer, not evidence of funds: it adds the retry to a deployment that reports
+ * residuals, and a deployment with nothing else to report stays silent.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -48,6 +48,7 @@ export interface HistoricResidualSummary {
   lockedPaylinks: PaylinkTransaction[]
   /** Every still-escrowed creator paylink on the historic token, window state aside — the pending lane's input. */
   paylinkCandidates: PaylinkTransaction[]
+  /** A probe could not answer. The fields above are then absent evidence, not zero. */
   incomplete: boolean
   hasResiduals: boolean
 }
@@ -98,6 +99,7 @@ export async function probeHistoricResiduals(
 
   return Promise.all(
     deps.historic.map(async (tuple) => {
+      let incomplete = false
       let balance = 0n
       try {
         // Explicit-address pin — a service created without one captures the live registry slot.
@@ -108,13 +110,12 @@ export async function probeHistoricResiduals(
         )
         balance = await tokenService.getBalance(deps.account)
       } catch (error) {
-        // Under-report; next boot retries.
+        incomplete = true
         console.warn(`[migration] balance probe failed for historic token ${tuple.l2Token}:`, error)
       }
 
       let sweptDeposits = 0
       let inTransitDeposits = 0
-      let incomplete = false
       if (deps.sipaDiscovery) {
         try {
           const sources = await deps.sipaDiscovery.sources(tuple)
@@ -156,8 +157,9 @@ export async function probeHistoricResiduals(
           if (eligible) paylinkEscrows++
           else if (reason === "within-window") lockedPaylinks.push(p)
         }
-      } catch {
-        // Under-report; next boot retries.
+      } catch (error) {
+        incomplete = true
+        console.warn(`[migration] paylink probe failed for historic token ${tuple.l2Token}:`, error)
       }
 
       console.info(

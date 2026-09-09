@@ -199,7 +199,7 @@ export function MigrationDetectionMount() {
             {r.balance > 0n ? " · balance" : ""}
             {r.sweptDeposits > 0 ? ` · ${r.sweptDeposits} unclaimed deposit(s)` : ""}
             {r.inTransitDeposits > 0 ? ` · ${r.inTransitDeposits} deposit(s) in transit` : ""}
-            {r.incomplete ? " · deposit check failed" : ""}
+            {r.incomplete ? " · funds check incomplete" : ""}
             {r.paylinkEscrows > 0 ? ` · ${r.paylinkEscrows} open paylink(s)` : ""}
             {r.lockedPaylinks.length > 0
               ? ` · ${r.lockedPaylinks.length} paylink(s) locked until ${lockedUntilLabel(

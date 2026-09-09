@@ -126,27 +126,59 @@ describe("probeHistoricResiduals", () => {
     )
   })
 
+  const failedScan = () =>
+    deps({
+      publicClient: { getContractEvents: async () => Promise.reject(new Error("429")) } as never,
+      sipaDiscovery: {
+        scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
+        sources: async () => [
+          {
+            sipaAddress: "0x" + "77".repeat(20),
+            recipientL2Address: account.getAddress().toString(),
+            messageSecret: "0x01",
+            origin: "broadcaster-note",
+          },
+        ],
+        balance: async () => 0n,
+        claimed: async () => false,
+      },
+    })
+
   it("reports an incomplete probe when the SIPA scan fails without counting it as a residual", async () => {
     createMock.mockResolvedValue({ getBalance: async () => 0n })
-    const [summary] = await probeHistoricResiduals(
-      deps({
-        publicClient: { getContractEvents: async () => Promise.reject(new Error("429")) } as never,
-        sipaDiscovery: {
-          scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
-          sources: async () => [
-            {
-              sipaAddress: "0x" + "77".repeat(20),
-              recipientL2Address: account.getAddress().toString(),
-              messageSecret: "0x01",
-              origin: "broadcaster-note",
-            },
-          ],
-          balance: async () => 0n,
-          claimed: async () => false,
-        },
-      }),
-    )
-    expect(summary).toMatchObject({ incomplete: true, hasResiduals: false, inTransitDeposits: 0 })
+    const [summary] = await probeHistoricResiduals(failedScan())
+    expect(summary).toMatchObject({ incomplete: true, inTransitDeposits: 0, hasResiduals: false })
+  })
+
+  it("reports a failed balance read as incomplete, not as an empty deployment", async () => {
+    createMock.mockResolvedValue({
+      getBalance: async () => Promise.reject(new Error("node down")),
+    })
+    const [summary] = await probeHistoricResiduals(deps())
+    expect(summary).toMatchObject({ incomplete: true, balance: 0n, hasResiduals: false })
+  })
+
+  it("reports a stored paylink row it cannot read as incomplete", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const malformed = {
+      get tokenAddress(): string {
+        throw new Error("corrupt row")
+      },
+    }
+    const [summary] = await probeHistoricResiduals(deps({ rows: [malformed] }))
+    expect(summary).toMatchObject({ incomplete: true, hasResiduals: false })
+  })
+
+  it("stays complete when every probe answers", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const [summary] = await probeHistoricResiduals(deps())
+    expect(summary!.incomplete).toBe(false)
+  })
+
+  it("keeps a failed SIPA scan visible on a deployment that holds a balance", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 5n })
+    const [summary] = await probeHistoricResiduals(failedScan())
+    expect(summary).toMatchObject({ incomplete: true, balance: 5n, hasResiduals: true })
   })
 
   it("probes every retired deployment when two rolls separate the funds from current (A → B → C)", async () => {

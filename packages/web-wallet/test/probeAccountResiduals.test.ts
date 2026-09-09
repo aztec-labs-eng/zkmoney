@@ -71,6 +71,7 @@ const lockedSummary = {
   paylinkEscrows: 0,
   lockedPaylinks: [lockedRow],
   paylinkCandidates: [lockedRow],
+  incomplete: false,
   hasResiduals: true,
 }
 
