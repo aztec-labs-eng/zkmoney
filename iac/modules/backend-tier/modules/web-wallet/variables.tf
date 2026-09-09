@@ -26,6 +26,12 @@ variable "campaign_origin" {
   }
 }
 
+variable "web_acl_arn" {
+  description = "WAFv2 web ACL ARN for the canonical distribution. The preview distribution stays unattached."
+  type        = string
+  default     = null
+}
+
 variable "acm_certificate_arn" {
   description = "ACM cert ARN in us-east-1 (CloudFront requirement). Required when aliases or preview_wildcard_alias is non-empty."
   type        = string
