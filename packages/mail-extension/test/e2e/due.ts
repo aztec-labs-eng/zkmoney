@@ -87,7 +87,12 @@ const env = (name: string): string | null => {
 
 /** A PEM either inline or on disk, because an env var carrying newlines is its own bug report. */
 function readPem(value: string): string {
-  return value.includes("BEGIN") ? value.replace(/\\n/g, "\n") : readFileSync(value, "utf8")
+  if (value.includes("BEGIN")) return value.replace(/\\n/g, "\n")
+  try {
+    return readFileSync(value, "utf8")
+  } catch {
+    throw new DueUnavailable(`E2E_DUE_KEY_PEM names no readable file: ${value}`)
+  }
 }
 
 export async function openDueLeg(): Promise<DueLeg> {
