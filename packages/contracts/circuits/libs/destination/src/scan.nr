@@ -19,10 +19,12 @@
 //! # Completeness
 //!
 //! `could_label` is tested at EVERY owned offset, and it is necessary for every match `read_at`
-//! could make, so the parse is skipped only where no label could start. The offsets it admits are
-//! supplied as an unconstrained hint and then constrained in lockstep to be exactly those offsets
-//! in order, which is what makes a prover unable to drop one. A window with more label starts than
-//! `DEST_MAX_PROBES` has no witness rather than a truncated scan.
+//! could make, so the parse is skipped only where no label could start. The sweep COUNTS the
+//! offsets it admits; the list the parse opens is an unconstrained hint, held to that count, to
+//! strictly increasing order, and to every entry really being such an offset. A set of `m` distinct
+//! members of a set the sweep sized at `m` is the whole set, so a prover cannot drop a label by
+//! leaving it off the list. A window with more label starts than the bound has no witness rather
+//! than a truncated scan.
 
 use crate::bytes::{is_alnum, is_alpha, is_blank, is_digit, lower, upper};
 use crate::hash::pack_le;
@@ -37,8 +39,8 @@ use crate::{DEST_NONE, DestState, IBAN_MAX_LEN, UK_ACCOUNT_LEN, UK_SORT_LEN, mer
 pub global DEST_REACH: u32 = 72;
 
 /// Label starts a whole body may hold, and the bound a caller scanning one window uses. A chunk of
-/// a recursion tree passes its own, smaller. A window naming more has no witness, and the answer is
-/// to scan a smaller one — this is a liveness bound on the prover, never a soundness one.
+/// a recursion tree passes its own, smaller. A window naming more is unprovable rather than
+/// scanned in part, so this is a liveness bound, never a soundness one.
 pub global DEST_MAX_PROBES: u32 = 32;
 
 /// Bytes of `[ \t:=]` a label may be separated from its value by.
@@ -74,8 +76,8 @@ pub fn could_label(prev: u8, c0: u8, c1: u8, c2: u8) -> bool {
 pub fn scan<let N: u32, let OWN_START: u32, let OWN_END: u32, let PROBES: u32>(
     window: [u8; N],
 ) -> DestState {
-    // Safety: nothing downstream trusts this list. The lockstep below constrains it to be exactly
-    // the offsets `could_label` admits, in order.
+    // Safety: nothing downstream trusts this list. The count, the ordering and the per-entry check
+    // below constrain it to be exactly the offsets `could_label` admits.
     let probed = unsafe { probe_hint::<N, OWN_START, OWN_END, PROBES>(window) };
     let probes = probed.storage();
     let m = probed.len();
