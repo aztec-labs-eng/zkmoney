@@ -1,10 +1,11 @@
 /**
- * TransferScannerMount — side-effect-only component (inside WalletGate) running the chain-native
- * incoming-transfer ingest. Independent of XMTP. Exactly one tab scans at a time: the visible tab
- * holds the `transfer-scan` Web Lock while scanning, so two tabs can never interleave
- * TransactionStorage's read-modify-write or advance the shared cursor past each other's rows
- * (browsers without Web Locks fall back to scanning per-tab). Pauses while the tab is hidden;
- * re-acquires on visibility return.
+ * TransferScannerMount — side-effect-only component (inside WalletGate) running the wallet's chain
+ * sync: the `WalletSyncCoordinator` that ingests incoming transfers and writes the balance on each
+ * synced tick. Independent of XMTP. Exactly one tab scans at a time: the visible tab holds the
+ * `transfer-scan` Web Lock while scanning, so two tabs can never interleave TransactionStorage's
+ * read-modify-write or advance the shared cursor past each other's rows (browsers without Web
+ * Locks fall back to scanning per-tab). Pauses while the tab is hidden; re-acquires on visibility
+ * return.
  *
  * Also owns the request-fulfilment reconciler: receive rows are inserted here, and the reconciler
  * listens to that in-process insert event (plus a store sweep for the receive-before-request
@@ -14,10 +15,13 @@
 
 import { useEffect } from "react"
 import {
+  BalanceStorage,
   ContactStorage,
   RequestStorage,
   TransactionStorage,
-  TransferEventScanner,
+  WalletSyncCoordinator,
+  WithdrawalStorage,
+  balanceScope,
   createTagForwardResolver,
   createTransferEventSource,
   getActiveNetworkId,
@@ -34,21 +38,19 @@ const TRANSFER_SCAN_LOCK = "transfer-scan"
 
 export function TransferScannerMount(): null {
   const { tokenService } = useAssetContext()
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, currentNetwork } = useAztecContext()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
     const networkId = getActiveNetworkId()
-    if (!tokenService || !obsidionWallet || !identity || !networkId) return
+    if (!tokenService || !obsidionWallet || !identity || !networkId || !currentNetwork) return
 
     const transactionStore = TransactionStorage.get(webStorage)
     const stopReconciler = startRequestFulfillmentReconciler(RequestStorage.get(), transactionStore)
 
     let disposed = false
     let building = false
-    let built:
-      | { scanner: TransferEventScanner; acquire: () => void; release: () => void }
-      | undefined
+    let built: { acquire: () => void; release: () => void } | undefined
 
     const build = async (): Promise<void> => {
       if (disposed || built || building) return
@@ -56,11 +58,12 @@ export function TransferScannerMount(): null {
       try {
         const token = await tokenService.fetchTokenInformation()
         if (disposed) return
-        const scanner = new TransferEventScanner({
+        const coordinator = new WalletSyncCoordinator({
           source: createTransferEventSource({
             wallet: obsidionWallet,
             tokenAddress: token.address,
             accountAddress: identity.address,
+            readBalance: () => tokenService.readBalanceAssumingSynced(),
           }),
           storage: webStorage,
           transactionStore,
@@ -68,6 +71,16 @@ export function TransferScannerMount(): null {
           tags: createTagForwardResolver(resolveTagForCommit),
           contacts: createContactsByL2(ContactStorage.get()),
           token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
+          balance: {
+            store: BalanceStorage.get(webStorage),
+            scope: balanceScope(
+              currentNetwork.type,
+              tokenService.account.getCompleteAddress().toString(),
+            ),
+            tokenAddress: token.address,
+          },
+          transactions: transactionStore,
+          withdrawals: WithdrawalStorage.get(webStorage),
         })
         const context = {
           accountAddress: identity.address,
@@ -83,7 +96,7 @@ export function TransferScannerMount(): null {
           if (abort || disposed) return
           if (typeof navigator.locks?.request !== "function") {
             // No Web Locks: single-tab semantics, scan directly.
-            void scanner.start(context)
+            void coordinator.start(context)
             return
           }
           abort = new AbortController()
@@ -92,9 +105,9 @@ export function TransferScannerMount(): null {
           })
           navigator.locks
             .request(TRANSFER_SCAN_LOCK, { signal: abort.signal }, async () => {
-              await scanner.start(context)
+              await coordinator.start(context)
               await held
-              scanner.stop()
+              coordinator.stop()
             })
             .catch(() => {}) // withdrawn while waiting (hidden / unmounted)
         }
@@ -103,9 +116,9 @@ export function TransferScannerMount(): null {
           releaseHold = null
           abort?.abort()
           abort = null
-          scanner.stop()
+          coordinator.stop()
         }
-        built = { scanner, acquire, release }
+        built = { acquire, release }
         if (!disposed && document.visibilityState === "visible") acquire()
       } catch (err) {
         // Leave `built` unset so returning to the tab retries instead of never scanning again.
@@ -137,7 +150,7 @@ export function TransferScannerMount(): null {
       built?.release()
       stopReconciler()
     }
-  }, [tokenService, obsidionWallet])
+  }, [tokenService, obsidionWallet, currentNetwork])
 
   return null
 }

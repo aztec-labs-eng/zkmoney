@@ -28,6 +28,10 @@
  * wedge the tick latch; consecutive failed ticks back off exponentially. While head is static the
  * tick skips the scan entirely — `headBlock` is a plain node read but `listIncoming` drags a full
  * PXE sync behind it — with a periodic full pass so a static-head rebuild is still caught.
+ *
+ * A tick that listed events ends by calling `onSynced(anchor)`: PXE is synced at that anchor, so a
+ * caller can read other projections of the same state (the balance) without paying another sync.
+ * A throwing hook fails the tick (backoff, full rescan next tick); the cursor is already saved.
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
@@ -68,6 +72,8 @@ export interface TransferEventScannerOptions {
   tags: ITagForwardResolver
   contacts: ContactsByL2
   token: { address: string; symbol: string; decimals: number }
+  /** Runs after a tick that synced PXE, with the anchor the events were read at. */
+  onSynced?: (anchorBlock: number) => Promise<void>
   pollIntervalMs?: number
   sourceTimeoutMs?: number
   scheduler?: {
@@ -195,12 +201,25 @@ export class TransferEventScanner {
       if (!complete) return false
       const scannedTo = Math.min(chunkEnd, anchor)
       if (scannedTo >= from) await this.saveCursor(ctx, scannedTo)
-      if (anchor < chunkEnd) return true // not a failure; the next tick rescans and re-syncs
+      if (anchor < chunkEnd) return this.synced(ctx, anchor) // next tick rescans and re-syncs
       from = chunkEnd + 1
       anchor = await this.readAnchor(head) // pre-list read for the next chunk
     }
     this.lastScannedHead = head
-    return true
+    return this.synced(ctx, anchor)
+  }
+
+  /** Runs the post-sync hook; a failure fails the tick and forces a full pass next time. */
+  private async synced(ctx: TransferScanContext, anchor: number): Promise<boolean> {
+    if (!this.opts.onSynced || !this.running || this.context !== ctx) return true
+    try {
+      await this.bounded(this.opts.onSynced(anchor), "onSynced")
+      return true
+    } catch (err) {
+      logger.warn(`${LOG_PREFIX} onSynced failed:`, err)
+      this.lastScannedHead = undefined
+      return false
+    }
   }
 
   private readAnchor(head: number): Promise<number> {

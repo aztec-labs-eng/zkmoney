@@ -932,6 +932,18 @@ export class ObsidionWallet extends BaseWallet {
     return super.executeUtility(call, opts)
   }
 
+  /**
+   * Utility read against the PXE's current anchor, with no entry sync. For a caller that has just
+   * paid a sync on this wallet (the transfer scan tick reads events, then the balance, on one
+   * sync); a cold caller gets whatever anchor the last sync left.
+   */
+  executeUtilityAssumingSynced(
+    call: FunctionCall,
+    opts: ExecuteUtilityOptions,
+  ): Promise<UtilityExecutionResult> {
+    return super.executeUtility(call, opts)
+  }
+
   override async getPrivateEvents<T>(
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,

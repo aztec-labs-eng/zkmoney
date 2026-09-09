@@ -47,7 +47,10 @@ const {
     mockAccountState: { obsidionAccount: undefined as any },
     mockStorageState: {
       tokens: [] as any[],
+      /** Seeded rows read as cache-hydrated (no `updatedAt`); `updateBalance` writes stamp one. */
       balances: {} as Record<string, bigint>,
+      liveKeys: new Set<string>(),
+      listeners: new Set<(records: unknown[]) => void>(),
       contractAddress: undefined as { toString(): string } | undefined,
     },
   }
@@ -64,7 +67,6 @@ const tokenServiceStub = {
   setAccount: setAccountMock,
   setTeeSigner: setTeeSignerMock,
   tokenAddress: undefined as { toString(): string } | undefined,
-  getBalance: vi.fn(async () => 0n),
 }
 
 vi.mock("@obsidion/sdk", async () => {
@@ -104,12 +106,20 @@ vi.mock("src/core", async () => {
           scope: key.slice(0, sep),
           tokenAddress: key.slice(sep + 1),
           balance: balance.toString(),
+          updatedAt: mockStorageState.liveKeys.has(key) ? Date.now() : undefined,
         }
       }),
     ),
-    onListChanged: vi.fn(() => () => {}),
+    onListChanged: vi.fn((listener: (records: unknown[]) => void) => {
+      mockStorageState.listeners.add(listener)
+      return () => mockStorageState.listeners.delete(listener)
+    }),
     updateBalance: vi.fn(async (scope: string, addr: string, balance: bigint) => {
-      mockStorageState.balances[`${scope}:${addr}`] = balance
+      const key = `${scope}:${addr}`
+      mockStorageState.balances[key] = balance
+      mockStorageState.liveKeys.add(key)
+      const records = balanceStorageStub.list()
+      mockStorageState.listeners.forEach((l) => l(records))
     }),
   }
   return {
@@ -156,6 +166,7 @@ vi.mock("src/utils", async () => {
 })
 
 import { useAsset, type UseAssetOptions } from "../../src/hooks/useAsset"
+import { BalanceStorage } from "src/core"
 import type { TeeSignerSource } from "../../src/tee/teeSignerSource"
 
 function renderHook(options?: UseAssetOptions) {
@@ -208,6 +219,8 @@ describe("useAsset background-connect", () => {
     mockAccountState.obsidionAccount = mockObsidionAccount
     mockStorageState.tokens = []
     mockStorageState.balances = {}
+    mockStorageState.liveKeys.clear()
+    mockStorageState.listeners.clear()
     mockStorageState.contractAddress = undefined
     tokenServiceStub.tokenAddress = undefined
   })
@@ -478,19 +491,35 @@ describe("useAsset background-connect", () => {
     unmount()
   })
 
-  it("persists the token row + balance on an on-chain fetch so the next launch can hydrate", async () => {
+  it("persists the token row on init and projects a live store write as a confirmed balance", async () => {
     // First launch: nothing stored, wallet up, DAI resolvable on-chain.
     mockStorageState.contractAddress = { toString: () => "0xtok" }
     tokenServiceStub.tokenAddress = { toString: () => "0xtok" }
-    tokenServiceStub.getBalance.mockResolvedValueOnce(777n)
 
     const { result, unmount } = renderHook({ initialTokensToLoad: ["DAI"] })
 
-    await waitFor(() => expect(mockStorageState.balances["sandbox:0xcomplete:0xtok"]).toBe(777n))
-    expect(mockStorageState.tokens.some((t) => t.address === "0xtok")).toBe(true)
-    expect(result.current.assets?.[0]?.balance).toBeGreaterThan(0)
-    // A real on-chain fetch marks the balance live-confirmed.
-    await waitFor(() => expect(result.current.liveAssetsLoaded).toBe(true))
+    await waitFor(() =>
+      expect(mockStorageState.tokens.some((t) => t.address === "0xtok")).toBe(true),
+    )
+    expect(result.current.assets).toBeNull()
+    expect(result.current.liveAssetsLoaded).toBe(false)
+
+    // The coordinator's synced tick writes the store; the hook only projects it.
+    await act(async () => {
+      await BalanceStorage.get().updateBalance("sandbox:0xcomplete", "0xtok", 777n, 12)
+    })
+
+    await waitFor(() => expect(result.current.assets?.[0]?.balance).toBeGreaterThan(0))
+    expect(result.current.liveAssetsLoaded).toBe(true)
+    unmount()
+  })
+
+  it("loadAssets resolves without a mounted coordinator and clears its loading flag", async () => {
+    const { result, unmount } = renderHook()
+    await act(async () => {
+      await result.current.loadAssets()
+    })
+    expect(result.current.assetsLoading).toBe(false)
     unmount()
   })
 

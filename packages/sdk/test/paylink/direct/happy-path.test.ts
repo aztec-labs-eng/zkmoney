@@ -237,6 +237,7 @@ describe("PaylinkDirect: deposit flows", () => {
       wallet: receiverWallet,
       tokenAddress: token.toString(),
       accountAddress: recipientAccount.getAddress().toString(),
+      readBalance: () => receiverTokenService.readBalanceAssumingSynced(recipientAccount),
     }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
     const claimEvent = events.find((e) => e.txHash === claimTxHash)
     expect(claimEvent?.memo).toBe(memo)
@@ -318,6 +319,7 @@ describe("PaylinkDirect: deposit flows", () => {
       wallet,
       tokenAddress: token.toString(),
       accountAddress: senderAccount.getAddress().toString(),
+      readBalance: () => tokenService.readBalanceAssumingSynced(senderAccount),
     }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
     expect(refundEvents.find((e) => e.txHash === refundTxHash)?.memo).toBe(REFUND_MEMO)
     // The refund spent the escrow's single nullifier; a claim now fails.
@@ -478,6 +480,7 @@ describe("PaylinkDirect: deposit flows", () => {
       wallet,
       tokenAddress: token.toString(),
       accountAddress: senderAccount.getAddress().toString(),
+      readBalance: () => tokenService.readBalanceAssumingSynced(senderAccount),
     }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
     expect(refundEvents.find((e) => e.txHash === refundTxHash)?.memo).toBe(REFUND_MEMO)
   })

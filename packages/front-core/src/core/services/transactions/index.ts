@@ -6,4 +6,5 @@ export * from "./TxRaceStorage"
 export * from "./types"
 
 export * from "./TransferEventScanner"
+export * from "./WalletSyncCoordinator"
 export { createTransferEventSource } from "@obsidion/sdk"

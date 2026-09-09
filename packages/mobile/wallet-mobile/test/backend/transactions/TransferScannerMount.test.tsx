@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The chain-native incoming-transfer mount. Covers the mount-tick start, the AppState
- * background/active lifecycle, and the unmount teardown (mirrors RegistrationResumeMount.test.tsx).
+ * The chain-sync mount. Covers the coordinator start, the AppState background/active lifecycle,
+ * and the unmount teardown (mirrors RegistrationResumeMount.test.tsx).
  */
 
 import React from "react"
@@ -32,22 +32,34 @@ vi.mock("react-native", () => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
+  BalanceStorage: { get: vi.fn(() => ({})) },
   ContactStorage: { get: vi.fn(() => ({ getEntries: vi.fn(async () => []) })) },
   TransactionStorage: { get: vi.fn(() => ({})) },
+  WithdrawalStorage: { get: vi.fn(() => ({})) },
+  balanceScope: (network: string, account: string) => `${network}:${account}`,
   createTagForwardResolver: vi.fn(() => ({})),
   createTransferEventSource: vi.fn(() => ({})),
-  TransferEventScanner: vi.fn().mockImplementation(function (this: unknown) {
+  WalletSyncCoordinator: vi.fn().mockImplementation(function (this: unknown) {
     return {
       start: mocks.scannerStart,
       stop: mocks.scannerStop,
       tickNow: mocks.scannerTickNow,
     }
   }),
-  useAssetContext: () => ({ tokenService: { fetchTokenInformation: mocks.fetchTokenInformation } }),
+  useAssetContext: () => ({
+    tokenService: {
+      fetchTokenInformation: mocks.fetchTokenInformation,
+      account: { getCompleteAddress: () => ({ toString: () => "0xComplete" }) },
+    },
+  }),
   useAccountContext: () => ({
     obsidionAccount: { getAddress: () => ({ toString: () => "0xAccount" }) },
   }),
-  useAztecContext: () => ({ rollupAddress: "rollup-1", obsidionWallet: { fake: "wallet" } }),
+  useAztecContext: () => ({
+    rollupAddress: "rollup-1",
+    obsidionWallet: { fake: "wallet" },
+    currentNetwork: { type: "sandbox" },
+  }),
 }))
 
 vi.mock("../../../src/profile/currentWalletIdentity", () => ({
@@ -84,7 +96,7 @@ afterEach(() => {
 })
 
 describe("TransferScannerMount", () => {
-  it("starts the scanner once the account/wallet context resolves", async () => {
+  it("starts the coordinator once the account/wallet context resolves", async () => {
     render(<TransferScannerMount asyncStorage={asyncStorage} />)
     await settle()
 
@@ -96,7 +108,7 @@ describe("TransferScannerMount", () => {
     })
   })
 
-  it("stops the scanner when the app backgrounds", async () => {
+  it("stops the coordinator when the app backgrounds", async () => {
     render(<TransferScannerMount asyncStorage={asyncStorage} />)
     await settle()
     expect(mocks.appStateListeners.size).toBe(1)
@@ -105,7 +117,7 @@ describe("TransferScannerMount", () => {
     expect(mocks.scannerStop).toHaveBeenCalledTimes(1)
   })
 
-  it("restarts the scanner when the app returns to active", async () => {
+  it("restarts the coordinator when the app returns to active", async () => {
     render(<TransferScannerMount asyncStorage={asyncStorage} />)
     await settle()
     mocks.scannerStart.mockClear()
@@ -125,7 +137,7 @@ describe("TransferScannerMount", () => {
     expect(mocks.scannerStop).not.toHaveBeenCalled()
   })
 
-  it("stops the scanner and drops its AppState subscription on unmount", async () => {
+  it("stops the coordinator and drops its AppState subscription on unmount", async () => {
     const { unmount } = render(<TransferScannerMount asyncStorage={asyncStorage} />)
     await settle()
     expect(mocks.appStateListeners.size).toBe(1)

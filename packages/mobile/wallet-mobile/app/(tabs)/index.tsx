@@ -1,4 +1,3 @@
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import {
   View,
@@ -28,7 +27,6 @@ import {
   type Transaction,
   type TxContactDirectory,
 } from "@obsidion/front-core"
-import { ContractService } from "@obsidion/sdk"
 import {
   NativeHomeView,
   NativeConnectWalletView,
@@ -54,7 +52,6 @@ import { l2ExplorerTxUrl } from "../../src/utils/explorer"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { deriveRecentWithdrawWallets } from "../../src/wallet/recentWithdrawWallets"
-import { TOKEN_DECIMALS } from "../../src/wallet/config"
 import { shareErrorReport } from "../../src/errors/shareErrorReport"
 
 import { useSIPADepositFlow } from "../../src/hooks/useSIPADepositFlow"
@@ -154,53 +151,18 @@ function HomeWithAccount() {
   } = useBottomSheet()
   const router = useRouter()
 
-  // Cold-start balance fetch. The `useAsset` hook in front-core fires its
-  // own `loadAssets` when `tokenService` is first created, but on a fresh
-  // app load that call can land before `ContractService` has resolved the
-  // token address from the registry. The resulting `initialTokens` ends
-  // up empty, `loadAssets` hits its `tokensToLoad.length === 0` early-
-  // return, and `assets` is set to `[]` — leaving the home-screen balance
-  // stuck at $0.00 until the user pulls to refresh.
-  //
-  // Re-trigger the same fetch path as pull-to-refresh once `tokenService`
-  // is non-null. That's the right gate (not `obsidionAccount`) because:
-  //   1. `loadAssets` closes over `tokenService` and early-returns when
-  //      it's null — firing before then accomplishes nothing.
-  //   2. `TokenService.create` requires `ContractService` to look up the
-  //      token's contract address, so by the time `tokenService` is set
-  //      `getContractAddress("oxideToken")` already resolves.
-  // One-shot ref guard so this doesn't re-fire on every render; the
-  // `assetsLoading` gate inside `loadAssets` dedupes any racing call.
+  // Cold-start: one sync request once `tokenService` exists. The balance itself lands through
+  // the store (cached row first, then the coordinator's first tick); this only drives the shimmer.
   const coldStartBalanceFiredRef = useRef(false)
-  // Stays false from mount until the cold-start fetch settles
-  // (success OR failure). ORed into `isRefreshing` below so the
-  // balance text shimmers from the very first frame instead of
-  // briefly rendering normally while we wait for `tokenService` and
-  // the first `loadAssets` call to fire.
+  // Stays false from mount until the cold-start request settles (success OR failure). ORed into
+  // `isRefreshing` below so the balance text shimmers from the very first frame.
   const [coldStartBalanceSettled, setColdStartBalanceSettled] = useState(false)
   useEffect(() => {
     if (!tokenService || coldStartBalanceFiredRef.current) return
     coldStartBalanceFiredRef.current = true
-    void (async () => {
-      try {
-        const tokenAddr = await ContractService.getInstance().getContractAddress("oxideToken")
-        if (!tokenAddr) return
-        await loadAssets({
-          tokensToUpdateBalance: [
-            {
-              address: tokenAddr.toString(),
-              symbol: WALLET_TOKEN_SYMBOL,
-              decimals: TOKEN_DECIMALS,
-              name: WALLET_TOKEN_SYMBOL,
-            },
-          ],
-        })
-      } catch (err) {
-        logger.warn("[Home] cold-start balance fetch failed:", err)
-      } finally {
-        setColdStartBalanceSettled(true)
-      }
-    })()
+    loadAssets()
+      .catch((err) => logger.warn("[Home] cold-start balance fetch failed:", err))
+      .finally(() => setColdStartBalanceSettled(true))
   }, [tokenService, loadAssets])
 
   const { currentWalletIdentity } = useUserProfile()
@@ -213,20 +175,7 @@ function HomeWithAccount() {
   const handleDepositComplete = useCallback(async () => {
     // Asset display metadata is handled inside the deposit flow; here we just
     // bump the wallet balance once the flow's done.
-    const tokenAddr = await ContractService.getInstance().getContractAddress("oxideToken")
-    if (tokenAddr) {
-      loadAssets({
-        bypassLoadingCheck: true,
-        tokensToUpdateBalance: [
-          {
-            address: tokenAddr.toString(),
-            symbol: WALLET_TOKEN_SYMBOL,
-            decimals: TOKEN_DECIMALS,
-            name: WALLET_TOKEN_SYMBOL,
-          },
-        ],
-      })
-    }
+    void loadAssets()
   }, [loadAssets])
 
   // SIPA is the ONLY deposit flow — the legacy CREATE2 stealth stack was
@@ -506,21 +455,11 @@ function HomeWithAccount() {
   // prop bridge. We track three signals:
   //
   // - `coldStartBalanceSettled`: false from mount until the cold-start
-  //   fetch completes. Keeps the shimmer on from the very first frame
+  //   request completes. Keeps the shimmer on from the very first frame
   //   so the user never sees an un-shimmered "$0.00" placeholder.
   // - `pullInFlight`: true while our handler is awaiting `loadAssets`.
-  // - `assetsLoading`: the context's global load flag, true while *any*
-  //   `loadAssets` call (ours OR a background listener like
-  //   `onIncomingTransfer`) is fetching balances.
-  //
-  // Bound to `!coldStartBalanceSettled || pullInFlight || assetsLoading`
-  // so the shimmer stays on until every concurrent load settles —
-  // important because we intentionally do NOT pass
-  // `bypassLoadingCheck: true`: forcing a concurrent simulation against
-  // the PXE while a background load is running yields malformed
-  // JSON-RPC error responses ("Cannot read property 'message' of
-  // undefined") and clobbers `assets` to `[]` via `getAssets`'s catch
-  // block.
+  // - `assetsLoading`: the context's flag, true while any `loadAssets`
+  //   call is awaiting the coordinator's tick.
   const [pullInFlight, setPullInFlight] = useState(false)
   const isRefreshing = !coldStartBalanceSettled || pullInFlight || assetsLoading
 
@@ -535,20 +474,7 @@ function HomeWithAccount() {
       // strictly before `loadAssets`: concurrent PXE simulations corrupt
       // JSON-RPC responses (see the loading-gate note above).
       await runReceiveCatchUp()
-
-      const tokenAddr = await ContractService.getInstance().getContractAddress("oxideToken")
-      if (tokenAddr) {
-        await loadAssets({
-          tokensToUpdateBalance: [
-            {
-              address: tokenAddr.toString(),
-              symbol: WALLET_TOKEN_SYMBOL,
-              decimals: TOKEN_DECIMALS,
-              name: WALLET_TOKEN_SYMBOL,
-            },
-          ],
-        })
-      }
+      await loadAssets()
     } catch (err) {
       logger.warn("[Home] pull-to-refresh failed:", err)
     } finally {
