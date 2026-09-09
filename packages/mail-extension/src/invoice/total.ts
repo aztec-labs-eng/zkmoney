@@ -9,15 +9,16 @@
  */
 
 import {
+  candidates,
   classify,
+  decimal,
   payoutInBody,
-  textParts,
   type PayoutHints,
   type Pick,
 } from "@obsidion/mail-core"
 import { binaryToBytes } from "./bytes"
 import { htmlToText } from "./extract"
-import { leafParts, parseMessage } from "./mime"
+import { decodeTextPart, leafParts, parseMessage } from "./mime"
 import { readPdfText } from "./pdfText"
 
 export interface Total extends Pick {
@@ -25,11 +26,22 @@ export interface Total extends Pick {
   source: "text" | "pdf"
 }
 
-/** The signed text parts, transfer-decoded with tags and entities resolved. */
+/**
+ * The signed text parts, transfer-decoded with tags and entities resolved.
+ *
+ * Walks the whole part tree rather than splitting the top boundary once: a forwarded invoice nests
+ * multipart/alternative inside multipart/mixed, and a single split reaches only the container,
+ * which is not a text part and is skipped. That reads as an invoice with no figures in it.
+ */
 function readable(headers: string, signedBody: string): string {
-  return textParts({ headers, body: signedBody })
-    .parts.map(htmlToText)
+  return signedParts(headers, signedBody)
+    .filter((part) => part.mediaType.startsWith("text/") && part.disposition !== "attachment")
+    .map((part) => htmlToText(decodeTextPart(part)))
     .join("\n")
+}
+
+function signedParts(headers: string, signedBody: string) {
+  return leafParts(parseMessage(binaryToBytes(`${headers}\r\n\r\n${signedBody}`)))
 }
 
 export async function totalOf(headers: string, signedBody: string): Promise<Total | null> {
@@ -45,8 +57,7 @@ export async function totalOf(headers: string, signedBody: string): Promise<Tota
 
 /** PDF attachments of the signed body, transfer-decoded. */
 export function pdfParts(headers: string, signedBody: string): Uint8Array[] {
-  const parsed = parseMessage(binaryToBytes(`${headers}\r\n\r\n${signedBody}`))
-  return leafParts(parsed)
+  return signedParts(headers, signedBody)
     .filter((part) => part.mediaType === "application/pdf")
     .map((part) => part.body)
 }
@@ -71,4 +82,52 @@ export async function payoutOf(headers: string, signedBody: string): Promise<Pay
     if (found) return { ...found, source: "pdf" }
   }
   return null
+}
+
+/**
+ * What the parse saw, for reading in the card.
+ *
+ * "No payable total found" has one wording and a dozen causes: a part tree that was never walked,
+ * a transfer encoding left undecoded, an entity that hid the currency symbol, or a body that
+ * genuinely prints no figure. Printing the shape is what stops that being a conversation.
+ */
+export async function parseTrace(headers: string, signedBody: string): Promise<string[]> {
+  const parts = signedParts(headers, signedBody)
+  const out = parts.map(
+    (p) =>
+      `part ${p.mediaType}` +
+      `${p.disposition ? ` (${p.disposition})` : ""}` +
+      ` ${p.transferEncoding}, ${p.body.length} bytes` +
+      `${p.charset ? `, ${p.charset}` : ""}`,
+  )
+  if (parts.length === 0) out.push("no parts: the body did not split into any")
+
+  const text = readable(headers, signedBody)
+  out.push(`readable text ${text.length} chars`)
+
+  const found = candidates(text)
+  out.push(
+    found.length === 0
+      ? "no currency figures in the text"
+      : `figures: ${found.map((c) => `${c.currency} ${decimal(c.cents)}`).join(", ")}`,
+  )
+  const pick = classify(text)
+  out.push(pick ? `picked ${pick.currency} ${decimal(pick.cents)} by ${pick.margin}` : "no pick")
+
+  for (const pdf of pdfParts(headers, signedBody)) {
+    const pdfText = await readPdfText(pdf)
+    const pdfFound = candidates(pdfText)
+    out.push(
+      `pdf ${pdf.length} bytes -> ${pdfText.length} chars, ` +
+        `${pdfFound.length} figure${pdfFound.length === 1 ? "" : "s"}`,
+    )
+  }
+
+  const hints = payoutInBody(text)
+  out.push(
+    hints
+      ? `payout: ${hints.iban ? hints.iban.value : ""}${hints.ukAccount ? `${hints.ukAccount.sortCode} ${hints.ukAccount.accountNumber}` : ""}`
+      : "no destination in the text",
+  )
+  return out
 }

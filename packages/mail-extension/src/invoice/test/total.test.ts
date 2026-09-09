@@ -89,3 +89,40 @@ describe("finding where to pay", () => {
     expect(await payoutOf(HEADERS, bodyWith("<p>Thanks.</p>", pdf("No details")))).toBeNull()
   })
 })
+
+describe("a forwarded invoice", () => {
+  // Gmail nests multipart/alternative inside multipart/mixed. Splitting the top boundary once
+  // reaches only the container, which is not a text part, so the figures vanish.
+  const nested =
+    "--b\r\nContent-Type: multipart/alternative; boundary=\"c\"\r\n\r\n" +
+    "--c\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
+    "Total due 760.80\r\n" +
+    "--c\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" +
+    "<p>Total due <b>&pound;760.80</b></p>\r\n" +
+    "--c--\r\n" +
+    "--b--\r\n"
+
+  it("reaches the total inside the nested alternative", async () => {
+    expect(await totalOf(HEADERS, nested)).toMatchObject({ cents: 76080n, currency: "GBP" })
+  })
+
+  it("reaches a remittance block inside it too", async () => {
+    const body = nested.replace(
+      "Total due 760.80",
+      "Account name: Streets Steele Limited\r\nAccount number: 12345678\r\nSort code: 20-00-00",
+    )
+    expect((await payoutOf(HEADERS, body))?.ukAccount).toEqual({
+      accountNumber: "12345678",
+      sortCode: "20-00-00",
+    })
+  })
+
+  // Quoted-printable is how Gmail sends composed mail, and the pound sign arrives as =C2=A3.
+  it("reads a quoted-printable body", async () => {
+    const qp =
+      "--b\r\nContent-Type: text/html; charset=utf-8\r\n" +
+      "Content-Transfer-Encoding: quoted-printable\r\n\r\n" +
+      "<p>Total due =C2=A32,231.46</p>\r\n--b--\r\n"
+    expect(await totalOf(HEADERS, qp)).toMatchObject({ cents: 223146n, currency: "GBP" })
+  })
+})

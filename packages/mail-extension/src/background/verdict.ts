@@ -20,7 +20,7 @@ import {
 
 import { getRawMessage } from "../gmail/client"
 import { extractInvoice } from "../invoice/extract"
-import { payoutOf, totalOf } from "../invoice/total"
+import { parseTrace, payoutOf, totalOf } from "../invoice/total"
 import type { MessageVerdict } from "./messages"
 
 /** Outcomes where a signature verified. Alignment is a separate question, asked separately. */
@@ -49,6 +49,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     raw: aligned && verification.signedBody ? null : rawOf(raw),
     rebuilt: wasRebuilt(parseMessage(raw).headers),
     log: trace(raw, verification),
+    parse: [],
     amount: null,
     reference: null,
     iban: null,
@@ -57,6 +58,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
 
   // Only an aligned pass is the supplier's own word, so only then is anything worth reading.
   if (!aligned || !verification.signedBody) return verdict
+  const parse = message ? await parseTrace(message.headers, verification.signedBody) : []
 
   const invoice = await extractInvoice(raw)
   const payout = message ? await payoutOf(message.headers, verification.signedBody) : null
@@ -74,6 +76,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     ukAccount: payout?.ukAccount ?? null,
     accountName: payout?.accountName ?? null,
     payoutSource: payout?.source ?? null,
+    parse,
   }
 }
 

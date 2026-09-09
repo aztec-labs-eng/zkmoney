@@ -125,6 +125,8 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
 
   if (!verdict.amount) {
     card.appendChild(line("No payable total found", "Nothing here can be paid automatically."))
+    // The signature verified, so this failure is in the read, not the message. Say what was read.
+    card.appendChild(debugDetails(verdict))
     return
   }
 
@@ -187,7 +189,7 @@ function debugDetails(verdict: MessageVerdict): HTMLElement {
 
   const log = document.createElement("pre")
   log.className = `${CARD}-tail`
-  log.textContent = verdict.log.join("\n")
+  log.textContent = [...verdict.log, ...verdict.parse].join("\n")
   details.appendChild(log)
 
   if (verdict.raw) {
