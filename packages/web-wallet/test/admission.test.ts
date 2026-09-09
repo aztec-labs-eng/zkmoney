@@ -160,6 +160,27 @@ describe("admission_checked instrumentation", () => {
     vi.unstubAllGlobals()
   })
 
+  it("a body that never arrives is cut off at the deadline, not waited on", async () => {
+    vi.useFakeTimers()
+    // Headers land at once and the body stalls: the abort has to reach the read, or the caller
+    // waits with nothing left to stop it.
+    vi.stubGlobal("fetch", async (_url: string, init: { signal: AbortSignal }) => ({
+      status: 200,
+      ok: true,
+      json: () =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          )
+        }),
+    }))
+    const pending = checkAdmission(bootstrap, L2_A, "enter")
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect((await pending).status).toBe("unavailable")
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
   it("a transport failure reports unreachable, the failure event, and the admission:verify context", async () => {
     vi.stubGlobal("fetch", async () => {
       throw new Error("offline")
