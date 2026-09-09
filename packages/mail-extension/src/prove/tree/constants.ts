@@ -46,6 +46,22 @@ export const CAND_CHAIN_SEED = 0x63616e64n
 /** `invoice_claim::inflate::INFLATE_BIT_START` — the bit the first chunk's walk starts at. */
 export const INFLATE_BIT_START = 0
 
+/**
+ * The three key hashes `invoice_root` compiles in as the set it admits.
+ *
+ * The one mirror here that is not a number the ABI can report: it is a hash OF the compiled leaf,
+ * final-leaf and node circuits, so recompiling any of them moves it and the root then refuses every
+ * tree the recompiled circuits can build. `test/tree/vk.node.test.ts` compares these against what
+ * bb derives from the artifacts on this machine, which is what turns that into a named mismatch.
+ *
+ * The values live in `root/src/main.nr` as `LEAF_VK_HASH`, `FINAL_LEAF_VK_HASH` and `NODE_VK_HASH`.
+ */
+export const ROOT_ADMITS = {
+  leaf: "0x0ca6f097cdba1d11176a327cf519620a15c53154093c8b89cb90a0c5aa733623",
+  leafFinal: "0x134a01a034e58b2fbeed997bf74f25309e9d4f01397695a525b788b29f8656ba",
+  node: "0x1483cc6dd2de0f3c6577253cd65ef8b461e936b64f15c197f22723acb640d57a",
+} as const
+
 /** `invoice_claim::recursion::CHILD_PROOF_SIZE` — the `noir-recursive-no-zk` proof length. */
 export const CHILD_PROOF_SIZE = 410
 
