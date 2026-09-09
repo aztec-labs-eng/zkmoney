@@ -46,11 +46,24 @@ function extensionLayout(): Plugin {
         this.addWatchFile(source)
         this.emitFile({ type: "asset", fileName, source: readFileSync(source) })
       }
+      const absent: string[] = []
       for (const [fileName, relative] of CIRCUITS) {
         const source = `${CIRCUIT_DIR}/${relative}`
-        if (!existsSync(source)) continue
+        if (!existsSync(source)) {
+          absent.push(relative)
+          continue
+        }
         this.addWatchFile(source)
         this.emitFile({ type: "asset", fileName, source: readFileSync(source) })
+      }
+      // Tolerated, because the extension is buildable before the circuits land. Said out loud,
+      // because the alternative is an extension that installs and then cannot prove, and the only
+      // symptom is ERR_FILE_NOT_FOUND in a console nobody is watching.
+      if (absent.length > 0) {
+        this.warn(
+          `proving is not bundled: ${absent.join(", ")} missing under ${CIRCUIT_DIR}. ` +
+            `Run nargo compile in each of invoiceTree/{leaf,leaf_final,node,root}.`,
+        )
       }
     },
     generateBundle(_options, bundle) {
