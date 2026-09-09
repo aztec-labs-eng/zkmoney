@@ -133,6 +133,10 @@ export function OnboardingScreen({
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
   const { pathname } = useLocation()
   const [params] = useSearchParams()
+  // A route-bound grant is the authority for a blocklisted name. The open availability probe does
+  // not receive the bearer token, so its expected `blocked` answer must not stop the user before
+  // the authenticated /domain/sign request can validate the grant.
+  const hasRouteGrant = Boolean(routeHandle && params.get("grant"))
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
   // user already holds the shared passkey, so the wizard opens on the create step with entering
   // as the lead instead of asking them to "unlock access" and create.
@@ -1320,7 +1324,7 @@ export function OnboardingScreen({
         busy={inviteBusy}
         header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
-        checkAvailability={step === "invite"}
+        checkAvailability={step === "invite" && !hasRouteGrant}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
         onCancelSignIn={cancelUnlock}
