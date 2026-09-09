@@ -92,7 +92,6 @@ export function sipaDeployArgCandidates(
   deployments: {
     sipaFactory: Address
     pool: Address
-    depositFeeStore: Address
     rollupVersion: bigint
     /** The factory's `depositSIPAImplementation()` — constant per factory. */
     implementation: Address
@@ -112,7 +111,6 @@ export function sipaDeployArgCandidates(
         recoveryAddress: record.recoveryAddress as Address,
         rollupVersion: d.rollupVersion,
         depositPool: d.pool,
-        depositFeeStore: d.depositFeeStore,
         resweepable,
       },
     }))
@@ -151,7 +149,7 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   const token = record.tokenAddress ?? deps.token
 
   const digest = buildRecoverErc20Digest({
-    sipa: EthAddress.fromString(record.sipaAddress),
+    contract: EthAddress.fromString(record.sipaAddress),
     chainId: BigInt(deps.chainId),
     target: EthAddress.fromString(deps.target),
     token: EthAddress.fromString(token),

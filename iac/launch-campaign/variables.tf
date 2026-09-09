@@ -73,6 +73,17 @@ variable "site_certificate_arn" {
   default     = null
 }
 
+variable "preview_domain" {
+  description = "Wildcard hostname for staging-backed PR previews (frontend.tf), e.g. *.launch.staging.zk.money. Null enables that default on staging and disables previews elsewhere; an empty string disables it explicitly. A dedicated us-east-1 certificate is issued here."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.preview_domain == null || var.preview_domain == "" || startswith(var.preview_domain, "*.")
+    error_message = "preview_domain must be null, empty, or a wildcard beginning *."
+  }
+}
+
 variable "invite_domain" {
   description = "Hostname of the parallel bare-domain invite host (invite.tf), the AWS flavor of INVITE_LINK_BASE_URL. Null uses the per-env default (dev/staging: invite-aws.<env>.zk.money; none for prod). An empty string skips it. Needs site_domain: the certificate is shared."
   type        = string
@@ -83,6 +94,18 @@ variable "basic_auth_required" {
   description = "The parallel front end answers 503 until its KeyValueStore basic-auth key exists (README). Set false only when intentional public access begins."
   type        = bool
   default     = true
+}
+
+variable "waf_count_mode" {
+  description = "Observe all WAF rules without blocking. Keep true by default; set false explicitly per environment after its traffic review."
+  type        = bool
+  default     = true
+}
+
+variable "waf_rate_limit_per_5min" {
+  description = "Approximate per-IP API/invite request ceiling over 300 seconds, shared by every campaign distribution."
+  type        = number
+  default     = 2000
 }
 
 variable "rds_instance_class" {

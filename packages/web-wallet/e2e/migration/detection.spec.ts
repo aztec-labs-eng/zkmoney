@@ -231,8 +231,8 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await expect(modal.getByText(/· balance/)).toHaveCount(0)
     await modal.getByRole("button", { name: "Close" }).click()
 
-    // Value continuity: the one Sweep since Migrate is the migration SIPA entering portal B; what
-    // it forwarded is what the wallet shows. $85 gross less A's processor tip and B's deposit fee
+    // Value continuity: the one Sweep since Migrate is the migration SIPA entering portal C; what
+    // it forwarded is what the wallet shows. $85 gross less A's processor tip and C's deposit fee
     // is the floor (a funded subsidy manager can credit some back).
     const sweeps = await l1.getLogs({
       event: parseAbiItem("event Sweep(uint256 index, uint256 amount)"),
@@ -242,8 +242,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const forwarded = sweeps[0]!.args.amount!
     const depositFee = await readDepositFee(
       page,
-      manifestC.deployments.at(-1).depositFeeStore,
-      token,
+      manifestC.deployments.at(-1).depositSIPAImplementation as string,
     )
     expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
     // The reload restored the Withdraw route the pre-roll burn left the app on.
@@ -346,23 +345,22 @@ async function ethCall(page: import("@playwright/test").Page, to: string, data: 
   return BigInt(result)
 }
 
-/** `DepositFeeStore.depositFee(token)` — the sweep fee the relayer keeps on entry. */
-function readDepositFee(page: import("@playwright/test").Page, feeStore: string, token: string) {
+/** The deposit implementation's `depositFee()` — the sweep fee the relayer keeps on entry. */
+function readDepositFee(page: import("@playwright/test").Page, implementation: string) {
   return ethCall(
     page,
-    feeStore,
+    implementation,
     encodeFunctionData({
       abi: [
         {
           type: "function",
           name: "depositFee",
           stateMutability: "view",
-          inputs: [{ type: "address" }],
+          inputs: [],
           outputs: [{ type: "uint256" }],
         },
       ],
       functionName: "depositFee",
-      args: [token as `0x${string}`],
     }),
   )
 }

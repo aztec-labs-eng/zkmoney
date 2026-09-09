@@ -9,6 +9,7 @@ import {
   cacheControl,
   contentType,
   planPublish,
+  previewKeyPrefix,
 } from "../scripts/lib/frontend-publish"
 
 describe("github environment names", () => {
@@ -35,6 +36,13 @@ describe("frontend publish plan", () => {
     expect(cacheControl("index.html")).toBe("no-cache, no-store, must-revalidate")
     expect(cacheControl("push-sw.js")).toBe("no-cache, must-revalidate")
     expect(cacheControl("og.png")).toBe("no-cache, must-revalidate")
+  })
+
+  it("maps only staging PR handles into the preview prefix", () => {
+    expect(previewKeyPrefix(undefined, "staging")).toBe("")
+    expect(previewKeyPrefix("pr-1482", "staging")).toBe("previews/pr-1482/")
+    expect(() => previewKeyPrefix("pr-1482", "prod")).toThrow(/staging-only/)
+    expect(() => previewKeyPrefix("../../root", "staging")).toThrow(/pr-<number>/)
   })
 
   it("uploads assets, then the root, then index.html alone, and invalidates only the root", () => {
@@ -100,9 +108,14 @@ describe("frontend metrics targeting", () => {
     },
   )
 
-  it.each(["dev", "staging", "prod"])(
-    "refuses a wrong-environment %s artifact before AWS access even with the origin check skipped",
-    (tier) => {
+  it.each([
+    { tier: "dev", previewArgs: [] },
+    { tier: "staging", previewArgs: [] },
+    { tier: "prod", previewArgs: [] },
+    { tier: "staging", previewArgs: ["--preview", "pr-1472"] },
+  ])(
+    "refuses a wrong-environment $tier artifact with $previewArgs before AWS access even with the origin check skipped",
+    ({ tier, previewArgs }) => {
       const dir = mkdtempSync(join(tmpdir(), "campaign-publish-"))
       try {
         writeFileSync(
@@ -124,6 +137,7 @@ describe("frontend metrics targeting", () => {
             dir,
             "--no-origin-check",
             "--dry-run",
+            ...previewArgs,
           ],
           {
             encoding: "utf8",

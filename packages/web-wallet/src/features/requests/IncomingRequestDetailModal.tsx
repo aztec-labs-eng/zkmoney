@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 import type { PaymentRequest } from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow, PrimaryGradientButton, StatusBadge } from "@obsidion/web-ds"
 import { whenLabel } from "../../ui/detailRows"
@@ -18,35 +19,33 @@ export function IncomingRequestDetailModal({
 }) {
   const amount = requestAmountLabel(request.amount)
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal ww-txd ww-txd--request" onClick={(e) => e.stopPropagation()}>
-        <PayModalChrome
-          name={request.contactTag}
-          title={amount}
-          subtitle={
-            <>
-              <span className="ww-txd__owe">You owe</span>
-              {whenLabel(request.createdAt)}
-            </>
-          }
-          onClose={onClose}
+    <Modal variant="bare" label="Payment request" className="ww-txd ww-txd--request" onClose={onClose}>
+      <PayModalChrome
+        name={request.contactTag}
+        title={amount}
+        subtitle={
+          <>
+            <span className="ww-txd__owe">You owe</span>
+            {whenLabel(request.createdAt)}
+          </>
+        }
+        onClose={onClose}
+      />
+      <div className="ww-txd__card">
+        <ConfirmationSheetDetailRow
+          label="Status"
+          value={<StatusBadge label="Pending" badgeStyle="pending" />}
         />
-        <div className="ww-txd__card">
-          <ConfirmationSheetDetailRow
-            label="Status"
-            value={<StatusBadge label="Pending" badgeStyle="pending" />}
-          />
-          <ConfirmationSheetDetailRow label="To" value={`${request.contactTag}.zk.money`} />
-          {request.note && <ConfirmationSheetDetailRow label="Note" value={request.note} />}
-          <ConfirmationSheetDetailRow label="Fee" value="Free" />
-          <hr className="ww-divider" />
-          <ConfirmationSheetDetailRow label="Sent" value={amount} />
-        </div>
-        <div className="ww-txd__actions">
-          <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onDecline} />
-          <PrimaryGradientButton title="Send" onClick={onSend} />
-        </div>
+        <ConfirmationSheetDetailRow label="To" value={`${request.contactTag}.zk.money`} />
+        {request.note && <ConfirmationSheetDetailRow label="Note" value={request.note} />}
+        <ConfirmationSheetDetailRow label="Fee" value="Free" />
+        <hr className="ww-divider" />
+        <ConfirmationSheetDetailRow label="Sent" value={amount} />
       </div>
-    </div>
+      <div className="ww-txd__actions">
+        <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onDecline} />
+        <PrimaryGradientButton title="Send" onClick={onSend} />
+      </div>
+    </Modal>
   )
 }

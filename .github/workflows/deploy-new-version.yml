@@ -65,7 +65,7 @@ concurrency:
 env:
   AZTEC_VERSION: 5.2.0 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
-  # profiles/<id>.json is COMMITTED source (tests and publishPublicChecks read it), so the run's
+  # profiles/<id>.json is COMMITTED source (tests read it), so the run's
   # composed document goes to gitignored scratch instead — landing an artifact on the tracked file
   # would trip deployctl's clean-worktree refusal.
   MANIFEST_DIR: .deploy-state/profiles

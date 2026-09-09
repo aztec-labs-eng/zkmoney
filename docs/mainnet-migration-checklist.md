@@ -58,14 +58,17 @@ publishes it, there is no mainnet entry to pin and every value-fetch below waits
   `EXPO_PUBLIC_OXIDE_PORTAL_MAINNET` in the mobile templates), filled only once oxide has
   published the populated prod entry. The wallet refuses any other document shape at boot.
 - **`prod.v4.json` entry coverage** — once published, the pinned entry must carry a **numeric `rollupVersion`**,
-  `registry`, `pool`, `depositFeeStore`, `resolverGatewayUrl`, `l2SipaBroadcaster`, and
+  `registry`, `pool`, `resolverGatewayUrl`, `l2SipaBroadcaster`, and
   `token`/`portal`/`l2Token`. `entryPoint`/`ensDomain` are zero/empty **by design**: the app
   hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain` (`zk.money`), and
   `accountFactory` is a zero placeholder until oxide's ERC-4337 stack lands on mainnet — the
   prod-schema gate does NOT require those three, while every factory consumer demands the field
   non-zero and fails loudly meanwhile. The gate DOES require
   every other field present and **non-zero**, so a broken/partial manifest fails closed at boot
-  rather than mid-flow. `resolverProofVerifier` is parsed but has no live consumer.
+  rather than mid-flow. `resolverProofVerifier` is parsed but has no live consumer. The deposit fee
+  is NOT a manifest field: it is an immutable on the intent implementation the `sipaFactory` serves,
+  and the live `prod.json` publishes no `sipaFactory` — a mainnet manifest without one has no
+  priceable SIPA rail, which the deposit reads report where they run rather than at the gate.
 - **OxideAccountFactory** — ONE gate: **oxide ships the manifest `accountFactory`** (their ERC-4337
   stack on mainnet, PRs #526/#550/#551). Oxide owns the factory on every network; the deploy and
   the wallets read it off the manifest tuple, and every consumer refuses the placeholder until it

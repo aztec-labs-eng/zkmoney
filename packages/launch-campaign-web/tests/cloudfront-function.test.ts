@@ -21,6 +21,7 @@ const BASIC = `Basic ${Buffer.from("user:pass").toString("base64")}`
 const VIEWER_IP = "203.0.113.5"
 const SITE_HOST = "launch-aws.example"
 const INVITE_HOST = "invite-aws.example"
+const PREVIEW_HOST_SUFFIX = "launch.staging.example"
 
 interface CfValue {
   value: string
@@ -46,13 +47,15 @@ const isResponse = (result: CfRequest | CfResponse): result is CfResponse => "st
  * stub (a missing key throws, like the real one). */
 function loadHandler(
   keys: Record<string, string>,
-  { basicAuthRequired = true, mode = "site", siteHost = "" } = {},
+  { basicAuthRequired = true, mode = "site", siteHost = "", previewHostSuffix = "" } = {},
 ): Handler {
   const code = template
     .replace('import cf from "cloudfront"', "")
     .replace("${mode}", mode)
     .replace("${basic_auth_required}", String(basicAuthRequired))
     .replace("${site_host}", siteHost)
+    .replace("${invite_host}", mode === "invite" ? INVITE_HOST : "")
+    .replace("${preview_host_suffix}", previewHostSuffix)
   const cf = {
     kvs: () => ({
       get: async (key: string) => {
@@ -124,6 +127,9 @@ describe("basic auth", () => {
       "/api/og-images/og/alice.png",
       "/invite/k7mv2xq",
       "/api/invite-visit/k7mv2xq",
+      "/api/admission/verify",
+      "/api/admission",
+      "/api/admission/verify/",
       "/invite/k7mv2x",
       "/invite/k7mv2xqz",
       "/invite/aeiouae",
@@ -219,6 +225,49 @@ describe("static paths", () => {
     )) as CfRequest
     expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe("forged")
     expect(result.headers[EDGE_VIEWER_IP_HEADER]).toBeUndefined()
+  })
+})
+
+describe("preview host", () => {
+  const previewRequest = (uri: string, host = `pr-1482.${PREVIEW_HOST_SUFFIX}`) => {
+    const event = viewerRequest(uri, { authorization: BASIC })
+    event.request.headers.host = { value: host }
+    return event
+  }
+  const handler = loadHandler(ALL_KEYS, {
+    mode: "preview",
+    previewHostSuffix: PREVIEW_HOST_SUFFIX,
+  })
+
+  it("maps the PR hostname to its static S3 prefix", async () => {
+    for (const [uri, expected] of [
+      ["/", "/previews/pr-1482/index.html"],
+      ["/waitlist", "/previews/pr-1482/index.html"],
+      ["/assets/index-abc.js", "/previews/pr-1482/assets/index-abc.js"],
+      ["/push-sw.js", "/previews/pr-1482/push-sw.js"],
+    ]) {
+      const result = (await handler(previewRequest(uri))) as CfRequest
+      expect(result.uri, uri).toBe(expected)
+    }
+  })
+
+  it("leaves API paths unprefixed and stamps the preview host", async () => {
+    const result = (await handler(previewRequest("/api/auth/get-session"))) as CfRequest
+    expect(result.uri).toBe("/api/auth/get-session")
+    expect(result.headers["x-forwarded-host"]?.value).toBe(`pr-1482.${PREVIEW_HOST_SUFFIX}`)
+    expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
+  })
+
+  it("rejects hosts outside the exact PR pattern", async () => {
+    for (const host of [
+      PREVIEW_HOST_SUFFIX,
+      `pr-nope.${PREVIEW_HOST_SUFFIX}`,
+      `pr-1482.evil-${PREVIEW_HOST_SUFFIX}`,
+      "d111111abcdef8.cloudfront.net",
+    ]) {
+      const result = await handler(previewRequest("/", host))
+      expect(isResponse(result) && result.statusCode, host).toBe(404)
+    }
   })
 })
 

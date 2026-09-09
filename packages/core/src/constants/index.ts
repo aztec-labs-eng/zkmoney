@@ -253,8 +253,8 @@ export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
 
 /**
  * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
- * half of a deposit's cost — the relayer's L1 fee — is oxide's on-chain `DepositFeeStore` and is
- * read from there; this half has no on-chain counterpart, so it is set here.
+ * half of a deposit's cost — the relayer's L1 fee — is the `depositFee()` immutable on the SIPA
+ * implementation and is read from there; this half has no on-chain counterpart, so it is set here.
  */
 export const FEE_JUICE_FUNDING_FEE = 250000000000000000n
 
@@ -283,6 +283,14 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
 export const TRANSFER_META_LEN = 7
 
 /**
+ * Length of the `meta` passthrough on the oxide token's `withdraw`, delivered back to the withdrawer
+ * as the `Withdraw` event. Same capacity as `TRANSFER_META_LEN`; the wallet fills it with the swap
+ * escrow args a fresh device needs to re-find the withdrawal (sdk `withdrawMeta.ts`), and a direct
+ * withdrawal sends it all-zero.
+ */
+export const WITHDRAW_META_LEN = 7
+
+/**
  * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
  * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
  * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would
@@ -294,6 +302,7 @@ export const MAX_TAG_LENGTH = 32
 
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
+export const emptyWithdrawMeta = (): number[] => new Array<number>(WITHDRAW_META_LEN).fill(0)
 
 /** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
  * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
@@ -382,20 +391,11 @@ export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
  * What a swap-on-withdraw escrow offers whoever deploys it and runs the swap, in the 18-dec token
  * above.
  *
- * This IS that relayer's whole payout: `SwapEscrowFactory.deploy` pays the tip to `msg.sender` and
- * `OperationExecutor` sweeps its own post-call balance, so a zero tip is unprofitable under every
- * policy and the swap never runs. It is an immutable clone arg in the escrow's CREATE2 address, so
- * it is fixed per withdrawal at plan time and each record persists the value its escrow committed
- * to — changing this constant cannot orphan escrows already in flight.
- *
- * A wallet constant, like WITHDRAW_PROCESSOR_TIP: both are flat amounts agreed with oxide out of
- * band, and neither belongs in the deployment manifest. Under-pricing degrades rather than strands
- * — `deploy` is permissionless and pays its caller, so the user can always self-execute and keep
- * the tip.
- *
  * Sized for the sandbox, whose anvil break-even is a few DAI. Mainnet needs a value priced off L1
  * gas for a deploy-and-swap; that calibration is due when oxide first publishes `swapEscrowFactory`
  * in a mainnet manifest, which is the only thing that can offer the route there.
+ *
+ * TODO(benesjan): Configure this for mainnet! https://linear.app/aztec-labs/issue/OX-1609
  */
 export const SWAP_ON_WITHDRAW_RELAYER_TIP = 5_000_000_000_000_000_000n
 

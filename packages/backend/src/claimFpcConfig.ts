@@ -31,6 +31,7 @@ import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
+import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import {
   claimFpcOverheadGas,
   deriveClaimFpcGasBudgets,
@@ -208,7 +209,7 @@ export interface ClaimFpcPerCallPolicyInputs {
     paylinkDirect: ContractArtifact
     paylinkEmail: ContractArtifact
     account: ContractArtifact
-    /** The vendored SIPABroadcaster — its `broadcast_sipa` is committed BY_ADDRESS. */
+    /** The vendored SIPABroadcaster — every `broadcast_sipa_*` tier is committed BY_ADDRESS. */
     sipaBroadcaster: ContractArtifact
   }
   /**
@@ -257,7 +258,8 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
  * The per-call sponsorable set: oxide-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
  * email paylink create/claim/refund pairs plus the direct bearer exit `claim_to_l1`, the alpha
- * account's setup + intent-authorization entrypoints, and the vendored `broadcast_sipa`.
+ * account's setup + intent-authorization entrypoints, and every payload tier of the vendored
+ * `broadcast_sipa_*`.
  *
  * Every `max_fee` is DERIVED: the gas — and every model-vs-measured cross-check behind it — comes
  * from the sdk's `deriveClaimFpcGasBudgets`, which clients under such a policy declare as their
@@ -369,12 +371,17 @@ export async function buildClaimFpcPerCallEntries(
       selector: await selectorField(artifacts.account, "authorize_intents"),
       max_fee: pricedFee(mAuth),
     },
-    {
-      kind: KIND_BY_ADDRESS,
-      target: sipa.broadcaster.toField(),
-      selector: await selectorField(artifacts.sipaBroadcaster, "broadcast_sipa"),
-      max_fee: pricedFee(mSipa),
-    },
+    // One entry per broadcast payload tier: a deposit's intent fits the small one, a registration
+    // takes the large one. They share a budget because they meter the same shape — the payload
+    // rides the enqueued call's arguments, which nothing charges (see `sipaBroadcastEffects`).
+    ...(await Promise.all(
+      SIPA_INTENT_BROADCAST_TIERS.map(async (tier) => ({
+        kind: KIND_BY_ADDRESS,
+        target: sipa.broadcaster.toField(),
+        selector: await selectorField(artifacts.sipaBroadcaster, tier.method),
+        max_fee: pricedFee(mSipa),
+      })),
+    )),
   ]
 }
 
@@ -498,17 +505,11 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 export function resolveClaimFpcPerCallPins(
   tuple: OxideEnvTuple,
 ): Pick<ClaimFpcPerCallPolicyInputs, "token" | "sipa"> {
-  if (
-    !tuple.registry ||
-    !tuple.l2Token ||
-    !tuple.l2SipaBroadcaster ||
-    !tuple.pool ||
-    !tuple.depositFeeStore
-  ) {
+  if (!tuple.registry || !tuple.l2Token || !tuple.l2SipaBroadcaster || !tuple.pool) {
     throw new Error(
       "oxide manifest lacks the per-call policy surface (registry / l2Token / " +
-        "l2SipaBroadcaster / pool / depositFeeStore) — a per-call ClaimFPC policy cannot pin its " +
-        "token and self-broadcast entries without it",
+        "l2SipaBroadcaster / pool) — a per-call ClaimFPC policy cannot pin its token and " +
+        "self-broadcast entries without it",
     )
   }
   return {

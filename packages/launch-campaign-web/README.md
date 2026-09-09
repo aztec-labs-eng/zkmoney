@@ -316,47 +316,16 @@ The waitlist funnel reports through **identifier-free pings** (`src/lib/metrics.
 
 ## Deploy
 
-**Front end (Vercel).** `.github/workflows/deploy-launch-campaign.yml` deploys prebuilt to Vercel:
-`vercel build` runs in CI and `vercel deploy --prebuilt` uploads the result, so Vercel's build
-container never runs. The Vercel project has no connected Git repository, making this workflow the
-only deploy path: anyone who can push or PR to this repo (including bots) triggers deploys without
-being a Vercel team member. A push to `main` hits the project's production slot; a push to `next`
-deploys to the `staging` custom environment; PRs touching this package get a preview from
-ready-for-review (drafts and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR
-into previews, and removing and re-adding it re-triggers a deploy on any PR (the path filter still
-applies). The `launch-campaign-dev` label does the same and additionally aliases each of that PR's
-preview deploys to `launch.dev.zk.money`, the dev tier (last labeled PR deployed wins; the domain
-lives in `iac/launch-campaign/dns.tf`). For uncommitted work, `pnpm deploy:frontend <dev|staging|prod>` does the same
-from a laptop: pull that environment's env, build, deploy prebuilt, re-point its domain (dev is
-the preview environment + launch.dev.zk.money, staging the staging custom environment +
-launch.staging.zk.money, prod the production slot). Build/output settings and the external `/api` rewrites are pinned in `vercel.ts`, which
-fails the build loudly when `CAMPAIGN_API_ORIGIN` is missing from the pulled environment.
+**Front end (AWS).** `iac/launch-campaign` (`frontend.tf`, `invite.tf`) serves the bundle from S3 + CloudFront, proxying `/api/*` and `/invite/*` to the environment's API. A push to `next` builds and publishes the canonical staging site after the staging Lambdas and migrations succeed; a push to `main` does the same for production once that environment is provisioned. Build inputs are variables of the GitHub environment `launch-campaign-<env>` (the public `VITE_*` values plus `AWS_DEPLOY_ROLE_ARN`). Operators can run `pnpm build:frontend staging` and then `pnpm publish:frontend staging`; `scripts/publish-frontend.ts` resolves the bucket and distribution from SSM facts, checks the bundle's origin, uploads entrypoints last, and invalidates the canonical distribution.
 
-**Front end (AWS).** `iac/launch-campaign` (`frontend.tf`, `invite.tf`) serves the bundle from S3
-+ CloudFront (`launch-aws.<env>.zk.money` until the hostnames cut over), proxying `/api/*` and
-`/invite/*` to the API. Build inputs are variables of the GitHub environment
-`launch-campaign-<env>` (the public `VITE_*` values plus `AWS_DEPLOY_ROLE_ARN`); the `publish` job
-in `deploy-launch-campaign.yml` is the twin of the Vercel `deploy` job (same gate, ordering, slots
-and reporting) and runs inside that environment. Operators: `pnpm build:frontend staging` (exports
-the environment's variables via `gh`, then builds) and `pnpm publish:frontend staging`
-(`scripts/publish-frontend.ts`; bucket and distribution from the SSM facts the iac root publishes;
-refuses an `index.html` built for another origin, and refuses to publish at all when it cannot tell
-the expected origin, unless `--no-origin-check`). The prod slot's environment is
-`launch-campaign-production`; `scripts/aws-profile.ts` owns that mapping.
-The iac README has the edge-secret setup, the Vercel differences and the retirement checklist; the
-Vercel path above is legacy until the hostnames move.
-
-**Backend (AWS).** Independent of the Vercel deploys:
+**Backend (AWS).**
 
 ```shell
 pnpm build:api-lambda                              # dist-lambda/api-lambda.zip
-./iac/scripts/tf.sh <env> launch-campaign apply      # DNS + certificates included (dns.tf)
+./iac/scripts/tf.sh <env> launch-campaign apply    # DNS + certificates included (dns.tf)
 ```
 
-then fill the `launch-campaign-api-<env>` Secrets Manager secret (one JSON document; see the iac
-README for the key list, and `pnpm secrets:push <env>` to push it from a `.env.secrets.<env>`
-dotenv file and recycle the Lambda in one step) and run `pnpm db:migrate` against the deployed
-Postgres.
+Then fill the `launch-campaign-api-<env>` Secrets Manager secret (one JSON document; see the iac README for the key list, and `pnpm secrets:push <env>` to push it from a `.env.secrets.<env>` dotenv file and recycle the Lambda in one step) and run `pnpm db:migrate` against the deployed Postgres.
 
 Redeploying **code only** (both Lambdas plus the bundled migrations, no terraform):
 
@@ -364,48 +333,22 @@ Redeploying **code only** (both Lambdas plus the bundled migrations, no terrafor
 pnpm deploy:backend <dev|staging|prod>       # AWS_PROFILE defaults to zkmoney-<env>
 ```
 
-the local equivalent of CI's `deploy-backend-<env>` job (staging deploys automatically on pushes
-to `next`). Re-applying terraform also picks up rebuilt zips via the source hash, but is only
-needed when the infra itself changed.
+This is the local equivalent of CI's staging backend job, which runs automatically on relevant pushes to `next`. Re-applying Terraform also picks up rebuilt zips via the source hash, but is needed only when infrastructure changed.
 
-Previews take two workflows, and the split is a security boundary rather than a convenience.
-`.github/workflows/ci-vercel-pages.yml` builds the bundle from PR code holding no secrets and
-uploads it as an artifact; the deploy workflow picks that artifact up over `workflow_run`, which
-always runs the default branch's copy of the file. A `pull_request`-triggered deploy would instead
-run the PR's own copy of the workflow with the Vercel token in scope, and a `pnpm install` lifecycle
-script could hijack any later step even without editing the file. So the deploy job checks out the
-PR's **base** commit, never its head, and rewrites `vercel.json`'s `buildCommand` — executable code
-in its own right — to a no-op before `vercel build`, which then runs only to turn the trusted
-rewrites and headers into the deployment's route config. A build run whose head no longer matches
-the PR's is skipped rather than deployed, so the artifact, the stable alias, and the GitHub
-Deployment record always name the same commit. Branch and dispatch deploys have no build run and
-build in-job from already-merged code.
+**PR previews (AWS, staging-backed).** The `preview-campaign` or `preview-full` label on a same-repo PR targeting `next` or `feature/*` requests `https://pr-<number>.launch.staging.zk.money`. Draft and ready PRs follow the same rule; there are no automatic previews or changed-file filters. `preview-full` builds both apps; `preview-wallet` selects only the wallet. The `vercel-deploy` label applies only to desktop download previews. They are front-end only: the PR bundle uses the canonical staging site origin, wallet URL, passkey RP ID, and ENS domain and routes `/api/*` and `/invite/*` to the already-deployed staging backend. Backend, migration, and contract changes in the PR are therefore not represented.
+
+Previews take two workflow runs because the split is a security boundary. `.github/workflows/ci-launch-campaign-preview.yml` checks out and builds the unreviewed PR head with public `Preview` environment variables and no AWS credentials, then uploads only `dist/`. The default branch's trusted `.github/workflows/deploy-launch-campaign-preview.yml` consumes that immutable artifact over `workflow_run`, checks that it still matches the PR head, checks out only the PR base for the publisher code, and writes the files to the staging bucket's `previews/pr-<number>/` prefix. A shared wildcard CloudFront distribution maps the PR hostname to that prefix without per-PR infrastructure. Closing the PR, changing its base, or removing preview labels does not delete an existing preview. `.github/workflows/cleanup-previews.yml` runs daily at 23:55 UTC and removes entire preview prefixes whose newest S3 object is older than three days, regardless of PR state or labels. It waits behind publishing for that preview and rechecks its age before deleting. Rebuilding refreshes the three-day window; the bucket's 14-day lifecycle is the fallback. Pushes and changes to the campaign/full labels rebuild the preview while it remains selected.
+
+Only `preview-full` pairs the two front ends: campaign hands off to `https://wallet-pr-<n>.staging.zk.money`, and the wallet accepts the campaign bridge from `https://pr-<n>.launch.staging.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign bridge origin. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
 
 One-time setup:
 
-- Vercel dashboard: Root Directory empty (the CLI runs with `--cwd packages/launch-campaign-web`),
-  no connected Git repository (deploys come only from the workflow).
-- Vercel dashboard: a custom environment named `staging` (Project Settings > Environments). The
-  `next` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
-- Vercel dashboard: `CAMPAIGN_API_ORIGIN` set per environment (production / staging / preview) to
-  that environment's AWS API origin, e.g. `https://api.campaign.zk.money`. `vercel.ts` (build) and
-  `middleware.ts` (invite domain) both read it.
-- Vercel dashboard, the AWS host's KeyValueStore `origin-secret` key
-  (`iac/launch-campaign/README.md`) and the API secret: `CAMPAIGN_ORIGIN_SECRET`, the same
-  value everywhere. The edge stamps it on what it forwards and the API believes forwarded client
-  addresses only when it matches, so the per-IP rate limits key on the viewer rather than the
-  edge. Set the edge first: an API reading a secret the edge does not stamp sees every visitor as
-  one client.
-  Required in deployed environments — the AWS origin is publicly resolvable, so without the stamp
-  any caller can name any client address.
-- The API secret and account-service: `ACCOUNT_TRUSTED_PROXY_TOKEN`, the same value in both. The
-  reserve and availability proxies present it alongside the visitor's address, which is the only
-  way account-service can budget per visitor rather than per Lambda for campaign traffic.
-- GitHub secrets: `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
-  `VERCEL_ORG_ID`. Every deploy is attributed to the shared token; selecting a per-actor
-  `VERCEL_TOKEN_<ACTOR>` required handing `toJSON(secrets)` — the whole repository secret store — to
-  the deploy job, which is not a trade worth a display name on the Vercel dashboard. The GitHub
-  Deployment record and the run link already identify who deployed.
+- Apply `iac/launch-campaign` for staging so the wildcard certificate, DNS record, shared preview distribution, SSM facts, lifecycle rule, and preview publish/delete permissions exist.
+- In the GitHub `Preview` environment, set `LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN`, `LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL`, `LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID`, and `LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN` equal to staging's corresponding `VITE_*` variables. Copy the optional `LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_*`, `LAUNCH_CAMPAIGN_PREVIEW_WALLETCONNECT_PROJECT_ID`, and `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` values too when staging defines them. These are Actions variables, not secrets; every value is already public in the staging bundle.
+- Add `https://*.launch.staging.zk.money` to the staging API secret's `TRUSTED_ORIGINS`, then run `pnpm secrets:push staging`. Keep `BETTER_AUTH_URL` and `VITE_SITE_ORIGIN` canonical at `https://launch.staging.zk.money`; the preview hostname is a transport host, not a second campaign identity.
+- Ensure the existing `launch-campaign-staging` environment has `AWS_DEPLOY_ROLE_ARN` set to Terraform's `ci_deploy_role_arn` output.
+
+The Vercel preview job is retired by this flow. Vercel-specific package code, DNS, and secrets remain only for `launch.dev.zk.money` until the separate dev-slot AWS cutover; `.github/workflows/ci-vercel-pages.yml` now serves only the desktop download project.
 
 ## Screens and flows
 
