@@ -15,4 +15,5 @@ export {
   type PayoutDetails,
   type PayoutFallback,
   type PayoutHints,
+  type UkAccount,
 } from "@obsidion/mail-core"

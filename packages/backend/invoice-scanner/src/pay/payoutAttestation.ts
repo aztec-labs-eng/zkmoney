@@ -36,18 +36,56 @@ import { createHash } from "node:crypto"
 import { INTENT_ID_MAX_LEN } from "./claim.js"
 import { domainSeparator, packStringBound, poseidon2, toFieldHex, type FieldHex } from "./fields.js"
 import { verifyWebhook } from "./payout.js"
+import type { PayoutHints, UkAccount } from "./payoutDetails.js"
 
 /** Bounds pinned to the circuit. Widening one changes every commitment under it. */
 export const IBAN_MAX_LEN = 34
 export const ADDRESS_MAX_LEN = 66
 
+/** A UK destination as it is printed and filed: eight account digits, a hyphenated sort code. */
+export const UK_ACCOUNT_LEN = 8
+export const UK_SORT_LEN = 8
+
 const SEP_IBAN = domainSeparator("eip/iban")
 const SEP_PAYOUT = domainSeparator("eip/payout")
 const SEP_ADDRESS = domainSeparator("eip/deposit")
+const SEP_UK = domainSeparator("eip/uk")
 
 /** What the invoice circuit exposes for the account printed on the invoice. */
 export function ibanHash(iban: string): FieldHex {
   return toFieldHex(poseidon2([SEP_IBAN, ...packStringBound(iban, IBAN_MAX_LEN, "iban")]))
+}
+
+/**
+ * The same, for a body that printed a UK pair instead.
+ *
+ * Its own tag, so a Faster Payments destination can never be read as an IBAN by a payout proof that
+ * only knows how to attest one. Nothing settles one yet: the escrow finds no payout proof matching
+ * this until a Faster Payments attestation exists, which leaves the invoice proven and the last hop
+ * open rather than refusing to prove the invoice at all.
+ *
+ * The lengths are constants and carry no information. They are hashed in regardless, so that one
+ * packing rule covers every string on this seam.
+ */
+export function ukAccountHash(account: UkAccount): FieldHex {
+  return toFieldHex(
+    poseidon2([
+      SEP_UK,
+      ...packStringBound(account.accountNumber, UK_ACCOUNT_LEN, "account number"),
+      ...packStringBound(account.sortCode, UK_SORT_LEN, "sort code"),
+    ]),
+  )
+}
+
+/**
+ * What the invoice circuit publishes for a body that named a destination, or null for one that
+ * named none. The IBAN wins when the body printed both, which is `completePayout`'s rule and the
+ * rail's. `invoice_destination::finalize` is the same choice, in circuit.
+ */
+export function destinationHash(hints: PayoutHints): FieldHex | null {
+  if (hints.iban) return ibanHash(hints.iban.value)
+  if (hints.ukAccount) return ukAccountHash(hints.ukAccount)
+  return null
 }
 
 export function depositAddressHash(address: string): FieldHex {
