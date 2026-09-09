@@ -24,14 +24,15 @@ import {
   expandObjectStreams,
   isDict,
   nameValue,
+  numberValue,
   parsePdfObjects,
   type PdfDocument,
   type PdfValue,
 } from "./pdfObjects"
 import { bytesToBinary } from "./bytes"
 
-/** Kern that reads as a word gap, in thousandths of an em. Below a space's own width. */
-const SPACE_KERN = -180
+/** How far past the last glyph a run must begin to read as a word gap, in ems. */
+const SPACE_GAP = 0.2
 
 /** A page tree can name a page twice; this bounds what a hostile one costs. */
 const MAX_PAGES = 512
@@ -153,9 +154,18 @@ interface Font {
    */
   width: 1 | 2
   decode: (code: number) => string
+  /** How far one glyph advances the pen, per unit of font size. */
+  advance: (code: number) => number
 }
 
-const LATIN1: Font = { width: 1, decode: (code) => String.fromCharCode(code) }
+/** What a glyph advances when the font declines to say. Around the average for Latin text. */
+const DEFAULT_ADVANCE = 0.5
+
+const LATIN1: Font = {
+  width: 1,
+  decode: (code) => String.fromCharCode(code),
+  advance: () => DEFAULT_ADVANCE,
+}
 
 async function fontFor(document: PdfDocument, font: PdfValue): Promise<Font> {
   const toUnicode = document.resolve(dictGet(font, "ToUnicode"))
@@ -166,8 +176,12 @@ async function fontFor(document: PdfDocument, font: PdfValue): Promise<Font> {
   const cmap = stream === null ? null : cmapFrom(stream)
   const differences = differenceNames(document, font)
 
+  const composite = nameValue(dictGet(font, "Subtype")) === "Type0"
   return {
-    width: nameValue(dictGet(font, "Subtype")) === "Type0" ? 2 : 1,
+    width: composite ? 2 : 1,
+    advance:
+      (composite ? cidAdvance(document, font) : simpleAdvance(document, font)) ??
+      (() => DEFAULT_ADVANCE),
     decode: (code) => {
       const mapped = cmap?.get(code)
       if (mapped !== undefined) return mapped
@@ -176,6 +190,58 @@ async function fontFor(document: PdfDocument, font: PdfValue): Promise<Font> {
       return code >= 0x20 && code < 0x7f ? String.fromCharCode(code) : winAnsi(code)
     },
   }
+}
+
+/**
+ * Glyph advances, which is what says whether a gap between two runs is a word gap.
+ *
+ * A producer that positions every glyph separately draws an invoice with a move in front of each
+ * letter, and without a width to measure them against those moves all read as spaces: the page
+ * comes out as `T a x   I n v o i c e` and a figure spelt `2,2 3 1.4 6` is no longer a figure.
+ */
+function simpleAdvance(document: PdfDocument, font: PdfValue): ((code: number) => number) | null {
+  const list = document.resolve(dictGet(font, "Widths"))
+  if (list?.kind !== "array") return null
+  const first = numberValue(document.resolve(dictGet(font, "FirstChar"))) ?? 0
+  // Type 3 glyph space is whatever the font's matrix says it is. Every other font is thousandths.
+  const matrix = document.resolve(dictGet(font, "FontMatrix"))
+  const scale =
+    matrix?.kind === "array"
+      ? Math.abs(numberValue(document.resolve(matrix.items[0])) ?? 0.001)
+      : 0.001
+  const widths = list.items.map((item) => numberValue(document.resolve(item)) ?? 0)
+  return (code) => {
+    const width = widths[code - first]
+    return width ? width * scale : DEFAULT_ADVANCE
+  }
+}
+
+/** The same for a composite font, whose widths live on its descendant against the CID. */
+function cidAdvance(document: PdfDocument, font: PdfValue): ((code: number) => number) | null {
+  const descendants = document.resolve(dictGet(font, "DescendantFonts"))
+  const child = descendants?.kind === "array" ? document.resolve(descendants.items[0]) : undefined
+  if (!isDict(child)) return null
+  const fallback = (numberValue(document.resolve(dictGet(child, "DW"))) ?? 1000) / 1000
+  const widths = new Map<number, number>()
+  const list = document.resolve(dictGet(child, "W"))
+  const items = list?.kind === "array" ? list.items.map((item) => document.resolve(item)) : []
+  for (let i = 0; i < items.length; ) {
+    const start = numberValue(items[i])
+    const next = items[i + 1]
+    if (start === null || next === undefined) break
+    if (next.kind === "array") {
+      next.items.forEach((w, k) => widths.set(start + k, (numberValue(w) ?? 0) / 1000))
+      i += 2
+    } else {
+      const last = numberValue(next)
+      const width = numberValue(items[i + 2])
+      if (last === null || width === null) break
+      // A damaged range would allocate without bound; a font never legitimately spans one.
+      for (let c = start; c <= last && c - start <= 0xffff; c += 1) widths.set(c, width / 1000)
+      i += 3
+    }
+  }
+  return (code) => widths.get(code) ?? fallback
 }
 
 /** `/ToUnicode` CMaps, as far as `bfchar` and `bfrange` go. */
@@ -302,12 +368,16 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
   const stack: Operand[] = []
   let at = 0
 
-  // Where the next show operator draws, against where the line being written started. Both are
-  // text-space translations, so they only compare within one content stream.
-  let x = 0
-  let y = 0
+  // The text position, tracked the way the operators move it: a line start that `Td` translates and
+  // a pen that runs along it. The gap between where the pen stopped and where the next run begins
+  // is what says whether the producer left a space there or simply placed the next glyph.
   let lineX = 0
   let lineY = 0
+  let penX = 0
+  let drawnTo = 0
+  let drawnY = 0
+  let size = 0
+  let scale = 1
   let leading = 0
   let started = false
   let nextLine = false
@@ -317,28 +387,35 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
     return typeof value === "number" ? value : 0
   }
 
-  const place = (run: string) => {
-    if (started && run !== "") {
-      if (nextLine || y !== lineY) text += "\n"
-      else if (x !== lineX && !splitsAFigure(text, run)) text += " "
-    }
-    started = true
-    nextLine = false
-    lineX = x
-    lineY = y
+  /** A gap this far past the last glyph is a space rather than the next letter of a word. */
+  const gapIsSpace = (): boolean => {
+    const em = size * scale
+    return em > 0 ? penX - drawnTo > em * SPACE_GAP : penX !== drawnTo
   }
 
   const draw = (raw: string) => {
     let run = ""
+    let width = 0
     for (let i = 0; i + font.width <= raw.length; i += font.width) {
       const code =
         font.width === 1 ? raw.charCodeAt(i) : (raw.charCodeAt(i) << 8) | raw.charCodeAt(i + 1)
       const glyph = font.decode(code)
       if (glyph === "") unmapped += 1
       run += glyph
+      width += font.advance(code)
     }
-    place(run)
+    if (started && run !== "") {
+      if (nextLine || lineY !== drawnY) text += "\n"
+      else if (gapIsSpace() && !splitsAFigure(text, run)) text += " "
+    }
+    if (run !== "") {
+      started = true
+      nextLine = false
+      drawnY = lineY
+    }
     text += run
+    penX += width * size * scale
+    drawnTo = penX
   }
 
   while (at < content.length) {
@@ -377,31 +454,35 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
 
       if (op === "Tf") {
         font = fonts.get(lastName(stack) ?? "") ?? font
+        size = operand(1)
       } else if (op === "BI") {
         // The bytes between `ID` and `EI` are image samples, and tokenising them derails the scan
         // for the rest of the page: one unbalanced `(` swallows every figure after it.
         at = skipInlineImage(content, at)
       } else if (op === "BT") {
-        x = 0
-        y = 0
+        lineX = 0
+        lineY = 0
+        penX = 0
       } else if (op === "Tm") {
-        x = operand(2)
-        y = operand(1)
-      } else if (op === "Td") {
-        x += operand(2)
-        y += operand(1)
-      } else if (op === "TD") {
-        leading = -operand(1)
-        x += operand(2)
-        y += operand(1)
+        scale = Math.abs(operand(6)) || 1
+        lineX = operand(2)
+        lineY = operand(1)
+        penX = lineX
+      } else if (op === "Td" || op === "TD") {
+        if (op === "TD") leading = -operand(1)
+        lineX += operand(2)
+        lineY += operand(1)
+        penX = lineX
       } else if (op === "TL") {
         leading = operand(1)
       } else if (op === "T*") {
-        y -= leading
+        lineY -= leading
+        penX = lineX
         nextLine = true
       } else if (op === "Tj" || op === "'" || op === '"') {
         if (op !== "Tj") {
-          y -= leading
+          lineY -= leading
+          penX = lineX
           nextLine = true
         }
         const last = stack[stack.length - 1]
@@ -411,7 +492,9 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
         if (typeof last === "object" && last !== null && "array" in last) {
           for (const item of last.array) {
             if (typeof item === "string") draw(item)
-            else if (item <= SPACE_KERN) text += " "
+            // A kern moves the pen back; whether that reads as a space is the same question as
+            // whether the gap after any other move does.
+            else penX -= (item / 1000) * size * scale
           }
         }
       }
