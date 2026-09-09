@@ -480,7 +480,10 @@ export type WithdrawalPhase =
   | "l2_mined" // Burn `withdraw` tx included on L2. l2TxHash + blockNumber known.
   | "awaiting_proven" // Watching the L2 tx receipt until it is proven (or finalized).
   | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
-  | "done" // L1 release observed. l1TxHash set best-effort. Never demotable.
+  | "swapping" // Swap-on-withdraw only: DAI released to the escrow; waiting for a relayer to run the swap.
+  | "recoverable" // Swap-on-withdraw only: the escrow holds DAI its route cannot deliver — recoverERC20 is the exit.
+  | "recovered" // Swap-on-withdraw only: recoverERC20 confirmed. Terminal.
+  | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 
 /** SIPA deposit lifecycle (L1→L2). */

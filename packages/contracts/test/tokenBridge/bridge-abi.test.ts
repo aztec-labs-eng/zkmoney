@@ -6,7 +6,7 @@
  *   - constructor(portal_address: EthAddress, name: str<31>, symbol: str<31>, decimals: u8)
  *   - store_deposit(...) — records an L1->L2 deposit for lazy spending (there is no explicit `claim`)
  *   - withdraw(from: AztecAddress, l1_recipient: EthAddress, amount: u128,
- *              processor_tip: u128, prover_tip: u128, meta: [Field; N], authwit_nonce: Field)
+ *              processor_tip: u128, prover_tip: u128, meta: [Field; 7], authwit_nonce: Field)
  *   - transfer(from: AztecAddress, to: AztecAddress, amount: u128, authwit_nonce: Field)
  *   - balance_of(owner: AztecAddress) -> u128
  *   - consume_signer_registration(pub_key_x_hi: Field, pub_key_x_lo: Field,
@@ -27,7 +27,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
-import { TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { TRANSFER_META_LEN, WITHDRAW_META_LEN } from "@obsidion/core/constants"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ARTIFACT_PATH = resolve(
@@ -171,9 +171,8 @@ describe("OxideToken artifact — oxide surface", () => {
       expect(params[3].type.width).toBe(128)
       expect(params[4].type.kind).toBe("integer")
       expect(params[4].type.width).toBe(128)
-      // The wallet requires both artifact lengths to equal TRANSFER_META_LEN.
       expect(params[5].type.kind).toBe("array")
-      expect(params[5].type.length).toBe(TRANSFER_META_LEN)
+      expect(params[5].type.length).toBe(WITHDRAW_META_LEN)
       expect(params[6].type.kind).toBe("field")
     })
 

@@ -11,6 +11,7 @@
  */
 
 import {
+  type Address,
   type Hex,
   type PrivateKeyAccount,
   bytesToHex,
@@ -51,7 +52,9 @@ function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bi
   // (a bigint's decimal digits are still valid hex chars!) would silently
   // derive a DIFFERENT key. Fail loud instead.
   if (!/^0x[0-9a-fA-F]+$/.test(secretHex)) {
-    throw new Error(`deriveScalar: input.toString() must be 0x-hex, got "${secretHex.slice(0, 12)}…"`)
+    throw new Error(
+      `deriveScalar: input.toString() must be 0x-hex, got "${secretHex.slice(0, 12)}…"`,
+    )
   }
   const scalar = BigInt(keccak256(concat([secretHex as Hex, bytesToHex(toBytes(label))]))) % order
   return scalar === 0n ? 1n : scalar
@@ -59,7 +62,9 @@ function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bi
 
 /** The secp256k1 bootstrap EOA that owns the L1 account before the R1 handover and signs the upgrade digest. */
 export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
-  return privateKeyToAccount(bytes32(deriveScalar(masterSecret, OXIDE_L1_BOOTSTRAP_KEY_LABEL, secp256k1.CURVE.n)))
+  return privateKeyToAccount(
+    bytes32(deriveScalar(masterSecret, OXIDE_L1_BOOTSTRAP_KEY_LABEL, secp256k1.CURVE.n)),
+  )
 }
 
 /**
@@ -104,4 +109,19 @@ export function deriveStealthKey(masterSecret: FieldLike): { scalar: bigint; pub
       y: BigInt(bytesToHex(uncompressed.subarray(33, 65))),
     },
   }
+}
+
+export function deriveSwapEscrowRecoveryKey(
+  masterSecret: FieldLike,
+  swapNonce: Hex,
+): { scalar: bigint; address: Address } {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(swapNonce)) {
+    throw new Error("deriveSwapEscrowRecoveryKey: swapNonce must be 0x-prefixed 32-byte hex")
+  }
+  const scalar = deriveScalar(
+    masterSecret,
+    `oxide:swap-escrow-recovery:${swapNonce.toLowerCase()}`,
+    secp256k1.CURVE.n,
+  )
+  return { scalar, address: privateKeyToAccount(bytes32(scalar)).address }
 }

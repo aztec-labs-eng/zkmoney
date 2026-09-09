@@ -46,8 +46,6 @@ import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/tes
 import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
-  MockCurve3PoolAbi,
-  MockCurve3PoolBytecode,
   MockV3AggregatorAbi,
   MockCurve3PoolAbi,
   MockCurve3PoolBytecode,
@@ -1141,8 +1139,7 @@ export async function deployLocalOxideSandbox(params: {
   }
 }
 
-const SANDBOX_CLAIM_FPC_SALT =
-  "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
+const SANDBOX_CLAIM_FPC_SALT = "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
 
 /** The ClaimFPC counterfactual oxide's funder would pay: the sandbox publishes the pair itself. */
 async function sandboxClaimFpcPin(): Promise<{
