@@ -135,6 +135,12 @@ export type CeremonyTiming = {
   focusWaitMs: number
   /** Backoff for re-issuing while the browser still reports a pending request. */
   pendingRetryDelaysMs: readonly number[]
+  /**
+   * How long a creation may wait for an authenticator to answer. Without it the browser waits
+   * without end when nothing it may offer exists — a phone asked for its own passkey where only a
+   * roaming key is present never sees a sheet, and never sees a refusal either.
+   */
+  createTimeoutMs: number
 }
 
 export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
@@ -144,6 +150,10 @@ export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
   teardownWaitMs: 1_500,
   focusWaitMs: 10_000,
   pendingRetryDelaysMs: [200, 500, 1_000, 2_000],
+  // The steps that precede a creation send the user for their phone or key first, so the sheet
+  // opens with the device already to hand. Past this the browser gives up and the screen offers
+  // another attempt, which beats a prompt that waits for something that cannot arrive.
+  createTimeoutMs: 60_000,
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -332,6 +342,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       },
       ...(request.hints ? { hints: request.hints } : {}),
       attestation: "none",
+      timeout: this.timing.createTimeoutMs,
       extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),
     }
     const credential = (await withTabSlot(
