@@ -48,6 +48,13 @@ global T_STR: u8 = 1;
 global T_ARR: u8 = 2;
 global T_OTHER: u8 = 3;
 
+// The one move the operand stack makes in a byte. A byte closes at most one token, so a site that
+// would shift the stack records the move and the shift runs once, after every token has been read.
+global OPS_HOLD: u8 = 0;
+global OPS_OTHER: u8 = 1;
+global OPS_NUM: u8 = 2;
+global OPS_CLEAR: u8 = 3;
+
 /// What the operator closing an operand run turns out to be.
 pub global H_NONE: u8 = 0;
 /// `Tj` or `TJ`: draw where the pen already is.
@@ -117,7 +124,15 @@ struct Scan {
     acc_len: u32,
     /// The last six operands, most recent first, with a non-number reading as zero. `Tm` reaches
     /// six back.
-    ops: [i64; 6],
+    op0: i64,
+    op1: i64,
+    op2: i64,
+    op3: i64,
+    op4: i64,
+    op5: i64,
+    /// This byte's move, and the value it pushes when that move is a number.
+    ops_val: i64,
+    ops_move: u8,
     last_name: u64,
     last_tok: u8,
     /// Show operands in this run: top-level strings and arrays.
@@ -300,7 +315,14 @@ pub fn show_text(
         num_bad: false,
         acc: 0,
         acc_len: 0,
-        ops: [0; 6],
+        op0: 0,
+        op1: 0,
+        op2: 0,
+        op3: 0,
+        op4: 0,
+        op5: 0,
+        ops_val: 0,
+        ops_move: OPS_HOLD,
         last_name: 0,
         last_tok: T_NONE,
         shown: 0,
@@ -367,7 +389,7 @@ pub fn show_text(
             if m0 == M_NAME {
                 s.last_name = name_of(s);
                 s.last_tok = T_OTHER;
-                s = push_operand(s, 0);
+                s = push_other(s);
                 s.mode = M_OUT;
                 s.ret = M_OUT;
             } else if m0 == M_NUM {
@@ -437,7 +459,7 @@ pub fn show_text(
                     s.mode = M_OUT;
                     s.last_tok = T_ARR;
                     s.shown += 1;
-                    s = push_operand(s, 0);
+                    s = push_other(s);
                 }
             }
 
@@ -489,6 +511,19 @@ pub fn show_text(
             }
         }
 
+        // The four push sites are reached under disjoint arrival modes and the operator that
+        // clears the stack under a mode that excludes them, so this stands for all five.
+        if s.ops_move != OPS_HOLD {
+            let shift = s.ops_move != OPS_CLEAR;
+            s.op5 = if shift { s.op4 } else { 0 };
+            s.op4 = if shift { s.op3 } else { 0 };
+            s.op3 = if shift { s.op2 } else { 0 };
+            s.op2 = if shift { s.op1 } else { 0 };
+            s.op1 = if shift { s.op0 } else { 0 };
+            s.op0 = if s.ops_move == OPS_NUM { s.ops_val } else { 0 };
+            s.ops_move = OPS_HOLD;
+        }
+
         assert(
             (s.pen_x <= PEN_MAX)
                 & (s.pen_x >= -PEN_MAX)
@@ -522,11 +557,15 @@ fn name_of(s: Scan) -> u64 {
     }
 }
 
-fn push_operand(mut s: Scan, v: i64) -> Scan {
-    for k in 0..5 {
-        s.ops[5 - k] = s.ops[4 - k];
-    }
-    s.ops[0] = v;
+fn push_number(mut s: Scan, v: i64) -> Scan {
+    s.ops_val = v;
+    s.ops_move = OPS_NUM;
+    s
+}
+
+/// An operand that is not a number, which reads as zero.
+fn push_other(mut s: Scan) -> Scan {
+    s.ops_move = OPS_OTHER;
     s
 }
 
@@ -577,7 +616,7 @@ fn close_run(mut s: Scan) -> Scan {
     if s.ret == M_OUT {
         s.last_tok = T_STR;
         s.shown += 1;
-        s = push_operand(s, 0);
+        s = push_other(s);
     }
     s.mode = s.ret;
     s
@@ -804,7 +843,7 @@ fn close_number(mut s: Scan) -> Scan {
 
     if s.ret == M_OUT {
         s.last_tok = T_OTHER;
-        s = push_operand(s, value);
+        s = push_number(s, value);
     } else if (s.ret == M_ARR) & s.drawing_run() {
         // A kern is a gap only against the font size, so it is the pen that moves and
         // `draw_code`'s threshold that decides whether the gap reads as a space.
@@ -855,8 +894,8 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
 
     // The last two operands in the pen's unit. Every positioning operator moves by one or both, so
     // the chain below scales them once between them.
-    let py = s.ops[0] * 1_000_000;
-    let px = s.ops[1] * 1_000_000;
+    let py = s.op0 * 1_000_000;
+    let px = s.op1 * 1_000_000;
 
     if op == OP_TF {
         let hit = find_font(
@@ -868,7 +907,7 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
             s.font = hit.slot;
             s.font_width = table.fonts[hit.slot].width;
         }
-        s.size_fx = s.ops[0];
+        s.size_fx = s.op0;
         assert(
             (s.size_fx <= SIZE_FX_MAX) & (s.size_fx >= -SIZE_FX_MAX),
             "font size is outside the pen's range",
@@ -880,7 +919,7 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
         s.line_y = 0;
         s.pen_x = 0;
     } else if op == OP_TM {
-        let a = if s.ops[5] < 0 { -s.ops[5] } else { s.ops[5] };
+        let a = if s.op5 < 0 { -s.op5 } else { s.op5 };
         s.scale_fx = if a == 0 { NUM_SCALE } else { a };
         assert(s.scale_fx <= SCALE_FX_MAX, "text matrix scale is outside the pen's range");
         s.line_x = px;
@@ -908,7 +947,7 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
 
     s.em_fx = s.size_fx * s.scale_fx;
 
-    s.ops = [0; 6];
+    s.ops_move = OPS_CLEAR;
     s.last_name = 0;
     s.last_tok = T_NONE;
     s.shown = 0;

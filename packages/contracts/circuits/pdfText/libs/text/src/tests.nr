@@ -148,6 +148,22 @@ fn a_large_kern_reads_as_a_word_gap() {
     );
 }
 
+/// A trailing kern ends a number and its enclosing array on the one `]` byte. That is the densest
+/// byte the grammar allows, and the operand stack still moves once.
+#[test]
+fn an_array_ending_in_a_kern_closes_both_on_one_byte() {
+    let _ = show_text(
+        content("BT /F1 12 Tf [(Total)-400(due)-400] TJ ET"),
+        no_fonts(),
+        witness(
+            [84, 111, 116, 97, 108, 32, 100, 117, 101],
+            [H_NONE, H_NONE, H_TJ, H_NONE],
+            [0],
+            0,
+        ),
+    );
+}
+
 /// A `Td` step is in text-space units and the threshold it is tested against is in ems, so the
 /// same 14-unit step is the next letter of a word at 12pt and a word gap at 3pt. That is the whole
 /// reason the `Tf` operand has to be tracked: a threshold that does not follow it gets one of these
