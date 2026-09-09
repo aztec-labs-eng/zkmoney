@@ -41,7 +41,10 @@ export interface InvoiceView {
   proof: ProofJobStateView | null
   reference: string | null
   /** The account printed on the invoice, under the same signature as the total. Null when none. */
-  payout: { iban: { value: string; country: string } } | null
+  payout: {
+    iban?: { value: string; country: string }
+    ukAccount?: { accountNumber: string; sortCode: string }
+  } | null
   dueDate: string | null
   payment: { state: string; txReference: string | null; paidAt: string | null }
 }
@@ -115,7 +118,12 @@ export function invoiceView(row: InvoiceRow): InvoiceView {
     reference: row.reference,
     // The number only. A digest is read by people, and the rest of the block is filing detail.
     payout: row.payout
-      ? { iban: { value: row.payout.iban.value, country: row.payout.iban.country } }
+      ? {
+          ...(row.payout.iban
+            ? { iban: { value: row.payout.iban.value, country: row.payout.iban.country } }
+            : {}),
+          ...(row.payout.ukAccount ? { ukAccount: row.payout.ukAccount } : {}),
+        }
       : null,
     dueDate: row.dueDate,
     payment: {

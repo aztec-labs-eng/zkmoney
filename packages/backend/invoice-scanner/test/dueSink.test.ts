@@ -31,13 +31,17 @@ const captured = JSON.parse(
   deliveries: { signature: string; rawBody: string }[]
 }
 
-let running: Awaited<ReturnType<typeof start>> | null = null
+interface Running {
+  sink: ReturnType<typeof createDueSink>
+  base: string
+}
 
-async function start() {
+let running: Running | null = null
+
+async function start(): Promise<Running> {
   const sink = createDueSink()
   await new Promise<void>((done) => sink.server.listen(0, "127.0.0.1", done))
-  const base = `http://127.0.0.1:${sink.port()}`
-  running = { sink, base }
+  running = { sink, base: `http://127.0.0.1:${sink.port()}` }
   return running
 }
 

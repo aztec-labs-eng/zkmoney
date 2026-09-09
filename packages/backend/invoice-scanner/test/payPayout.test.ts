@@ -131,7 +131,7 @@ describe("reading payout details out of a body", () => {
   // Only the IBAN has to be printed. The rest is what an AP department already keeps on file.
   it("still reads an invoice that prints only the account number", () => {
     const hints = payoutInBody("Please pay IBAN: IE04 MODR 9903 5512 8261 62")
-    expect(hints?.iban.value).toBe(IBAN)
+    expect(hints?.iban?.value).toBe(IBAN)
     expect(hints?.accountName).toBeUndefined()
     expect(completePayout(hints!)).toBeNull()
   })
