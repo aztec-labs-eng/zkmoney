@@ -4,9 +4,19 @@
  * It re-verifies rather than taking anything from the card: the card lives in a Gmail tab, and a
  * page that trusted a number handed to it through a URL would be trusting the page it came from.
  * The message id is the only thing that crosses, and it is an identifier, not content.
+ *
+ * Proving is a second, deliberate act. It runs the signed body through the recursion tree in this
+ * browser, takes minutes, and settles the figure — so it is a button rather than something the page
+ * starts on load.
  */
 
-import { request } from "../background/messages"
+import { formatMinorUnits } from "../pay/money"
+import {
+  request,
+  type InvoiceProof,
+  type MessageVerdict,
+  type ProveProgressEvent,
+} from "../background/messages"
 
 const el = (id: string) => document.getElementById(id)!
 
@@ -41,9 +51,64 @@ async function main(): Promise<void> {
     if (verdict.payoutSource === "pdf") add(rows, "Details from", "the attached PDF")
     add(rows, "Signed by", verdict.signingDomain ?? "")
     rows.hidden = false
+
+    wireProving(id, verdict)
   } catch (error) {
     fail("Could not read this invoice.", error instanceof Error ? error.message : String(error))
   }
+}
+
+/**
+ * The prove step.
+ *
+ * One press, no cancel: the tree is minutes of work in an offscreen document and stopping it midway
+ * leaves nothing to show. Progress arrives as its own event because a page that hears nothing for
+ * three minutes is indistinguishable from a broken one.
+ */
+function wireProving(id: string, verdict: MessageVerdict): void {
+  const button = el("prove") as HTMLButtonElement
+  const status = el("prove-status")
+  const result = el("prove-rows")
+
+  chrome.runtime.onMessage.addListener((message: unknown) => {
+    const progress = message as ProveProgressEvent
+    if (progress?.type !== "PROVE_PROGRESS" || progress.id !== id) return
+    status.textContent = `${progress.done} of ${progress.total} — ${progress.label}`
+  })
+
+  button.hidden = false
+  button.onclick = () => {
+    button.disabled = true
+    button.textContent = "Proving…"
+    status.textContent = "Starting the proving document."
+    void request({ type: "PROVE_INVOICE", id })
+      .then((proof) => {
+        button.textContent = "Proved"
+        status.textContent = `${(proof.totalMs / 1000).toFixed(1)}s, entirely in this browser.`
+        show(result, proof, verdict)
+      })
+      .catch((error: unknown) => {
+        button.disabled = false
+        button.textContent = "Prove this invoice"
+        status.textContent = error instanceof Error ? error.message : String(error)
+      })
+  }
+}
+
+function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): void {
+  const currency = verdict.amount?.currency ?? "GBP"
+  const proven = formatMinorUnits(BigInt(proof.minorUnits), currency)
+
+  add(list, "Proven total", proven)
+  // The figure on screen and the figure in the proof are read by two different implementations, and
+  // a payer shown one and paying the other has been told nothing useful.
+  const agrees = proven === `${verdict.amount?.value} ${currency}`
+  add(list, "Agrees with the card", agrees ? "yes" : "no, do not pay this")
+  add(list, "Figures considered", String(proof.candidates))
+  add(list, "Signed bytes", `${proof.bytes}`)
+  add(list, "Body digest", proof.bodyDigest)
+  add(list, "Proof size", `${proof.proofFields} fields`)
+  list.hidden = false
 }
 
 function fail(title: string, detail: string): void {
