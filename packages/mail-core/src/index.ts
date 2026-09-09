@@ -61,8 +61,20 @@ export { FREEMAIL_DOMAINS, isFreemail } from "./freemail"
 export { checkAlignment, extractFromDomain, senderVerification } from "./alignment"
 export type { FromDomainResult } from "./alignment"
 
-export { candidates, classify, decimal, reference } from "./classify"
-export type { Candidate, Pick } from "./classify"
+export {
+  ambiguous,
+  candidates,
+  classify,
+  decimal,
+  decimalScore,
+  features,
+  MIN_MARGIN,
+  reference,
+  REPEATS_CAP,
+  score,
+  WEIGHTS,
+} from "./classify"
+export type { Candidate, Features, Pick } from "./classify"
 
 export { verifyMessage } from "./verify"
 export type { KeyLookup, VerifyOptions } from "./verify"
