@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import { ContactStorage, PendingConnectBackStorage, decodeInline } from "@obsidion/front-core"
@@ -13,6 +13,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { addressKindLabel } from "./contactsView"
 import {
+  autoAddsOnOpen,
   confirmConnect,
   previewConnect,
   stashInboundConnect,
@@ -28,14 +29,35 @@ type ViewState =
   | { kind: "self-scan" }
   | { kind: "error"; message: string }
 
-/** Post-unlock landing for an inbound connect link: decode + verify the stashed packet, then
- *  require an explicit "Add contact" before anything is written or queued (AE10). */
+/** Post-unlock landing for an inbound connect link: decode + verify the stashed packet. A
+ *  registry-verified sharer is added on open; an unverified or pending one needs an explicit
+ *  "Add contact" before anything is written or queued. */
 export function ConnectReceiveScreen() {
   const navigate = useNavigate()
   const [state, setState] = useState<ViewState>({ kind: "loading" })
   const [adding, setAdding] = useState(false)
   // The stash is consume-once; StrictMode's dev double-effect must not take it twice.
   const consumed = useRef(false)
+
+  const add = useCallback(
+    async (preview: ConnectPreview) => {
+      setAdding(true)
+      const result = await confirmConnect(preview, {
+        addOrMergeContact: (entry) => ContactStorage.get().addOrMergeContact(entry),
+        queueConnectBack: (entry) => PendingConnectBackStorage.get().enqueue(entry),
+        connectBackVersion: CONNECT_BACK_VERSION,
+        ownTag: loadWalletIdentity()?.handle,
+      })
+      setAdding(false)
+      if (result.kind === "added") {
+        navigate(`/contacts/${encodeURIComponent(result.navigateId)}`, { replace: true })
+      } else {
+        showReportableError(new Error(result.message), "contacts:connect-confirm")
+        setState(result)
+      }
+    },
+    [navigate],
+  )
 
   useEffect(() => {
     if (consumed.current) return
@@ -59,6 +81,7 @@ export function ConnectReceiveScreen() {
         if (result.kind === "error") {
           showReportableError(new Error(result.message), "contacts:connect-preview")
         }
+        if (result.kind === "confirm" && autoAddsOnOpen(result.preview)) return add(result.preview)
         setState(result.kind === "confirm" ? { kind: "confirm", preview: result.preview } : result)
       })
       .catch((error) => {
@@ -67,24 +90,7 @@ export function ConnectReceiveScreen() {
         })
         setState({ kind: "error", message: "Couldn't read this code" })
       })
-  }, [navigate])
-
-  const add = async (preview: ConnectPreview) => {
-    setAdding(true)
-    const result = await confirmConnect(preview, {
-      addOrMergeContact: (entry) => ContactStorage.get().addOrMergeContact(entry),
-      queueConnectBack: (entry) => PendingConnectBackStorage.get().enqueue(entry),
-      connectBackVersion: CONNECT_BACK_VERSION,
-      ownTag: loadWalletIdentity()?.handle,
-    })
-    setAdding(false)
-    if (result.kind === "added") {
-      navigate(`/contacts/${encodeURIComponent(result.navigateId)}`, { replace: true })
-    } else {
-      showReportableError(new Error(result.message), "contacts:connect-confirm")
-      setState(result)
-    }
-  }
+  }, [navigate, add])
 
   const body = () => {
     switch (state.kind) {
