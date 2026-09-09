@@ -81,6 +81,8 @@ export interface ChainOptions {
 
 export async function runChain(message: DemoMessage, options: ChainOptions): Promise<Run> {
   const run = new Run("invoice -> proof -> payout, end to end", `${message.name}: ${message.shape}`)
+  // A stand-in sink outlives the step that opened it, and the steps after it can end the run early,
+  // so closing it belongs here rather than to any one of them.
   const state: { leg: DueLeg | null } = { leg: null }
   try {
     return await drive(message, options, run, state)
