@@ -171,7 +171,7 @@ fn moving_the_split_point_keeps_the_digest() {
 }
 
 /// The same witness through `verify_body`: the hash check passes and the obligation is what fails.
-#[test(should_fail_with = "pre-hashed prefix would hide currency figures")]
+#[test(should_fail_with = "pre-hashed prefix would hide a text part from the scan")]
 fn rejects_a_pre_hashed_prefix() {
     let mut prefix: [u8; SPLIT] = [0; SPLIT];
     for i in 0..SPLIT {
@@ -261,7 +261,7 @@ fn empty_prefix_discharges_the_obligation() {
     assert_prefix_holds_no_candidates(whole(RELAXED_BODY));
 }
 
-#[test(should_fail_with = "pre-hashed prefix would hide currency figures")]
+#[test(should_fail_with = "pre-hashed prefix would hide a text part from the scan")]
 fn one_pre_hashed_block_does_not() {
     let mut witness = whole(RELAXED_BODY);
     witness.prefix_blocks = 1;
