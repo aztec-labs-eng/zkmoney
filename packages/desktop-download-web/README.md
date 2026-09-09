@@ -1,7 +1,8 @@
 # @obsidion/desktop-download-web
 
-The download page for the desktop wallet, served at **download.zk.money**. React + Vite, static,
-styled from `@obsidion/web-ds` tokens (dark, Sen).
+The download page for the desktop wallet, served at **download.zk.money**, and the product docs,
+served by the same deploy at **docs.zk.money**. React + Vite, static, styled from `@obsidion/web-ds`
+tokens (dark, Sen).
 
 ```shell
 pnpm dev        # Vite dev server
@@ -78,11 +79,8 @@ One-time setup:
 - Vercel dashboard: create the `desktop-download-web` project with Root Directory empty (the CLI
   runs with `--cwd packages/desktop-download-web`) and no connected Git repository (deploys come
   only from the workflow).
-- Vercel dashboard: attach the `download.zk.money` domain to the production slot, then copy the
-  CNAME target it shows (shape `<hash>.vercel-dns-0NN.com.`) into the commented-out `download` entry
-  in `iac/accounts/prod/dns.tf` and apply. The record is deliberately absent until then: a
-  placeholder target applies cleanly and would leave the official download domain resolving to a
-  host that does not exist.
+- Vercel dashboard: attach `download.zk.money` and `docs.zk.money` to the production slot. DNS alone
+  serves nothing: Vercel issues the certificate only once the domain is attached on its side too.
 - Vercel dashboard: a custom environment named `staging` (Project Settings > Environments). The
   `next` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
 - GitHub secrets: `VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
@@ -93,11 +91,14 @@ One-time setup:
 
 ## Routing and the sidebar
 
-`src/docs.ts` holds the whole route table. `resolveRoute` maps a pathname to one of three outcomes:
-the download page at `/`, a bundled doc at its own path, or not-found. `vercel.json` hands every
-path the filesystem does not answer — except `/assets/`, which keeps its own 404 so a missing hashed
-file cannot be cached as HTML for a year — to `index.html`, so the CDN decides nothing about routes
-and the table cannot drift out of step with the deployment.
+`src/docs.ts` holds the whole route table. `resolveRoute` maps a pathname and a hostname to one of
+three outcomes: the download page at `/`, a bundled doc at its own path, or not-found. One deploy
+serves both hosts: on `docs.zk.money` the root is the docs index, and the sidebar's download link
+leaves for `download.zk.money`; everywhere else (the download host, previews, localhost) the root is
+the download page. `vercel.json` hands every path the filesystem does not answer — except
+`/assets/`, which keeps its own 404 so a missing hashed file cannot be cached as HTML for a year —
+to `index.html`, so the CDN decides nothing about routes and the table cannot drift out of step with
+the deployment.
 
 The sidebar comes from the same table. Every entry carries a required `nav` field with its group and
 its label, and `docNav()` derives the sidebar from those fields. A page therefore cannot exist
