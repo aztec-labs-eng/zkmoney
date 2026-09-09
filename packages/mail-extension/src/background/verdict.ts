@@ -7,7 +7,7 @@
  * card's whole job is to say what the supplier signed.
  */
 
-import { isVerifiedSender, payoutInBody, verifyMessage } from "@obsidion/mail-core"
+import { isVerifiedSender, payoutInBody, split, verifyMessage } from "@obsidion/mail-core"
 
 import { getRawMessage } from "../gmail/client"
 import { extractInvoice } from "../invoice/extract"
@@ -35,6 +35,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     reason: verification.reason,
     outcome: verification.outcome,
     repair: verification.repair ?? null,
+    tail: verification.outcome === "hash-mismatch" ? tailOf(raw) : null,
     amount: null,
     reference: null,
     iban: null,
@@ -55,5 +56,16 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
         : null,
     reference: invoice?.reference ?? null,
     iban: payout?.iban.value ?? null,
+  }
+}
+
+/** The end of the delivered body, where an appended footer lands. Nothing else is worth showing. */
+function tailOf(raw: Uint8Array): { bytes: number; crlf: boolean; text: string } | null {
+  const message = split(raw)
+  if (!message) return null
+  return {
+    bytes: message.body.length,
+    crlf: message.body.includes("\r\n"),
+    text: message.body.slice(-400),
   }
 }
