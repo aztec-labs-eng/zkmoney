@@ -55,13 +55,13 @@ global LABEL_SPAN: u32 = if LABEL_GAP + LABEL_MAX_LEN < LABEL_WINDOW {
 /// First window index the emphasis test may match at.
 global EMPH_START: u32 = LABEL_SPAN - EMPH_WINDOW;
 
-global NUM_LABELS: u32 = 16;
+global NUM_LABELS: u32 = 17;
 
-/// Label lengths, weights and packed bytes, in the reference's order. Order decides ties: the
-/// reference keeps the first label of the longest matching length, so "total amount due" (+3) wins
-/// over the equally long "total before tax" (-2).
-global LABEL_LEN: [u32; NUM_LABELS] = [16, 20, 11, 10, 9, 14, 11, 16, 15, 9, 8, 9, 3, 3, 5, 6];
-global LABEL_WEIGHT: [i32; NUM_LABELS] = [3, 3, 3, 3, 3, 3, 3, -2, -2, -3, -2, -2, -3, -3, 2, 1];
+/// Label lengths, weights and packed bytes, in the reference's order. Order decides ties among
+/// labels ending at the same byte: the reference keeps the first of the longest, so
+/// "total amount due" (+3) wins over the equally long "total before tax" (-2).
+global LABEL_LEN: [u32; NUM_LABELS] = [16, 20, 11, 10, 9, 14, 11, 16, 15, 9, 8, 9, 9, 3, 3, 5, 6];
+global LABEL_WEIGHT: [i32; NUM_LABELS] = [3, 3, 3, 3, 3, 3, 3, -2, -2, -3, -2, -2, -2, -3, -3, 2, 1];
 global LABEL_PACKED: [Field; NUM_LABELS] = [
     pack_str("total amount due"),
     pack_str("total amount payable"),
@@ -75,6 +75,7 @@ global LABEL_PACKED: [Field; NUM_LABELS] = [
     pack_str("total tax"),
     pack_str("subtotal"),
     pack_str("sub total"),
+    pack_str("sub-total"),
     pack_str("vat"),
     pack_str("tax"),
     pack_str("total"),
@@ -672,10 +673,11 @@ fn features_with(
         win[k] = lower_byte(back_at(b, me.offset + k, LABEL_SPAN));
     }
 
-    // A label applies when it occurs in the window at all: the reference takes the LAST occurrence
-    // and then checks the gap, and the last occurrence is the one with the smallest gap, so an
-    // occurrence anywhere in `LABEL_SPAN` is exactly an occurrence that would pass.
-    let mut applies: [bool; NUM_LABELS] = [false; NUM_LABELS];
+    // Where each label ENDS, nearest to the figure. A totals block prints its rows one after
+    // another, and taking the longest match anywhere in the window let "total tax" reach past its
+    // own figure and claim the row below it. The last occurrence is the nearest, and it is also the
+    // one with the smallest gap, so an occurrence anywhere in `LABEL_SPAN` is one that would pass.
+    let mut nearest: [u32; NUM_LABELS] = [0; NUM_LABELS];
     for k in 0..LABEL_SPAN {
         let mut p: Field = 0;
         for j in 0..LABEL_MAX_LEN {
@@ -684,15 +686,22 @@ fn features_with(
                 if (LABEL_LEN[l] == j + 1)
                     & (k + LABEL_LEN[l] <= LABEL_SPAN)
                     & (k + LABEL_LEN[l] >= LABEL_MAX_LEN) {
-                    applies[l] = applies[l] | (p == LABEL_PACKED[l]);
+                    let ends = k + LABEL_LEN[l];
+                    if (p == LABEL_PACKED[l]) & (ends > nearest[l]) {
+                        nearest[l] = ends;
+                    }
                 }
             }
         }
     }
     let mut label: i32 = 0;
+    let mut closest: u32 = 0;
     let mut longest: u32 = 0;
     for l in 0..NUM_LABELS {
-        if applies[l] & (LABEL_LEN[l] > longest) {
+        let ends = nearest[l];
+        if (ends != 0)
+            & ((ends > closest) | ((ends == closest) & (LABEL_LEN[l] > longest))) {
+            closest = ends;
             longest = LABEL_LEN[l];
             label = LABEL_WEIGHT[l];
         }
@@ -1178,7 +1187,7 @@ mod tests {
         let body = invoice();
         let (list, scores) = scored(body, INVOICE_OFFSETS);
         let minors: [Field; 9] = [42900, 16500, 1600, 2400, 63400, 12680, 76080, 76080, 76080];
-        let expect: [i32; 9] = [160, 160, 160, 160, -120, -120, 1270, 1220, 1220];
+        let expect: [i32; 9] = [160, 160, 160, 160, -120, -260, 1270, 1220, 1220];
         for j in 0..9 {
             assert_eq(list[j].minor, minors[j]);
             assert_eq(list[j].currency, GBP);
@@ -1189,8 +1198,9 @@ mod tests {
         // The pair signal is subtotal + tax, and only the total carries it.
         assert_eq(features(body, all, 6).pair_sum, 1);
         assert_eq(features(body, all, 4).pair_sum, 0);
-        // Longest match wins: the VAT row sits under "Subtotal", not under "total".
-        assert_eq(features(body, all, 5).label, -2);
+        // Nearest wins: the VAT row takes "vat" from its own row, not "subtotal" from the one
+        // above it. Reaching past a figure onto the row below is what picked the subtotal.
+        assert_eq(features(body, all, 5).label, -3);
         assert_eq(features(body, all, 6).label, 3);
         // Emphasis is per occurrence: only the <strong> row carries it.
         assert_eq(features(body, all, 6).emph, 1);
@@ -1326,7 +1336,7 @@ mod tests {
             ),
             [38, 61, 72],
         );
-        assert_eq(small, [960, 580, 580]);
+        assert_eq(small, [960, -120, -260]);
 
         let (_, large) = scored(
             text(
@@ -1334,7 +1344,7 @@ mod tests {
             ),
             [39, 62, 73],
         );
-        assert_eq(large, [1010, 630, 630]);
+        assert_eq(large, [1010, -70, -210]);
 
         let (_, mixed) = scored(
             text("<b>Total due</b> $12.00 and font-size:1.5em $9.00"),
@@ -1358,7 +1368,7 @@ mod tests {
         let p = picked(slashed, [34, 48, 65]);
         assert_eq(p.amount, 100000);
         assert_eq(p.currency, GBP);
-        assert_eq(p.margin, 380);
+        assert_eq(p.margin, 1080);
         assert(p.reference != 0, "INV-2026/77 is a reference");
 
         let wordy = picked(text("Invoice #NOTANUMBER total due $12.00"), [30]);
