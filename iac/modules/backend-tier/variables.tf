@@ -200,6 +200,17 @@ variable "web_wallet_campaign_origin" {
   default     = null
 }
 
+variable "web_wallet_waf_count_mode" {
+  description = "Count the wallet ACL's managed and rate rules instead of blocking."
+  type        = bool
+  default     = true
+}
+
+variable "web_wallet_geo_enforce" {
+  description = "Block geo-policy matches on the wallet ACL instead of counting them."
+  type        = bool
+}
+
 variable "web_wallet_proxy_lambda_zip_path" {
   description = "Pre-built svc-proxy Lambda zip (stub-zip-friendly — the publish script's update-function-code owns the real code post-bring-up)."
   type        = string

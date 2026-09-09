@@ -82,7 +82,7 @@ data "aws_iam_policy_document" "plan" {
       "elasticloadbalancing:Describe*",
       "rds:Describe*", "rds:ListTagsForResource",
       "ecs:Describe*", "ecs:List*",
-      "wafv2:Get*", "wafv2:List*",
+      "wafv2:Get*", "wafv2:List*", "wafv2:DescribeManagedRuleGroup",
     ]
     resources = ["*"]
   }
