@@ -63,6 +63,19 @@ struct PartHead {
     cte_found: bool,
     charset: u32,
     charset_found: bool,
+    /// The boundary this part declares, when it is itself a multipart.
+    boundary: u32,
+    boundary_found: bool,
+}
+
+/// Which delimiters the scan walks to reach the text part.
+///
+/// `outer` opens a part of the top-level multipart. When that part is itself a multipart, `head`
+/// opens the text part inside it and `outer` is what proves the boundary it carries; otherwise the
+/// two are the same offset.
+struct Hint {
+    outer: u32,
+    head: u32,
 }
 
 /// The first text part of the signed body, decoded down to its transfer encoding.
@@ -70,45 +83,70 @@ pub fn text_part(
     header: BoundedVec<u8, HEADER_MAX_LEN>,
     body: BoundedVec<u8, SIGNED_MAX_LEN>,
 ) -> TextPart {
-    let boundary = boundary_in(header);
-    let blen = boundary.len();
-    let edge = boundary.storage();
+    let signed = signed_boundary(header.storage(), header.len());
+    assert(signed.len() >= BOUNDARY_MIN_LEN, "MIME boundary is too short to scope a part");
     let store = body.storage();
 
-    // Safety: a hint, and nothing below trusts it. Every byte it points at is matched against the
-    // signed boundary and the signed header block, so a wrong head makes the body unprovable
-    // rather than misread.
-    let head = unsafe { first_text_head(store, body.len(), edge, blen) };
+    // Safety: a hint, and nothing below trusts it. Every byte it points at is matched against a
+    // boundary the signature fixes and a header block the signature covers, so a wrong hint makes
+    // the body unprovable rather than misread.
+    let hint = unsafe { first_text_head(store, body.len(), signed.storage(), signed.len()) };
 
-    assert(opens_at(store, head, edge, blen), "part does not open with the signed boundary");
-    // The delimiter is at the body's first byte or on a line of its own, so a boundary quoted
-    // inside a line is not one.
-    let before = if head >= 2 { head - 2 } else { 0 };
-    assert(
-        (head == 0) | ((at(store, before) == 13) & (at(store, before + 1) == 10)),
-        "part delimiter is not at the start of a line",
+    // The outer part, against the boundary the top-level Content-Type declares.
+    assert_opens(
+        store,
+        hint.outer,
+        signed,
+        "part does not open with the signed boundary",
+    );
+    let outer = read_head(store, hint.outer + 2 + signed.len());
+    assert(outer.content != 0, "part headers have no blank line after them");
+
+    // One level of nesting, which is what a forwarded invoice is: multipart/alternative inside
+    // multipart/mixed, with the attachment beside it. The inner boundary is declared in the outer
+    // part's own headers, and those are inside the body the signature covers.
+    let nested =
+        outer.ct_found & matches_at(store, value_at(store, outer.ct), "multipart/".as_bytes());
+    assert(!nested | outer.boundary_found, "nested multipart declares no boundary");
+    let boundary = if nested {
+        boundary_of(store, outer.boundary)
+    } else {
+        signed
+    };
+    assert(boundary.len() >= BOUNDARY_MIN_LEN, "MIME boundary is too short to scope a part");
+    let head = if nested { hint.head } else { hint.outer };
+    assert(!nested | (head >= outer.content), "nested part is outside the part that declares it");
+    assert_opens(
+        store,
+        head,
+        boundary,
+        "part does not open with a declared boundary",
     );
 
-    let after = head + 2 + blen;
-    let part_head = read_head(store, after);
+    let part_head = read_head(store, head + 2 + boundary.len());
     assert(part_head.content != 0, "part headers have no blank line after them");
 
-    let text = if part_head.ct_found {
-        matches_at(store, value_at(store, part_head.ct), "text/".as_bytes())
-    } else {
-        // RFC 2045: a part with no Content-Type is text/plain, and an attachment always declares
-        // one, so the default is safe to take.
-        true
-    };
-    assert(text, "part is not a text part");
+    // RFC 2045: a part with no Content-Type is text/plain, and an attachment always declares one,
+    // so the default is safe to take.
+    assert(is_text(store, part_head), "part is not a text part");
 
     TextPart {
-        bytes: content(store, part_head.content, edge, blen),
+        bytes: content(store, part_head.content, boundary),
         encoding: encoding_at(store, part_head),
         html: part_head.ct_found
             & matches_at(store, value_at(store, part_head.ct), "text/html".as_bytes()),
         utf8: part_head.charset_found & is_utf8(store, part_head.charset),
     }
+}
+
+/// The delimiter at `i`, on a line of its own, so a boundary quoted inside a line is not one.
+fn assert_opens<let N: u32, let M: u32>(
+    store: [u8; N],
+    i: u32,
+    boundary: BoundedVec<u8, BOUNDARY_MAX_LEN>,
+    message: str<M>,
+) {
+    assert(starts_a_part(store, i, boundary.storage(), boundary.len()), message);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -168,61 +206,53 @@ fn matches_at<let N: u32, let M: u32>(store: [u8; N], i: u32, needle: [u8; M]) -
 
 /// The boundary the signed Content-Type declares.
 ///
-/// Anchored to the first `content-type:` field and abandoned at that field's end, so a `boundary=`
-/// written into another signed field cannot stand in for it. The Subject is the sender's to write,
-/// and a boundary taken from it would scope the proof to a different part than the reader sees.
-///
-/// First rather than witnessed, so the value is a function of the bytes `h=` covers; a message
-/// whose top-level Content-Type is not signed has no boundary here and no proof.
-fn boundary_in(header: BoundedVec<u8, HEADER_MAX_LEN>) -> BoundedVec<u8, BOUNDARY_MAX_LEN> {
-    let store = header.storage();
-    let len = header.len();
-
-    // A field name only counts at the start of a line, so a Content-Type named inside another
-    // field's value is not one.
-    let mut ct: u32 = 0;
-    let mut ct_found = false;
-    for i in 0..HEADER_MAX_LEN {
-        let opens = if i < 2 {
-            i == 0
-        } else {
-            (at(store, i - 2) == 13) & (at(store, i - 1) == 10)
-        };
-        let hit =
-            opens & (i < len) & !ct_found & matches_at(store, i, "content-type:".as_bytes());
-        if hit {
-            ct_found = true;
-            ct = i;
-        }
-    }
-    assert(ct_found, "the signed headers carry no Content-Type");
-
-    let mut win: [u8; 9] = [0; 9];
+/// Scoped to that field, because a `boundary=` in a Subject is the sender's to write and a proof
+/// scoped by it would read a part no reader sees. The field is taken at its first line-initial
+/// occurrence, so the value is a function of the bytes `h=` covers rather than something the prover
+/// points at.
+fn signed_boundary(store: [u8; HEADER_MAX_LEN], len: u32) -> BoundedVec<u8, BOUNDARY_MAX_LEN> {
+    let mut win: [u8; 14] = [0; 14];
     let mut found = false;
-    let mut value: u32 = 0;
     let mut inside = false;
+    let mut value: u32 = 0;
+
     for i in 0..HEADER_MAX_LEN {
-        for k in 0..8 {
-            win[8 - k] = win[7 - k];
+        for k in 0..13 {
+            win[13 - k] = win[12 - k];
         }
         win[0] = lower(store[i]);
-        inside = inside | (i == ct);
-        let hit = inside & (pack_window::<9, 9>(win) == pack_str("boundary=")) & (i < len) & !found;
-        if hit {
-            found = true;
+        let live = i < len;
+
+        // Relaxed canonicalisation unfolds a field onto one line, so the field ends at its own CRLF.
+        if (win[0] == 13) | (win[0] == 10) {
+            inside = false;
+        }
+        if inside & live & (pack_window::<14, 9>(win) == pack_str("boundary=")) & (value == 0) {
             value = i + 1;
         }
-        // The field ends at the first CRLF no folding whitespace continues.
-        let breaks = (at(store, i) == 13) & (at(store, i + 1) == 10);
-        let folds = (at(store, i + 2) == 32) | (at(store, i + 2) == 9);
-        inside = inside & !(breaks & !folds);
+        // The needle ends at `i`, so a field name starts a line when the byte in front of it is the
+        // LF of the CRLF before it, or when there is no byte in front of it at all.
+        let opens = (pack_window::<14, 13>(win) == pack_str("content-type:"))
+            & ((i == 12) | (win[13] == 10));
+        if live & opens & !found {
+            found = true;
+            inside = true;
+        }
     }
-    assert(found, "the signed Content-Type declares no MIME boundary");
+    assert(found, "the signed headers carry no Content-Type");
+    assert(value != 0, "the signed headers declare no MIME boundary");
+    boundary_of(store, value)
+}
 
+/// The boundary value at `value`, quoted or bare. Empty when there is nothing there, which is a
+/// length the caller refuses rather than a failure here: both boundaries are read before either is
+/// known to be the one in use.
+fn boundary_of<let N: u32>(store: [u8; N], value: u32) -> BoundedVec<u8, BOUNDARY_MAX_LEN> {
     let quoted = at(store, value) == 34;
     let start = value + quoted as u32;
+
     let mut bytes: [u8; BOUNDARY_MAX_LEN] = [0; BOUNDARY_MAX_LEN];
-    let mut blen: u32 = 0;
+    let mut len: u32 = 0;
     let mut running = true;
     for k in 0..BOUNDARY_MAX_LEN {
         let c = at(store, start + k);
@@ -231,16 +261,15 @@ fn boundary_in(header: BoundedVec<u8, HEADER_MAX_LEN>) -> BoundedVec<u8, BOUNDAR
         } else {
             (c == 59) | (c == 32) | (c == 9)
         };
-        running = running & !ends & (c != 13) & (c != 10) & (c != 0) & (start + k < len);
+        running = running & !ends & (c != 13) & (c != 10) & (c != 0);
         bytes[k] = if running { c } else { 0 };
-        blen += running as u32;
+        len += running as u32;
     }
-    assert(blen >= BOUNDARY_MIN_LEN, "MIME boundary is too short to scope a part");
-    BoundedVec::from_parts(bytes, blen)
+    BoundedVec::from_parts(bytes, len)
 }
 
 /// `--` then the boundary then CRLF, at `i`.
-fn opens_at(store: [u8; SIGNED_MAX_LEN], i: u32, edge: [u8; BOUNDARY_MAX_LEN], blen: u32) -> bool {
+fn opens_at<let N: u32>(store: [u8; N], i: u32, edge: [u8; BOUNDARY_MAX_LEN], blen: u32) -> bool {
     let mut ok = (at(store, i) == 45) & (at(store, i + 1) == 45);
     for k in 0..BOUNDARY_MAX_LEN {
         ok = ok & ((k >= blen) | (at(store, i + 2 + k) == edge[k]));
@@ -271,8 +300,11 @@ fn read_head(store: [u8; SIGNED_MAX_LEN], after: u32) -> PartHead {
         cte_found: false,
         charset: 0,
         charset_found: false,
+        boundary: 0,
+        boundary_found: false,
     };
     let mut win: [u8; HEAD_WIN] = [0; HEAD_WIN];
+    let mut in_type = false;
 
     for k in 0..PART_HEAD_MAX_LEN {
         for j in 0..(HEAD_WIN - 1) {
@@ -287,10 +319,15 @@ fn read_head(store: [u8; SIGNED_MAX_LEN], after: u32) -> PartHead {
         let cte = (pack_window::<HEAD_WIN, 26>(win) == pack_str("content-transfer-encoding:"))
             & (win[26] == 10);
         let charset = pack_window::<HEAD_WIN, 8>(win) == pack_str("charset=");
+        let boundary = pack_window::<HEAD_WIN, 9>(win) == pack_str("boundary=");
+        if (win[0] == 13) | (win[0] == 10) {
+            in_type = false;
+        }
 
         if scanning & ct & !out.ct_found {
             out.ct_found = true;
             out.ct = after + k + 1;
+            in_type = true;
         }
         if scanning & cte & !out.cte_found {
             out.cte_found = true;
@@ -299,6 +336,10 @@ fn read_head(store: [u8; SIGNED_MAX_LEN], after: u32) -> PartHead {
         if scanning & charset & !out.charset_found {
             out.charset_found = true;
             out.charset = after + k + 1;
+        }
+        if scanning & in_type & boundary & !out.boundary_found {
+            out.boundary_found = true;
+            out.boundary = after + k + 1;
         }
         // CRLFCRLF: the last field's line ending and the blank line that closes the block.
         if scanning & (pack_window::<HEAD_WIN, 4>(win) == 0x0d0a0d0a) {
@@ -359,9 +400,10 @@ fn is_utf8(store: [u8; SIGNED_MAX_LEN], charset: u32) -> bool {
 fn content(
     store: [u8; SIGNED_MAX_LEN],
     start: u32,
-    edge: [u8; BOUNDARY_MAX_LEN],
-    blen: u32,
+    boundary: BoundedVec<u8, BOUNDARY_MAX_LEN>,
 ) -> BoundedVec<u8, PART_MAX_LEN> {
+    let edge = boundary.storage();
+    let blen = boundary.len();
     let mut needle: Field = 0x0d0a2d2d; // CRLF "--"
     for k in 0..BOUNDARY_MIN_LEN {
         needle = needle * 256 + edge[k] as Field;
@@ -408,29 +450,73 @@ fn content(
 // hint
 // ---------------------------------------------------------------------------------------------
 
-/// The first delimiter in the body whose part declares a text Content-Type.
+/// The delimiters that reach the first text part, one level of nesting deep.
 unconstrained fn first_text_head(
     store: [u8; SIGNED_MAX_LEN],
     len: u32,
     edge: [u8; BOUNDARY_MAX_LEN],
     blen: u32,
-) -> u32 {
-    let mut head: u32 = 0;
+) -> Hint {
+    let mut hint = Hint { outer: 0, head: 0 };
     let mut found = false;
     for i in 0..SIGNED_MAX_LEN {
-        if !found & (i < len) {
-            let before = if i >= 2 { i - 2 } else { 0 };
-            let line = (i == 0) | ((at(store, before) == 13) & (at(store, before + 1) == 10));
-            if line & opens_at(store, i, edge, blen) {
-                let part_head = read_head(store, i + 2 + blen);
-                let text = !part_head.ct_found
-                    | matches_at(store, value_at(store, part_head.ct), "text/".as_bytes());
-                if (part_head.content != 0) & text {
+        if !found & (i < len) & starts_a_part(store, i, edge, blen) {
+            let head = read_head(store, i + 2 + blen);
+            if head.content != 0 {
+                if is_text(store, head) {
                     found = true;
-                    head = i;
+                    hint = Hint { outer: i, head: i };
+                } else if head.boundary_found
+                    & matches_at(store, value_at(store, head.ct), "multipart/".as_bytes()) {
+                    let inner = boundary_of(store, head.boundary);
+                    let (inner_found, inner_head) =
+                        first_inner_head(store, len, head.content, inner.storage(), inner.len());
+                    if inner_found {
+                        found = true;
+                        hint = Hint { outer: i, head: inner_head };
+                    }
                 }
             }
         }
     }
-    head
+    hint
+}
+
+/// The first text part after `from`, against a boundary an enclosing part declared.
+unconstrained fn first_inner_head(
+    store: [u8; SIGNED_MAX_LEN],
+    len: u32,
+    from: u32,
+    edge: [u8; BOUNDARY_MAX_LEN],
+    blen: u32,
+) -> (bool, u32) {
+    let mut head: u32 = 0;
+    let mut found = false;
+    for i in 0..SIGNED_MAX_LEN {
+        if !found & (i >= from) & (i < len) & starts_a_part(store, i, edge, blen) {
+            let inner = read_head(store, i + 2 + blen);
+            if (inner.content != 0) & is_text(store, inner) {
+                found = true;
+                head = i;
+            }
+        }
+    }
+    (found, head)
+}
+
+/// A delimiter for `edge` at `i`, on a line of its own.
+fn starts_a_part<let N: u32>(
+    store: [u8; N],
+    i: u32,
+    edge: [u8; BOUNDARY_MAX_LEN],
+    blen: u32,
+) -> bool {
+    let before = if i >= 2 { i - 2 } else { 0 };
+    let line = (i == 0) | ((at(store, before) == 13) & (at(store, before + 1) == 10));
+    line & opens_at(store, i, edge, blen)
+}
+
+/// The part's Content-Type is text, or absent and therefore text/plain.
+fn is_text(store: [u8; SIGNED_MAX_LEN], head: PartHead) -> bool {
+    !head.ct_found | matches_at(store, value_at(store, head.ct), "text/".as_bytes())
 }
