@@ -1,13 +1,16 @@
 /**
- * Regenerate the circuit's `#[test]` vectors from streams zlib actually produces.
+ * Rewrite the circuit's `#[test]` vectors from streams zlib actually produces.
  *
- * Run it after changing the witness shape:
+ * Not part of the default run, because it writes into another package. Run it after changing the
+ * witness shape, then `nargo fmt` the result:
  *
- *     npx tsx src/prove/inflate/generateVectors.ts
+ *     PROVE=1 npx vitest run src/prove/inflate/generateVectors.node.test.ts
  *
  * The plaintexts are invented. The corpus PDFs carry real bank details and are input to the
  * differential tests only, never to anything committed.
  */
+
+import { it } from "vitest"
 
 import { createDeflateRaw, constants, deflateRawSync, deflateSync } from "node:zlib"
 import { writeFileSync } from "node:fs"
@@ -17,18 +20,19 @@ import type { InflateTrace } from "./trace"
 const DEST =
   "/mnt/user-data/joe/obsidion-wallet/packages/contracts/circuits/inflate/lib/src/tests/vectors.nr"
 
-function flushed(a: Buffer, b: Buffer): Promise<Buffer> {
+/** Deflate `chunks` with zlib's sync-flush marker between them, which is an empty stored block. */
+function flushed(chunks: Buffer[]): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const d = createDeflateRaw({ level: 9 })
+    const deflate = createDeflateRaw({ level: 9 })
     const out: Buffer[] = []
-    d.on("data", (c) => out.push(c))
-    d.on("end", () => resolve(Buffer.concat(out)))
-    d.on("error", reject)
-    d.write(a)
-    d.flush(constants.Z_SYNC_FLUSH, () => {
-      d.write(b)
-      d.end()
-    })
+    deflate.on("data", (chunk) => out.push(chunk))
+    deflate.on("end", () => resolve(Buffer.concat(out)))
+    deflate.on("error", reject)
+    for (const chunk of chunks.slice(0, -1)) {
+      if (chunk.length > 0) deflate.write(chunk)
+      deflate.flush(constants.Z_SYNC_FLUSH)
+    }
+    deflate.end(chunks[chunks.length - 1])
   })
 }
 
@@ -65,7 +69,7 @@ function vector(name: string, doc: string, trace: InflateTrace, slots: number): 
   )
 }
 
-async function generate(): Promise<void> {
+it("rewrites the circuit's test vectors", async () => {
   const lines: string[] = []
   for (let i = 0; i < 22; i++) {
     lines.push(
@@ -108,10 +112,17 @@ async function generate(): Promise<void> {
       "flushed_pair",
       "Two blocks with zlib's sync-flush marker between them, which is an empty stored block.",
       new Uint8Array(
-        await flushed(
+        await flushed([
           Buffer.from("first half, first half, "),
           Buffer.from("second half, second half"),
-        ),
+        ]),
+      ),
+    ],
+    [
+      "empty_block_first",
+      "A stream flushed before anything was written, so its first block owns no tokens at all.",
+      new Uint8Array(
+        await flushed([Buffer.alloc(0), Buffer.from("all of it comes after the marker")]),
       ),
     ],
   ]
@@ -202,6 +213,4 @@ fn idle() -> BlockWitness {
     .join("\n")
   writeFileSync(DEST, `${head}\n${bodies}\n${tests}`)
   console.log("wrote", DEST)
-}
-
-await generate()
+})
