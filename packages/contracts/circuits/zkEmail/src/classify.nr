@@ -1425,6 +1425,27 @@ mod tests {
         assert_eq(s.margin, 700);
     }
 
+    /// Two groups under either convention, and one group too many under neither.
+    ///
+    /// The group count is where the reference stops: `1,234,567,890.12` is no figure at all, and
+    /// not `1,234,567.89` with a tail, because nothing numeric may touch the end of a match.
+    #[test]
+    unconstrained fn two_groups_are_the_most_a_figure_carries() {
+        let english = picked(text("Grand Total: $1,234,567.89 due"), [14]);
+        assert_eq(english.amount, 123456789);
+        assert_eq(english.currency, USD);
+
+        let german = picked(text("Gesamtbetrag 1.234.567,89 EUR"), [13]);
+        assert_eq(german.amount, 123456789);
+        assert_eq(german.currency, EUR);
+
+        let body = text("Total $1,234,567,890.12 due");
+        for k in 0..27 {
+            let (hit, _) = scan_candidate(body, k, USD);
+            assert(!hit, "a fourth group scored as a figure");
+        }
+    }
+
     /// The emphasis test is a size threshold, not the presence of a font-size: 28px is not
     /// emphasis, 38px and 1.5em are, and so is <b>.
     #[test]
