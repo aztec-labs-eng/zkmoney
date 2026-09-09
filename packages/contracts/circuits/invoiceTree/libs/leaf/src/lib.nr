@@ -12,37 +12,40 @@
 //! # Why there are two leaf circuits over one implementation
 //!
 //! `partial_sha256_var_interstitial` and `partial_sha256_var_end` are separate loops over the whole
-//! chunk, and a single circuit carrying both compiles both. Each costs about a quarter of a million
-//! gates over 4,096 bytes — 64.2 and 66.2 gates a byte — so a leaf carrying both would pay half a
-//! million to use one of them.
+//! chunk, and a single circuit carrying both compiles both. Each costs about a third of a million
+//! gates over the chunk — 64.2 and 66.2 gates a byte — so a leaf carrying both would pay two thirds
+//! of a million to use one of them.
 //!
-//! Paying that for a path taken by one chunk in twenty-two is the wrong trade, so `prove_interior`
+//! Paying that for a path taken by one chunk in seventeen is the wrong trade, so `prove_interior`
 //! and `prove_final` compile separately over the same helpers. Everything but the hash call is
 //! shared, which is what keeps the two leaves' verdicts identical — a second copy of the sweep
 //! would be a way for them to drift, and the completeness argument needs them not to.
 //!
 //! # Measured, with the candidate and destination sweeps real and the reference scan still stubbed
 //!
-//!     bb gates, bb 5.2.0-nightly.20260807, CHUNK_BYTES = 4096
+//!     bb gates, bb 5.2.0-nightly.20260807, CHUNK_BYTES = 5120
 //!
-//!     1,429,826   interior leaf
-//!     1,482,884   final leaf, whose hash costs 53,058 more
+//!     1,622,178   interior leaf
+//!     1,685,584   final leaf, whose hash costs 63,406 more
 //!
-//! What each sweep adds, stubbing one at a time:
+//! What each sweep costs, as rates rather than totals, so a `CHUNK_BYTES` or a bound that moves
+//! does not leave the figure behind:
 //!
-//!       348,712   the `could_start` lockstep over 4,096 owned offsets   (85 g/byte)
-//!        87,816   the parse at up to 48 probes                          (1,830 a probe)
-//!       369,888   `label` and `emph` for up to 16 figures               (23,118 each)
-//!       357,071   `invoice_destination::scan`
+//!       85 g/byte    the `could_start` lockstep over the owned offsets
+//!    1,830 a slot    the parse, at up to `MAX_CHUNK_PROBES` probes
+//!   23,489 a slot    `label` and `emph`, at up to `MAX_CHUNK_CANDIDATES` figures
+//!   11,387 a slot    `invoice_destination`'s parse, at up to `MAX_CHUNK_LABELS` labels
+//!       47 g/byte    the rest of `invoice_destination::scan`, over the whole window
 //!
-//! Both prove, both are under the 1.5M working ceiling, and the final leaf has 317,116 to the 1.8M
-//! wall. `sweep::scan_reference` is still a placeholder that the design costed at 90 gates a byte —
-//! another ~369,000, which does not fit even there. The lever is `CHUNK_BYTES`, which buys back
-//! both per-byte sweeps and the hash together; `MAX_CHUNK_LABELS` buys back 11,378 a label.
+//! Whole-leaf, the chunk moves the final leaf 197.95 gates a byte and the interior leaf 187.84.
 //!
-//! The destination scan is 47 gates a byte over the window plus 11,378 for each label the parse
-//! opens, measured standalone. It is the widest reader in the leaf, and `boundary::HALO_FWD` is
-//! sized against it.
+//! Both prove, and the final leaf — the binding one — has 114,416 to the 1.8M wall.
+//! `sweep::scan_reference` is still a placeholder that the design costed at 90 gates a byte, which
+//! is 461,000 over a chunk this wide and does not fit. It did not fit at 4,096 either; the chunk is
+//! not what is in its way.
+//!
+//! The destination scan is the widest reader in the leaf, and `boundary::HALO_FWD` is sized against
+//! it.
 //!
 //! The two are still uniform to a parent: both return `RangeClaim`, and which one made a claim is
 //! already visible in `is_final`, which each hard-codes. `fold` rejects a final claim as a left

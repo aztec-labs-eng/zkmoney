@@ -3,8 +3,8 @@
  *
  * The whole reason this exists is memory. The monolithic invoice circuit is 8,976,643 gates and
  * ~1.8M is the wasm32 ceiling, so it can never prove in a browser however fast the machine is. The
- * tree's circuits all sit under it — measured with `bb gates` on 2026-09-09, an interior leaf is
- * 738,000, a final leaf 1,220,357 and an aggregation node 1,429,541 — so a body of any length
+ * tree's circuits all sit under it — `bb gates`: an interior leaf is 1,622,178, a final leaf
+ * 1,685,584, an aggregation node 1,430,157 and the root 691,756 — so a body of any length
  * proves in the memory the largest of them costs, a bound that does not move with the body.
  * Measured in Chromium at 16 threads: two chunks peaked at 4,679 MiB and five at 4,685 MiB.
  *

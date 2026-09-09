@@ -13,7 +13,7 @@
  */
 
 /** `invoice_claim::CHUNK_BYTES` — body bytes one leaf owns. */
-export const CHUNK_BYTES = 4096
+export const CHUNK_BYTES = 5120
 
 /** `invoice_claim::boundary::HALO_BACK` — bytes before its own start a leaf reads. */
 export const HALO_BACK = 192
@@ -57,8 +57,8 @@ export const INFLATE_BIT_START = 0
  * The values live in `root/src/main.nr` as `LEAF_VK_HASH`, `FINAL_LEAF_VK_HASH` and `NODE_VK_HASH`.
  */
 export const ROOT_ADMITS = {
-  leaf: "0x26d3240629132f7995295521faf2090e01b833bbbcbe70a7dc8f43c5820f8d74",
-  leafFinal: "0x0633f5509f182ff40504471517f86e715010534ba30f5b8bb09ad00c0aea896c",
+  leaf: "0x1eba3760c99249ed0fc1b82c1e48920590d54ac088cc5b3efbd02eeb3e8e5da1",
+  leafFinal: "0x02477236f31fb88ea32e543d401bb5665e14de7f003b5d3e7a59039d403c2001",
   node: "0x1483cc6dd2de0f3c6577253cd65ef8b461e936b64f15c197f22723acb640d57a",
 } as const
 
