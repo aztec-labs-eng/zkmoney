@@ -160,22 +160,23 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
   // the first as the second sends a payer after the wrong thing, and it is the ordinary case: the
   // tree sweeps the bytes as sent, and a total inside a PDF or a base64 part is not among them.
   if (proof.candidates === 0) {
-    add(list, "Figures proven", "none in the signed bytes")
+    add(list, "Figures found", "none in the signed bytes")
     add(
       list,
       "Why",
-      "The total is in an attachment or an encoded part. The tree opens neither yet.",
+      "The sweep reads the bytes as sent. A total inside an attachment, inside an encoded part, or printed with no currency mark is not among them.",
     )
   } else {
     const largest = formatMinorUnits(BigInt(proof.minorUnits), currency)
-    add(list, "Figures proven", `${proof.candidates}, none hidden`)
+    add(list, "Figures found", String(proof.candidates))
     add(list, "Largest of them", largest)
-    // Weaker than agreement on the total, and deliberately so. What it rules out is a supplier
-    // hiding a figure above the one they showed you.
+    // Not "does the proof agree with the card". The sweep finds a figure by its currency mark, so a
+    // total printed without one is absent from the set, and the largest of what was found says
+    // nothing about what was not. Two of three real invoices print their total bare.
     add(
       list,
-      "Card's total is the largest",
-      largest === `${verdict.amount?.value} ${currency}` ? "yes" : "no, check the invoice",
+      "Card's total among them",
+      largest === `${verdict.amount?.value} ${currency}` ? "it is the largest" : "not the largest",
     )
   }
 
