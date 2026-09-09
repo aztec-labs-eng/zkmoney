@@ -51,6 +51,7 @@ jobs:
       VITE_WALLETCONNECT_PROJECT_ID: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_WALLETCONNECT_PROJECT_ID }}
       VITE_ZKMONEY_API_URL: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL }}
       VITE_CAMPAIGN_ENV: staging
+      VITE_METRICS_ENVIRONMENT: staging
       VITE_ENABLE_DEV_TOOLS: "true"
     steps:
       - name: Check preview configuration
