@@ -51,6 +51,14 @@ export interface MessageVerdict {
   outcome: string
   /** The gateway repair that reproduced the signed body, or null when none was needed or matched. */
   repair: string | null
+  /**
+   * Only on a body-hash failure, and only enough to recognise a gateway by its footer.
+   *
+   * A gateway this extension does not know is otherwise a dead end: the message reads as altered
+   * and there is nothing to act on. The tail is where an appended footer lands. It is rendered in
+   * the reader's own browser, on their own mail, behind a toggle, and goes nowhere.
+   */
+  tail: { bytes: number; crlf: boolean; text: string } | null
 }
 
 /** Whether an open Gmail tab can currently hand over delivered bytes. */

@@ -23,6 +23,12 @@ const TRUSTIFI = '<br style="clear: both;"> <br style="clear: both;"> <div id="t
 export function repairCandidates(body: string): Repair[] {
   const out: Repair[] = [{ name: "none", body }]
 
+  // The footer sitting in the body as sent. Only reachable when the part is 7bit, 8bit or
+  // quoted-printable; the base64 case below has to decode first. Both are common, and a repair that
+  // only knew the encoded one reported "the message was altered" for the other.
+  const plain = body.indexOf(TRUSTIFI)
+  if (plain > 0) out.push({ name: "trustifi-footer-plain", body: body.slice(0, plain) })
+
   // Line scan rather than a regex: a nested-quantifier pattern over a multi-hundred-KB base64
   // block recurses deeply enough to exhaust the stack.
   const isB64 = (l: string) => l.length >= 40 && /^[A-Za-z0-9+/=]+$/.test(l)

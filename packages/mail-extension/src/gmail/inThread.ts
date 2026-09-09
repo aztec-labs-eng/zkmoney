@@ -85,6 +85,7 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
           } No known gateway edit reproduced the signed body, so this may also be a mail gateway this extension does not recognise.`
         : said?.detail ?? verdict.reason
     card.appendChild(line(said?.title ?? "Not verified", detail))
+    if (verdict.tail) card.appendChild(tailDetails(verdict.tail))
     return
   }
   if (!verdict.aligned) {
@@ -149,6 +150,20 @@ function payButton(verdict: MessageVerdict): HTMLElement {
     })
   }
   return button
+}
+
+/** What was received, for identifying a gateway we do not know. Collapsed, and never sent anywhere. */
+function tailDetails(tail: NonNullable<MessageVerdict["tail"]>): HTMLElement {
+  const details = document.createElement("details")
+  const summary = document.createElement("summary")
+  summary.textContent = `Show the end of what was received (${tail.bytes} bytes, ${
+    tail.crlf ? "CRLF" : "LF"
+  })`
+  const pre = document.createElement("pre")
+  pre.className = `${CARD}-tail`
+  pre.textContent = tail.text
+  details.append(summary, pre)
+  return details
 }
 
 function line(title: string, detail: string): HTMLElement {
