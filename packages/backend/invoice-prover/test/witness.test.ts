@@ -11,7 +11,7 @@ import { describe, expect, it, afterEach } from "vitest"
 import { createHash } from "node:crypto"
 
 import { buildWitness } from "../src/witness/build.js"
-import { BODY_MAX_LEN, HEADER_MAX_LEN, MAX_CANDIDATES, WEIGHTS } from "../src/witness/circuit.js"
+import { HEADER_MAX_LEN, MAX_CANDIDATES, SIGNED_MAX_LEN, WEIGHTS } from "../src/witness/circuit.js"
 import { SHA256_IV } from "../src/witness/body.js"
 import { weightsHash } from "../src/witness/candidates.js"
 import { barrettReduction, parseDkimPublicKey, toLimbs } from "../src/witness/limbs.js"
@@ -110,7 +110,7 @@ describe("buildWitness", () => {
       }
       built++
       expect(witness.dkim.header.length, v.name).toBeLessThanOrEqual(HEADER_MAX_LEN)
-      expect(witness.body.tail.length, v.name).toBeLessThanOrEqual(BODY_MAX_LEN)
+      expect(witness.body.tail.length, v.name).toBeLessThanOrEqual(SIGNED_MAX_LEN)
       expect(witness.classify.candidateOffsets.length, v.name).toBeLessThanOrEqual(MAX_CANDIDATES)
       expect(witness.dkim.signature.length, v.name).toBe(18)
       expect(witness.dkim.pubkey.modulus.length, v.name).toBe(18)

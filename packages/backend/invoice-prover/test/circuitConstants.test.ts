@@ -21,6 +21,7 @@ import {
   MAX_CANDIDATES,
   MIN_MARGIN,
   PUBLIC_INPUT_NAMES,
+  SIGNED_MAX_LEN,
   WEIGHTS,
 } from "../src/witness/circuit.js"
 
@@ -41,6 +42,7 @@ describe("the circuit's globals", () => {
 
   it("pins the bounds the witness is built to", () => {
     expect(Number(globalValue(main, "BODY_MAX_LEN"))).toBe(BODY_MAX_LEN)
+    expect(Number(globalValue(main, "SIGNED_MAX_LEN"))).toBe(SIGNED_MAX_LEN)
     expect(Number(globalValue(main, "HEADER_MAX_LEN"))).toBe(HEADER_MAX_LEN)
     expect(Number(globalValue(main, "MAX_CANDIDATES"))).toBe(MAX_CANDIDATES)
     expect(Number(globalValue(main, "MIN_MARGIN"))).toBe(MIN_MARGIN)
