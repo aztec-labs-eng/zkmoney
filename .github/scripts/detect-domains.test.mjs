@@ -103,7 +103,21 @@ const dispatchContext = {
 
 test("a dispatch on a branch with an open pull request reads that request's files", async () => {
   const github = stubGithub({
-    prs: [{ number: 7, state: "open" }],
+    prs: [{ number: 7, state: "open", head: { sha: "abc123" } }],
+    files: ["packages/web-wallet/src/App.tsx"],
+  })
+
+  assert.deepEqual(await listChangedFiles({ github, context: dispatchContext }), [
+    "packages/web-wallet/src/App.tsx",
+  ])
+})
+
+test("a stacked pull request that also contains the SHA does not shadow the dispatched one", async () => {
+  const github = stubGithub({
+    prs: [
+      { number: 8, state: "open", head: { sha: "def456" } },
+      { number: 7, state: "open", head: { sha: "abc123" } },
+    ],
     files: ["packages/web-wallet/src/App.tsx"],
   })
 
@@ -113,8 +127,11 @@ test("a dispatch on a branch with an open pull request reads that request's file
 })
 
 test("a dispatch with nothing open, or a failed lookup, fails every flag open", async () => {
-  const closedOnly = stubGithub({ prs: [{ number: 9, state: "closed" }] })
+  const closedOnly = stubGithub({ prs: [{ number: 9, state: "closed", head: { sha: "abc123" } }] })
   assert.deepEqual(await listChangedFiles({ github: closedOnly, context: dispatchContext }), [ALL])
+
+  const otherHead = stubGithub({ prs: [{ number: 8, state: "open", head: { sha: "def456" } }] })
+  assert.deepEqual(await listChangedFiles({ github: otherHead, context: dispatchContext }), [ALL])
 
   const broken = stubGithub()
   broken.rest.repos.listPullRequestsAssociatedWithCommit = async () => {

@@ -48,9 +48,11 @@ jobs:
             const ALL = [...ALWAYS, ...PATH_FILTERED.map((w) => w.file)];
 
             if (context.payload.action === 'unlabeled') {
+              // By branch, not head SHA: a run dispatched before a later push carries the older
+              // SHA and would otherwise outlive the opt-out.
               for (const status of ['queued', 'in_progress']) {
                 const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
-                  owner, repo, head_sha: pr.head.sha, status, per_page: 100,
+                  owner, repo, branch: pr.head.ref, event: 'workflow_dispatch', status, per_page: 100,
                 });
                 for (const run of runs.filter((r) => ALL.includes(r.path.replace('.github/workflows/', '')))) {
                   core.info(`Cancelling ${run.name} #${run.run_number}`);

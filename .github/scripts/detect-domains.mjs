@@ -314,7 +314,9 @@ export async function listChangedFiles({ github, context }) {
         repo: context.repo.repo,
         commit_sha: context.sha,
       })
-      const open = prs.find((p) => p.state === "open")
+      // A stacked PR above this one also contains the SHA; the dispatched ref resolves to this
+      // PR's tip, so the head match picks the right one.
+      const open = prs.find((p) => p.state === "open" && p.head.sha === context.sha)
       // A dispatch on a branch with no open PR is the manual backstop: run everything.
       if (open) return listPullRequestFiles({ github, context }, open.number)
     } catch {
